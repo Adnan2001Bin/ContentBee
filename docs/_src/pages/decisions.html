@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee — Decisions & notes</title>
+<!--CB:HEAD-->
+</head>
+<body data-page="decisions">
+<main class="wrap">
+
+<div class="hero">
+  <span class="eyebrow">◉ Decisions · notes · export</span>
+  <h1>Your choices</h1>
+  <p class="lead">Every choice in the project, in one place. These are the same boxes that appear next to the wireframes, so a change here shows up there too. Pick an option, write your own, or add a note. When you're done, export and hand the file to Claude.</p>
+  <div class="progress-big"><b id="pg-label" class="mono">0 / 0</b><div class="prog"><i id="pg-bar" style="width:0"></i></div><span id="pg-pend" class="tag warn"></span></div>
+  <div class="dfilter" id="filters">
+    <button class="btn sm on" data-f="all">All</button>
+    <button class="btn sm" data-f="pending">Pending</button>
+    <button class="btn sm" data-f="done">Chosen</button>
+    <button class="btn sm" data-f="noted">With notes</button>
+  </div>
+</div>
+
+<section class="sec" id="s-general" data-noedit>
+  <div class="sec-head"><span class="num">✎</span><h2>General notes for Claude</h2></div>
+  <p class="sec-sub">Anything that isn't tied to one decision: new ideas, changes, things to avoid, priorities. Also editable from 📝 Notes on any page.</p>
+  <textarea id="gen-notes" style="width:100%;min-height:130px;font:14px var(--f-body);color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:12px 14px;resize:vertical" placeholder="e.g. Add WhatsApp as a notification channel. Keep the first release small. Use Bangla captions by default…"></textarea>
+</section>
+
+<div id="groups"></div>
+
+<section class="sec" id="export" data-noedit>
+  <div class="sec-head"><span class="num">⬇</span><h2>Export for Claude</h2></div>
+  <p class="sec-sub">Choices are saved in this browser automatically. To hand them to Claude:</p>
+  <ol>
+    <li>Click <b>Download .md</b>. It saves <code>blueprint-decisions.md</code>.</li>
+    <li>Put the file in <code>docs/decisions/</code> inside the project, replacing the old one.</li>
+    <li>Tell Claude: <i>“follow the blueprint decisions”</i>. Or click <b>Copy</b> and paste the text into the chat.</li>
+  </ol>
+  <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
+    <button class="btn primary" onclick="CB.exportMd()">⬇ Download .md</button>
+    <button class="btn" onclick="CB.copyMd()">Copy</button>
+    <button class="btn" onclick="CB.exportJson()">Backup (.json)</button>
+    <button class="btn" onclick="CB.importJson()">Restore backup…</button>
+    <button class="btn" style="margin-left:auto;color:var(--c-bad)" onclick="CB.reset()">Reset everything</button>
+  </div>
+  <h4>Preview</h4>
+  <pre class="export" id="md-preview"></pre>
+</section>
+
+</main>
+<script>
+(function(){
+  var filter = "all";
+  window.CB_beforeInit = function(){
+    var G = CB.groups(), host = document.getElementById("groups"), h = "";
+    G.order.forEach(function(g, gi){
+      var gid = "g-" + g.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+      h += '<section class="sec" id="'+gid+'"><div class="sec-head"><span class="num">'+String(gi+1).padStart(2,"0")+'</span><h2>'+CB.esc(g)+'</h2></div>';
+      G.map[g].forEach(function(d){
+        h += '<div id="d-'+d.id+'" class="dwrap" data-did="'+d.id+'">'+
+             (d.where ? '<div style="font-size:12px;color:var(--muted);margin:14px 0 -6px">Shown on <a href="'+d.where+'">'+CB.esc(d.where.replace(".html#s-"," › "))+'</a></div>' : '')+
+             '<div class="decision" data-id="'+d.id+'"></div></div>';
+      });
+      h += '</section>';
+    });
+    host.innerHTML = h;
+    var g = document.getElementById("gen-notes"); g.value = CB.S().global || "";
+    g.addEventListener("input", function(){ CB.S().global = g.value; CB.save(); update(); });
+    document.querySelectorAll("#filters [data-f]").forEach(function(b){
+      b.addEventListener("click", function(){ filter=b.dataset.f; document.querySelectorAll("#filters [data-f]").forEach(function(x){x.classList.toggle("on",x===b);}); update(); });
+    });
+  };
+  function update(){
+    var S = CB.S(), all = window.CB_DECISIONS, made = 0;
+    all.forEach(function(d){
+      var st = CB.status(d.id); if(st!=="pending") made++;
+      var w = document.querySelector('.dwrap[data-did="'+d.id+'"]'); if(!w) return;
+      var show = filter==="all" || (filter==="pending"&&st==="pending") || (filter==="done"&&st!=="pending") || (filter==="noted"&&S.dnotes[d.id]);
+      w.style.display = show ? "" : "none";
+    });
+    document.querySelectorAll("#groups section").forEach(function(s){ s.style.display = [].some.call(s.querySelectorAll(".dwrap"), function(w){return w.style.display!=="none";}) ? "" : "none"; });
+    document.getElementById("pg-label").textContent = made+" / "+all.length+" decided";
+    document.getElementById("pg-bar").style.width = (100*made/all.length)+"%";
+    document.getElementById("pg-pend").textContent = (all.length-made)+" pending → recommended";
+    document.getElementById("md-preview").textContent = CB.buildMarkdown();
+  }
+  window.CB_onChange = update;
+  document.addEventListener("input", function(){ setTimeout(update, 0); });
+})();
+</script>
+<!--CB:SCRIPTS-->
+</body>
+</html>

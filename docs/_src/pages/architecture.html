@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee — Architecture: how the platform works</title>
+<!--CB:HEAD-->
+</head>
+<body data-page="architecture">
+<div class="with-toc">
+<nav class="toc" aria-label="Sections">
+  <a href="#s-what"><span class="n">01</span>What ContentBee does</a>
+  <a href="#s-problems"><span class="n">02</span>Problems it solves</a>
+  <a href="#s-users"><span class="n">03</span>Who uses it</a>
+  <a href="#s-loop"><span class="n">04</span>The core loop</a>
+  <a href="#s-system"><span class="n">05</span>System architecture</a>
+  <a href="#s-brain"><span class="n">06</span>Business brain</a>
+  <a href="#s-research"><span class="n">07</span>Research agent</a>
+  <a href="#s-strategy"><span class="n">08</span>Strategy & calendar</a>
+  <a href="#s-create"><span class="n">09</span>Content creation</a>
+  <a href="#s-quality"><span class="n">10</span>Quality gate</a>
+  <a href="#s-modes"><span class="n">11</span>Approval & Autopilot</a>
+  <a href="#s-telegram"><span class="n">12</span>Telegram assistant</a>
+  <a href="#s-connect"><span class="n">13</span>Connecting accounts</a>
+  <a href="#s-publish"><span class="n">14</span>Publishing engine</a>
+  <a href="#s-upload"><span class="n">15</span>Auto-upload: text, photo, video</a>
+  <a href="#s-lifecycle"><span class="n">16</span>Post lifecycle</a>
+  <a href="#s-learn"><span class="n">17</span>Performance learning</a>
+  <a href="#s-data"><span class="n">18</span>Data model</a>
+  <a href="#s-security"><span class="n">19</span>Accounts & security</a>
+  <a href="#s-example"><span class="n">20</span>End-to-end example</a>
+</nav>
+<main>
+
+<div class="hero">
+  <span class="eyebrow">🐝 Architecture · how it works</span>
+  <h1>ContentBee: an AI social media marketing assistant</h1>
+  <p class="lead">ContentBee researches a business, decides what it should post, creates the text, images and videos, sends them to the owner on Telegram for approval (or publishes on Autopilot), posts them to every connected social account, and learns from the results. In short: <b>research first, create second, publish third.</b></p>
+</div>
+
+<!-- 01 -->
+<section class="sec" id="s-what">
+  <div class="sec-head"><span class="num">01</span><h2>What ContentBee does</h2></div>
+  <p class="sec-sub">A scheduler only posts what you give it. ContentBee does the whole marketing job: it works out what to post, makes it, and posts it.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3><span class="ic">😩</span>Today: the owner does everything by hand</h3>
+      <ol>
+        <li>Research which content is popular in their industry</li>
+        <li>Find ideas for Facebook and Instagram posts</li>
+        <li>Write captions and hashtags</li>
+        <li>Design images</li>
+        <li>Make promotional videos or reels</li>
+        <li>Decide when to publish</li>
+        <li>Upload to each platform manually</li>
+        <li>Check whether anything is working</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3><span class="ic">🐝</span>With ContentBee</h3>
+      <ol>
+        <li><b>Research agent</b> studies the industry, competitors, audience and trends</li>
+        <li><b>Strategy</b> turns findings into a weekly content plan</li>
+        <li><b>Text engine</b> writes captions, hashtags and calls to action</li>
+        <li><b>Image engine</b> makes branded graphics from real product photos</li>
+        <li><b>Video engine</b> builds reels and showcase videos</li>
+        <li><b>Scheduler</b> picks the best time for each platform</li>
+        <li><b>Publishing engine</b> posts to every connected account</li>
+        <li><b>Learning system</b> measures results and improves the next plan</li>
+      </ol>
+    </div>
+  </div>
+  <div class="callout"><b>The owner's job becomes one tap.</b> After setting up the business once, the owner only reviews posts on Telegram (Approve / Edit / Reject). On Autopilot, they receive a report instead.</div>
+</section>
+
+<!-- 02 -->
+<section class="sec" id="s-problems">
+  <div class="sec-head"><span class="num">02</span><h2>Problems it solves</h2></div>
+  <p class="sec-sub">Each problem maps to the part of the system that solves it.</p>
+  <table class="t">
+    <thead><tr><th>User problem</th><th>How ContentBee solves it</th><th>System part</th></tr></thead>
+    <tbody>
+      <tr><td>Don't know what to post</td><td>Research agent recommends topics relevant to this business, and why</td><td><span class="tag ai">Research agent</span></td></tr>
+      <tr><td>Content becomes repetitive</td><td>A research-driven weekly plan rotates content pillars, products and formats</td><td><span class="tag ai">Strategy & calendar</span></td></tr>
+      <tr><td>No copywriter</td><td>AI captions, product descriptions, hashtags and CTAs in the brand's tone</td><td><span class="tag ai">Text engine</span></td></tr>
+      <tr><td>No designer</td><td>Branded graphics built around the real product photos</td><td><span class="tag ai">Image engine</span></td></tr>
+      <tr><td>Can't edit video</td><td>Automatic reels, slideshows and showcase videos with subtitles</td><td><span class="tag ai">Video engine</span></td></tr>
+      <tr><td>Posting takes too much time</td><td>Automatic scheduling and publishing at the best time</td><td><span class="tag core">Publishing engine</span></td></tr>
+      <tr><td>Managing many accounts is hard</td><td>One content item becomes the right version for every platform</td><td><span class="tag core">Platform adapters</span></td></tr>
+      <tr><td>Don't want AI posting without permission</td><td>Approval Mode: every post is approved on Telegram first</td><td><span class="tag client">Approval + Telegram</span></td></tr>
+      <tr><td>Don't understand performance</td><td>Plain-language reports and recommendations</td><td><span class="tag data">Analytics & learning</span></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 03 -->
+<section class="sec" id="s-users">
+  <div class="sec-head"><span class="num">03</span><h2>Who uses it</h2></div>
+  <p class="sec-sub">Businesses without a dedicated social media team, and the people who run marketing for them.</p>
+  <div class="grid g4">
+    <div class="card"><h3><span class="ic">🛍️</span>Online sellers</h3><p>Clothing, cosmetics and gadget shops selling through Facebook and Instagram. They need product posts and reels every week.</p></div>
+    <div class="card"><h3><span class="ic">🏪</span>Small businesses</h3><p>Restaurants, gyms, salons and clinics. They need steady local content and promotions.</p></div>
+    <div class="card"><h3><span class="ic">🏢</span>Companies</h3><p>Software and service companies without a marketing team. They need LinkedIn and educational content.</p></div>
+    <div class="card"><h3><span class="ic">🧑‍💼</span>Agencies</h3><p>Manage many client businesses, each in its own workspace with its own approvers.</p></div>
+  </div>
+  <h4 style="margin-top:24px">Roles inside a workspace</h4>
+  <table class="t">
+    <thead><tr><th>Role</th><th>Can do</th></tr></thead>
+    <tbody>
+      <tr><td><b>Owner</b></td><td>Everything: business profile, connected accounts, publishing mode, billing, team</td></tr>
+      <tr><td><b>Approver</b></td><td>Approve, edit or reject posts (dashboard or Telegram), pause automation</td></tr>
+      <tr><td><b>Editor</b></td><td>Create and edit content and campaigns; cannot publish</td></tr>
+      <tr><td><b>Viewer</b></td><td>See calendar and reports only</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 04 -->
+<section class="sec" id="s-loop">
+  <div class="sec-head"><span class="num">04</span><h2>The core loop</h2></div>
+  <p class="sec-sub">Everything ContentBee does runs in one loop. The business brain in the middle holds what the platform knows about the business, and every step reads from it and writes back to it.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 900 420" role="img" aria-label="Core loop: research, strategy, create, quality check, approve or autopilot, publish, learn">
+    <defs><marker id="ah-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker></defs>
+    <ellipse cx="450" cy="210" rx="330" ry="160" fill="none" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 6"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M546.5,57 A330 160 0 0 1 636.5,78"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M756.9,151.2 A330 160 0 0 1 779.1,198.4"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M736.2,289.6 A330 160 0 0 1 673.9,327.5"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M500,368.2 A330 160 0 0 1 400,368.2"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M226.1,327.5 A330 160 0 0 1 163.8,289.6"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M120.9,198.4 A330 160 0 0 1 143.1,151.2"/>
+    <path class="ln-h" marker-end="url(#ah-h)" d="M263.5,78 A330 160 0 0 1 353.5,57"/>
+    <!-- centre -->
+    <ellipse class="n-core" cx="450" cy="210" rx="150" ry="62"/>
+    <text x="450" y="200" text-anchor="middle" class="t-h">Business brain</text>
+    <text x="450" y="220" text-anchor="middle" class="t-sm">profile · brand kit · products</text>
+    <text x="450" y="236" text-anchor="middle" class="t-sm">research · history · learnings</text>
+    <!-- nodes -->
+    <g><rect class="n-ai" x="380" y="24" width="140" height="52" rx="10"/><text x="450" y="46" text-anchor="middle" class="t-b">1 · Research</text><text x="450" y="63" text-anchor="middle" class="t-sm">what's relevant now</text></g>
+    <g><rect class="n-ai" x="638" y="84" width="140" height="52" rx="10"/><text x="708" y="106" text-anchor="middle" class="t-b">2 · Strategy</text><text x="708" y="123" text-anchor="middle" class="t-sm">weekly content plan</text></g>
+    <g><rect class="n-ai" x="702" y="220" width="140" height="52" rx="10"/><text x="772" y="242" text-anchor="middle" class="t-b">3 · Create</text><text x="772" y="259" text-anchor="middle" class="t-sm">text · image · video</text></g>
+    <g><rect class="n-core" x="523" y="328" width="140" height="52" rx="10"/><text x="593" y="350" text-anchor="middle" class="t-b">4 · Quality check</text><text x="593" y="367" text-anchor="middle" class="t-sm">facts · brand · rules</text></g>
+    <g><rect class="n-client" x="237" y="328" width="140" height="52" rx="10"/><text x="307" y="350" text-anchor="middle" class="t-b">5 · Approve</text><text x="307" y="367" text-anchor="middle" class="t-sm">Telegram / Autopilot</text></g>
+    <g><rect class="n-core" x="58" y="220" width="140" height="52" rx="10"/><text x="128" y="242" text-anchor="middle" class="t-b">6 · Publish</text><text x="128" y="259" text-anchor="middle" class="t-sm">all platforms</text></g>
+    <g><rect class="n-data" x="122" y="84" width="140" height="52" rx="10"/><text x="192" y="106" text-anchor="middle" class="t-b">7 · Learn</text><text x="192" y="123" text-anchor="middle" class="t-sm">what worked, why</text></g>
+  </svg>
+  <div class="legend"><span><i style="background:var(--c-ai)"></i>AI agents</span><span><i style="background:var(--c-core)"></i>Core engine</span><span><i style="background:var(--c-client)"></i>User touchpoint</span><span><i style="background:var(--c-data)"></i>Data & learning</span></div>
+  </div>
+  <div class="grid g4">
+    <div class="card"><h4>Trigger</h4><p>A weekly cycle, a new campaign (e.g. “Summer Collection”), a Telegram request, or a new product upload.</p></div>
+    <div class="card"><h4>Input</h4><p>The business brain: what the business sells, to whom, in what tone, and what worked before.</p></div>
+    <div class="card"><h4>Output</h4><p>Published posts on each platform, plus a Telegram report.</p></div>
+    <div class="card"><h4>Feedback</h4><p>Real performance data updates the brain, so next week's research and plan improve.</p></div>
+  </div>
+</section>
+
+<!-- 05 -->
+<section class="sec" id="s-system">
+  <div class="sec-head"><span class="num">05</span><h2>System architecture</h2></div>
+  <p class="sec-sub">Users reach the platform through the web dashboard or Telegram. One gateway checks who they are and which business they belong to. The core services follow the loop. Long jobs (research, rendering, publishing) run in background workers.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 1100 790" role="img" aria-label="System architecture layers">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+    </defs>
+    <!-- zone 1 -->
+    <rect class="zone" x="20" y="16" width="1060" height="100" rx="12"/><text x="34" y="36" class="zone-l">USERS & CHANNELS</text>
+    <rect class="n-client" x="120" y="46" width="240" height="56" rx="10"/><text x="240" y="70" text-anchor="middle" class="t-b">Web dashboard</text><text x="240" y="88" text-anchor="middle" class="t-sm">setup · calendar · editor · reports</text>
+    <rect class="n-client" x="430" y="46" width="240" height="56" rx="10"/><text x="550" y="70" text-anchor="middle" class="t-b">Telegram bot</text><text x="550" y="88" text-anchor="middle" class="t-sm">approve · edit · chat with the AI</text>
+    <rect class="n-client" x="740" y="46" width="240" height="56" rx="10"/><text x="860" y="70" text-anchor="middle" class="t-b">Notifications</text><text x="860" y="88" text-anchor="middle" class="t-sm">email · push · reports</text>
+    <line class="ln" x1="240" y1="102" x2="240" y2="146" marker-end="url(#ah)"/>
+    <line class="ln" x1="550" y1="102" x2="550" y2="146" marker-end="url(#ah)"/>
+    <line class="ln" x1="860" y1="146" x2="860" y2="104" marker-end="url(#ah)"/>
+    <!-- zone 2 -->
+    <rect class="n-core" x="20" y="150" width="1060" height="56" rx="10"/>
+    <text x="550" y="174" text-anchor="middle" class="t-b">API gateway</text>
+    <text x="550" y="192" text-anchor="middle" class="t-sm">login · workspace isolation · roles (owner / approver / editor / viewer) · Telegram-user ↔ workspace check · rate limits</text>
+    <line class="ln" x1="275" y1="206" x2="275" y2="236" marker-end="url(#ah)"/>
+    <line class="ln" x1="550" y1="206" x2="550" y2="236" marker-end="url(#ah)"/>
+    <line class="ln" x1="825" y1="206" x2="825" y2="236" marker-end="url(#ah)"/>
+    <!-- zone 3 -->
+    <rect class="zone" x="20" y="240" width="1060" height="210" rx="12"/><text x="34" y="259" class="zone-l">CORE SERVICES — follow the loop</text>
+    <rect class="n-core" x="34" y="270" width="235" height="70" rx="10"/><text x="151" y="298" text-anchor="middle" class="t-b">Workspace & business brain</text><text x="151" y="316" text-anchor="middle" class="t-sm">profile · brand kit · products</text>
+    <rect class="n-ai" x="299" y="270" width="235" height="70" rx="10"/><text x="416" y="298" text-anchor="middle" class="t-b">Research agent</text><text x="416" y="316" text-anchor="middle" class="t-sm">industry · competitors · audience · trends</text>
+    <rect class="n-ai" x="564" y="270" width="235" height="70" rx="10"/><text x="681" y="298" text-anchor="middle" class="t-b">Strategy & calendar</text><text x="681" y="316" text-anchor="middle" class="t-sm">content pillars · weekly plan</text>
+    <rect class="n-ai" x="829" y="270" width="235" height="70" rx="10"/><text x="946" y="298" text-anchor="middle" class="t-b">Content studio</text><text x="946" y="316" text-anchor="middle" class="t-sm">text · image · video engines</text>
+    <line class="ln-h" x1="271" y1="305" x2="296" y2="305" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="536" y1="305" x2="561" y2="305" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="801" y1="305" x2="826" y2="305" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="946" y1="341" x2="946" y2="361" marker-end="url(#ah2)"/>
+    <rect class="n-core" x="829" y="364" width="235" height="70" rx="10"/><text x="946" y="392" text-anchor="middle" class="t-b">Quality gate</text><text x="946" y="410" text-anchor="middle" class="t-sm">facts · brand · platform rules · safety</text>
+    <rect class="n-client" x="564" y="364" width="235" height="70" rx="10"/><text x="681" y="392" text-anchor="middle" class="t-b">Approval service</text><text x="681" y="410" text-anchor="middle" class="t-sm">Approval / Autopilot · Telegram actions</text>
+    <rect class="n-core" x="299" y="364" width="235" height="70" rx="10"/><text x="416" y="392" text-anchor="middle" class="t-b">Publishing engine</text><text x="416" y="410" text-anchor="middle" class="t-sm">platform adapters · queue · status</text>
+    <rect class="n-data" x="34" y="364" width="235" height="70" rx="10"/><text x="151" y="392" text-anchor="middle" class="t-b">Analytics & learning</text><text x="151" y="410" text-anchor="middle" class="t-sm">metrics · insights · feedback</text>
+    <line class="ln-h" x1="827" y1="399" x2="802" y2="399" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="562" y1="399" x2="537" y2="399" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="297" y1="399" x2="272" y2="399" marker-end="url(#ah2)"/>
+    <line class="ln-h" x1="151" y1="363" x2="151" y2="344" marker-end="url(#ah2)"/>
+    <text x="160" y="357" class="t-mono">learnings</text>
+    <!-- zone 4 -->
+    <line class="ln" x1="300" y1="450" x2="300" y2="486" marker-end="url(#ah)"/>
+    <line class="ln" x1="610" y1="450" x2="610" y2="486" marker-end="url(#ah)"/>
+    <line class="ln" x1="925" y1="450" x2="925" y2="486" marker-end="url(#ah)"/>
+    <rect class="zone" x="20" y="470" width="1060" height="96" rx="12"/><text x="34" y="489" class="zone-l">BACKGROUND PLATFORM</text>
+    <rect class="n-plain" x="34" y="498" width="420" height="56" rx="10"/><text x="244" y="522" text-anchor="middle" class="t-b">Job queue & orchestrator</text><text x="244" y="540" text-anchor="middle" class="t-sm">runs multi-step AI jobs · retries · progress events</text>
+    <rect class="n-plain" x="474" y="498" width="280" height="56" rx="10"/><text x="614" y="522" text-anchor="middle" class="t-b">Scheduler</text><text x="614" y="540" text-anchor="middle" class="t-sm">weekly cycles · post times · reminders</text>
+    <rect class="n-plain" x="774" y="498" width="292" height="56" rx="10"/><text x="920" y="522" text-anchor="middle" class="t-b">Media workers</text><text x="920" y="540" text-anchor="middle" class="t-sm">image compositing · video rendering</text>
+    <line class="ln" x1="280" y1="566" x2="280" y2="598" marker-end="url(#ah)"/>
+    <line class="ln" x1="820" y1="566" x2="820" y2="598" marker-end="url(#ah)"/>
+    <!-- zone 5 -->
+    <rect class="zone" x="20" y="602" width="520" height="176" rx="12"/><text x="34" y="621" class="zone-l">DATA</text>
+    <rect class="n-data" x="34" y="630" width="240" height="64" rx="10"/><text x="154" y="656" text-anchor="middle" class="t-b">Database</text><text x="154" y="674" text-anchor="middle" class="t-sm">workspaces · plans · posts · results</text>
+    <rect class="n-data" x="286" y="630" width="240" height="64" rx="10"/><text x="406" y="656" text-anchor="middle" class="t-b">Vector memory</text><text x="406" y="674" text-anchor="middle" class="t-sm">brand voice · research · past posts</text>
+    <rect class="n-data" x="34" y="704" width="240" height="64" rx="10"/><text x="154" y="730" text-anchor="middle" class="t-b">Media storage</text><text x="154" y="748" text-anchor="middle" class="t-sm">product photos · images · videos</text>
+    <rect class="n-data" x="286" y="704" width="240" height="64" rx="10"/><text x="406" y="730" text-anchor="middle" class="t-b">Cache</text><text x="406" y="748" text-anchor="middle" class="t-sm">sessions · queues · rate limits</text>
+    <rect class="zone" x="560" y="602" width="520" height="176" rx="12"/><text x="574" y="621" class="zone-l">EXTERNAL SERVICES</text>
+    <rect class="n-ext" x="574" y="630" width="240" height="64" rx="10"/><text x="694" y="656" text-anchor="middle" class="t-b">AI models</text><text x="694" y="674" text-anchor="middle" class="t-sm">language · image · video · voice</text>
+    <rect class="n-ext" x="826" y="630" width="240" height="64" rx="10"/><text x="946" y="656" text-anchor="middle" class="t-b">Research sources</text><text x="946" y="674" text-anchor="middle" class="t-sm">search · trends · analytics · listening</text>
+    <rect class="n-ext" x="574" y="704" width="240" height="64" rx="10"/><text x="694" y="726" text-anchor="middle" class="t-b">Social platform APIs</text><text x="694" y="743" text-anchor="middle" class="t-sm">Facebook · Instagram · TikTok · YouTube</text><text x="694" y="758" text-anchor="middle" class="t-sm">LinkedIn · Pinterest · Threads · X</text>
+    <rect class="n-ext" x="826" y="704" width="240" height="64" rx="10"/><text x="946" y="730" text-anchor="middle" class="t-b">Telegram Bot API · payments</text><text x="946" y="748" text-anchor="middle" class="t-sm">messages & buttons · billing</text>
+  </svg>
+  <div class="legend"><span><i style="background:var(--c-client)"></i>User-facing</span><span><i style="background:var(--c-core)"></i>Core engine</span><span><i style="background:var(--c-ai)"></i>AI agents</span><span><i style="background:var(--c-data)"></i>Data</span><span><i style="background:var(--c-ext)"></i>External</span><span><i style="background:var(--honey)"></i>Main content flow</span></div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h3>One content system, many outputs</h3><p>No service is built per social network. Content is created once, then platform adapters reshape it for each network at the very end.</p></div>
+    <div class="card"><h3>Agents share one brain</h3><p>Research, strategy, creation and quality checks all read the same business brain, so the brand voice and facts stay consistent.</p></div>
+    <div class="card"><h3>Everything slow is a job</h3><p>Research, image/video rendering and publishing run as background jobs with progress, retries and status. The dashboard and Telegram never wait on them.</p></div>
+  </div>
+</section>
+
+<!-- 06 -->
+<section class="sec" id="s-brain">
+  <div class="sec-head"><span class="num">06</span><h2>Business brain: onboarding & brand memory</h2></div>
+  <p class="sec-sub">On sign-up the owner describes the business once. This becomes the business brain, a structured profile plus searchable memory that every AI step uses.</p>
+  <div class="grid g3">
+    <div class="card"><h3><span class="ic">🏷️</span>Business profile</h3><ul><li>Business name and category</li><li>Products or services</li><li>Target audience and location</li><li>Marketing goals (sales, awareness, followers…)</li><li>Social account links</li></ul></div>
+    <div class="card"><h3><span class="ic">🎨</span>Brand kit</h3><ul><li>Logo, brand colors, fonts</li><li>Brand tone (friendly, premium, playful…)</li><li>Words to use and to avoid</li><li>Caption languages</li><li>Example posts the owner likes</li></ul></div>
+    <div class="card"><h3><span class="ic">📦</span>Product library</h3><ul><li>Real product photos (the source of truth for visuals)</li><li>Name, price, sizes, colors, stock status</li><li>Key selling points</li><li>Tags: collection, season, category</li></ul></div>
+  </div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">INPUT</span><b>Owner fills setup</b><span>profile, brand kit, product photos, links</span></div>
+      <div class="st"><span class="k">ANALYZE</span><b>AI reads it</b><span>photos analysed (category, color, style); website/page read; tone extracted</span></div>
+      <div class="st"><span class="k">STORE</span><b>Business brain</b><span>structured profile + vector memory of voice, products and history</span></div>
+      <div class="st"><span class="k">USE</span><b>Every agent</b><span>research, strategy, captions, images, videos and quality checks</span></div>
+      <div class="st"><span class="k">GROW</span><b>Keeps learning</b><span>approvals, edits, rejections and post results are added back</span></div>
+    </div>
+  </div>
+  <div class="callout info"><b>Edits teach the brain.</b> When the owner changes a caption or rejects an image, the reason is stored. Next time the AI writes closer to what the owner actually wants.</div>
+</section>
+
+<!-- 07 -->
+<section class="sec" id="s-research">
+  <div class="sec-head"><span class="num">07</span><h2>Research agent</h2></div>
+  <p class="sec-sub">The research agent is what separates ContentBee from a scheduler. Before anything is created, it learns what this specific business should talk about.</p>
+  <table class="t">
+    <thead><tr><th>Research area</th><th>What it discovers</th><th>Where the data comes from</th></tr></thead>
+    <tbody>
+      <tr><td><b>Industry</b></td><td>Popular topics, seasonal opportunities, customer interests</td><td>Search engines, trend-data services</td></tr>
+      <tr><td><b>Competitors</b></td><td>Their content themes, posting patterns, public engagement</td><td>Publicly accessible content through permitted sources and licensed listening services</td></tr>
+      <tr><td><b>Audience</b></td><td>Customer interests, questions and problems</td><td>Reviews and FAQs supplied by the user, search questions, comments on own posts</td></tr>
+      <tr><td><b>Trends</b></td><td>Relevant trending topics, formats and hashtags</td><td>Trend services, platform APIs where available</td></tr>
+      <tr><td><b>Performance</b></td><td>What has worked for this business before</td><td>The user's own connected-account analytics</td></tr>
+    </tbody>
+  </table>
+  <h3 style="margin-top:26px">How research becomes recommendations</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">1 · COLLECT</span><b>Gather signals</b><span>5 research areas run in parallel as jobs</span></div>
+      <div class="st"><span class="k">2 · FILTER</span><b>Keep what's relevant</b><span>matched against the category, products, audience and location</span></div>
+      <div class="st"><span class="k">3 · LABEL</span><b>Mark confidence</b><span>verified, estimated or AI suggestion</span></div>
+      <div class="st"><span class="k">4 · SYNTHESIZE</span><b>Opportunities</b><span>topics, angles, formats, best times, content mix</span></div>
+      <div class="st"><span class="k">5 · HAND OFF</span><b>Research report</b><span>saved to the brain and sent to strategy</span></div>
+    </div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h3><span class="tag ok">VERIFIED</span></h3><p>Backed by real data, such as the account's own analytics or a measurable trend. The source is shown.</p></div>
+    <div class="card"><h3><span class="tag warn">ESTIMATED</span></h3><p>Inferred from partial data, e.g. “competitors post reels 3× a week”. Shown with its basis.</p></div>
+    <div class="card"><h3><span class="tag ai">AI SUGGESTION</span></h3><p>The AI's own creative idea. Never presented as research.</p></div>
+  </div>
+  <h3 style="margin-top:26px">Example research result</h3>
+  <div class="card">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-family:var(--f-head);font-size:17px">Fashion Store</b><span class="tag">Women's clothing · Bangladesh</span><span class="tag ok">Research complete</span></div>
+    <p><span class="tag ok">Recommended opportunity</span> <b>Styling tips and outfit combinations</b></p>
+    <p style="margin-bottom:4px">Potential topics:</p>
+    <ul><li>How to style a summer dress</li><li>Three outfit ideas for everyday use</li><li>New collection showcase</li><li>How to choose comfortable fabrics</li></ul>
+    <p style="margin-bottom:6px">Suggested content mix:</p>
+    <div class="bar">
+      <div style="width:35%;background:var(--c-core)">Promotions 35%</div>
+      <div style="width:30%;background:var(--c-ai)">Educational 30%</div>
+      <div style="width:20%;background:var(--c-client)">Engagement 20%</div>
+      <div style="width:15%;background:var(--c-data)">Brand 15%</div>
+    </div>
+    <p style="margin-top:8px"><small>Illustrative AI-generated strategy, not measured market statistics.</small></p>
+  </div>
+  <div class="callout warn"><b>Honesty rule:</b> the agent never claims guaranteed reach. Social algorithms aren't controllable. It gives evidence-based recommendations, runs experiments, and reports what actually happened.</div>
+</section>
+
+<!-- 08 -->
+<section class="sec" id="s-strategy">
+  <div class="sec-head"><span class="num">08</span><h2>Strategy & content calendar</h2></div>
+  <p class="sec-sub">Posts aren't generated at random. The strategy agent turns research into a weekly plan built around the business's goals, products and campaigns.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">INPUTS</span><b>Research + brain</b><span>opportunities, goals, products in stock, active campaigns, past results</span></div>
+      <div class="st"><span class="k">PILLARS</span><b>Content mix</b><span>promotion · educational · engagement · brand awareness</span></div>
+      <div class="st"><span class="k">CADENCE</span><b>How often, where</b><span>posts per platform per week, within plan limits</span></div>
+      <div class="st"><span class="k">SLOTS</span><b>Weekly calendar</b><span>each slot = date/time · platform · pillar · format · topic · product</span></div>
+      <div class="st"><span class="k">CREATE</span><b>Slots → jobs</b><span>each slot becomes a content-creation job</span></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>What a plan slot contains</h3>
+      <table class="t"><tbody>
+        <tr><td><code>when</code></td><td>Thu 20:00 (best time for this audience)</td></tr>
+        <tr><td><code>platforms</code></td><td>Instagram, Facebook</td></tr>
+        <tr><td><code>pillar</code></td><td>Educational</td></tr>
+        <tr><td><code>format</code></td><td>Reel (15s)</td></tr>
+        <tr><td><code>topic</code></td><td>3 ways to style the linen summer dress</td></tr>
+        <tr><td><code>products</code></td><td>Linen dress (beige), straw hat</td></tr>
+        <tr><td><code>why</code></td><td>“Styling tips” is the top research opportunity</td></tr>
+      </tbody></table>
+    </div>
+    <div class="card"><h3>Campaigns</h3><p>A campaign (e.g. “Summer Collection”, “Eid Sale”) is a group of slots with a theme, date range, products and goal. When a campaign is created, the strategy agent:</p><ul><li>runs fresh research for that theme</li><li>plans a sequence: teaser → launch → showcase → reminder → last chance</li><li>spreads it across platforms and formats</li><li>keeps normal pillars running in the background</li></ul></div>
+  </div>
+</section>
+
+<!-- 09 -->
+<section class="sec" id="s-create">
+  <div class="sec-head"><span class="num">09</span><h2>Content creation: text, image, video</h2></div>
+  <p class="sec-sub">Three engines work together on one <b>content item</b>. A content item is one idea with a master caption, its media, and a version for each platform.</p>
+
+  <h3>A · Text engine</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">BRIEF</span><b>Slot + brain</b><span>topic, product facts, tone, language, CTA goal</span></div>
+      <div class="st"><span class="k">WRITE</span><b>Master caption</b><span>hook, body, call to action, several options</span></div>
+      <div class="st"><span class="k">ENRICH</span><b>Hashtags & CTA</b><span>researched hashtags, links, offers</span></div>
+      <div class="st"><span class="k">ADAPT</span><b>Per platform</b><span>length, tone, hashtags, mentions and links per network</span></div>
+    </div>
+  </div>
+  <p>Generates: post captions · product descriptions · promotional messages · educational posts · questions and engagement posts · hashtags · calls to action · platform-specific versions · video titles, descriptions and scripts.</p>
+  <div class="card" style="max-width:560px">
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>Generated Facebook post</b><span class="tag ai">AI generated</span></div>
+    <p><b>New Collection Alert!</b><br>Upgrade your everyday style with our latest summer collection. Beautiful designs, comfortable fabrics and styles you'll love. Find your perfect outfit today!</p>
+    <p style="color:var(--c-client)">#SummerFashion #WomensFashion #NewCollection #StyleInspiration</p>
+  </div>
+
+  <h3 style="margin-top:28px">B · Image engine</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">1</span><b>Analyze photos</b><span>category, colors, style, background</span></div>
+      <div class="st"><span class="k">2</span><b>Concepts</b><span>promo, lifestyle, carousel, quote or tip card</span></div>
+      <div class="st"><span class="k">3</span><b>Compose</b><span>real product cut-out + generated scene / template</span></div>
+      <div class="st"><span class="k">4</span><b>Brand it</b><span>logo, colors, fonts, promo text, price</span></div>
+      <div class="st"><span class="k">5</span><b>Resize</b><span>1:1 · 4:5 · 9:16 · 16:9 · 2:3 per platform</span></div>
+    </div>
+  </div>
+  <div class="callout warn"><b>Product fidelity rule:</b> real product photos are the reference and are composited, never redrawn. The AI may create backgrounds, scenes and layouts, but must not change the product's design, color, pattern or details. The quality gate compares the output with the original photo.</div>
+
+  <h3 style="margin-top:28px">C · Video engine</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">1</span><b>Analyze</b><span>product images + topic</span></div>
+      <div class="st"><span class="k">2</span><b>Concept</b><span>e.g. 15-second showcase</span></div>
+      <div class="st"><span class="k">3</span><b>Script & storyboard</b><span>scenes, on-screen text, timing</span></div>
+      <div class="st"><span class="k">4</span><b>Scenes</b><span>product images + motion (zoom, pan), template layouts</span></div>
+      <div class="st"><span class="k">5</span><b>Polish</b><span>transitions, licensed music, subtitles, overlays, optional voice</span></div>
+      <div class="st"><span class="k">6</span><b>Export</b><span>vertical 9:16 MP4 + cover image, sized per platform</span></div>
+    </div>
+  </div>
+  <p>Video types: product showcases · promotional videos · fashion lookbooks · slideshows from product images · short educational videos · product announcement reels. The renderer is template-based. AI-generated clips can be plugged in as another scene source.</p>
+
+  <h3 style="margin-top:28px">Platform adaptation</h3>
+  <p>The same idea is reshaped for each platform instead of copied everywhere:</p>
+  <table class="t">
+    <thead><tr><th>Platform</th><th>Caption style</th><th>Main media shapes</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Facebook Pages</td><td>Medium, conversational, links OK</td><td>1:1, 4:5, 9:16 reels</td><td>Links clickable in posts</td></tr>
+      <tr><td>Instagram</td><td>Hook first line, hashtags block</td><td>4:5 feed, 9:16 reels, carousels</td><td>Professional account required; links not clickable</td></tr>
+      <tr><td>TikTok</td><td>Short, trend-aware</td><td>9:16 video, photo posts</td><td>Preview & consent required before posting</td></tr>
+      <tr><td>YouTube</td><td>Title + description + tags</td><td>16:9 video, 9:16 Shorts</td><td>Video-first platform</td></tr>
+      <tr><td>LinkedIn</td><td>Professional, value-led</td><td>1:1, 4:5, documents, video</td><td>Fewer hashtags</td></tr>
+      <tr><td>Pinterest</td><td>Keyword-rich title + description</td><td>2:3 pins, video pins</td><td>Destination link per pin</td></tr>
+      <tr><td>Threads</td><td>Short, conversational</td><td>Text, image, video</td><td></td></tr>
+      <tr><td>X (Twitter)</td><td>Very short</td><td>16:9 / 1:1, short video</td><td>Character limit</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 10 -->
+<section class="sec" id="s-quality">
+  <div class="sec-head"><span class="num">10</span><h2>Quality gate</h2></div>
+  <p class="sec-sub">Every content item passes an automatic check before anyone sees it. Failed items go back for regeneration. Items that pass get a quality score, which Autopilot uses.</p>
+  <div class="grid g3">
+    <div class="card"><h3><span class="ic">🔎</span>Facts</h3><ul><li>Price, sizes and colors match the product library</li><li>No invented offers, discounts or claims</li><li>Product image unchanged from the original</li></ul></div>
+    <div class="card"><h3><span class="ic">🎨</span>Brand</h3><ul><li>Tone matches the brand kit</li><li>Banned words avoided</li><li>Logo and colors correct</li><li>Not too similar to recent posts</li></ul></div>
+    <div class="card"><h3><span class="ic">📐</span>Platform & safety</h3><ul><li>Dimensions, duration, file size and caption length are valid</li><li>Music licensed</li><li>No unsafe or sensitive content</li><li>Competitor content not copied</li></ul></div>
+  </div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">IN</span><b>Generated item</b><span>caption + media + variants</span></div>
+      <div class="st"><span class="k">CHECK</span><b>Rules + AI review</b><span>hard rules first, then AI reviewer</span></div>
+      <div class="st"><span class="k">SCORE</span><b>0–100 + reasons</b><span>shown to the user in the preview</span></div>
+      <div class="st"><span class="k">ROUTE</span><b>Pass → approval step</b><span>fail → regenerate (max tries), then flag to user</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="sec" id="s-modes">
+  <div class="sec-head"><span class="num">11</span><h2>Publishing modes: Approval & Autopilot</h2></div>
+  <p class="sec-sub">After the quality gate, the workspace's mode decides the route. Approval Mode keeps the user in control of every post. Autopilot publishes eligible posts on its own and reports afterwards.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 1060 370" role="img" aria-label="Routing between Approval mode and Autopilot mode">
+    <defs>
+      <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="amg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-ok)"/></marker>
+      <marker id="amr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-bad)"/></marker>
+    </defs>
+    <rect class="n-core" x="20" y="155" width="160" height="56" rx="10"/><text x="100" y="179" text-anchor="middle" class="t-b">Quality-checked</text><text x="100" y="196" text-anchor="middle" class="t-sm">content item</text>
+    <line class="ln" x1="180" y1="183" x2="211" y2="183" marker-end="url(#am)"/>
+    <polygon class="n-plain" points="215,183 285,128 355,183 285,238"/><text x="285" y="180" text-anchor="middle" class="t-b">Workspace</text><text x="285" y="197" text-anchor="middle" class="t-b">mode?</text>
+    <path class="ln" d="M285 128 V78 H406" marker-end="url(#am)"/><text x="294" y="104" class="t-mono">APPROVAL</text>
+    <path class="ln" d="M285 238 V318 H406" marker-end="url(#am)"/><text x="294" y="270" class="t-mono">AUTOPILOT</text>
+    <rect class="n-client" x="410" y="50" width="200" height="56" rx="10"/><text x="510" y="74" text-anchor="middle" class="t-b">Preview sent</text><text x="510" y="91" text-anchor="middle" class="t-sm">Telegram + dashboard inbox</text>
+    <line class="ln" x1="610" y1="78" x2="656" y2="78" marker-end="url(#am)"/>
+    <rect class="n-client" x="660" y="50" width="190" height="56" rx="10"/><text x="755" y="74" text-anchor="middle" class="t-b">User decides</text><text x="755" y="91" text-anchor="middle" class="t-sm">Approve · Edit · Reject</text>
+    <path class="ln-ok" d="M850 78 H965 V151" marker-end="url(#amg)"/><text x="868" y="70" class="t-mono">approved</text>
+    <line class="ln" x1="755" y1="106" x2="755" y2="146" marker-end="url(#am)"/>
+    <rect class="n-warn" x="660" y="150" width="190" height="50" rx="10"/><text x="755" y="171" text-anchor="middle" class="t-b">Edit / Reject</text><text x="755" y="187" text-anchor="middle" class="t-sm">AI regenerates or discards</text>
+    <path class="ln-d" d="M660 175 H560 V110" marker-end="url(#am)"/><text x="566" y="168" class="t-mono">new version</text>
+    <rect class="n-core" x="410" y="290" width="200" height="56" rx="10"/><text x="510" y="314" text-anchor="middle" class="t-b">Autopilot rules</text><text x="510" y="331" text-anchor="middle" class="t-sm">score · type · platform allowed?</text>
+    <path class="ln-bad" d="M460 290 V110" marker-end="url(#amr)"/><text x="468" y="230" class="t-mono" style="fill:var(--c-bad)">not eligible →</text><text x="468" y="244" class="t-mono" style="fill:var(--c-bad)">ask the user</text>
+    <path class="ln-ok" d="M610 318 H870 V190 H886" marker-end="url(#amg)"/><text x="640" y="310" class="t-mono" style="fill:var(--c-ok)">eligible</text>
+    <rect class="n-core" x="890" y="155" width="150" height="56" rx="10"/><text x="965" y="179" text-anchor="middle" class="t-b">Publishing queue</text><text x="965" y="196" text-anchor="middle" class="t-sm">scheduled time</text>
+    <line class="ln" x1="965" y1="211" x2="965" y2="286" marker-end="url(#am)"/>
+    <rect class="n-data" x="890" y="290" width="150" height="56" rx="10"/><text x="965" y="314" text-anchor="middle" class="t-b">Telegram report</text><text x="965" y="331" text-anchor="middle" class="t-sm">published ✓ / failed</text>
+  </svg>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3><span class="tag client">APPROVAL MODE</span> user controlled</h3><ol><li>AI researches and generates content</li><li>Content is sent to Telegram (and the dashboard inbox)</li><li>User reviews the text, image or video</li><li>User approves, edits or rejects</li><li>Approved content enters the publishing queue</li><li>The system publishes and reports the result</li></ol></div>
+    <div class="card"><h3><span class="tag ok">AUTOPILOT MODE</span> automated</h3><ol><li>AI researches content opportunities</li><li>AI generates text, images and videos</li><li>The quality gate checks content and publishing rules</li><li>Eligible content enters the publishing queue</li><li>The scheduler publishes at the selected time</li><li>Telegram sends the user a publishing report</li></ol></div>
+  </div>
+  <div class="callout info"><b>Per platform, not global.</b> Mode and Autopilot rules are stored per workspace and per platform. A platform that requires its own preview-and-consent step before posting (such as TikTok) always shows that step inside ContentBee, whatever the mode. The user can pause all automation at any time from the dashboard or Telegram.</div>
+</section>
+
+<!-- 12 -->
+<section class="sec" id="s-telegram">
+  <div class="sec-head"><span class="num">12</span><h2>Telegram assistant</h2></div>
+  <p class="sec-sub">Telegram is the everyday channel between the owner and the AI. Previews, approvals and status updates come there, and the owner can give instructions in normal language.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 1060 590" role="img" aria-label="Telegram approval sequence">
+    <defs>
+      <marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="sqh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+    </defs>
+    <!-- actors -->
+    <rect class="n-client" x="40" y="16" width="150" height="44" rx="10"/><text x="115" y="43" text-anchor="middle" class="t-b">Owner (Telegram)</text>
+    <rect class="n-core" x="265" y="16" width="150" height="44" rx="10"/><text x="340" y="43" text-anchor="middle" class="t-b">Bot service</text>
+    <rect class="n-client" x="490" y="16" width="150" height="44" rx="10"/><text x="565" y="43" text-anchor="middle" class="t-b">Approval service</text>
+    <rect class="n-ai" x="700" y="16" width="150" height="44" rx="10"/><text x="775" y="43" text-anchor="middle" class="t-b">Content studio</text>
+    <rect class="n-core" x="895" y="16" width="150" height="44" rx="10"/><text x="970" y="43" text-anchor="middle" class="t-b">Publishing engine</text>
+    <line class="ln-d" x1="115" y1="60" x2="115" y2="580"/><line class="ln-d" x1="340" y1="60" x2="340" y2="580"/><line class="ln-d" x1="565" y1="60" x2="565" y2="580"/><line class="ln-d" x1="775" y1="60" x2="775" y2="580"/><line class="ln-d" x1="970" y1="60" x2="970" y2="580"/>
+    <!-- messages -->
+    <line class="ln" x1="563" y1="100" x2="344" y2="100" marker-end="url(#sq)"/><text x="452" y="93" text-anchor="middle" class="t-sm">post ready (post id, workspace)</text>
+    <line class="ln-h" x1="338" y1="140" x2="119" y2="140" marker-end="url(#sqh)"/><text x="228" y="117" text-anchor="middle" class="t-sm">preview: media + caption</text><text x="228" y="132" text-anchor="middle" class="t-mono">[Approve] [Edit] [Reject]</text>
+    <line class="ln-h" x1="117" y1="180" x2="336" y2="180" marker-end="url(#sqh)"/><text x="228" y="173" text-anchor="middle" class="t-sm">taps Approve</text>
+    <rect class="n-warn" x="350" y="196" width="196" height="44" rx="8"/><text x="448" y="214" text-anchor="middle" class="t-b" style="font-size:11.5px">Verify before acting</text><text x="448" y="230" text-anchor="middle" class="t-sm">TG user ↔ workspace ↔ role</text>
+    <line class="ln" x1="342" y1="262" x2="561" y2="262" marker-end="url(#sq)"/><text x="452" y="255" text-anchor="middle" class="t-sm">approve(post, user)</text>
+    <line class="ln" x1="567" y1="298" x2="966" y2="298" marker-end="url(#sq)"/><text x="767" y="291" text-anchor="middle" class="t-sm">schedule at best time</text>
+    <line class="ln" x1="968" y1="334" x2="344" y2="334" marker-end="url(#sq)"/><text x="655" y="327" text-anchor="middle" class="t-sm">published ✓ (post URL) / failed (reason)</text>
+    <line class="ln-h" x1="338" y1="370" x2="119" y2="370" marker-end="url(#sqh)"/><text x="228" y="363" text-anchor="middle" class="t-sm">“Published on Instagram ✓”</text>
+    <!-- alt -->
+    <rect x="30" y="396" width="1020" height="180" rx="10" fill="none" stroke="var(--line2)" stroke-dasharray="6 4"/>
+    <rect x="30" y="396" width="120" height="22" rx="6" fill="var(--bg2)" stroke="var(--line2)"/><text x="90" y="411" text-anchor="middle" class="t-mono">OR: free-text edit</text>
+    <line class="ln-h" x1="117" y1="440" x2="336" y2="440" marker-end="url(#sqh)"/><text x="228" y="433" text-anchor="middle" class="t-sm">“more professional tone”</text>
+    <line class="ln" x1="342" y1="476" x2="771" y2="476" marker-end="url(#sq)"/><text x="556" y="469" text-anchor="middle" class="t-sm">AI interprets instruction → regenerate(post, changes)</text>
+    <line class="ln" x1="773" y1="512" x2="344" y2="512" marker-end="url(#sq)"/><text x="556" y="505" text-anchor="middle" class="t-sm">new version (quality-checked)</text>
+    <line class="ln-h" x1="338" y1="548" x2="119" y2="548" marker-end="url(#sqh)"/><text x="228" y="541" text-anchor="middle" class="t-sm">new preview + buttons</text>
+  </svg>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>What the bot handles</h3><ul><li>New post notifications with preview</li><li>Approve / Reject / Edit buttons</li><li>Caption editing (reply with new text)</li><li>“Another image” / “another video” requests</li><li>Free-text instructions to change a post or create a new one</li><li>Publishing status (published, failed, needs reconnect)</li><li>Daily and weekly content reports</li><li>Pause / resume automation</li></ul></div>
+    <div class="card"><h3>How instructions are understood</h3><p>Each message goes to the AI with the workspace's brain and the post it refers to. The AI classifies the intent and calls the matching action:</p>
+      <table class="t"><tbody>
+        <tr><td><code>edit_post</code></td><td>“make the caption shorter”</td></tr>
+        <tr><td><code>new_media</code></td><td>“try another image with a beach background”</td></tr>
+        <tr><td><code>create_post</code></td><td>“create a post about our Eid offer”</td></tr>
+        <tr><td><code>schedule</code></td><td>“post this tomorrow at 8pm”</td></tr>
+        <tr><td><code>automation</code></td><td>“pause everything until Monday”</td></tr>
+        <tr><td><code>report</code></td><td>“how did last week go?”</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+  <div class="callout warn"><b>Security binding:</b> a Telegram account is linked to a workspace with a one-time code. Every button press and message is checked again (Telegram user → member → workspace → role) before anything happens. One Telegram account can never approve another business's content. Callback data contains only an opaque short-lived token, never raw IDs that could be guessed.</div>
+</section>
+
+<!-- 13 connect -->
+<section class="sec" id="s-connect">
+  <div class="sec-head"><span class="num">13</span><h2>Connecting social accounts</h2></div>
+  <p class="sec-sub">Before ContentBee can post anything, the owner connects each social account once. ContentBee never asks for or stores social media passwords. The owner logs in on the platform's own page and gives ContentBee permission to post. This is the official OAuth method every platform uses.</p>
+
+  <h3>The connection flow, step by step</h3>
+  <div class="diagram">
+  <svg viewBox="0 0 1060 620" role="img" aria-label="OAuth connection sequence between user, dashboard, ContentBee account connector and the social platform">
+    <defs>
+      <marker id="cn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="cnh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+    </defs>
+    <rect class="n-client" x="45" y="16" width="150" height="44" rx="10"/><text x="120" y="43" text-anchor="middle" class="t-b">Business owner</text>
+    <rect class="n-client" x="295" y="16" width="170" height="44" rx="10"/><text x="380" y="43" text-anchor="middle" class="t-b">ContentBee dashboard</text>
+    <rect class="n-warn" x="565" y="16" width="150" height="44" rx="10"/><text x="640" y="43" text-anchor="middle" class="t-b">Account connector</text>
+    <rect class="n-ext" x="845" y="16" width="150" height="44" rx="10"/><text x="920" y="38" text-anchor="middle" class="t-b">Social platform</text><text x="920" y="53" text-anchor="middle" class="t-sm">login & permission page</text>
+    <line class="ln-d" x1="120" y1="60" x2="120" y2="605"/><line class="ln-d" x1="380" y1="60" x2="380" y2="605"/><line class="ln-d" x1="640" y1="60" x2="640" y2="605"/><line class="ln-d" x1="920" y1="60" x2="920" y2="605"/>
+
+    <text x="20" y="104" class="t-mono">1</text><line class="ln-h" x1="122" y1="100" x2="376" y2="100" marker-end="url(#cnh)"/><text x="250" y="93" text-anchor="middle" class="t-sm">clicks “Connect Instagram”</text>
+    <text x="20" y="142" class="t-mono">2</text><line class="ln" x1="382" y1="138" x2="636" y2="138" marker-end="url(#cn)"/><text x="510" y="131" text-anchor="middle" class="t-sm">start connection (workspace, platform)</text>
+    <text x="20" y="180" class="t-mono">3</text><line class="ln" x1="638" y1="176" x2="124" y2="176" marker-end="url(#cn)"/><text x="380" y="169" text-anchor="middle" class="t-sm">redirect to the platform's login page · asks for posting permissions · secret “state” code</text>
+    <text x="20" y="218" class="t-mono">4</text><line class="ln-h" x1="122" y1="214" x2="916" y2="214" marker-end="url(#cnh)"/><text x="520" y="207" text-anchor="middle" class="t-sm">owner logs in on the platform itself and taps “Allow”</text>
+    <text x="20" y="256" class="t-mono">5</text><line class="ln" x1="918" y1="252" x2="644" y2="252" marker-end="url(#cn)"/><text x="780" y="245" text-anchor="middle" class="t-sm">callback: one-time code + state</text>
+    <rect class="n-warn" x="650" y="262" width="170" height="28" rx="8"/><text x="735" y="281" text-anchor="middle" class="t-sm" style="fill:var(--ink)">check state matches</text>
+    <text x="20" y="322" class="t-mono">6</text><line class="ln" x1="642" y1="318" x2="916" y2="318" marker-end="url(#cn)"/><text x="780" y="311" text-anchor="middle" class="t-sm">exchange code (server to server)</text>
+    <line class="ln" x1="918" y1="352" x2="644" y2="352" marker-end="url(#cn)"/><text x="780" y="345" text-anchor="middle" class="t-sm">access token + refresh token</text>
+    <text x="20" y="390" class="t-mono">7</text><line class="ln" x1="642" y1="386" x2="916" y2="386" marker-end="url(#cn)"/><text x="780" y="379" text-anchor="middle" class="t-sm">which Pages / accounts can I post to?</text>
+    <line class="ln" x1="918" y1="420" x2="644" y2="420" marker-end="url(#cn)"/><text x="780" y="413" text-anchor="middle" class="t-sm">list of Pages, profiles, boards, channels</text>
+    <text x="20" y="458" class="t-mono">8</text><line class="ln" x1="638" y1="454" x2="384" y2="454" marker-end="url(#cn)"/><text x="510" y="447" text-anchor="middle" class="t-sm">“choose which account to connect”</text>
+    <text x="20" y="496" class="t-mono">9</text><line class="ln-h" x1="122" y1="492" x2="376" y2="492" marker-end="url(#cnh)"/><text x="250" y="485" text-anchor="middle" class="t-sm">picks “Fashion Store” Page</text>
+    <line class="ln" x1="382" y1="514" x2="636" y2="514" marker-end="url(#cn)"/>
+    <rect class="n-ok" x="650" y="500" width="250" height="50" rx="8"/><text x="775" y="521" text-anchor="middle" class="t-b" style="font-size:12px">Save SocialAccount</text><text x="775" y="538" text-anchor="middle" class="t-sm">tokens encrypted · capabilities · status</text>
+    <text x="20" y="584" class="t-mono">10</text><line class="ln-h" x1="378" y1="580" x2="124" y2="580" marker-end="url(#cnh)"/><text x="250" y="573" text-anchor="middle" class="t-sm">“Instagram connected ✓”</text>
+  </svg>
+  <div class="cap">The same 10 steps work for every platform. Only the login page, the permissions asked for, and the account list differ.</div>
+  </div>
+
+  <h3>What is connected on each platform</h3>
+  <table class="t">
+    <thead><tr><th>Platform</th><th>Owner logs in with</th><th>What gets connected</th><th>Must have</th></tr></thead>
+    <tbody>
+      <tr><td><b>Facebook</b></td><td>Facebook (Meta) login</td><td>A Facebook Page</td><td>Admin role on the Page</td></tr>
+      <tr><td><b>Instagram</b></td><td>Facebook or Instagram login</td><td>Instagram professional account</td><td>Business or Creator account (personal accounts can't be posted to by apps)</td></tr>
+      <tr><td><b>Threads</b></td><td>Threads / Instagram login</td><td>Threads profile</td><td>Threads profile linked to Instagram</td></tr>
+      <tr><td><b>TikTok</b></td><td>TikTok login</td><td>TikTok account</td><td>Any account; public posting needs ContentBee's app to pass TikTok's audit</td></tr>
+      <tr><td><b>YouTube</b></td><td>Google login</td><td>A YouTube channel</td><td>Channel owner or manager</td></tr>
+      <tr><td><b>LinkedIn</b></td><td>LinkedIn login</td><td>Personal profile and/or Company Page</td><td>Admin role for Company Pages</td></tr>
+      <tr><td><b>Pinterest</b></td><td>Pinterest login</td><td>Pinterest account + a chosen board</td><td>Business account recommended</td></tr>
+      <tr><td><b>X</b></td><td>X login</td><td>X account</td><td>ContentBee must hold a paid X API plan</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="margin-top:26px">Keeping connections alive</h3>
+  <p>Platform tokens expire. The account connector keeps them healthy so posts don't fail without warning:</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">DAILY</span><b>Health check</b><span>a light test call per account: is the token still valid, are permissions still granted?</span></div>
+      <div class="st"><span class="k">BEFORE EXPIRY</span><b>Auto-refresh</b><span>the refresh token gets a new access token in the background. The owner sees nothing.</span></div>
+      <div class="st"><span class="k">BEFORE EACH POST</span><b>Pre-flight</b><span>token checked again right before upload, refreshed if needed</span></div>
+      <div class="st"><span class="k">IF IT FAILS</span><b>Needs reconnect</b><span>publishing for that account pauses; Telegram alert with a one-tap “Reconnect” link</span></div>
+      <div class="st"><span class="k">AFTER RECONNECT</span><b>Resume</b><span>paused posts are rescheduled automatically</span></div>
+    </div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h4>Why a connection breaks</h4><ul><li>Owner changed their password</li><li>Owner removed ContentBee's access in platform settings</li><li>Owner lost admin role on the Page</li><li>Token not used or refreshed for a long time</li><li>Platform security check</li></ul></div>
+    <div class="card"><h4>What is stored</h4><ul><li>Access & refresh tokens, encrypted</li><li>Account ID, name and picture</li><li>Permissions granted</li><li>Capabilities (which formats can be posted)</li><li>Status: connected / expiring / needs reconnect</li></ul></div>
+    <div class="card"><h4>What is never stored</h4><ul><li>Social media passwords</li><li>Private messages</li><li>Data from accounts the owner didn't pick</li></ul></div>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="sec" id="s-publish">
+  <div class="sec-head"><span class="num">14</span><h2>Publishing engine</h2></div>
+  <p class="sec-sub">There is one central content manager plus a thin adapter for each platform. Adapters only translate format and handle API details. They never create content.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 1100 400" role="img" aria-label="Publishing engine: content item to adapters to queue to platform APIs">
+    <defs>
+      <marker id="pb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="pbh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+    </defs>
+    <rect class="n-core" x="20" y="150" width="180" height="104" rx="12"/><text x="110" y="178" text-anchor="middle" class="t-h">Approved</text><text x="110" y="196" text-anchor="middle" class="t-h">content item</text><text x="110" y="218" text-anchor="middle" class="t-sm">captions per platform</text><text x="110" y="234" text-anchor="middle" class="t-sm">media · schedule</text>
+    <g class="ads">
+      <path class="ln" d="M200 202 C230 202 230 57 256 57"/><path class="ln" d="M200 202 C230 202 230 99 256 99"/><path class="ln" d="M200 202 C230 202 230 141 256 141"/><path class="ln" d="M200 202 C230 202 230 183 256 183"/>
+      <path class="ln" d="M200 202 C230 202 230 225 256 225"/><path class="ln" d="M200 202 C230 202 230 267 256 267"/><path class="ln" d="M200 202 C230 202 230 309 256 309"/><path class="ln" d="M200 202 C230 202 230 351 256 351"/>
+      <rect class="n-plain" x="260" y="40" width="170" height="34" rx="8"/><text x="345" y="62" text-anchor="middle" class="t-b">Facebook adapter</text>
+      <rect class="n-plain" x="260" y="82" width="170" height="34" rx="8"/><text x="345" y="104" text-anchor="middle" class="t-b">Instagram adapter</text>
+      <rect class="n-plain" x="260" y="124" width="170" height="34" rx="8"/><text x="345" y="146" text-anchor="middle" class="t-b">TikTok adapter</text>
+      <rect class="n-plain" x="260" y="166" width="170" height="34" rx="8"/><text x="345" y="188" text-anchor="middle" class="t-b">YouTube adapter</text>
+      <rect class="n-plain" x="260" y="208" width="170" height="34" rx="8"/><text x="345" y="230" text-anchor="middle" class="t-b">LinkedIn adapter</text>
+      <rect class="n-plain" x="260" y="250" width="170" height="34" rx="8"/><text x="345" y="272" text-anchor="middle" class="t-b">Pinterest adapter</text>
+      <rect class="n-plain" x="260" y="292" width="170" height="34" rx="8"/><text x="345" y="314" text-anchor="middle" class="t-b">Threads adapter</text>
+      <rect class="n-plain" x="260" y="334" width="170" height="34" rx="8"/><text x="345" y="356" text-anchor="middle" class="t-b">X adapter</text>
+      <path class="ln" d="M430 57 C460 57 460 202 486 202"/><path class="ln" d="M430 99 C460 99 460 202 486 202"/><path class="ln" d="M430 141 C460 141 460 202 486 202"/><path class="ln" d="M430 183 C460 183 460 202 486 202"/>
+      <path class="ln" d="M430 225 C460 225 460 202 486 202"/><path class="ln" d="M430 267 C460 267 460 202 486 202"/><path class="ln" d="M430 309 C460 309 460 202 486 202"/><path class="ln" d="M430 351 C460 351 460 202 486 202"/>
+    </g>
+    <rect class="n-core" x="490" y="130" width="200" height="144" rx="12"/><text x="590" y="158" text-anchor="middle" class="t-h">Publishing queue</text>
+    <text x="590" y="182" text-anchor="middle" class="t-sm">waits for scheduled time</text><text x="590" y="200" text-anchor="middle" class="t-sm">uploads media (chunked)</text><text x="590" y="218" text-anchor="middle" class="t-sm">polls processing status</text><text x="590" y="236" text-anchor="middle" class="t-sm">retries with backoff</text><text x="590" y="254" text-anchor="middle" class="t-sm">respects rate limits</text>
+    <line class="ln-h" x1="690" y1="202" x2="736" y2="202" marker-end="url(#pbh)"/>
+    <rect class="n-ext" x="740" y="150" width="150" height="104" rx="12"/><text x="815" y="186" text-anchor="middle" class="t-b">Official</text><text x="815" y="204" text-anchor="middle" class="t-b">platform APIs</text><text x="815" y="226" text-anchor="middle" class="t-sm">per connected account</text>
+    <line class="ln" x1="890" y1="202" x2="926" y2="202" marker-end="url(#pb)"/>
+    <rect class="n-data" x="930" y="150" width="150" height="104" rx="12"/><text x="1005" y="186" text-anchor="middle" class="t-b">Post results</text><text x="1005" y="206" text-anchor="middle" class="t-sm">status · URL · error</text><text x="1005" y="222" text-anchor="middle" class="t-sm">→ Telegram report</text><text x="1005" y="238" text-anchor="middle" class="t-sm">→ analytics</text>
+    <rect class="n-warn" x="490" y="314" width="400" height="54" rx="10"/><text x="690" y="337" text-anchor="middle" class="t-b">Account connector</text><text x="690" y="354" text-anchor="middle" class="t-sm">OAuth per platform · encrypted tokens · auto refresh · reconnect alerts</text>
+    <line class="ln-d" x1="590" y1="314" x2="590" y2="278" marker-end="url(#pb)"/><line class="ln-d" x1="815" y1="314" x2="815" y2="258" marker-end="url(#pb)"/>
+  </svg>
+  </div>
+  <h3>Target platform coverage</h3>
+  <table class="t">
+    <thead><tr><th>Platform</th><th>Text</th><th>Image</th><th>Video</th><th>Access requirement</th></tr></thead>
+    <tbody>
+      <tr><td>Facebook Pages</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Page admin + app review</td></tr>
+      <tr><td>Instagram</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Professional (business/creator) account; format limits</td></tr>
+      <tr><td>TikTok</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Audited app for public posting (unaudited = private only); in-app preview & consent</td></tr>
+      <tr><td>YouTube</td><td class="p">Title / description</td><td class="p">Thumbnail only</td><td class="y">Yes</td><td>Video upload via Data API (community posts are not available through the API)</td></tr>
+      <tr><td>LinkedIn</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Posts API permissions; publishing access is separate from social-data access</td></tr>
+      <tr><td>Pinterest</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Business account recommended</td></tr>
+      <tr><td>Threads</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Threads API permissions</td></tr>
+      <tr><td>X (Twitter)</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Paid API tier limits</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:10px"><small>These are target capabilities. Each platform has its own API, account requirements, permissions, media restrictions and app-review process, so not every account can publish every format. “Caption” = text is published together with a photo or video, because that platform has no text-only posts. See <a href="#s-upload">§15</a> for exactly how each upload works.</small></p>
+  <h3 style="margin-top:22px">What the engine must handle</h3>
+  <div class="grid g3">
+    <div class="card"><h4>Connections</h4><p>A separate OAuth connection per platform, token expiry and refresh, and accounts disconnected by the user or the platform.</p></div>
+    <div class="card"><h4>Media rules</h4><p>Different dimensions, file sizes, durations and formats. The adapter checks these before upload, and the quality gate has already checked them once.</p></div>
+    <div class="card"><h4>Status tracking</h4><p>Every post is tracked as succeeded, failed or still processing (video uploads often process asynchronously).</p></div>
+    <div class="card"><h4>App reviews</h4><p>Some platforms require app review or business verification. Until then, an adapter can work in limited mode (e.g. private posting).</p></div>
+    <div class="card"><h4>API gaps</h4><p>Some features users can do manually aren't available in the API. The adapter shows the platform's real capabilities to the UI.</p></div>
+    <div class="card"><h4>Idempotency</h4><p>Each publish job has a unique key, so a retry never creates a duplicate post.</p></div>
+  </div>
+</section>
+
+<!-- 15 upload -->
+<section class="sec" id="s-upload">
+  <div class="sec-head"><span class="num">15</span><h2>Auto-upload: how text, photos and videos reach each platform</h2></div>
+  <p class="sec-sub">When a post's scheduled time arrives, no person is involved. A background publish job wakes up and uploads the text, photos or video to each connected account through that platform's official API. This section shows exactly what happens.</p>
+
+  <h3>What happens at the scheduled time</h3>
+  <div class="diagram">
+  <svg viewBox="0 0 1100 305" role="img" aria-label="Automatic upload pipeline from scheduler to published post">
+    <defs>
+      <marker id="up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="upr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-bad)"/></marker>
+    </defs>
+    <rect class="n-plain" x="10" y="40" width="120" height="70" rx="10"/><text x="70" y="66" text-anchor="middle" class="t-b">⏰ Scheduler</text><text x="70" y="84" text-anchor="middle" class="t-sm">Tue 20:00</text><text x="70" y="98" text-anchor="middle" class="t-sm">starts job</text>
+    <rect class="n-warn" x="160" y="40" width="130" height="70" rx="10"/><text x="225" y="62" text-anchor="middle" class="t-b">1 · Check</text><text x="225" y="80" text-anchor="middle" class="t-sm">account connected?</text><text x="225" y="94" text-anchor="middle" class="t-sm">token fresh?</text>
+    <rect class="n-ai" x="320" y="40" width="140" height="70" rx="10"/><text x="390" y="62" text-anchor="middle" class="t-b">2 · Prepare</text><text x="390" y="80" text-anchor="middle" class="t-sm">resize, compress,</text><text x="390" y="94" text-anchor="middle" class="t-sm">convert per platform</text>
+    <rect class="n-core" x="490" y="40" width="140" height="70" rx="10"/><text x="560" y="62" text-anchor="middle" class="t-b">3 · Upload media</text><text x="560" y="80" text-anchor="middle" class="t-sm">send file or give</text><text x="560" y="94" text-anchor="middle" class="t-sm">a temporary link</text>
+    <rect class="n-core" x="660" y="40" width="130" height="70" rx="10"/><text x="725" y="62" text-anchor="middle" class="t-b">4 · Wait</text><text x="725" y="80" text-anchor="middle" class="t-sm">platform processes;</text><text x="725" y="94" text-anchor="middle" class="t-sm">asks “ready?” ↻</text>
+    <rect class="n-core" x="820" y="40" width="130" height="70" rx="10"/><text x="885" y="62" text-anchor="middle" class="t-b">5 · Publish</text><text x="885" y="80" text-anchor="middle" class="t-sm">create the post</text><text x="885" y="94" text-anchor="middle" class="t-sm">with caption</text>
+    <rect class="n-ok" x="980" y="40" width="110" height="70" rx="10"/><text x="1035" y="62" text-anchor="middle" class="t-b">6 · Confirm</text><text x="1035" y="80" text-anchor="middle" class="t-sm">save post link</text><text x="1035" y="94" text-anchor="middle" class="t-sm">→ Telegram ✓</text>
+    <line class="ln-h" x1="130" y1="75" x2="156" y2="75" marker-end="url(#up)"/><line class="ln-h" x1="290" y1="75" x2="316" y2="75" marker-end="url(#up)"/><line class="ln-h" x1="460" y1="75" x2="486" y2="75" marker-end="url(#up)"/><line class="ln-h" x1="630" y1="75" x2="656" y2="75" marker-end="url(#up)"/><line class="ln-h" x1="790" y1="75" x2="816" y2="75" marker-end="url(#up)"/><line class="ln-h" x1="950" y1="75" x2="976" y2="75" marker-end="url(#up)"/>
+    <!-- failure lane -->
+    <rect class="n-bad" x="420" y="210" width="280" height="60" rx="10"/><text x="560" y="234" text-anchor="middle" class="t-b">Something failed?</text><text x="560" y="252" text-anchor="middle" class="t-sm">retry with waiting time · max 3 tries</text>
+    <path class="ln-bad" d="M225 110 V240 H416" marker-end="url(#upr)"/><text x="235" y="200" class="t-mono" style="fill:var(--c-bad)">token invalid → reconnect alert</text>
+    <path class="ln-bad" d="M560 110 V206" marker-end="url(#upr)"/>
+    <path class="ln-bad" d="M725 110 V160 H600 V206" marker-end="url(#upr)"/>
+    <path class="ln-bad" d="M885 110 V240 H704" marker-end="url(#upr)"/><text x="560" y="292" text-anchor="middle" class="t-mono" style="fill:var(--c-bad)">after the last try → Telegram: failed + reason</text>
+  </svg>
+  <div class="cap">One job runs per platform. A post going to Facebook, Instagram and TikTok becomes 3 independent jobs, so one platform failing never blocks the others.</div>
+  </div>
+
+  <h3>Two ways a file reaches a platform</h3>
+  <div class="grid g2">
+    <div class="card"><h3><span class="ic">🔗</span>Platform pulls it (link)</h3><p>ContentBee keeps every photo and video in its own media storage. For some platforms it creates a <b>temporary private link</b> that expires after a few minutes. The platform downloads the file from that link.</p><p><small>Used by Instagram, Threads, Facebook photos, Pinterest images, TikTok (pull mode).</small></p></div>
+    <div class="card"><h3><span class="ic">⬆️</span>ContentBee pushes it (upload)</h3><p>For others, ContentBee sends the file bytes directly. Big videos are cut into <b>chunks</b> (for example 5–10 MB each) and sent piece by piece, so a weak connection or a failed chunk only resends that piece.</p><p><small>Used by YouTube, LinkedIn, X, Facebook videos, TikTok (upload mode), Pinterest videos.</small></p></div>
+  </div>
+
+  <h3 style="margin-top:26px">Text, photo and video posts</h3>
+  <div class="grid g3">
+    <div class="card"><h3><span class="ic">✍️</span>Text post</h3>
+      <ol><li>Take this platform's caption version</li><li>Check length and hashtag limits, cut if needed</li><li>Add the link (where links are clickable)</li><li>One API call creates the post</li><li>Save the post ID and link</li></ol>
+      <p><small>Text-only posts work on Facebook, LinkedIn, Threads and X. Instagram, TikTok, YouTube and Pinterest always need an image or video, so text goes in as the caption, title or description.</small></p></div>
+    <div class="card"><h3><span class="ic">🖼️</span>Photo post</h3>
+      <ol><li>Pick the right size version (1:1, 4:5, 2:3…)</li><li>Convert to JPG/PNG under the size limit</li><li>Upload the photo or give a temporary link</li><li>For carousels: upload each photo, then group them</li><li>Create the post with the caption and the uploaded photo(s)</li></ol>
+      <p><small>Carousels (several photos in one post) work on Facebook, Instagram, LinkedIn, Threads and TikTok photo mode.</small></p></div>
+    <div class="card"><h3><span class="ic">🎬</span>Video post</h3>
+      <ol><li>Pick the right shape (9:16 reel, 16:9, 1:1)</li><li>Convert to standard MP4 (H.264 + AAC), within duration and size limits</li><li>Upload in chunks or give a temporary link</li><li><b>Wait</b>: the platform processes the video (seconds to minutes)</li><li>Publish with caption, cover image, title (YouTube)</li></ol>
+      <p><small>Video is the only type with a real “processing” wait. The job keeps checking until the platform says it's ready.</small></p></div>
+  </div>
+
+  <h3 style="margin-top:26px">Exactly how each platform's adapter uploads</h3>
+  <p>Each adapter follows its platform's official API steps. The rest of ContentBee only says “publish this item to this account”. When a platform changes its API, only that adapter changes.</p>
+  <table class="t">
+    <thead><tr><th>Platform</th><th>Text</th><th>Photo</th><th>Video</th></tr></thead>
+    <tbody>
+      <tr><td><b>Facebook Page</b><br><small>Graph API</small></td><td>Create a feed post with message + link</td><td>Upload photo (file or link) to the Page with caption. Carousel: upload photos unpublished, then one post that attaches them</td><td>Video/Reel upload session: <code>start → upload → finish</code> with description</td></tr>
+      <tr><td><b>Instagram</b><br><small>Graph API</small></td><td>Caption only (needs media)</td><td><code>1</code> create media container with image link + caption → <code>2</code> publish container. Carousel: one container per photo, then a carousel container</td><td><code>1</code> create REELS container with video link → <code>2</code> check status until <code>FINISHED</code> → <code>3</code> publish</td></tr>
+      <tr><td><b>Threads</b><br><small>Threads API</small></td><td>Create TEXT container → publish</td><td>Create IMAGE container (link) → publish</td><td>Create VIDEO container → wait until ready → publish</td></tr>
+      <tr><td><b>TikTok</b><br><small>Content Posting API</small></td><td>Caption only (needs media)</td><td>Photo post from links (photo mode)</td><td><code>1</code> read creator's allowed privacy options → <code>2</code> init post (upload or pull from link) → <code>3</code> send chunks → <code>4</code> check publish status. The user must have seen the preview and agreed inside ContentBee</td></tr>
+      <tr><td><b>YouTube</b><br><small>Data API</small></td><td>Title + description only</td><td>Not supported as posts (thumbnail only)</td><td>Resumable upload of the video with title, description, tags, privacy → set custom thumbnail. Vertical short videos appear as Shorts</td></tr>
+      <tr><td><b>LinkedIn</b><br><small>Posts API</small></td><td>Create post with commentary</td><td><code>1</code> register image upload → <code>2</code> PUT file → <code>3</code> create post with the image ID</td><td><code>1</code> register video upload → <code>2</code> upload parts → <code>3</code> finalize → <code>4</code> create post</td></tr>
+      <tr><td><b>Pinterest</b><br><small>API v5</small></td><td>Title + description only</td><td>Create Pin on chosen board with image link, title, description, destination link</td><td><code>1</code> register media → <code>2</code> upload file → <code>3</code> wait until processed → <code>4</code> create Pin with media ID</td></tr>
+      <tr><td><b>X</b><br><small>API v2</small></td><td>Create post with text</td><td>Upload media → create post with media IDs (up to 4 images)</td><td>Chunked media upload <code>init → append → finalize</code> → wait for processing → create post</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:8px"><small>Steps follow each platform's official API at the time of writing. Exact endpoints and limits are kept inside the adapter and checked against current platform documentation when it is built.</small></p>
+
+  <h3 style="margin-top:26px">Worked example: one reel to Instagram</h3>
+  <div class="diagram">
+    <div class="flow v" style="max-width:780px;margin:0 auto">
+      <div class="st"><span class="k">19:58:00 · PREPARE</span><b>Reel file ready</b><span>reel.mp4 (9:16, 15s, H.264) already rendered by the video engine and stored in media storage</span></div>
+      <div class="st"><span class="k">20:00:00 · CHECK</span><b>Job starts</b><span>Instagram account connected ✓, token valid ✓, still approved ✓</span></div>
+      <div class="st"><span class="k">20:00:01 · LINK</span><b>Temporary link created</b><span>private link to reel.mp4 that expires in 15 minutes</span></div>
+      <div class="st"><span class="k">20:00:02 · CONTAINER</span><b>“Here is a reel”</b><span>adapter sends the link + Instagram caption + cover frame → Instagram replies with a container ID</span></div>
+      <div class="st"><span class="k">20:00:05 → 20:00:41 · WAIT</span><b>Instagram processes the video</b><span>adapter asks “ready?” every 5 seconds: IN_PROGRESS … IN_PROGRESS … FINISHED</span></div>
+      <div class="st"><span class="k">20:00:42 · PUBLISH</span><b>Publish container</b><span>Instagram returns the new post ID</span></div>
+      <div class="st"><span class="k">20:00:43 · CONFIRM</span><b>Saved & reported</b><span>post link saved, state → Published, Telegram: “Reel published on Instagram ✓ 🔗”. Metrics collection scheduled for 1h, 24h, 7d</span></div>
+    </div>
+  </div>
+
+  <div class="grid g3">
+    <div class="card"><h4>No double posts</h4><p>Each job has a unique key and remembers the step it reached. If it retries after step 5 succeeded, it does not publish again.</p></div>
+    <div class="card"><h4>Rate limits</h4><p>Every platform limits how many posts and API calls an account can make. The queue spaces jobs out and waits when a limit is reached.</p></div>
+    <div class="card"><h4>Last-second safety</h4><p>Right before upload the job checks again: is the post still approved, is the product still in stock, is automation paused? If anything changed, it stops.</p></div>
+  </div>
+</section>
+
+<!-- 16 -->
+<section class="sec" id="s-lifecycle">
+  <div class="sec-head"><span class="num">16</span><h2>Post lifecycle</h2></div>
+  <p class="sec-sub">Every content item moves through these states. The dashboard, calendar, Telegram and reports all show the same status.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 980 390" role="img" aria-label="Post lifecycle state machine">
+    <defs>
+      <marker id="lc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      <marker id="lcr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-bad)"/></marker>
+      <marker id="lcg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-ok)"/></marker>
+    </defs>
+    <!-- row 1 -->
+    <rect class="n-plain" x="20" y="60" width="130" height="44" rx="22"/><text x="85" y="87" text-anchor="middle" class="t-b">Planned</text>
+    <rect class="n-ai" x="175" y="60" width="130" height="44" rx="22"/><text x="240" y="87" text-anchor="middle" class="t-b">Generating</text>
+    <rect class="n-plain" x="330" y="60" width="130" height="44" rx="22"/><text x="395" y="87" text-anchor="middle" class="t-b">Draft</text>
+    <rect class="n-core" x="485" y="60" width="140" height="44" rx="22"/><text x="555" y="87" text-anchor="middle" class="t-b">Quality check</text>
+    <rect class="n-client" x="650" y="60" width="150" height="44" rx="22"/><text x="725" y="87" text-anchor="middle" class="t-b">Waiting approval</text>
+    <rect class="n-ok" x="825" y="60" width="130" height="44" rx="22"/><text x="890" y="87" text-anchor="middle" class="t-b">Approved</text>
+    <line class="ln" x1="150" y1="82" x2="171" y2="82" marker-end="url(#lc)"/>
+    <line class="ln" x1="305" y1="82" x2="326" y2="82" marker-end="url(#lc)"/>
+    <line class="ln" x1="460" y1="82" x2="481" y2="82" marker-end="url(#lc)"/>
+    <line class="ln" x1="625" y1="82" x2="646" y2="82" marker-end="url(#lc)"/>
+    <line class="ln" x1="800" y1="82" x2="821" y2="82" marker-end="url(#lc)"/>
+    <path class="ln-bad" d="M555 60 V36 H255 V56" marker-end="url(#lcr)"/><text x="405" y="31" text-anchor="middle" class="t-mono" style="fill:var(--c-bad)">fails check → regenerate</text>
+    <path class="ln-bad" d="M725 60 V14 H225 V56" marker-end="url(#lcr)"/><text x="475" y="10" text-anchor="middle" class="t-mono" style="fill:var(--c-bad)">edit request → new version · reject → discarded</text>
+    <path class="ln-ok" d="M555 104 V128 H870 V108" marker-end="url(#lcg)"/><text x="712" y="122" text-anchor="middle" class="t-mono" style="fill:var(--c-ok)">Autopilot: eligible → skip approval</text>
+    <!-- row 2 -->
+    <line class="ln" x1="920" y1="104" x2="920" y2="216" marker-end="url(#lc)"/>
+    <rect class="n-core" x="825" y="220" width="130" height="44" rx="22"/><text x="890" y="247" text-anchor="middle" class="t-b">Scheduled</text>
+    <rect class="n-core" x="650" y="220" width="150" height="44" rx="22"/><text x="725" y="247" text-anchor="middle" class="t-b">Publishing</text>
+    <rect class="n-ok" x="485" y="220" width="140" height="44" rx="22"/><text x="555" y="247" text-anchor="middle" class="t-b">Published</text>
+    <rect class="n-data" x="330" y="220" width="130" height="44" rx="22"/><text x="395" y="247" text-anchor="middle" class="t-b">Measured</text>
+    <line class="ln" x1="825" y1="242" x2="804" y2="242" marker-end="url(#lc)"/>
+    <line class="ln" x1="650" y1="242" x2="629" y2="242" marker-end="url(#lc)"/>
+    <line class="ln" x1="485" y1="242" x2="464" y2="242" marker-end="url(#lc)"/>
+    <path class="ln-d" d="M330 242 H85 V108" marker-end="url(#lc)"/><text x="200" y="236" text-anchor="middle" class="t-mono">insights feed the next plan</text>
+    <!-- failure -->
+    <rect class="n-bad" x="650" y="320" width="150" height="40" rx="20"/><text x="725" y="345" text-anchor="middle" class="t-b">Failed</text>
+    <line class="ln-bad" x1="700" y1="264" x2="700" y2="316" marker-end="url(#lcr)"/>
+    <path class="ln-d" d="M750 320 V268" marker-end="url(#lc)"/><text x="758" y="298" class="t-mono">retry ×3</text>
+    <rect class="n-warn" x="825" y="320" width="140" height="40" rx="20"/><text x="895" y="345" text-anchor="middle" class="t-b">Needs user</text>
+    <line class="ln-bad" x1="800" y1="340" x2="821" y2="340" marker-end="url(#lcr)"/>
+    <text x="960" y="378" text-anchor="end" class="t-mono">Telegram alert → reconnect / fix</text>
+  </svg>
+  </div>
+</section>
+
+<!-- 17 -->
+<section class="sec" id="s-learn">
+  <div class="sec-head"><span class="num">17</span><h2>Performance learning</h2></div>
+  <p class="sec-sub">After publishing, ContentBee measures real results and works out which themes, formats and posting times work for this particular business.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">COLLECT</span><b>Metrics</b><span>reach, impressions, reactions, comments, shares, saves, clicks, video views. Pulled at 1h, 24h, 7d</span></div>
+      <div class="st"><span class="k">COMPARE</span><b>Against itself</b><span>vs. this account's own average, by pillar, format, topic, time and platform</span></div>
+      <div class="st"><span class="k">EXPLAIN</span><b>Insights</b><span>“Reels with styling tips get 2.1× your average engagement”</span></div>
+      <div class="st"><span class="k">EXPERIMENT</span><b>Test ideas</b><span>small A/B tests: hook style, time slot, format</span></div>
+      <div class="st"><span class="k">APPLY</span><b>Next plan</b><span>insights saved to the brain; next week's mix and times adjust</span></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>What it learns</h3><ul><li>Which content pillars and topics perform best</li><li>Which formats work (reel vs image vs carousel)</li><li>Best posting days and times per platform</li><li>Caption styles and hooks that drive engagement</li><li>Which products get the most interest</li></ul></div>
+    <div class="card"><h3>How it reports</h3><ul><li>Daily Telegram summary of what was published</li><li>Weekly report: top posts, what changed, what's next</li><li>Each insight shows the data behind it and is labelled verified or estimated</li><li>No promised outcomes, only measured results and the next experiment</li></ul></div>
+  </div>
+</section>
+
+<!-- 18 -->
+<section class="sec" id="s-data">
+  <div class="sec-head"><span class="num">18</span><h2>Data model</h2></div>
+  <p class="sec-sub">The main things the platform stores, grouped by area. Every record belongs to one workspace, which is how businesses are kept apart.</p>
+  <div class="grid g4">
+    <div class="card"><h4><span class="tag client">Account</span></h4>
+      <p><b>Workspace</b><br><code>id · name · plan · mode · timezone</code></p>
+      <p><b>Member</b><br><code>user · workspace · role</code></p>
+      <p><b>TelegramLink</b><br><code>tg_user_id · member · verified_at</code></p>
+      <p><b>SocialAccount</b><br><code>platform · token(enc) · status · scopes</code></p></div>
+    <div class="card"><h4><span class="tag core">Business brain</span></h4>
+      <p><b>BusinessProfile</b><br><code>category · audience · location · goals</code></p>
+      <p><b>BrandKit</b><br><code>logo · colors · fonts · tone · banned words</code></p>
+      <p><b>Product</b><br><code>name · price · variants · photos · tags</code></p>
+      <p><b>Competitor</b><br><code>name · links · tracked</code></p></div>
+    <div class="card"><h4><span class="tag ai">Planning</span></h4>
+      <p><b>ResearchReport</b><br><code>findings[] · confidence · sources</code></p>
+      <p><b>Campaign</b><br><code>theme · dates · products · goal</code></p>
+      <p><b>ContentPlan</b><br><code>week · mix · status</code></p>
+      <p><b>PlanSlot</b><br><code>time · platforms · pillar · format · topic</code></p>
+      <p><b>Insight</b><br><code>statement · evidence · applied</code></p></div>
+    <div class="card"><h4><span class="tag data">Content & publishing</span></h4>
+      <p><b>ContentItem</b><br><code>slot · master caption · state · score</code></p>
+      <p><b>PlatformVariant</b><br><code>item · platform · caption · media</code></p>
+      <p><b>MediaAsset</b><br><code>type · url · size · source product</code></p>
+      <p><b>Approval</b><br><code>item · member · action · comment · via</code></p>
+      <p><b>PublishJob</b><br><code>variant · run_at · attempts · status · url</code></p>
+      <p><b>PostMetric</b><br><code>job · taken_at · reach · engagement…</code></p></div>
+  </div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><b>Workspace</b><span>has one brain, many members, accounts</span></div>
+      <div class="st"><b>ContentPlan</b><span>has many PlanSlots (optionally in a Campaign)</span></div>
+      <div class="st"><b>ContentItem</b><span>one per slot; has PlatformVariants + MediaAssets</span></div>
+      <div class="st"><b>PublishJob</b><span>one per variant per SocialAccount</span></div>
+      <div class="st"><b>PostMetric</b><span>many per job → Insights</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 19 -->
+<section class="sec" id="s-security">
+  <div class="sec-head"><span class="num">19</span><h2>Accounts, permissions & security</h2></div>
+  <p class="sec-sub">ContentBee posts on behalf of real businesses, so access must be tightly controlled.</p>
+  <div class="grid g3">
+    <div class="card"><h3><span class="ic">🔐</span>Social connections</h3><ul><li>Official OAuth for each platform, only the scopes needed</li><li>Tokens encrypted at rest and never shown in the UI</li><li>Auto-refresh before expiry</li><li>On disconnect, publishing pauses for that account and the user gets a Telegram “reconnect” alert</li></ul></div>
+    <div class="card"><h3><span class="ic">🧱</span>Workspace isolation</h3><ul><li>Every query is scoped by workspace</li><li>Media files use private storage with expiring links</li><li>The AI context contains only that workspace's brain</li><li>Agencies switch workspaces explicitly. Data never mixes.</li></ul></div>
+    <div class="card"><h3><span class="ic">🧾</span>Accountability</h3><ul><li>Roles are checked on dashboard and Telegram alike</li><li>Audit log: who approved, edited, published, and from where</li><li>Pause-all switch for automation</li><li>Autopilot must be turned on explicitly per platform</li></ul></div>
+  </div>
+</section>
+
+<!-- 20 -->
+<section class="sec" id="s-example">
+  <div class="sec-head"><span class="num">20</span><h2>End-to-end example: “Summer Collection”</h2></div>
+  <p class="sec-sub">A women's clothing shop in Dhaka uploads three new dresses and creates a campaign.</p>
+  <div class="diagram">
+    <div class="flow v" style="max-width:760px;margin:0 auto">
+      <div class="st"><span class="k">MON 10:00 · CAMPAIGN</span><b>Owner creates “Summer Collection”</b><span>3 dress photos uploaded, goal: sales, dates: 2 weeks</span></div>
+      <div class="st"><span class="k">MON 10:01 · RESEARCH</span><b>Research agent runs</b><span>finds styling-tip reels perform well in this niche; competitors push discounts; “breathable fabric” is a common customer question</span></div>
+      <div class="st"><span class="k">MON 10:05 · STRATEGY</span><b>2-week plan with 9 slots</b><span>teaser reel → launch carousel → styling reel → fabric explainer → reminder → last chance</span></div>
+      <div class="st"><span class="k">MON 10:06 · CREATE</span><b>First content item</b><span>1 promo image (real dress photos on a summer backdrop), 1 15s reel, captions for Facebook and Instagram, TikTok description, YouTube Shorts title and description</span></div>
+      <div class="st"><span class="k">MON 10:09 · QUALITY</span><b>Score 91</b><span>prices match, dress colors unchanged, reel 9:16 15s, music licensed</span></div>
+      <div class="st"><span class="k">MON 10:09 · TELEGRAM</span><b>Preview arrives</b><span>owner replies “more professional tone” → new caption in 20s → taps Approve</span></div>
+      <div class="st"><span class="k">TUE 20:00 · PUBLISH</span><b>Posted at the best time</b><span>each platform gets its own version; Telegram: “Published on Facebook, Instagram, TikTok ✓”</span></div>
+      <div class="st"><span class="k">NEXT MON · LEARN</span><b>Weekly report</b><span>styling reel got 2.4× average engagement → next week's plan gets one more styling reel</span></div>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+<!--CB:SCRIPTS-->
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee — Blueprint</title>
+<!--CB:HEAD-->
+</head>
+<body data-page="index">
+<main class="wrap">
+<div class="hero">
+  <span class="eyebrow">🐝 Project blueprint</span>
+  <h1>ContentBee</h1>
+  <p class="lead">An AI social media marketing assistant. It researches a business, plans what to post, creates the text, images and videos, gets approval on Telegram (or runs on Autopilot), publishes everywhere, and learns from the results.</p>
+</div>
+
+<section class="sec" id="s-pages" data-noedit>
+  <div class="sec-head"><span class="num">→</span><h2>Blueprint pages</h2></div>
+  <div class="grid g3">
+    <a class="card" href="architecture.html" style="text-decoration:none"><h3><span class="ic">🧭</span>Architecture</h3><p>What the platform does, the problems it solves, and how every part works and connects. 20 sections with diagrams.</p><span class="tag core">how it works</span></a>
+    <a class="card" href="wireframes.html" style="text-decoration:none"><h3><span class="ic">▢</span>Wireframes</h3><p>All 17 screens of the platform as low-fidelity layouts, with the choices for each screen next to it.</p><span class="tag client">screens + choices</span></a>
+    <a class="card" href="decisions.html" style="text-decoration:none"><h3><span class="ic">◉</span>Decisions & notes</h3><p>Every choice in one list, your general notes, and the export for Claude.</p><span class="tag ok" id="idx-prog">…</span></a>
+  </div>
+</section>
+
+<section class="sec" id="s-how">
+  <div class="sec-head"><span class="num">?</span><h2>How to use this blueprint</h2></div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">1 · CHOOSE</span><b>Pick options</b><span>Click an option in any decision box. “Other” lets you write your own. Untouched boxes use the recommended option.</span></div>
+      <div class="st"><span class="k">2 · NOTE</span><b>Leave notes</b><span>“✎ Add note” on any section, the note field under a decision, or 📝 Notes for general notes.</span></div>
+      <div class="st"><span class="k">3 · EDIT</span><b>Change text</b><span>“✎ Edit text” in the top bar makes all text editable. Edited text gets a purple mark.</span></div>
+      <div class="st"><span class="k">4 · EXPORT</span><b>Hand to Claude</b><span>⬇ Export saves blueprint-decisions.md. Put it in docs/decisions/ and say “follow the blueprint decisions”.</span></div>
+    </div>
+  </div>
+  <div class="callout info"><b>Where is my work saved?</b> In this browser, shared by all four pages. Use the same browser each time, and download a backup (.json) on the Decisions page now and then.</div>
+</section>
+</main>
+<script>window.CB_onChange=function(){ var all=window.CB_DECISIONS, m=all.filter(function(d){return CB.status(d.id)!=="pending";}).length; var e=document.getElementById("idx-prog"); if(e) e.textContent=m+" / "+all.length+" decided"; };</script>
+<!--CB:SCRIPTS-->
+</body>
+</html>

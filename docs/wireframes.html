@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee — Wireframes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ContentBee blueprint — shared styles */
+:root{
+  --bg:#FAF8F3; --bg2:#F3EFE6; --card:#FFFFFF; --ink:#17181C; --ink2:#3A3D45; --muted:#6B6F7A; --line:#E4DFD3; --line2:#D6CFBF;
+  --honey:#E8A100; --honey2:#FFB81C; --honey-soft:#FFF3D1; --honey-ink:#7A5300;
+  --c-client:#2F6FEB; --c-client-s:#E6EEFE;
+  --c-core:#C98A00;   --c-core-s:#FFF3D1;
+  --c-ai:#7C4DDB;     --c-ai-s:#F0E9FD;
+  --c-data:#0E9384;   --c-data-s:#DDF5F1;
+  --c-ext:#5B6270;    --c-ext-s:#ECEDEF;
+  --c-ok:#1E9E5A; --c-ok-s:#E1F5EA; --c-bad:#D6453D; --c-bad-s:#FCE6E4; --c-warn:#C77700; --c-warn-s:#FFF0D9;
+  --r:14px; --r-sm:9px; --shadow:0 1px 2px rgba(20,20,30,.05),0 6px 22px rgba(20,20,30,.06);
+  --f-body:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --f-head:'Space Grotesk','Inter',system-ui,sans-serif;
+  --f-mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+}
+[data-theme="dark"]{
+  --bg:#0E1014; --bg2:#151820; --card:#181B23; --ink:#ECEEF2; --ink2:#C6CAD3; --muted:#8C92A0; --line:#262A35; --line2:#323746;
+  --honey-soft:#2E2510; --honey-ink:#FFCF66;
+  --c-client-s:#16223A; --c-core-s:#2E2510; --c-ai-s:#231B38; --c-data-s:#0F2A27; --c-ext-s:#20232B;
+  --c-ok-s:#0F2A1C; --c-bad-s:#2E1614; --c-warn-s:#2E2210;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 26px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3,h4{font-family:var(--f-head);letter-spacing:-.01em;line-height:1.2;margin:0 0 .5em}
+h1{font-size:clamp(30px,4.4vw,48px);font-weight:700}
+h2{font-size:28px;font-weight:700}
+h3{font-size:18px;font-weight:600}
+h4{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+p{margin:0 0 .8em;color:var(--ink2)}
+ul,ol{margin:0 0 .8em;padding-left:1.2em;color:var(--ink2)}
+li{margin:.2em 0}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+code{background:var(--bg2);border:1px solid var(--line);padding:1px 6px;border-radius:6px}
+small{color:var(--muted)}
+
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:18px;padding:10px 22px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9px;font:700 17px var(--f-head);text-decoration:none}
+.brand .hex{width:26px;height:26px;display:grid;place-items:center;background:var(--honey);color:#1b1300;clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0 50%);font-size:13px}
+.nav{display:flex;gap:4px;flex-wrap:wrap}
+.nav a{text-decoration:none;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:500;font-size:14px}
+.nav a:hover{color:var(--ink);background:var(--bg2)}
+.nav a.on{color:var(--ink);background:var(--honey-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--honey) 40%,transparent)}
+.tools{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{font:500 13px var(--f-body);border:1px solid var(--line2);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--honey)}
+.btn.primary{background:var(--honey);border-color:var(--honey);color:#1b1300;font-weight:600}
+.btn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.sm{padding:4px 9px;font-size:12px;border-radius:7px}
+.badge-count{background:var(--honey);color:#1b1300;border-radius:999px;font-size:11px;padding:0 6px;font-weight:700}
+
+/* ---------- layout ---------- */
+.wrap{max-width:1240px;margin:0 auto;padding:0 22px}
+.with-toc{display:grid;grid-template-columns:230px 1fr;gap:38px;max-width:1320px;margin:0 auto;padding:0 22px}
+.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);overflow:auto;padding:22px 0;font-size:13.5px}
+.toc a{display:flex;gap:8px;text-decoration:none;color:var(--muted);padding:5px 10px;border-radius:8px;border-left:2px solid transparent}
+.toc a:hover{color:var(--ink);background:var(--bg2)}
+.toc a.on{color:var(--ink);border-left-color:var(--honey);background:var(--honey-soft)}
+.toc a .n{font-family:var(--f-mono);font-size:11px;opacity:.7;padding-top:2px}
+@media(max-width:980px){.with-toc{grid-template-columns:1fr}.toc{display:none}}
+
+.hero{padding:56px 0 30px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font:600 12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--honey-ink);background:var(--honey-soft);padding:5px 11px;border-radius:999px;margin-bottom:16px}
+.lead{font-size:18px;color:var(--ink2);max-width:780px}
+section.sec{padding:46px 0 20px;border-top:1px solid var(--line)}
+section.sec:first-of-type{border-top:0}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+.sec-head .num{font:600 13px var(--f-mono);color:var(--honey-ink);background:var(--honey-soft);padding:3px 9px;border-radius:7px}
+.sec-head h2{margin:0}
+.sec-sub{color:var(--muted);margin-bottom:22px;max-width:820px}
+.sec-tools{margin-left:auto}
+
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:900px){.g3,.g4{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:620px){.g2,.g3,.g4{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 14px;box-shadow:var(--shadow)}
+.card h3{display:flex;align-items:center;gap:8px}
+.card .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:15px;background:var(--honey-soft);flex:none}
+.card p:last-child,.card ul:last-child{margin-bottom:0}
+.callout{border:1px solid color-mix(in srgb,var(--honey) 45%,var(--line));background:var(--honey-soft);border-radius:var(--r);padding:14px 16px;margin:16px 0;color:var(--ink)}
+.callout.warn{background:var(--c-warn-s);border-color:color-mix(in srgb,var(--c-warn) 40%,var(--line))}
+.callout.info{background:var(--c-client-s);border-color:color-mix(in srgb,var(--c-client) 35%,var(--line))}
+.callout b{font-family:var(--f-head)}
+
+table.t{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:14px}
+.t th,.t td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.t th{background:var(--bg2);font:600 12px var(--f-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.t tr:last-child td{border-bottom:0}
+.t td.y{color:var(--c-ok);font-weight:600}.t td.p{color:var(--c-warn);font-weight:600}
+.tag{display:inline-block;font:600 11px var(--f-mono);padding:2px 8px;border-radius:999px;background:var(--bg2);color:var(--muted);border:1px solid var(--line)}
+.tag.client{background:var(--c-client-s);color:var(--c-client);border-color:transparent}
+.tag.core{background:var(--c-core-s);color:var(--c-core);border-color:transparent}
+.tag.ai{background:var(--c-ai-s);color:var(--c-ai);border-color:transparent}
+.tag.data{background:var(--c-data-s);color:var(--c-data);border-color:transparent}
+.tag.ext{background:var(--c-ext-s);color:var(--c-ext);border-color:transparent}
+.tag.ok{background:var(--c-ok-s);color:var(--c-ok);border-color:transparent}
+.tag.bad{background:var(--c-bad-s);color:var(--c-bad);border-color:transparent}
+.tag.warn{background:var(--c-warn-s);color:var(--c-warn);border-color:transparent}
+
+/* ---------- diagrams ---------- */
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:var(--shadow);overflow-x:auto;margin:8px 0 18px}
+.diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.diagram .cap{font-size:12.5px;color:var(--muted);margin-top:12px;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-top:12px;justify-content:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+
+/* svg node classes */
+svg text{font-family:var(--f-body);fill:var(--ink)}
+svg .t-sm{font-size:11px;fill:var(--muted)}
+svg .t-b{font-weight:600;font-size:13px}
+svg .t-h{font-family:var(--f-head);font-weight:700;font-size:14px}
+svg .t-mono{font-family:var(--f-mono);font-size:10.5px;fill:var(--muted)}
+svg .n-client{fill:var(--c-client-s);stroke:var(--c-client)}
+svg .n-core{fill:var(--c-core-s);stroke:var(--c-core)}
+svg .n-ai{fill:var(--c-ai-s);stroke:var(--c-ai)}
+svg .n-data{fill:var(--c-data-s);stroke:var(--c-data)}
+svg .n-ext{fill:var(--c-ext-s);stroke:var(--c-ext)}
+svg .n-ok{fill:var(--c-ok-s);stroke:var(--c-ok)}
+svg .n-bad{fill:var(--c-bad-s);stroke:var(--c-bad)}
+svg .n-warn{fill:var(--c-warn-s);stroke:var(--c-warn)}
+svg .n-plain{fill:var(--card);stroke:var(--line2)}
+svg .zone{fill:none;stroke:var(--line2);stroke-dasharray:5 5}
+svg .zone-l{font:600 10.5px var(--f-mono);letter-spacing:.08em;fill:var(--muted)}
+svg .ln{stroke:var(--muted);stroke-width:1.5;fill:none}
+svg .ln-h{stroke:var(--honey);stroke-width:2;fill:none}
+svg .ln-d{stroke:var(--muted);stroke-width:1.3;fill:none;stroke-dasharray:4 4}
+svg .ln-ok{stroke:var(--c-ok);stroke-width:1.6;fill:none}
+svg .ln-bad{stroke:var(--c-bad);stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+svg rect,svg circle,svg ellipse,svg polygon{stroke-width:1.4}
+
+/* HTML step flows */
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;row-gap:14px}
+.flow .st{flex:1 1 130px;min-width:120px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;position:relative;margin-right:26px}
+.flow .st:last-child{margin-right:0}
+.flow .st:not(:last-child)::after{content:"→";position:absolute;right:-21px;top:50%;transform:translateY(-50%);color:var(--honey);font-weight:700}
+.flow .st b{display:block;font:600 13.5px var(--f-head);margin-bottom:3px}
+.flow .st span{font-size:12.5px;color:var(--muted);display:block;line-height:1.45}
+.flow .st .k{font:600 10.5px var(--f-mono);color:var(--honey-ink);display:block;margin-bottom:4px}
+.flow.v{flex-direction:column}
+.flow.v .st{margin-right:0;margin-bottom:22px;flex:0 0 auto}
+.flow.v .st:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-20px;transform:translateX(-50%)}
+
+.pill-row{display:flex;flex-wrap:wrap;gap:8px}
+.pill{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;font-size:13px}
+
+/* bar (content mix) */
+.bar{display:flex;height:34px;border-radius:9px;overflow:hidden;border:1px solid var(--line);font:600 12px var(--f-mono)}
+.bar div{display:flex;align-items:center;justify-content:center;color:#fff;white-space:nowrap;overflow:hidden}
+
+/* ---------- decision boxes ---------- */
+.decision{border:1px solid var(--line);border-left:4px solid var(--honey);background:var(--card);border-radius:12px;padding:14px 16px;margin:12px 0;box-shadow:var(--shadow)}
+.decision.done{border-left-color:var(--c-ok)}
+.decision .dh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.decision .dh .q{font:600 14.5px var(--f-head)}
+.decision .dh .id{font:500 10.5px var(--f-mono);color:var(--muted);margin-left:auto}
+.decision .why{font-size:13px;color:var(--muted);margin-bottom:10px}
+.opts{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;position:relative;background:var(--bg);transition:border-color .15s,background .15s}
+.opt:hover{border-color:var(--line2)}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.opt .ol{font-weight:600;font-size:13.5px;display:flex;gap:6px;align-items:center;padding-right:18px}
+.opt .od{font-size:12.3px;color:var(--muted);line-height:1.45;margin-top:3px}
+.opt .rec{font:600 9.5px var(--f-mono);color:var(--c-ok);background:var(--c-ok-s);padding:1px 6px;border-radius:999px;text-transform:uppercase}
+.opt::after{content:"";position:absolute;top:11px;right:11px;width:13px;height:13px;border-radius:50%;border:1.5px solid var(--line2)}
+.opt.sel{border-color:var(--honey);background:var(--honey-soft)}
+.opt.sel::after{border-color:var(--honey);background:radial-gradient(circle,var(--honey) 45%,transparent 50%)}
+.dnote{margin-top:10px;display:flex;gap:8px;align-items:flex-start}
+.dnote textarea{flex:1;min-height:34px;height:34px;resize:vertical;font:13px var(--f-body);color:var(--ink);background:var(--bg);border:1px dashed var(--line2);border-radius:8px;padding:7px 10px}
+.dnote textarea:focus{outline:none;border-style:solid;border-color:var(--honey);height:70px}
+.dstat{font:600 10.5px var(--f-mono);padding:2px 8px;border-radius:999px}
+.dstat.pend{background:var(--c-warn-s);color:var(--c-warn)}
+.dstat.ok{background:var(--c-ok-s);color:var(--c-ok)}
+.dstat.other{background:var(--c-ai-s);color:var(--c-ai)}
+.custom-in{display:none;margin-top:8px}
+.custom-in input{width:100%;font:13px var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--honey);border-radius:8px;padding:7px 10px}
+.decision.is-custom .custom-in{display:block}
+
+/* ---------- section notes ---------- */
+.sec-note{margin:14px 0 0;display:none}
+.sec-note.show{display:block}
+.sec-note textarea{width:100%;min-height:64px;font:13.5px var(--f-body);color:var(--ink);background:var(--honey-soft);border:1px solid color-mix(in srgb,var(--honey) 45%,var(--line));border-radius:10px;padding:10px 12px;resize:vertical}
+.note-btn.has{border-color:var(--honey);background:var(--honey-soft)}
+
+/* ---------- edit mode ---------- */
+body.editing [data-ed]{outline:1px dashed color-mix(in srgb,var(--honey) 60%,transparent);outline-offset:2px;border-radius:3px;cursor:text}
+body.editing [data-ed]:focus{outline:2px solid var(--honey);background:var(--honey-soft)}
+[data-ed].edited{box-shadow:inset 3px 0 0 var(--c-ai)}
+.edit-banner{display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:13px;box-shadow:var(--shadow);gap:12px;align-items:center}
+body.editing .edit-banner{display:flex}
+.edit-banner .btn{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,transparent)}
+
+/* ---------- notes drawer ---------- */
+.drawer{position:fixed;top:0;right:0;height:100vh;width:min(420px,94vw);background:var(--card);border-left:1px solid var(--line);z-index:70;transform:translateX(105%);transition:transform .25s;display:flex;flex-direction:column;box-shadow:-10px 0 40px rgba(0,0,0,.12)}
+.drawer.open{transform:none}
+.drawer header{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.drawer header h3{margin:0}
+.drawer .body{padding:16px 18px;overflow:auto;flex:1}
+.drawer textarea{width:100%;min-height:150px;font:14px var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;resize:vertical}
+.drawer .hint{font-size:12.5px;color:var(--muted);margin:8px 0 16px}
+.note-list .ni{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px;background:var(--bg)}
+.note-list .ni .w{font:600 10.5px var(--f-mono);color:var(--muted);margin-bottom:4px;display:flex;gap:8px}
+.note-list .ni .w a{margin-left:auto;color:var(--honey-ink)}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:65;display:none}
+.scrim.open{display:block}
+
+.toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:13px;z-index:90;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+
+footer.foot{border-top:1px solid var(--line);margin-top:50px;padding:24px 22px 40px;color:var(--muted);font-size:13px;text-align:center}
+
+/* ---------- wireframes ---------- */
+.screen{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:22px;align-items:start}
+.screen > .wf{position:sticky;top:78px}
+@media(max-width:1050px){.screen{grid-template-columns:1fr}.screen > .wf{position:static}}
+.wf{background:var(--card);border:1.5px solid var(--line2);border-radius:12px;overflow:hidden;font-size:12px;box-shadow:var(--shadow)}
+.wf .chrome{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1.5px solid var(--line2);background:var(--bg2)}
+.wf .chrome i{width:9px;height:9px;border-radius:50%;background:var(--line2);display:inline-block}
+.wf .chrome .url{margin-left:10px;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px 9px;font:10.5px var(--f-mono);color:var(--muted)}
+.wf .app{display:grid;grid-template-columns:132px 1fr;min-height:330px}
+.wf .side{border-right:1.5px solid var(--line2);padding:10px 8px;background:var(--bg)}
+.wf .side .lg{font:700 12px var(--f-head);display:flex;gap:6px;align-items:center;margin-bottom:12px;padding:0 4px}
+.wf .side .lg::before{content:"";width:14px;height:14px;background:var(--honey);clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0 50%)}
+.wf .side .it{padding:5px 7px;border-radius:6px;color:var(--muted);margin-bottom:2px;display:flex;gap:6px;align-items:center}
+.wf .side .it::before{content:"";width:10px;height:10px;border-radius:3px;border:1.3px solid currentColor;flex:none}
+.wf .side .it.on{background:var(--honey-soft);color:var(--ink);font-weight:600}
+.wf .main{padding:12px 14px;min-width:0}
+.wf .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wf .row.sb{justify-content:space-between}
+.wf .col{display:flex;flex-direction:column;gap:8px}
+.wf .gr{display:grid;gap:8px}
+.wf .box{border:1.3px solid var(--line2);border-radius:8px;padding:8px;background:var(--card);min-width:0}
+.wf .box.dash{border-style:dashed;background:transparent}
+.wf .box.hl{border-color:var(--honey);background:var(--honey-soft)}
+.wf .ttl{font:700 14px var(--f-head);color:var(--ink)}
+.wf .lbl{font:600 9.5px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.wf .tx{height:7px;border-radius:4px;background:var(--line);margin:4px 0}
+.wf .tx.s{width:40%}.wf .tx.m{width:65%}.wf .tx.l{width:90%}
+.wf .img{background:repeating-linear-gradient(45deg,var(--bg2) 0 7px,var(--card) 7px 14px);border:1.3px solid var(--line2);border-radius:6px;display:grid;place-items:center;color:var(--muted);font:600 9.5px var(--f-mono);min-height:52px}
+.wf .b{display:inline-flex;align-items:center;justify-content:center;border:1.3px solid var(--line2);border-radius:6px;padding:3px 9px;font-weight:600;font-size:11px;background:var(--card);white-space:nowrap}
+.wf .b.p{background:var(--honey);border-color:var(--honey);color:#1b1300}
+.wf .b.g{background:var(--c-ok-s);border-color:var(--c-ok);color:var(--c-ok)}
+.wf .b.r{background:var(--c-bad-s);border-color:var(--c-bad);color:var(--c-bad)}
+.wf .in{border:1.3px solid var(--line2);border-radius:6px;padding:4px 8px;color:var(--muted);background:var(--bg);font-size:11px}
+.wf .chip{border:1px solid var(--line2);border-radius:999px;padding:1px 8px;font-size:10.5px;color:var(--ink2);background:var(--bg)}
+.wf .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wf .kpi b{display:block;font:700 17px var(--f-head);color:var(--ink)}
+.wf .kpi span{font-size:10.5px;color:var(--muted)}
+.wf .anno{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--c-ai);color:#fff;font:700 10px var(--f-mono);flex:none}
+.wf .tog{width:26px;height:14px;border-radius:999px;background:var(--honey);position:relative;display:inline-block;flex:none}
+.wf .tog::after{content:"";position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff}
+.wf .tog.off{background:var(--line2)}.wf .tog.off::after{right:auto;left:2px}
+.wf .prog{height:6px;border-radius:9px;background:var(--line);overflow:hidden}.wf .prog i{display:block;height:100%;background:var(--honey)}
+.wf .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wf .cal .d{border:1.2px solid var(--line2);border-radius:6px;min-height:64px;padding:4px;font:600 9.5px var(--f-mono);color:var(--muted)}
+.wf .cal .ev{margin-top:3px;border-radius:4px;padding:2px 4px;font:600 9px var(--f-body);color:var(--ink)}
+.wf .phone{width:250px;margin:0 auto;border:2px solid var(--line2);border-radius:26px;padding:10px;background:var(--bg)}
+.wf .phone .scr{border-radius:16px;background:var(--bg2);min-height:420px;overflow:hidden;display:flex;flex-direction:column}
+.wf .tg-h{background:var(--card);padding:8px 10px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;font-weight:600}
+.wf .tg-h::before{content:"🐝";width:24px;height:24px;border-radius:50%;background:var(--honey-soft);display:grid;place-items:center;font-size:12px}
+.wf .msg{max-width:88%;padding:7px 9px;border-radius:11px;margin:6px 8px;font-size:11px;line-height:1.4}
+.wf .msg.bot{background:var(--card);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:3px}
+.wf .msg.me{background:var(--honey-soft);align-self:flex-end;border-bottom-right-radius:3px}
+.wf .kb{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 8px 6px}
+.wf .kb span{background:var(--card);border:1px solid var(--line2);border-radius:6px;text-align:center;padding:4px 0;font-weight:600;font-size:10.5px}
+.anno-list{counter-reset:a;list-style:none;padding:0;margin:12px 0 0;font-size:13px}
+.anno-list li{display:flex;gap:8px;margin-bottom:6px}
+.anno-list li::before{counter-increment:a;content:counter(a);display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--c-ai);color:#fff;font:700 10px var(--f-mono);flex:none;margin-top:2px}
+.wf-meta h3{margin-bottom:4px}
+.wf-meta .purpose{font-size:13.5px;color:var(--ink2)}
+
+/* sitemap */
+.sitemap{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.sitemap a{display:block;text-decoration:none;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+.sitemap a:hover{border-color:var(--honey)}
+.sitemap a b{font:600 13.5px var(--f-head);display:block}
+.sitemap a span{font-size:12px;color:var(--muted)}
+.sitemap a .n{font:600 10.5px var(--f-mono);color:var(--honey-ink)}
+
+/* decisions page */
+.dfilter{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 20px}
+.progress-big{display:flex;align-items:center;gap:14px;margin:8px 0 18px}
+.progress-big .prog{flex:1;height:10px;border-radius:9px;background:var(--line);overflow:hidden}
+.progress-big .prog i{display:block;height:100%;background:linear-gradient(90deg,var(--honey),var(--c-ok));transition:width .3s}
+pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:14px;max-height:360px;overflow:auto;font:12px/1.55 var(--f-mono);white-space:pre-wrap;color:var(--ink2)}
+
+@media print{.topbar,.toc,.drawer,.scrim,.sec-tools,.edit-banner{display:none!important}.with-toc{display:block}}
+
+</style>
+</head>
+<body data-page="wireframes">
+<div class="with-toc">
+<nav class="toc" aria-label="Screens">
+  <a href="#s-map"><span class="n">00</span>Sitemap & journey</a>
+  <a href="#s-landing"><span class="n">01</span>Landing & sign up</a>
+  <a href="#s-onboarding"><span class="n">02</span>Onboarding</a>
+  <a href="#s-dashboard"><span class="n">03</span>Home dashboard</a>
+  <a href="#s-research"><span class="n">04</span>Research report</a>
+  <a href="#s-calendar"><span class="n">05</span>Content calendar</a>
+  <a href="#s-campaign"><span class="n">06</span>Campaign builder</a>
+  <a href="#s-editor"><span class="n">07</span>Post editor</a>
+  <a href="#s-video"><span class="n">08</span>Video studio</a>
+  <a href="#s-approvals"><span class="n">09</span>Approval inbox</a>
+  <a href="#s-telegram"><span class="n">10</span>Telegram assistant</a>
+  <a href="#s-queue"><span class="n">11</span>Publishing queue</a>
+  <a href="#s-analytics"><span class="n">12</span>Analytics</a>
+  <a href="#s-accounts"><span class="n">13</span>Connected accounts</a>
+  <a href="#s-brand"><span class="n">14</span>Brand kit & products</a>
+  <a href="#s-automation"><span class="n">15</span>Automation settings</a>
+  <a href="#s-settings"><span class="n">16</span>Team & workspace</a>
+  <a href="#s-billing"><span class="n">17</span>Plans & billing</a>
+</nav>
+<main>
+
+<div class="hero">
+  <span class="eyebrow">▢ Wireframes · whole platform</span>
+  <h1>Every screen, low-fidelity</h1>
+  <p class="lead">Layout and content of each screen, without final visual design. Next to each screen you'll find the choices for it: pick an option, write your own, or leave a note. Anything left open uses the recommended option.</p>
+</div>
+
+<!-- 00 -->
+<section class="sec" id="s-map">
+  <div class="sec-head"><span class="num">00</span><h2>Sitemap & main journey</h2></div>
+  <p class="sec-sub">The first-time journey, then the screens used every week.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="st"><span class="k">01</span><b>Sign up</b><span>email / Google</span></div>
+      <div class="st"><span class="k">02</span><b>Onboarding</b><span>business, brand, products, accounts, Telegram, mode</span></div>
+      <div class="st"><span class="k">04</span><b>First research</b><span>report ready in minutes</span></div>
+      <div class="st"><span class="k">05</span><b>First weekly plan</b><span>calendar filled</span></div>
+      <div class="st"><span class="k">10</span><b>Approve on Telegram</b><span>first post goes live</span></div>
+      <div class="st"><span class="k">12</span><b>Weekly report</b><span>learning starts</span></div>
+    </div>
+  </div>
+  <div class="sitemap">
+    <a href="#s-landing"><span class="n">01</span><b>Landing & sign up</b><span>public</span></a>
+    <a href="#s-onboarding"><span class="n">02</span><b>Onboarding</b><span>first run</span></a>
+    <a href="#s-dashboard"><span class="n">03</span><b>Home</b><span>daily overview</span></a>
+    <a href="#s-research"><span class="n">04</span><b>Research</b><span>findings & opportunities</span></a>
+    <a href="#s-calendar"><span class="n">05</span><b>Calendar</b><span>weekly plan</span></a>
+    <a href="#s-campaign"><span class="n">06</span><b>Campaigns</b><span>themed series</span></a>
+    <a href="#s-editor"><span class="n">07</span><b>Post editor</b><span>text + image + previews</span></a>
+    <a href="#s-video"><span class="n">08</span><b>Video studio</b><span>reels & showcases</span></a>
+    <a href="#s-approvals"><span class="n">09</span><b>Approvals</b><span>web inbox</span></a>
+    <a href="#s-telegram"><span class="n">10</span><b>Telegram bot</b><span>mobile</span></a>
+    <a href="#s-queue"><span class="n">11</span><b>Publishing queue</b><span>status & errors</span></a>
+    <a href="#s-analytics"><span class="n">12</span><b>Analytics</b><span>results & insights</span></a>
+    <a href="#s-accounts"><span class="n">13</span><b>Accounts</b><span>social connections</span></a>
+    <a href="#s-brand"><span class="n">14</span><b>Brand & products</b><span>business brain</span></a>
+    <a href="#s-automation"><span class="n">15</span><b>Automation</b><span>Approval / Autopilot</span></a>
+    <a href="#s-settings"><span class="n">16</span><b>Team & workspace</b><span>roles, Telegram</span></a>
+    <a href="#s-billing"><span class="n">17</span><b>Billing</b><span>plan & credits</span></a>
+  </div>
+</section>
+
+<!-- 01 -->
+<section class="sec" id="s-landing">
+  <div class="sec-head"><span class="num">01</span><h2>Landing page & sign up</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">contentbee.app</span></div>
+      <div class="main col" style="padding:14px 18px">
+        <div class="row sb"><b class="ttl">🐝 ContentBee</b><div class="row"><span class="chip">Features</span><span class="chip">Pricing</span><span class="chip">Login</span><span class="b p">Start free</span></div></div>
+        <div class="gr" style="grid-template-columns:1.1fr 1fr;align-items:center;margin-top:10px">
+          <div class="col"><span class="anno">1</span><div class="ttl" style="font-size:20px">Your AI social media marketer</div><div class="tx l"></div><div class="tx m"></div><div class="row"><span class="b p">Start free</span><span class="b">Watch demo</span><span class="anno">2</span></div></div>
+          <div class="img" style="min-height:150px">product demo: research → post → Telegram approve</div>
+        </div>
+        <div class="row"><span class="anno">3</span><span class="lbl">Works with</span><span class="chip">Facebook</span><span class="chip">Instagram</span><span class="chip">TikTok</span><span class="chip">YouTube</span><span class="chip">LinkedIn</span><span class="chip">Telegram</span></div>
+        <div class="gr" style="grid-template-columns:repeat(3,1fr)"><div class="box"><div class="lbl">Research</div><div class="tx l"></div><div class="tx m"></div></div><div class="box"><div class="lbl">Create</div><div class="tx l"></div><div class="tx m"></div></div><div class="box"><div class="lbl">Publish</div><div class="tx l"></div><div class="tx m"></div></div></div>
+        <div class="box dash row sb"><span class="anno">4</span><div class="col" style="flex:1"><div class="lbl">Sign up</div><div class="row"><span class="in" style="flex:1">Email</span><span class="b">Continue with Google</span><span class="b p">Create account</span></div></div></div>
+      </div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Explain the promise in one line, “research first, create second, publish third”, and get the visitor into onboarding fast.</p>
+      <ol class="anno-list"><li>Headline about an AI marketer, not a scheduler</li><li>Short demo video of the full loop</li><li>Supported platforms</li><li>Sign up: email or Google, no card for the trial</li></ol>
+      <div class="decision" data-id="prod-target"></div>
+      <div class="decision" data-id="prod-market"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 -->
+<section class="sec" id="s-onboarding">
+  <div class="sec-head"><span class="num">02</span><h2>Onboarding wizard</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/onboarding/2</span></div>
+      <div class="main col" style="padding:14px 18px">
+        <div class="row sb"><b class="ttl">Set up your business</b><span class="lbl">Step 2 of 6</span></div>
+        <div class="row" style="gap:4px"><span class="anno">1</span><span class="chip on">1 Business</span><span class="chip on">2 Brand</span><span class="chip">3 Products</span><span class="chip">4 Accounts</span><span class="chip">5 Telegram</span><span class="chip">6 Mode</span></div>
+        <div class="prog"><i style="width:33%"></i></div>
+        <div class="gr" style="grid-template-columns:1fr 1fr">
+          <div class="col"><div class="lbl">Logo</div><div class="img" style="min-height:70px">drop logo</div><div class="lbl">Brand colors</div><div class="row"><span class="chip" style="background:#E8A100;color:#000">#E8A100</span><span class="chip">#1B1B1B</span><span class="chip">+ add</span></div></div>
+          <div class="col"><div class="lbl">Brand tone <span class="anno">2</span></div><div class="row"><span class="chip on">Friendly</span><span class="chip">Premium</span><span class="chip">Playful</span><span class="chip">Professional</span></div><div class="lbl">Caption languages</div><div class="row"><span class="chip on">English</span><span class="chip on">বাংলা</span></div><div class="lbl">Words to avoid</div><div class="in">cheap, guaranteed…</div></div>
+        </div>
+        <div class="box hl row"><span class="anno">3</span><span>✨ AI preview: “Upgrade your everyday style with our new summer collection…”, written in your tone</span></div>
+        <div class="row sb"><span class="b">← Back</span><div class="row"><span class="b">Skip for now</span><span class="b p">Continue →</span></div></div>
+      </div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Fill the business brain with good data in under 5 minutes. Steps: business info → brand kit → product photos → connect social accounts → link Telegram → choose publishing mode.</p>
+      <ol class="anno-list"><li>Clear progress; later steps can be skipped</li><li>Tone picker with live examples</li><li>Instant AI sample caption builds trust early</li></ol>
+      <div class="decision" data-id="ob-flow"></div>
+      <div class="decision" data-id="ob-required"></div>
+      <div class="decision" data-id="ob-telegram"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 -->
+<section class="sec" id="s-dashboard">
+  <div class="sec-head"><span class="num">03</span><h2>Home dashboard</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/home</span></div>
+      <div class="app"><div class="side" data-on="Home"></div>
+      <div class="main col">
+        <div class="row sb"><div><div class="ttl">Good morning, Rafi 👋</div><span class="lbl">Fashion Store · Approval mode</span></div><div class="row"><span class="b">⏸ Pause</span><span class="b p">+ Create</span></div></div>
+        <div class="gr" style="grid-template-columns:repeat(4,1fr)"><div class="box kpi"><b>3</b><span>waiting approval</span></div><div class="box kpi"><b>5</b><span>scheduled this week</span></div><div class="box kpi"><b>12</b><span>published (30d)</span></div><div class="box kpi"><b>+18%</b><span>engagement vs last month</span></div></div>
+        <div class="gr" style="grid-template-columns:1.3fr 1fr">
+          <div class="box col"><div class="row sb"><span class="lbl">Waiting for you <span class="anno">1</span></span><span class="chip">View all</span></div>
+            <div class="row"><div class="img" style="width:46px;min-height:46px"></div><div style="flex:1"><div class="tx m"></div><div class="tx s"></div></div><span class="b g">✓</span><span class="b">✎</span></div>
+            <div class="row"><div class="img" style="width:46px;min-height:46px">▶</div><div style="flex:1"><div class="tx m"></div><div class="tx s"></div></div><span class="b g">✓</span><span class="b">✎</span></div>
+          </div>
+          <div class="col"><div class="box hl"><span class="lbl">AI insight <span class="anno">2</span></span><div style="font-size:11px;margin-top:4px">Styling reels get 2.1× your average engagement. Added 1 more to next week.</div></div>
+            <div class="box"><span class="lbl">Next posts <span class="anno">3</span></span><div class="row" style="margin-top:4px"><span class="chip">Tue 20:00</span><span class="chip">IG · Reel</span></div><div class="row" style="margin-top:4px"><span class="chip">Thu 13:00</span><span class="chip">FB · Image</span></div></div></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">See at a glance what needs you today, what's about to go out, and what the AI learned.</p>
+      <ol class="anno-list"><li>Quick approve / edit without leaving home</li><li>One plain-language insight per day</li><li>Upcoming posts with platform and format</li></ol>
+      <div class="decision" data-id="ui-home"></div>
+      <div class="decision" data-id="ui-nav"></div>
+      <div class="decision" data-id="ui-agency"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 -->
+<section class="sec" id="s-research">
+  <div class="sec-head"><span class="num">04</span><h2>Research report</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/research</span></div>
+      <div class="app"><div class="side" data-on="Research"></div>
+      <div class="main col">
+        <div class="row sb"><div><div class="ttl">Research · week 23</div><span class="lbl">Women's clothing · Bangladesh · updated 2h ago</span></div><span class="b">↻ Run again</span></div>
+        <div class="row"><span class="chip on">Overview</span><span class="chip">Industry</span><span class="chip">Competitors</span><span class="chip">Audience</span><span class="chip">Trends</span><span class="chip">Performance</span></div>
+        <div class="box hl"><div class="row sb"><span class="lbl">Top opportunity <span class="anno">1</span></span><span class="chip" style="color:var(--c-ok)">VERIFIED</span></div><b style="font-size:13px">Styling tips & outfit combinations</b><div class="row" style="margin-top:6px"><span class="chip">How to style a summer dress</span><span class="chip">3 everyday outfits</span><span class="chip">Fabric guide</span></div><div class="row" style="margin-top:6px"><span class="b p">Add to plan</span><span class="b">Why?</span></div></div>
+        <div class="gr" style="grid-template-columns:1fr 1fr">
+          <div class="box"><span class="lbl">Suggested mix <span class="anno">2</span></span><div class="col" style="gap:4px;margin-top:6px"><div class="row"><span style="width:70px">Promo</span><div class="prog" style="flex:1"><i style="width:35%"></i></div></div><div class="row"><span style="width:70px">Educational</span><div class="prog" style="flex:1"><i style="width:30%"></i></div></div><div class="row"><span style="width:70px">Engagement</span><div class="prog" style="flex:1"><i style="width:20%"></i></div></div><div class="row"><span style="width:70px">Brand</span><div class="prog" style="flex:1"><i style="width:15%"></i></div></div></div></div>
+          <div class="box"><span class="lbl">Competitors <span class="anno">3</span></span><div class="col" style="gap:4px;margin-top:6px"><div class="row sb"><span>Brand A</span><span class="chip" style="color:var(--c-warn)">EST.</span></div><div class="tx l"></div><div class="row sb"><span>Brand B</span><span class="chip" style="color:var(--c-warn)">EST.</span></div><div class="tx m"></div><span class="chip">+ add competitor</span></div></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Show what the research agent found and why, with a confidence label on every finding, and add opportunities to the plan in one click.</p>
+      <ol class="anno-list"><li>Opportunity card: topics + Verified / Estimated / AI-suggestion label</li><li>Content mix the strategy will use</li><li>Competitor themes, never copied</li></ol>
+      <div class="decision" data-id="rs-sources"></div>
+      <div class="decision" data-id="rs-frequency"></div>
+      <div class="decision" data-id="rs-competitors"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 -->
+<section class="sec" id="s-calendar">
+  <div class="sec-head"><span class="num">05</span><h2>Content calendar (weekly plan)</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/calendar</span></div>
+      <div class="app"><div class="side" data-on="Calendar"></div>
+      <div class="main col">
+        <div class="row sb"><div class="row"><b class="ttl">Jun 2 – 8</b><span class="chip on">Week</span><span class="chip">Month</span><span class="chip">Board</span></div><div class="row"><span class="anno">1</span><span class="b">✨ Generate next week</span></div></div>
+        <div class="row"><span class="lbl">Filter</span><span class="chip on">All platforms</span><span class="chip">FB</span><span class="chip">IG</span><span class="chip">TikTok</span><span class="chip">Campaign: Summer</span></div>
+        <div class="cal">
+          <div class="d">MON<div class="ev" style="background:var(--c-core-s)">IG · Promo</div></div>
+          <div class="d">TUE<div class="ev" style="background:var(--c-ai-s)">IG · Reel ▶</div><div class="ev" style="background:var(--c-client-s)">FB · Q&amp;A</div></div>
+          <div class="d">WED</div>
+          <div class="d">THU<div class="ev" style="background:var(--c-ai-s)">FB · Tips</div></div>
+          <div class="d">FRI<div class="ev" style="background:var(--c-core-s)">TT · Video</div></div>
+          <div class="d">SAT<div class="ev" style="background:var(--c-data-s)">IG · Brand</div></div>
+          <div class="d">SUN<div class="ev" style="border:1px dashed var(--line2)">+ slot</div></div>
+        </div>
+        <div class="box row sb"><span class="anno">2</span><span>Status legend:</span><span class="chip">Planned</span><span class="chip">Draft</span><span class="chip" style="color:var(--c-client)">Waiting</span><span class="chip" style="color:var(--c-ok)">Scheduled</span><span class="chip">Published</span><span class="anno">3</span><span class="lbl">drag to reschedule</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">The AI's weekly plan, visible and editable. Every slot shows platform, pillar and status. Open a slot to go to the post editor.</p>
+      <ol class="anno-list"><li>Generate or regenerate a week from the latest research</li><li>Colors = content pillars; chips = status</li><li>Drag a slot to move it; the AI warns if the new time is weak</li></ol>
+      <div class="decision" data-id="cal-view"></div>
+      <div class="decision" data-id="st-cadence"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 -->
+<section class="sec" id="s-campaign">
+  <div class="sec-head"><span class="num">06</span><h2>Campaign builder</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/campaigns/new</span></div>
+      <div class="app"><div class="side" data-on="Create"></div>
+      <div class="main col">
+        <div class="ttl">New campaign</div>
+        <div class="gr" style="grid-template-columns:1fr 1fr">
+          <div class="col"><div class="lbl">Name</div><div class="in">Summer Collection</div><div class="lbl">Goal <span class="anno">1</span></div><div class="row"><span class="chip on">Sales</span><span class="chip">Awareness</span><span class="chip">Followers</span><span class="chip">Event</span></div><div class="lbl">Dates</div><div class="in">Jun 3 → Jun 16</div><div class="lbl">Platforms</div><div class="row"><span class="chip on">FB</span><span class="chip on">IG</span><span class="chip on">TikTok</span><span class="chip">YouTube</span></div></div>
+          <div class="col"><div class="lbl">Products <span class="anno">2</span></div><div class="gr" style="grid-template-columns:repeat(3,1fr)"><div class="img">dress 1</div><div class="img">dress 2</div><div class="img">dress 3</div></div><div class="lbl">Extra instructions</div><div class="in" style="min-height:40px">Focus on breathable fabric, 10% launch discount</div></div>
+        </div>
+        <div class="box hl"><span class="lbl">AI campaign plan <span class="anno">3</span></span><div class="row" style="margin-top:6px"><span class="chip">Teaser reel</span>→<span class="chip">Launch carousel</span>→<span class="chip">Styling reel</span>→<span class="chip">Fabric tips</span>→<span class="chip">Last chance</span></div></div>
+        <div class="row sb"><span class="b">Cancel</span><span class="b p">Create 9 posts</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Turn a theme and some products into a planned series of posts across platforms.</p>
+      <ol class="anno-list"><li>The goal changes the content mix and CTAs</li><li>Real product photos chosen from the library</li><li>AI proposes a sequence; the user can reorder or remove posts</li></ol>
+    </div>
+  </div>
+</section>
+
+<!-- 07 -->
+<section class="sec" id="s-editor">
+  <div class="sec-head"><span class="num">07</span><h2>Post editor & platform previews</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/posts/482</span></div>
+      <div class="app"><div class="side" data-on="Create"></div>
+      <div class="main col">
+        <div class="row sb"><div class="row"><b class="ttl">New Collection Alert</b><span class="chip" style="color:var(--c-ok)">Quality 91</span></div><div class="row"><span class="b">Save</span><span class="b p">Send for approval</span></div></div>
+        <div class="gr" style="grid-template-columns:1.1fr 1fr">
+          <div class="col">
+            <div class="lbl">Caption options <span class="anno">1</span></div>
+            <div class="box hl" style="font-size:11px">A · Upgrade your everyday style with our latest summer collection…</div>
+            <div class="box" style="font-size:11px">B · Summer is here, and so are our breathable new dresses…</div>
+            <div class="row"><span class="chip">✨ Shorter</span><span class="chip">✨ More professional</span><span class="chip">✨ Bangla</span><span class="chip">#Hashtags</span></div>
+            <div class="lbl">Image <span class="anno">2</span></div>
+            <div class="row"><div class="img" style="flex:1;min-height:80px">real dress + summer backdrop</div><div class="col" style="gap:4px"><span class="b">↻ New image</span><span class="b">✎ Edit text</span><span class="b">Layout</span></div></div>
+          </div>
+          <div class="col">
+            <div class="row"><span class="anno">3</span><span class="chip on">Instagram</span><span class="chip">Facebook</span><span class="chip">TikTok</span><span class="chip">LinkedIn</span></div>
+            <div class="box"><div class="row"><span class="chip">● fashionstore</span></div><div class="img" style="min-height:120px;margin:6px 0">4:5 preview</div><div class="tx l"></div><div class="tx m"></div><div style="color:var(--c-client);font-size:10px">#SummerFashion #NewCollection</div></div>
+            <div class="box" style="font-size:10.5px"><span class="lbl">Checks</span> ✓ price matches · ✓ product unchanged · ✓ 4:5 · ✓ 2,200 chars max</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">See and adjust everything about one post: captions, media, the version for each platform, and the quality checks, before it goes for approval.</p>
+      <ol class="anno-list"><li>Several caption options plus one-click AI rewrites</li><li>Image built around the real product; regenerate or tweak</li><li>Per-platform tabs show exactly how it will look</li></ol>
+      <div class="decision" data-id="tx-variants"></div>
+      <div class="decision" data-id="im-approach"></div>
+      <div class="decision" data-id="im-editor"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 -->
+<section class="sec" id="s-video">
+  <div class="sec-head"><span class="num">08</span><h2>Video studio</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/videos/77</span></div>
+      <div class="app"><div class="side" data-on="Create"></div>
+      <div class="main col">
+        <div class="row sb"><b class="ttl">Summer dress showcase · 15s</b><div class="row"><span class="chip">9:16</span><span class="b">↻ Re-render</span><span class="b p">Use video</span></div></div>
+        <div class="gr" style="grid-template-columns:150px 1fr">
+          <div class="img" style="min-height:230px">▶ 9:16 preview</div>
+          <div class="col">
+            <div class="lbl">Script & storyboard <span class="anno">1</span></div>
+            <div class="box" style="font-size:10.5px"><b>0–3s</b> Hook: “3 ways to wear one dress” · zoom on dress 1</div>
+            <div class="box" style="font-size:10.5px"><b>3–9s</b> Look 1 → Look 2 → Look 3 · slide transitions</div>
+            <div class="box" style="font-size:10.5px"><b>9–15s</b> Price + “Shop now” · logo end card</div>
+            <div class="row"><span class="anno">2</span><span class="lbl">Template</span><span class="chip on">Showcase</span><span class="chip">Lookbook</span><span class="chip">Slideshow</span><span class="chip">Tips</span></div>
+            <div class="row"><span class="anno">3</span><span class="lbl">Music</span><span class="chip on">Upbeat summer ♪</span><span class="lbl">Subtitles</span><span class="tog"></span><span class="lbl">Voice</span><span class="tog off"></span></div>
+          </div>
+        </div>
+        <div class="box"><span class="lbl">Timeline</span><div class="row" style="gap:3px;margin-top:5px"><div class="img" style="flex:1;min-height:28px">1</div><div class="img" style="flex:2;min-height:28px">2</div><div class="img" style="flex:2;min-height:28px">3</div><div class="img" style="flex:1;min-height:28px">end</div></div></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Review and adjust an AI-made video: script, scenes, template, music, subtitles. Changes re-render in the background.</p>
+      <ol class="anno-list"><li>Editable script; each scene is linked to a product photo</li><li>Video templates by goal</li><li>Licensed music, subtitles and optional voiceover toggles</li></ol>
+      <div class="decision" data-id="vd-v1"></div>
+      <div class="decision" data-id="vd-music"></div>
+      <div class="decision" data-id="vd-voice"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 09 -->
+<section class="sec" id="s-approvals">
+  <div class="sec-head"><span class="num">09</span><h2>Approval inbox (web)</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/approvals</span></div>
+      <div class="app"><div class="side" data-on="Approvals"></div>
+      <div class="main col">
+        <div class="row sb"><b class="ttl">Waiting for approval (3)</b><div class="row"><span class="anno">1</span><span class="b g">Approve all</span></div></div>
+        <div class="gr" style="grid-template-columns:repeat(3,1fr)">
+          <div class="box col"><div class="img" style="min-height:90px">image</div><div class="row"><span class="chip">IG + FB</span><span class="chip">Tue 20:00</span></div><div class="tx l"></div><div class="tx m"></div><div class="row"><span class="b g">Approve</span><span class="b">Edit</span><span class="b r">Reject</span></div></div>
+          <div class="box col"><div class="img" style="min-height:90px">▶ reel</div><div class="row"><span class="chip">TikTok</span><span class="chip">Fri 19:00</span></div><div class="tx l"></div><div class="tx s"></div><div class="row"><span class="b g">Approve</span><span class="b">Edit</span><span class="b r">Reject</span></div><span class="anno">2</span></div>
+          <div class="box col"><div class="img" style="min-height:90px">carousel</div><div class="row"><span class="chip">LinkedIn</span><span class="chip">Thu 10:00</span></div><div class="tx l"></div><div class="tx m"></div><div class="row"><span class="b g">Approve</span><span class="b">Edit</span><span class="b r">Reject</span></div></div>
+        </div>
+        <div class="box dash row"><span class="anno">3</span><span>Reject reason: </span><span class="chip">Wrong product</span><span class="chip">Tone</span><span class="chip">Image</span><span class="chip">Timing</span><span class="chip">Other…</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">The same approvals as in Telegram, on a bigger screen. Whichever is used first wins, and the other updates.</p>
+      <ol class="anno-list"><li>Bulk approve for trusted weeks</li><li>TikTok items show the platform's required preview and consent here</li><li>Reject reasons teach the business brain</li></ol>
+    </div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="sec" id="s-telegram">
+  <div class="sec-head"><span class="num">10</span><h2>Telegram assistant</h2></div>
+  <div class="screen">
+    <div class="wf" style="padding:16px;background:var(--bg2)">
+      <div class="gr" style="grid-template-columns:1fr 1fr;gap:16px">
+      <div class="phone"><div class="scr">
+        <div class="tg-h">ContentBee</div>
+        <div class="msg bot">📸 <b>New Instagram post ready</b><div class="img" style="min-height:90px;margin:5px 0">preview</div>Discover our latest summer collection… #SummerFashion<br><span style="color:var(--muted)">Tue 20:00 · Quality 91</span></div>
+        <div class="kb"><span>✅ Approve</span><span>✎ Edit</span><span>❌ Reject</span></div>
+        <div class="kb"><span>🖼 New image</span><span>🕒 Time</span><span>📋 Variants</span></div>
+        <div class="msg me">Focus on summer dresses, use a more professional caption</div>
+        <div class="msg bot">Done ✨ New version below ↓</div>
+      </div></div>
+      <div class="phone"><div class="scr">
+        <div class="tg-h">ContentBee</div>
+        <div class="msg bot">✅ <b>Published</b> on Instagram, Facebook<br>🔗 view post</div>
+        <div class="msg bot">📊 <b>Daily report</b><br>2 published · 1 waiting<br>Best: styling reel, 2.4× avg</div>
+        <div class="msg me">pause everything until Monday</div>
+        <div class="msg bot">⏸ Automation paused until Mon 09:00.</div>
+        <div class="msg bot">⚠️ TikTok disconnected. Reconnect to keep posting.</div>
+        <div class="kb" style="grid-template-columns:1fr"><span>🔗 Reconnect TikTok</span></div>
+      </div></div>
+      </div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Run your social media from chat: approve, edit in plain language, get reports and alerts, pause and resume.</p>
+      <ol class="anno-list"><li>Preview with inline buttons</li><li>Free-text instructions become AI edits</li><li>Reports, failures and reconnect alerts</li></ol>
+      <div class="decision" data-id="tg-edit"></div>
+      <div class="decision" data-id="tg-timeout"></div>
+      <div class="decision" data-id="tg-team"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="sec" id="s-queue">
+  <div class="sec-head"><span class="num">11</span><h2>Publishing queue & status</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/queue</span></div>
+      <div class="app"><div class="side" data-on="Queue"></div>
+      <div class="main col">
+        <div class="row sb"><b class="ttl">Publishing queue</b><div class="row"><span class="chip on">Upcoming</span><span class="chip">Published</span><span class="chip">Failed (1)</span></div></div>
+        <div class="box col" style="gap:6px">
+          <div class="row sb"><span>Tue 20:00</span><span class="chip">Instagram · Reel</span><span class="chip" style="color:var(--c-ok)">Scheduled</span><span class="b">⋯</span></div>
+          <div class="row sb"><span>Tue 20:00</span><span class="chip">Facebook · Reel</span><span class="chip" style="color:var(--c-ok)">Scheduled</span><span class="b">⋯</span></div>
+          <div class="row sb"><span>Today 13:02</span><span class="chip">YouTube · Short</span><span class="chip" style="color:var(--c-client)">Processing… <span class="anno">1</span></span><span class="b">⋯</span></div>
+          <div class="row sb" style="background:var(--c-bad-s);border-radius:6px;padding:4px"><span>Today 12:00</span><span class="chip">TikTok · Video</span><span class="chip" style="color:var(--c-bad)">Failed: token expired <span class="anno">2</span></span><span class="b p">Reconnect</span></div>
+        </div>
+        <div class="box"><span class="lbl">Job detail <span class="anno">3</span></span><div style="font-size:10.5px;margin-top:4px;font-family:var(--f-mono)">attempt 1 ✕ 401 · attempt 2 ✕ 401 · paused · alert sent via Telegram 12:03</div></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Every scheduled, processing, published and failed post, with the exact reason and a fix button.</p>
+      <ol class="anno-list"><li>Videos can show “processing” while the platform handles them</li><li>Failures explained in plain words, with a one-click fix</li><li>Attempt history for support</li></ol>
+      <div class="decision" data-id="pb-time"></div>
+      <div class="decision" data-id="pb-failure"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="sec" id="s-analytics">
+  <div class="sec-head"><span class="num">12</span><h2>Analytics & insights</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/analytics</span></div>
+      <div class="app"><div class="side" data-on="Analytics"></div>
+      <div class="main col">
+        <div class="row sb"><b class="ttl">Analytics</b><div class="row"><span class="chip on">30 days</span><span class="chip">All platforms</span></div></div>
+        <div class="gr" style="grid-template-columns:repeat(4,1fr)"><div class="box kpi"><b>48.2K</b><span>reach</span></div><div class="box kpi"><b>4.1%</b><span>engagement</span></div><div class="box kpi"><b>312</b><span>link clicks</span></div><div class="box kpi"><b>+640</b><span>followers</span></div></div>
+        <div class="gr" style="grid-template-columns:1.4fr 1fr">
+          <div class="box"><span class="lbl">Engagement over time <span class="anno">1</span></span>
+            <svg viewBox="0 0 300 80" style="width:100%;height:80px;margin-top:6px"><polyline fill="none" stroke="var(--honey)" stroke-width="2" points="0,60 30,55 60,58 90,45 120,48 150,35 180,40 210,28 240,30 270,18 300,22"/><polyline fill="none" stroke="var(--line2)" stroke-width="1.5" stroke-dasharray="4 3" points="0,50 300,50"/></svg></div>
+          <div class="box hl col"><span class="lbl">What the AI learned <span class="anno">2</span></span><div style="font-size:10.5px">• Styling reels: 2.1× avg <span class="chip" style="color:var(--c-ok)">VERIFIED</span></div><div style="font-size:10.5px">• Best time IG: 20:00–22:00</div><div style="font-size:10.5px">• Discount posts underperform</div><span class="b">See plan changes</span></div>
+        </div>
+        <div class="box"><span class="lbl">By pillar / format <span class="anno">3</span></span><div class="row" style="margin-top:5px"><span class="chip">Educational 5.2%</span><span class="chip">Promo 3.1%</span><span class="chip">Reels 5.8%</span><span class="chip">Images 2.9%</span></div></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Results in plain language, and how they change what the AI does next.</p>
+      <ol class="anno-list"><li>Trend against the account's own average</li><li>Insights with evidence, linked to plan changes</li><li>Breakdowns by pillar, format, platform, time</li></ol>
+      <div class="decision" data-id="an-metric"></div>
+      <div class="decision" data-id="an-learning"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="sec" id="s-accounts">
+  <div class="sec-head"><span class="num">13</span><h2>Connected accounts</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/accounts</span></div>
+      <div class="app"><div class="side" data-on="Accounts"></div>
+      <div class="main col">
+        <b class="ttl">Social accounts</b>
+        <div class="gr" style="grid-template-columns:repeat(2,1fr)">
+          <div class="box row sb"><span><b>Facebook</b> · Fashion Store Page</span><span class="chip" style="color:var(--c-ok)">● Connected</span></div>
+          <div class="box row sb"><span><b>Instagram</b> · @fashionstore</span><span class="chip" style="color:var(--c-ok)">● Connected</span></div>
+          <div class="box row sb"><span><b>TikTok</b> · @fashionstore</span><span class="chip" style="color:var(--c-bad)">● Reconnect <span class="anno">1</span></span></div>
+          <div class="box row sb"><span><b>YouTube</b></span><span class="b p">Connect</span></div>
+          <div class="box row sb"><span><b>LinkedIn</b></span><span class="b p">Connect</span></div>
+          <div class="box row sb"><span><b>Pinterest · Threads · X</b></span><span class="b">Connect</span></div>
+        </div>
+        <div class="box"><span class="lbl">Instagram · capabilities <span class="anno">2</span></span><div class="row" style="margin-top:5px"><span class="chip">✓ image</span><span class="chip">✓ carousel</span><span class="chip">✓ reel</span><span class="chip">✕ link in caption</span></div></div>
+        <div class="box dash"><span class="anno">3</span> Instagram needs a Professional account. <u>How to switch</u></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Connect, check and fix social accounts. Shows what each connection can actually do.</p>
+      <ol class="anno-list"><li>Health status; expiring tokens are flagged early</li><li>Real capabilities per account, so expectations are clear</li><li>Guides for account requirements</li></ol>
+      <div class="decision" data-id="pb-platforms"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="sec" id="s-brand">
+  <div class="sec-head"><span class="num">14</span><h2>Brand kit & product library</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/brand</span></div>
+      <div class="app"><div class="side" data-on="Brand & Products"></div>
+      <div class="main col">
+        <div class="row"><span class="chip">Business profile</span><span class="chip">Brand kit</span><span class="chip on">Products</span><span class="chip">Competitors</span></div>
+        <div class="row sb"><b class="ttl">Products (24)</b><div class="row"><span class="in">Search…</span><span class="b p">+ Upload</span></div></div>
+        <div class="gr" style="grid-template-columns:repeat(4,1fr)">
+          <div class="box col"><div class="img" style="min-height:70px">photo</div><b>Linen dress</b><span class="lbl">৳2,450 · S–XL</span></div>
+          <div class="box col"><div class="img" style="min-height:70px">photo</div><b>Floral midi</b><span class="lbl">৳2,900 · M–L</span></div>
+          <div class="box col"><div class="img" style="min-height:70px">photo</div><b>Cotton kurti</b><span class="lbl">৳1,650 · S–XXL</span></div>
+          <div class="box dash col" style="justify-content:center;align-items:center"><span class="anno">1</span><span>Drop photos</span></div>
+        </div>
+        <div class="box hl"><span class="lbl">AI detected <span class="anno">2</span></span><div class="row" style="margin-top:4px"><span class="chip">dress</span><span class="chip">beige</span><span class="chip">linen</span><span class="chip">summer</span><span class="chip">casual</span></div></div>
+        <div class="box row"><span class="anno">3</span><span class="lbl">Stock</span><span class="tog"></span><span style="font-size:11px">Out-of-stock products are never promoted</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">The business brain's source of truth: profile, brand kit, products and competitors. Every AI output is checked against it.</p>
+      <ol class="anno-list"><li>Bulk photo upload; the AI fills in details for the user to confirm</li><li>Auto-tags help strategy pick products</li><li>Stock status protects against bad promotions</li></ol>
+    </div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section class="sec" id="s-automation">
+  <div class="sec-head"><span class="num">15</span><h2>Automation settings: Approval & Autopilot</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/automation</span></div>
+      <div class="app"><div class="side" data-on="Automation"></div>
+      <div class="main col">
+        <div class="row sb"><b class="ttl">Automation</b><span class="b r">⏸ Pause all</span></div>
+        <div class="gr" style="grid-template-columns:1fr 1fr">
+          <div class="box hl col"><div class="row sb"><b>Approval mode</b><span class="chip on">ACTIVE</span></div><span style="font-size:11px">Every post waits for your OK on Telegram or here.</span></div>
+          <div class="box col"><div class="row sb"><b>Autopilot</b><span class="chip">OFF</span></div><span style="font-size:11px">Eligible posts publish automatically; you get reports.</span></div>
+        </div>
+        <div class="box col"><span class="lbl">Per platform <span class="anno">1</span></span>
+          <div class="row sb"><span>Facebook</span><span class="row"><span class="lbl">Autopilot</span><span class="tog"></span></span></div>
+          <div class="row sb"><span>Instagram</span><span class="row"><span class="lbl">Autopilot</span><span class="tog"></span></span></div>
+          <div class="row sb"><span>TikTok</span><span class="row"><span class="lbl">always preview</span><span class="tog off"></span></span></div></div>
+        <div class="box col"><span class="lbl">Autopilot rules <span class="anno">2</span></span><div class="row"><span>Min quality score</span><span class="in">80</span><span>Content types</span><span class="chip on">Text</span><span class="chip on">Image</span><span class="chip">Video</span></div><div class="row"><span class="chip on">No price/discount claims</span><span class="chip on">Max 2 posts/day</span></div></div>
+        <div class="box dash row"><span class="anno">3</span><span>Quiet hours 23:00–08:00 · Report: daily 21:00 on Telegram</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Control how much the AI does on its own, per platform, with clear rules and an emergency pause.</p>
+      <ol class="anno-list"><li>Autopilot toggled per platform; TikTok keeps its preview step</li><li>Eligibility rules</li><li>Quiet hours and report schedule</li></ol>
+      <div class="decision" data-id="ap-default"></div>
+      <div class="decision" data-id="ap-rules"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 16 -->
+<section class="sec" id="s-settings">
+  <div class="sec-head"><span class="num">16</span><h2>Team & workspace settings</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/settings/team</span></div>
+      <div class="app"><div class="side" data-on="Settings"></div>
+      <div class="main col">
+        <div class="row"><span class="chip">Workspace</span><span class="chip on">Team</span><span class="chip">Telegram</span><span class="chip">Notifications</span><span class="chip">Audit log</span></div>
+        <div class="row sb"><b class="ttl">Team</b><span class="b p">+ Invite</span></div>
+        <div class="box col" style="gap:6px">
+          <div class="row sb"><span>Rafi (you)</span><span class="chip">Owner</span><span class="chip" style="color:var(--c-ok)">TG linked</span></div>
+          <div class="row sb"><span>Nadia</span><span class="chip">Approver <span class="anno">1</span></span><span class="chip" style="color:var(--c-ok)">TG linked</span></div>
+          <div class="row sb"><span>Sam</span><span class="chip">Editor</span><span class="chip">TG not linked</span></div>
+        </div>
+        <div class="box col"><span class="lbl">Link Telegram <span class="anno">2</span></span><div class="row"><div class="img" style="width:60px;min-height:60px">QR</div><div class="col" style="gap:4px"><span class="b p">Open @ContentBeeBot</span><span style="font-size:10.5px;color:var(--muted)">One-time code · expires in 10 min</span></div></div></div>
+        <div class="box"><span class="lbl">Audit log <span class="anno">3</span></span><div style="font:10.5px var(--f-mono);margin-top:4px">12:03 Nadia approved #482 via Telegram · 11:40 AI regenerated #482 caption</div></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Manage who can do what, link Telegram securely, and see every action.</p>
+      <ol class="anno-list"><li>Roles: Owner, Approver, Editor, Viewer</li><li>Secure Telegram linking per member</li><li>Audit log of approvals and publishes</li></ol>
+      <div class="decision" data-id="ui-theme"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 17 -->
+<section class="sec" id="s-billing">
+  <div class="sec-head"><span class="num">17</span><h2>Plans & billing</h2></div>
+  <div class="screen">
+    <div class="wf"><div class="chrome"><i></i><i></i><i></i><span class="url">app.contentbee/billing</span></div>
+      <div class="app"><div class="side" data-on="Settings"></div>
+      <div class="main col">
+        <b class="ttl">Plan & usage</b>
+        <div class="gr" style="grid-template-columns:repeat(3,1fr)">
+          <div class="box col"><b>Starter</b><div class="tx m"></div><div class="tx s"></div><span class="b">Choose</span></div>
+          <div class="box hl col"><b>Growth</b><span class="chip on">current</span><div class="tx m"></div><div class="tx s"></div><span class="b p">Current</span></div>
+          <div class="box col"><b>Agency</b><div class="tx m"></div><div class="tx s"></div><span class="b">Choose</span></div>
+        </div>
+        <div class="box col"><span class="lbl">Usage this month <span class="anno">1</span></span><div class="row"><span style="width:80px">Posts</span><div class="prog" style="flex:1"><i style="width:60%"></i></div><span>36/60</span></div><div class="row"><span style="width:80px">Images</span><div class="prog" style="flex:1"><i style="width:45%"></i></div><span>45/100</span></div><div class="row"><span style="width:80px">Video credits</span><div class="prog" style="flex:1"><i style="width:80%"></i></div><span>16/20</span></div></div>
+        <div class="box dash row"><span class="anno">2</span><span>Payment method</span><span class="chip">bKash</span><span class="chip">Card</span><span class="b">Buy more credits</span></div>
+      </div></div>
+    </div>
+    <div class="wf-meta">
+      <h3>Purpose</h3>
+      <p class="purpose">Pick a plan, see usage, top up credits.</p>
+      <ol class="anno-list"><li>Usage meters; Telegram warns at 80%</li><li>Local and card payment options</li></ol>
+      <div class="decision" data-id="prod-pricing"></div>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+<script>
+window.CB_beforeInit = function(){
+  var items = ["Home","Research","Calendar","Create","Approvals","Queue","Analytics","Brand & Products","Accounts","Automation","Settings"];
+  document.querySelectorAll(".wf .side[data-on]").forEach(function(s){
+    var on = s.getAttribute("data-on");
+    s.innerHTML = '<div class="lg">ContentBee</div><div class="box" style="padding:4px 6px;margin-bottom:10px;font-size:10.5px">▾ Fashion Store</div>' +
+      items.map(function(i){ return '<div class="it'+(i===on?' on':'')+'">'+i+(i==="Approvals"?' <span class="chip" style="margin-left:auto;padding:0 5px">3</span>':'')+'</div>'; }).join("");
+  });
+};
+</script>
+<script>
+/* ContentBee — every choosable option lives here (single source of truth).
+   page/anchor = where the decision box is shown besides the Decisions page. */
+window.CB_DECISIONS = [
+  /* ---------------- Product ---------------- */
+  {id:"prod-target", group:"Product & market", where:"wireframes.html#s-landing",
+   q:"Who is the primary customer at launch?",
+   why:"Changes onboarding, pricing, and whether multi-workspace is a day-one feature.",
+   opts:[
+    {v:"smb", l:"Small businesses & online sellers", d:"Shop owners, F-commerce sellers, cafés, gyms. One workspace per account.", rec:true},
+    {v:"agency", l:"Marketing agencies", d:"One login manages many client workspaces; white-label reports."},
+    {v:"both", l:"Both from day one", d:"Workspace switcher and roles built in from the start."}]},
+  {id:"prod-market", group:"Product & market", where:"wireframes.html#s-landing",
+   q:"Which launch market and language?",
+   why:"Affects language models, payment gateways and research sources.",
+   opts:[
+    {v:"bd", l:"Bangladesh first, Bangla + English", d:"Local payments (bKash/SSLCommerz), Bangla captions, Facebook-heavy market.", rec:true},
+    {v:"global", l:"Global, English only", d:"Stripe payments, English content, broader competition."},
+    {v:"sa", l:"South Asia multi-language", d:"Bangla, Hindi, Urdu, English; more research coverage needed."}]},
+  {id:"prod-pricing", group:"Product & market", where:"wireframes.html#s-billing",
+   q:"How is it priced?",
+   why:"Image and video generation have real per-unit cost.",
+   opts:[
+    {v:"tier-credits", l:"Tiered plans + generation credits", d:"Plans set platforms/posts; images & videos consume credits.", rec:true},
+    {v:"flat", l:"Flat monthly subscription", d:"Simple, but heavy video users can be unprofitable."},
+    {v:"ppp", l:"Pay per published post", d:"Low entry barrier, unpredictable revenue."}]},
+
+  /* ---------------- Onboarding ---------------- */
+  {id:"ob-flow", group:"Onboarding", where:"wireframes.html#s-onboarding",
+   q:"How should onboarding collect business information?",
+   why:"First 5 minutes decide whether research quality is good.",
+   opts:[
+    {v:"wizard", l:"Step-by-step wizard", d:"6 short steps with progress bar; predictable and easy to validate.", rec:true},
+    {v:"chat", l:"Conversational AI interview", d:"AI asks questions in chat and fills the profile."},
+    {v:"url", l:"Paste website / page URL → auto-fill", d:"AI reads the website or Facebook page and pre-fills; user confirms."}]},
+  {id:"ob-required", group:"Onboarding", where:"wireframes.html#s-onboarding",
+   q:"What is required before the first content is generated?",
+   why:"More data = better content, but more drop-off.",
+   opts:[
+    {v:"min", l:"Business info + 1 connected account", d:"Brand kit, products and Telegram can be added later.", rec:true},
+    {v:"full", l:"Everything (brand kit, products, Telegram)", d:"Best first output, highest drop-off."},
+    {v:"tiny", l:"Only business name + category", d:"Instant demo content; generic results."}]},
+  {id:"ob-telegram", group:"Onboarding", where:"wireframes.html#s-onboarding",
+   q:"How does a user link Telegram to their workspace?",
+   why:"Linking must be secure: one Telegram account must never approve another business's posts.",
+   opts:[
+    {v:"deeplink", l:"Deep link with one-time code", d:"Button opens t.me/bot?start=<code>; code expires in 10 min.", rec:true},
+    {v:"qr", l:"QR code scan", d:"Same one-time code, shown as QR for desktop users."},
+    {v:"manual", l:"Type a 6-digit code in the bot", d:"Works everywhere, one more manual step."}]},
+
+  /* ---------------- Research ---------------- */
+  {id:"rs-sources", group:"Research agent", where:"wireframes.html#s-research",
+   q:"Which data sources does the research agent use in v1?",
+   why:"Determines research depth, cost and legal risk.",
+   opts:[
+    {v:"core", l:"Official APIs + search/trend APIs + user data", d:"Own account analytics, Google Trends/search API, user's reviews & products.", rec:true},
+    {v:"listening", l:"Above + licensed social-listening service", d:"Deeper competitor data, monthly cost per workspace."},
+    {v:"scrape", l:"Web scraping of social sites", d:"Not recommended: breaks platform terms and is fragile."}]},
+  {id:"rs-frequency", group:"Research agent", where:"wireframes.html#s-research",
+   q:"How often does research refresh?",
+   why:"Fresh trends vs. AI cost.",
+   opts:[
+    {v:"weekly", l:"Weekly + whenever a campaign is created", d:"Feeds the weekly content plan.", rec:true},
+    {v:"daily", l:"Daily", d:"Catches trends fastest; higher cost."},
+    {v:"manual", l:"Only when user clicks “Run research”", d:"Cheapest; least automatic."}]},
+  {id:"rs-competitors", group:"Research agent", where:"wireframes.html#s-research",
+   q:"Where does the competitor list come from?",
+   why:"",
+   opts:[
+    {v:"both", l:"User adds up to 5, AI suggests more", d:"User confirms AI suggestions before they are tracked.", rec:true},
+    {v:"user", l:"User only", d:"Full control, may miss competitors."},
+    {v:"ai", l:"AI finds them automatically", d:"Zero effort, risk of irrelevant picks."}]},
+
+  /* ---------------- Strategy & calendar ---------------- */
+  {id:"st-cadence", group:"Strategy & calendar", where:"wireframes.html#s-calendar",
+   q:"How is posting frequency decided?",
+   why:"",
+   opts:[
+    {v:"ai", l:"AI suggests per platform (e.g. 3–5/week), user can change", d:"Based on goals, plan limits and past performance.", rec:true},
+    {v:"daily", l:"Fixed daily posting", d:"Simple; risks low-quality filler."},
+    {v:"user", l:"User sets exact numbers", d:"Full control, less ‘assistant’ feel."}]},
+  {id:"cal-view", group:"Strategy & calendar", where:"wireframes.html#s-calendar",
+   q:"Default calendar view?",
+   why:"",
+   opts:[
+    {v:"week", l:"Week view", d:"Matches the weekly content plan.", rec:true},
+    {v:"month", l:"Month view", d:"Better overview, less detail."},
+    {v:"board", l:"Kanban board by status", d:"Idea → Draft → Waiting approval → Scheduled → Published."}]},
+
+  /* ---------------- Content creation ---------------- */
+  {id:"tx-variants", group:"Content creation", where:"wireframes.html#s-editor",
+   q:"How many caption options does the AI produce per post?",
+   why:"",
+   opts:[
+    {v:"3", l:"3 options, best one pre-selected", d:"User can swap with one tap (also in Telegram).", rec:true},
+    {v:"1", l:"1 caption", d:"Fastest, cheapest."},
+    {v:"5", l:"5 options", d:"More choice, more decision fatigue."}]},
+  {id:"im-approach", group:"Content creation", where:"wireframes.html#s-editor",
+   q:"How are image posts produced?",
+   why:"Real products must never be changed by AI when advertising a real item.",
+   opts:[
+    {v:"template", l:"Brand templates + real product photo compositing", d:"Background removal, brand colors, logo, promo text over the real photo. AI generates backgrounds/scenes only.", rec:true},
+    {v:"genai", l:"Full AI image generation using product as reference", d:"More creative; risk of altering product details."},
+    {v:"tpl-only", l:"Templates only, no AI imagery", d:"Safest and cheapest; less variety."}]},
+  {id:"im-editor", group:"Content creation", where:"wireframes.html#s-editor",
+   q:"How much image editing is available to the user?",
+   why:"",
+   opts:[
+    {v:"light", l:"Light editor (text, colors, layout swap, crop)", d:"Covers most fixes without a full design tool.", rec:true},
+    {v:"full", l:"Full canvas editor", d:"Canva-like; large build effort."},
+    {v:"regen", l:"Regenerate only (no editor)", d:"Ask the AI for changes in words."}]},
+  {id:"vd-v1", group:"Content creation", where:"wireframes.html#s-video",
+   q:"What does video generation do in the first version?",
+   why:"Fully AI-generated video is expensive and less controllable.",
+   opts:[
+    {v:"slideshow", l:"Image-to-video: templates, motion, transitions, subtitles", d:"Built from real product photos; vertical 9:16 export.", rec:true},
+    {v:"aivideo", l:"AI-generated video clips", d:"Text/image-to-video models; high cost per second."},
+    {v:"avatar", l:"AI presenter / avatar videos", d:"Talking-head explainers; niche use."}]},
+  {id:"vd-music", group:"Content creation", where:"wireframes.html#s-video",
+   q:"Where does video background music come from?",
+   why:"Unlicensed music causes takedowns and muted videos.",
+   opts:[
+    {v:"library", l:"Built-in licensed royalty-free library", d:"Mood-tagged tracks the AI can pick from.", rec:true},
+    {v:"upload", l:"User uploads own music", d:"User is responsible for rights."},
+    {v:"none", l:"No music in v1", d:"Simplest."}]},
+  {id:"vd-voice", group:"Content creation", where:"wireframes.html#s-video",
+   q:"Voiceover in videos?",
+   why:"",
+   opts:[
+    {v:"optional", l:"Optional AI voiceover (Bangla/English)", d:"Off by default; toggle per video.", rec:true},
+    {v:"none", l:"No voiceover in v1", d:"Text overlays and subtitles only."},
+    {v:"always", l:"Always add voiceover", d:"More engaging, more cost."}]},
+
+  /* ---------------- Approval & Telegram ---------------- */
+  {id:"ap-default", group:"Approval & Telegram", where:"wireframes.html#s-automation",
+   q:"Which publishing mode is the default for new users?",
+   why:"Trust has to be earned before AI posts on a brand's behalf.",
+   opts:[
+    {v:"approval", l:"Approval Mode", d:"Every post goes to Telegram/dashboard first.", rec:true},
+    {v:"autopilot", l:"Autopilot Mode", d:"Posts publish automatically after checks."},
+    {v:"ask", l:"Ask during onboarding", d:"User picks; most will still pick Approval."}]},
+  {id:"ap-rules", group:"Approval & Telegram", where:"wireframes.html#s-automation",
+   q:"Which posts are allowed to go out on Autopilot?",
+   why:"",
+   opts:[
+    {v:"rules", l:"Rule-based: quality score + platform allowed + content type", d:"e.g. text & image only, quality ≥ 80, no price claims; videos still need approval.", rec:true},
+    {v:"all", l:"Everything that passes the quality gate", d:"Maximum automation."},
+    {v:"earned", l:"Earned trust: after N approved posts without edits", d:"Autopilot unlocks per content type gradually."}]},
+  {id:"tg-edit", group:"Approval & Telegram", where:"wireframes.html#s-telegram",
+   q:"How does the user edit a post from Telegram?",
+   why:"",
+   opts:[
+    {v:"chat", l:"Reply in chat (new text or AI instruction)", d:"“Make it more professional” → AI regenerates.", rec:true},
+    {v:"miniapp", l:"Telegram Mini App editor", d:"A small web editor opening inside Telegram."},
+    {v:"link", l:"Link to the web dashboard", d:"Simplest to build."}]},
+  {id:"tg-timeout", group:"Approval & Telegram", where:"wireframes.html#s-telegram",
+   q:"What happens if nobody responds to an approval request?",
+   why:"",
+   opts:[
+    {v:"remind", l:"Remind once, then hold (never auto-publish)", d:"Post stays ‘Waiting’; slot moves.", rec:true},
+    {v:"auto", l:"Auto-publish after X hours", d:"Only if user explicitly enables it."},
+    {v:"expire", l:"Expire the post", d:"Missed slot is skipped."}]},
+  {id:"tg-team", group:"Approval & Telegram", where:"wireframes.html#s-telegram",
+   q:"Who can approve?",
+   why:"",
+   opts:[
+    {v:"role", l:"Any linked member with Approver role", d:"Owner invites team members; roles checked on every button press.", rec:true},
+    {v:"owner", l:"Only the workspace owner", d:"Simplest."},
+    {v:"two", l:"Two approvals required", d:"For agencies with client sign-off."}]},
+
+  /* ---------------- Publishing ---------------- */
+  {id:"pb-platforms", group:"Publishing", where:"wireframes.html#s-accounts",
+   q:"Which platforms ship in the first release?",
+   why:"Every platform needs its own app review; each one adds weeks.",
+   opts:[
+    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"One Meta app review covers both; biggest market in Bangladesh.", rec:true},
+    {v:"five", l:"Facebook, Instagram, LinkedIn, YouTube, TikTok", d:"Broader launch, longer before release."},
+    {v:"all", l:"All 8 platforms", d:"Including X, Pinterest, Threads."}]},
+  {id:"pb-time", group:"Publishing", where:"wireframes.html#s-queue",
+   q:"How is the posting time chosen?",
+   why:"",
+   opts:[
+    {v:"ai", l:"AI best time per platform", d:"Learns from the account's own audience activity.", rec:true},
+    {v:"fixed", l:"User-defined time slots", d:"e.g. 10:00 and 20:00 daily."},
+    {v:"now", l:"Immediately after approval", d:"No scheduling."}]},
+  {id:"pb-failure", group:"Publishing", where:"wireframes.html#s-queue",
+   q:"What happens when a publish fails?",
+   why:"",
+   opts:[
+    {v:"retry", l:"Retry 3× with backoff, then Telegram alert", d:"Token problems trigger a reconnect request.", rec:true},
+    {v:"alert", l:"Alert immediately, no retry", d:"User decides."},
+    {v:"silent", l:"Retry silently until success", d:"User may never know."}]},
+
+  /* ---------------- Analytics ---------------- */
+  {id:"an-metric", group:"Analytics & learning", where:"wireframes.html#s-analytics",
+   q:"Which metric does the AI optimize first?",
+   why:"",
+   opts:[
+    {v:"eng", l:"Engagement rate", d:"Reactions, comments, shares, saves ÷ reach.", rec:true},
+    {v:"reach", l:"Reach / impressions", d:"Awareness focus."},
+    {v:"clicks", l:"Link clicks / messages / sales", d:"Needs link tracking or inbox data."}]},
+  {id:"an-learning", group:"Analytics & learning", where:"wireframes.html#s-analytics",
+   q:"How do learnings change future content?",
+   why:"",
+   opts:[
+    {v:"auto", l:"Automatically adjusts next week's plan, shows ‘why’", d:"User sees what changed and can undo.", rec:true},
+    {v:"suggest", l:"Suggests changes, user applies", d:"More control."},
+    {v:"off", l:"Reports only, no learning", d:""}]},
+
+  /* ---------------- Dashboard UI ---------------- */
+  {id:"ui-nav", group:"Dashboard UI", where:"wireframes.html#s-dashboard",
+   q:"Main navigation style?",
+   why:"",
+   opts:[
+    {v:"side", l:"Left sidebar", d:"Room for 9+ sections and workspace switcher.", rec:true},
+    {v:"top", l:"Top tabs", d:"More horizontal space for calendar."},
+    {v:"mobile", l:"Mobile-first bottom bar", d:"If most users manage from phones."}]},
+  {id:"ui-home", group:"Dashboard UI", where:"wireframes.html#s-dashboard",
+   q:"What should the home screen focus on?",
+   why:"",
+   opts:[
+    {v:"today", l:"Today: waiting approvals + next posts + AI insight", d:"Action-first.", rec:true},
+    {v:"stats", l:"Analytics overview", d:"Numbers-first."},
+    {v:"calendar", l:"The calendar itself", d:"Plan-first."}]},
+  {id:"ui-theme", group:"Dashboard UI", where:"wireframes.html#s-settings",
+   q:"Visual theme?",
+   why:"",
+   opts:[
+    {v:"both", l:"Light + dark, honey accent", d:"", rec:true},
+    {v:"light", l:"Light only", d:""},
+    {v:"brand", l:"Follows each workspace's brand color", d:""}]},
+  {id:"ui-agency", group:"Dashboard UI", where:"wireframes.html#s-dashboard",
+   q:"Where does the workspace (business) switcher live?",
+   why:"",
+   opts:[
+    {v:"sidebar", l:"Top of the sidebar", d:"One click to switch businesses.", rec:true},
+    {v:"portal", l:"Separate agency portal page", d:"Overview of all clients first."},
+    {v:"none", l:"No switcher (one business per account)", d:""}]},
+
+  /* ---------------- Tech stack ---------------- */
+  {id:"tech-frontend", group:"Tech stack", where:"",
+   q:"Frontend (web dashboard)?",
+   why:"",
+   opts:[
+    {v:"next", l:"Next.js + React + Tailwind", d:"SSR for marketing pages, app routes for dashboard.", rec:true},
+    {v:"vite", l:"React SPA (Vite)", d:"Simpler hosting."},
+    {v:"nuxt", l:"Vue / Nuxt", d:""}]},
+  {id:"tech-backend", group:"Tech stack", where:"",
+   q:"Backend API & workers?",
+   why:"",
+   opts:[
+    {v:"node", l:"Node.js (NestJS) + background workers", d:"Same language as frontend.", rec:true},
+    {v:"python", l:"Python (FastAPI) + Celery", d:"Strong AI/media ecosystem."},
+    {v:"laravel", l:"PHP Laravel + Horizon", d:""}]},
+  {id:"tech-db", group:"Tech stack", where:"",
+   q:"Data storage?",
+   why:"",
+   opts:[
+    {v:"pg", l:"PostgreSQL + Redis + S3-compatible storage", d:"pgvector for brand memory/embeddings.", rec:true},
+    {v:"supabase", l:"Supabase (managed Postgres + storage + auth)", d:"Faster start."},
+    {v:"mongo", l:"MongoDB + S3", d:""}]},
+  {id:"tech-queue", group:"Tech stack", where:"",
+   q:"Job queue / workflow engine?",
+   why:"Research, rendering and publishing are long-running jobs.",
+   opts:[
+    {v:"bullmq", l:"BullMQ on Redis", d:"Simple, proven for retries and delays.", rec:true},
+    {v:"temporal", l:"Temporal workflows", d:"Durable multi-step workflows; more ops."},
+    {v:"cloud", l:"Cloud queues (SQS / Cloud Tasks)", d:""}]},
+  {id:"tech-llm", group:"Tech stack", where:"",
+   q:"Language model provider?",
+   why:"Used by research, strategy, captions, Telegram chat and quality checks.",
+   opts:[
+    {v:"claude", l:"Claude (Anthropic) as primary", d:"Strong reasoning and writing; behind a provider interface.", rec:true},
+    {v:"openai", l:"OpenAI as primary", d:""},
+    {v:"router", l:"Multi-provider router", d:"Pick model per task; more complexity."}]},
+  {id:"tech-image", group:"Tech stack", where:"",
+   q:"Image generation / editing engine?",
+   why:"",
+   opts:[
+    {v:"api", l:"Managed image APIs behind one interface", d:"Swap providers without code changes.", rec:true},
+    {v:"self", l:"Self-hosted open models on GPU", d:"Cheaper at scale, ops heavy."},
+    {v:"none", l:"No AI imagery (templates only)", d:""}]},
+  {id:"tech-video", group:"Tech stack", where:"",
+   q:"Video rendering?",
+   why:"",
+   opts:[
+    {v:"remotion", l:"Template renderer (Remotion / FFmpeg) on workers", d:"Full control, cheap per video.", rec:true},
+    {v:"saas", l:"Video rendering API service", d:"Faster to build, per-render fee."},
+    {v:"ai", l:"AI video model API", d:"Only if AI video is chosen."}]},
+  {id:"tech-host", group:"Tech stack", where:"",
+   q:"Hosting?",
+   why:"",
+   opts:[
+    {v:"split", l:"Vercel (web) + container host for API/workers", d:"e.g. Railway, Fly.io or Render.", rec:true},
+    {v:"aws", l:"All on AWS / GCP", d:"Most control and scale."},
+    {v:"vps", l:"Single VPS (Docker Compose)", d:"Cheapest start."}]}
+];
+
+/* ContentBee blueprint — shared behaviour: decisions, notes, edit mode, export. */
+(function(){
+"use strict";
+var KEY = "contentbee-blueprint-v1";
+var PAGE = document.body.dataset.page || "page";
+var D = window.CB_DECISIONS || [];
+var DMAP = {}; D.forEach(function(d){ DMAP[d.id] = d; });
+
+/* ---------- store ---------- */
+function blank(){ return {v:1, choices:{}, dnotes:{}, secNotes:{}, global:"", edits:{}, updated:null}; }
+function load(){ try{ var s = JSON.parse(localStorage.getItem(KEY)); if(s && s.v===1){ var b=blank(); for(var k in b) if(!(k in s)) s[k]=b[k]; return s; } }catch(e){} return blank(); }
+var S = load();
+function save(){ S.updated = new Date().toISOString(); try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("Could not save (storage blocked)"); } refreshCounts(); }
+window.addEventListener("storage", function(e){ if(e.key===KEY){ S = load(); renderAllDecisions(); refreshCounts(); } });
+
+function esc(t){ return String(t==null?"":t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
+function hash(str){ var h=5381; for(var i=0;i<str.length;i++){ h=((h<<5)+h+str.charCodeAt(i))|0; } return (h>>>0).toString(36); }
+function norm(t){ return t.replace(/\s+/g," ").trim(); }
+var toastT;
+function toast(msg){ var t=document.getElementById("cb-toast"); if(!t){ t=document.createElement("div"); t.id="cb-toast"; t.className="toast"; document.body.appendChild(t);} t.textContent=msg; t.classList.add("show"); clearTimeout(toastT); toastT=setTimeout(function(){t.classList.remove("show");},1900); }
+
+/* ---------- theme ---------- */
+var TKEY="contentbee-theme";
+function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); }
+applyTheme(localStorage.getItem(TKEY) || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
+
+/* ---------- decisions ---------- */
+function status(id){
+  var c = S.choices[id];
+  if(!c || !c.v) return "pending";
+  return c.v==="__other" ? "other" : "chosen";
+}
+function chosenLabel(d){
+  var c=S.choices[d.id]; if(!c||!c.v) return null;
+  if(c.v==="__other") return "Other: " + (c.custom||"(not written yet)");
+  var o=d.opts.filter(function(o){return o.v===c.v;})[0]; return o?o.l:null;
+}
+function recLabel(d){ var o=d.opts.filter(function(o){return o.rec;})[0]; return o?o.l:"—"; }
+
+function renderDecision(el){
+  var d = DMAP[el.dataset.id]; if(!d){ el.innerHTML="<b>Unknown decision "+esc(el.dataset.id)+"</b>"; return; }
+  var c = S.choices[d.id] || {}; var st = status(d.id);
+  el.classList.toggle("done", st!=="pending");
+  el.classList.toggle("is-custom", c.v==="__other");
+  var name = "dc-"+d.id+"-"+Math.random().toString(36).slice(2,7);
+  var h = '<div class="dh"><span class="q">'+esc(d.q)+'</span>'+
+    '<span class="dstat '+(st==="pending"?"pend":st==="other"?"other":"ok")+'">'+(st==="pending"?"PENDING · uses recommended":st==="other"?"CUSTOM":"CHOSEN")+'</span>'+
+    '<span class="id">'+esc(d.id)+'</span></div>';
+  if(d.why) h += '<div class="why">'+esc(d.why)+'</div>';
+  h += '<div class="opts">';
+  d.opts.concat([{v:"__other", l:"Other — my own idea", d:"Write what you want instead."}]).forEach(function(o){
+    var sel = c.v===o.v;
+    h += '<label class="opt'+(sel?" sel":"")+'"><input type="radio" name="'+name+'" value="'+esc(o.v)+'"'+(sel?" checked":"")+'>'+
+      '<div class="ol">'+esc(o.l)+(o.rec?' <span class="rec">Recommended</span>':'')+'</div>'+(o.d?'<div class="od">'+esc(o.d)+'</div>':'')+'</label>';
+  });
+  h += '</div><div class="custom-in"><input type="text" placeholder="Describe your own option…" value="'+esc(c.custom||"")+'"></div>';
+  h += '<div class="dnote"><textarea placeholder="Note for Claude about this choice (optional)…">'+esc(S.dnotes[d.id]||"")+'</textarea>'+
+       (st!=="pending"?'<button class="btn sm" data-clear>Clear</button>':'')+'</div>';
+  el.innerHTML = h;
+  el.querySelectorAll("input[type=radio]").forEach(function(r){
+    r.addEventListener("change", function(){ S.choices[d.id] = {v:r.value, custom:(S.choices[d.id]||{}).custom||""}; save(); renderAllDecisions(); });
+  });
+  el.querySelector(".custom-in input").addEventListener("input", function(e){ S.choices[d.id]=S.choices[d.id]||{v:"__other"}; S.choices[d.id].custom=e.target.value; save(); });
+  el.querySelector(".dnote textarea").addEventListener("input", function(e){ if(e.target.value.trim()) S.dnotes[d.id]=e.target.value; else delete S.dnotes[d.id]; save(); });
+  var cl = el.querySelector("[data-clear]"); if(cl) cl.addEventListener("click", function(){ delete S.choices[d.id]; save(); renderAllDecisions(); });
+}
+function renderAllDecisions(){
+  document.querySelectorAll(".decision[data-id]").forEach(function(el){
+    // keep focus in a textarea that is being typed in
+    if(el.contains(document.activeElement) && document.activeElement.tagName!=="INPUT") return;
+    if(el.contains(document.activeElement) && document.activeElement.type==="text") return;
+    renderDecision(el);
+  });
+  if(window.CB_onChange) window.CB_onChange();
+}
+
+/* ---------- section notes ---------- */
+function setupSectionNotes(){
+  document.querySelectorAll("section.sec[id]").forEach(function(sec){
+    var head = sec.querySelector(".sec-head"); if(!head) return;
+    var key = PAGE+"#"+sec.id;
+    var tools = document.createElement("span"); tools.className="sec-tools";
+    var b = document.createElement("button"); b.className="btn sm note-btn"; b.type="button";
+    tools.appendChild(b); head.appendChild(tools);
+    var box = document.createElement("div"); box.className="sec-note";
+    box.innerHTML = '<textarea placeholder="Your note on this section — what to change, add or remove. Claude will follow it."></textarea>';
+    head.insertAdjacentElement("afterend", box);
+    var ta = box.querySelector("textarea"); ta.value = S.secNotes[key]||"";
+    function upd(){ var has=!!(S.secNotes[key]||"").trim(); b.textContent = has?"✎ Note ●":"✎ Add note"; b.classList.toggle("has",has); if(has) box.classList.add("show"); }
+    b.addEventListener("click", function(){ box.classList.toggle("show"); if(box.classList.contains("show")) ta.focus(); });
+    ta.addEventListener("input", function(){ if(ta.value.trim()) S.secNotes[key]=ta.value; else delete S.secNotes[key]; save(); upd(); });
+    upd();
+  });
+}
+
+/* ---------- edit mode ---------- */
+var EDIT_SEL = "main h1, main h2, main h3, main h4, main p, main li, main td, main th, main .flow .st b, main .flow .st span, main .lead, main .wf-meta .purpose";
+function setupEdits(){
+  var seen = {};
+  document.querySelectorAll(EDIT_SEL).forEach(function(el){
+    if(el.closest(".decision, .sec-note, .drawer, svg, .wf, [data-noedit]")) return;
+    if(el.parentElement && el.parentElement.closest("[data-ed]")) return;
+    var sec = el.closest("section[id]"); var sid = sec?sec.id:"top";
+    var orig = norm(el.textContent); if(!orig) return;
+    var base = PAGE+"|"+sid+"|"+hash(orig); var n = (seen[base]||0); seen[base]=n+1;
+    var key = base+(n?"~"+n:"");
+    el.setAttribute("data-ed", key);
+    el.dataset.orig = el.innerHTML;
+    var e = S.edits[key];
+    if(e && e.html!=null){ el.innerHTML = e.html; el.classList.add("edited"); }
+    el.addEventListener("input", function(){
+      var now = norm(el.textContent);
+      if(now === orig){ delete S.edits[key]; el.classList.remove("edited"); }
+      else { S.edits[key] = {page:PAGE, section:sid, orig:orig, now:now, html:el.innerHTML}; el.classList.add("edited"); }
+      save();
+    });
+  });
+}
+function setEditing(on){
+  document.body.classList.toggle("editing", on);
+  document.querySelectorAll("[data-ed]").forEach(function(el){ if(on) el.setAttribute("contenteditable","true"); else el.removeAttribute("contenteditable"); });
+  var b=document.getElementById("cb-edit"); if(b){ b.classList.toggle("on",on); b.textContent = on?"✓ Done editing":"✎ Edit text"; }
+}
+function revertPageEdits(){
+  if(!confirm("Revert all text edits on this page?")) return;
+  Object.keys(S.edits).forEach(function(k){ if(S.edits[k].page===PAGE) delete S.edits[k]; });
+  save();
+  document.querySelectorAll("[data-ed]").forEach(function(el){ el.innerHTML = el.dataset.orig; el.classList.remove("edited"); });
+  toast("Edits on this page reverted");
+}
+
+/* ---------- export ---------- */
+function groups(){ var g=[], m={}; D.forEach(function(d){ if(!m[d.group]){ m[d.group]=[]; g.push(d.group);} m[d.group].push(d); }); return {order:g, map:m}; }
+function buildMarkdown(){
+  var L=[], now=new Date();
+  L.push("# ContentBee — blueprint decisions & notes");
+  L.push("");
+  L.push("Exported: "+now.toISOString().slice(0,16).replace("T"," "));
+  L.push("");
+  L.push("> **For Claude:** follow this file. A *chosen* option overrides the recommended one. *Pending* items use the recommended option. Custom (\"Other\") answers are the user's own idea: follow them. Notes are instructions from the user. Text edits show wording the user changed in the blueprint pages: keep the new wording.");
+  L.push("");
+  var cnt = D.filter(function(d){return status(d.id)!=="pending";}).length;
+  L.push("Progress: "+cnt+" / "+D.length+" decisions made.");
+  L.push("");
+  L.push("## General notes");
+  L.push("");
+  L.push(S.global.trim()? S.global.trim() : "_(none)_");
+  L.push("");
+  L.push("## Decisions");
+  var G=groups();
+  G.order.forEach(function(gn){
+    L.push(""); L.push("### "+gn); L.push("");
+    L.push("| ID | Question | Decision | Status | Note |");
+    L.push("|---|---|---|---|---|");
+    G.map[gn].forEach(function(d){
+      var st=status(d.id); var lab = chosenLabel(d) || ("(recommended) "+recLabel(d));
+      var cell=function(t){return String(t||"").replace(/\|/g,"\\|").replace(/\n+/g," ");};
+      L.push("| `"+d.id+"` | "+cell(d.q)+" | "+cell(lab)+" | "+(st==="pending"?"pending":st==="other"?"custom":"chosen")+" | "+cell(S.dnotes[d.id]||"")+" |");
+    });
+  });
+  L.push(""); L.push("## Section notes"); L.push("");
+  var sk=Object.keys(S.secNotes);
+  if(!sk.length) L.push("_(none)_");
+  sk.sort().forEach(function(k){ L.push("- **"+k+"** — "+S.secNotes[k].trim().replace(/\n+/g," / ")); });
+  L.push(""); L.push("## Text edits made in the pages"); L.push("");
+  var ek=Object.keys(S.edits);
+  if(!ek.length) L.push("_(none)_");
+  ek.sort().forEach(function(k){ var e=S.edits[k]; L.push("- **"+e.page+" › "+e.section+"**"); L.push("  - was: "+e.orig); L.push("  - now: "+e.now); });
+  L.push("");
+  return L.join("\n");
+}
+function download(name, text, type){
+  var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:type||"text/plain"})); a.download=name;
+  document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function exportMd(){ download("blueprint-decisions.md", buildMarkdown(), "text/markdown"); toast("Saved blueprint-decisions.md — put it in docs/decisions/"); }
+function copyMd(){ var t=buildMarkdown(); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast("Copied — paste it to Claude");},function(){ var ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Copied — paste it to Claude"); }); }
+function exportJson(){ download("contentbee-blueprint-backup.json", JSON.stringify(S,null,2), "application/json"); toast("Backup saved"); }
+function importJson(){
+  var i=document.createElement("input"); i.type="file"; i.accept=".json,application/json";
+  i.onchange=function(){ var f=i.files[0]; if(!f) return; var r=new FileReader(); r.onload=function(){ try{ var s=JSON.parse(r.result); if(s.v!==1) throw 0; S=s; save(); toast("Imported — reloading"); setTimeout(function(){location.reload();},600);}catch(e){ alert("Not a ContentBee backup file."); } }; r.readAsText(f); };
+  i.click();
+}
+
+/* ---------- notes drawer ---------- */
+function buildDrawer(){
+  var sc=document.createElement("div"); sc.className="scrim";
+  var dr=document.createElement("aside"); dr.className="drawer";
+  dr.innerHTML='<header><h3>📝 Notes for Claude</h3><button class="btn sm" data-x style="margin-left:auto">Close</button></header>'+
+   '<div class="body"><h4>General notes</h4><textarea id="cb-global" placeholder="Anything you want Claude to follow across the whole project: ideas, changes, things to avoid…"></textarea>'+
+   '<div class="hint">Saved automatically in this browser. Use <b>Export for Claude</b> to hand everything over.</div>'+
+   '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px"><button class="btn primary sm" data-md>⬇ Export for Claude (.md)</button><button class="btn sm" data-copy>Copy</button></div>'+
+   '<h4>All notes</h4><div class="note-list"></div></div>';
+  document.body.appendChild(sc); document.body.appendChild(dr);
+  var g=dr.querySelector("#cb-global"); g.value=S.global||"";
+  g.addEventListener("input",function(){ S.global=g.value; save(); });
+  function close(){ dr.classList.remove("open"); sc.classList.remove("open"); }
+  sc.onclick=close; dr.querySelector("[data-x]").onclick=close;
+  dr.querySelector("[data-md]").onclick=exportMd; dr.querySelector("[data-copy]").onclick=copyMd;
+  window.CB_openNotes=function(){ fillNoteList(); dr.classList.add("open"); sc.classList.add("open"); };
+  document.addEventListener("keydown",function(e){ if(e.key==="Escape") close(); });
+}
+function fillNoteList(){
+  var box=document.querySelector(".drawer .note-list"); if(!box) return;
+  var h="";
+  Object.keys(S.secNotes).sort().forEach(function(k){ var p=k.split("#"); h+='<div class="ni"><div class="w">SECTION · '+esc(k)+'<a href="'+esc(p[0])+'.html#'+esc(p[1])+'">open</a></div>'+esc(S.secNotes[k])+'</div>'; });
+  Object.keys(S.dnotes).sort().forEach(function(k){ h+='<div class="ni"><div class="w">DECISION · '+esc(k)+'<a href="decisions.html#d-'+esc(k)+'">open</a></div>'+esc(S.dnotes[k])+'</div>'; });
+  box.innerHTML = h || '<div class="hint">No section or decision notes yet. Use “✎ Add note” on any section, or the note field under any decision.</div>';
+}
+function refreshCounts(){
+  var n = Object.keys(S.secNotes).length + Object.keys(S.dnotes).length + (S.global.trim()?1:0);
+  var c=document.getElementById("cb-note-count"); if(c){ c.textContent=n; c.style.display=n?"":"none"; }
+  var made = D.filter(function(d){return status(d.id)!=="pending";}).length;
+  var dc=document.getElementById("cb-dec-count"); if(dc) dc.textContent = made+"/"+D.length;
+}
+
+/* ---------- top bar ---------- */
+function buildTopbar(){
+  var pages=[["index","Overview"],["architecture","Architecture"],["wireframes","Wireframes"],["decisions","Decisions"]];
+  var bar=document.createElement("header"); bar.className="topbar";
+  bar.innerHTML='<a class="brand" href="index.html"><span class="hex"></span>ContentBee</a><nav class="nav">'+
+    pages.map(function(p){ return '<a href="'+p[0]+'.html" class="'+(PAGE===p[0]?"on":"")+'">'+p[1]+(p[0]==="decisions"?' <span class="mono" id="cb-dec-count" style="font-size:11px;opacity:.7"></span>':'')+'</a>'; }).join("")+
+    '</nav><div class="tools"><button class="btn" id="cb-edit" title="Change any text on this page">✎ Edit text</button>'+
+    '<button class="btn" id="cb-notes">📝 Notes <span class="badge-count" id="cb-note-count"></span></button>'+
+    '<button class="btn primary" id="cb-export" title="Download all decisions, notes and edits for Claude">⬇ Export</button>'+
+    '<button class="btn" id="cb-theme" title="Light / dark">◐</button></div>';
+  document.body.insertBefore(bar, document.body.firstChild);
+  document.getElementById("cb-theme").onclick=function(){ var t=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"; applyTheme(t); localStorage.setItem(TKEY,t); };
+  document.getElementById("cb-notes").onclick=function(){ window.CB_openNotes(); };
+  document.getElementById("cb-export").onclick=exportMd;
+  document.getElementById("cb-edit").onclick=function(){ setEditing(!document.body.classList.contains("editing")); };
+  var eb=document.createElement("div"); eb.className="edit-banner";
+  eb.innerHTML='<span>Edit mode — click any text to change it. Changes save automatically.</span><button class="btn sm" data-rv>Revert page</button><button class="btn sm" data-dn>Done</button>';
+  document.body.appendChild(eb);
+  eb.querySelector("[data-rv]").onclick=revertPageEdits; eb.querySelector("[data-dn]").onclick=function(){ setEditing(false); };
+  var ft=document.createElement("footer"); ft.className="foot";
+  ft.innerHTML='ContentBee blueprint · choices, notes and edits are saved in this browser · <a href="decisions.html#export">Export for Claude</a>';
+  document.body.appendChild(ft);
+}
+
+/* ---------- TOC highlight ---------- */
+function setupToc(){
+  var links=[].slice.call(document.querySelectorAll(".toc a[href^='#']")); if(!links.length) return;
+  var map={}; links.forEach(function(a){ map[a.getAttribute("href").slice(1)]=a; });
+  var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ links.forEach(function(a){a.classList.remove("on");}); var a=map[e.target.id]; if(a) a.classList.add("on"); } }); },{rootMargin:"-30% 0px -65% 0px"});
+  Object.keys(map).forEach(function(id){ var s=document.getElementById(id); if(s) io.observe(s); });
+}
+
+/* ---------- public API for pages ---------- */
+window.CB = {S:function(){return S;}, save:save, status:status, chosenLabel:chosenLabel, recLabel:recLabel, groups:groups, buildMarkdown:buildMarkdown,
+  exportMd:exportMd, copyMd:copyMd, exportJson:exportJson, importJson:importJson, renderAllDecisions:renderAllDecisions, esc:esc,
+  reset:function(){ if(confirm("Erase ALL choices, notes and edits on every page? (Export a backup first.)")){ S=blank(); save(); location.reload(); } }};
+
+document.addEventListener("DOMContentLoaded", function(){
+  buildTopbar(); buildDrawer();
+  if(window.CB_beforeInit) window.CB_beforeInit();
+  renderAllDecisions(); setupSectionNotes(); setupEdits(); setupToc(); refreshCounts();
+  if(location.hash){ var t=document.getElementById(location.hash.slice(1)); if(t) setTimeout(function(){ t.scrollIntoView(); },50); }
+});
+})();
+
+</script>
+</body>
+</html>
