@@ -1,55 +1,98 @@
 # Starting prompts
 
+**Easiest way:** in a new session, type one short line, e.g. `Run the F1 prompt from specs/PROMPTS.md`.
+Or copy only the text inside **one** grey code block below. Don't paste the whole file.
+
 Start a **new session** for each chunk and paste its prompt. Every prompt makes Claude read `CLAUDE.md` and `specs/STATUS.md` first, so it knows what is done.
 If a chunk doesn't finish in one session, use the **Continue** prompt at the bottom.
 
 ---
 
-## F1 · Design research
+## F1 · Design research + design plan
 ```
-We are starting chunk F1 · Design research for ContentBee.
-First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (F1), specs/design/README.md, specs/frontend/pages.md and specs/product/overview.md.
+We are starting chunk F1 · Design research + design plan for ContentBee.
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (F1), specs/design/README.md, specs/frontend/pages.md,
+specs/frontend/mock-data.md and specs/product/overview.md. Also open docs/review.html and docs/wireframes.html to understand the product.
 
-IMPORTANT: do NOT copy these sites. They are only for analysis and inspiration. Study what makes them work
-(layout, spacing, typography, motion, how they tell a product story), then create a NEW, original design that
-fits ContentBee: an AI social media marketing assistant for small businesses in Bangladesh, with Telegram approvals and
-publishing to Facebook/Instagram. Don't reuse their logos, text, illustrations, images or exact colour palettes in our design.
+ContentBee is an AI social media marketing assistant for small businesses in Bangladesh: it researches, plans,
+creates text/image/video posts, gets approval on Telegram (or runs on Autopilot) and publishes to Facebook/Instagram.
+We need a marketing site and a dashboard app (20 pages, listed in specs/frontend/pages.md).
 
-Use Playwright (the playwriter MCP / browser tools) to analyse these reference sites:
-- https://shopify.sunnysideup.work/?ref=land-book.com
-- https://peec.ai/?ref=land-book.com
-- https://primefold.ai/?ref=land-book.com
-- https://buffer.com/
+GOAL: a MODERN, premium design that looks like a top 2025–2026 SaaS product, not a generic template or an old-style admin panel.
+Modern means, for example:
+- clean layouts with generous white space, a clear visual hierarchy and bold, large typography
+- bento-grid feature sections, real product UI shown in the hero, layered cards with soft shadows, rounded corners
+- a confident brand colour with subtle gradients, glow or glass effects used with restraint, and a polished dark mode
+- smooth motion: scroll reveals, hover and press micro-interactions, animated counters and charts, page and modal transitions
+- a dashboard that feels light and fast: calm surfaces, clear data, friendly empty states, skeleton loaders
+- mobile-first details for owners who work from their phone
+Pick only references that are current (redesigned or launched in 2024–2026), and explain in the summary what makes each one feel modern.
 
-For each site, save to design/references/<site>/:
-1. Full-page screenshots at 1440, 768 and 390 widths, plus one screenshot per section.
-2. The useful images and visual assets (for internal reference only, not for use in the product).
-3. motion.md: every animation and interaction (scroll reveals, hover, sticky, marquee, transitions), with trigger, duration and easing. Record a short screen capture of the important ones if possible.
-4. tokens.md: colours (hex), font families, weights and type scale, spacing, grid, radius, shadows, breakpoints (read them from the computed styles).
-5. sections.md: every section in order, with its purpose, layout and components.
+STEP 1 · Find the references yourself (I am not giving you a list)
+Research and choose 6–10 of the best modern references for OUR product. Search the web and design galleries
+(e.g. land-book, godly, saaspo, lapa.ninja, Mobbin if available, Dribbble for dashboards) and look at the leading products in our space
+(social media schedulers and AI marketing tools such as Buffer, Later, Hootsuite, Metricool, Predis, Ocoya, and modern AI SaaS sites).
+Cover all of these needs:
+- marketing landing page (hero, product story, features, pricing, FAQ, CTA)
+- dashboard app shell and home dashboard
+- content calendar / scheduler
+- post editor with platform previews
+- approval inbox and chat-style (Telegram-like) approval
+- analytics with charts
+- onboarding wizard
+Before capturing, list the chosen references in a table (URL, what it is good for, which ContentBee pages it helps), and tell me.
 
-Then write specs/design/research-summary.md:
-- what we learn from each site and why it works (patterns and principles, not things to copy),
-- a NEW ContentBee design direction made for our project: its own palette, type, components and motion rules, its own
-  personality (friendly, trustworthy, helpful AI team for small business owners), and why each choice fits our users,
-- missing pieces: sections or components ContentBee needs that the references don't have (calendar, approval inbox, Telegram preview, platform previews, etc.),
-- what to remove: things in the references that don't fit ContentBee.
+STEP 2 · Collect the resources (use playwriter / Playwright, or any other browser tool that works)
+For each reference, save to design/references/<site>/:
+1. Full-page screenshots at 1440, 768 and 390 widths, plus one screenshot per important section or screen.
+2. Useful images and visual assets (internal reference only, never used in the product).
+3. motion.md: animations and interactions (scroll reveals, hover, sticky, marquee, page and modal transitions)
+   with trigger, duration and easing. Record short screen captures of the important ones if possible.
+4. tokens.md: colours (hex), font families, weights, type scale, spacing, grid, radius, shadows, breakpoints (from computed styles).
+5. sections.md: every section or screen in order, with its purpose, layout and components.
+If a site blocks automation or needs a login, use its public pages, gallery screenshots or official product screenshots, and note it.
 
-Show me the summary and the key screenshots, then update specs/STATUS.md (F1 → review) and the session log.
+STEP 3 · Analyse, don't copy
+IMPORTANT: the references are only for analysis. Do NOT copy any site. Learn why they work, then create a NEW, original
+design for ContentBee. Don't reuse their logos, text, illustrations, images or exact colour palettes.
+
+Write specs/design/research-summary.md:
+- the reference table and, for each, what we learn and why it works (patterns and principles),
+- what our users need (small business owners, many on mobile, Bangla + English text, low design skill, busy) and how the design serves them,
+- gaps: what ContentBee needs that no reference shows well, and how we will design it,
+- what to avoid or remove.
+
+STEP 4 · Design plan
+Write specs/design/design-plan.md:
+- the ContentBee design direction (modern, premium, friendly): personality, palette (light + dark if chosen), typography (with Bangla font support),
+  spacing, radius, shadows, icon style, illustration/image style, motion rules, and why each fits ContentBee,
+- the component inventory (app shell, cards, post card, platform chip/preview, calendar, status badges, chat bubbles, charts, forms, empty states...),
+- the layout plan for each of the 20 pages in pages.md: sections in order, the main component and which reference pattern inspired it,
+- the mock data each page needs to show the feature working (from mock-data.md); add anything missing to mock-data.md,
+- the plan for F2 wireframes (files, order, how the pages will be linked).
+Update pages.md if sections should be added or removed, and say why.
+
+Show me the reference table, the key screenshots, the summary and the design plan. STOP there: don't make wireframes yet.
+Update specs/STATUS.md (F1 → review, next step = F2 after my approval) and the session log.
 ```
 
 ## F2 · Design system + wireframes
 ```
 We are starting chunk F2 · Design system + wireframes for ContentBee.
-First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (F2), specs/design/research-summary.md, specs/design/README.md,
-specs/frontend/pages.md and specs/frontend/mock-data.md. Also look at the blueprint screens in docs/wireframes.html.
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (F2), specs/design/research-summary.md, specs/design/design-plan.md,
+specs/design/README.md, specs/frontend/pages.md and specs/frontend/mock-data.md. Also look at the blueprint screens in docs/wireframes.html.
 
-The design must be ContentBee's own, built from the research summary's design direction. It must not copy any reference site.
+The design must be ContentBee's own, built from the approved design plan. It must not copy any reference site.
+It must look MODERN and premium (2025–2026 SaaS quality): bold type, generous spacing, bento grids, soft layered cards,
+subtle gradients, a polished dark mode, and motion notes (what animates and how) written on each wireframe.
 1. Write specs/design/design-system.md: tokens (colour, type, spacing, radius, shadow, motion) and the component list with states.
-2. Make low-fidelity wireframes for all 20 pages in specs/frontend/pages.md, in design/wireframes/ (HTML, with an index page and a
-   page switcher). Use greyscale boxes, real labels and realistic mock content from the demo business "Fashion Store".
+2. Make wireframes for all 20 pages in specs/frontend/pages.md, following the page layouts in design-plan.md, in design/wireframes/
+   (HTML, with an index page and a page switcher). Use real labels and realistic mock data from the demo business "Fashion Store"
+   (posts, products, calendar slots, approvals, Telegram messages, charts), so I can understand how each section and feature works.
+   Make key interactions clickable (tabs, opening a post, approve/reject, connect account, switching week/month) so the flow is clear.
    Show the main states (empty, loading, error) where they matter, and the desktop and mobile layout for key pages.
 3. The platform UI (connect cards, previews, filters) must show Facebook and Instagram as active and the other platforms as "Coming soon".
+   The brand colour must stay editable: every brand colour comes from the `brand-*` tokens generated from one base value (design-plan.md §2), and the wireframe toolbar has a brand colour switcher.
 4. If a page needs sections added or removed compared with pages.md, update pages.md and tell me why.
 
 Open the wireframes in the browser, take screenshots and check them yourself, then show me.

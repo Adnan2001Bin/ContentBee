@@ -42,3 +42,21 @@ This list is the source of truth for wireframes (F2) and the frontend chunks (F4
 - **Queue**: upcoming, publishing (with the step progress from architecture §15), published (with link), and failed (with reason + retry). The scenario controls can simulate each one.
 - **Analytics**: KPIs, charts per platform, top posts, best times heatmap, learning insights with "why", and a weekly report preview.
 - **Settings / Billing / Agency**: team and roles, notification channels, plan and usage, invoices (mock), and a workspace switcher for agencies.
+
+## Changes from F1 (design research), 2026-12-07
+The full layout of every page is in `../design/design-plan.md` §7. Sections added or removed, and why:
+- **All app pages**: EN / বাং language toggle and light/dark toggle in the top bar; a **mobile bottom tab bar** (Home, Calendar, Create, Approvals, More). *Why: most owners use a phone; Bangla is a first-class language.*
+- **Landing**: final sections are hero with layered product UI → platform strip → "Sound familiar?" problems → weekly loop (pinned scroll story) → feature bento → approve-from-your-phone (Approval vs Autopilot) → one post start to finish → **use-case cards** → pricing teaser → FAQ → CTA. **Removed: testimonials and customer logos** until real customers exist. *Why: fake social proof hurts trust; the strongest references prove value by showing the real product.*
+- **Login / Sign up**: language toggle added.
+- **Onboarding**: a **live "business brain" preview** next to every step, and a **first-plan generation moment** at the end. *Why: builds trust early and shows value before the dashboard.*
+- **Home**: results tile with KPI sparklines added; mobile order starts with "Needs you".
+- **Business brain**: **Competitors** tab added (was only in Research). *Why: the owner should be able to add and edit competitors where the other business facts live.*
+- **Research**: **seasonal events timeline** and **suggested content mix** added.
+- **Calendar**: **List view** (the default on mobile) and a **"Best times" toggle** added; month view shows image thumbnails (Instagram grid feel). *Why: phone use, and owners ask "when should I post?".*
+- **Campaigns**: a 3-step "new campaign" drawer with an AI-proposed sequence the owner can reorder.
+- **Post editor**: **language tabs (EN / বাং)** and AI rewrite chips; quality gate and schedule moved into one "ready to go" area.
+- **Approvals**: "handled on Telegram" banner; mobile one-card-at-a-time view.
+- **Telegram simulator**: a **live "what happened in the app" event log** next to the chat. *Why: makes the Telegram ↔ app link visible in the demo.*
+- **Automation**: a **"what this means next week"** summary (how many posts would auto-publish under the current rules).
+- **Accounts**: **capabilities panel** per platform (formats, limits, requirements) generated from the manifest.
+- **Agency**: an **"All clients" overview** inside the workspace switcher (approvals waiting, failures, next post per client); the current client's name is always shown in the top bar. No new route.

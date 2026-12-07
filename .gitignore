@@ -1,0 +1,42 @@
+# Dependencies and build output
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Tests
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and OS / editor files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Design research: local helper tools and heavy third-party files.
+# Keep the notes (*.md) and screenshots in git. The downloaded site assets, raw CSS and videos stay local only
+# (they are other companies' files, for analysis only, and large).
+design/_tools/
+design/references/**/assets/
+design/references/**/raw/
+design/references/**/*.webm
+design/references/**/*.mp4
+
+# Claude local settings
+.claude/settings.local.json

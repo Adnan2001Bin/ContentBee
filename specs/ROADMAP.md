@@ -5,7 +5,7 @@ Progress is tracked in [STATUS.md](STATUS.md), and the starting prompts are in [
 
 ```
 Phase 0  Blueprint            ✓ done
-Phase 1  Design               F1 research → F2 design system + wireframes → user review
+Phase 1  Design               F1 research + plan → F2 design system + wireframes → user review
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
 Phase 3  Backend + Meta       (planned after Phase 2 review)
 Phase 4  AI agents            (planned after Phase 3)
@@ -19,16 +19,16 @@ Phase 5  More platforms       one plug-in at a time
 
 ## Phase 1: Design
 
-### F1 · Design research
+### F1 · Design research + design plan
 - **Read**: `specs/design/README.md`, `specs/frontend/pages.md`, `specs/product/overview.md`
-- **Do**: open each reference site with Playwright (playwriter). Capture full-page and section screenshots at 1440, 768 and 390; record animations (scroll/hover, timing, easing); extract colours, fonts, sizes, spacing, radius, shadows and breakpoints; save the useful images. List each site's sections.
+- **Do**: research and choose 6–10 references yourself (galleries and leading social media / AI marketing tools). Capture them with playwriter, Playwright or any browser tool: screenshots (1440/768/390), assets, motion, tokens and sections. Then analyse them and write the design plan.
 - **Rule**: analyse the sites, never copy them. The output is a **new, original ContentBee design** made for our users.
-- **Deliver**: `design/references/<site>/…` and `specs/design/research-summary.md` (what we learn, the new ContentBee direction, gaps to add, things to remove).
-- **Done when**: all 3 sites are captured, the summary is written and the user agrees with the direction.
+- **Deliver**: `design/references/<site>/…`, `specs/design/research-summary.md` (references, what we learn, gaps, things to avoid) and `specs/design/design-plan.md` (direction, components, layout of each page, mock data needs).
+- **Done when**: the references are captured, the summary and plan are written, and the user approves the plan.
 
 ### F2 · Design system + wireframes
-- **Read**: `specs/design/research-summary.md`, `specs/frontend/pages.md`, `specs/frontend/mock-data.md`, and the blueprint `docs/wireframes.html`
-- **Do**: define tokens and the component list, then make low-fidelity wireframes for all 20 pages using mock content from the demo business. Update `pages.md` if sections are added or removed.
+- **Read**: `specs/design/research-summary.md`, `specs/design/design-plan.md`, `specs/frontend/pages.md`, `specs/frontend/mock-data.md`, and the blueprint `docs/wireframes.html`
+- **Do**: define tokens and the component list, then make wireframes for all 20 pages from the design plan, using realistic mock data and clickable key interactions. Update `pages.md` if sections are added or removed.
 - **Deliver**: `specs/design/design-system.md` and `design/wireframes/` (HTML, with a page index).
 - **Done when**: the user has reviewed and approved the wireframes (status `review` → `done`).
 

@@ -14,8 +14,28 @@ All mock data lives in `web/src/mocks/`. Components get data only through `web/s
 - **Metrics**: 8 weeks of history per platform, top posts and a best-time heatmap.
 - **Telegram**: a message history with previews, button taps and a free-text instruction ("make the caption shorter and add the price").
 
+### Added in F1 (needed by the design plan, see `../design/design-plan.md` §8)
+- **Demo clock** (approved 2026-12-07): a fixed "now" of **Monday 6 April 2026, 10:00 Asia/Dhaka**, so the Summer Collection weeks and Pohela Boishakh (14 April) are visible and screenshots stay stable. Eid al-Adha (around 27 May 2026, date to check) is the upcoming event.
+- **Bilingual captions**: every post has English and Bangla caption versions (A/B variants for the post being edited).
+- **Quality checks** per post: score (0–100) and checks (price matches, product unchanged, ratio, length, banned words, tone) with pass / warning / fail.
+- **Best-time data**: a 7 × 24 score grid per platform (used by the analytics heatmap and the calendar drag hint).
+- **Audit events**: who did what, where (web / Telegram / AI), when.
+- **Notifications** list (approvals waiting, published, failed, token expiring).
+- **Video project**: scenes (time range, product photo, text overlay, transition), templates (Showcase, Lookbook, Slideshow, Tips), a licensed music list (title, mood, length), render job states.
+- **Automation rules**: mode per platform, allowed formats, minimum quality score, topics that need approval, max posts a day, quiet hours, report schedule, pause state.
+- **Onboarding draft**: partly filled workspace, tone samples (EN/বাং), 3 starter products with AI tags, the mock OAuth Pages/accounts list, a Telegram link code.
+- **Publishing jobs**: step progress (Check account → Prepare → Upload → Processing → Publish → Confirm), attempt history, failure reasons in plain words, published links.
+- **Research extras**: sources (name + fake URL) per finding, competitor metrics (posts a week, top formats, themes), suggested content mix.
+- **Insights** with evidence and a link to the plan change they caused; a weekly report (as sent on Telegram).
+- **Campaigns**: Summer Collection (active), one finished (Eid al-Fitr Sale) and one draft (Pohela Boishakh Special), plus the sequence template.
+- **Agency**: 3 more client workspaces (a restaurant, a salon, a gym) with waiting / failed counts and plan usage.
+- **Billing**: plans in ৳ (monthly/yearly), credit examples, usage, a mock payment method and 6 invoices.
+- **Settings**: notification matrix (event × channel), region settings (language, digits, time zone, ৳).
+- **Telegram messages** reference post IDs and button definitions, so a tap in the simulator changes that post's state.
+
 ## Model (TypeScript types in `web/src/mocks/types.ts`, kept close to `docs/architecture.html` §18 Data model)
 Workspace · Member · BrandKit · Product · SocialAccount · Campaign · PlanSlot · ContentItem · PlatformVersion · MediaAsset · QualityCheck · Approval · PublishJob · PostResult · Metric · ResearchFinding · Insight · TelegramMessage
+Added in F1: Competitor · SeasonalEvent · BestTimeGrid · AuditEvent · Notification · VideoProject · VideoScene · MusicTrack · AutomationRules · Plan (billing) · Invoice · Usage
 
 ## Mock API behaviour
 - The same function names the real API will have (e.g. `api.posts.list()`, `api.posts.approve(id)`, `api.accounts.connect("instagram")`).
