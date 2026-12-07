@@ -559,9 +559,16 @@ window.CB_DECISIONS = [
    q:"Which platforms ship in the first release?",
    why:"Every platform needs its own app review; each one adds weeks.",
    opts:[
-    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"One Meta app review covers both; biggest market in Bangladesh.", rec:true},
+    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"Decided 2026-12-07. One Meta app review covers both; biggest market in Bangladesh.", rec:true},
     {v:"five", l:"Facebook, Instagram, LinkedIn, YouTube, TikTok", d:"Broader launch, longer before release."},
     {v:"all", l:"All 8 platforms", d:"Including X, Pinterest, Threads."}]},
+  {id:"pb-method", group:"Publishing", where:"architecture.html#s-publish",
+   q:"How does ContentBee post to social accounts?",
+   why:"Decided 2026-12-07: official APIs with ContentBee's own plug-in adapters.",
+   opts:[
+    {v:"official", l:"Official APIs, own plug-in adapters (+ assisted posting for API gaps)", d:"Decided. Free except X; full control; one plug-in per platform.", rec:true},
+    {v:"hybrid", l:"Own adapters for Meta, unified posting service for the rest", d:"Faster for extra platforms, monthly per-account fee."},
+    {v:"unified", l:"Unified posting service for everything", d:"Fastest launch, highest running cost, external dependency."}]},
   {id:"pb-time", group:"Publishing", where:"wireframes.html#s-queue",
    q:"How is the posting time chosen?",
    why:"",

@@ -1,0 +1,28 @@
+# Testing
+
+## Tools
+- **Vitest + React Testing Library**: components, hooks, utils, the mock API and the platform registry.
+- **Playwright**: e2e flows in a real browser (desktop and mobile viewport), plus screenshot checks for key pages.
+- **axe** (via `@axe-core/playwright`): accessibility checks on every page.
+
+## Rules
+- Every chunk adds tests for what it built. A chunk is `done` only when `pnpm test` and `pnpm e2e` pass.
+- Test behaviour (what the user sees and does), not implementation details.
+- The mock layer can force loading, empty and error states. Test all three for each page's main data.
+- The platform contract tests run against every plug-in, including `mock`. When a platform is added, it must pass the same suite.
+- Record the test count and results in `../STATUS.md` when closing a chunk.
+
+## Minimum per chunk
+| Chunk | Must test |
+|---|---|
+| F3 setup | registry lists enabled and coming-soon platforms; mock API returns data and errors; one smoke e2e test (app loads) |
+| F4 marketing | landing renders all sections; nav and CTA lead to signup; mobile layout; axe passes |
+| F5 onboarding + home | the full onboarding flow to the home page; home widgets show mock data |
+| F6 brand | product CRUD; brand kit validation |
+| F7 research + calendar + campaigns | labels render; drag to reschedule updates the slot; creating a campaign generates its slots |
+| F8 studio | caption limit comes from the manifest; platform preview switches; quality-gate warnings show |
+| F9 approvals + Telegram + automation | approving in Telegram changes the app state; bulk approve; Autopilot rules saved |
+| F10 accounts + queue | mock connect/disconnect; expired token → reconnect; publish succeeds, fails and retries |
+| F11 analytics | charts render from fixtures; date range filter |
+| F12 settings / billing / agency | roles restrict actions; the workspace switch changes data |
+| F13 QA | the full journey e2e (sign up → onboarding → plan → approve → publish → analytics) |

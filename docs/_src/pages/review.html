@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee at a Glance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a calm product overview a reviewer scans in two minutes
+   IDEA a honeycomb production line: one business in, posts out on every platform
+   PICTURE the loop as a route of 7 stations, then a storyboard of one real post being made
+   COLOUR white / deep ink, honey #F5B300 as the dominant field, green for approve
+   TYPE Space Grotesk + Inter
+   LAYOUT full-width honey band with the route, then short bands, each a picture with few words */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14120d);--ink:light-dark(#16140f,#f4f1e8);--soft:light-dark(#5d5a52,#b9b4a6);--line:light-dark(#e7e2d4,#2f2b22);--card:light-dark(#ffffff,#1d1a13);--tint:light-dark(#fff7dc,#231d0e);--honey:#F5B300;--honey-d:light-dark(#8a6200,#ffd25a);--ok:light-dark(#178a4e,#4fd18b);--ok-s:light-dark(#e2f6ea,#123222);--blue:light-dark(#2b63d9,#7ea6ff);--violet:light-dark(#6e46d4,#b49cff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(40px,6vw,64px)}
+h2{font-size:clamp(28px,3.4vw,38px);text-wrap:balance}
+h3{font-size:18px}
+p{margin:0}
+.in{max-width:1240px;margin:0 auto}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px)}
+.band+.band{border-top:1px solid var(--line)}
+.sub{color:var(--soft);margin-top:8px;max-width:60ch}
+.ico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* hero */
+.hero{background:var(--honey);color:#16140f}
+.hero .sub{color:#3d3214;font-size:19px}
+.hero h1 span{display:block;font-size:clamp(20px,2.4vw,26px);font-weight:500;letter-spacing:-.01em;margin-top:10px}
+.route{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative}
+.route::before{content:"";position:absolute;left:7%;right:7%;top:34px;height:6px;border-radius:6px;background:#16140f}
+.route li{position:relative;text-align:center;padding:0 6px}
+.dot{width:74px;height:74px;margin:0 auto;border-radius:50%;background:#fff;border:6px solid #16140f;display:grid;place-items:center;position:relative;color:#16140f}
+.dot .ico{width:30px;height:30px}
+.route b{display:block;font:700 17px "Space Grotesk",sans-serif;margin-top:12px}
+.route small{display:block;font-size:13.5px;color:#3d3214;line-height:1.35;margin-top:2px}
+.route li.you .dot{background:#16140f;color:var(--honey)}
+.loop{margin-top:26px;display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px}
+.loop i{flex:1;height:2px;background:repeating-linear-gradient(90deg,#16140f 0 8px,transparent 8px 14px)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:14px;color:#3d3214}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend em{width:16px;height:16px;border-radius:50%;border:4px solid #16140f;background:#fff;display:inline-block}
+.legend em.k{background:#16140f}
+
+/* problem → fix */
+.pf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 40px;margin-top:28px}
+.pf div{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15.5px}
+.pf s{text-decoration:none;color:var(--soft)}
+.pf .ar{color:var(--honey-d);font-weight:700;text-align:center}
+.pf b{font-weight:600}
+
+/* storyboard */
+.story{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;margin-top:30px}
+.fr{display:flex;flex-direction:column;gap:10px}
+.scr{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;height:190px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;overflow:hidden;box-shadow:0 1px 0 var(--line)}
+.fr h3{font-size:15.5px;display:flex;gap:8px;align-items:baseline}
+.fr h3 em{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--honey);color:#16140f;display:inline-grid;place-items:center;font-size:12px;flex:none}
+.fr p{font-size:13.5px;color:var(--soft);line-height:1.4}
+.fld{border:1px solid var(--line);border-radius:7px;padding:4px 7px;background:var(--bg)}
+.fld small{display:block;color:var(--soft);font-size:10.5px}
+.chip{display:inline-block;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;background:var(--tint);color:var(--honey-d);white-space:nowrap}
+.chip.g{background:var(--ok-s);color:var(--ok)}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;flex:1}
+.wk span{border:1px solid var(--line);border-radius:5px;font-size:10px;color:var(--soft);padding:3px;display:flex;flex-direction:column;gap:3px}
+.wk i{height:7px;border-radius:3px;display:block}
+.post .ph{flex:1;border-radius:9px;background:linear-gradient(160deg,#ffe08a,#f5b300 55%,#e48d00);display:grid;place-items:center;position:relative}
+.post .ph svg{width:46px;height:70px}
+.post .ph b{position:absolute;left:8px;bottom:6px;font:700 11px Inter;color:#16140f;background:#fff;padding:1px 6px;border-radius:5px}
+.ln{height:6px;border-radius:4px;background:var(--line)}
+.tg{background:light-dark(#eaf1f8,#17202b)}
+.bub{background:var(--card);border-radius:10px 10px 10px 3px;padding:6px 8px;border:1px solid var(--line);font-size:11.5px;line-height:1.35}
+.btns{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:3px;margin-top:auto}
+.btns span{text-align:center;border-radius:7px;padding:5px 0;font-weight:700;font-size:10px;overflow:hidden;background:var(--card);border:1px solid var(--line)}
+.btns .ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+.plat{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:3px 0;font-weight:600}
+.plat:last-child{border:0}
+.plat i{color:var(--ok);font-style:normal}
+.bars{display:flex;flex-direction:column;gap:7px;flex:1;justify-content:center}
+.bars div{display:grid;grid-template-columns:46px 1fr auto;gap:6px;align-items:center;font-size:11.5px}
+.bars i{height:12px;border-radius:4px;background:var(--line);display:block}
+.bars .hi i{background:var(--honey)}
+.bars b{font-size:11.5px}
+
+/* modes */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:28px}
+.panel{border:1px solid var(--line);border-radius:18px;padding:22px;background:var(--card)}
+.panel.hl{background:var(--tint);border-color:color-mix(in srgb,var(--honey) 50%,var(--line))}
+.panel h3{font-size:22px;display:flex;align-items:center;gap:10px}
+.panel .tag{font:600 12.5px Inter;padding:3px 10px;border-radius:999px;background:var(--ok-s);color:var(--ok)}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.steps span{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600;font-size:14.5px;display:inline-flex;gap:8px;align-items:center}
+.steps span.y{background:var(--honey);border-color:var(--honey);color:#16140f}
+.steps span.g{background:var(--ok);border-color:var(--ok);color:#fff}
+.steps b{color:var(--soft);font-weight:400}
+.note{margin-top:14px;font-size:14px;color:var(--soft)}
+
+/* system */
+.sys{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:14px;margin-top:28px}
+.layers{display:flex;flex-direction:column;gap:0}
+.layer{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.layer>b{font:700 16px "Space Grotesk",sans-serif}
+.layer .row{display:flex;flex-wrap:wrap;gap:6px}
+.layer .row span{border-radius:8px;padding:6px 10px;font-size:14px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.layer.a .row span{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));color:var(--blue)}
+.layer.b .row span{border-color:color-mix(in srgb,var(--violet) 45%,var(--line));color:var(--violet)}
+.layer.c{background:var(--tint)}
+.layer.c .row span{border-color:var(--honey);color:var(--honey-d)}
+.down{height:26px;display:grid;place-items:center;color:var(--soft);font-size:18px}
+.brain{border-radius:14px;background:#16140f;color:#fff6dc;padding:18px;display:flex;flex-direction:column;gap:10px}
+.brain h3{color:var(--honey)}
+.brain ul{margin:0;padding-left:18px;font-size:14px;line-height:1.7}
+.brain p{font-size:13.5px;color:#cfc6ad;margin-top:auto}
+
+/* connect & upload */
+.pipe{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+.pipe span{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-weight:600;font-size:14.5px}
+.pipe span .ico{width:18px;height:18px;color:var(--honey-d)}
+.pipe .arr{color:var(--soft);border:0;background:none;padding:0}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+
+/* platforms */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:24px;font-size:15px}
+th,td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:center}
+th:first-child,td:first-child{text-align:left;font-weight:600}
+th{font-size:13px;color:var(--soft);font-weight:600}
+.y{color:var(--ok);font-weight:700}
+.c{color:var(--honey-d);font-size:13px;font-weight:600}
+.n{color:var(--soft)}
+
+/* why different */
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 36px;margin-top:28px}
+.why div{display:flex;gap:12px}
+.why .ico{width:28px;height:28px;color:var(--honey-d);margin-top:2px}
+.why b{display:block;font:700 17px "Space Grotesk",sans-serif}
+.why span{color:var(--soft);font-size:14.5px}
+
+footer{padding:28px max(5vw,16px) 40px;color:var(--soft);font-size:13.5px;border-top:1px solid var(--line)}
+
+@media(max-width:1100px){.story{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:860px){
+  .route{grid-template-columns:1fr;gap:14px}
+  .route::before{left:34px;right:auto;top:20px;bottom:20px;width:6px;height:auto}
+  .route li{display:grid;grid-template-columns:74px 1fr;gap:14px;text-align:left;align-items:center}
+  .route b{margin-top:0}
+  .pf,.two,.sys{grid-template-columns:minmax(0,1fr)}
+  .why{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .story{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .pf div{grid-template-columns:minmax(0,1fr);gap:2px}.pf .ar{display:none}.pf b::before{content:"→ ";color:var(--honey-d)}
+  .layer{grid-template-columns:minmax(0,1fr)}
+  .why{grid-template-columns:minmax(0,1fr)}
+  table{font-size:13px}th,td{padding:8px 6px}
+}
+@media(max-width:420px){.story{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M3 9h18M3 9v0a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 12v8h14v-8M10 20v-5h4v5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.5l2.6 2.6L16 9.8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4"/></symbol>
+</svg>
+
+<header class="band hero">
+  <div class="in">
+    <h1>ContentBee<span>An AI social media marketer for small businesses</span></h1>
+    <p class="sub">It researches the business, makes the posts (text, photo, video), asks for approval on Telegram, and publishes to every connected platform.</p>
+    <ol class="route">
+      <li class="you"><div class="dot"><svg class="ico"><use href="#i-store"/></svg></div><div><b>Set up once</b><small>business, brand, products</small></div></li>
+      <li><div class="dot"><svg class="ico"><use href="#i-search"/></svg></div><div><b>Research</b><small>trends, competitors, audience</small></div></li>
+      <li><div class="dot"><svg class="ico"><use href="#i-cal"/></svg></div><div><b>Plan</b><small>weekly calendar</small></div></li>
+      <li><div class="dot"><svg class="ico"><use href="#i-spark"/></svg></div><div><b>Create</b><small>text · photo · video</small></div></li>
+      <li class="you"><div class="dot"><svg class="ico"><use href="#i-check"/></svg></div><div><b>Approve</b><small>one tap on Telegram</small></div></li>
+      <li><div class="dot"><svg class="ico"><use href="#i-send"/></svg></div><div><b>Publish</b><small>Official APIs, best time</small></div></li>
+      <li><div class="dot"><svg class="ico"><use href="#i-chart"/></svg></div><div><b>Learn</b><small>what worked → next week</small></div></li>
+    </ol>
+    <div class="loop"><svg class="ico"><use href="#i-loop"/></svg>Repeats every week, getting better each time<i></i></div>
+    <div class="legend"><span><em class="k"></em>The owner does this</span><span><em></em>The AI does this</span></div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="in">
+    <h2>Problems it solves</h2>
+    <div class="pf">
+      <div><s>Don't know what to post</s><span class="ar">→</span><b>Research picks topics</b></div>
+      <div><s>No designer</s><span class="ar">→</span><b>Branded images from real product photos</b></div>
+      <div><s>Can't edit video</s><span class="ar">→</span><b>Automatic reels</b></div>
+      <div><s>No copywriter</s><span class="ar">→</span><b>Captions and hashtags in the brand's tone</b></div>
+      <div><s>Posting takes hours</s><span class="ar">→</span><b>Scheduled auto-publishing</b></div>
+      <div><s>Too many accounts</s><span class="ar">→</span><b>One post, adapted for each platform</b></div>
+      <div><s>Afraid of AI posting alone</s><span class="ar">→</span><b>Approval on Telegram first</b></div>
+      <div><s>Don't know what works</s><span class="ar">→</span><b>Simple reports, automatic improvement</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>One post, from start to finish</h2>
+    <p class="sub">Example: a women's clothing shop in Dhaka.</p>
+    <div class="story">
+      <div class="fr"><div class="scr"><div class="fld"><small>Business</small>Fashion Store</div><div class="fld"><small>Sells</small>Women's clothing</div><div class="fld"><small>Where</small>Dhaka, Bangladesh</div></div><h3><em>1</em>Owner sets up</h3><p>Info, logo, product photos</p></div>
+      <div class="fr"><div class="scr"><b>Research found</b><span class="chip">Styling tips ↑</span><span class="chip">Summer dresses</span><span class="chip">Reels work best</span><span class="chip">Fabric questions</span></div><h3><em>2</em>AI researches</h3><p>What this audience likes now</p></div>
+      <div class="fr"><div class="scr"><b>This week</b><div class="wk"><span>M<i style="background:var(--honey)"></i></span><span>T<i style="background:var(--violet)"></i><i style="background:var(--blue)"></i></span><span>W</span><span>T<i style="background:var(--violet)"></i></span><span>F<i style="background:var(--honey)"></i></span><span>S<i style="background:var(--ok)"></i></span><span>S</span></div></div><h3><em>3</em>AI plans</h3><p>Topic, platform, time</p></div>
+      <div class="fr"><div class="scr post"><div class="ph"><svg viewBox="0 0 46 70"><path d="M17 2h12l-1 10 9 14-4 3 6 39H7l6-39-4-3 9-14z" fill="#fff" stroke="#16140f" stroke-width="1.6"/></svg><b>New collection</b></div><div class="ln" style="width:90%"></div><div class="ln" style="width:60%"></div></div><h3><em>4</em>AI creates</h3><p>Real product, never altered</p></div>
+      <div class="fr"><div class="scr tg"><div class="bub"><b>New Instagram post ready</b><br>“Upgrade your everyday style…”</div><div class="btns"><span class="ok">Approve</span><span>Edit</span><span>Reject</span></div></div><h3><em>5</em>Owner approves</h3><p>Or replies “make it shorter”</p></div>
+      <div class="fr"><div class="scr"><div class="plat">Facebook<i>✓</i></div><div class="plat">Instagram<i>✓</i></div><div class="plat">TikTok<i>✓</i></div><div class="plat">YouTube<i>✓</i></div><div class="plat">LinkedIn<i>✓</i></div></div><h3><em>6</em>Auto-published</h3><p>Each platform gets its own version</p></div>
+      <div class="fr"><div class="scr"><b>Engagement vs average</b><div class="bars"><div class="hi"><span>Reels</span><i style="width:100%"></i><b>2.4×</b></div><div><span>Images</span><i style="width:45%"></i><b>1.1×</b></div><div><span>Promo</span><i style="width:32%"></i><b>0.8×</b></div></div></div><h3><em>7</em>AI learns</h3><p>More reels next week</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>Two ways to publish</h2>
+    <div class="two">
+      <div class="panel hl">
+        <h3>Approval mode <span class="tag">default</span></h3>
+        <div class="steps"><span>AI creates</span><b>→</b><span class="y">Telegram preview</span><b>→</b><span>Approve / Edit / Reject</span><b>→</b><span class="g">Published</span></div>
+        <p class="note">Nothing goes out without the owner's OK.</p>
+      </div>
+      <div class="panel">
+        <h3>Autopilot mode</h3>
+        <div class="steps"><span>AI creates</span><b>→</b><span>Quality check</span><b>→</b><span class="g">Published</span><b>→</b><span class="y">Telegram report</span></div>
+        <p class="note">Turned on per platform, with rules. Can be paused anytime.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>Connecting accounts and auto-upload</h2>
+    <div class="two">
+      <div class="panel">
+        <h3><svg class="ico"><use href="#i-link"/></svg>Connect once</h3>
+        <div class="pipe"><span>Click “Connect”</span><span class="arr">→</span><span>Log in on the platform</span><span class="arr">→</span><span>Allow posting</span><span class="arr">→</span><span style="color:var(--ok)">Connected ✓</span></div>
+        <div class="facts"><span class="chip">No passwords stored</span><span class="chip">Keys refresh automatically</span><span class="chip">Reconnect alert on Telegram</span></div>
+      </div>
+      <div class="panel">
+        <h3><svg class="ico"><use href="#i-up"/></svg>At posting time, automatically</h3>
+        <div class="pipe"><span><svg class="ico"><use href="#i-shield"/></svg>Check account</span><span class="arr">→</span><span><svg class="ico"><use href="#i-layers"/></svg>Resize file</span><span class="arr">→</span><span><svg class="ico"><use href="#i-up"/></svg>Upload</span><span class="arr">→</span><span><svg class="ico"><use href="#i-clock"/></svg>Platform processes</span><span class="arr">→</span><span style="color:var(--ok)">Live + link</span></div>
+        <div class="facts"><span class="chip">Official APIs only</span><span class="chip">Retries 3×</span><span class="chip">Never double-posts</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>How it is built</h2>
+    <div class="sys">
+      <div class="layers">
+        <div class="layer a"><b>Owner uses</b><div class="row"><span>Web dashboard</span><span>Telegram bot</span></div></div>
+        <div class="down">↓</div>
+        <div class="layer b"><b>AI team</b><div class="row"><span>Researcher</span><span>Planner</span><span>Writer</span><span>Designer</span><span>Video editor</span><span>Quality checker</span></div></div>
+        <div class="down">↓</div>
+        <div class="layer c"><b>Publisher</b><div class="row"><span>One adapter per platform</span><span>Schedule queue</span><span>Status tracking</span></div></div>
+        <div class="down">↓</div>
+        <div class="layer"><b>Platforms</b><div class="row"><span>Facebook</span><span>Instagram</span><span>TikTok</span><span>YouTube</span><span>LinkedIn</span><span>Pinterest</span><span>Threads</span><span>X</span></div></div>
+      </div>
+      <aside class="brain">
+        <h3>Business brain</h3>
+        <ul><li>Business profile</li><li>Brand kit</li><li>Product photos</li><li>Research</li><li>Past results</li></ul>
+        <p>Every part of the AI uses this, so posts stay on-brand and accurate.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>What it can post where</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Platform</th><th>Text</th><th>Photo</th><th>Video</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td>Facebook</td><td class="y">●</td><td class="y">●</td><td class="y">●</td><td class="y">First</td></tr>
+          <tr><td>Instagram</td><td class="c">caption</td><td class="y">●</td><td class="y">●</td><td class="y">First</td></tr>
+          <tr><td>TikTok</td><td class="c">caption</td><td class="y">●</td><td class="y">●</td><td class="n">Later</td></tr>
+          <tr><td>YouTube</td><td class="c">title</td><td class="n">–</td><td class="y">●</td><td class="n">Later</td></tr>
+          <tr><td>LinkedIn</td><td class="y">●</td><td class="y">●</td><td class="y">●</td><td class="n">Later</td></tr>
+          <tr><td>Pinterest</td><td class="c">caption</td><td class="y">●</td><td class="y">●</td><td class="n">Later</td></tr>
+          <tr><td>Threads</td><td class="y">●</td><td class="y">●</td><td class="y">●</td><td class="n">Later</td></tr>
+          <tr><td>X</td><td class="y">●</td><td class="y">●</td><td class="y">●</td><td class="n">Later</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">“Caption” means the text goes with a photo or video, because that platform has no text-only posts. Posting uses each platform's official API. Facebook and Instagram come first; the others plug in later the same way.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>Why it's different</h2>
+    <div class="why">
+      <div><svg class="ico"><use href="#i-search"/></svg><p><b>Research first</b><span>Knows the business and industry before posting</span></p></div>
+      <div><svg class="ico"><use href="#i-cal"/></svg><p><b>Real content plan</b><span>Weekly plan, not random posts</span></p></div>
+      <div><svg class="ico"><use href="#i-layers"/></svg><p><b>Fits each platform</b><span>One idea, eight tailored versions</span></p></div>
+      <div><svg class="ico"><use href="#i-chat"/></svg><p><b>Run it from chat</b><span>Approve and edit on Telegram</span></p></div>
+      <div><svg class="ico"><use href="#i-shield"/></svg><p><b>Honest and safe</b><span>Real products only, no fake claims</span></p></div>
+      <div><svg class="ico"><use href="#i-chart"/></svg><p><b>Learns</b><span>Gets better from real results</span></p></div>
+    </div>
+  </div>
+</section>
+
+<footer><div class="in">ContentBee · concept overview for review. The example shop and numbers are illustrative. Full architecture and wireframes are in the project blueprint.</div></footer>
+</body>
+</html>

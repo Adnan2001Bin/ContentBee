@@ -570,7 +570,7 @@
 <!-- 14 -->
 <section class="sec" id="s-publish">
   <div class="sec-head"><span class="num">14</span><h2>Publishing engine</h2></div>
-  <p class="sec-sub">There is one central content manager plus a thin adapter for each platform. Adapters only translate format and handle API details. They never create content.</p>
+  <p class="sec-sub">There is one central content manager plus a thin adapter (plug-in) for each platform. Adapters only translate format and handle API details through the platform's official API. They never create content. Facebook Pages and Instagram are the first plug-ins; the others plug into the same contract.</p>
   <div class="diagram">
   <svg viewBox="0 0 1100 400" role="img" aria-label="Publishing engine: content item to adapters to queue to platform APIs">
     <defs>
@@ -604,19 +604,65 @@
   </div>
   <h3>Target platform coverage</h3>
   <table class="t">
-    <thead><tr><th>Platform</th><th>Text</th><th>Image</th><th>Video</th><th>Access requirement</th></tr></thead>
+    <thead><tr><th>Platform</th><th>Availability</th><th>Text</th><th>Image</th><th>Video</th><th>Access requirement</th><th>API cost</th></tr></thead>
     <tbody>
-      <tr><td>Facebook Pages</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Page admin + app review</td></tr>
-      <tr><td>Instagram</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Professional (business/creator) account; format limits</td></tr>
-      <tr><td>TikTok</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Audited app for public posting (unaudited = private only); in-app preview & consent</td></tr>
-      <tr><td>YouTube</td><td class="p">Title / description</td><td class="p">Thumbnail only</td><td class="y">Yes</td><td>Video upload via Data API (community posts are not available through the API)</td></tr>
-      <tr><td>LinkedIn</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Posts API permissions; publishing access is separate from social-data access</td></tr>
-      <tr><td>Pinterest</td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Business account recommended</td></tr>
-      <tr><td>Threads</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Threads API permissions</td></tr>
-      <tr><td>X (Twitter)</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Paid API tier limits</td></tr>
+      <tr><td><b>Facebook Pages</b></td><td><span class="tag ok">First release</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Page admin + Meta app review + business verification</td><td>Free</td></tr>
+      <tr><td><b>Instagram</b></td><td><span class="tag ok">First release</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Professional (business/creator) account; same Meta app review; ~100 API posts / 24h per account</td><td>Free</td></tr>
+      <tr><td>TikTok</td><td><span class="tag">Added later</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Audited app for public posting (unaudited = private only); in-app preview & consent</td><td>Free</td></tr>
+      <tr><td>YouTube</td><td><span class="tag">Added later</span></td><td class="p">Title / description</td><td class="p">Thumbnail only</td><td class="y">Yes</td><td>Video upload via Data API; daily quota (raise via Google audit). Community posts not available through the API</td><td>Free</td></tr>
+      <tr><td>LinkedIn</td><td><span class="tag">Added later</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Community Management API approval for Company Pages</td><td>Free</td></tr>
+      <tr><td>Pinterest</td><td><span class="tag">Added later</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Standard API access (trial access first)</td><td>Free</td></tr>
+      <tr><td>Threads</td><td><span class="tag">Added later</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Meta app review (Threads permissions)</td><td>Free</td></tr>
+      <tr><td>X (Twitter)</td><td><span class="tag">Added later</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Pay-per-use API credits</td><td>Paid per post (higher for posts with a link)</td></tr>
     </tbody>
   </table>
-  <p style="margin-top:10px"><small>These are target capabilities. Each platform has its own API, account requirements, permissions, media restrictions and app-review process, so not every account can publish every format. “Caption” = text is published together with a photo or video, because that platform has no text-only posts. See <a href="#s-upload">§15</a> for exactly how each upload works.</small></p>
+  <p style="margin-top:10px"><small>Each platform has its own API, account requirements, permissions, media restrictions and app-review process, so not every account can publish every format. “Caption” = text is published together with a photo or video, because that platform has no text-only posts. API prices and limits change: the adapter's manifest records the values checked against the platform's official docs when it is built. See <a href="#s-upload">§15</a> for exactly how each upload works.</small></p>
+
+  <h3 style="margin-top:26px">How ContentBee posts: official APIs only</h3>
+  <div class="grid g2">
+    <div class="card"><h4><span class="tag ok">USED</span> Official platform APIs, ContentBee's own adapters</h4><p>The owner connects with OAuth once; ContentBee posts through each platform's official API with its own app. No middleman, no per-account fee (X is the exception), full control over formats, retries and errors.</p></div>
+    <div class="card"><h4><span class="tag ok">USED AS BACKUP</span> Assisted posting</h4><p>For the few things no API allows (personal Facebook profiles, TikTok trending sounds, Instagram Story stickers), the ready post is sent to the owner's phone via Telegram. One tap opens the app with media and caption prepared; the owner presses Post.</p></div>
+    <div class="card"><h4><span class="tag bad">NOT USED</span> Unified posting services</h4><p>Third-party services that post on ContentBee's behalf charge per connected account and add a dependency. Not needed: the adapter design gives the same “one call, many platforms” shape inside ContentBee.</p></div>
+    <div class="card"><h4><span class="tag bad">NEVER USED</span> Browser automation with passwords</h4><p>A bot logging in with the owner's password breaks every platform's rules, gets accounts banned and would make ContentBee hold real passwords. ContentBee never asks for or stores social passwords.</p></div>
+  </div>
+
+  <h3 style="margin-top:26px">Adding a new platform: the plug-in model</h3>
+  <p>Every platform is a <b>plug-in</b> with the same shape. The rest of ContentBee (planner, editor, approvals, queue, analytics, UI) never mentions a platform by name: it asks the <b>platform registry</b> what is available and what each one can do. Adding TikTok later means adding one plug-in folder, not changing the system.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 1100 330" role="img" aria-label="Platform registry with plug-ins, each implementing the same adapter contract">
+    <defs><marker id="pr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+    <rect class="n-client" x="20" y="30" width="220" height="56" rx="10"/><text x="130" y="54" text-anchor="middle" class="t-b">Dashboard &amp; editor</text><text x="130" y="72" text-anchor="middle" class="t-sm">shows only what a platform supports</text>
+    <rect class="n-core" x="20" y="110" width="220" height="56" rx="10"/><text x="130" y="134" text-anchor="middle" class="t-b">Planner &amp; quality gate</text><text x="130" y="152" text-anchor="middle" class="t-sm">uses limits from the manifest</text>
+    <rect class="n-core" x="20" y="190" width="220" height="56" rx="10"/><text x="130" y="214" text-anchor="middle" class="t-b">Publishing queue</text><text x="130" y="232" text-anchor="middle" class="t-sm">calls publish() / status()</text>
+    <rect class="n-warn" x="20" y="262" width="220" height="56" rx="10"/><text x="130" y="286" text-anchor="middle" class="t-b">Account connector</text><text x="130" y="304" text-anchor="middle" class="t-sm">calls connect() / refresh()</text>
+    <line class="ln" x1="240" y1="58" x2="336" y2="150" marker-end="url(#pr)"/><line class="ln" x1="240" y1="138" x2="336" y2="164" marker-end="url(#pr)"/><line class="ln" x1="240" y1="218" x2="336" y2="178" marker-end="url(#pr)"/><line class="ln" x1="240" y1="290" x2="336" y2="190" marker-end="url(#pr)"/>
+    <rect class="n-data" x="340" y="110" width="200" height="110" rx="12"/><text x="440" y="140" text-anchor="middle" class="t-h">Platform registry</text><text x="440" y="164" text-anchor="middle" class="t-sm">list of installed plug-ins</text><text x="440" y="182" text-anchor="middle" class="t-sm">enabled / beta / off</text><text x="440" y="200" text-anchor="middle" class="t-sm">per-workspace switch</text>
+    <line class="ln" x1="540" y1="150" x2="616" y2="70" marker-end="url(#pr)"/><line class="ln" x1="540" y1="165" x2="616" y2="165" marker-end="url(#pr)"/><line class="ln-d" x1="540" y1="180" x2="616" y2="262" marker-end="url(#pr)"/>
+    <rect class="n-ok" x="620" y="30" width="460" height="80" rx="10"/><text x="640" y="54" class="t-b">facebook/ · instagram/</text><text x="640" y="74" class="t-sm">manifest (formats, limits, scopes) · connect · refresh · validate</text><text x="640" y="92" class="t-sm">prepareMedia · publish · status · metrics · disconnect</text>
+    <rect class="n-ok" x="620" y="126" width="460" height="80" rx="10"/><text x="640" y="150" class="t-b">mock/ (test plug-in)</text><text x="640" y="170" class="t-sm">same contract, fake responses: used by the frontend with mock data</text><text x="640" y="188" class="t-sm">and by automated tests (success, failure, slow processing, expired token)</text>
+    <rect class="n-plain" x="620" y="222" width="460" height="80" rx="10" style="stroke-dasharray:6 5"/><text x="640" y="246" class="t-b">tiktok/ · youtube/ · linkedin/ · pinterest/ · threads/ · x/</text><text x="640" y="266" class="t-sm">added later: one folder each, same contract,</text><text x="640" y="284" class="t-sm">switched on in the registry when its app review passes</text>
+  </svg>
+  <div class="cap">The contract is the only thing the rest of the system knows. A platform's quirks (containers, chunked uploads, quotas, app-review limits) stay inside its folder.</div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h4>What every plug-in provides</h4>
+      <table class="t"><tbody>
+        <tr><td><code>manifest</code></td><td>name, icon, colour, formats (text / image / carousel / video / reel / story), caption and hashtag limits, media sizes and durations, OAuth scopes, rate limits, API cost</td></tr>
+        <tr><td><code>connect / refresh / disconnect</code></td><td>OAuth flow, token refresh, account list (Pages, profiles, boards, channels)</td></tr>
+        <tr><td><code>validate(post)</code></td><td>checks a post against the manifest before it is queued</td></tr>
+        <tr><td><code>prepareMedia</code></td><td>resize, convert, cut into chunks or create a temporary link</td></tr>
+        <tr><td><code>publish / status</code></td><td>uploads, waits for processing, publishes, returns post ID + link</td></tr>
+        <tr><td><code>metrics</code></td><td>reach, likes, comments, shares, views for the learning agent</td></tr>
+      </tbody></table></div>
+    <div class="card"><h4>Steps to add a platform</h4><ol>
+      <li>Create the platform's developer app and request its permissions</li>
+      <li>Add a plug-in folder that implements the contract</li>
+      <li>Fill in the manifest from the platform's current official docs</li>
+      <li>Run the shared contract test suite (the same tests every plug-in must pass)</li>
+      <li>Turn it on as <b>beta</b> in the registry for test workspaces</li>
+      <li>After the platform's app review passes, turn it on for everyone</li>
+    </ol><p><small>The UI picks it up automatically: the connect button, the format picker, the preview frame and the platform filter all read the registry.</small></p></div>
+  </div>
   <h3 style="margin-top:22px">What the engine must handle</h3>
   <div class="grid g3">
     <div class="card"><h4>Connections</h4><p>A separate OAuth connection per platform, token expiry and refresh, and accounts disconnected by the user or the platform.</p></div>
