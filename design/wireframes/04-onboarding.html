@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Onboarding · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  body { min-height: 100vh; }
+  .ob-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .ob-bg .dawn-glow { right: -380px; top: -360px; opacity: .14; }
+  [data-theme="dark"] .ob-bg .dawn-glow { opacity: .09; }
+
+  /* top bar */
+  .ob-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 24px; padding: 14px 32px; background: color-mix(in srgb, var(--paper) 84%, transparent); backdrop-filter: blur(16px); border-bottom: 1px solid var(--line); }
+  .ob-steps { flex: 1; display: flex; justify-content: center; align-items: center; gap: 0; }
+  .ob-step { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); background: none; border: 0; padding: 4px 6px; border-radius: var(--r-sm); white-space: nowrap; }
+  .ob-step:hover { color: var(--ink); }
+  .ob-step .hx { width: 26px; height: 28px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--line-strong); color: var(--ink-2); font: 700 12px/1 var(--f-text); transition: background var(--d-base) var(--e-standard), color var(--d-base); }
+  .ob-step .hx svg { width: 13px !important; height: 13px !important; stroke-width: 2.6; }
+  .ob-step.done { color: var(--ink-2); } .ob-step.done .hx { background: var(--ink); color: var(--paper); }
+  .ob-step.on { color: var(--ink); font-weight: 600; } .ob-step.on .hx { background: var(--brand); color: var(--brand-on); }
+  .ob-link { width: 22px; height: 2px; border-radius: 2px; background: var(--line-strong); flex-shrink: 0; position: relative; overflow: hidden; }
+  .ob-link::after { content: ''; position: absolute; inset: 0; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform var(--d-slow) var(--e-enter); }
+  .ob-link.done::after { transform: none; }
+  .ob-mstep { display: none; }
+  .ob-bars { display: none; }
+
+  /* layout */
+  .ob-wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 36px 32px 80px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
+  .ob-card { border-radius: var(--r-xl); padding: 32px 32px 0; box-shadow: var(--sh-md), var(--hl); }
+  .ob-head { margin-bottom: 24px; }
+  .ob-head .h3 { margin-top: 6px; }
+  .ob-head p { margin-top: 6px; color: var(--muted); max-width: 560px; }
+  .ob-foot { display: flex; align-items: center; gap: 10px; margin: 28px -32px 0; padding: 16px 32px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 88%, transparent); border-radius: 0 0 var(--r-xl) var(--r-xl); }
+  .ob-foot .grow { text-align: center; }
+  .pane { display: none; }
+  .pane.is-on { display: block; animation: paneIn var(--d-slow) var(--e-enter); }
+  .pane.is-on.back { animation-name: paneBack; }
+  @keyframes paneIn { from { opacity: 0; transform: translateX(16px); } }
+  @keyframes paneBack { from { opacity: 0; transform: translateX(-16px); } }
+  .ob-wrap.is-final { grid-template-columns: minmax(0, 1fr); max-width: 1120px; }
+  .ob-wrap.is-final .ob-side, .ob-wrap.is-final .ob-foot { display: none; }
+  .ob-wrap.is-final .ob-card { padding-bottom: 32px; }
+
+  /* preview (business brain) */
+  .ob-side { position: sticky; top: 92px; }
+  .brain { border-radius: var(--r-xl); overflow: hidden; }
+  .brain-top { padding: 16px 20px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+  .brain-top .b-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--brand-tint-2); color: var(--brand-text); }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); position: relative; }
+  .live-dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--ok); opacity: .4; animation: pulse 1.6s var(--e-standard) infinite; }
+  .shop { padding: 20px; position: relative; }
+  .shop-band { position: absolute; inset: 0 0 auto 0; height: 64px; background: linear-gradient(120deg, color-mix(in srgb, var(--shop, var(--brand)) 26%, var(--surface)), color-mix(in srgb, var(--shop2, var(--brand)) 22%, var(--surface))); transition: background var(--d-slow); }
+  .shop-logo { position: relative; width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; color: #fff; font: 700 22px/1 var(--f-display); box-shadow: 0 0 0 4px var(--surface), var(--sh-sm); margin-top: 14px; }
+  .shop-logo.is-empty { background: var(--sunken) !important; color: var(--faint); border: 1.5px dashed var(--line-strong); box-shadow: 0 0 0 4px var(--surface); }
+  .shop-name { font: 650 22px/28px var(--f-display); letter-spacing: -0.01em; margin-top: 12px; word-break: break-word; }
+  .b-row { padding: 14px 20px; border-top: 1px solid var(--line); }
+  .b-row .lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .b-row .lbl .ok-tick { color: var(--ok); display: inline-flex; }
+  .b-row .lbl .ok-tick svg { width: 14px !important; height: 14px !important; stroke-width: 2.5; }
+  .ph-line { height: 30px; border-radius: var(--r-sm); border: 1.5px dashed var(--line-strong); display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--faint); }
+  .b-row.just { animation: fillIn var(--d-slower) var(--e-enter); }
+  @keyframes fillIn { 0% { opacity: 0; transform: translateY(6px); background: var(--brand-tint); } 40% { opacity: 1; transform: none; background: var(--brand-tint); } 100% { background: transparent; } }
+  .sw-row { display: flex; gap: 6px; } .sw { width: 28px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+  .bubble-mini { background: var(--sunken); border-radius: 12px 12px 12px 4px; padding: 9px 11px; font-size: 13px; line-height: 1.45; }
+  .bubble-mini + .bubble-mini { margin-top: 6px; }
+  .b-thumbs { display: flex; gap: 6px; } .b-thumbs img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+  .brain-foot { padding: 14px 20px 18px; border-top: 1px solid var(--line); background: var(--sunken); }
+  .brain-pill { display: none; }
+
+  /* form bits */
+  .f-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; }
+  .f-grid .full { grid-column: 1 / -1; }
+  .ai-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--ai-ink); }
+  .ai-hint svg { width: 12px !important; height: 12px !important; }
+  .logo-up { display: flex; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--sunken); }
+  .logo-up .lg { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; color: #fff; font: 700 22px/1 var(--f-display); flex-shrink: 0; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+  .swatch-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .swatch-btn .c { width: 52px; height: 52px; border-radius: 14px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); transition: transform var(--d-base) var(--e-standard), box-shadow var(--d-fast); position: relative; }
+  .swatch-btn:hover .c { transform: translateY(-2px); }
+  .swatch-btn.main .c { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+  .swatch-add { width: 52px; height: 52px; border-radius: 14px; border: 1.5px dashed var(--line-strong); display: grid; place-items: center; color: var(--muted); position: relative; overflow: hidden; }
+  .swatch-add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .tones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tones .radio-card { display: flex; gap: 12px; align-items: flex-start; padding: 14px; }
+  .tones .t-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--sunken); flex-shrink: 0; transition: background var(--d-fast); }
+  .tones .radio-card.is-on .t-ic { background: var(--brand); color: var(--brand-on); }
+  .sample { margin-top: 14px; border-radius: var(--r-lg); border: 1px solid var(--line); padding: 16px; background: linear-gradient(180deg, var(--surface), var(--sunken)); }
+  .sample-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+  .sample-cols .bub { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 12px 14px; font-size: 14px; transition: opacity var(--d-base) var(--e-standard); }
+  .sample-cols .bub.fading { opacity: 0; }
+  .lang-tag { font: 700 10px/1 var(--f-text); letter-spacing: .06em; padding: 3px 6px; border-radius: 5px; background: var(--sunken); color: var(--muted); }
+
+  .drop-row { display: flex; align-items: center; gap: 16px; text-align: left; padding: 18px 20px; width: 100%; cursor: pointer; }
+  .drop-row .d-ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); color: var(--ink-2); box-shadow: var(--sh-xs); flex-shrink: 0; }
+  .prods { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .prod { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); transition: border-color var(--d-base), background var(--d-base); }
+  .prod.is-ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+  .prod .pimg { width: 92px; height: 92px; position: relative; }
+  .prod .scan { position: absolute; left: 0; right: 0; height: 30%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ai) 35%, transparent)); animation: scan 1.1s var(--e-standard) infinite alternate; display: none; }
+  .prod.is-busy .scan { display: block; }
+  @keyframes scan { from { top: -30%; } to { top: 100%; } }
+  .prod-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .prod-f .input, .prod-f .select { height: 36px; font-size: 14px; }
+  .prod .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+  .prod .tags .chip { height: 26px; font-size: 12px; padding: 0 10px; }
+  .prod .tags .chip.ai.is-on { background: var(--ok-t); color: var(--ok-ink); border-color: transparent; }
+  .prod { position: relative; }
+  .prod .p-del { position: absolute; top: 8px; right: 8px; }
+  .prod .prod-f { padding-right: 34px; }
+  .prod .pimg.is-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1.5px dashed var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--ink-3); cursor: pointer; font: inherit; }
+  .prod .pimg.is-empty:hover { border-color: var(--brand); color: var(--ink); }
+  .prod .pimg.is-empty svg { width: 22px; height: 22px; flex: none; }
+  .prod .pimg.is-empty .micro { line-height: 1.2; }
+  .prod.is-new { border-style: dashed; }
+  .p-add { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 56px; margin-top: 12px; border: 1.5px dashed var(--line-strong); border-radius: var(--r-lg); background: transparent; color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; }
+  .p-add:hover { border-color: var(--brand); color: var(--ink); background: var(--surface); }
+  .p-empty { padding: 22px; text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--r-lg); color: var(--ink-3); }
+  .oa-steps { display: flex; gap: 6px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .oa-steps span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .oa-steps span b { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: 11px; }
+  .oa-steps span.on { color: var(--ink); font-weight: 600; } .oa-steps span.on b { background: var(--brand); color: var(--brand-on); }
+  .oa-steps span.done b { background: var(--ok-t); color: var(--ok-ink); }
+  .oa-steps i.sep { width: 14px; height: 1px; background: var(--line-strong); }
+  .prod .busy-skel { display: none; }
+  .prod.is-busy .busy-skel { display: flex; } .prod.is-busy .real { display: none; }
+
+  .connect { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .cn .btn-primary { margin-top: auto; }
+  .cn { padding: 18px; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 12px; transition: border-color var(--d-base), background var(--d-base); }
+  .cn.is-done { border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); background: color-mix(in srgb, var(--ok-t) 40%, var(--surface)); }
+  .cn-acct { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); animation: fillIn var(--d-slower) var(--e-enter); }
+  .soon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .soon-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: 13px; color: var(--muted); cursor: not-allowed; }
+  .soon-card .badge { margin-left: auto; height: 20px; font-size: 10.5px; padding: 0 7px; }
+
+  /* oauth modal */
+  .oa-flow { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 0 18px; }
+  .oa-flow .dots { display: flex; gap: 5px; } .oa-flow .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); animation: hexpop 1.2s var(--e-standard) infinite; } .oa-flow .dots i:nth-child(2) { animation-delay: .15s; } .oa-flow .dots i:nth-child(3) { animation-delay: .3s; }
+  .oa-win { border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); }
+  .oa-chrome { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .oa-chrome .tl { display: flex; gap: 5px; } .oa-chrome .tl i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); }
+  .oa-chrome .addr { flex: 1; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 7px; background: var(--surface); }
+  .oa-body { padding: 18px; }
+  .perm { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; font-size: 14px; }
+  .perm .p-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-t); color: var(--ok-ink); flex-shrink: 0; }
+  .perm.no .p-ic { background: var(--danger-t); color: var(--danger-ink); }
+  .perm .p-ic svg { width: 13px !important; height: 13px !important; stroke-width: 2.6; }
+  .oa-done { text-align: center; padding: 10px 0 4px; }
+  .big-check { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; animation: popIn var(--d-slower) cubic-bezier(.34, 1.5, .64, 1); }
+  .big-check svg { width: 30px !important; height: 30px !important; stroke-width: 2.8; }
+  @keyframes popIn { from { transform: scale(.5); opacity: 0; } }
+
+  /* telegram */
+  .tg { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+  .qr { width: 220px; padding: 14px; border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); box-shadow: var(--sh-sm); position: relative; }
+  .qr svg { width: 100%; height: auto; }
+  .qr .qr-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 44px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--brand); display: grid; place-items: center; color: var(--brand-on); }
+  .code { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--sunken); border: 1px solid var(--line); }
+  .code b { font: 700 26px/1 var(--f-display); letter-spacing: .08em; }
+  .tg-steps { counter-reset: s; display: flex; flex-direction: column; gap: 10px; }
+  .tg-steps li { list-style: none; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+  .tg-steps li::before { counter-increment: s; content: counter(s); width: 22px; height: 22px; border-radius: 50%; background: var(--sunken); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .wait { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); border: 1px dashed var(--line-strong); font-size: 14px; color: var(--ink-2); }
+  .wait .live-dot { background: var(--info); } .wait .live-dot::after { border-color: var(--info); }
+  .linked { padding: 16px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--ok-t) 60%, var(--surface)); border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--line)); animation: fillIn var(--d-slower) var(--e-enter); }
+
+  /* mode */
+  .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .modes .radio-card { padding: 22px; display: flex; flex-direction: column; gap: 10px; min-height: 230px; }
+  .modes .m-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--sunken); }
+  .modes .radio-card.is-on .m-ic { background: var(--brand); color: var(--brand-on); }
+  .modes ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .modes li { display: flex; gap: 8px; align-items: flex-start; } .modes li svg { width: 15px !important; height: 15px !important; color: var(--ok); margin-top: 2px; }
+  .plat-mode { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+
+  /* first plan */
+  .gen { position: relative; text-align: center; padding: 24px 0 8px; }
+  .ob-wrap.is-final .ob-card { overflow: hidden; }
+  .gen .glow { position: absolute; left: 50%; top: -60px; transform: translateX(-50%); width: 620px; height: 320px; border-radius: 50%; background: var(--dawn); filter: blur(90px); opacity: .22; pointer-events: none; }
+  [data-theme="dark"] .gen .glow { opacity: .14; }
+  .gen > * { position: relative; }
+  .hex-loader.big { transform: scale(1.35); margin: 12px auto 26px; }
+  .gen .ai-work { max-width: 420px; margin: 26px auto 0; text-align: left; padding: 18px 20px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-sm); }
+  .ai-step .d { margin-left: auto; font-size: 12px; color: var(--faint); font-weight: 400; }
+  .gen-meter { max-width: 420px; margin: 16px auto 0; }
+  .gen-meter .meter > span { background: var(--dawn); transition: width 1.9s linear; }
+  .ghost-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 32px; opacity: .8; }
+  .ghost-week > div { height: 120px; border-radius: var(--r-md); }
+  .week7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 28px; text-align: left; }
+  .wcol { background: var(--sunken); border-radius: var(--r-md); padding: 8px; min-height: 180px; display: flex; flex-direction: column; gap: 6px; animation: colIn var(--d-slower) var(--e-enter) backwards; animation-delay: calc(var(--i) * 60ms); }
+  @keyframes colIn { from { opacity: 0; transform: translateY(18px); } }
+  .wcards { display: flex; flex-direction: column; gap: 6px; }
+  .wcol .dh { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 4px; }
+  .wcol .dh b { font: 700 18px/1 var(--f-display); }
+  .mini { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--sh-xs), var(--hl); transition: transform var(--d-base) var(--e-standard), box-shadow var(--d-base); }
+  .mini:hover { transform: translateY(-2px); box-shadow: var(--sh-md), var(--hl); }
+  .mini::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--status-c); }
+  .mi-img { position: relative; height: 58px; display: block; background: var(--sunken); } .mi-img img { width: 100%; height: 100%; object-fit: cover; }
+  .mi-img .play { position: absolute; right: 5px; bottom: 5px; width: 18px; height: 18px; border-radius: 5px; background: rgb(0 0 0 / .55); color: #fff; display: grid; place-items: center; }
+  .mi-b { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .mi-t { font-size: 12px; font-weight: 600; line-height: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .mi-b .pf { width: 16px; height: 16px; border-radius: 5px; } .mi-b .pf svg { width: 11px !important; height: 11px !important; }
+  .stat-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .stat { padding: 10px 16px; border-radius: var(--r-md); background: var(--sunken); text-align: left; min-width: 120px; }
+  .stat b { display: block; font: 700 24px/1.1 var(--f-display); }
+
+  /* responsive */
+  @media (max-width: 1100px) {
+    .ob-step .lab { display: none; } .ob-step.on .lab { display: inline; }
+    .ob-wrap { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; padding: 28px 24px 64px; }
+  }
+  @media (max-width: 960px) {
+    .logo-t, .save-later .t { display: none; }
+    .ob-link { width: 12px; }
+    .ob-top { gap: 14px; }
+    .ob-wrap { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+    .ob-side { display: none; }
+    .brain-pill { display: inline-flex; }
+  }
+  @media (max-width: 760px) {
+    .ob-top { padding: 10px 16px; gap: 12px; flex-wrap: wrap; }
+    .ob-steps { display: none; }
+    .ob-mstep { display: block; flex: 1; font-size: 13px; font-weight: 600; }
+    .ob-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; order: 5; }
+    .ob-bars i { height: 4px; border-radius: 4px; background: var(--line-strong); transition: background var(--d-base); }
+    .ob-bars i.done { background: var(--ink); } .ob-bars i.on { background: var(--brand); }
+    .save-later .t { display: none; }
+    .ob-wrap { padding: 16px 12px 24px; }
+    .ob-card { padding: 22px 18px 0; border-radius: var(--r-lg); }
+    .ob-foot { position: sticky; bottom: 0; z-index: 20; margin: 24px -18px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 0 0 var(--r-lg) var(--r-lg); backdrop-filter: blur(16px); background: color-mix(in srgb, var(--surface) 86%, transparent); }
+    .ob-foot .grow, #back .t { display: none; } .ob-foot .btn-primary { flex: 1; min-width: 0; } #back { width: 48px; padding: 0; flex-shrink: 0; } #skip { padding: 0 10px; }
+    .ob-head .h3 { font-size: 24px; line-height: 30px; }
+    .f-grid, .tones, .connect, .modes, .sample-cols { grid-template-columns: 1fr; }
+    .soon-grid { grid-template-columns: 1fr 1fr; }
+    .prod { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px; } .prod .pimg { width: 64px; height: 64px; }
+    .prod-f { grid-template-columns: 1fr 1fr; } .prod-f > :first-child { grid-column: 1 / -1; }
+    .tg { grid-template-columns: 1fr; } .qr { margin: 0 auto; width: 200px; }
+    .modes .radio-card { min-height: 0; }
+    .week7 { grid-template-columns: 1fr; }
+    .wcol { min-height: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 8px; }
+    .wcol .dh { flex-direction: column; gap: 2px; padding: 4px 0 0 2px; }
+    .wcards { flex-direction: row; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+    .wcol .mini { flex: 0 0 136px; scroll-snap-align: start; }
+    body.wf-shot .ob-foot { position: static; }
+    .ob-mstep { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .drop-row { flex-wrap: wrap; padding: 14px; } .drop-row .grow { min-width: 60%; }
+    .ghost-week { grid-template-columns: repeat(7, 1fr); } .ghost-week > div { height: 64px; }
+    .gen h2 { font-size: 28px; line-height: 32px; }
+    .stat { min-width: 0; flex: 1 1 40%; }
+  }
+</style>
+</head>
+<body>
+<div class="ob-bg"><div class="dawn-glow"></div></div>
+
+<header class="ob-top">
+  <a class="logo" href="01-landing.html"><span class="mark"><i data-lucide="sparkles"></i></span><span class="logo-t">ContentBee</span></a>
+  <nav class="ob-steps" id="steps" aria-label="Setup steps"></nav>
+  <div class="ob-mstep" id="mstep"></div>
+  <button class="btn btn-ghost btn-sm brain-pill" data-open="brain-sheet"><i data-lucide="brain" class="ic-16"></i><span id="pill-txt">Preview</span></button>
+  <a class="btn btn-quiet btn-sm save-later" href="05-home.html?state=empty"><i data-lucide="bookmark" class="ic-16"></i><span class="t">Save and finish later</span></a>
+  <div class="ob-bars" id="bars"></div>
+</header>
+<span class="mnote" style="position:relative;z-index:2;margin:6px 32px">Progress: the next hexagon fills with the brand colour and the connecting line draws left to right (320 ms, ease-enter). Done steps turn ink with a tick and are clickable to go back.</span>
+
+<div class="ob-wrap" id="wrap">
+  <main class="card ob-card" id="card">
+
+    <!-- STEP 1 · Business -->
+    <section class="pane" data-step="1">
+      <div class="ob-head"><span class="eyebrow">Step 1 of 7 · Business</span><h1 class="h3">Tell us about your business</h1><p>Plain words are best. The AI reads this before it writes anything for you.</p></div>
+      <div class="f-grid">
+        <div class="field"><label for="f-name">Business name</label><input class="input" id="f-name" data-bind="name"></div>
+        <div class="field"><label for="f-cat">What do you sell?</label>
+          <select class="select" id="f-cat"></select><span class="help">We use it to suggest example products, pictures and captions.</span></div>
+        <div class="field"><label for="f-country">Where do you sell?</label><select class="select" id="f-country"></select><span class="help" id="f-region-help"></span></div>
+        <div class="field"><label for="f-city">City</label><input class="input" id="f-city" data-bind="city"></div>
+        <div class="field full"><label>Languages for your captions</label>
+          <div class="row wrap" id="langs"></div><span class="help">The first one you pick is the default. More languages come with market packs.</span></div>
+        <div class="field full"><label for="f-about">What makes your shop special?</label><textarea class="textarea" id="f-about" data-bind="about" rows="3"></textarea><span class="help">Example: what you sell, where, how people order and pay.</span></div>
+        <div class="field full"><label for="f-aud">Who buys from you?</label><textarea class="textarea" id="f-aud" data-bind="audience" rows="2" style="min-height:72px"></textarea></div>
+      </div>
+      <span class="mnote">Typing here updates the preview on the right on every keystroke (no animation); a section that becomes filled for the first time flashes a brand tint (480 ms, ease-enter).</span>
+    </section>
+
+    <!-- STEP 2 · Brand -->
+    <section class="pane" data-step="2">
+      <div class="ob-head"><span class="eyebrow">Step 2 of 7 · Brand</span><h1 class="h3">Your look and your voice</h1><p>Your logo and colours go on images. The tone decides how captions sound.</p></div>
+      <div class="col gap-24">
+        <div class="field"><label>Logo</label>
+          <div class="logo-up"><span class="lg" id="logo-big"></span>
+            <div class="grow"><div class="card-title" id="logo-file">logo.png</div><div class="micro muted">512 × 512 · uploaded just now</div><div class="meter ok mt-8" style="height:5px;max-width:220px;--v:100%"><span></span></div></div>
+            <button class="btn btn-ghost btn-sm" data-toast="Mock: pick a new logo file" data-icon="upload"><i data-lucide="upload" class="ic-16"></i>Replace</button></div></div>
+        <div class="field"><div class="row between"><span class="label">Your shop colours</span><span class="ai-hint"><i data-lucide="sparkles"></i>Found in your logo</span></div>
+          <div class="swatches" id="swatches"></div>
+          <span class="help">Tap a colour to make it the main one. These are your shop's colours, used on your post images.</span></div>
+        <div class="field"><label>How should your posts sound?</label>
+          <div class="tones" id="tones" data-radio></div>
+          <div class="sample"><div class="row between"><span class="small" style="font-weight:600" id="s-title">Sample caption</span><span class="ai-hint"><i data-lucide="sparkles"></i>Written by AI</span></div>
+            <div class="sample-cols" id="samples"></div>
+            <span class="mnote">Changing the tone cross-fades the sample captions, one per caption language (out 140 ms, in 200 ms).</span></div></div>
+      </div>
+    </section>
+
+    <!-- STEP 3 · Products -->
+    <section class="pane" data-step="3">
+      <div class="ob-head"><span class="eyebrow">Step 3 of 7 · Products</span><h1 class="h3">Add a few products to start</h1><p>Drop a few photos. The AI fills in the name, category and colour. You check it, add more or remove any. You can add the rest later.</p></div>
+      <button class="dropzone drop-row" id="drop" type="button"><span class="d-ic"><i data-lucide="image-plus"></i></span><span class="grow"><b style="color:var(--ink)">Drop product photos here</b> or <u>browse</u><br><span class="micro">JPG or PNG · up to 10 at a time · we never change your product in the photo</span></span><span class="badge ok" id="up-count"><span class="dot"></span>3 uploaded</span></button>
+      <div class="alert brand mt-16" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Check what the AI filled in.</b> Tap a tag to confirm it, or fix any field. Prices are never guessed: please type them.</div></div>
+      <div class="prods" id="prods"></div>
+      <button class="p-add" id="p-add" type="button"><i data-lucide="plus"></i>Add a product</button>
+      <span class="mnote">Photos upload with a thin progress bar; then a violet scan line sweeps each photo (1.1 s loop) while fields shimmer, and the AI fills each product in turn (500 ms stagger). Confirmed tags turn green (140 ms).</span>
+    </section>
+
+    <!-- STEP 4 · Accounts -->
+    <section class="pane" data-step="4">
+      <div class="ob-head"><span class="eyebrow">Step 4 of 7 · Accounts</span><h1 class="h3">Connect where you post</h1><p>You log in on each platform's own page and choose what ContentBee may do. We never see or store your password.</p></div>
+      <div class="connect" id="connect"></div>
+      <div class="row between mt-24 mb-8"><span class="small" style="font-weight:600">Coming soon</span><span class="micro muted">We'll tell you when they're ready</span></div>
+      <div class="soon-grid" id="soon"></div>
+      <div class="alert info mt-24"><i data-lucide="shield-check"></i><div class="alert-body small">ContentBee posts only through each platform's official tools. You can disconnect at any time in Connected accounts.</div></div>
+    </section>
+
+    <!-- STEP 5 · Telegram -->
+    <section class="pane" data-step="5">
+      <div class="ob-head"><span class="eyebrow">Step 5 of 7 · Telegram</span><h1 class="h3">Approve posts from your phone</h1><p>We send each post to Telegram before it goes out. Tap ✅ to approve, or reply in plain words to change it.</p></div>
+      <div class="tg">
+        <div class="col gap-12" style="align-items:center"><div class="qr"><div id="qr"></div><span class="qr-mid"><i data-lucide="sparkles" class="ic-16"></i></span></div><span class="micro muted">Scan with your phone camera</span></div>
+        <div class="col gap-16">
+          <ol class="tg-steps" style="margin:0;padding:0"><li><span>Scan the code, or tap <b>Open Telegram</b> on this phone.</span></li><li><span>Press <b>Start</b> in the ContentBee chat.</span></li><li><span>If asked, send this one-time code:</span></li></ol>
+          <div class="code"><b id="code"></b><span class="micro muted grow">Works for 10 minutes</span><button class="btn btn-quiet btn-sm" data-toast="Code copied" data-icon="copy"><i data-lucide="copy" class="ic-16"></i>Copy</button></div>
+          <div id="tg-state"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 6 · Mode -->
+    <section class="pane" data-step="6">
+      <div class="ob-head"><span class="eyebrow">Step 6 of 7 · Mode</span><h1 class="h3">How much should ContentBee do alone?</h1><p>You can change this any time, for each platform, in Automation.</p></div>
+      <div class="modes" data-radio id="modes">
+        <button class="radio-card" data-mode="approval" type="button">
+          <div class="row between"><span class="m-ic"><i data-lucide="hand"></i></span><span class="badge brand">Recommended</span></div>
+          <div><div class="section-title">Approval</div><p class="small muted mt-4">Nothing goes out without your OK.</p></div>
+          <ul><li><i data-lucide="check"></i>Every post comes to you on Telegram first</li><li><i data-lucide="check"></i>Approve, edit or reject in one tap</li><li><i data-lucide="check"></i>Best while you get to know ContentBee</li></ul>
+        </button>
+        <button class="radio-card" data-mode="autopilot" type="button">
+          <div class="row between"><span class="m-ic"><i data-lucide="rocket"></i></span><span class="badge ai">For busy days</span></div>
+          <div><div class="section-title">Autopilot</div><p class="small muted mt-4">Good posts go out by themselves.</p></div>
+          <ul><li><i data-lucide="check"></i>Only posts that score 90+ in the quality check</li><li><i data-lucide="check"></i>Price claims, new products and giveaways still ask you</li><li><i data-lucide="check"></i>A daily report on Telegram at 21:00</li></ul>
+        </button>
+      </div>
+      <div class="well mt-16"><div class="small" style="font-weight:600;margin-bottom:4px">Per platform</div><div id="plat-modes"></div></div>
+      <span class="mnote">Selecting a card: border and tint change (140 ms), the icon tile fills with brand colour; per-platform segmented controls follow the choice with the same timing.</span>
+    </section>
+
+    <!-- STEP 7 · First plan -->
+    <section class="pane" data-step="7">
+      <div class="gen" id="gen-working"><div class="glow"></div>
+        <div class="hex-loader big"><i></i><i></i><i></i><i></i></div>
+        <span class="eyebrow">Step 7 of 7 · First plan</span>
+        <h2 class="h2 mt-8">Your first plan is being made</h2>
+        <p class="muted mt-8">About 8 seconds. The AI is reading everything you just told it.</p>
+        <div class="ai-work" id="gen-steps"></div>
+        <div class="gen-meter"><div class="meter" style="height:6px"><span id="gen-bar" style="--v:4%"></span></div></div>
+        <div class="ghost-week">${'7 skeleton cols'}</div>
+        <span class="mnote" style="margin-top:14px">AI-working: hex loader pulses (1.2 s loop); steps tick every ~2 s (Researching → Planning → Writing → Designing), active hex spins; dawn progress bar fills linearly; ghost week shimmers (1.6 s loop). Total ≈ 8 s.</span>
+      </div>
+      <div class="gen hide" id="gen-done"><div class="glow"></div>
+        <span class="badge ok"><span class="dot"></span>Plan ready</span>
+        <h2 class="h2 mt-12">Your first week is ready</h2>
+        <p class="muted mt-8" id="done-sub"></p>
+        <div class="stat-row" id="stats"></div>
+        <div class="week7" id="week7"></div>
+        <div class="row wrap mt-32" style="justify-content:center;gap:12px">
+          <a class="btn btn-primary btn-xl" href="05-home.html"><i data-lucide="layout-dashboard"></i>Go to my dashboard</a>
+          <a class="btn btn-ghost btn-xl" href="08-calendar.html"><i data-lucide="calendar-days"></i>See the full calendar</a>
+        </div>
+        <span class="mnote" style="margin-top:14px">Done: loader cross-fades out (200 ms); the 7 day columns slide up 18 px with a 60 ms stagger (480 ms, ease-enter). Post cards open the editor.</span>
+      </div>
+    </section>
+
+    <div class="ob-foot" id="foot">
+      <button class="btn btn-ghost" id="back" aria-label="Back"><i data-lucide="arrow-left" class="ic-16"></i><span class="t">Back</span></button>
+      <span class="grow micro muted" id="foot-note"></span>
+      <button class="btn btn-quiet hide" id="skip">Skip for now</button>
+      <button class="btn btn-primary btn-lg" id="next">Continue<i data-lucide="arrow-right" class="ic-16"></i></button>
+    </div>
+  </main>
+
+  <aside class="ob-side">
+    <div class="card brain" id="brain"></div>
+    <span class="mnote">Preview card stays pinned while the form scrolls (sticky). Rows animate in once, when their step is filled.</span>
+  </aside>
+</div>
+
+<!-- mobile preview sheet -->
+<aside class="drawer" id="brain-sheet" aria-label="Business brain preview">
+  <div class="drawer-head"><div><div class="eyebrow">Live preview</div><h3 class="section-title">Your business brain</h3></div><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+  <div class="drawer-body" style="padding:0" id="brain-sheet-body"></div>
+</aside>
+
+<!-- mock OAuth -->
+<div class="modal" id="oauth" role="dialog" aria-label="Connect account" style="width:min(520px,calc(100vw - 32px))">
+  <div class="modal-head"><h3 class="section-title" id="oa-title">Connect</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+  <div class="modal-body" id="oa-body"></div>
+  <div class="modal-foot" id="oa-foot"></div>
+</div>
+
+<script>
+  const { M, $, $$, ic, pf, esc } = WF;
+  const OB = M.onboarding, W = M.workspace;
+  const SHOT = !!WF.qs.get('shot');
+  const ENABLED = WF.enabledPlatforms(), SOON = M.platforms.filter((p) => p.status !== 'enabled');
+  const START = Math.min(7, Math.max(1, parseInt(WF.qs.get('step'), 10) || 1));
+  // ---------- business type → example products, pictures, captions (from MOCK.onboarding.starters) ----------
+  const STARTERS = OB.starters.map((st) => st.id === 'fashion'
+    ? Object.assign({ name: W.name, about: W.about, audience: W.audience, colors: W.colors.slice() }, st, { products: st.products.map((id) => Object.assign({}, WF.product(id))) })
+    : st);
+  let KIND = STARTERS[0];
+  let PRODUCTS = KIND.products.slice();
+  let NEW_N = 0;
+  const prodById = (id) => PRODUCTS.find((p) => p.id === id) || STARTERS.flatMap((k) => k.products).find((p) => p.id === id) || WF.product(id);
+  const sampleProduct = () => prodById(KIND.sample) || PRODUCTS[0];
+  // tone samples: the clothing demo has hand-written ones; other types fill a template with their product
+  const TONE_TPL = {
+    Friendly: { en: (k, n, pr) => `${k.emoji} New ${n} is here! ${k.hook[0]}. Only ${pr}!`, es: (k, n, pr) => `${k.emoji} ¡Ya llegó ${n}! ${k.hook[1]}. ¡Solo ${pr}!` },
+    Elegant: { en: (k, n, pr) => `Introducing ${n}. ${k.hook[0]}. ${pr}.`, es: (k, n, pr) => `Presentamos ${n}. ${k.hook[1]}. ${pr}.` },
+    Playful: { en: (k, n, pr) => `Guess what’s new? ${n} ${k.emoji} ${k.hook[0]}. ${pr}!`, es: (k, n, pr) => `¿Adivina qué hay de nuevo? ${n} ${k.emoji} ${k.hook[1]}. ¡${pr}!` },
+    Professional: { en: (k, n, pr) => `${n}. ${k.facts[0]}. ${pr}.`, es: (k, n, pr) => `${n}. ${k.facts[1]}. ${pr}.` }
+  };
+  const toneSamples = () => {
+    if (KIND.id === 'fashion') return OB.tones;
+    const sp = sampleProduct(), pr = WF.money(sp.price, S.currency);
+    return OB.tones.map((t) => ({ k: t.k, en: TONE_TPL[t.k].en(KIND, sp.name, pr), es: TONE_TPL[t.k].es(KIND, sp.name, pr) }));
+  };
+  const TONE_IC = { Friendly: 'smile', Elegant: 'gem', Playful: 'party-popper', Professional: 'briefcase' };
+  const OWNER = (M.members.find((m) => m.role === 'Owner') || M.members[0]).name;
+  const sampleLangs = () => { const t = toneSamples()[0]; const l = S.langs.filter((c) => t[c]).slice(0, 2); return l.length ? l : [W.defaultLanguage]; };
+  const TONE_D = { Friendly: 'Warm, simple, a little emoji', Elegant: 'Calm and refined', Playful: 'Fun, cheeky, light', Professional: 'Clear facts, no fuss' };
+
+  // ---------- state (what the brain knows so far) ----------
+  // "Where do you sell?": a mock country list (the real list comes from the region service); the workspace region is always first.
+  // Picking a country fills the currency and time zone. Nothing below is hard-coded as logic.
+  const RG = WF.region();
+  const COUNTRIES = [{ country: RG.country, currency: RG.currency, tz: RG.tzLabel }].concat([
+    { country: 'United Kingdom', currency: 'GBP', tz: 'London (UTC+1)' }, { country: 'Canada', currency: 'CAD', tz: 'Eastern Time (UTC−4)' },
+    { country: 'Australia', currency: 'AUD', tz: 'Sydney (UTC+10)' }, { country: 'Germany', currency: 'EUR', tz: 'Berlin (UTC+2)' },
+    { country: 'Spain', currency: 'EUR', tz: 'Madrid (UTC+2)' }, { country: 'Mexico', currency: 'MXN', tz: 'Mexico City (UTC−6)' }].filter((c) => c.country !== RG.country));
+  const CAP_LANGS = M.languages.filter((l) => l.captions);
+  const S = { step: START, name: W.name, cat: KIND.label, city: W.city, about: W.about, audience: W.audience, langs: W.languages.slice(),
+    country: RG.country, currency: RG.currency, tz: RG.tzLabel,
+    logo: false, colors: [], main: 0, tone: null, prods: [], tags: {}, accounts: {}, telegram: false, mode: null, plan: false };
+  const fillStep = (k) => {
+    if (k >= 2 && !S.logo) { S.logo = true; S.colors = KIND.colors.slice(); S.tone = 'Friendly'; }
+    if (k >= 4 && !S.prods.length) { S.prods = PRODUCTS.map((p) => p.id); PRODUCTS.forEach((p) => p.tags.forEach((t) => S.tags[p.id + t] = true)); }
+    if (k >= 5) ENABLED.forEach((p) => { if (!S.accounts[p.id]) S.accounts[p.id] = acctFor(p.id, 0); });
+    if (k >= 6) { S.telegram = true; S.mode = S.mode || 'approval'; }
+  };
+  const linked = (pid) => WF.plat(pid).kind !== 'Page';  // account types that hang off a Page (from the registry manifest)
+  // the Pages/accounts the platform returns after login (mock): the demo shop uses MOCK pages, other businesses get their own name
+  const pagesFor = () => {
+    if (S.name === W.name) return OB.pages;
+    const h = (S.name || 'shop').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    return [{ name: S.name || 'My shop', followers: '2.4K', ig: '@' + h }, { name: (S.name || 'My shop') + ' (old page)', followers: '310', ig: null }];
+  };
+  const acctFor = (pid, i) => { const pg = pagesFor()[i]; const p = WF.plat(pid); return linked(pid) ? { name: pg.ig, sub: 'linked to ' + pg.name, followers: '9.3K' } : { name: pg.name, sub: p.name + ' ' + (p.kind || ''), followers: pg.followers }; };
+  fillStep(START);
+
+  // ---------- top progress ----------
+  function drawProgress() {
+    $('#steps').innerHTML = OB.steps.map((s, i) => { const n = i + 1, st = n < S.step ? 'done' : n === S.step ? 'on' : '';
+      return (i ? `<span class="ob-link ${n <= S.step ? 'done' : ''}"></span>` : '') + `<button class="ob-step ${st}" data-go="${n}" ${n > S.step ? 'disabled style="cursor:default"' : ''}><span class="hx">${st === 'done' ? ic('check') : n}</span><span class="lab">${s}</span></button>`; }).join('');
+    $('#mstep').innerHTML = `Step ${S.step} of 7 · <span class="muted">${OB.steps[S.step - 1]}</span>`;
+    $('#bars').innerHTML = OB.steps.map((_, i) => `<i class="${i + 1 < S.step ? 'done' : i + 1 === S.step ? 'on' : ''}"></i>`).join('');
+  }
+
+  // ---------- live brain preview ----------
+  let wasFilled = {};
+  function brainHTML() {
+    const filled = { biz: !!S.name, brand: !!S.tone, prods: S.prods.length > 0, acc: Object.keys(S.accounts).length > 0, tg: S.telegram, mode: !!S.mode, plan: S.plan };
+    const pct = Math.round((Object.values(filled).filter(Boolean).length / 7) * 100);
+    const just = (k) => (filled[k] && !wasFilled[k] && brainHTML.ready ? 'just' : '');
+    const tick = (k) => filled[k] ? `<span class="ok-tick">${ic('check')}</span>` : '';
+    const ph = (t) => `<div class="ph-line">${t}</div>`;
+    const initials = (S.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+    const tone = toneSamples().find((t) => t.k === S.tone);
+    const c0 = S.colors[S.main] || null, c1 = S.colors.find((c, i) => i !== S.main) || c0;
+    const html = `
+      <div class="brain-top"><span class="b-ic">${ic('brain', 'ic-16')}</span><div class="grow"><div class="card-title">Your business brain</div><div class="micro muted">What the AI knows about you</div></div><span class="badge ok"><span class="live-dot"></span>Live</span></div>
+      <div class="shop" style="${c0 ? `--shop:${c0};--shop2:${c1}` : ''}"><div class="shop-band"></div>
+        <div class="shop-logo ${S.logo ? '' : 'is-empty'}" style="${S.logo ? 'background:' + c0 : ''}">${S.logo ? esc(initials) : ic('image')}</div>
+        <div class="shop-name">${esc(S.name) || '<span class="faint">Your shop name</span>'}</div>
+        <div class="small muted">${esc(S.cat)}${S.city ? ' · ' + esc(S.city) : ''} · ${esc(S.country)}</div>
+        <p class="small ink2 mt-8 clamp2">${esc(S.about) || '<span class="faint">What makes your shop special…</span>'}</p>
+        <div class="row wrap mt-8" style="gap:6px">${S.langs.map((l) => `<span class="lang-tag" title="${esc(WF.lang(l).name)}">${l.toUpperCase()}</span>`).join('')}<span class="lang-tag" title="Currency">${esc(S.currency)}</span></div>
+      </div>
+      <div class="b-row ${just('brand')}"><div class="lbl">Colours and tone${tick('brand')}</div>${filled.brand ? `<div class="row between"><div class="sw-row">${S.colors.map((c) => `<span class="sw" style="background:${c}"></span>`).join('')}</div><span class="badge brand">${ic(TONE_IC[S.tone], 'ic-16')}${S.tone}</span></div>${sampleLangs().map((l, i) => `<div class="bubble-mini ${i ? '' : 'mt-8'}" lang="${l}">${esc(tone[l])}</div>`).join('')}` : ph('Waiting for step 2')}</div>
+      <div class="b-row ${just('prods')}"><div class="lbl">Products${tick('prods')}</div>${filled.prods ? `<div class="row between"><div class="b-thumbs">${S.prods.map(prodById).filter((x) => x.shape).slice(0, 4).map((x) => `<img src="${WF.productImg(x)}" alt="">`).join('')}</div><span class="small muted">${S.prods.length} products</span></div>` : ph('Waiting for step 3')}</div>
+      <div class="b-row ${just('acc')}"><div class="lbl">Accounts${tick('acc')}</div>${filled.acc ? `<div class="col gap-8">${Object.keys(S.accounts).map((pid) => `<div class="row small">${pf(pid)}<span class="grow truncate">${esc(S.accounts[pid].name)}</span><span class="badge ok" style="height:20px"><span class="dot"></span>Connected</span></div>`).join('')}</div>` : ph('Waiting for step 4')}</div>
+      <div class="b-row ${just('tg')}"><div class="lbl">Approvals${tick('tg')}</div>${filled.tg ? `<div class="row small">${ic('send', 'ic-16')}<span class="grow">Telegram linked · ${esc(OWNER.split(' ')[0])}</span>${filled.mode ? `<span class="badge ${S.mode === 'autopilot' ? 'ai' : 'brand'}">${S.mode === 'autopilot' ? 'Autopilot' : 'Approval'}</span>` : ''}</div>` : ph('Waiting for step 5')}</div>
+      <div class="brain-foot"><div class="row between small"><b>Brain ${pct}% ready</b><span class="muted">${pct === 100 ? 'All set' : 'Keep going'}</span></div><div class="meter mt-8" style="height:6px"><span style="--v:${Math.max(pct, 4)}%"></span></div></div>`;
+    wasFilled = filled; brainHTML.ready = true;
+    $('#pill-txt').textContent = 'Preview · ' + pct + '%';
+    return html;
+  }
+  function drawBrain() { const h = brainHTML(); $('#brain').innerHTML = h; $('#brain-sheet-body').innerHTML = h; WF.icons(); }
+
+  // ---------- step 1 bindings ----------
+  $$('[data-bind]').forEach((el) => { el.value = S[el.dataset.bind]; el.addEventListener('input', () => { S[el.dataset.bind] = el.value.trim(); drawBrain(); drawLogo(); }); });
+  $('#f-cat').innerHTML = STARTERS.map((k) => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
+  $('#f-cat').addEventListener('change', (e) => {
+    const prev = KIND, next = STARTERS.find((k) => k.id === e.target.value);
+    // only replace what the owner has not changed yet (still the previous example)
+    ['name', 'about', 'audience'].forEach((f) => { if (!S[f] || S[f] === prev[f]) { S[f] = next[f]; const el = $(`[data-bind="${f}"]`); if (el) el.value = next[f]; } });
+    if (S.logo && S.colors.join() === prev.colors.join()) { S.colors = next.colors.slice(); S.main = 0; }
+    KIND = next; PRODUCTS = next.products.slice(); S.cat = next.label;
+    if (S.prods.length) { S.prods = PRODUCTS.map((x) => x.id); PRODUCTS.forEach((x) => x.tags.forEach((t) => S.tags[x.id + t] = true)); }
+    drawBrain(); drawLogo(); drawSwatches(); drawTone(false); $('#s-title').textContent = 'Sample caption · ' + sampleProduct().name;
+    if (analysed) drawProds();
+    if (!$('#gen-done').classList.contains('hide')) drawDone();
+    WF.toast('Examples updated for ' + next.label, 'sparkles');
+  });
+  $('#f-country').innerHTML = COUNTRIES.map((c) => `<option ${c.country === S.country ? 'selected' : ''}>${esc(c.country)}</option>`).join('');
+  const drawRegionHelp = () => { $('#f-region-help').textContent = `Prices in ${S.currency} · ${S.tz}. You can change these later in Settings.`; };
+  $('#f-country').addEventListener('change', (e) => { const c = COUNTRIES.find((x) => x.country === e.target.value); Object.assign(S, { country: c.country, currency: c.currency, tz: c.tz }); drawRegionHelp(); drawBrain(); if (analysed) drawProds(); });
+  drawRegionHelp();
+  function drawLangs() {
+    $('#langs').innerHTML = CAP_LANGS.map((l) => { const on = S.langs.includes(l.code);
+      return `<button class="chip ${on ? 'is-on' : ''}" data-lang="${l.code}" type="button" title="${esc(l.name)}">${on ? ic('check', 'ic-16') : ''}${esc(l.native)}${S.langs[0] === l.code ? ' <span class="micro" style="opacity:.7">Default</span>' : ''}</button>`; }).join('')
+      + M.languages.filter((l) => !l.captions).map((l) => `<span class="chip soon" title="${esc(l.note || '')}">${esc(l.name)} (soon)</span>`).join('');
+    WF.icons();
+  }
+  drawLangs();
+  $('#langs').addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (!b) return; const code = b.dataset.lang;
+    if (S.langs.includes(code)) { if (S.langs.length === 1) { WF.toast('Pick at least one language', 'info'); return; } S.langs = S.langs.filter((c) => c !== code); } else S.langs.push(code);
+    drawLangs(); drawBrain(); drawTone(); });
+
+  // ---------- step 2 ----------
+  function drawLogo() { const ini = (S.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); const el = $('#logo-big'); el.textContent = ini; el.style.background = S.colors[S.main] || 'var(--line-strong)';
+    $('#logo-file').textContent = ((S.name || 'logo').toLowerCase().replace(/[^a-z0-9]+/g, '') || 'logo') + '-logo.png'; }
+  function drawSwatches() {
+    $('#swatches').innerHTML = S.colors.map((c, i) => `<button class="swatch-btn ${i === S.main ? 'main' : ''}" data-sw="${i}" type="button"><span class="c" style="background:${c}"></span>${i === S.main ? 'Main' : c}</button>`).join('')
+      + `<label class="swatch-add" title="Add a colour">${ic('plus')}<input type="color" id="add-c" value="#3fa7a0"></label>`;
+    WF.icons();
+    $('#add-c').addEventListener('change', (e) => { if (S.colors.length >= 6) { WF.toast('Up to 6 colours', 'info'); return; } S.colors.push(e.target.value.toUpperCase()); drawSwatches(); drawBrain(); });
+  }
+  $('#swatches').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (!b) return; S.main = +b.dataset.sw; drawSwatches(); drawLogo(); drawBrain(); });
+  $('#tones').innerHTML = OB.tones.map((t) => `<button class="radio-card" data-tone="${t.k}" type="button"><span class="t-ic">${ic(TONE_IC[t.k], 'ic-20')}</span><span><span class="card-title" style="display:block">${t.k}</span><span class="small muted">${TONE_D[t.k]}</span></span></button>`).join('');
+  $('#s-title').textContent = 'Sample caption · ' + sampleProduct().name;
+  function drawTone(animate) {
+    $$('#tones [data-tone]').forEach((b) => b.classList.toggle('is-on', b.dataset.tone === S.tone));
+    const TS = toneSamples(); const t = TS.find((x) => x.k === S.tone) || TS[0];
+    const set = () => { $('#samples').innerHTML = sampleLangs().map((l) => `<div class="bub" lang="${l}"><span class="lang-tag" title="${esc(WF.lang(l).name)}">${l.toUpperCase()}</span><div class="mt-8">${esc(t[l])}</div></div>`).join(''); };
+    if (!animate) return set();
+    $$('.sample-cols .bub').forEach((b) => b.classList.add('fading'));
+    setTimeout(() => { set(); $$('.sample-cols .bub').forEach((b) => b.classList.remove('fading')); }, 140);
+  }
+  $('#tones').addEventListener('click', (e) => { const b = e.target.closest('[data-tone]'); if (!b) return; S.tone = b.dataset.tone; drawTone(true); drawBrain(); });
+
+  // ---------- step 3 ----------
+  const CAT = () => [...new Set((KIND.id === 'fashion' ? M.products : PRODUCTS).map((p) => p.cat))].concat('Other');
+  function prodHTML(p, busy) {
+    const ok = p.tags.length && p.tags.every((t) => S.tags[p.id + t]);
+    return `<div class="prod ${busy ? 'is-busy' : ''} ${ok ? 'is-ok' : ''} ${p.shape ? '' : 'is-new'}" data-p="${p.id}">
+      ${p.shape ? `<div class="pimg"><img src="${WF.productImg(p)}" alt=""><span class="scan"></span></div>`
+        : `<button class="pimg is-empty" type="button" data-photo="${p.id}">${ic('image-plus')}<span class="micro">Add photo</span></button>`}
+      <button class="btn btn-quiet btn-icon btn-sm p-del" type="button" data-del="${p.id}" aria-label="Remove ${esc(p.name || 'product')}" title="Remove">${ic('trash-2', 'ic-16')}</button>
+      <div style="min-width:0">
+        <div class="busy-skel col gap-8" style="padding-top:4px"><div class="skel" style="height:34px"></div><div class="row"><div class="skel grow" style="height:26px"></div><div class="skel grow" style="height:26px"></div></div><span class="micro" style="color:var(--ai-ink)">${ic('sparkles', 'ic-16')} Looking at the photo…</span></div>
+        <div class="real">
+          <div class="prod-f">
+            <div class="field"><label class="micro muted row between">Name <span class="ai-hint">${ic('sparkles')}AI</span></label><input class="input" value="${esc(p.name)}" data-f="name" placeholder="Product name"></div>
+            <div class="field"><label class="micro muted row between">Category <span class="ai-hint">${ic('sparkles')}AI</span></label><select class="select" data-f="cat">${CAT().map((c) => `<option ${c === p.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+            <div class="field"><label class="micro muted">Price (${esc(S.currency)})</label><input class="input tnum" value="${p.price === '' ? '' : WF.num(p.price)}" inputmode="decimal" data-f="price" placeholder="0"></div>
+          </div>
+          <div class="tags"><span class="micro muted" style="margin-right:2px">Tags</span>${p.tags.length ? '' : '<span class="micro faint">Added after the photo</span>'}${p.tags.map((t) => `<button class="chip ai ${S.tags[p.id + t] ? 'is-on' : ''}" data-tag="${p.id + t}" type="button">${ic(S.tags[p.id + t] ? 'check' : 'sparkles', 'ic-16')}${esc(t)}</button>`).join('')}<span class="micro muted" style="margin-left:auto">${esc(p.detail || (p.sizes ? `Sizes ${p.sizes} · ${p.stock} in stock` : ''))}</span></div>
+        </div>
+      </div></div>`;
+  }
+  function drawProds(busyIdx = -1) {
+    $('#prods').innerHTML = PRODUCTS.length ? PRODUCTS.map((p, i) => prodHTML(p, busyIdx === -2 || (busyIdx >= 0 && i >= busyIdx))).join('')
+      : `<div class="p-empty small">${ic('package', 'ic-16')} No products yet. Drop photos above or add one by hand.</div>`;
+    $('#p-add').classList.toggle('hide', !analysed && busyIdx !== -1);
+    if (analysed) { $('#up-count').innerHTML = `<span class="dot"></span>${PRODUCTS.length} product${PRODUCTS.length === 1 ? '' : 's'}`; $('#up-count').className = PRODUCTS.length ? 'badge ok' : 'badge'; }
+    WF.icons();
+  }
+  const syncProds = () => { S.prods = PRODUCTS.map((x) => x.id); drawProds(); drawBrain(); };
+  $('#prods').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-tag]'); if (c) { S.tags[c.dataset.tag] = !S.tags[c.dataset.tag]; drawProds(); return; }
+    const d = e.target.closest('[data-del]');
+    if (d) { const i = PRODUCTS.findIndex((x) => x.id === d.dataset.del), gone = PRODUCTS[i]; PRODUCTS.splice(i, 1); syncProds();
+      WF.toast(`${esc(gone.name || 'Product')} removed`, 'trash-2', { action: 'Undo', onAction: () => { PRODUCTS.splice(i, 0, gone); syncProds(); } }); return; }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) { // mock: the owner picks a photo; the AI fills the empty fields and suggests tags
+      const p = prodById(ph.dataset.photo), src = KIND.products[(NEW_N - 1 + KIND.products.length) % KIND.products.length];
+      Object.assign(p, { shape: src.shape, color: KIND.colors[3] || src.color, cat: p.cat || src.cat, name: p.name || 'New ' + src.name, tags: src.tags.slice(0, 1) });
+      drawProds(PRODUCTS.indexOf(p)); setTimeout(() => { drawProds(); drawBrain(); }, SHOT ? 0 : 1100); WF.toast('Mock: photo added, AI filled the empty fields', 'image-plus'); }
+  });
+  $('#prods').addEventListener('input', (e) => { const f = e.target.dataset.f; if (!f) return; const p = prodById(e.target.closest('[data-p]').dataset.p);
+    p[f] = f === 'price' ? (e.target.value === '' ? '' : Number(e.target.value.replace(/[^\d.]/g, '')) || 0) : e.target.value; if (f === 'name') drawBrain(); });
+  $('#p-add').addEventListener('click', () => {
+    NEW_N++; const p = { id: 'new' + NEW_N, name: '', cat: CAT()[0], price: '', detail: '', color: KIND.colors[0], shape: null, tags: [] };
+    PRODUCTS.push(p); syncProds(); const row = $(`[data-p="${p.id}"]`); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); row.querySelector('[data-f="name"]').focus({ preventScroll: true });
+  });
+  let analysed = false;
+  function analyse() {
+    if (SHOT) { analysed = true; S.prods = PRODUCTS.map((p) => p.id); drawProds(); drawBrain(); return; }
+    $('#up-count').innerHTML = '<span class="dot"></span>Uploading 3…'; $('#up-count').className = 'badge info';
+    drawProds(-2);
+    PRODUCTS.forEach((p, i) => setTimeout(() => {
+      drawProds(i + 1);
+      if (i === PRODUCTS.length - 1) { analysed = true; S.prods = PRODUCTS.map((x) => x.id); drawProds(); drawBrain(); }
+    }, 1100 + i * 500));
+  }
+  $('#drop').addEventListener('click', () => { WF.toast('Mock: 3 photos chosen', 'image-plus'); analysed = false; analyse(); });
+
+  // ---------- step 4 · connect (from the registry) ----------
+  function drawConnect() {
+    $('#connect').innerHTML = ENABLED.map((p) => { const a = S.accounts[p.id];
+      return `<div class="cn ${a ? 'is-done' : ''}">
+        <div class="row gap-12">${pf(p.id, 'xl')}<div class="grow"><div class="section-title">${p.name}</div><div class="micro muted">${esc(p.needs)}</div></div>${a ? '<span class="badge ok"><span class="dot"></span>Connected</span>' : ''}</div>
+        ${a ? `<div class="cn-acct">${pf(p.id)}<div class="grow" style="min-width:0"><div class="small truncate" style="font-weight:600">${esc(a.name)}</div><div class="micro muted truncate">${esc(a.sub)} · ${a.followers} followers</div></div><button class="btn btn-quiet btn-sm" data-connect="${p.id}">Change</button></div>`
+             : `<div class="row wrap" style="gap:6px">${Object.keys(p.formats).filter((f) => p.formats[f]).map((f) => `<span class="badge">${WF.FORMAT[f][0]}</span>`).join('')}</div><button class="btn btn-primary" data-connect="${p.id}">${ic('link-2', 'ic-16')}Connect ${p.name}</button>`}
+      </div>`; }).join('');
+    $('#soon').innerHTML = SOON.map((p) => `<div class="soon-card" aria-disabled="true">${pf(p.id)}<span>${p.name}</span><span class="badge slate">Soon</span></div>`).join('');
+    WF.icons();
+  }
+  let OA = { pid: null, stage: 'go', pick: 0 };
+  function oauth(pid, stage) {
+    OA.pid = pid; OA.stage = stage; const p = WF.plat(pid);
+    const kind = p.kind || 'account';
+    $('#oa-title').textContent = stage === 'done' ? 'Connected' : 'Connect ' + p.name;
+    let body = '', foot = '';
+    const at = { go: 0, allow: 1, denied: 1, pick: 2 }[stage];
+    const guide = at == null ? '' : `<div class="oa-steps">${['Log in on ' + p.name, 'Allow access', 'Choose your ' + (linked(pid) ? 'account' : kind)].map((t, i) =>
+      `${i ? '<i class="sep"></i>' : ''}<span class="${i === at ? 'on' : i < at ? 'done' : ''}"><b>${i < at ? '✓' : i + 1}</b>${esc(t)}</span>`).join('')}</div>`;
+    if (stage === 'go') {
+      body = `<div class="oa-flow"><span class="logo"><span class="mark">${ic('sparkles')}</span></span><span class="dots"><i></i><i></i><i></i></span>${pf(pid, 'xl')}</div>
+        <p class="body-l" style="text-align:center">Opening ${p.name} so you can log in there…</p>
+        <p class="small muted mt-8" style="text-align:center">You log in on ${p.name}'s own page. ContentBee never sees your password.</p>
+        <span class="mnote">Hand-off: three dots pulse (1.2 s loop) for ~1.2 s, then the platform's consent window slides in (modal content cross-fade 200 ms).</span>`;
+      foot = `<button class="btn btn-ghost" data-close>Cancel</button>`;
+      if (!SHOT) setTimeout(() => { if (OA.stage === 'go' && OA.pid === pid) oauth(pid, 'allow'); }, 1300);
+    } else if (stage === 'allow') {
+      body = `<div class="oa-win"><div class="oa-chrome"><span class="tl"><i></i><i></i><i></i></span><span class="addr">${ic('lock', 'ic-16')}${p.name} · official login</span></div>
+        <div class="oa-body"><div class="row gap-12 mb-16">${pf(pid, 'lg')}<div><div class="card-title">ContentBee wants to use your ${p.name} ${kind}</div><div class="micro muted">Logged in as ${esc(OWNER)}</div></div></div>
+          <div class="perm"><span class="p-ic">${ic('check')}</span><span>Publish posts${p.formats.reel ? ', reels' : ''} and stories for you</span></div>
+          <div class="perm"><span class="p-ic">${ic('check')}</span><span>Read how your posts do (reach, likes, comments)</span></div>
+          <div class="perm"><span class="p-ic">${ic('check')}</span><span>See the list of ${kind === 'Page' ? 'Pages' : 'accounts'} you manage</span></div>
+          <div class="perm no"><span class="p-ic">${ic('x')}</span><span><b>Never</b> your password or private messages</span></div></div></div>`;
+      foot = `<button class="btn btn-ghost" data-oa="denied">Cancel</button><button class="btn btn-ink" data-oa="pick">Allow</button>`;
+    } else if (stage === 'pick') {
+      body = `<p class="small muted mb-16">${p.name} shows the ${linked(pid) ? 'accounts' : kind + 's'} you manage. Pick the one ContentBee should post to. You can add more later.</p>
+        <div class="col" data-radio id="oa-pages">${pagesFor().map((pg, i) => { const off = linked(pid) && !pg.ig;
+          return `<button class="radio-card row gap-12 ${i === OA.pick ? 'is-on' : ''}" data-pg="${i}" ${off ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>${pf(pid, 'lg')}<span class="grow"><span class="card-title" style="display:block">${linked(pid) ? (pg.ig || 'No ' + p.name + ' account') : pg.name}</span><span class="micro muted">${linked(pid) ? (pg.ig ? 'Professional account · linked to ' + pg.name : 'Link one to ' + pg.name + ' first') : p.name + ' ' + kind + ' · ' + pg.followers + ' followers'}</span></span></button>`; }).join('')}</div>`;
+      foot = `<button class="btn btn-ghost" data-oa="allow">Back</button><button class="btn btn-primary" data-oa="done">Connect this one</button>`;
+    } else if (stage === 'done') {
+      S.accounts[pid] = acctFor(pid, OA.pick); drawConnect(); drawBrain();
+      body = `<div class="oa-done"><div class="big-check">${ic('check')}</div><div class="section-title">${esc(S.accounts[pid].name)} is connected</div><p class="small muted mt-4">ContentBee can now post here when you say so.</p></div>
+        <span class="mnote">Success: tick pops in with a small overshoot (480 ms); the card behind turns green and the account row slides in (480 ms, ease-enter).</span>`;
+      const left = ENABLED.find((x) => !S.accounts[x.id]);
+      foot = left ? `<button class="btn btn-ghost" data-close>Done</button><button class="btn btn-primary" data-connect="${left.id}">Connect ${left.name} next</button>` : `<button class="btn btn-primary" data-close>Done</button>`;
+    } else if (stage === 'denied') {
+      body = `<div class="error-state" style="padding:12px 0"><span class="ic">${ic('shield-off')}</span><div class="section-title">Nothing was connected</div><p class="small muted" style="max-width:340px">You didn't allow access on ${p.name}. That's fine. ContentBee needs permission to post, so try again when you're ready.</p></div>`;
+      foot = `<button class="btn btn-ghost" data-close>Close</button><button class="btn btn-ink" data-oa="go">Try again</button>`;
+    }
+    $('#oa-body').innerHTML = guide + body; $('#oa-foot').innerHTML = foot; WF.icons();
+  }
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-connect]'); if (c) { OA.pick = 0; oauth(c.dataset.connect, 'go'); WF.open('oauth'); return; }
+    const o = e.target.closest('[data-oa]'); if (o) { oauth(OA.pid, o.dataset.oa); return; }
+    const pg = e.target.closest('[data-pg]'); if (pg && !pg.disabled) OA.pick = +pg.dataset.pg;
+    const go = e.target.closest('[data-go]'); if (go && !go.disabled) goTo(+go.dataset.go);
+  });
+
+  // ---------- step 5 · Telegram ----------
+  function qr(seed) {
+    const n = 25, cell = 4; let r = seed, rects = '';
+    const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+    const finder = (x, y) => `<rect x="${x * cell}" y="${y * cell}" width="${7 * cell}" height="${7 * cell}" fill="#1A1712"/><rect x="${(x + 1) * cell}" y="${(y + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/><rect x="${(x + 2) * cell}" y="${(y + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="#1A1712"/>`;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const inF = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9); const mid = x > 9 && x < 15 && y > 9 && y < 15;
+      if (!inF && !mid && rnd() > 0.52) rects += `<rect x="${x * cell}" y="${y * cell}" width="${cell}" height="${cell}" fill="#1A1712"/>`; }
+    return `<svg viewBox="0 0 ${n * cell} ${n * cell}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>${rects}${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}</svg>`;
+  }
+  $('#qr').innerHTML = qr(4821); $('#code').textContent = OB.code;
+  let tgTimer;
+  function drawTg() {
+    $('#tg-state').innerHTML = S.telegram
+      ? `<div class="linked"><div class="row gap-12"><span class="big-check" style="width:40px;height:40px;margin:0">${ic('check', 'ic-20')}</span><div class="grow"><div class="card-title">Telegram linked ✓</div><div class="micro muted">${esc(OWNER)} · approvals and daily reports go here</div></div></div>
+         <div class="bubble-mini mt-12" style="background:var(--surface)">🐝 Hi ${esc(OWNER.split(' ')[0])}! I'm your ContentBee assistant. I'll send each new post here for your OK.</div></div>
+         <span class="mnote">Linked: the waiting row is replaced by the green card (480 ms, ease-enter); the tick pops with overshoot.</span>`
+      : `<div class="row wrap gap-12"><a class="btn btn-primary" href="13-telegram.html" target="_blank">${ic('send', 'ic-16')}Open Telegram</a><button class="btn btn-ghost" id="tg-sim">${ic('check', 'ic-16')}I've sent the code</button></div>
+         <div class="wait"><span class="live-dot"></span>Waiting for your message in Telegram…<span class="micro muted hide-m" style="margin-left:auto;white-space:nowrap">checks every 2 s</span></div>
+         <span class="mnote">Waiting: blue dot pulses (1.6 s loop). In the demo it links by itself after ~5 s.</span>`;
+    WF.icons();
+    const b = $('#tg-sim'); if (b) b.onclick = () => linkTg();
+  }
+  function linkTg() { clearTimeout(tgTimer); S.telegram = true; drawTg(); drawBrain(); WF.toast('Telegram linked', 'send'); }
+
+  // ---------- step 6 · mode ----------
+  function drawModes() {
+    $$('#modes [data-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === S.mode));
+    $('#plat-modes').innerHTML = ENABLED.map((p) => `<div class="plat-mode">${pf(p.id, 'lg')}<div class="grow"><div class="small" style="font-weight:600">${p.name}</div><div class="micro muted">${S.accounts[p.id] ? esc(S.accounts[p.id].name) : 'Not connected yet'}</div></div>
+      <div class="seg" data-pm="${p.id}"><button class="${S.mode !== 'autopilot' ? 'is-on' : ''}">Approval</button><button class="${S.mode === 'autopilot' ? 'is-on' : ''}">Autopilot</button></div></div>`).join('');
+  }
+  $('#modes').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; S.mode = b.dataset.mode; drawModes(); drawBrain(); });
+
+  // ---------- step 7 · first plan ----------
+  const GEN_STEPS = () => [['Researching', `What shoppers in ${S.country} want this week`], ['Planning', '7 days, best times for your audience'], ['Writing', `Captions in ${S.langs.map((l) => WF.lang(l).name).join(' and ')}`], ['Designing', 'Images from your product photos']];
+  let GEN = GEN_STEPS();
+  const WEEK = ['2026-04-06', '2026-04-07', '2026-04-08', '2026-04-09', '2026-04-10', '2026-04-11', '2026-04-12'];
+  $('.ghost-week').innerHTML = WEEK.map(() => '<div class="skel"></div>').join('');
+  let genTimers = [];
+  function drawGenSteps(k) { if (!k) GEN = GEN_STEPS(); $('#gen-steps').innerHTML = GEN.map(([t, d], i) => `<div class="ai-step ${i < k ? 'done' : i === k ? 'active' : ''}"><span class="n">${i < k ? ic('check', 'ic-10') : ''}</span>${t}<span class="d">${d}</span></div>`).join(''); WF.icons(); }
+  const mini = (p, st) => `<a class="mini" data-s="${st}" href="10-editor.html"><span class="mi-img"><img src="${WF.postImg(p)}" alt="">${p.format === 'reel' ? `<span class="play">${ic('play', 'ic-10')}</span>` : ''}</span><span class="mi-b"><span class="row between micro muted tnum">${WF.time(p.at)}${WF.pfStack(p.platforms)}</span><span class="mi-t">${esc(p.title)}</span></span></a>`;
+  function drawDone() {
+    S.plan = true; drawBrain();
+    const st = S.mode === 'autopilot' ? 'scheduled' : 'review';
+    const TIMES = ['09:00', '12:30', '19:00', '20:30'], FMT = ['image', 'carousel', 'reel', 'image', 'story'];
+    const list = KIND.id === 'fashion' ? WF.posts().filter((p) => WEEK.includes(p.at.slice(0, 10)))
+      : WEEK.flatMap((d, i) => (i % 3 === 1 ? [0, 1] : [0]).map((j) => { const n = i * 2 + j, pr = PRODUCTS[n % PRODUCTS.length];
+          return { id: 'g' + n, title: KIND.posts[n % KIND.posts.length] + (n % 2 ? '' : ': ' + pr.name), product: pr, platforms: ENABLED.filter((x, xi) => (n + xi) % 3 !== 2).map((x) => x.id), format: FMT[n % FMT.length], at: d + 'T' + TIMES[(n + j) % TIMES.length] }; }));
+    $('#done-sub').textContent = `${list.length} posts for Mon 6 – Sun 12 April. ` + (st === 'review' ? 'Each one comes to you on Telegram a day before it goes out.' : 'Posts that pass the quality check will go out by themselves.');
+    $('#stats').innerHTML = [[list.length, 'posts planned'], [ENABLED.length, 'platforms'], [S.langs.length, 'languages'], [list.filter((p) => p.format === 'reel').length, 'reels']].map(([n, l]) => `<div class="stat"><b class="tnum">${n}</b><span class="micro muted">${l}</span></div>`).join('');
+    $('#week7').innerHTML = WEEK.map((d, i) => { const ps = list.filter((p) => p.at.startsWith(d)); const dt = new Date(d);
+      return `<div class="wcol" style="--i:${i}"><div class="dh"><span class="micro muted">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()]}</span><b>${dt.getDate()}</b></div><div class="wcards">${ps.map((p) => mini(p, st)).join('')}</div></div>`; }).join('');
+    $('#gen-working').classList.add('hide'); $('#gen-done').classList.remove('hide'); WF.icons();
+  }
+  function runGen() {
+    genTimers.forEach(clearTimeout); genTimers = [];
+    $('#gen-done').classList.add('hide'); $('#gen-working').classList.remove('hide');
+    const phase = WF.qs.get('phase');
+    if (SHOT && phase !== 'working') { drawGenSteps(4); return drawDone(); }
+    if (SHOT) { drawGenSteps(2); $('#gen-bar').style.setProperty('--v', '58%'); return; }
+    drawGenSteps(0); $('#gen-bar').style.setProperty('--v', '4%');
+    GEN.forEach((_, i) => genTimers.push(setTimeout(() => { drawGenSteps(i + 1); $('#gen-bar').style.setProperty('--v', ((i + 1) / GEN.length * 100) + '%'); }, 2000 * (i + 1))));
+    requestAnimationFrame(() => $('#gen-bar').style.setProperty('--v', '25%'));
+    genTimers.push(setTimeout(drawDone, 8400));
+  }
+
+  // ---------- navigation ----------
+  const NEXT_LABEL = { 6: 'Make my first plan' };
+  function goTo(n, dir) {
+    if (n < 1 || n > 7) return;
+    const back = dir === 'back' || n < S.step; S.step = n; fillStep(n);
+    $$('.pane').forEach((p) => { const on = +p.dataset.step === n; p.classList.toggle('is-on', on); p.classList.toggle('back', on && back); });
+    $('#wrap').classList.toggle('is-final', n === 7);
+    $('#back').style.visibility = n === 1 ? 'hidden' : 'visible';
+    $('#next').innerHTML = (NEXT_LABEL[n] || 'Continue') + ic(n === 6 ? 'sparkles' : 'arrow-right', 'ic-16');
+    $('#skip').classList.toggle('hide', !(n === 4 && !Object.keys(S.accounts).length) && !(n === 5 && !S.telegram));
+    $('#foot-note').textContent = { 1: 'About 6 minutes in total', 2: 'You can change all of this later', 3: 'Add the rest of your products later', 4: 'Official login only', 5: 'Optional, but makes approving easy', 6: 'Last step before your plan' }[n] || '';
+    if (n === 2) { drawLogo(); drawSwatches(); drawTone(false); }
+    if (n === 3 && !analysed) analyse(); else if (n === 3) drawProds();
+    if (n === 4) drawConnect();
+    if (n === 5) { drawTg(); clearTimeout(tgTimer); if (!S.telegram && !SHOT) tgTimer = setTimeout(linkTg, 5000); }
+    if (n === 6) { if (!S.mode) S.mode = 'approval'; drawModes(); }
+    if (n === 7) runGen();
+    drawProgress(); drawBrain();
+    if (!SHOT) { const u = new URL(location.href); u.searchParams.set('step', n); history.replaceState(null, '', u); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  }
+  $('#next').addEventListener('click', () => goTo(S.step + 1));
+  $('#skip').addEventListener('click', () => goTo(S.step + 1));
+  $('#back').addEventListener('click', () => goTo(S.step - 1, 'back'));
+  if (START >= 3) { analysed = true; }
+  drawBrain(); goTo(START);
+  if (WF.qs.get('oauth') && START === 4) { oauth(ENABLED[0].id, WF.qs.get('oauth')); WF.open('oauth'); }
+  WF.boot();
+</script>
+</body>
+</html>

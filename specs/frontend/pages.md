@@ -29,7 +29,7 @@ This list is the source of truth for wireframes (F2) and the frontend chunks (F4
 - **Landing**: hero, the 7-step loop, problems → solutions, the platform strip (from the registry, showing "coming soon"), how approval works, pricing teaser, FAQ and CTA. The final sections come from the F1 research.
 - **Onboarding**: steps for business info → brand kit → products → connect Facebook/Instagram (mock OAuth) → Telegram link → choose mode → first plan generated (a fake progress animation).
 - **Home**: this week's plan, items waiting for approval, publishing status, top insight, account health, and quick actions.
-- **Business brain**: edit the profile, brand kit (logo, colours, tone, banned words, languages) and product library (CRUD, photos, price in BDT, stock).
+- **Business brain**: edit the profile, brand kit (logo, colours, tone, banned words, languages) and product library (CRUD, photos, price in the workspace currency, stock).
 - **Research**: trend cards with VERIFIED / ESTIMATED / AI SUGGESTION labels, competitor snapshot, opportunities, and a "use in plan" action.
 - **Calendar**: week/month view, drag to reschedule, filter by platform (from the registry), status colours, and opening a slot.
 - **Campaigns**: create a campaign (theme, dates, products, goal), see its generated sequence (teaser → launch → showcase → reminder → last chance).
@@ -45,7 +45,7 @@ This list is the source of truth for wireframes (F2) and the frontend chunks (F4
 
 ## Changes from F1 (design research), 2026-12-07
 The full layout of every page is in `../design/design-plan.md` §7. Sections added or removed, and why:
-- **All app pages**: EN / বাং language toggle and light/dark toggle in the top bar; a **mobile bottom tab bar** (Home, Calendar, Create, Approvals, More). *Why: most owners use a phone; Bangla is a first-class language.*
+- **All app pages**: a language & region menu (globe) and light/dark toggle in the top bar; a **mobile bottom tab bar** (Home, Calendar, Create, Approvals, More). *Why: most owners use a phone; region and languages are per workspace.*
 - **Landing**: final sections are hero with layered product UI → platform strip → "Sound familiar?" problems → weekly loop (pinned scroll story) → feature bento → approve-from-your-phone (Approval vs Autopilot) → one post start to finish → **use-case cards** → pricing teaser → FAQ → CTA. **Removed: testimonials and customer logos** until real customers exist. *Why: fake social proof hurts trust; the strongest references prove value by showing the real product.*
 - **Login / Sign up**: language toggle added.
 - **Onboarding**: a **live "business brain" preview** next to every step, and a **first-plan generation moment** at the end. *Why: builds trust early and shows value before the dashboard.*
@@ -54,9 +54,49 @@ The full layout of every page is in `../design/design-plan.md` §7. Sections add
 - **Research**: **seasonal events timeline** and **suggested content mix** added.
 - **Calendar**: **List view** (the default on mobile) and a **"Best times" toggle** added; month view shows image thumbnails (Instagram grid feel). *Why: phone use, and owners ask "when should I post?".*
 - **Campaigns**: a 3-step "new campaign" drawer with an AI-proposed sequence the owner can reorder.
-- **Post editor**: **language tabs (EN / বাং)** and AI rewrite chips; quality gate and schedule moved into one "ready to go" area.
+- **Post editor**: **language tabs (one per workspace caption language) + Add language** and AI rewrite chips; quality gate and schedule moved into one "ready to go" area.
 - **Approvals**: "handled on Telegram" banner; mobile one-card-at-a-time view.
 - **Telegram simulator**: a **live "what happened in the app" event log** next to the chat. *Why: makes the Telegram ↔ app link visible in the demo.*
 - **Automation**: a **"what this means next week"** summary (how many posts would auto-publish under the current rules).
 - **Accounts**: **capabilities panel** per platform (formats, limits, requirements) generated from the manifest.
 - **Agency**: an **"All clients" overview** inside the workspace switcher (approvals waiting, failures, next post per client); the current client's name is always shown in the top bar. No new route.
+
+## Changes from F2 (wireframes), 2026-12-07
+The wireframes are in `../../design/wireframes/` (start at `index.html`). Sections added or changed compared with design-plan §7, and why:
+- **App shell**: the sidebar has a **Create** group (Post editor, Video studio) between Plan and Approve. *Why: the studio needs a way in besides opening a post; it matches the weekly loop order.* The Queue item shows a red count for failed or needs-reconnect posts.
+- **Home**: the page header has **Pause** and **Weekly report** (the top bar already has + Create, so a second Create button was removed). "Publishing now" and "Next up" share one tall tile.
+- **Calendar**: added a **campaign filter**, a **status-colour legend** popover, a "now" line, past hours hatched, and holiday tags (from the market calendar) in the day header. Dropping a post on a weak hour shows a hint with **Keep / Move to the best time**.
+- **Approvals**: added **keyboard shortcuts** (A approve, R reject, J/K next) and an **Activity** timeline per post (who did what, in the app or on Telegram). Posts with failed checks show **Fix in editor** instead of Approve.
+- **Landing**: a light/dark toggle in the marketing nav; the "Approve from your phone" chat has a Replay button. *Why: design-plan §2 asks for a polished dark mode everywhere; the replay makes the demo watchable twice.*
+- **Pricing**: a **credit calculator** (slider) in "What counts as a credit?" that marks the smallest plan that fits. Add-on prices, payment methods and VAT note are labelled mock until the billing decision.
+- **Login / Sign up**: password strength bar on sign-up and an email-link option; the "check your email" screen has a resend countdown.
+- **Onboarding**: Step 4 also shows the "permission denied" path of the mock official login.
+- **Research**: an **audience heatmap** in the Audience tab and a "You" row in the competitor table. *Why: a competitor table means little without your own numbers next to it.*
+- **Campaigns**: **ready-made sequence templates** (Sale, New arrivals, Festival, Giveaway) under the list; out-of-stock products show "Swapped out" in a campaign.
+- **Post editor**: platforms the post isn't on show **+ Add** in the version tabs; the preview has its own light/dark switch; failed checks offer one-tap fixes ("Use $98", "Remove it").
+- **Video studio**: a short **checks list** under the player (product unchanged, size, length, music licensed, price).
+- **Telegram simulator**: a **"Try it" panel** that makes the bot send other message types (new post, published, evening report, failure with retry), and the not-linked / bot-blocked states.
+- **Automation**: the paused state turns the top-bar mode chip amber; "What this means" gives the reason for each of next week's posts.
+- **Accounts**: a demo switch (Today / After 11 Apr) to show the needs-reconnect state, and which upcoming posts depend on each connection.
+- **Queue**: summary tiles above the tabs (publishing now, next up, published, failed).
+- **Analytics**: a Reach / Engagement switch on the chart and a **"Why?" drawer + Undo** on each AI insight. *Why: the owner can reverse a plan change they disagree with.*
+- **Billing**: the empty state is a free trial with days left.
+- **Agency**: a full **All clients** page (also reached from the switcher) with a "You're working in" banner; the current client's name and colour now show in the top bar on every screen size.
+
+## Changes for the international product, 2026-12-07
+ContentBee is international (see `../product/markets.md`). Region, languages, currency and holidays are read from the workspace region, the language registry and market packs; nothing is hard-coded to one country.
+- **All app pages**: the top-bar EN/বাং toggle is replaced by a **language & region menu** (globe): interface language (English), caption languages, the region line, and a link to Settings → Region & languages. Prices are formatted from the region (Intl).
+- **Landing / Pricing / Login**: the language switch is a globe "EN" menu. Copy is for small businesses everywhere ("captions in 7 languages", read from the registry). Plans are in USD, payment by card, and a note says local currencies and payment methods come with market packs. The pricing card "Pay in taka, your way" is now "Pay by card"; add-ons carry "mock" badges. Landing "Made for shops like yours" is now "Built for small businesses everywhere".
+- **Onboarding**: step 1 adds **"Where do you sell?"** (country → currency and time zone) and caption languages from the registry; tone samples show one bubble per caption language.
+- **Onboarding, business type**: "What do you sell?" drives the examples. The options and their example data come from `MOCK.onboarding.starters` (later: a business-type registry). Changing it swaps the example products and pictures (step 3), colours and tone samples (step 2), the brain preview, the logo file name and the first-week plan (step 7). Name, about and audience are replaced only while they still hold the previous example, so typed text is never lost.
+- **Onboarding, products and connect**: step 3 lets the owner **add** a product (empty row, Add photo slot, AI fills the rest) and **remove** any product (Undo in the toast; empty state when none are left). Step 4's connect window shows a 3-step guide (log in on the platform, allow access, choose the Page or account) and lists the Pages the platform returns for this business.
+- **Business brain**: the profile has a read-only **Region** field (links to Settings); the brand kit's Languages card has caption-language chips + **Add language**; "Bangla digits" is now **"Prices in captions"**; a product's "Name in Bangla" is now one name field per extra caption language.
+- **Research**: the region comes from the workspace; seasonal events come from the market's holiday calendar (demo: Earth Day, Mother's Day), and the top opportunity links to its campaign.
+- **Calendar**: holiday tags in day headers come from the market calendar; a 4th week is shown so the next holiday is visible.
+- **Campaigns**: the "Festival" template/type is renamed **"Holiday"**.
+- **Post editor**: caption language tabs come from the workspace languages, with **+ Add language** (AI translates); the AI chip "Translate to Bangla" is now **"Translate"**; price fixes use the region currency.
+- **Approvals**: a caption-language switch above the previews.
+- **Telegram / Video studio**: the language quick reply and the voice-over languages follow the workspace caption languages.
+- **Settings**: the tab is renamed **"Region & languages"** (`?tab=region`): country, time zone, currency, number/date format, week start, caption languages, interface language, and a new **Market packs** card (Global active; Bangladesh, India and Gulf coming soon with what they add). "WhatsApp for orders" is now "Phone for orders".
+- **Billing**: prices in the billing currency (USD), a card payment method, a **Tax** row ("sales tax or VAT where it applies", mock) and a **Local payment methods** row pointing to market packs.
+- **Agency**: each client row shows its region (clients can be in different countries); the New workspace modal has a "Country and currency" field.

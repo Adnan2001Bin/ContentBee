@@ -31,7 +31,7 @@ web/
       data/                   fixtures: workspace, brand, products, posts, campaigns, research, metrics
       api/                    mock API handlers (same function names the real API will have)
       scenario.ts             time controls: "advance to publish time", "fail next publish", etc.
-    lib/                      api client, utils, formatters (BDT currency, Bangla/English)
+    lib/                      api client, utils, formatters (Intl currency/number/date from the workspace region, language registry)
     stores/
   tests/
     e2e/                      Playwright specs, one per chunk plus the full journey

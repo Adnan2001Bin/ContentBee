@@ -575,7 +575,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
   </div>
   <h3 style="margin-top:26px">Example research result</h3>
   <div class="card">
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-family:var(--f-head);font-size:17px">Fashion Store</b><span class="tag">Women's clothing · Bangladesh</span><span class="tag ok">Research complete</span></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-family:var(--f-head);font-size:17px">Fashion Store</b><span class="tag">Women's clothing · demo region: United States</span><span class="tag ok">Research complete</span></div>
     <p><span class="tag ok">Recommended opportunity</span> <b>Styling tips and outfit combinations</b></p>
     <p style="margin-bottom:4px">Potential topics:</p>
     <ul><li>How to style a summer dress</li><li>Three outfit ideas for everyday use</li><li>New collection showcase</li><li>How to choose comfortable fabrics</li></ul>
@@ -616,7 +616,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
         <tr><td><code>why</code></td><td>“Styling tips” is the top research opportunity</td></tr>
       </tbody></table>
     </div>
-    <div class="card"><h3>Campaigns</h3><p>A campaign (e.g. “Summer Collection”, “Eid Sale”) is a group of slots with a theme, date range, products and goal. When a campaign is created, the strategy agent:</p><ul><li>runs fresh research for that theme</li><li>plans a sequence: teaser → launch → showcase → reminder → last chance</li><li>spreads it across platforms and formats</li><li>keeps normal pillars running in the background</li></ul></div>
+    <div class="card"><h3>Campaigns</h3><p>A campaign (e.g. “Summer Collection”, “Mother’s Day Gift Edit”) is a group of slots with a theme, date range, products and goal. When a campaign is created, the strategy agent:</p><ul><li>runs fresh research for that theme</li><li>plans a sequence: teaser → launch → showcase → reminder → last chance</li><li>spreads it across platforms and formats</li><li>keeps normal pillars running in the background</li></ul></div>
   </div>
 </section>
 
@@ -781,7 +781,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
       <table class="t"><tbody>
         <tr><td><code>edit_post</code></td><td>“make the caption shorter”</td></tr>
         <tr><td><code>new_media</code></td><td>“try another image with a beach background”</td></tr>
-        <tr><td><code>create_post</code></td><td>“create a post about our Eid offer”</td></tr>
+        <tr><td><code>create_post</code></td><td>“create a post about our Mother’s Day offer”</td></tr>
         <tr><td><code>schedule</code></td><td>“post this tomorrow at 8pm”</td></tr>
         <tr><td><code>automation</code></td><td>“pause everything until Monday”</td></tr>
         <tr><td><code>report</code></td><td>“how did last week go?”</td></tr>
@@ -966,6 +966,19 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
     <div class="card"><h4>API gaps</h4><p>Some features users can do manually aren't available in the API. The adapter shows the platform's real capabilities to the UI.</p></div>
     <div class="card"><h4>Idempotency</h4><p>Each publish job has a unique key, so a retry never creates a duplicate post.</p></div>
   </div>
+  <h3 style="margin-top:26px">Markets and languages: market packs</h3>
+  <p>ContentBee is international. Nothing country-specific is built into the core. Each workspace has a <b>region</b> (country, time zone, currency, number and date format, week start) and a list of <b>caption languages</b>. Everything else that changes from one market to another comes from a <b>market pack</b>, a plug-in with the same idea as the platform plug-ins. The <b>Global</b> pack is the default; local packs are added when a market needs them.</p>
+  <div class="grid g3">
+    <div class="card"><h4>Workspace region</h4><p>Time zone drives scheduling, best times and quiet hours. Currency and locale format every price in captions and in the quality check. An agency can have clients in different countries.</p></div>
+    <div class="card"><h4>Language registry</h4><p>Which languages the AI writes captions in (first release: English, Spanish, French, German, Portuguese, Italian, Dutch) and which ones the interface is translated into (English first). A post has one caption per workspace language.</p></div>
+    <div class="card"><h4>What a market pack adds</h4><p>Local languages and script fonts (and right-to-left layout), currencies, local payment methods, the holiday and season calendar, research sources, number and date formats, and local advertising rules for the quality gate.</p></div>
+  </div>
+  <table class="t" style="margin-top:12px"><thead><tr><th>Example pack</th><th>What it adds</th></tr></thead><tbody>
+    <tr><td><b>Global</b> (default)</td><td>Captions in 7 languages, any product currency, international holiday calendar, card payments</td></tr>
+    <tr><td>A local pack, e.g. Bangladesh</td><td>Its language for captions and the interface, script fonts, local currency, local wallets, local holidays and research sources</td></tr>
+    <tr><td>A right-to-left pack, e.g. Arabic</td><td>Everything above, plus a mirrored layout (the UI uses logical CSS properties)</td></tr>
+  </tbody></table>
+  <div class="cap">The planner, copywriter, quality gate, scheduler and UI read the region, the language registry and the pack. Adding a market means adding a pack, not changing pages or agents.</div>
 </section>
 
 <!-- 15 upload -->
@@ -1174,7 +1187,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
 <!-- 20 -->
 <section class="sec" id="s-example">
   <div class="sec-head"><span class="num">20</span><h2>End-to-end example: “Summer Collection”</h2></div>
-  <p class="sec-sub">A women's clothing shop in Dhaka uploads three new dresses and creates a campaign.</p>
+  <p class="sec-sub">A women's clothing boutique uploads three new dresses and creates a campaign.</p>
   <div class="diagram">
     <div class="flow v" style="max-width:760px;margin:0 auto">
       <div class="st"><span class="k">MON 10:00 · CAMPAIGN</span><b>Owner creates “Summer Collection”</b><span>3 dress photos uploaded, goal: sales, dates: 2 weeks</span></div>
@@ -1207,9 +1220,9 @@ window.CB_DECISIONS = [
    q:"Which launch market and language?",
    why:"Affects language models, payment gateways and research sources.",
    opts:[
-    {v:"bd", l:"Bangladesh first, Bangla + English", d:"Local payments (bKash/SSLCommerz), Bangla captions, Facebook-heavy market.", rec:true},
-    {v:"global", l:"Global, English only", d:"Stripe payments, English content, broader competition."},
-    {v:"sa", l:"South Asia multi-language", d:"Bangla, Hindi, Urdu, English; more research coverage needed."}]},
+    {v:"intl", l:"International, with market packs", d:"Decided 2026-12-07. English interface, captions in 7 languages, any currency, card payments. Local markets (e.g. Bangladesh: Bangla, BDT, local wallets, holidays) are added later as market packs.", rec:true},
+    {v:"bd", l:"Bangladesh first, Bangla + English", d:"Local payments (bKash/SSLCommerz), Bangla captions, Facebook-heavy market. Now planned as a later market pack."},
+    {v:"global", l:"Global, English only", d:"Stripe payments, English content, broader competition."}]},
   {id:"prod-pricing", group:"Product & market", where:"wireframes.html#s-billing",
    q:"How is it priced?",
    why:"Image and video generation have real per-unit cost.",
@@ -1320,7 +1333,7 @@ window.CB_DECISIONS = [
    q:"Voiceover in videos?",
    why:"",
    opts:[
-    {v:"optional", l:"Optional AI voiceover (Bangla/English)", d:"Off by default; toggle per video.", rec:true},
+    {v:"optional", l:"Optional AI voiceover (in the caption languages)", d:"Off by default; toggle per video.", rec:true},
     {v:"none", l:"No voiceover in v1", d:"Text overlays and subtitles only."},
     {v:"always", l:"Always add voiceover", d:"More engaging, more cost."}]},
 
@@ -1366,7 +1379,7 @@ window.CB_DECISIONS = [
    q:"Which platforms ship in the first release?",
    why:"Every platform needs its own app review; each one adds weeks.",
    opts:[
-    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"Decided 2026-12-07. One Meta app review covers both; biggest market in Bangladesh.", rec:true},
+    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"Decided 2026-12-07. One Meta app review covers both; the biggest platforms for small shops in most markets.", rec:true},
     {v:"five", l:"Facebook, Instagram, LinkedIn, YouTube, TikTok", d:"Broader launch, longer before release."},
     {v:"all", l:"All 8 platforms", d:"Including X, Pinterest, Threads."}]},
   {id:"pb-method", group:"Publishing", where:"architecture.html#s-publish",

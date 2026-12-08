@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Component sheet · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .cs-wrap { max-width: 1240px; margin: 0 auto; padding: 40px 28px 120px; }
+  .cs-nav { position: sticky; top: 0; z-index: 20; display: flex; gap: 4px; overflow-x: auto; padding: 10px 0; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); margin-bottom: 28px; scrollbar-width: none; }
+  .cs-nav a { padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; } .cs-nav a:hover { background: var(--sunken); color: var(--ink); }
+  section.cs { padding: 28px 0 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 60px; }
+  section.cs > h2 { font: 650 26px/32px var(--f-display); letter-spacing: -0.01em; } section.cs > p.d { color: var(--muted); margin: 6px 0 20px; max-width: 760px; font-size: 14px; }
+  .cs-label { font: 600 11px/1 var(--f-text); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 18px 0 10px; }
+  .sw { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+  .sw .c { height: 56px; } .sw .t { padding: 8px 10px; font-size: 12px; } .sw .t b { display: block; font-size: 12px; } .sw .t span { color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; }
+  .scale { display: grid; grid-template-columns: repeat(10, 1fr); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+  .scale div { height: 72px; padding: 8px; font-size: 11px; display: flex; flex-direction: column; justify-content: flex-end; font-family: ui-monospace, monospace; }
+  .typ-row { display: grid; grid-template-columns: 180px 1fr; gap: 20px; align-items: baseline; padding: 12px 0; border-bottom: 1px dashed var(--line); }
+  .typ-row .meta { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .demo-box { height: 64px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; font-weight: 600; box-shadow: var(--sh-sm); }
+  .mo-demo { width: 44px; height: 44px; border-radius: 12px; background: var(--brand); transition-property: transform; }
+  .mo-track:hover .mo-demo { transform: translateX(180px); }
+  .mo-track { padding: 10px; border-radius: 12px; background: var(--sunken); cursor: pointer; }
+  .st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .st-cell { position: relative; padding: 18px 14px 14px; border: 1px dashed var(--line-strong); border-radius: 14px; }
+  .fake-hover { background: var(--brand-400) !important; box-shadow: var(--glow); } .fake-focus { box-shadow: var(--glow); }
+  .fake-press { transform: scale(.98); }
+  @media (max-width: 760px) { .scale { grid-template-columns: repeat(5, 1fr); } .typ-row { grid-template-columns: 1fr; gap: 4px; } }
+</style>
+</head>
+<body>
+<div class="cs-wrap">
+  <div class="row between wrap gap-16">
+    <div><span class="logo"><span class="mark"><i data-lucide="hexagon"></i></span>ContentBee</span>
+      <h1 class="display-l mt-16">Component sheet</h1>
+      <p class="lead mt-8" style="max-width:720px">Every token and component used in the wireframes, with its states. Source of truth: <code>specs/design/design-system.md</code>. Use the toolbar to try dark mode and other brand colours.</p></div>
+  </div>
+  <nav class="cs-nav mt-24">
+    <a href="#colour">Colour</a><a href="#type">Type</a><a href="#space">Space, radius, shadow</a><a href="#motion">Motion</a><a href="#buttons">Buttons</a><a href="#badges">Badges & labels</a><a href="#forms">Forms</a><a href="#cards">Cards & posts</a><a href="#platform">Platforms</a><a href="#tracker">Tracker & quality</a><a href="#data">Data</a><a href="#feedback">Feedback & states</a><a href="#overlays">Overlays</a><a href="#chat">Chat</a><a href="#nav">Navigation</a>
+  </nav>
+
+  <!-- COLOUR -->
+  <section class="cs" id="colour">
+    <h2>Colour</h2>
+    <p class="d">The brand colour is one editable value. <code>brand-50 … brand-900</code> and <code>brand-on</code> are generated from it (try the swatches in the toolbar). Pages never use a brand hex directly.</p>
+    <div class="cs-label">Brand scale (generated, live)</div>
+    <div class="scale" id="scale"></div>
+    <div class="cs-label">Neutrals (warm paper)</div>
+    <div class="grid g4" id="neutrals" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))"></div>
+    <div class="cs-label">Meaning</div>
+    <div class="grid" id="semantic" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"></div>
+    <div class="cs-label">Dawn gradient (hero glow, AI progress, final CTA only)</div>
+    <div style="height:64px;border-radius:14px;background:var(--dawn)"></div>
+  </section>
+
+  <!-- TYPE -->
+  <section class="cs" id="type">
+    <h2>Type</h2>
+    <p class="d">Bricolage Grotesque for display, Inter for text. Both cover Latin scripts with accents, so every caption language in the Global pack uses them.</p>
+    <div class="typ-row"><span class="meta">display-xl · 72/76 · 700</span><span class="display-xl">Your AI marketing team</span></div>
+    <div class="typ-row"><span class="meta">display-l · 56/60 · 700</span><span class="display-l">You just approve.</span></div>
+    <div class="typ-row"><span class="meta">h2 · 44/48 · 650</span><span class="h2">Made for shops like yours</span></div>
+    <div class="typ-row"><span class="meta">h3 · 28/34 · 600</span><span class="h3">Summer Collection</span></div>
+    <div class="typ-row"><span class="meta">page-title · 28/34</span><span class="page-title">Content calendar</span></div>
+    <div class="typ-row"><span class="meta">section-title · 18/26 · 600</span><span class="section-title">Needs you</span></div>
+    <div class="typ-row"><span class="meta">body · 15/1.5</span><span id="ty-body"></span></div>
+    <div class="typ-row"><span class="meta">small · 13/18</span><span class="small" id="ty-small"></span></div>
+    <div class="typ-row"><span class="meta">eyebrow · 12 · caps</span><span class="eyebrow" id="ty-eyebrow"></span></div>
+    <div class="typ-row"><span class="meta">kpi · 32 · tabular</span><span class="kpi-num">48.2K</span></div>
+    <div class="typ-row"><span class="meta" id="ty-l2-meta">Second caption language</span><span id="ty-l2"></span></div>
+    <div class="typ-row"><span class="meta">Script fonts (market packs)</span><span class="small muted">Market packs can add script fonts (e.g. Arabic, Bengali, Devanagari) with <code>.script-tall</code> line-height; right-to-left scripts need logical CSS properties.</span></div>
+  </section>
+
+  <!-- SPACE -->
+  <section class="cs" id="space">
+    <h2>Space, radius, shadow</h2>
+    <p class="d">4 px base grid. Radius grows with the size of the surface. Shadows are warm and soft; in dark mode they turn into a 1 px top highlight and a lighter surface.</p>
+    <div class="cs-label">Spacing</div>
+    <div class="row wrap gap-16" id="spacing"></div>
+    <div class="cs-label">Radius</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))" id="radius"></div>
+    <div class="cs-label">Shadow</div>
+    <div class="grid g4" id="shadows"></div>
+  </section>
+
+  <!-- MOTION -->
+  <section class="cs" id="motion">
+    <h2>Motion</h2>
+    <p class="d">Hover each track to play. Enter uses ease-enter, exit is faster and uses ease-exit. Everything respects “reduce motion”.</p>
+    <div class="grid g3" id="motion-grid"></div>
+    <div class="cs-label">Signature moments</div>
+    <div class="grid g3">
+      <div class="card pad"><b class="small">Skeleton shimmer</b><div class="skel mt-12" style="height:14px;width:80%"></div><div class="skel mt-8" style="height:14px;width:60%"></div><p class="micro muted mt-12">Honey-tinted sweep, 1.6 s linear loop.</p></div>
+      <div class="card pad"><b class="small">AI working</b><div class="row gap-16 mt-12"><div class="hex-loader"><i></i><i></i><i></i><i></i></div><div class="ai-work"><div class="ai-step done"><span class="n"><i data-lucide="check" class="ic-10"></i></span>Research</div><div class="ai-step active"><span class="n"></span>Writing</div><div class="ai-step"><span class="n"></span>Designing</div></div></div><p class="micro muted mt-12">Hexagons pop in sequence (1.2 s loop).</p></div>
+      <div class="card pad"><b class="small">Count-up + draw</b><div class="row between mt-12" style="align-items:flex-end"><span class="kpi-num" data-count="48.2" data-suf="K">48.2K</span><span id="spark-demo"></span></div><p class="micro muted mt-12">900 ms ease-out, once when visible.</p></div>
+    </div>
+  </section>
+
+  <!-- BUTTONS -->
+  <section class="cs" id="buttons">
+    <h2>Buttons</h2>
+    <p class="d">Honey primary for the one main action per view. Ink for strong secondary actions. Ghost for the rest. Press scales to 0.98 (80 ms); hover on primary adds the glow (200 ms).</p>
+    <div class="cs-label">Variants</div>
+    <div class="row wrap gap-12">
+      <button class="btn btn-primary"><i data-lucide="check"></i>Approve</button><button class="btn btn-ink"><i data-lucide="pen-line"></i>Edit in studio</button><button class="btn btn-ghost">Cancel</button><button class="btn btn-quiet">View all</button><button class="btn btn-danger"><i data-lucide="trash-2"></i>Delete</button><button class="btn btn-danger-ghost"><i data-lucide="x"></i>Reject</button><button class="btn btn-ghost btn-icon" aria-label="More"><i data-lucide="more-horizontal"></i></button>
+    </div>
+    <div class="cs-label">Sizes</div>
+    <div class="row wrap gap-12" style="align-items:center"><button class="btn btn-primary btn-sm">Small 32</button><button class="btn btn-primary">Default 40</button><button class="btn btn-primary btn-lg">Large 48</button><button class="btn btn-primary btn-xl">Hero 56</button></div>
+    <div class="cs-label">States</div>
+    <div class="st-grid">
+      <div class="st-cell"><span class="wf-label">Default</span><button class="btn btn-primary">Send for approval</button></div>
+      <div class="st-cell"><span class="wf-label">Hover</span><button class="btn btn-primary fake-hover">Send for approval</button></div>
+      <div class="st-cell"><span class="wf-label">Focus</span><button class="btn btn-primary fake-focus">Send for approval</button></div>
+      <div class="st-cell"><span class="wf-label">Pressed</span><button class="btn btn-primary fake-press">Send for approval</button></div>
+      <div class="st-cell"><span class="wf-label">Loading</span><button class="btn btn-primary is-loading">Send for approval</button></div>
+      <div class="st-cell"><span class="wf-label">Disabled</span><button class="btn btn-primary" disabled>Send for approval</button></div>
+    </div>
+  </section>
+
+  <!-- BADGES -->
+  <section class="cs" id="badges">
+    <h2>Badges, chips and labels</h2>
+    <p class="d">Every post shows one lifecycle status. Research and insights always carry an honesty label.</p>
+    <div class="cs-label">Post lifecycle</div><div class="row wrap gap-8" id="statuses"></div>
+    <div class="cs-label">Research labels</div><div class="row wrap gap-8" id="rlabels"></div>
+    <div class="cs-label">Chips</div>
+    <div class="row wrap gap-8"><button class="chip">Default</button><button class="chip is-on">Selected</button><button class="chip" data-toggle>Toggle me</button><button class="chip ai"><i data-lucide="sparkles" class="ic-16"></i>Shorter</button><button class="chip ai"><i data-lucide="sparkles" class="ic-16"></i>Add price</button><button class="chip ai"><i data-lucide="languages" class="ic-16"></i>Translate</button><button class="chip soon" disabled>Coming soon</button></div>
+    <div class="cs-label">Counts and plain badges</div>
+    <div class="row wrap gap-8"><span class="count">3</span><span class="count quiet">12</span><span class="badge">Neutral</span><span class="badge ok">Connected</span><span class="badge warn">Ends in 5 days</span><span class="badge danger">Failed</span><span class="badge info">Live</span><span class="badge ai">Autopilot</span><span class="badge solid-brand">Most popular</span></div>
+  </section>
+
+  <!-- FORMS -->
+  <section class="cs" id="forms">
+    <h2>Forms</h2>
+    <p class="d">42 px inputs, 13 px labels above, help below. Focus shows a honey ring. Errors say what to do.</p>
+    <div class="grid g3">
+      <div class="field"><label>Business name</label><input class="input" value="Fashion Store"><span class="help">Shown on every post.</span></div>
+      <div class="field"><label>Price (<span id="f-cur"></span>)</label><input class="input" id="f-price" value="" style="border-color:var(--brand-600);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand-500) 22%,transparent)"><span class="help">Focus</span></div>
+      <div class="field"><label>Phone</label><input class="input is-error" value="512 555"><span class="err" id="f-phone-err"></span></div>
+      <div class="field"><label>Search</label><div class="input-icon"><i data-lucide="search" class="ic-16"></i><input class="input" placeholder="Find a product"></div></div>
+      <div class="field"><label>Category</label><select class="select" id="f-cat"></select></div>
+      <div class="field"><label>Disabled</label><input class="input" value="Link in caption" disabled style="opacity:.5"><span class="help">Instagram captions can't have clickable links.</span></div>
+      <div class="field" style="grid-column:span 2"><label class="row between" style="gap:8px"><span>Caption</span><span class="seg" id="f-langs" role="tablist" aria-label="Caption language"></span></label><textarea class="textarea" id="f-cap"></textarea><span class="help row between"><span id="f-cap-help"></span><b class="tnum" id="f-cap-count"></b></span></div>
+      <div class="field"><label>Banned words</label><div class="tag-input"><span class="tag">cheapest <i data-lucide="x" class="ic-16"></i></span><span class="tag">guaranteed <i data-lucide="x" class="ic-16"></i></span><input style="border:0;outline:0;background:none;flex:1;min-width:60px" placeholder="Add…"></div></div>
+    </div>
+    <div class="grid g3 mt-24">
+      <div class="col gap-12"><div class="cs-label" style="margin:0">Switch</div>
+        <div class="row gap-12"><button class="switch is-on" aria-label="On"></button>On</div><div class="row gap-12"><button class="switch" aria-label="Off"></button>Off</div><div class="row gap-12"><button class="switch" disabled aria-label="Disabled"></button><span class="muted">Disabled (coming soon)</span></div></div>
+      <div class="col gap-12"><div class="cs-label" style="margin:0">Checkbox · slider</div>
+        <div class="row gap-12"><button class="check is-on" data-toggle></button>Selected</div><div class="row gap-12"><button class="check" data-toggle></button>Not selected</div>
+        <div class="field"><label>Minimum quality score <b id="slv">90</b></label><input type="range" class="slider" min="60" max="100" value="90" style="--v:75%" id="sl"></div></div>
+      <div class="col gap-12"><div class="cs-label" style="margin:0">Radio cards</div>
+        <div class="col" data-radio><button class="radio-card is-on"><b>Approval</b><br><span class="small muted">Nothing goes out without your OK</span></button><button class="radio-card"><b>Autopilot</b><br><span class="small muted">Publishes posts that pass your rules</span></button></div></div>
+    </div>
+    <div class="cs-label">Drop zone</div>
+    <div class="dropzone"><i data-lucide="image-plus" style="margin:0 auto 8px;width:28px;height:28px"></i><b>Drop product photos here</b><br><span class="small">or browse · JPG, PNG up to 10 MB · we never change your product</span></div>
+  </section>
+
+  <!-- CARDS -->
+  <section class="cs" id="cards">
+    <h2>Cards and post cards</h2>
+    <p class="d">Post cards carry a status edge (left), platform icons, format, time and thumbnail. Hover lifts 1 px (200 ms). Dragging lifts and tilts.</p>
+    <div class="st-grid" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))" id="postcards"></div>
+    <div class="cs-label">Card surfaces</div>
+    <div class="grid g3">
+      <div class="card pad"><b class="card-title">Card</b><p class="small muted mt-4">Surface, 1 px line, radius 16, shadow sm.</p></div>
+      <div class="card pad lift"><b class="card-title">Lift card (hover me)</b><p class="small muted mt-4">Rises 2 px with shadow md on hover.</p></div>
+      <div class="well"><b class="card-title">Well</b><p class="small muted mt-4">Sunken background for grouped details.</p></div>
+    </div>
+    <div class="cs-label">Product card</div>
+    <div class="grid g4" id="products"></div>
+  </section>
+
+  <!-- PLATFORM -->
+  <section class="cs" id="platform">
+    <h2>Platforms (from the registry)</h2>
+    <p class="d">Icons, chips, filters and previews are generated from the platform plug-in registry. Facebook and Instagram are enabled; the rest show “Coming soon”.</p>
+    <div class="cs-label">Icons</div><div class="row wrap gap-16" id="pf-icons"></div>
+    <div class="cs-label">Filter chips</div><div class="row wrap gap-8" id="pf-chips"></div>
+    <div class="cs-label">Preview frames (neutral styling, rules from the manifest)</div>
+    <div class="row wrap gap-16 top" id="pf-previews"></div>
+  </section>
+
+  <!-- TRACKER -->
+  <section class="cs" id="tracker">
+    <h2>Publishing tracker and quality gate</h2>
+    <p class="d">The same six steps everywhere a post is going out. The active step pulses; failed steps explain the reason in plain words.</p>
+    <div class="col gap-24" id="trackers"></div>
+    <div class="grid g3 mt-24">
+      <div class="card pad"><div class="row gap-12"><span class="ring lg" style="--p:92;--c:var(--ok)"><span>92</span></span><div><b>Ready</b><br><span class="small muted">90+ passes Autopilot</span></div></div></div>
+      <div class="card pad"><div class="row gap-12"><span class="ring lg" style="--p:84;--c:var(--warn)"><span>84</span></span><div><b>Check warnings</b><br><span class="small muted">80–89</span></div></div></div>
+      <div class="card pad"><div class="row gap-12"><span class="ring lg" style="--p:78;--c:var(--danger)"><span>78</span></span><div><b>Fix first</b><br><span class="small muted">Under 80 never auto-publishes</span></div></div></div>
+    </div>
+    <div class="card pad mt-16" style="max-width:520px"><b class="small">Quality checklist</b>
+      <div class="checklist mt-8"><div class="ci pass"><span class="st"><i data-lucide="check"></i></span><span id="q-price"></span></div><div class="ci warn"><span class="st"><i data-lucide="minus"></i></span>Tone sounds pushy</div><div class="ci fail"><span class="st"><i data-lucide="x"></i></span><span id="q-banned"></span></div></div></div>
+  </section>
+
+  <!-- DATA -->
+  <section class="cs" id="data">
+    <h2>Data</h2>
+    <p class="d">Charts use the brand colour for “you”, sky/violet for comparisons, and violet markers for events. Every chart has a one-line caption that says what it means.</p>
+    <div class="bento">
+      <div class="card pad span-4"><div class="small muted">Reach</div><div class="row between mt-8" style="align-items:flex-end"><span class="kpi-num">48.2K</span><span id="k-spark"></span></div><span class="badge ok mt-8">↑ 18%</span></div>
+      <div class="card pad span-4" data-skel><div class="small muted">Loading tile</div><div class="skel mt-12" style="height:32px;width:60%"></div><div class="skel mt-8" style="height:12px;width:40%"></div></div>
+      <div class="card pad span-4"><div class="small muted">Empty tile</div><div class="kpi-num mt-8 faint">—</div><p class="micro muted mt-8">Shows after your first week of posts.</p></div>
+      <div class="card pad span-8"><b class="small">Reach per week</b><p class="micro muted"><span id="line-cap"></span></p><div class="mt-12" id="line"></div></div>
+      <div class="card pad span-4"><b class="small">Reach by format</b><p class="micro muted mb-16">Reels do 2.1× your average.</p><div id="bars"></div></div>
+      <div class="card pad span-5"><b class="small">Content mix</b><div class="mt-12" id="donut"></div></div>
+      <div class="card pad span-7"><b class="small">Best time to post · Instagram</b><p class="micro muted mb-8">Darker = more of your followers online.</p><div id="heat"></div></div>
+    </div>
+    <div class="cs-label">Table</div>
+    <div class="card" style="overflow:auto"><table class="table"><thead><tr><th>Competitor</th><th>Posts / week</th><th>Top formats</th><th>Label</th></tr></thead><tbody id="tbl"></tbody></table></div>
+    <div class="cs-label">Meters</div>
+    <div class="grid g2"><div><div class="row between small"><span>Posts</span><b>56 / 90</b></div><div class="meter mt-8" style="--v:62%"><span></span></div></div><div><div class="row between small"><span>Video credits</span><b>11 / 15</b></div><div class="meter warn mt-8" style="--v:73%"><span></span></div></div></div>
+  </section>
+
+  <!-- FEEDBACK -->
+  <section class="cs" id="feedback">
+    <h2>Feedback and states</h2>
+    <p class="d">Every page has default, empty, loading and error states (switch them in the toolbar). Empty states have one picture, one sentence and one action.</p>
+    <div class="col gap-8">
+      <div class="alert info"><i data-lucide="info"></i><div class="alert-body small">This is a preview of what your Telegram bot sends.</div></div>
+      <div class="alert ok"><i data-lucide="check-circle-2"></i><div class="alert-body small">Published on Facebook and Instagram.</div></div>
+      <div class="alert warn"><i data-lucide="alert-triangle"></i><div class="alert-body small"><b>Instagram connection ends in 5 days.</b> Reconnect so Saturday's post can go out.</div><button class="btn btn-primary btn-sm">Reconnect</button></div>
+      <div class="alert danger"><i data-lucide="x-circle"></i><div class="alert-body small"><b>Didn't post.</b> Instagram took too long to process the image. Nothing was posted.</div><button class="btn btn-ghost btn-sm">Retry</button></div>
+      <div class="alert brand"><i data-lucide="sparkles"></i><div class="alert-body small">2 styling reels were added to next week because they reach 2.1× more people.</div></div>
+    </div>
+    <div class="grid g3 mt-16">
+      <div class="card"><div class="empty"><svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/></svg><h3>No products yet</h3><p>Add 3 products so the AI can make posts about them.</p><button class="btn btn-primary btn-sm mt-8">Add products</button></div></div>
+      <div class="card"><div class="error-state"><span class="ic"><i data-lucide="cloud-off"></i></span><h3 class="card-title">Couldn't load this</h3><p class="small muted">Your posts are safe. Try again.</p><button class="btn btn-ink btn-sm mt-8">Try again</button></div></div>
+      <div class="card pad"><div class="row gap-12"><div class="skel" style="width:44px;height:44px;border-radius:10px"></div><div class="grow"><div class="skel" style="height:12px;width:70%"></div><div class="skel mt-8" style="height:12px;width:45%"></div></div></div><div class="skel mt-16" style="height:120px;border-radius:12px"></div></div>
+    </div>
+    <div class="cs-label">Toast</div>
+    <div class="row gap-12"><div class="toast" style="animation:none"><span class="t-ic"><i data-lucide="check-circle-2"></i></span>Approved · publishes today 20:00</div><button class="btn btn-ghost btn-sm" data-toast="Approved · publishes today 20:00">Show a toast</button></div>
+  </section>
+
+  <!-- OVERLAYS -->
+  <section class="cs" id="overlays">
+    <h2>Overlays</h2>
+    <p class="d">Modal scales in (0.96 → 1, 240 ms). Drawer slides from the right (320 ms enter). On mobile both become bottom sheets. Popovers drop 4 px (200 ms).</p>
+    <div class="row wrap gap-12" style="position:relative"><button class="btn btn-ghost" data-open="demo-modal">Open modal</button><button class="btn btn-ghost" data-open="demo-drawer">Open drawer</button>
+      <div style="position:relative"><button class="btn btn-ghost" data-open="demo-pop">Open popover</button><div class="popover" id="demo-pop" style="top:calc(100% + 6px);left:0"><button class="menu-item"><i data-lucide="copy"></i>Duplicate</button><button class="menu-item"><i data-lucide="move"></i>Move</button><button class="menu-item" style="color:var(--danger-ink)"><i data-lucide="trash-2"></i>Delete</button></div></div>
+      <span class="tooltip btn btn-ghost" data-tip="Tooltips use ink, 12 px">Hover for tooltip</span></div>
+    <div class="modal" id="demo-modal"><div class="modal-head"><h3 class="section-title">Delete this post?</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div><div class="modal-body small muted">“Friday style tips” will be removed from the calendar. You can undo for 10 seconds.</div><div class="modal-foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" data-close data-toast="Deleted · Undo">Delete</button></div></div>
+    <aside class="drawer" id="demo-drawer"><div class="drawer-head"><b>Drawer</b><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div><div class="drawer-body small muted">Used for post details, product edit, “Why?” evidence and new campaign.</div><div class="drawer-foot"><button class="btn btn-ink" data-close>Done</button></div></aside>
+  </section>
+
+  <!-- CHAT -->
+  <section class="cs" id="chat">
+    <h2>Chat (Telegram simulator)</h2>
+    <p class="d">Our own chat styling with Telegram behaviour: preview cards, inline buttons, typed instructions, system events.</p>
+    <div class="phone"><div class="screen"><div class="notch"></div><div class="statusbar"><span>10:00</span><span>●●●</span></div>
+      <div class="row gap-8" style="padding:8px 14px;border-bottom:1px solid var(--line)"><span class="logo"><span class="mark" style="width:30px;height:32px"><i data-lucide="hexagon"></i></span></span><div><b class="small">ContentBee</b><br><span class="micro muted">bot</span></div></div>
+      <div class="chat chat-bg" style="flex:1;overflow:hidden" id="chat-demo"></div></div></div>
+  </section>
+
+  <!-- NAV -->
+  <section class="cs" id="nav">
+    <h2>Navigation</h2>
+    <p class="d">App shell: sidebar (248 px, collapses to 72 px under 1100 px, hidden under 760 px), glass top bar (60 px), and on mobile a bottom tab bar with a centre Create button. See any app page.</p>
+    <div class="grid g3">
+      <div class="card pad"><div class="nav-item is-on"><i data-lucide="house"></i><span>Active item</span></div><div class="nav-item"><i data-lucide="inbox"></i><span>With count</span><b class="count">3</b></div><div class="nav-item"><i data-lucide="settings"></i><span>Default</span></div></div>
+      <div class="card pad"><div class="tabs" data-tabs="demo"><button class="tab is-on" data-tab="a">Profile</button><button class="tab" data-tab="b">Brand kit</button><button class="tab" data-tab="c">Products <span class="count quiet">12</span></button></div><div class="mt-16"><div class="seg"><button class="is-on">Week</button><button>Month</button><button>List</button></div></div></div>
+      <div class="card pad"><button class="mode-chip"><span class="dot"></span>Approval · Autopilot</button><button class="mode-chip paused mt-12"><span class="dot"></span>Paused until 08:00</button><div class="mt-12 client-badge"><span class="ws-logo" style="background:#C2477A">FS</span>Fashion Store</div></div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const { M, $, ic, esc, pf, statusBadge, rlabel, postCard, spark, lineChart, bars, donut, heatmap, tracker } = WF;
+  function drawScale() {
+    const cs = getComputedStyle(document.documentElement);
+    $('#scale').innerHTML = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900].map((k) => { const v = cs.getPropertyValue('--brand-' + k).trim(); return `<div style="background:var(--brand-${k});color:${k >= 500 ? (k === 500 ? 'var(--brand-on)' : '#fff') : '#1A1712'}"><b>${k}</b>${v}</div>`; }).join('');
+  }
+  drawScale(); document.addEventListener('wf:brand', () => setTimeout(drawScale));
+  const swatch = (n, v, note) => `<div class="sw"><div class="c" style="background:var(${v})"></div><div class="t"><b>${n}</b><span>${v}</span>${note ? `<div class="micro muted">${note}</div>` : ''}</div></div>`;
+  $('#neutrals').innerHTML = [['Paper', '--paper', 'Page'], ['Surface', '--surface', 'Cards'], ['Sunken', '--sunken', 'Wells, inputs'], ['Line', '--line'], ['Line strong', '--line-strong'], ['Ink', '--ink', 'Text'], ['Ink 2', '--ink-2'], ['Muted', '--muted'], ['Faint', '--faint']].map((x) => swatch(...x)).join('');
+  $('#semantic').innerHTML = [['Leaf · success', '--ok', 'Published, connected'], ['Sky · info', '--info', 'Scheduled, publishing'], ['Ember · warning', '--warn', 'Expiring, reconnect'], ['Danger', '--danger', 'Failed, delete'], ['AI violet', '--ai', 'AI suggestions'], ['Teal', '--teal', 'Approved'], ['Slate', '--slate', 'Ideas']].map((x) => swatch(...x)).join('');
+  $('#spacing').innerHTML = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64].map((n) => `<div class="col gap-4" style="align-items:center"><div style="width:${n}px;height:${n}px;background:var(--brand-tint-2);border:1px solid var(--brand)"></div><span class="micro muted">${n}</span></div>`).join('');
+  $('#radius').innerHTML = [['xs', 6, 'Tags'], ['sm', 8, 'Inputs'], ['md', 12, 'Buttons'], ['lg', 16, 'Cards'], ['xl', 24, 'Modals'], ['2xl', 32, 'Hero'], ['full', 999, 'Chips']].map(([k, n, u]) => `<div class="col gap-4"><div style="height:64px;background:var(--surface);border:1px solid var(--line-strong);border-radius:${Math.min(n, 32)}px"></div><span class="micro"><b>${k}</b> · ${n === 999 ? 'full' : n + 'px'} · <span class="muted">${u}</span></span></div>`).join('');
+  $('#shadows').innerHTML = ['xs', 'sm', 'md', 'lg'].map((k) => `<div class="col gap-8"><div class="demo-box" style="box-shadow:var(--sh-${k}), var(--hl)">${k}</div></div>`).join('') + `<div class="col gap-8"><div class="demo-box" style="box-shadow:var(--glow)">glow (focus, primary hover)</div></div>`;
+  $('#motion-grid').innerHTML = [['instant', 80, 'standard', 'Press, toggles'], ['fast', 140, 'standard', 'Hover, colour'], ['base', 200, 'standard', 'Menus, tabs'], ['slow', 320, 'enter', 'Drawers, toasts'], ['slower', 480, 'enter', 'Scroll reveals'], ['hero', 700, 'enter', 'Hero, charts']].map(([k, ms, e, u]) => `<div class="card pad"><div class="row between"><b class="small">${k} · ${ms} ms</b><span class="micro muted">ease-${e}</span></div><div class="mo-track mt-12"><div class="mo-demo" style="transition-duration:${ms}ms;transition-timing-function:var(--e-${e})"></div></div><p class="micro muted mt-8">${u}</p></div>`).join('');
+  $('#spark-demo').innerHTML = spark(M.analytics.kpis[0].spark);
+  $('#statuses').innerHTML = Object.keys(WF.STATUS).map((s) => statusBadge(s)).join('') + statusBadge('review', true);
+  $('#rlabels').innerHTML = ['verified', 'estimated', 'ai'].map(rlabel).join('') + '<span class="small muted" style="margin-left:8px">Verified = measured · Estimated = sampled or modelled · AI suggestion = an idea to try</span>';
+  const ids = [['c08', 'Default'], ['c13', 'Hover', 'hover'], ['c07', 'Publishing'], ['c04', 'Failed'], ['c15', 'Needs reconnect'], ['c16', 'Idea'], ['c10', 'Dragging', 'dragging'], ['c09', 'Compact', 'compact']];
+  $('#postcards').innerHTML = ids.map(([id, l, v]) => `<div class="st-cell"><span class="wf-label">${l}</span>${postCard(id, v === 'compact' ? 'compact' : '').replace('class="post-card', `class="post-card ${v === 'dragging' ? 'is-dragging' : ''}" style="${v === 'hover' ? 'transform:translateY(-1px);box-shadow:var(--sh-md)' : ''}`)}</div>`).join('');
+  $('#products').innerHTML = ['p2', 'p1', 'p3', 'p4'].map((id) => { const p = WF.product(id); return `<div class="card" style="overflow:hidden;${p.stock ? '' : 'opacity:.6'}"><div class="pimg" style="border-radius:0"><img src="${WF.productImg(id)}" alt=""></div><div style="padding:12px"><div class="card-title">${p.name}</div><div class="row between mt-4"><b>${WF.money(p.price)}</b>${p.stock ? `<span class="badge ok">${p.stock} in stock</span>` : '<span class="badge danger">Out of stock</span>'}</div><div class="micro muted mt-4">${p.sizes}${p.stock ? '' : ' · never promoted'}</div></div></div>`; }).join('');
+  $('#pf-icons').innerHTML = M.platforms.map((p) => `<div class="col gap-4" style="align-items:center">${pf(p.id, 'xl')}<span class="micro">${p.name}</span><span class="micro muted">${p.status === 'enabled' ? 'Enabled' : 'Coming soon'}</span></div>`).join('');
+  $('#pf-chips').innerHTML = M.platforms.map((p) => p.status === 'enabled' ? `<button class="chip is-on">${pf(p.id)}${p.name}</button>` : `<button class="chip soon" disabled>${pf(p.id)}${p.name} · Soon</button>`).join('');
+  const P = WF.post('c08'), PP = WF.product(P.product), RG = WF.region(), DEF = M.workspace.defaultLanguage;
+  const who = (pid) => { const a = M.accounts.find((x) => x.platform === pid); return esc(a ? a.name.replace(/^@/, '') : M.workspace.name); };
+  /* type specimen, forms and checklist read the workspace region + mock data (no hard-coded currency, city or language) */
+  $('#ty-body').textContent = `Breathable cotton for warm days. ${WF.money(PP.price)} · Sizes ${PP.sizes}.`;
+  $('#ty-small').textContent = `Updated ${M.research.updated} · Google Trends (${RG.country})`;
+  $('#ty-eyebrow').textContent = `${WF.day(M.NOW)} · ${WF.time(M.NOW)} ${M.workspace.city}`;
+  const L2 = WF.captionLangs().find((l) => l.code !== DEF);
+  if (L2) { $('#ty-l2-meta').textContent = `${L2.name} caption · body`; $('#ty-l2').lang = L2.code; $('#ty-l2').textContent = WF.caption(P, L2.code); } else $('#ty-l2').closest('.typ-row').remove();
+  $('#f-cur').textContent = RG.currency; $('#f-price').value = WF.num(PP.price);
+  $('#f-phone-err').textContent = `Add the country code, e.g. ${M.workspace.phone}`;
+  $('#f-cat').innerHTML = [...new Set(M.products.map((p) => p.cat))].map((c) => `<option>${esc(c)}</option>`).join('');
+  const TIGHT = WF.enabledPlatforms().reduce((a, b) => (a.captionLimit <= b.captionLimit ? a : b));
+  let fLang = DEF;
+  function renderCap() {
+    $('#f-langs').innerHTML = WF.captionLangs().map((l) => `<button type="button" class="${l.code === fLang ? 'is-on' : ''}" data-flang="${l.code}" title="${esc(l.native)}" style="height:26px;padding:0 10px;font-size:12px">${l.code.toUpperCase()}</button>`).join('');
+    const t = WF.caption(P, fLang); $('#f-cap').value = t; $('#f-cap').lang = fLang;
+    $('#f-cap-help').textContent = `${TIGHT.name} limit from the platform plug-in`;
+    $('#f-cap-count').textContent = `${WF.num([...t].length)} / ${WF.num(TIGHT.captionLimit)}`;
+  }
+  renderCap();
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-flang]'); if (b) { fLang = b.dataset.flang; renderCap(); } });
+  $('#q-price').textContent = `Price matches the product (${WF.money(PP.price)})`;
+  $('#q-banned').textContent = `Banned phrase: “${M.workspace.banned[2]}”`;
+  $('#line-cap').textContent = `Instagram passed Facebook after the ${M.analytics.markers[0].label}.`;
+  $('#pf-previews').innerHTML = WF.enabledPlatforms().map((pl) => `<div style="width:280px"><div class="micro muted mb-8">${pl.name} · ${pl.ratios.join(' · ')} · caption ${WF.num(pl.captionLimit)} · links ${pl.links ? 'yes' : 'no'}</div><div class="pv"><div class="pv-head"><span class="ws-logo" style="background:#C2477A;width:30px;height:30px;font-size:11px;border-radius:50%">FS</span><div class="grow"><div class="who">${who(pl.id)}</div><div class="sub">Today 20:00</div></div>${pf(pl.id)}</div><div class="pv-media" style="aspect-ratio:${pl.ratios.includes('4:5') ? '4/5' : '1/1'}"><img src="${WF.postImg(P)}" style="width:100%;height:100%;object-fit:cover" alt=""></div><div class="pv-actions">${ic('heart', 'ic-20')}${ic('message-circle', 'ic-20')}${ic('send', 'ic-20')}</div><div class="pv-cap">${esc(WF.caption(P))}</div></div></div>`).join('');
+  $('#trackers').innerHTML = [[0, 'publishing', 'Waiting'], [3, 'publishing', 'Active (processing)'], [6, 'published', 'Done'], [3, 'failed', 'Failed at processing']].map(([s, st, l]) => `<div><div class="small muted mb-8" style="font-weight:600">${l}</div>${tracker(s, st)}</div>`).join('');
+  $('#k-spark').innerHTML = spark(M.analytics.kpis[0].spark);
+  $('#line').innerHTML = lineChart({ series: [{ name: 'Instagram', color: 'var(--brand)', values: M.analytics.reach.instagram }, { name: 'Facebook', color: 'var(--info)', values: M.analytics.reach.facebook }], labels: M.analytics.weeks, markers: M.analytics.markers });
+  $('#bars').innerHTML = bars(M.analytics.byFormat);
+  $('#donut').innerHTML = donut(M.research.mix, ['var(--brand)', 'var(--ai)', 'var(--info)', 'var(--teal)', 'var(--slate)']);
+  $('#heat').innerHTML = heatmap(M.analytics.bestTime.instagram);
+  $('#tbl').innerHTML = M.research.competitors.map((c) => `<tr><td><b>${c.name}</b><br><span class="micro muted">${c.handle}</span></td><td class="tnum">${c.perWeek}</td><td>${c.formats}</td><td>${rlabel('estimated')}</td></tr>`).join('');
+  $('#chat-demo').innerHTML = `<span class="sys">Today</span><div class="bubble bot media"><img src="${WF.postImg(P)}" style="border-radius:12px;aspect-ratio:4/5;object-fit:cover;width:100%" alt=""><div class="cap">New post for Instagram · today 20:00 · Quality 92</div></div>
+    <div class="kb"><button>✅ Approve</button><button>✏️ Edit</button><button>❌ Reject</button><button>🖼 New image</button></div>
+    <div class="bubble me">make the caption shorter and add the price<div class="time">09:34 ✓✓</div></div>
+    <div class="bubble bot">✏️ Here is a shorter version: “New cotton tunic 🌿 ${WF.money(PP.price)} · ${PP.sizes}.”<div class="time">09:34</div></div>`;
+  $('#sl').addEventListener('input', (e) => { $('#slv').textContent = e.target.value; e.target.style.setProperty('--v', ((e.target.value - 60) / 40 * 100) + '%'); });
+  WF.boot();
+</script>
+</body>
+</html>

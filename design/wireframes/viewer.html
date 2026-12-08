@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viewer · ContentBee wireframes</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1A1712; color: #F4F1EA; font: 500 13px/1.4 Inter, system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #2B2720; flex-wrap: wrap; }
+  header a, header button, header select { height: 32px; border: 0; border-radius: 9px; background: #2B2720; color: #F4F1EA; font: inherit; padding: 0 12px; display: inline-flex; align-items: center; text-decoration: none; cursor: pointer; }
+  header button.is-on { background: #F4F1EA; color: #1A1712; }
+  header .grow { flex: 1; } header b { font-weight: 700; margin-right: 6px; }
+  .stage { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 24px; background: radial-gradient(circle at 50% 0, #2B2720, #12110E 70%); }
+  .frame { background: #FBF9F4; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 80px rgb(0 0 0 / .5); transition: width 320ms cubic-bezier(0.22,1,0.36,1); height: calc(100vh - 110px); flex-shrink: 0; }
+  .frame.m { border-radius: 44px; border: 10px solid #000; box-shadow: 0 30px 80px rgb(0 0 0 / .5), 0 0 0 2px #333; height: min(864px, calc(100vh - 110px)); }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .scale-note { color: #A39C8C; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <b>ContentBee wireframes</b>
+  <a href="index.html">All pages</a>
+  <select id="page"></select>
+  <span class="grow"></span>
+  <button data-w="1440">Desktop 1440</button><button data-w="768">Tablet 768</button><button data-w="390">Mobile 390</button>
+  <span class="scale-note" id="note"></span>
+  <a id="open" target="_blank">Open alone ↗</a>
+</header>
+<div class="stage"><div class="frame" id="frame"><iframe id="ifr" title="Wireframe"></iframe></div></div>
+<script src="assets/mock.js"></script>
+<script>
+  const PAGES = [['01-landing', 'Landing'], ['02-pricing', 'Pricing'], ['03-login', 'Login / Sign up'], ['04-onboarding', 'Onboarding'], ['05-home', 'Home'], ['06-brand', 'Business brain'], ['07-research', 'Research'], ['08-calendar', 'Content calendar'], ['09-campaigns', 'Campaigns'], ['10-editor', 'Post editor'], ['11-video', 'Video studio'], ['12-approvals', 'Approvals inbox'], ['13-telegram', 'Telegram simulator'], ['14-automation', 'Automation'], ['15-accounts', 'Connected accounts'], ['16-queue', 'Publishing queue'], ['17-analytics', 'Analytics & learning'], ['18-settings', 'Settings'], ['19-billing', 'Billing'], ['20-agency', 'Agency: all clients'], ['components', 'Component sheet']];
+  const q = new URLSearchParams(location.search);
+  let page = q.get('p') || '05-home', w = +(q.get('w') || 1440);
+  const sel = document.getElementById('page');
+  sel.innerHTML = PAGES.map(([id, l]) => `<option value="${id}" ${id === page ? 'selected' : ''}>${l}</option>`).join('');
+  function apply() {
+    const f = document.getElementById('frame'), avail = document.querySelector('.stage').clientWidth - 48;
+    f.style.width = Math.min(w + (w < 500 ? 20 : 0), Math.max(avail, 390)) + 'px';
+    f.classList.toggle('m', w < 500);
+    document.getElementById('note').textContent = w > avail ? 'Window is narrower than ' + w + ' px: showing ' + avail + ' px' : '';
+    document.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('is-on', +b.dataset.w === w));
+    const src = page + '.html';
+    const ifr = document.getElementById('ifr'); if (!ifr.src.endsWith(src)) ifr.src = src;
+    document.getElementById('open').href = src;
+    history.replaceState(null, '', '?p=' + page + '&w=' + w);
+  }
+  document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => { w = +b.dataset.w; apply(); });
+  sel.onchange = () => { page = sel.value; apply(); };
+  window.addEventListener('message', (e) => { if (e.data && e.data.wfWidth) { w = e.data.wfWidth; apply(); } });
+  document.getElementById('ifr').addEventListener('load', (e) => { try { const p = e.target.contentWindow.location.pathname.split('/').pop().replace('.html', ''); if (p && p !== page) { page = p; sel.value = p; history.replaceState(null, '', '?p=' + page + '&w=' + w); } } catch (err) {} });
+  window.addEventListener('resize', apply);
+  apply();
+</script>
+</body>
+</html>

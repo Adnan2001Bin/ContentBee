@@ -35,8 +35,8 @@ Phase 5  More platforms       one plug-in at a time
 ## Phase 2: Frontend with mock data
 
 ### F3 · Project setup + foundations
-- **Read**: `specs/frontend/stack-and-structure.md`, `specs/frontend/mock-data.md`, `specs/frontend/testing.md`, `specs/platforms/plugin-contract.md`, `specs/design/design-system.md`
-- **Do**: create `web/` (Next.js + TS + Tailwind + shadcn/ui), the design tokens, base UI components, app shell (sidebar, topbar, workspace switcher), the platform registry with manifests (Facebook and Instagram enabled, the other 6 coming soon), the mock adapter, the mock API layer and fixtures, the scenario dev panel, and Vitest + Playwright + axe.
+- **Read**: `specs/frontend/stack-and-structure.md`, `specs/frontend/mock-data.md`, `specs/frontend/testing.md`, `specs/platforms/plugin-contract.md`, `specs/product/markets.md`, `specs/design/design-system.md`
+- **Do**: create `web/` (Next.js + TS + Tailwind + shadcn/ui), the design tokens, base UI components, app shell (sidebar, topbar, workspace switcher), the platform registry with manifests (Facebook and Instagram enabled, the other 6 coming soon), the language registry, market packs (Global enabled) and region-aware formatters (Intl currency, number and date), the mock adapter, the mock API layer and fixtures, the scenario dev panel, and Vitest + Playwright + axe.
 - **Done when**: the app runs, the shell renders, the registry and mock API tests pass, and the smoke e2e test passes.
 
 ### F4 · Marketing site: landing, pricing, login/signup
@@ -66,3 +66,6 @@ Business brain → research agent → strategy/calendar → text engine → imag
 
 ## Phase 5: More platforms
 One plug-in per chunk, following the checklist in `specs/platforms/plugin-contract.md`. A suggested order is TikTok → YouTube → LinkedIn → Threads → Pinterest → X, adjusted by customer demand.
+
+## Phase 6: Market packs
+One market pack per chunk when there are clients in that market (see `specs/product/markets.md`): its caption and interface languages, script fonts (and right-to-left layout if needed), currency, local payment methods, holiday calendar, research sources and local rules. Bangladesh is the first candidate.

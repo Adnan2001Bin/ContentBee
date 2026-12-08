@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campaigns · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .view { animation: pageIn var(--d-base) var(--e-enter); }
+  .tab .count { height: 18px; min-width: 18px; font-size: 10.5px; } .tab:not(.is-on) .count { background: var(--sunken); color: var(--ink-2); }
+  .hint { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--r-lg); background: linear-gradient(100deg, var(--brand-tint), var(--surface) 70%); border: 1px solid var(--brand-tint-2); margin-bottom: 20px; }
+  .hint .h-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--brand); color: var(--brand-on); flex-shrink: 0; }
+
+  /* list cards */
+  .clist { display: flex; flex-direction: column; gap: 14px; }
+  .camp { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 0; overflow: hidden; cursor: pointer; text-align: left; padding: 0; animation: fIn var(--d-slower) var(--e-enter) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+  @keyframes fIn { from { opacity: 0; transform: translateY(10px); } }
+  .cover { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 0; padding: 18px 16px 0; overflow: hidden; min-height: 180px; }
+  .cover img { width: 42%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; box-shadow: 0 10px 24px -10px rgb(0 0 0 / .35); margin: 0 -14px; position: relative; transform: translateY(14px) rotate(var(--r, 0deg)); transition: transform var(--d-slow) var(--e-enter); }
+  .cover img:nth-child(2) { z-index: 2; width: 48%; transform: translateY(6px); }
+  .camp:hover .cover img { transform: translateY(6px) rotate(var(--r, 0deg)); } .camp:hover .cover img:nth-child(2) { transform: translateY(-2px); }
+  .cover .badge { position: absolute; left: 12px; top: 12px; z-index: 3; }
+  .camp-main { padding: 20px 22px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .camp-name { font: 650 22px/28px var(--f-display); letter-spacing: -0.01em; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+  .meta > span { display: inline-flex; align-items: center; gap: 6px; }
+  .thumbs { display: flex; } .thumbs img { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 2px var(--surface); } .thumbs img + img { margin-left: -6px; }
+  .camp-side { padding: 20px 22px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; justify-content: center; background: color-mix(in srgb, var(--sunken) 50%, transparent); }
+  .mini-kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mini-kpi b { display: block; font: 650 20px/1.2 var(--f-text); font-variant-numeric: tabular-nums; }
+  .templates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .tpl { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 16px; border-radius: var(--r-lg); border: 1px dashed var(--line-strong); background: transparent; text-align: left; transition: border-color var(--d-fast), background var(--d-fast), transform var(--d-base) var(--e-standard); }
+  .tpl:hover { border-style: solid; border-color: var(--brand-600); background: var(--brand-tint); transform: translateY(-2px); }
+  .tpl .t-ic { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--surface); box-shadow: var(--sh-xs); }
+
+  /* detail */
+  .crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .crumb a { display: inline-flex; align-items: center; gap: 4px; }
+  .crumb a:hover { color: var(--ink); }
+  .dhead { display: grid; grid-template-columns: 260px minmax(0, 1fr); overflow: hidden; border-radius: var(--r-xl); }
+  .dhead .cover { min-height: 100%; }
+  .dhead-main { padding: 26px 28px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .dhead h1 { font: 650 34px/40px var(--f-display); letter-spacing: -0.02em; }
+  .kpis4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+  .kpi { padding: 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+  .kpi .kpi-num { font-size: 26px; line-height: 30px; }
+
+  /* sequence stepper */
+  .seq { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .stage-h { position: relative; padding-top: 36px; }
+  .stage-h .node { position: absolute; top: 0; left: 0; width: 28px; height: 30px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--line-strong); color: var(--ink-2); display: grid; place-items: center; font: 700 12px/1 var(--f-text); z-index: 1; }
+  .stage-h .node svg { width: 14px !important; height: 14px !important; stroke-width: 2.6; }
+  .stage-h::before { content: ''; position: absolute; top: 14px; left: 28px; right: -12px; height: 2px; background: var(--line); }
+  .stage:last-child .stage-h::before { display: none; }
+  .stage.done .node { background: var(--ok); color: #fff; } .stage.done .stage-h::before { background: var(--ok); }
+  .stage.now .node { background: var(--brand); color: var(--brand-on); }
+  .stage.now .node::after { content: ''; }
+  .stage.now .stage-h::before { background: linear-gradient(90deg, var(--brand), var(--line) 60%); }
+  .stage .s-name { font: 650 16px/22px var(--f-text); } .stage .s-sub { font-size: 12px; color: var(--muted); }
+  .seq .post-card .grow { min-width: 0; }
+  .seq .post-card .row.between { flex-wrap: wrap; gap: 4px; }
+  .seq .post-card .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot-empty { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--r-md); border: 1.5px dashed var(--line-strong); font-size: 12px; color: var(--muted); }
+  .slot-note { font-size: 11.5px; line-height: 15px; color: var(--warn-ink); background: var(--warn-t); border-radius: 0 0 10px 10px; padding: 6px 10px 7px; margin-top: -10px; padding-top: 12px; display: flex; gap: 6px; }
+  .slot-note svg { width: 13px !important; height: 13px !important; flex-shrink: 0; margin-top: 1px; }
+  .slot-done { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); font-size: 12px; position: relative; overflow: hidden; }
+  .slot-done::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ok); }
+  .slot-done img { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; }
+  .stage .post-card .grow { min-width: 0; }
+  .prod-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .pmini { border-radius: var(--r-md); border: 1px solid var(--line); overflow: hidden; background: var(--surface); }
+  .pmini .pimg { border-radius: 0; }
+  .pmini .pb { padding: 10px 12px; }
+  .pmini .pb .row { flex-wrap: wrap; gap: 2px 6px; } .pmini .pb .row > * { white-space: nowrap; }
+  .pmini.oos .pimg img { filter: grayscale(.85); opacity: .55; } .pmini.oos { background: var(--sunken); }
+
+  /* new campaign drawer */
+  .nc-steps { display: flex; gap: 6px; padding: 14px 20px 0; }
+  .nc-steps i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); transition: background var(--d-slow); } .nc-steps i.on { background: var(--brand); }
+  .nc-pane { display: none; } .nc-pane.is-on { display: flex; flex-direction: column; gap: 18px; animation: paneIn var(--d-slow) var(--e-enter); }
+  @keyframes paneIn { from { opacity: 0; transform: translateX(14px); } }
+  .themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .themes .radio-card { padding: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+  .themes .radio-card svg { color: var(--ink-2); }
+  .pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .pick button { position: relative; padding: 0; border: 2px solid transparent; border-radius: var(--r-md); overflow: hidden; background: var(--sunken); transition: border-color var(--d-fast); }
+  .pick button img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  .pick button .ck { position: absolute; right: 6px; top: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; }
+  .pick button .ck svg { width: 12px !important; height: 12px !important; stroke-width: 3; }
+  .pick button.is-on { border-color: var(--brand-600); } .pick button.is-on .ck { background: var(--brand); border-color: var(--brand); color: var(--brand-on); }
+  .pick button[disabled] { opacity: .45; cursor: not-allowed; }
+  .pick button .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 5px; font-size: 10.5px; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / .55)); text-align: left; }
+  .prop { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); animation: fIn var(--d-slower) var(--e-enter) backwards; animation-delay: calc(var(--i) * 50ms); transition: opacity var(--d-base) var(--e-exit), transform var(--d-base) var(--e-exit); }
+  .prop.is-gone { opacity: 0; transform: translateX(20px); }
+  .prop img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+  .prop .grip { color: var(--faint); cursor: grab; }
+  .step-b { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; padding: 3px 7px; border-radius: 6px; white-space: nowrap; }
+
+  @media (max-width: 1100px) {
+    .camp { grid-template-columns: 240px minmax(0, 1fr); } .camp-side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); flex-direction: row; align-items: center; }
+    .camp-side .mini-kpi { flex: 1; }
+    .templates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .seq { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 24px; } .stage .stage-h::before { display: none; }
+    .kpis4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .prod-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .camp { grid-template-columns: 1fr; } .cover { min-height: 150px; }
+    .camp-side { flex-direction: column; align-items: stretch; }
+    .templates { grid-template-columns: 1fr 1fr; }
+    #v-detail .card-head { flex-wrap: wrap; gap: 10px; } #v-detail .card-head > div:first-child { flex: 1 1 220px; min-width: 0; }
+    .dhead { grid-template-columns: 1fr; } .dhead .cover { min-height: 150px; } .dhead-main { padding: 20px; } .dhead h1 { font-size: 26px; line-height: 32px; }
+    .seq { grid-template-columns: 1fr; gap: 0; }
+    .stage { padding: 0 0 22px 40px; position: relative; }
+    .stage::before { content: ''; position: absolute; left: 13px; top: 30px; bottom: 0; width: 2px; background: var(--line); }
+    .stage.done::before { background: var(--ok); }
+    .stage:last-child::before { display: none; }
+    .stage-h { padding-top: 4px; } .stage-h .node { left: -40px; }
+    .prod-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .themes { grid-template-columns: 1fr 1fr; } .pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .list-wrap { overflow-x: auto; margin: 0 -24px; padding: 0 24px; } .list-wrap .table { min-width: 560px; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <!-- ===================== LIST ===================== -->
+  <div id="v-list" class="view">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Plan</div>
+        <h1 class="page-title mt-4">Campaigns</h1>
+        <p class="sub">A short series of posts with one goal: a sale, a launch or a holiday. The AI plans the order for you.</p>
+      </div>
+      <button class="btn btn-primary" data-new><i data-lucide="plus"></i>New campaign</button>
+    </div>
+
+    <div data-when="error" class="card pad-lg error-state">
+      <span class="ic"><i data-lucide="cloud-off"></i></span>
+      <h3 class="section-title">We couldn't load your campaigns</h3>
+      <p class="muted small">Scheduled campaign posts still publish on time.</p>
+      <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+    </div>
+
+    <div data-when="default loading">
+      <div class="hint">
+        <span class="h-ic"><i data-lucide="flower-2"></i></span>
+        <div class="grow" id="hint-text"><div class="card-title">Mother’s Day is in 5 weeks</div><div class="small muted">Your draft “Mother’s Day Gift Edit” has 4 empty slots. Let the AI fill them tonight?</div></div>
+        <a class="btn btn-ink btn-sm" href="?id=mothers" data-go="mothers" id="hint-go">Finish draft</a>
+      </div>
+      <div class="tabs mb-24" data-tabs="camps" id="ctabs"></div>
+      <div class="clist" id="clist"></div>
+      <span class="mnote">Cards enter with a 60 ms stagger (480 ms, ease-enter). Hover: the cover photos rise 8 px (320 ms). Clicking a card cross-fades to the detail view (200 ms) and updates the URL.</span>
+    </div>
+
+    <div data-when="empty" class="card pad-lg">
+      <div class="empty" style="padding:48px 24px 32px">
+        <svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
+        <h3>No campaigns yet</h3>
+        <p>Pick an idea below. The AI suggests the posts, the order and the dates. You approve each one.</p>
+        <button class="btn btn-primary mt-8" data-new><i data-lucide="plus"></i>New campaign</button>
+      </div>
+    </div>
+
+    <div data-when="default loading empty">
+      <div class="row between mt-32 mb-16"><h2 class="section-title">Start from an idea</h2><span class="small muted">Ready-made sequences</span></div>
+      <div class="templates" id="tpls"></div>
+    </div>
+  </div>
+
+  <!-- ===================== DETAIL ===================== -->
+  <div id="v-detail" class="view hide">
+    <nav class="crumb"><a href="09-campaigns.html" data-back><i data-lucide="arrow-left" class="ic-16"></i>Campaigns</a><span>/</span><span id="d-crumb" style="color:var(--ink)"></span></nav>
+    <section class="card dhead" id="d-head" data-skel></section>
+
+    <div class="kpis4" id="d-kpis"></div>
+    <span class="mnote">KPI numbers count up (900 ms, ease-out) the first time the detail opens.</span>
+
+    <section class="card pad-lg mt-16">
+      <div class="card-head"><div><h2 class="section-title">The sequence</h2><p class="micro muted" id="seq-sub"></p></div><div class="seg" id="seq-view"><button class="is-on" data-v="seq"><i data-lucide="git-commit-horizontal" class="ic-16"></i>Sequence</button><button data-v="list"><i data-lucide="list" class="ic-16"></i>List</button></div></div>
+      <div class="seq" id="seq"></div>
+      <div class="list-wrap hide" id="seq-list"></div>
+      <span class="mnote">Stepper: done stages are green, the current stage hexagon is brand-filled and its connector fades out to grey. A post that changes status (e.g. approved on Telegram) cross-fades its badge and flashes the card (1.2 s).</span>
+    </section>
+
+    <div class="bento mt-16">
+      <section class="card pad-lg span-8">
+        <div class="card-head"><div><h2 class="section-title">Products in this campaign</h2><p class="micro muted">From your business brain · out-of-stock items are swapped automatically</p></div><a class="btn btn-quiet btn-sm" href="06-brand.html?tab=products">Products<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+        <div class="prod-row" id="d-prods"></div>
+      </section>
+      <section class="card pad-lg span-4" id="d-results"></section>
+    </div>
+  </div>
+
+  <p class="mnote">Page enter: content fades up 6 px (200 ms). Loading: cards and the stepper show brand-tinted shimmer skeletons.</p>
+
+  <!-- ===================== NEW CAMPAIGN DRAWER ===================== -->
+  <aside class="drawer" id="new-camp" aria-label="New campaign" style="width:min(580px,100vw)">
+    <div class="drawer-head"><div><div class="eyebrow" id="nc-eyebrow">New campaign · step 1 of 3</div><h3 class="section-title" id="nc-title">What's it about?</h3></div><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="nc-steps" id="nc-steps"><i class="on"></i><i></i><i></i></div>
+    <div class="drawer-body">
+      <!-- 1 -->
+      <div class="nc-pane is-on" data-nc="1">
+        <div class="field"><label>Type</label><div class="themes" data-radio id="themes"></div></div>
+        <div class="field"><label for="nc-name">Name</label><input class="input" id="nc-name" value="Memorial Day weekend sale"></div>
+        <div class="field"><label for="nc-goal">Goal</label><select class="select" id="nc-goal"><option>Sell more of these products</option><option>Launch something new</option><option>Get more followers</option><option>Bring people to the shop</option></select></div>
+        <div class="grid g2"><div class="field"><label>Starts</label><input class="input" type="date" value="2026-05-14"></div><div class="field"><label>Ends</label><input class="input" type="date" value="2026-05-25"></div></div>
+        <div class="alert brand"><i data-lucide="calendar-heart"></i><div class="alert-body small" id="nc-holiday"><b>Memorial Day is Monday 25 May.</b> 12 days is a good length: enough for a teaser, a launch and reminders. From your region’s holiday calendar.</div></div>
+      </div>
+      <!-- 2 -->
+      <div class="nc-pane" data-nc="2">
+        <div class="field"><div class="row between"><span class="label">Products</span><span class="micro muted" id="pick-n"></span></div><div class="pick" id="pick"></div><span class="help">Out-of-stock products can't be picked.</span></div>
+        <div class="field"><label>Post on</label><div class="row wrap" id="nc-plats" style="gap:8px"></div></div>
+        <div class="field"><label for="nc-extra">Anything else the AI should know? <span class="muted" style="font-weight:400">(optional)</span></label><textarea class="textarea" id="nc-extra" rows="3" placeholder="e.g. 20% off from 22 May, show the dresses in outdoor photos"></textarea></div>
+      </div>
+      <!-- 3 -->
+      <div class="nc-pane" data-nc="3">
+        <div id="nc-working" class="col gap-16" style="align-items:center;text-align:center;padding:32px 0">
+          <div class="hex-loader"><i></i><i></i><i></i><i></i></div>
+          <div class="section-title">Planning your campaign…</div>
+          <div class="ai-work" id="nc-ai" style="text-align:left;min-width:280px"></div>
+          <span class="mnote">AI-working: steps tick every ~0.9 s (≈ 3 s total); then proposed slots drop in one by one (50 ms stagger, 480 ms ease-enter).</span>
+        </div>
+        <div id="nc-result" class="col gap-12 hide">
+          <div class="alert brand" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Here's the plan.</b> Drag to change the order, or remove what you don't want. Nothing is written until you create it, and every post comes to you for approval.</div></div>
+          <div class="col gap-8" id="props"></div>
+          <span class="mnote">Removing a slot slides it out right (200 ms, ease-exit); the button count updates.</span>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot"><button class="btn btn-ghost" id="nc-back" style="margin-right:auto">Back</button><button class="btn btn-quiet" data-close>Cancel</button><button class="btn btn-primary" id="nc-next">Continue<i data-lucide="arrow-right" class="ic-16"></i></button></div>
+  </aside>
+</main>
+
+<script>
+  WF.mountShell('09-campaigns');
+  const { M, $, $$, ic, pf, esc, money, product } = WF;
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const d = (iso) => { const x = new Date(iso); return x.getDate() + ' ' + MON[x.getMonth()]; };
+  const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5) + 1;
+  const STATUS = { active: ['Active', 'ok'], draft: ['Draft', ''], finished: ['Finished', 'slate'] };
+  const STEPS = ['Teaser', 'Launch', 'Showcase', 'Reminder', 'Last chance'];
+  const STEP_C = { Teaser: 'var(--slate)', Launch: 'var(--brand)', Showcase: 'var(--ai)', Reminder: 'var(--info)', 'Last chance': 'var(--danger)' };
+  const STEP_T = { Teaser: 'slate', Launch: 'brand', Showcase: 'ai', Reminder: 'info', 'Last chance': 'danger' };
+  const k = (n) => n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + 'K' : n;
+  const covers = (c) => { const ps = c.products.filter((id) => product(id).stock > 0).slice(0, 3); while (ps.length < 3) ps.push(c.products[ps.length]); return ps; };
+  const coverHTML = (c, badge) => { const bg = product(c.cover).color; return `<div class="cover" style="background:linear-gradient(160deg, color-mix(in srgb, ${bg} 30%, var(--surface)), color-mix(in srgb, ${bg} 12%, var(--surface)))">${badge || ''}${covers(c).map((id, i) => `<img src="${WF.productImg(id)}" alt="" style="--r:${[-6, 0, 6][i]}deg">`).join('')}</div>`; };
+
+  /* ---------- list ---------- */
+  let ctab = 'active';
+  const TABS = [['active', 'Active'], ['draft', 'Draft'], ['finished', 'Finished']];
+  $('#ctabs').innerHTML = TABS.map(([key, l]) => `<button class="tab ${key === ctab ? 'is-on' : ''}" data-tab="${key}">${l}<span class="count">${M.campaigns.filter((c) => c.status === key).length}</span></button>`).join('');
+  // next unpublished post of a campaign (from the posts data)
+  const nextLine = (c) => { const n = WF.posts().filter((p) => p.campaign === c.id && p.at > M.NOW && !['published', 'publishing'].includes(p.status)).sort((a, b) => a.at.localeCompare(b.at))[0]; return n ? 'Next: ' + WF.when(n.at) + ' · ' + esc(n.title) : 'No more posts planned'; };
+  // upcoming special day with a draft campaign (from research events)
+  const hintEv = M.research.events.find((e) => e.campaign && (M.campaigns.find((c) => c.id === e.campaign) || {}).status === 'draft');
+  if (hintEv) { const hc = M.campaigns.find((c) => c.id === hintEv.campaign); const empty = hc.slots - WF.posts().filter((p) => p.campaign === hc.id).length;
+    $('#hint-text').innerHTML = `<div class="card-title">${esc(hintEv.name)} is ${esc(hintEv.when)}</div><div class="small muted">Your draft “${esc(hc.name)}” has ${empty} empty slots. Let the AI fill them tonight?</div>`;
+    $('#hint-go').href = '?id=' + hc.id; $('#hint-go').dataset.go = hc.id; }
+  function drawList() {
+    const L = M.campaigns.filter((c) => c.status === ctab);
+    $('#clist').innerHTML = L.map((c, i) => { const [sl, st] = STATUS[c.status]; const pct = Math.round(c.published / c.slots * 100);
+      return `<button class="card camp lift" style="--i:${i}" data-go="${c.id}" data-skel>
+        ${coverHTML(c, `<span class="badge ${st}"><span class="dot"></span>${sl}</span>`)}
+        <span class="camp-main">
+          <span class="camp-name">${esc(c.name)}</span>
+          <span class="meta"><span>${ic('calendar-range', 'ic-16')}${d(c.start)} – ${d(c.end)} · ${days(c.start, c.end)} days</span><span>${ic('target', 'ic-16')}${esc(c.goal)}</span></span>
+          <span class="row gap-12 mt-8">${WF.pfStack(c.platforms, 'lg')}<span class="divider-v" style="height:22px"></span><span class="thumbs">${c.products.map((id) => `<img src="${WF.productImg(id)}" alt="" title="${esc(product(id).name)}">`).join('')}</span><span class="micro muted">${c.products.length} products</span></span>
+          <span class="mt-8"><span class="row between small"><span><b class="tnum">${c.published}</b> <span class="muted">of ${c.slots} posts published</span></span><span class="muted tnum">${pct}%</span></span><span class="meter mt-8 ${c.status === 'finished' ? 'ok' : ''}" style="display:block;--v:${Math.max(pct, 2)}%"><span></span></span></span>
+        </span>
+        <span class="camp-side">${c.status === 'draft'
+          ? `<span class="small muted">Not started yet. ${c.slots} slots planned, ${c.slots - 1} still empty.</span><span class="btn btn-ink btn-sm" style="align-self:flex-start">Finish draft${ic('arrow-right', 'ic-16')}</span>`
+          : `<span class="mini-kpi"><span><b>${k(c.reach)}</b><span class="micro muted">people reached</span></span><span><b>${k(c.clicks)}</b><span class="micro muted">link clicks</span></span></span>
+             <span class="micro muted row gap-4">${c.status === 'active' ? ic('clock', 'ic-16') + nextLine(c) : ic('badge-check', 'ic-16') + 'Best: Georgette party top reel · 9.2K reach'}</span>`}</span>
+      </button>`; }).join('');
+    WF.icons();
+  }
+  document.addEventListener('wf:tab', (e) => { if (e.detail.group === 'camps') { ctab = e.detail.tab; drawList(); } });
+  const TPL = [['tag', 'Sale', 'Teaser → Launch → 3 reminders', 'var(--danger)'], ['sparkles', 'New arrivals', 'Teaser → Launch → Showcase', 'var(--ai)'], ['calendar-heart', 'Holiday', 'Countdown → Looks → Greeting', 'var(--teal)'], ['gift', 'Giveaway', 'Announce → Remind → Winner', 'var(--brand)']];
+  $('#tpls').innerHTML = TPL.map(([i, t, s, c]) => `<button class="tpl" data-new="${t}"><span class="t-ic" style="color:${c}">${ic(i)}</span><span><b class="small" style="display:block">${t}</b><span class="micro muted">${s}</span></span></button>`).join('');
+
+  /* ---------- detail ---------- */
+  function slotsFor(c) {
+    const ps = WF.posts().filter((p) => p.campaign === c.id).sort((a, b) => a.at.localeCompare(b.at));
+    const slots = c.sequence.map((step) => ({ step, post: null }));
+    const extra = [];
+    ps.forEach((p) => { const s = slots.find((x) => !x.post && x.step === p.step) || (!p.step && slots.find((x) => !x.post)); if (s) s.post = p; else extra.push({ step: p.step, post: p }); });
+    return slots.concat(extra);
+  }
+  function drawDetail(id) {
+    const c = M.campaigns.find((x) => x.id === id) || M.campaigns[0];
+    const [sl, st] = STATUS[c.status]; const pct = Math.round(c.published / c.slots * 100);
+    const day = Math.min(days(c.start, M.NOW.slice(0, 10)), days(c.start, c.end));
+    $('#d-crumb').textContent = c.name; document.title = c.name + ' · ContentBee wireframe';
+    $('#d-head').innerHTML = coverHTML(c) + `<div class="dhead-main">
+        <div class="row wrap"><span class="badge ${st}"><span class="dot"></span>${sl}</span>${c.status === 'active' ? `<span class="small muted">Day ${day} of ${days(c.start, c.end)}</span>` : ''}</div>
+        <h1>${esc(c.name)}</h1>
+        <div class="meta"><span>${ic('calendar-range', 'ic-16')}${d(c.start)} – ${d(c.end)}</span><span>${ic('target', 'ic-16')}${esc(c.goal)}</span><span>${WF.pfStack(c.platforms)}${c.platforms.map((p) => WF.plat(p).name).join(' + ')}</span></div>
+        <div style="max-width:520px" class="mt-8"><div class="row between small"><span><b>${c.published}</b> <span class="muted">of ${c.slots} posts published</span></span><span class="muted">${pct}%</span></div><div class="meter mt-8"><span style="--v:${Math.max(pct, 2)}%"></span></div></div>
+        <div class="row wrap mt-8">${c.status === 'draft' ? `<button class="btn btn-primary" data-toast="The AI will draft the 4 empty posts tonight. They come to you on Telegram." data-icon="sparkles">${ic('sparkles', 'ic-16')}Fill empty slots with AI</button>` : c.status === 'active' ? `<a class="btn btn-primary" href="12-approvals.html">${ic('inbox', 'ic-16')}3 posts need you</a>` : `<a class="btn btn-primary" href="17-analytics.html">${ic('chart-column', 'ic-16')}Full results</a>`}
+          <button class="btn btn-ghost" data-toast="Mock: edit campaign details" data-icon="pencil">${ic('pencil', 'ic-16')}Edit</button>
+          ${c.status === 'active' ? `<button class="btn btn-ghost" data-toast="Campaign paused. Scheduled posts won't go out." data-icon="pause">${ic('pause', 'ic-16')}Pause</button>` : ''}
+          <button class="btn btn-quiet" data-toast="Campaign duplicated as a draft" data-icon="copy">${ic('copy', 'ic-16')}Duplicate</button></div>
+      </div>`;
+    // kpis
+    const best = WF.posts().filter((p) => p.campaign === c.id && p.metrics).sort((a, b) => b.metrics.reach - a.metrics.reach)[0];
+    $('#d-kpis').innerHTML = [['People reached', c.reach, ''], ['Link clicks', c.clicks, ''], ['Posts published', c.published, ' / ' + c.slots], ['Engagement', c.status === 'draft' ? 0 : c.status === 'active' ? 11.6 : 8.4, '%']].map(([l, v, suf]) =>
+      `<div class="kpi" data-skel><div class="small muted">${l}</div><div class="kpi-num mt-4" data-count="${v}" data-suf="${suf}">${WF.num(v)}${suf}</div></div>`).join('');
+    // sequence
+    const slots = slotsFor(c);
+    const groups = STEPS.map((s) => ({ step: s, slots: slots.filter((x) => x.step === s) })).filter((g) => g.slots.length);
+    const stateOf = (g) => { if (c.status === 'finished') return 'done'; const sts = g.slots.map((x) => x.post && x.post.status); if (sts.every((s) => s === 'published')) return 'done'; if (sts.some((s) => ['publishing', 'review', 'approved', 'scheduled', 'reconnect', 'failed'].includes(s))) return 'now'; return ''; };
+    let firstNow = false;
+    $('#seq-sub').textContent = `${slots.length} posts in ${groups.length} stages · the AI picked the order and times`;
+    $('#seq').innerHTML = groups.map((g, i) => { let s = stateOf(g); if (s === 'now') { if (firstNow) s = 'next'; firstNow = true; }
+      const dates = g.slots.filter((x) => x.post).map((x) => x.post.at);
+      return `<div class="stage ${s === 'next' ? '' : s}">
+        <div class="stage-h"><span class="node">${s === 'done' ? ic('check') : i + 1}</span><div class="s-name">${g.step}</div><div class="s-sub">${g.slots.length} post${g.slots.length > 1 ? 's' : ''}${dates.length ? ' · ' + d(dates[0]) + (dates.length > 1 ? ' – ' + d(dates[dates.length - 1]) : '') : ''}</div></div>
+        ${g.slots.map((x) => x.post ? WF.postCard(x.post) + (x.post.note ? `<div class="slot-note">${ic('package-x')}${esc(x.post.note)}</div>` : '')
+          : c.status === 'finished' ? `<div class="slot-done"><img src="${WF.productImg(c.products[(i + 1) % c.products.length])}" alt=""><span class="grow"><b>${g.step}</b><br><span class="muted">Published</span></span>${ic('check-circle-2', 'ic-16')}</div>`
+          : `<div class="slot-empty"><b style="color:var(--ink-2)">${ic('sparkles', 'ic-16')} Not written yet</b>The AI drafts it 2 days before, then asks you.</div>`).join('')}
+      </div>`; }).join('');
+    $('#seq-list').innerHTML = `<table class="table"><thead><tr><th>When</th><th>Stage</th><th>Post</th><th>Platforms</th><th>Status</th></tr></thead><tbody>${slots.map((x) => `<tr ${x.post ? 'style="cursor:pointer" data-edit' : ''}><td class="tnum small">${x.post ? WF.when(x.post.at) : '–'}</td><td><span class="step-b" style="background:var(--${STEP_T[x.step] === 'brand' ? 'brand-tint-2' : STEP_T[x.step] + '-t'});color:var(--${STEP_T[x.step] === 'brand' ? 'brand-text' : STEP_T[x.step] + (STEP_T[x.step] === 'slate' ? '' : '-ink')})">${x.step}</span></td><td>${x.post ? `<div class="row gap-8">${WF.thumb(x.post, 'thumb" style="width:32px;height:32px;border-radius:7px;overflow:hidden;display:block')}<span class="small" style="font-weight:600">${esc(x.post.title)}</span></div>` : '<span class="small muted">Not written yet</span>'}</td><td>${x.post ? WF.pfStack(x.post.platforms) : WF.pfStack(c.platforms)}</td><td>${x.post ? WF.statusBadge(x.post.status, x.post.changes) : c.status === 'finished' ? WF.statusBadge('published') : '<span class="badge slate"><span class="dot"></span>Empty</span>'}</td></tr>`).join('')}</tbody></table>`;
+    // products
+    $('#d-prods').innerHTML = c.products.map((id) => { const p = product(id); const oos = p.stock === 0;
+      return `<a class="pmini ${oos ? 'oos' : ''}" href="06-brand.html?tab=products&drawer=${id}"><span class="pimg" style="display:block"><img src="${WF.productImg(id)}" alt=""></span><span class="pb" style="display:block"><span class="small truncate" style="font-weight:600;display:block">${esc(p.name)}</span><span class="row between micro"><b class="tnum">${money(p.price)}</b>${oos ? '<span class="badge danger" style="height:20px;font-size:10.5px">Swapped out</span>' : `<span class="muted">${p.stock} in stock</span>`}</span></span></a>`; }).join('');
+    // results
+    $('#d-results').innerHTML = c.status === 'draft'
+      ? `<div class="card-head"><h2 class="section-title">Results</h2></div><div class="empty" style="padding:20px 8px"><h3>No results yet</h3><p>Results show up after the first post goes out on ${d(c.start)}.</p></div>`
+      : `<div class="card-head"><h2 class="section-title">Results so far</h2>${WF.rlabel('verified')}</div>
+         ${best ? `<div class="row gap-12"><span style="width:52px;height:52px;border-radius:12px;overflow:hidden;flex-shrink:0"><img src="${WF.postImg(best)}" alt="" style="width:100%;height:100%;object-fit:cover"></span><div class="grow" style="min-width:0"><div class="micro muted">Best post</div><div class="small truncate" style="font-weight:600">${esc(best.title)}</div><div class="micro muted">${WF.num(best.metrics.reach)} reached · ${best.metrics.er}% engagement</div></div></div>
+         <div class="well mt-16">${WF.bars([{ k: 'This post', v: best.metrics.reach }, { k: 'Your average', v: 2190 }], { suffix: '' })}</div>
+         <p class="small muted mt-12">The teaser reached 2.8× your usual post. The launch reel is publishing now.</p>` : `<p class="small muted">8 posts reached 38.9K people. The Georgette party top reel did best.</p>`}
+         <a class="btn btn-ghost btn-sm mt-16" href="17-analytics.html">${ic('chart-column', 'ic-16')}See in analytics</a>`;
+    WF.icons(); WF.counters();
+  }
+  $('#seq-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; $('#seq').classList.toggle('hide', b.dataset.v !== 'seq'); $('#seq-list').classList.toggle('hide', b.dataset.v !== 'list'); });
+
+  /* ---------- routing (list <-> detail in one file) ---------- */
+  function show(id, push) {
+    $('#v-list').classList.toggle('hide', !!id); $('#v-detail').classList.toggle('hide', !id);
+    if (id) drawDetail(id);
+    if (push) { const u = new URL(location.href); if (id) u.searchParams.set('id', id); else u.searchParams.delete('id'); history.pushState({ id }, '', u); window.scrollTo({ top: 0 }); }
+  }
+  window.addEventListener('popstate', () => show(new URL(location.href).searchParams.get('id')));
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); show(g.dataset.go, true); return; }
+    const b = e.target.closest('[data-back]'); if (b) { e.preventDefault(); show(null, true); return; }
+    const pc = e.target.closest('.post-card[data-post], [data-edit]'); if (pc) { location.href = '10-editor.html'; return; }
+    const n = e.target.closest('[data-new]'); if (n) { openNew(n.dataset.new); return; }
+  });
+
+  /* ---------- new campaign drawer ---------- */
+  let nc = 1, picked = new Set(['p6', 'p9', 'p10']), proposals = [], ncTimers = [];
+  const THEMES = [['tag', 'Sale'], ['sparkles', 'New arrivals'], ['calendar-heart', 'Holiday'], ['gift', 'Giveaway'], ['package-check', 'Restock'], ['pen-line', 'Something else']];
+  $('#themes').innerHTML = THEMES.map(([i, t]) => `<button class="radio-card ${t === 'Holiday' ? 'is-on' : ''}" data-theme-k="${t}">${ic(i, 'ic-20')}${t}</button>`).join('');
+  function drawPick() {
+    $('#pick').innerHTML = M.products.map((p) => `<button class="${picked.has(p.id) ? 'is-on' : ''}" data-pick="${p.id}" ${p.stock === 0 ? 'disabled title="Out of stock"' : ''}><img src="${WF.productImg(p.id)}" alt=""><span class="ck">${ic('check')}</span><span class="nm">${esc(p.name)}</span></button>`).join('');
+    $('#pick-n').textContent = picked.size + ' picked'; WF.icons();
+  }
+  $('#pick').addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return; picked.has(b.dataset.pick) ? picked.delete(b.dataset.pick) : picked.add(b.dataset.pick); drawPick(); });
+  $('#nc-plats').innerHTML = M.platforms.map((p) => p.status === 'enabled' ? `<button class="chip is-on" data-toggle>${pf(p.id)}${p.name}</button>` : `<span class="chip soon" title="Coming soon">${pf(p.id)}${p.name}</span>`).join('');
+  const AI_STEPS = ['Reading your products', 'Choosing the order', 'Picking the best times'];
+  function propose() {
+    const ids = [...picked]; const seq = ['Teaser', 'Launch', 'Showcase', 'Showcase', 'Showcase', 'Reminder', 'Showcase', 'Reminder', 'Last chance', 'Last chance'];
+    const IDEAS = { Teaser: 'Something sunny is coming ☀️', Launch: 'The long-weekend sale is here', Showcase: 'Look of the day', Reminder: 'Order by 20 May for delivery before the long weekend', 'Last chance': 'Last day of the long-weekend sale' };
+    const dates = ['14 May', '15 May', '16 May', '17 May', '18 May', '19 May', '20 May', '21 May', '23 May', '24 May'];
+    proposals = seq.map((s, i) => ({ step: s, date: dates[i] + ' · ' + (i % 3 === 1 ? '13:00' : '20:00'), pid: ids[i % ids.length] || 'p6', title: IDEAS[s] + (s === 'Showcase' ? ': ' + product(ids[i % ids.length] || 'p6').name : ''), fmt: ['image', 'reel', 'carousel', 'reel', 'image', 'story', 'reel', 'image', 'carousel', 'story'][i] }));
+  }
+  function drawProps() {
+    $('#props').innerHTML = proposals.map((x, i) => `<div class="prop" style="--i:${i}" data-prop="${i}"><span class="grip">${ic('grip-vertical', 'ic-16')}</span><span class="step-b" style="background:color-mix(in srgb, ${STEP_C[x.step]} 16%, transparent);color:${STEP_C[x.step]};min-width:78px;text-align:center">${x.step}</span><img src="${WF.productImg(x.pid)}" alt=""><span class="grow" style="min-width:0"><span class="small truncate" style="font-weight:600;display:block">${esc(x.title)}</span><span class="micro muted">${x.date} · ${WF.FORMAT[x.fmt][0]}</span></span>${WF.pfStack(WF.enabledPlatforms().map((p) => p.id))}<button class="btn btn-quiet btn-icon btn-sm" data-rm-prop="${i}" aria-label="Remove">${ic('x', 'ic-16')}</button></div>`).join('');
+    setNext(); WF.icons();
+  }
+  $('#props').addEventListener('click', (e) => { const b = e.target.closest('[data-rm-prop]'); if (!b) return; const row = b.closest('.prop'); row.classList.add('is-gone'); setTimeout(() => { proposals.splice(+b.dataset.rmProp, 1); drawProps(); }, 200); });
+  function setNext() {
+    const lab = nc === 3 ? (proposals.length && !$('#nc-result').classList.contains('hide') ? `${ic('sparkles', 'ic-16')}Create ${proposals.length} posts` : 'Planning…') : nc === 2 ? `${ic('sparkles', 'ic-16')}Plan it with AI` : `Continue${ic('arrow-right', 'ic-16')}`;
+    $('#nc-next').innerHTML = lab; $('#nc-next').disabled = nc === 3 && $('#nc-result').classList.contains('hide'); WF.icons();
+  }
+  function ncGo(n) {
+    nc = n; ncTimers.forEach(clearTimeout); ncTimers = [];
+    $$('.nc-pane').forEach((p) => p.classList.toggle('is-on', +p.dataset.nc === n));
+    $$('#nc-steps i').forEach((b, i) => b.classList.toggle('on', i < n));
+    $('#nc-eyebrow').textContent = 'New campaign · step ' + n + ' of 3';
+    $('#nc-title').textContent = ['What\'s it about?', 'Products and platforms', 'The AI\'s plan'][n - 1];
+    $('#nc-back').style.visibility = n === 1 ? 'hidden' : 'visible';
+    if (n === 2) drawPick();
+    if (n === 3) {
+      propose(); $('#nc-result').classList.add('hide'); $('#nc-working').classList.remove('hide');
+      const tick = (j) => { $('#nc-ai').innerHTML = AI_STEPS.map((t, i) => `<div class="ai-step ${i < j ? 'done' : i === j ? 'active' : ''}"><span class="n">${i < j ? ic('check', 'ic-10') : ''}</span>${t}</div>`).join(''); WF.icons(); };
+      const done = () => { $('#nc-working').classList.add('hide'); $('#nc-result').classList.remove('hide'); drawProps(); };
+      if (WF.qs.get('shot') && WF.qs.get('phase') !== 'working') { done(); } else { tick(0); AI_STEPS.forEach((_, i) => ncTimers.push(setTimeout(() => tick(i + 1), 900 * (i + 1)))); if (!WF.qs.get('shot')) ncTimers.push(setTimeout(done, 3000)); }
+    }
+    setNext();
+  }
+  $('#nc-next').addEventListener('click', () => { if (nc < 3) return ncGo(nc + 1); WF.close('new-camp'); WF.toast(`“${esc($('#nc-name').value)}” created as a draft · ${proposals.length} posts will be written tonight`, 'megaphone'); });
+  $('#nc-back').addEventListener('click', () => ncGo(Math.max(1, nc - 1)));
+  function openNew(theme) { if (theme && theme !== 'true' && theme !== '') $$('#themes .radio-card').forEach((b) => b.classList.toggle('is-on', b.dataset.themeK === theme)); ncGo(1); WF.open('new-camp'); }
+
+  /* ---------- init ---------- */
+  drawList();
+  show(WF.qs.get('id'));
+  WF.boot();
+  if (WF.qs.get('new')) { openNew(); const s = +WF.qs.get('ncstep'); if (s > 1) ncGo(s); }
+</script>
+</body>
+</html>

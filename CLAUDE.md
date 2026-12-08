@@ -1,6 +1,6 @@
 # ContentBee: instructions for every session
 
-ContentBee is an AI social media marketing assistant for small businesses (Bangladesh first).
+ContentBee is an AI social media marketing assistant for small businesses, international from the start.
 It researches, plans, creates text, image and video posts, asks for approval on Telegram (or runs on Autopilot),
 publishes through official platform APIs, and learns from the results.
 
@@ -19,6 +19,9 @@ publishes through official platform APIs, and learns from the results.
 ## Rules
 - Work one roadmap chunk at a time. Don't start the next chunk without the user.
 - The current phase is **frontend with mock data**. No real backend, no real platform API calls, no real AI calls yet.
+- ContentBee is international. Never hard-code a country, currency, language, time zone or holiday in UI or business logic.
+  Read them from the workspace region, the language registry and market packs (see `specs/product/markets.md`).
+  Local markets (e.g. Bangladesh) are added later as market packs.
 - Platforms are plug-ins (see `specs/platforms/plugin-contract.md`). Never hard-code a platform name in
   UI or business logic. Read it from the platform registry. First release: Facebook Pages + Instagram.
 - Posting uses official APIs only. Never browser automation and never social passwords.

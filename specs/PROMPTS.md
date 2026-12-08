@@ -14,7 +14,7 @@ We are starting chunk F1 · Design research + design plan for ContentBee.
 First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (F1), specs/design/README.md, specs/frontend/pages.md,
 specs/frontend/mock-data.md and specs/product/overview.md. Also open docs/review.html and docs/wireframes.html to understand the product.
 
-ContentBee is an AI social media marketing assistant for small businesses in Bangladesh: it researches, plans,
+ContentBee is an AI social media marketing assistant for small businesses (international; local markets come as market packs): it researches, plans,
 creates text/image/video posts, gets approval on Telegram (or runs on Autopilot) and publishes to Facebook/Instagram.
 We need a marketing site and a dashboard app (20 pages, listed in specs/frontend/pages.md).
 
@@ -58,13 +58,13 @@ design for ContentBee. Don't reuse their logos, text, illustrations, images or e
 
 Write specs/design/research-summary.md:
 - the reference table and, for each, what we learn and why it works (patterns and principles),
-- what our users need (small business owners, many on mobile, Bangla + English text, low design skill, busy) and how the design serves them,
+- what our users need (small business owners, many on mobile, captions in several languages, low design skill, busy) and how the design serves them,
 - gaps: what ContentBee needs that no reference shows well, and how we will design it,
 - what to avoid or remove.
 
 STEP 4 · Design plan
 Write specs/design/design-plan.md:
-- the ContentBee design direction (modern, premium, friendly): personality, palette (light + dark if chosen), typography (with Bangla font support),
+- the ContentBee design direction (modern, premium, friendly): personality, palette (light + dark if chosen), typography (Latin by default; scripts added by market packs),
   spacing, radius, shadows, icon style, illustration/image style, motion rules, and why each fits ContentBee,
 - the component inventory (app shell, cards, post card, platform chip/preview, calendar, status badges, chat bubbles, charts, forms, empty states...),
 - the layout plan for each of the 20 pages in pages.md: sections in order, the main component and which reference pattern inspired it,

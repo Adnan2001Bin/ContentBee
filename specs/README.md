@@ -9,6 +9,7 @@ This folder is the project's memory. Any new session reads it to understand what
 | [DECISIONS.md](DECISIONS.md) | Decisions made in chat, with dates and reasons | A new decision is made |
 | [PROMPTS.md](PROMPTS.md) | Copy-paste starting prompt for each chunk's new session | A chunk is added or changed |
 | [product/overview.md](product/overview.md) | What ContentBee does, in one page | Product scope changes |
+| [product/markets.md](product/markets.md) | Markets and languages: workspace region, language registry, market packs | A market or language is added, or region rules change |
 | [platforms/plugin-contract.md](platforms/plugin-contract.md) | How platforms plug in (registry, manifest, adapter contract) | A platform is added or the contract changes |
 | [design/README.md](design/README.md) | Design references, research output and the design system | Chunks F1–F2 |
 | [frontend/stack-and-structure.md](frontend/stack-and-structure.md) | Frontend tech stack and folder layout | Chunk F3, or a stack change |

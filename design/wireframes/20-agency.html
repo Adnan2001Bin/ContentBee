@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>All clients · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  /* current client banner */
+  .here { position: relative; display: flex; align-items: center; gap: 16px; padding: 18px 20px 18px 24px; overflow: hidden; margin-bottom: 16px; }
+  .here::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--cc); transition: background var(--d-slow) var(--e-standard); }
+  .here::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 12%, transparent), transparent 55%); pointer-events: none; transition: background var(--d-slow); }
+  .here > * { position: relative; z-index: 1; }
+  .here .ws-logo { width: 48px; height: 48px; border-radius: 14px; font-size: 17px; }
+  .here.is-swap { animation: swap var(--d-slower) var(--e-enter); }
+  @keyframes swap { 0% { transform: translateY(-4px); opacity: .4; } 100% { transform: none; opacity: 1; } }
+
+  .sum { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .sum .card { padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .sum .big { font: 650 28px/1 var(--f-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .sum .ic-b { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+  .sum .ic-b svg { width: 16px !important; height: 16px !important; }
+
+  .cfilter { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .cfilter .input-icon { flex: 1; min-width: 220px; max-width: 340px; }
+
+  .clist { overflow: hidden; }
+  .chead, .crow { display: grid; grid-template-columns: minmax(190px, 1.5fr) 76px 118px 70px minmax(160px, 1.3fr) 120px 148px; gap: 16px; align-items: center; padding: 14px 20px; }
+  .chead { background: var(--sunken); border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 10px; padding-bottom: 10px; }
+  .crow { position: relative; border-bottom: 1px solid var(--line); transition: background var(--d-fast); }
+  .crow:last-child { border-bottom: 0; }
+  .crow:hover { background: color-mix(in srgb, var(--sunken) 55%, transparent); }
+  .crow.is-cur { background: color-mix(in srgb, var(--cc) 7%, var(--surface)); }
+  .crow.is-cur::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cc); }
+  .crow[hidden] { display: none; }
+  .crow .ws-logo { width: 40px; height: 40px; border-radius: 12px; font-size: 14px; }
+  .crow .lbl { display: none; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-full); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pill.brand { background: var(--brand-tint-2); color: var(--brand-text); }
+  .pill.danger { background: var(--danger-t); color: var(--danger-ink); }
+  .pill.zero { background: var(--sunken); color: var(--faint); }
+  .health { display: flex; flex-direction: column; gap: 4px; }
+  .usage .meter { height: 6px; }
+  .crow.is-flash { animation: rowflash 1.2s var(--e-standard); }
+  @keyframes rowflash { 0%, 30% { background: var(--brand-tint-2); } 100% { background: transparent; } }
+
+  .plan-use { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .sw { width: 30px; height: 30px; border-radius: 9px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+  .sw.is-on { border-color: var(--ink); }
+
+  @media (max-width: 1100px) {
+    .sum { grid-template-columns: repeat(6, minmax(0, 1fr)); } .sum .card { grid-column: span 2; } .sum .card:nth-child(n+4) { grid-column: span 3; }
+    .chead { display: none; }
+    .crow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who act" "stats stats"; gap: 12px; padding: 16px 18px; }
+    .crow .c-who { grid-area: who; } .crow .c-act { grid-area: act; }
+    .crow .c-stats { grid-area: stats; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .crow .lbl { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  }
+  @media (max-width: 760px) {
+    .here { flex-wrap: wrap; padding: 16px 16px 16px 20px; } .here .grow { flex-basis: calc(100% - 64px); }
+    .sum { grid-template-columns: 1fr 1fr; gap: 10px; } .sum .card { grid-column: span 1 !important; } .sum .card:first-child { grid-column: span 2 !important; }
+    .crow { grid-template-areas: "who who" "stats stats" "act act"; }
+    .crow .c-stats { grid-template-columns: 1fr 1fr; } .crow .usage { grid-column: span 2; }
+    .crow .c-act .btn { width: 100%; }
+    .plan-use { grid-template-columns: 1fr; }
+    .cfilter .input-icon { max-width: none; flex-basis: 100%; }
+  }
+  .c-stats { display: contents; }
+  @media (max-width: 1100px) { .c-stats { display: grid; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">Agency</div>
+      <h1 class="page-title mt-4">All clients</h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <div class="row wrap">
+      <a class="btn btn-ghost" href="19-billing.html"><i data-lucide="credit-card"></i>Agency plan</a>
+      <button class="btn btn-primary" data-open="new-ws"><i data-lucide="plus"></i>New workspace</button>
+    </div>
+  </div>
+
+  <div data-when="error" class="card pad-lg error-state">
+    <span class="ic"><i data-lucide="cloud-off"></i></span>
+    <h3 class="section-title">We couldn't load your clients</h3>
+    <p class="muted small">Each client's posts keep publishing on time. Only this overview is affected.</p>
+    <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+  </div>
+
+  <section data-when="empty" class="card pad-lg empty hex-bg">
+    <svg class="art" viewBox="0 0 96 80"><path d="M30 14l14 8v16l-14 8-14-8V22z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M60 14l14 8v16l-14 8-14-8V22z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2" stroke-dasharray="4 3"/><path d="M45 40l14 8v16l-14 8-14-8V48z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2" stroke-dasharray="4 3"/><path d="M60 26v8M56 30h8" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/></svg>
+    <h3>Add your first client</h3>
+    <p>Each client gets their own workspace: their own brand, products, accounts, approvals and results. Nothing mixes between clients.</p>
+    <button class="btn btn-primary mt-8" data-open="new-ws"><i data-lucide="plus"></i>New workspace</button>
+  </section>
+
+  <div data-when="default loading">
+    <!-- current client: never post to the wrong one -->
+    <section class="card here" id="here" data-skel></section>
+    <span class="mnote">Switching client: the banner stripe, the sidebar switcher and the top-bar client badge cross-fade to the new colour and name together (320 ms), and a toast confirms. The new current row flashes honey once (1.2 s).</span>
+
+    <div class="sum" id="sum"></div>
+
+    <div class="cfilter">
+      <div class="input-icon"><i data-lucide="search" class="ic-16"></i><input class="input" id="q" placeholder="Find a client"></div>
+      <div class="seg" id="fseg"><button class="is-on" data-f="all">All</button><button data-f="attn">Needs attention</button><button data-f="ok">Healthy</button></div>
+      <span class="grow"></span>
+      <label class="small muted row gap-8">Sort<select class="select" id="sort" style="width:160px;height:36px"><option value="urgent">Most urgent first</option><option value="name">Name</option><option value="usage">Plan usage</option></select></label>
+    </div>
+
+    <section class="card clist">
+      <div class="chead"><span>Client</span><span>Waiting</span><span>Next post</span><span>Failed</span><span>Health</span><span>Plan usage</span><span></span></div>
+      <div id="rows"></div>
+      <div class="empty hide" id="none"><h3>No clients match</h3><p>Try another filter or clear the search.</p></div>
+    </section>
+    <span class="mnote">Filter: rows that don't match collapse (200 ms) and the rest slide up. Hover a row: background tint (140 ms).</span>
+
+    <section class="card pad-lg mt-24" data-skel>
+      <div class="card-head"><div><h2 class="section-title">Agency plan</h2><p class="small muted">Shared across all client workspaces · resets 6 May</p></div><a class="btn btn-quiet btn-sm" href="19-billing.html">Billing<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div class="plan-use" id="plan-use"></div>
+    </section>
+  </div>
+  <p class="mnote">Page enter: content fades up 6 px (200 ms). Summary numbers count up (900 ms). Loading: each tile and row shows a honey shimmer skeleton.</p>
+
+  <!-- new workspace -->
+  <div class="modal" id="new-ws" role="dialog" aria-label="New workspace">
+    <div class="modal-head"><h3 class="section-title">New client workspace</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body col gap-16">
+      <div class="row gap-16"><span class="ws-logo" id="nw-logo" style="width:56px;height:56px;border-radius:16px;font-size:20px;background:#2F7FE0">NC</span>
+        <div class="field grow"><label>Client business name</label><input class="input" id="nw-name" value="Nirvana Café"></div></div>
+      <div class="field"><label>Colour for this client</label><div class="row gap-8" id="nw-colors"></div><span class="help">Shown in the top bar and switcher so your team always knows which client they're working on.</span></div>
+      <div class="field"><label>Type of business</label><select class="select"><option>Restaurant / café</option><option>Clothing shop</option><option>Salon / beauty</option><option>Gym / fitness</option><option>Other</option></select></div>
+      <div class="field"><label for="nw-region">Country and currency</label><select class="select" id="nw-region"></select><span class="help">Sets the client's currency, time zone and holiday calendar. Each client can be in a different country.</span></div>
+      <div class="field"><label>Client approver (optional)</label><input class="input" placeholder="owner@client.example"><span class="help">They get a simple approval link or Telegram, no login needed for approving.</span></div>
+      <div class="alert info"><i data-lucide="info"></i><div class="alert-body small">Uses workspace <b id="nw-count"></b> on your Agency plan. Next you'll set up the client's brand and connect their accounts.</div></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="nw-go">Create and set up</button></div>
+  </div>
+</main>
+
+<script>
+  WF.mountShell('20-agency');
+  const { M, $, $$, ic, esc, pfStack, enabledPlatforms } = WF;
+  const clients = M.clients.map((c) => Object.assign({}, c));
+  const plan = M.plans.find((p) => p.id === 'agency');
+  const HEALTH = {
+    ok: ['ok', 'Healthy', 'All accounts connected'],
+    warn: ['warn', 'Check soon', (() => { const a = M.accounts.find((x) => x.health !== 'ok'); return a ? `${WF.plat(a.platform).name} access ends in ${a.tokenDays} days` : 'An account needs a look'; })()],
+    danger: ['danger', 'Needs you', 'Posting paused · 2 failed posts']
+  };
+  const RANK = { danger: 0, warn: 1, ok: 2 };
+  const cur = () => clients.find((c) => c.current);
+  let filter = 'all';
+
+  function renderHere(anim) {
+    const c = cur();
+    const el = $('#here'); el.style.setProperty('--cc', c.color); $$('.clist').forEach((x) => x.style.setProperty('--cc', c.color));
+    el.innerHTML = `<span class="ws-logo" style="background:${c.color}">${c.initials}</span>
+      <div class="grow"><div class="micro muted" style="font-weight:600;text-transform:uppercase;letter-spacing:.06em">You're working in</div><div class="section-title" style="font-size:20px">${esc(c.name)}</div><div class="small muted">Anything you create, approve or publish goes to this client only. Its name and colour stay in the top bar.</div></div>
+      <a class="btn btn-ink" href="05-home.html">${ic('house', 'ic-16')}Open dashboard</a>`;
+    if (anim) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
+    $('#sub').textContent = `${clients.length} client workspaces on your Agency plan. You're working in ${c.name}.`;
+    // keep the shell in sync (sidebar switcher + mobile client badge) so the current client is always visible
+    $$('.ws-btn .ws-logo, .client-badge .ws-logo').forEach((l) => { l.style.background = c.color; l.textContent = c.initials; });
+    const nm = $('.ws-btn .card-title'); if (nm) nm.textContent = c.name;
+    const cb = $('.client-badge'); if (cb) cb.lastChild.textContent = c.name;
+    WF.icons();
+  }
+
+  function renderSum() {
+    const waiting = clients.reduce((a, c) => a + c.waiting, 0), failed = clients.reduce((a, c) => a + c.failed, 0), attn = clients.filter((c) => c.health !== 'ok').length;
+    const nextC = clients.filter((c) => c.next.startsWith('Today')).sort((a, b) => a.next.localeCompare(b.next))[0];
+    const tile = (icn, tone, n, label, extra = '') => `<div class="card" data-skel><span class="ic-b" style="background:var(--${tone}-t);color:var(--${tone}-ink)">${ic(icn)}</span><div class="big">${n}</div><div class="small muted">${label}</div>${extra}</div>`;
+    $('#sum').innerHTML =
+      `<div class="card" data-skel><span class="ic-b" style="background:var(--brand-tint-2);color:var(--brand-text)">${ic('layout-grid')}</span><div class="big"><span data-count="${clients.length}">${clients.length}</span><span class="muted" style="font-size:16px"> / ${plan.workspaces}</span></div><div class="small muted">Client workspaces</div></div>` +
+      tile('inbox', 'brand', `<span data-count="${waiting}">${waiting}</span>`, 'Waiting for approval').replace('var(--brand-t)', 'var(--brand-tint-2)').replace('var(--brand-ink)', 'var(--brand-text)') +
+      tile('x-circle', 'danger', `<span data-count="${failed}">${failed}</span>`, 'Failed posts') +
+      tile('alert-triangle', 'warn', `<span data-count="${attn}">${attn}</span>`, 'Clients need attention') +
+      tile('calendar-clock', 'info', `<span style="font-size:20px">${nextC ? nextC.next.replace('Today ', '') : '–'}</span>`, nextC ? `Next post · ${esc(nextC.name)}` : 'Next post');
+  }
+
+  function rowHtml(c) {
+    const h = HEALTH[c.health], uTone = c.usage >= 80 ? 'warn' : '';
+    return `<div class="crow ${c.current ? 'is-cur' : ''}" data-id="${c.id}" data-h="${c.health}" data-skel>
+      <div class="c-who row gap-12" style="min-width:0"><span class="ws-logo" style="background:${c.color}">${c.initials}</span><div style="min-width:0"><div class="card-title truncate">${esc(c.name)}</div>${c.region ? `<div class="micro muted truncate" title="Region: currency, time zone and holidays">${esc(c.region)}</div>` : ''}<div class="row gap-8 micro muted mt-4">${pfStack(enabledPlatforms().map((p) => p.id))}${c.current ? '<span class="badge solid-brand" style="height:20px;font-size:11px">Current</span>' : ''}</div></div></div>
+      <div class="c-stats">
+        <div><span class="lbl">Waiting</span><span class="pill ${c.waiting ? 'brand' : 'zero'}">${ic('inbox', 'ic-16')}${c.waiting}</span></div>
+        <div><span class="lbl">Next post</span><span class="small" style="font-weight:600;${c.next === 'Paused' ? 'color:var(--warn-ink)' : ''}">${c.next === 'Paused' ? ic('pause', 'ic-16') + ' ' : ''}${c.next}</span></div>
+        <div><span class="lbl">Failed</span><span class="pill ${c.failed ? 'danger' : 'zero'}">${ic('x-circle', 'ic-16')}${c.failed}</span></div>
+        <div class="health"><span class="lbl">Health</span><span class="badge ${h[0]}" style="align-self:flex-start"><span class="dot"></span>${h[1]}</span><span class="micro muted">${h[2]}</span></div>
+        <div class="usage"><span class="lbl">Plan usage</span><div class="row between micro"><span class="muted">Posts</span><b class="tnum">${c.usage}%</b></div><div class="meter ${uTone} mt-4"><span style="--v:${c.usage}%"></span></div></div>
+      </div>
+      <div class="c-act" style="text-align:right">${c.current ? `<span class="small muted row gap-4" style="justify-content:flex-end">${ic('map-pin', 'ic-16')}You're here</span>` : `<button class="btn btn-ghost btn-sm" data-switch="${c.id}">Open workspace${ic('arrow-right', 'ic-16')}</button>`}</div>
+    </div>`;
+  }
+  function renderRows() {
+    const q = $('#q').value.toLowerCase(), sort = $('#sort').value;
+    const list = clients.slice().sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'usage' ? b.usage - a.usage : RANK[a.health] - RANK[b.health] || b.waiting - a.waiting)
+      .filter((c) => (!q || c.name.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'ok' ? c.health === 'ok' : c.health !== 'ok')));
+    $('#rows').innerHTML = list.map(rowHtml).join('');
+    $('#none').classList.toggle('hide', list.length > 0);
+    WF.icons();
+  }
+  function renderPlanUse() {
+    const used = [['Client workspaces', clients.length, plan.workspaces], ['Posts this month (all clients)', 212, plan.posts], ['Team seats', 9, plan.seats]];
+    $('#plan-use').innerHTML = used.map(([k, u, o]) => `<div class="col gap-8"><div class="row between small"><span style="font-weight:600">${k}</span><span class="tnum"><b>${u}</b> <span class="muted">of ${o}</span></span></div><div class="meter ${u / o >= .8 ? 'warn' : ''}"><span style="--v:${u / o * 100}%"></span></div></div>`).join('');
+  }
+
+  /* new workspace modal */
+  const COLORS = ['#2F7FE0', '#0F9B8E', '#7C5CFA', '#E36B00', '#C2477A', '#2B2A33'];
+  $('#nw-colors').innerHTML = COLORS.map((c, i) => `<button class="sw ${i === 0 ? 'is-on' : ''}" data-sw="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('');
+  const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+  $('#nw-name').addEventListener('input', (e) => { $('#nw-logo').textContent = initials(e.target.value); });
+  // regions offered: those already used by your clients (a full country list comes with the backend)
+  $('#nw-region').innerHTML = [...new Set(clients.map((c) => c.region).filter(Boolean))].map((r) => `<option>${esc(r)}</option>`).join('');
+  const syncCount = () => { $('#nw-count').textContent = `${clients.length + 1} of ${plan.workspaces}`; $('#nw-go').disabled = clients.length >= plan.workspaces; };
+
+  document.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-switch]');
+    if (s) { const c = clients.find((x) => x.id === s.dataset.switch); clients.forEach((x) => { x.current = x === c; }); renderHere(true); renderRows();
+      const r = $(`.crow[data-id="${c.id}"]`); if (r) r.classList.add('is-flash');
+      WF.toast(`Switched to ${esc(c.name)}. The top bar now shows ${esc(c.name)}`, 'repeat'); return; }
+    const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; renderRows(); return; }
+    const sw = e.target.closest('[data-sw]'); if (sw) { $$('[data-sw]').forEach((b) => b.classList.toggle('is-on', b === sw)); $('#nw-logo').style.background = sw.dataset.sw; return; }
+    if (e.target.closest('[data-open="new-ws"]')) { syncCount(); return; }
+    if (e.target.closest('#nw-go')) {
+      const name = $('#nw-name').value.trim() || 'New client', color = ($('[data-sw].is-on') || {}).dataset ? $('[data-sw].is-on').dataset.sw : COLORS[0];
+      clients.push({ id: 'ws' + (clients.length + 1), name, initials: initials(name), color, waiting: 0, failed: 0, health: 'ok', next: 'Not set up', usage: 0, region: $('#nw-region').value });
+      WF.close('new-ws'); renderSum(); renderRows(); renderPlanUse(); renderHere(false);
+      WF.toast(`${esc(name)} created. Next: brand and accounts (mock)`, 'sparkles'); return;
+    }
+  });
+  $('#q').addEventListener('input', renderRows); $('#sort').addEventListener('change', renderRows);
+
+  renderHere(false); renderSum(); renderRows(); renderPlanUse();
+  WF.boot();
+</script>
+</body>
+</html>

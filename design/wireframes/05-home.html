@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .needs-list { display: flex; flex-direction: column; gap: 10px; }
+  .need { display: flex; gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); transition: opacity var(--d-base) var(--e-exit), transform var(--d-base) var(--e-exit), max-height var(--d-slow) var(--e-standard), padding var(--d-slow), margin var(--d-slow); max-height: 140px; }
+  .need .ph { width: 76px; height: 76px; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
+  .need.is-gone { opacity: 0; transform: translateX(24px); max-height: 0; padding-top: 0; padding-bottom: 0; margin: -5px 0; border-width: 0; }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .wday { border-radius: 12px; padding: 10px 6px; text-align: center; background: var(--sunken); transition: background var(--d-fast), transform var(--d-base) var(--e-standard); }
+  .wday:hover { transform: translateY(-2px); }
+  .wday.today { background: var(--ink); color: var(--paper); }
+  .wday .dots { display: flex; justify-content: center; gap: 3px; margin-top: 8px; min-height: 8px; flex-wrap: wrap; }
+  .wday .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-c); }
+  .kpi { padding: 16px; border-radius: var(--r-md); background: var(--sunken); }
+  .delta { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
+  .delta.up { background: var(--ok-t); color: var(--ok-ink); } .delta.down { background: var(--danger-t); color: var(--danger-ink); }
+  .acct { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .acct:last-child { border-bottom: 0; }
+  .qa { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); text-align: left; transition: border-color var(--d-fast), transform var(--d-base) var(--e-standard); }
+  .qa:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  .qa .q-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-tint-2); color: var(--brand-text); }
+  .hero-tile { position: relative; overflow: hidden; }
+  .hero-tile::before { content: ''; position: absolute; right: -120px; top: -160px; width: 360px; height: 300px; border-radius: 50%; background: var(--dawn); filter: blur(70px); opacity: .18; pointer-events: none; }
+  @media (max-width: 760px) {
+    .acct { flex-wrap: wrap; } .acct .grow { min-width: 60%; }
+    .o1 { order: 1 } .o2 { order: 2 } .o3 { order: 3 } .o4 { order: 4 } .o5 { order: 5 } .o6 { order: 6 } .o7 { order: 7 }
+    .needs-list { flex-direction: row; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; margin: 0 -20px; padding-left: 20px; padding-right: 20px; scrollbar-width: none; }
+    .need { flex: 0 0 86%; scroll-snap-align: center; flex-direction: column; align-items: stretch; max-height: none; }
+    .need .ph { width: 100%; height: 150px; }
+    .need.is-gone { flex-basis: 0; max-height: none; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow" id="clock">Monday, 6 April · 10:00 Central Time</div>
+      <h1 class="page-title mt-4">Good morning, Nadia</h1>
+      <p class="sub">3 posts need you today. Everything else is on track.</p>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-ghost" data-open="pause-menu">${'pause'}</button>
+      <a class="btn btn-ghost" href="17-analytics.html"><i data-lucide="file-bar-chart"></i>Weekly report</a>
+    </div>
+  </div>
+
+  <!-- ERROR -->
+  <div data-when="error" class="card pad-lg error-state">
+    <span class="ic"><i data-lucide="cloud-off"></i></span>
+    <h3 class="section-title">We couldn't load your dashboard</h3>
+    <p class="muted small">Your posts are safe and still publishing on time. This only affects this page.</p>
+    <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+  </div>
+
+  <!-- EMPTY (new workspace) -->
+  <div data-when="empty" class="bento">
+    <section class="card pad-lg span-7 hero-tile hex-bg">
+      <span class="eyebrow">Welcome to ContentBee</span>
+      <h2 class="h3 mt-8">Finish setting up to get your first week of posts</h2>
+      <p class="muted mt-8">About 6 minutes. You can stop and come back any time.</p>
+      <div class="meter mt-16" style="--v:43%"><span></span></div>
+      <div class="small muted mt-8">3 of 7 done</div>
+      <div class="checklist mt-16">
+        <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Tell us about your business</div>
+        <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Pick your brand colours and tone</div>
+        <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Add 3 products</div>
+        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Connect Facebook and Instagram <a href="04-onboarding.html" class="btn btn-primary btn-sm" style="margin-left:auto">Continue</a></div>
+        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Link Telegram for approvals</div>
+        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Choose Approval or Autopilot</div>
+        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Get your first plan</div>
+      </div>
+    </section>
+    <section class="card pad-lg span-5 empty">
+      <svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M24 44l12 7v14l-12 7-12-7V51z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M72 44l12 7v14l-12 7-12-7V51z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
+      <h3>No posts yet</h3>
+      <p>When your accounts are connected, your weekly plan, approvals and results show up here.</p>
+    </section>
+  </div>
+
+  <!-- DEFAULT + LOADING -->
+  <div data-when="default loading" class="bento" style="grid-auto-flow:dense">
+    <!-- Needs you -->
+    <section class="card pad-lg span-7 o1">
+      <div class="card-head">
+        <div class="row"><h2 class="section-title">Needs you</h2><span class="count" id="need-count">3</span></div>
+        <a href="12-approvals.html" class="btn btn-quiet btn-sm">View all<i data-lucide="arrow-right" class="ic-16"></i></a>
+      </div>
+      <div class="needs-list" id="needs"></div>
+      <div id="needs-empty" class="empty hide">
+        <svg class="art" viewBox="0 0 96 80"><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--ok-t)" stroke="var(--ok)" stroke-width="2"/><path d="M38 36l7 7 13-14" fill="none" stroke="var(--ok)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>All caught up 🎉</h3><p>Next up: “Fast, free shipping” goes out tomorrow at 13:00.</p>
+      </div>
+      <span class="mnote">Approve: the card slides right and collapses (200 ms exit), the count and the sidebar badge tick down, a toast confirms. On mobile the cards are a swipeable row (scroll-snap).</span>
+    </section>
+
+    <!-- Publishing now + next up -->
+    <section class="card pad-lg span-5 o2" style="grid-row:span 2">
+      <div class="card-head"><h2 class="section-title">Publishing now</h2><span class="badge info publishing-stripe"><span class="dot"></span>Live</span></div>
+      <div class="row gap-12" data-skel>
+        <span class="thumb" style="width:44px;height:44px;border-radius:10px;overflow:hidden" id="pub-thumb"></span>
+        <div class="grow"><div class="card-title">Summer Collection is live</div><div class="small muted row gap-4" id="pub-plats"></div></div>
+      </div>
+      <div class="mt-16" id="pub-tracker" data-skel></div>
+      <span class="mnote">Active step pulses (1.4 s loop). In the demo the steps advance every 1.5 s, then the row turns “Published ✓” with a 200 ms colour change.</span>
+      <hr>
+      <div class="small muted mb-8" style="font-weight:600">Next up</div>
+      <div class="col" id="next" data-skel></div>
+    </section>
+
+    <!-- This week -->
+    <section class="card pad-lg span-7 o6">
+      <div class="card-head"><h2 class="section-title">This week</h2><a class="btn btn-quiet btn-sm" href="08-calendar.html">Calendar<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div class="week" id="week" data-skel></div>
+      <div class="row wrap mt-12 micro muted" style="gap:12px">
+        <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></i>Published</span>
+        <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--info)"></i>Scheduled</span>
+        <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--brand)"></i>Needs you</span>
+        <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--warn)"></i>Needs reconnect</span>
+      </div>
+    </section>
+
+    <!-- Insight -->
+    <section class="card pad-lg span-4 o3" style="display:flex;flex-direction:column">
+      <div class="card-head"><h2 class="section-title">Top insight</h2><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div>
+      <p class="h3" style="font-size:22px;line-height:28px" data-skel>Styling reels reach <span style="color:var(--brand-text)">2.1×</span> more people than your average post.</p>
+      <p class="small muted mt-8" data-skel>6 styling reels in 8 weeks · 4,610 average reach vs 2,190.</p>
+      <div class="row mt-16" style="margin-top:auto;padding-top:16px">
+        <button class="btn btn-ghost btn-sm" data-open="why"><i data-lucide="help-circle" class="ic-16"></i>Why?</button>
+        <span class="small muted">Added 2 reels to next week</span>
+      </div>
+    </section>
+
+    <!-- Results -->
+    <section class="card pad-lg span-8 o5">
+      <div class="card-head"><h2 class="section-title">Results · last 30 days</h2><a class="btn btn-quiet btn-sm" href="17-analytics.html">Analytics<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div class="grid g3" id="kpis"></div>
+      <span class="mnote">Numbers count up (900 ms, ease-out) when the tile enters the screen; sparklines draw left to right (900 ms).</span>
+    </section>
+
+    <!-- Account health -->
+    <section class="card pad-lg span-6 o4">
+      <div class="card-head"><h2 class="section-title">Account health</h2><a class="btn btn-quiet btn-sm" href="15-accounts.html">Accounts<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div id="health" data-skel></div>
+    </section>
+
+    <!-- Quick actions -->
+    <section class="card pad-lg span-6 o7">
+      <div class="card-head"><h2 class="section-title">Quick actions</h2></div>
+      <div class="grid g2" style="gap:10px">
+        <a class="qa" href="10-editor.html"><span class="q-ic"><i data-lucide="pen-line"></i></span><span><b class="small">New post</b><br><span class="micro muted">Write or let the AI start</span></span></a>
+        <a class="qa" href="09-campaigns.html"><span class="q-ic"><i data-lucide="megaphone"></i></span><span><b class="small">New campaign</b><br><span class="micro muted">A sale, launch or holiday</span></span></a>
+        <a class="qa" href="07-research.html"><span class="q-ic"><i data-lucide="telescope"></i></span><span><b class="small">Run research</b><br><span class="micro muted">Updated 2 h ago</span></span></a>
+        <a class="qa" href="13-telegram.html"><span class="q-ic"><i data-lucide="send"></i></span><span><b class="small">Open Telegram</b><br><span class="micro muted">Approve from your phone</span></span></a>
+      </div>
+    </section>
+  </div>
+  <p class="mnote">Page enter: content fades up 6 px (200 ms). Bento tiles reveal with a 60 ms stagger on first load. Loading state: each tile shows a honey-tinted shimmer skeleton of its own shape.</p>
+
+  <!-- pause menu -->
+  <div class="modal" id="pause-menu" role="dialog" aria-label="Pause posting" style="width:min(420px,calc(100vw - 32px))">
+    <div class="modal-head"><h3 class="section-title">Pause all posting?</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body"><p class="small muted mb-16">Nothing will be published while paused. Drafts and approvals keep working.</p>
+      <div class="col" data-radio>
+        <button class="radio-card">For 1 hour</button><button class="radio-card is-on">Until tomorrow 08:00</button><button class="radio-card">Until Monday</button><button class="radio-card">Until I resume</button>
+      </div></div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-ink" data-close data-toast="Posting paused until tomorrow 08:00" data-icon="pause">Pause posting</button></div>
+  </div>
+
+  <!-- why drawer -->
+  <aside class="drawer" id="why" aria-label="Why this insight">
+    <div class="drawer-head"><div><div class="eyebrow">Why?</div><h3 class="section-title">Styling reels reach 2.1× more</h3></div><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="drawer-body col gap-16">
+      <span class="rlabel verified"><i data-lucide="badge-check"></i>Verified · from your own results</span>
+      <p class="small">We compared every post from the last 8 weeks. The 6 “how to style” reels reached 4,610 people on average. All your other posts averaged 2,190.</p>
+      <div class="well" id="why-bars"></div>
+      <div class="alert brand"><i data-lucide="calendar-plus"></i><div class="alert-body small"><b>What changed in your plan:</b> 2 styling reels were added to next week (Tue 20:30 and Sat 20:00).</div></div>
+      <p class="micro muted">Source: Instagram and Facebook insights through the official APIs. Updated today 06:00.</p>
+    </div>
+    <div class="drawer-foot"><a class="btn btn-ghost" href="17-analytics.html">See all insights</a><a class="btn btn-ink" href="08-calendar.html">See plan changes</a></div>
+  </aside>
+</main>
+
+<script>
+  WF.mountShell('05-home');
+  const { M, $, post, posts, store, ic, pf, pfStack, when, time, thumb, ring, tracker, spark, statusBadge } = WF;
+  document.querySelector('[data-open="pause-menu"]').innerHTML = ic('pause') + 'Pause';
+  // local time label comes from the workspace region
+  $('#clock').textContent = 'Monday, 6 April · 10:00 ' + WF.region().tzLabel.replace(/\s*\(.*\)$/, '');
+
+  // Needs you
+  function renderNeeds() {
+    const list = posts().filter((p) => p.status === 'review');
+    $('#need-count').textContent = list.length;
+    $('#needs').innerHTML = list.map((p) => `
+      <div class="need" data-id="${p.id}" data-skel>
+        <a class="ph" href="10-editor.html"><img src="${WF.postImg(p)}" alt="" style="width:100%;height:100%;object-fit:cover"></a>
+        <div class="grow" style="min-width:0">
+          <div class="row gap-8">${pfStack(p.platforms)}<span class="small muted">${WF.FORMAT[p.format][0]} · ${when(p.at)}</span></div>
+          <div class="card-title truncate mt-4">${p.title}</div>
+          <div class="small muted clamp2">${p.changes ? '<span style="color:var(--danger-ink)">2 problems found: price and a banned phrase.</span>' : WF.caption(p)}</div>
+        </div>
+        <div class="row gap-12 shrink0">
+          ${ring(p.score)}
+          <div class="col gap-4">
+            ${p.changes ? `<a class="btn btn-ink btn-sm" href="10-editor.html">${ic('wrench', 'ic-16')}Fix</a>` : `<button class="btn btn-primary btn-sm" data-approve="${p.id}">${ic('check', 'ic-16')}Approve</button>`}
+            <a class="btn btn-ghost btn-sm" href="10-editor.html">${ic('pen-line', 'ic-16')}Edit</a>
+          </div>
+        </div>
+      </div>`).join('');
+    $('#needs-empty').classList.toggle('hide', list.length > 0);
+    WF.icons();
+  }
+  renderNeeds();
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-approve]'); if (!b) return;
+    const id = b.dataset.approve; b.classList.add('is-loading');
+    setTimeout(() => { store.setStatus(id, 'approved', M.members[0].name); const card = document.querySelector(`.need[data-id="${id}"]`); card.classList.add('is-gone');
+      WF.toast('Approved. It will publish ' + when(post(id).at).toLowerCase()); setTimeout(renderNeeds, 340); }, 500);
+  });
+
+  // This week strip
+  const days = ['2026-04-06', '2026-04-07', '2026-04-08', '2026-04-09', '2026-04-10', '2026-04-11', '2026-04-12'];
+  $('#week').innerHTML = days.map((d, i) => {
+    const ps = posts().filter((p) => p.at.startsWith(d));
+    return `<a class="wday ${i === 0 ? 'today' : ''}" href="08-calendar.html"><div class="micro" style="opacity:.7">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}</div><div style="font:700 20px/1.1 var(--f-display)">${6 + i}</div><div class="dots">${ps.map((p) => `<i data-s="${p.status}"></i>`).join('')}</div></a>`;
+  }).join('');
+
+  // Publishing now
+  const c07 = post('c07');
+  $('#pub-thumb').innerHTML = `<img src="${WF.postImg(c07)}" alt="" style="width:100%;height:100%;object-fit:cover">`;
+  const c07names = c07.platforms.map((id) => WF.plat(id).name);
+  $('#pub-plats').innerHTML = pfStack(c07.platforms) + ' Reel · ' + c07names.join(' + ');
+  let step = 3;
+  const drawTracker = () => { $('#pub-tracker').innerHTML = tracker(step, step >= 6 ? 'published' : 'publishing') + `<p class="micro muted mt-8">${step >= 6 ? '✓ Published on ' + c07names.join(' and ') + ' at 10:02' : M.jobs[0].note}</p>`; WF.icons(); };
+  drawTracker();
+  if (!WF.qs.get('shot')) { const tm = setInterval(() => { step++; drawTracker(); if (step >= 6) clearInterval(tm); }, 1600); }
+  $('#next').innerHTML = ['c08', 'c10', 'c09'].map((id) => WF.postCard(id)).join('');
+
+  // KPIs
+  $('#kpis').innerHTML = M.analytics.kpis.slice(0, 4).filter((_, i) => i !== 2).map((k) => {
+    const n = parseFloat(k.v.replace(/[^0-9.]/g, '')); const suf = k.v.replace(/[0-9.,+]/g, ''); const pre = k.v.startsWith('+') ? '+' : '';
+    return `<div class="kpi" data-skel><div class="small muted">${k.k}</div><div class="row between mt-8" style="align-items:flex-end"><span class="kpi-num" data-count="${n}" data-pre="${pre}" data-suf="${suf}">${k.v}</span>${spark(k.spark)}</div><span class="delta ${k.up ? 'up' : 'down'} mt-8">${ic(k.up ? 'arrow-up-right' : 'arrow-down-right', 'ic-10')}${k.d}</span><span class="micro muted"> vs previous 30 days</span></div>`;
+  }).join('');
+
+  // Account health (from the registry)
+  $('#health').innerHTML = M.accounts.map((a) => {
+    const p = WF.plat(a.platform);
+    const st = a.health === 'ok' ? `<span class="badge ok"><span class="dot"></span>Connected</span>` : `<span class="badge warn"><span class="dot"></span>Ends in ${a.tokenDays} days</span>`;
+    return `<div class="acct">${pf(a.platform, 'lg')}<div class="grow"><div class="card-title">${a.name}</div><div class="micro muted">${p.name} ${a.type} · ${WF.num(a.followers)} followers</div></div>${st}${a.health !== 'ok' ? `<a class="btn btn-primary btn-sm" href="15-accounts.html">Reconnect</a>` : ''}</div>`;
+  }).join('') + `<div class="acct"><span class="pf-stack">${M.platforms.filter((p) => p.status !== 'enabled').slice(0, 4).map((p) => pf(p.id, 'lg')).join('')}</span><div class="grow small muted">${M.platforms.filter((p) => p.status !== 'enabled').length} more platforms coming soon</div></div>`;
+
+  $('#why-bars').innerHTML = WF.bars([{ k: 'Styling reels', v: 4610 }, { k: 'Other posts', v: 2190 }], { suffix: '' });
+  WF.boot();
+</script>
+</body>
+</html>

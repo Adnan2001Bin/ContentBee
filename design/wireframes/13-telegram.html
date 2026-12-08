@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telegram simulator · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .tg-grid { display: grid; grid-template-columns: 260px 344px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .tg-grid > * { min-width: 0; }
+  .note-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--info-t); color: var(--info-ink); margin-bottom: 24px; font-size: 14px; }
+  .note-bar .alert-body { color: var(--ink); flex: 1; }
+
+  /* phone + chat */
+  .tg-phone { margin: 0 auto; }
+  .tg-phone .screen { height: 700px; }
+  .chat-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; border-bottom: 1px solid var(--line); background: var(--surface); position: relative; z-index: 2; }
+  .bot-ava { width: 36px; height: 38px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--brand); color: var(--brand-on); display: grid; place-items: center; flex-shrink: 0; }
+  .bot-ava svg { width: 17px; height: 17px; stroke-width: 2.2; }
+  .chat-head .nm { font-weight: 700; font-size: 14px; line-height: 1.2; } .chat-head .st { font-size: 11.5px; color: var(--muted); }
+  .chat-head .st.typing { color: var(--brand-text); }
+  .chat-scroll { flex: 1; overflow-y: auto; scrollbar-width: none; scroll-behavior: smooth; }
+  .chat .bubble { white-space: pre-line; word-break: break-word; }
+  .chat .bubble.me { white-space: normal; }
+  .chat .bubble b { font-weight: 700; }
+  .bubble .time { display: flex; justify-content: flex-end; align-items: center; gap: 3px; }
+  .bubble.me .time { color: color-mix(in srgb, #1A1712 55%, transparent); }
+  [data-theme="dark"] .bubble.me .time { color: var(--muted); }
+  .bubble.media { width: 86%; }
+  .bubble.media img { width: 100%; aspect-ratio: 4/5; object-fit: cover; border-radius: 12px; display: block; }
+  .bubble.media .pv-badge { position: absolute; left: 12px; top: 12px; display: flex; gap: 4px; }
+  .bubble .q { display: block; margin-top: 4px; padding: 6px 8px; border-left: 3px solid var(--brand); background: var(--brand-tint); border-radius: 4px 8px 8px 4px; font-style: normal; }
+  .bubble a.lnk { color: var(--info-ink); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .kb { margin-top: -4px; }
+  .kb button { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; white-space: nowrap; font-size: 12.5px; overflow: hidden; }
+  .kb button.wide, .kb a.wide { grid-column: span 2; }
+  .kb a { height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 1px 1px rgb(0 0 0 / .08); }
+  .kb button:hover, .kb a:hover { background: var(--surface); }
+  .kb button.is-busy { pointer-events: none; animation: kbPulse 700ms var(--e-standard) infinite alternate; }
+  @keyframes kbPulse { to { opacity: .45; } }
+  .done-line { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-top: -4px; font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 80%, transparent); animation: msgIn var(--d-base) var(--e-enter); }
+  .done-line.ok { color: var(--ok-ink); } .done-line.no { color: var(--danger-ink); } .done-line.info { color: var(--info-ink); }
+  .msg-in { animation: msgIn var(--d-base) var(--e-enter); }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  .typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); animation: dot 1s var(--e-standard) infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+  .quick { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px 0; scrollbar-width: none; background: var(--surface); border-top: 1px solid var(--line); }
+  .quick .chip { height: 28px; font-size: 12px; flex-shrink: 0; }
+  .composer { display: flex; align-items: center; gap: 8px; padding: 8px 10px 14px; background: var(--surface); }
+  .composer input { flex: 1; min-width: 0; height: 38px; border-radius: 19px; border: 1px solid var(--line-strong); background: var(--sunken); padding: 0 14px; font-size: 13.5px; outline: none; transition: border-color var(--d-fast); }
+  .composer input:focus { border-color: var(--brand-600); }
+  .composer .send { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--brand); color: var(--brand-on); display: grid; place-items: center; flex-shrink: 0; transition: transform var(--d-instant); }
+  .composer .send:active { transform: scale(.94); }
+  .composer .send svg { width: 17px; height: 17px; }
+
+  /* left */
+  .try-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); text-align: left; transition: border-color var(--d-fast), transform var(--d-base) var(--e-standard); }
+  .try-btn:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+  .try-btn .ti { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+  .legend { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 13px; align-items: center; }
+  .legend .k { font-weight: 600; white-space: nowrap; }
+
+  /* event log */
+  .ev { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); position: relative; }
+  .ev:last-child { border-bottom: 0; }
+  .ev .ei { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+  .ev.is-new { animation: evIn var(--d-slower) var(--e-enter); }
+  .ev.is-new::before { content: ''; position: absolute; inset: 2px -10px; border-radius: var(--r-md); background: var(--brand-tint-2); z-index: -1; animation: evFlash 1.6s var(--e-standard) forwards; }
+  @keyframes evIn { from { opacity: 0; transform: translateY(-10px); } }
+  @keyframes evFlash { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+  .ev.old { opacity: .78; }
+  .log-list { position: relative; isolation: isolate; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-t); animation: live 2s var(--e-standard) infinite; }
+  @keyframes live { 50% { box-shadow: 0 0 0 6px transparent; } }
+  .post-card.is-flash { animation: flash 1.2s var(--e-standard); }
+
+  /* empty-state QR */
+  .qr { width: 148px; height: 148px; padding: 10px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px var(--line); display: grid; grid-template-columns: repeat(21, 1fr); }
+  .qr i { background: #1A1712; } .qr i.o { background: transparent; }
+  .steps-l { counter-reset: s; display: flex; flex-direction: column; gap: 12px; }
+  .steps-l li { list-style: none; display: flex; gap: 12px; align-items: flex-start; font-size: 14px; }
+  .steps-l li::before { counter-increment: s; content: counter(s); width: 26px; height: 26px; border-radius: 8px; background: var(--brand-tint-2); color: var(--brand-text); font-weight: 700; font-size: 13px; display: grid; place-items: center; flex-shrink: 0; }
+  .code { font: 700 26px/1 var(--f-display); letter-spacing: .12em; padding: 12px 18px; border-radius: var(--r-md); background: var(--sunken); border: 1.5px dashed var(--line-strong); display: inline-flex; align-items: center; gap: 12px; }
+
+  @media (max-width: 1100px) {
+    .tg-grid { grid-template-columns: 344px minmax(0, 1fr); }
+    .tg-left { grid-column: span 2; order: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .tg-left > .card { margin: 0 !important; }
+  }
+  @media (max-width: 960px) {
+    .tg-grid { grid-template-columns: minmax(0, 1fr); }
+    .tg-left { grid-column: auto; }
+  }
+  @media (max-width: 760px) {
+    .tg-grid { grid-template-columns: 1fr; }
+    .tg-left { grid-column: auto; grid-template-columns: 1fr; }
+    .tg-phone .screen { height: 640px; }
+    .note-bar { align-items: flex-start; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">Telegram preview</div>
+      <h1 class="page-title mt-4">What your bot sends you</h1>
+      <p class="sub">Approve, change and get reports from your phone. Buttons here work like the real ones.</p>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-ghost" id="reset"><i data-lucide="rotate-ccw"></i>Reset demo</button>
+      <a class="btn btn-ink" href="18-settings.html"><i data-lucide="link-2"></i>Link the real bot</a>
+    </div>
+  </div>
+  <div class="note-bar"><i data-lucide="info"></i><div class="alert-body small"><b>This is a preview of what your Telegram bot sends.</b> Tapping a button here changes the post in the app, exactly as it would from Telegram. To get these messages on your phone, go to <a href="18-settings.html" style="color:var(--info-ink);font-weight:600;text-decoration:underline">Settings › Telegram</a>.</div></div>
+
+  <!-- EMPTY: not linked -->
+  <div data-when="empty" class="card pad-lg">
+    <div class="row top wrap gap-32">
+      <div class="grow" style="min-width:260px">
+        <span class="badge warn"><span class="dot"></span>Not linked yet</span>
+        <h2 class="h3 mt-12">Link Telegram to approve from your phone</h2>
+        <p class="muted mt-8">Takes about a minute. You'll get each new post with Approve and Edit buttons, plus a short report every evening.</p>
+        <ol class="steps-l mt-24" style="padding:0">
+          <li><span>Open Telegram and search for <b>@ContentBeeBot</b> (or scan the code).</span></li>
+          <li><span>Tap <b>Start</b>, then send this code:<br><span class="code mt-8"><span id="link-code"></span><button class="btn btn-quiet btn-icon btn-sm" data-toast="Code copied" data-icon="copy" aria-label="Copy code"><i data-lucide="copy"></i></button></span></span></li>
+          <li><span>That's it. This page turns green when the bot hears from you.</span></li>
+        </ol>
+        <p class="micro muted mt-16 row gap-4"><i data-lucide="clock" class="ic-16"></i>The code works for 15 minutes. <a href="#" class="row gap-4" style="color:var(--brand-text);font-weight:600" data-toast="New code made (mock)">Make a new one</a></p>
+      </div>
+      <div class="col" style="align-items:center"><div class="qr" id="qr"></div><span class="micro muted mt-8">Scan with your phone camera</span></div>
+    </div>
+  </div>
+
+  <!-- ERROR -->
+  <div data-when="error" class="card pad-lg error-state">
+    <span class="ic"><i data-lucide="message-circle-off"></i></span>
+    <h3 class="section-title">Your bot can't reach you on Telegram</h3>
+    <p class="muted small" style="max-width:440px">Telegram says the bot was blocked or stopped. Posts waiting for you are safe in the <a href="12-approvals.html" style="text-decoration:underline">Approvals inbox</a>. Open Telegram, find @ContentBeeBot and tap <b>Restart</b>.</p>
+    <div class="row mt-8"><a class="btn btn-ghost" href="18-settings.html">Telegram settings</a><button class="btn btn-ink"><i data-lucide="rotate-cw"></i>Check again</button></div>
+  </div>
+
+  <!-- DEFAULT + LOADING -->
+  <div data-when="default loading" class="tg-grid">
+    <!-- left: try it -->
+    <div class="tg-left col gap-16">
+      <section class="card pad">
+        <h2 class="card-title mb-8">Try it</h2>
+        <p class="small muted mb-16">Make the bot send another message.</p>
+        <div class="col">
+          <button class="try-btn" data-try="post"><span class="ti" style="background:var(--brand-tint-2);color:var(--brand-text)"><i data-lucide="image" class="ic-16"></i></span><span class="grow"><b class="small">A new post to approve</b><br><span class="micro muted">With buttons</span></span></button>
+          <button class="try-btn" data-try="published"><span class="ti" style="background:var(--ok-t);color:var(--ok-ink)"><i data-lucide="check-circle-2" class="ic-16"></i></span><span class="grow"><b class="small">Published message</b><br><span class="micro muted">After a post goes live</span></span></button>
+          <button class="try-btn" data-try="report"><span class="ti" style="background:var(--info-t);color:var(--info-ink)"><i data-lucide="file-bar-chart" class="ic-16"></i></span><span class="grow"><b class="small">Evening report</b><br><span class="micro muted">Every day at 21:00</span></span></button>
+          <button class="try-btn" data-try="failed"><span class="ti" style="background:var(--danger-t);color:var(--danger-ink)"><i data-lucide="x-circle" class="ic-16"></i></span><span class="grow"><b class="small">A post failed</b><br><span class="micro muted">With retry</span></span></button>
+        </div>
+      </section>
+      <section class="card pad">
+        <h2 class="card-title mb-12">What the buttons do</h2>
+        <div class="col gap-8 small">
+          <div><b>✅ Approve</b> <span class="muted">schedules it</span></div>
+          <div><b>✏️ Edit</b> <span class="muted">type what to change</span></div>
+          <div><b>❌ Reject</b> <span class="muted">teaches the AI why</span></div>
+          <div><b>🖼 New image</b> <span class="muted">same product, new photo</span></div>
+          <div><b>🕒 Change time</b> <span class="muted">pick a new slot</span></div>
+        </div>
+        <hr>
+        <div class="small" style="font-weight:600">Who gets messages</div>
+        <div class="col mt-8" id="recipients"></div>
+      </section>
+    </div>
+
+    <!-- centre: phone -->
+    <div>
+      <div class="phone tg-phone">
+        <div class="screen">
+          <span class="notch"></span>
+          <div class="statusbar" style="background:var(--surface)"><span>10:00</span><span class="row gap-4"><i data-lucide="signal" class="ic-16"></i><i data-lucide="wifi" class="ic-16"></i><i data-lucide="battery-full" class="ic-16"></i></span></div>
+          <div class="chat-head"><i data-lucide="chevron-left" style="color:var(--muted)"></i><span class="bot-ava"><i data-lucide="hexagon"></i></span><div class="grow"><div class="nm">ContentBee</div><div class="st" id="bot-st">bot · Fashion Store</div></div><i data-lucide="ellipsis-vertical" style="color:var(--muted)"></i></div>
+          <div class="chat-scroll chat-bg" id="scroll">
+            <div class="chat" id="chat" data-when="default"></div>
+            <div class="chat" data-when="loading">
+              <div class="skel" style="height:60px;width:70%;border-radius:16px"></div>
+              <div class="skel" style="height:280px;width:86%;border-radius:16px"></div>
+              <div class="skel" style="height:36px;width:60%;border-radius:16px;align-self:flex-end"></div>
+              <div class="skel" style="height:90px;width:80%;border-radius:16px"></div>
+            </div>
+          </div>
+          <div class="quick" id="quick"></div>
+          <form class="composer" id="composer" autocomplete="off"><input id="msg" placeholder="Tell the bot what to change…" aria-label="Message"><button class="send" aria-label="Send"><i data-lucide="send-horizontal"></i></button></form>
+        </div>
+      </div>
+      <span class="mnote">New messages slide up 8 px and fade in (200 ms, ease-enter). Bot replies show a 3-dot typing bubble first (dots bob 1 s loop, ~1.1 s) and the header says “typing…”. A tapped button pulses, then the keyboard swaps for a result line (200 ms).</span>
+    </div>
+
+    <!-- right: what happened in the app -->
+    <section class="card pad-lg" aria-label="What happened in the app">
+      <div class="card-head"><h2 class="section-title row gap-8"><span class="live-dot"></span>What happened in the app</h2><a class="btn btn-quiet btn-sm" href="12-approvals.html">Approvals<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div class="small muted mb-8" style="font-weight:600">Posts in this chat</div>
+      <div class="grid g2" style="gap:8px" id="chat-posts" data-skel></div>
+      <span class="mnote">Status badge cross-fades and the card flashes honey once (1.2 s) when a Telegram tap changes it. The same change shows on Approvals and Home.</span>
+      <div class="row between mt-24 mb-8"><span class="small muted" style="font-weight:600">Live log</span><span class="micro muted" id="log-count"></span></div>
+      <div class="log-list" id="log"></div>
+      <div class="small muted mt-16 mb-8" style="font-weight:600">Earlier</div>
+      <div class="log-list" id="log-old"></div>
+      <span class="mnote">New log rows drop in from above (480 ms ease-enter) with a honey highlight that fades over 1.6 s.</span>
+    </section>
+  </div>
+</main>
+
+<script>
+  WF.mountShell('13-telegram');
+  const { M, $, $$, ic, esc, store, when, post, money } = WF;
+  const SHOT = !!WF.qs.get('shot');
+  const me = M.members[0];
+  const accounts = M.accounts;
+  const igLike = WF.enabledPlatforms();
+
+  /* ---------- messages ---------- */
+  const rep = M.weeklyReport;
+  let seq = 0;
+  const mk = (o) => Object.assign({ id: 'm' + (++seq) }, o);
+  function seedMsgs() {
+    seq = 0;
+    return [mk({ t: 'sys', text: 'Sunday, 5 April' }), mk({ t: 'report', at: '21:00', title: rep.title, lines: rep.lines })].concat(M.telegram.map((m) => mk(Object.assign({}, m))));
+  }
+  let msgs = seedMsgs();
+  let active = 'c08';
+  let clock = 0;
+  const now = () => '10:' + String(Math.min(59, ++clock)).padStart(2, '0');
+  const action = (label) => label.replace(/^\S+\s/, '').trim();
+
+  function doneLine(m) {
+    const st = store.status(m.post);
+    if (m.done) return m.done;
+    if (m.t === 'preview' || (m.post && m.buttons && m.buttons.some((b) => action(b) === 'Approve'))) {
+      if (st === 'approved' || st === 'scheduled') return { cls: 'ok', text: '✅ Approved by you' };
+      if (st === 'draft') return { cls: 'no', text: '❌ Rejected by you' };
+    }
+    return null;
+  }
+  function kbHTML(m) {
+    const d = doneLine(m);
+    if (d) return `<div class="done-line ${d.cls}">${d.text}${d.at ? ` <span class="micro muted" style="font-weight:500">· ${d.at}</span>` : ''}</div>`;
+    if (!m.buttons) return '';
+    return `<div class="kb">${m.buttons.map((b, i) => {
+      if (typeof b === 'object') return `<a class="${b.wide ? 'wide' : ''}" href="${b.href}">${b.label}</a>`;
+      const n = m.buttons.length, first = m.t === 'preview' ? 1 : 0, long = m.buttons.some((x) => typeof x === 'string' && x.length > 15);
+      const wide = long || (first && i === 0) || ((n - first) % 2 === 1 && i === n - 1) || m.wide;
+      return `<button class="${wide ? 'wide' : ''}" data-msg="${m.id}" data-act="${esc(b)}">${esc(b)}</button>`;
+    }).join('')}</div>`;
+  }
+  const tm = (at, me2) => `<div class="time">${at || ''}${me2 ? ic('check-check', 'ic-10') : ''}</div>`;
+  function msgHTML(m) {
+    if (m.t === 'sys') return `<div class="sys" data-id="${m.id}">${esc(m.text)}</div>`;
+    if (m.t === 'typing') return `<div class="bubble bot msg-in" data-id="${m.id}" style="padding:0"><span class="typing"><i></i><i></i><i></i></span></div>`;
+    if (m.t === 'me') return `<div class="bubble me ${m.fresh ? 'msg-in' : ''}" data-id="${m.id}">${esc(m.text)}${tm(m.at, true)}</div>`;
+    const fresh = m.fresh ? 'msg-in' : '';
+    if (m.t === 'report') return `<div class="bubble bot ${fresh}" data-id="${m.id}"><b>📊 ${esc(m.title)}</b>\n${m.lines.map(esc).join('\n')}\n<a class="lnk" href="17-analytics.html">${ic('file-bar-chart', 'ic-16')}Full report</a>${tm(m.at)}</div>` + kbHTML(m);
+    if (m.t === 'preview') {
+      const p = post(m.post);
+      const img = m.img || WF.postImg(p);
+      return `<div class="bubble bot media ${fresh}" data-id="${m.id}"><div style="position:relative"><img src="${img}" alt="">${p.format === 'reel' ? `<span style="position:absolute;inset:0;margin:auto;width:44px;height:44px;border-radius:50%;background:rgb(0 0 0/.5);color:#fff;display:grid;place-items:center">${ic('play')}</span>` : ''}</div>
+        <div class="cap"><b>${esc(p.title)}</b>\n${esc(m.caption || WF.caption(p))}\n<span class="micro muted">${esc(m.text)}</span>\n<a class="lnk" href="10-editor.html?id=${p.id}">${ic('external-link', 'ic-16')}Open in app</a>${tm(m.at)}</div></div>` + kbHTML(m);
+    }
+    let txt = esc(m.text).replace(/“([^”]+)”/g, (x, q) => m.quote ? `<span class="q">“${q}”</span>` : x);
+    if (m.t === 'bot' && m.post && /shorter version|new version|Here is|Here it is/.test(m.text)) txt = esc(m.text.split('\n')[0]) + `<span class="q">${esc(m.text.split('\n').slice(1).join(' ').replace(/^“|”$/g, ''))}</span>`;
+    return `<div class="bubble bot ${fresh}" data-id="${m.id}">${txt}${m.link ? `\n<a class="lnk" href="${m.href || '10-editor.html?id=' + m.link}">${ic(m.linkIc || 'external-link', 'ic-16')}${m.linkText || 'Open post'}</a>` : ''}${tm(m.at)}</div>` + kbHTML(m);
+  }
+  function renderChat(scroll = true) {
+    $('#chat').innerHTML = msgs.map(msgHTML).join('');
+    msgs.forEach((m) => { m.fresh = false; });
+    WF.icons();
+    if (scroll) { const sc = $('#scroll'); sc.style.scrollBehavior = 'auto'; sc.scrollTop = sc.scrollHeight; sc.style.scrollBehavior = ''; }
+  }
+  function push(m) { msgs.push(mk(Object.assign({ fresh: true }, m))); renderChat(); }
+  function botSay(m, delay = 1100) {
+    return new Promise((res) => {
+      const typ = mk({ t: 'typing' }); msgs.push(typ); renderChat(); $('#bot-st').textContent = 'typing…'; $('#bot-st').classList.add('typing');
+      setTimeout(() => { msgs = msgs.filter((x) => x !== typ); $('#bot-st').textContent = 'bot · ' + M.workspace.name; $('#bot-st').classList.remove('typing'); push(Object.assign({ t: 'bot', at: now() }, m)); res(); }, SHOT ? 0 : delay);
+    });
+  }
+
+  /* ---------- the app side ---------- */
+  const WHERE = { Telegram: ['send', 'var(--info-t)', 'var(--info-ink)'], Web: ['monitor', 'var(--sunken)', 'var(--ink-2)'], AI: ['sparkles', 'var(--ai-t)', 'var(--ai-ink)'], Autopilot: ['workflow', 'var(--teal-t)', 'var(--teal-ink)'] };
+  let seen = store.events().length;
+  function evHTML(e, cls = '') {
+    const w = WHERE[e.where] || WHERE.Web;
+    const p = e.post ? post(e.post) : null;
+    return `<div class="ev ${cls}"><span class="ei" style="background:${w[1]};color:${w[2]}">${ic(w[0], 'ic-16')}</span><div class="grow"><div class="small"><b>${esc(e.who)}</b> <span class="muted">via ${esc(e.where)}</span></div><div class="small mt-4">${esc(e.what)}</div>
+      ${p ? `<div class="row wrap gap-8 mt-8">${WF.statusBadge(p.status, p.changes)}<a class="btn btn-quiet btn-sm" style="height:26px;padding:0 8px" href="10-editor.html?id=${p.id}">Open post${ic('arrow-right', 'ic-16')}</a></div>` : ''}</div><span class="micro muted tnum shrink0">${esc(e.at)}</span></div>`;
+  }
+  function renderLog(flashPost) {
+    const ev = store.events(), fresh = ev.length - seen; seen = ev.length;
+    $('#log').innerHTML = ev.length ? ev.map((e, i) => evHTML(e, i < fresh ? 'is-new' : '')).join('') : `<div class="well small muted row gap-8">${ic('mouse-pointer-click', 'ic-16')}Tap a button in the chat. What it changes in the app shows up here.</div>`;
+    $('#log-count').textContent = ev.length ? ev.length + ' today' : '';
+    $('#log-old').innerHTML = M.audit.slice(0, 4).map((e) => evHTML(e, 'old')).join('');
+    $('#chat-posts').innerHTML = ['c08', 'c09'].map((id) => WF.postCard(id)).join('');
+    if (flashPost) { const c = $(`#chat-posts [data-post="${flashPost}"]`); if (c) c.classList.add('is-flash'); }
+    $$('#chat-posts .post-card').forEach((c) => c.addEventListener('click', () => { location.href = '10-editor.html?id=' + c.dataset.post; }));
+    WF.icons();
+  }
+  $('#recipients').innerHTML = M.members.filter((m) => m.telegram).map((m) => `<div class="row gap-8">${WF.avatar(m, 'sm')}<span class="small grow">${esc(m.name)}</span><span class="micro muted">${m.role}</span></div>`).join('');
+
+  /* ---------- quick replies + composer ---------- */
+  /* the language quick reply names the workspace's second caption language (from the registry) */
+  const DEF = M.workspace.defaultLanguage;
+  const otherLang = WF.captionLangs().find((l) => l.code !== DEF);
+  const QUICK = ['make it shorter', 'add the price'].concat(otherLang ? ['write it in ' + otherLang.name] : []).concat(['more emoji', 'post it at 9 pm instead']);
+  /* price detection follows the workspace currency + locale */
+  const RG = WF.region(), reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const NF = new Intl.NumberFormat(RG.locale, { style: 'currency', currency: RG.currency });
+  const CUR = NF.formatToParts(1000).find((x) => x.type === 'currency').value;
+  const priceRe = new RegExp(reEsc(CUR) + '\\s?\\d+(?:[.,]\\d+)*|\\d+(?:[.,]\\d+)*\\s?' + reEsc(CUR));
+  $('#quick').innerHTML = QUICK.map((q) => `<button class="chip" data-quick="${esc(q)}">${esc(q)}</button>`).join('');
+  function rewrite(p, q) {
+    const prod = p.product ? WF.product(p.product) : null, t = q.toLowerCase();
+    const base = WF.caption(p);
+    if (/short/.test(t)) return { cap: base.split(/(?<=[.!?])\s+/).slice(0, 2).join(' '), say: '✏️ Here is a shorter version:' };
+    if (/price|cost/.test(t)) return { cap: prod ? (priceRe.test(base) ? base.replace(priceRe, money(prod.price)) + ' (price checked ✓)' : `${money(prod.price)} · ${base}`) : base, say: '✏️ Price added and checked against your product list:' };
+    const toLang = M.languages.find((l) => l.captions && (t.includes(l.name.toLowerCase()) || t.includes(l.native.toLowerCase())));
+    if (toLang) return { cap: p[toLang.code] || base, lang: toLang.code, say: p[toLang.code] ? `✏️ Here it is in ${toLang.native}:` : `✏️ ${toLang.native} is not one of your caption languages yet. Add it in the app, then I can translate. For now:` };
+    if (/emoji/.test(t)) return { cap: '✨ ' + base + ' 💚🛍️', say: '✏️ A bit more fun:' };
+    if (/pm|time|\d\s?(am|pm)|:\d\d/.test(t)) return { time: true };
+    return { cap: base.replace(/\.\s*$/, '') + ' — ' + q.replace(/^./, (c) => c.toUpperCase()) + '.', say: '✏️ Done. New version:' };
+  }
+  async function sendText(q) {
+    q = q.trim(); if (!q) return;
+    push({ t: 'me', text: q, at: now() }); $('#msg').value = '';
+    const p = post(active);
+    store.log({ who: me.name, where: 'Telegram', what: `Asked for a change on “${p.title}”: “${q}”`, post: p.id }); renderLog(p.id);
+    const r = rewrite(p, q);
+    if (r.time) { await botSay({ text: `🕒 Moved “${p.title}” to today 21:00. Heads-up: 20:00 usually reaches about 10% more people.`, buttons: ['↩️ Keep 20:00', '👍 OK'], post: p.id }); store.log({ who: me.name, where: 'Telegram', what: `Moved “${p.title}” to today 21:00`, post: p.id }); renderLog(p.id); return; }
+    await botSay({ text: r.say + '\n“' + r.cap + '”', buttons: ['✅ Approve', '↩️ Undo', '✏️ Edit again'], post: p.id });
+  }
+  $('#composer').addEventListener('submit', (e) => { e.preventDefault(); sendText($('#msg').value); });
+  $('#quick').addEventListener('click', (e) => { const b = e.target.closest('[data-quick]'); if (b) sendText(b.dataset.quick); });
+
+  /* ---------- inline buttons ---------- */
+  const REASONS = ['Wrong product', 'Tone', 'Image', 'Timing', 'Other'];
+  async function onButton(btn) {
+    const m = msgs.find((x) => x.id === btn.dataset.msg), label = btn.dataset.act, a = action(label), pid = m.post || active;
+    const p = pid ? post(pid) : null;
+    if (p) active = p.id;
+    btn.classList.add('is-busy');
+    await new Promise((r) => setTimeout(r, SHOT ? 0 : 450));
+    const at = now();
+    switch (a) {
+      case 'Approve': {
+        store.setStatus(p.id, 'approved', me.name, 'Telegram');
+        msgs.filter((x) => x.post === p.id && x.buttons && x.buttons.some((b) => action(b) === 'Approve')).forEach((x) => { x.done = { cls: 'ok', text: '✅ Approved by you', at }; });
+        renderChat(); renderLog(p.id);
+        await botSay({ text: `👍 Done. “${p.title}” will publish ${when(p.at).toLowerCase()} on ${p.platforms.map((x) => WF.plat(x).name).join(' and ')}.` }, 700);
+        break; }
+      case 'Reject':
+        m.done = { cls: 'info', text: '❌ Rejecting… tell me why', at }; renderChat();
+        await botSay({ text: 'What was wrong? Your answer teaches the AI for next time.', buttons: REASONS.map((r) => '• ' + r), post: p.id, reason: true }, 700);
+        break;
+      case 'Edit': case 'Edit again':
+        m.done = { cls: 'info', text: '✏️ Waiting for your change', at }; renderChat();
+        await botSay({ text: `Tell me what to change in “${p.title}”. For example “make it shorter” or “add the price”.` }, 600);
+        $('#msg').focus();
+        break;
+      case 'New image': case 'New video': {
+        m.done = { cls: 'info', text: a === 'New image' ? '🖼 Making a new image…' : '🎬 Opening the video studio', at }; renderChat();
+        if (a === 'New video') { await botSay({ text: 'Videos are edited in the app.', link: p.id, href: '11-video.html', linkIc: 'clapperboard', linkText: 'Open video studio' }, 500); break; }
+        const typ = mk({ t: 'typing' }); msgs.push(typ); renderChat();
+        setTimeout(() => { msgs = msgs.filter((x) => x !== typ); push({ t: 'preview', at: now(), post: p.id, img: WF.productImg(p.product, { bg: '#E6EEF6' }), text: 'New image · same product, new background · Quality 93/100', buttons: ['✅ Approve', '🖼 New image', '↩️ Undo'] });
+          store.log({ who: 'ContentBee AI', where: 'AI', what: `Made a new image for “${p.title}” (product unchanged)`, post: p.id }); renderLog(p.id); }, SHOT ? 0 : 1600);
+        break; }
+      case 'Change time':
+        m.done = { cls: 'info', text: '🕒 Picking a time', at }; renderChat();
+        await botSay({ text: 'When should it go out?', buttons: ['⭐ Today 20:00 (best)', 'Today 21:30', 'Tomorrow 13:00', 'Tomorrow 20:30'], post: p.id, timePick: true }, 600);
+        break;
+      case 'Undo':
+        m.done = { cls: 'info', text: '↩️ Back to the earlier version', at }; renderChat();
+        store.log({ who: me.name, where: 'Telegram', what: `Undid the last change on “${p.title}”`, post: p.id }); renderLog(p.id);
+        break;
+      case 'Reconnect now':
+        m.done = { cls: 'info', text: '🔗 Link sent', at }; renderChat();
+        store.log({ who: me.name, where: 'Telegram', what: `Asked to reconnect ${accounts.find((x) => x.health !== 'ok') ? WF.plat(accounts.find((x) => x.health !== 'ok').platform).name : ''}` }); renderLog();
+        await botSay({ text: 'Here is a secure link. It opens the official login page. We never see your password.', buttons: [{ label: '🔗 Open secure link', href: '15-accounts.html', wide: true }] }, 700);
+        break;
+      case 'Remind me tomorrow':
+        m.done = { cls: 'info', text: '⏰ Reminder set for tomorrow 09:00', at }; renderChat();
+        store.log({ who: me.name, where: 'Telegram', what: 'Snoozed the reconnect reminder until tomorrow 09:00' }); renderLog();
+        break;
+      case 'Retry now':
+        m.done = { cls: 'ok', text: '🔁 Retrying…', at }; renderChat();
+        await new Promise((r) => setTimeout(r, SHOT ? 0 : 900));
+        { const o = WF.LS.get('status', {}); o[p.id] = 'published'; WF.LS.set('status', o); }
+        store.log({ who: me.name, where: 'Telegram', what: `Retried “${p.title}”. It published on the second try.`, post: p.id }); renderLog(p.id);
+        await botSay({ text: `✅ Published on ${WF.plat(p.platforms[0]).name}: “${p.title}”.`, link: p.id, href: '16-queue.html', linkText: 'See it in the queue' }, 500);
+        break;
+      default:
+        if (m.reason) { const why = label.replace(/^•\s*/, ''); m.done = { cls: 'no', text: '❌ Rejected: ' + why, at };
+          msgs.filter((x) => x.post === p.id && x.t === 'preview').forEach((x) => { x.done = { cls: 'no', text: '❌ Rejected by you', at }; });
+          store.setStatus(p.id, 'draft', me.name, 'Telegram'); store.log({ who: me.name, where: 'Telegram', what: `Reason: ${why}. Saved to the Business brain.`, post: p.id }); renderChat(); renderLog(p.id);
+          await botSay({ text: `Got it. I'll make a new version of “${p.title}” and send it before 18:00.` }, 700); break; }
+        if (m.timePick) { const t = label.replace(/^⭐\s*/, '').replace(' (best)', ''); m.done = { cls: 'ok', text: '🕒 ' + t, at };
+          store.log({ who: me.name, where: 'Telegram', what: `Moved “${p.title}” to ${t}`, post: p.id }); renderChat(); renderLog(p.id); break; }
+        m.done = { cls: 'info', text: label, at }; renderChat();
+    }
+  }
+  $('#chat').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b) onButton(b); });
+
+  /* ---------- try it ---------- */
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-try]'); if (!t) return;
+    const k = t.dataset.try;
+    if (k === 'post') { active = 'c13'; const p = post('c13'); await botSay({ t: 'preview', post: 'c13', text: `New post for ${p.platforms.map((x) => WF.plat(x).name).join(' + ')} · ${when(p.at)} · Quality ${p.score}/100`, buttons: ['✅ Approve', '✏️ Edit', '❌ Reject', '🖼 New image', '🕒 Change time'] }, 900); }
+    if (k === 'published') await botSay({ text: `✅ Published on ${igLike.map((x) => x.name).join(' and ')}: “Summer Collection is live”. First hour: 1,240 people reached.`, link: 'c07', href: '16-queue.html', linkText: 'See it live' }, 900);
+    if (k === 'report') await botSay({ text: '🌙 Today in short:\n📣 2 posts published\n👀 3,410 people reached\n✅ 1 approved on Telegram\n⏭️ Tomorrow: 2 posts (13:00, 20:30)', link: 'x', href: '17-analytics.html', linkIc: 'file-bar-chart', linkText: 'Open analytics' }, 900);
+    if (k === 'failed') { active = 'c04'; const p = post('c04'); await botSay({ text: `⚠️ “${p.title}” didn't post on ${WF.plat(p.platforms[0]).name}. ${p.failReason}`, buttons: ['🔁 Retry now', '✏️ Edit'], post: 'c04' }, 900); }
+  });
+
+  /* ---------- reset ---------- */
+  $('#reset').addEventListener('click', () => { store.reset(); msgs = seedMsgs(); clock = 0; active = 'c08'; seen = 0; renderChat(); renderLog(); WF.toast('Demo reset. Every post is back to its starting state.', 'rotate-ccw'); });
+
+  /* ---------- empty state ---------- */
+  $('#link-code').textContent = M.onboarding.code;
+  (function qr() { let h = ''; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { const f = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7; const finder = f(0, 0) || f(14, 0) || f(0, 14);
+    let on; if (finder) { const cx = x < 7 ? x : x - 14, cy = y < 7 ? y : y - 14; on = cx === 0 || cx === 6 || cy === 0 || cy === 6 || (cx > 1 && cx < 5 && cy > 1 && cy < 5); } else on = ((x * 7 + y * 13 + x * y) % 5) < 2;
+    h += `<i class="${on ? '' : 'o'}"></i>`; } $('#qr').innerHTML = h; })();
+
+  renderChat(); renderLog();
+  WF.boot();
+  const toBottom = () => { const sc = $('#scroll'); sc.style.scrollBehavior = 'auto'; sc.scrollTop = sc.scrollHeight; sc.style.scrollBehavior = ''; };
+  requestAnimationFrame(toBottom); setTimeout(toBottom, 300); if (document.fonts) document.fonts.ready.then(toBottom);
+  $$('#chat img').forEach((im) => im.addEventListener('load', toBottom));
+</script>
+</body>
+</html>

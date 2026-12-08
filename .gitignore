@@ -40,3 +40,6 @@ design/references/**/*.mp4
 
 # Claude local settings
 .claude/settings.local.json
+
+# F2 wireframe review screenshots (local only; regenerate with design/_tools/wf-shots.js)
+design/wireframes/_shots/

@@ -8,14 +8,14 @@ The chosen list, with the reasons, goes in `research-summary.md`.
 
 **Don't copy these sites. Analyse them and create a new design for ContentBee.**
 - Study *why* they work: layout rhythm, spacing, type scale, motion style, and how they tell a product story.
-- Then design ContentBee's **own original look**, made for our project and users: small business owners in Bangladesh, an AI marketing team, Telegram approvals, Facebook/Instagram publishing.
+- Then design ContentBee's **own original look**, made for our project and users: small business owners in any country, an AI marketing team, Telegram approvals, Facebook/Instagram publishing.
 - Don't reuse their logos, text, illustrations, images or exact colour palettes. Screenshots and assets saved during research are for internal analysis only and never go into the product.
 - Every design choice in `research-summary.md` and `design-system.md` should say why it fits ContentBee, not which site it came from.
 
 ## F1 result (2026-12-07, approved)
 - References captured: 10 design references + 1 functional (Telegram bot features) in `design/references/`. Start with [`design/references/README.md`](../../design/references/README.md) and the `contact-sheet-*.jpg` files.
 - [research-summary.md](research-summary.md): reference table, what we learn, user needs, gaps, things to avoid.
-- [design-plan.md](design-plan.md): direction (honey brand, warm paper palette, Bricolage Grotesque + Inter with Anek Bangla + Noto Sans Bengali), motion rules, component inventory, the layout of every page, mock data needs and the F2 wireframe plan. §10 records the decisions made at approval. The brand colour is one editable token (§2).
+- [design-plan.md](design-plan.md): direction (honey brand, warm paper palette, Bricolage Grotesque + Inter; other scripts come from market packs), motion rules, component inventory, the layout of every page, mock data needs and the F2 wireframe plan. §10 records the decisions made at approval. The brand colour is one editable token (§2).
 
 ## F1 output: design research + design plan (fill in during chunk F1)
 Save to `design/references/<site>/`:
@@ -29,7 +29,11 @@ Then write `specs/design/research-summary.md`:
 - the **ContentBee design direction**: palette, type, components and motion rules
 - **gaps**: sections or components ContentBee needs that the references don't have (e.g. calendar, approval inbox, Telegram preview, platform previews), and what the references have that ContentBee doesn't need (remove)
 
-Then write `specs/design/design-plan.md`: the design direction (personality, palette, type with Bangla support, spacing, motion), the component inventory, a layout plan for each of the 20 pages, the mock data each page needs, and the plan for the F2 wireframes. The user approves this before F2.
+Then write `specs/design/design-plan.md`: the design direction (personality, palette, type (Latin by default; scripts via market packs), spacing, motion), the component inventory, a layout plan for each of the 20 pages, the mock data each page needs, and the plan for the F2 wireframes. The user approves this before F2.
+
+## F2 result (2026-12-07, in review)
+- [design-system.md](design-system.md): tokens (editable brand scale, neutrals, meaning colours, type (scripts via market packs), spacing, radius, shadow, motion) and every component with its states.
+- [`design/wireframes/index.html`](../../design/wireframes/index.html): all 20 pages + `components.html`, clickable with Fashion Store mock data. Use the toolbar (bottom right) for dark mode, states, widths and the brand colour.
 
 ## F2 output: design system + wireframes (fill in during chunk F2)
 - `specs/design/design-system.md`: tokens (colour, type, spacing, radius, shadow, motion) and the component list with states

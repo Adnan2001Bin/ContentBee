@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Content calendar · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .cal { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--sh-sm), var(--hl); overflow: clip; }
+  .wk { display: grid; grid-template-columns: 56px repeat(7, minmax(0, 1fr)); }
+  .wk-head { position: sticky; top: var(--topbar); z-index: 4; border-radius: var(--r-lg) var(--r-lg) 0 0; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .wk-head > div { padding: 10px 8px; text-align: center; border-left: 1px solid var(--line); }
+  .wk-head > div:first-child { border-left: 0; }
+  .wk-head .dn { font: 700 22px/1 var(--f-display); margin-top: 2px; }
+  .wk-head .today .dn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--brand); color: var(--brand-on); }
+  .wk-head .ev { margin-top: 6px; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--danger-t); color: var(--danger-ink); display: inline-block; }
+  .slot { position: relative; height: 60px; border-left: 1px solid var(--line); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding: 3px; transition: background var(--d-fast); }
+  .slot.past { background: repeating-linear-gradient(-45deg, transparent 0 7px, color-mix(in srgb, var(--sunken) 70%, transparent) 7px 8px); }
+  .hr { height: 60px; font-size: 11px; color: var(--muted); text-align: right; padding: 2px 8px 0 0; border-bottom: 1px solid transparent; font-variant-numeric: tabular-nums; }
+  .slot .post-card { position: absolute; left: 4px; right: 4px; top: 3px; z-index: 2; }
+  .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--danger); z-index: 3; }
+  .now-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+  body.is-dragging .slot { background: color-mix(in srgb, var(--brand-500) calc(var(--bt, 0) * 0.32%), transparent); }
+  body.is-dragging .slot.drop-on { outline: 2px dashed var(--brand-600); outline-offset: -3px; }
+  .camp-tag { margin: 0 auto 0 6px; font-size: 10px; font-weight: 700; color: var(--brand-text); background: var(--brand-tint-2); padding: 1px 5px; border-radius: 4px; }
+  .slot .post-card .camp-tag { max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+  .mo { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .mo > .mh { padding: 10px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .mc { min-height: 118px; padding: 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; transition: background var(--d-fast); }
+  .mc:nth-child(7n) { border-right: 0; } .mc:hover { background: var(--sunken); }
+  .mc.out { opacity: .4; } .mc .d { font-weight: 700; font-size: 13px; } .mc.today .d { color: var(--brand-on); background: var(--brand); border-radius: 7px; width: 24px; height: 24px; display: grid; place-items: center; }
+  .mthumbs { display: flex; gap: 4px; flex-wrap: wrap; } .mthumbs img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; outline: 2px solid var(--status-c); outline-offset: -2px; cursor: pointer; }
+  .lst-day { display: grid; grid-template-columns: 120px 1fr; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .lst-day:last-child { border-bottom: 0; }
+  .lst-day .posts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .daypick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 12px; padding: 0 16px; }
+  .daypick button { flex: 0 0 52px; height: 62px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
+  .daypick button b { font: 700 18px/1.1 var(--f-display); color: var(--ink); }
+  .daypick button.is-on { background: var(--ink); border-color: var(--ink); color: var(--paper); } .daypick button.is-on b { color: var(--paper); }
+  .hint { position: fixed; z-index: 70; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; transition: all var(--d-slow) var(--e-enter); max-width: 560px; width: calc(100vw - 32px); }
+  .hint.is-open { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+  .gen-shimmer .slot { animation: genpulse 1.2s var(--e-standard) infinite; }
+  @keyframes genpulse { 50% { background: var(--brand-tint); } }
+  @media (max-width: 1100px) { .slot .post-card .thumb { display: none; } }
+  @media (max-width: 760px) { .lst-day { grid-template-columns: 1fr; gap: 8px; padding: 14px; } .cal-bar .chip-row { width: 100%; overflow-x: auto; flex-wrap: nowrap; } }
+</style>
+</head>
+<body>
+<main class="page" style="max-width:1440px">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">Plan</div>
+      <h1 class="page-title mt-4">Content calendar</h1>
+      <p class="sub" id="range-sub">6 – 12 April 2026 · 11 posts · Summer Collection week 1</p>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-ghost" data-open="legend-pop" style="position:relative"><i data-lucide="info"></i>Status colours</button>
+      <button class="btn btn-primary" id="gen"><i data-lucide="sparkles"></i>Generate next week</button>
+    </div>
+  </div>
+
+  <div class="cal-bar">
+    <div class="row">
+      <button class="btn btn-ghost btn-icon btn-sm" id="prev" aria-label="Previous"><i data-lucide="chevron-left"></i></button>
+      <button class="btn btn-ghost btn-sm" id="today">Today</button>
+      <button class="btn btn-ghost btn-icon btn-sm" id="next" aria-label="Next"><i data-lucide="chevron-right"></i></button>
+      <b class="small" id="range" style="margin-left:6px">6 – 12 Apr 2026</b>
+    </div>
+    <div class="seg" id="view" data-tabs="view">
+      <button data-tab="week" class="is-on"><i data-lucide="columns-3" class="ic-16"></i>Week</button>
+      <button data-tab="month"><i data-lucide="calendar" class="ic-16"></i>Month</button>
+      <button data-tab="list"><i data-lucide="list" class="ic-16"></i>List</button>
+    </div>
+    <span class="grow"></span>
+    <div class="row chip-row" id="pf-filter"></div>
+    <select class="select" id="camp" style="width:auto;height:32px;font-size:13px">
+      <option value="">All campaigns</option>
+    </select>
+  </div>
+  <p class="mnote">View switch: the segmented thumb slides (200 ms standard); the calendar body cross-fades (140 ms out, 200 ms in). Prev/next week slides the grid 24 px in the travel direction.</p>
+
+  <div data-when="error" class="cal error-state">
+    <span class="ic"><i data-lucide="calendar-x-2"></i></span><h3 class="section-title">The calendar didn't load</h3>
+    <p class="small muted">Scheduled posts still go out on time. Try again in a moment.</p><button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+  </div>
+  <div data-when="empty" class="cal">
+    <div class="wk wk-head" id="empty-head"></div>
+    <div class="empty" style="padding:72px 24px">
+      <svg class="art" viewBox="0 0 96 80"><rect x="14" y="14" width="68" height="56" rx="10" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M14 30h68" stroke="var(--line-strong)" stroke-width="2"/><path d="M48 38l9 5.2v10.4L48 59l-9-5.4V43.2z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/></svg>
+      <h3>No posts planned for this week</h3>
+      <p>Let the AI plan it from your research and products. You approve every post before it goes out.</p>
+      <button class="btn btn-primary mt-8"><i data-lucide="sparkles"></i>Generate this week</button>
+    </div>
+  </div>
+  <div data-when="default loading">
+    <div class="cal" data-pane="view:week" id="week" data-skel></div>
+    <div class="cal" data-pane="view:month" id="month" hidden></div>
+    <div class="cal" data-pane="view:list" id="list" hidden></div>
+  </div>
+  <p class="mnote">Drag a card: it lifts (scale 1.02, rotate −1.5°, shadow lg, 140 ms). Every hour cell tints by its best-time score so good hours glow honey. Drop on a weak hour: the card settles (spring 320 ms) and a hint slides up from the bottom (320 ms enter).</p>
+
+  <div class="popover" id="legend-pop" style="position:fixed;right:32px;top:150px;width:240px">
+    <div class="col gap-4" style="padding:6px" id="legend"></div>
+  </div>
+
+  <!-- drag hint -->
+  <div class="hint card pad" id="hint" role="status">
+    <div class="row gap-12">
+      <span class="badge warn" style="width:36px;height:36px;padding:0;justify-content:center"><i data-lucide="trending-down"></i></span>
+      <div class="grow small"><b id="hint-title">13:00 gets 40% less reach</b><br><span class="muted" id="hint-sub">Your audience is most active 20:00–22:00 on this day.</span></div>
+      <button class="btn btn-ghost btn-sm" id="hint-keep">Keep</button>
+      <button class="btn btn-primary btn-sm" id="hint-move">Move to 20:00</button>
+    </div>
+  </div>
+
+  <!-- side panel -->
+  <aside class="drawer" id="side" aria-label="Post details">
+    <div class="drawer-head"><div id="side-head"></div><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="drawer-body" id="side-body"></div>
+    <div class="drawer-foot" id="side-foot"></div>
+  </aside>
+
+  <!-- generate -->
+  <div class="modal" id="gen-modal" style="width:min(460px,calc(100vw - 32px))">
+    <div class="modal-body" style="padding:28px">
+      <div class="row gap-16"><div class="hex-loader"><i></i><i></i><i></i><i></i></div><div><div class="eyebrow">AI is planning</div><h3 class="section-title">Next week: 13 – 19 April</h3></div></div>
+      <div class="ai-work mt-24" id="gen-steps"></div>
+      <p class="micro muted mt-16">You can close this. We'll send the plan to Telegram when it's ready.</p>
+    </div>
+  </div>
+  <p class="mnote">Generate: modal scales in (0.96 → 1, 240 ms enter). Steps tick one by one (hexagon spins while active). When done, new idea cards fade up into the grid with a 40 ms stagger.</p>
+</main>
+
+<script>
+  WF.mountShell('08-calendar');
+  const { M, $, $$, ic, posts, post, pf, pfStack, statusBadge, when, time, store } = WF;
+  const WEEKS = [['2026-03-30', '30 Mar – 5 Apr 2026'], ['2026-04-06', '6 – 12 Apr 2026'], ['2026-04-13', '13 – 19 Apr 2026'], ['2026-04-20', '20 – 26 Apr 2026']];
+  let wi = 1, filterP = new Set(WF.enabledPlatforms().map((p) => p.id)), camp = '';
+  const moved = {}; // id → new iso
+  const at = (p) => moved[p.id] || p.at;
+  const HOURS = Array.from({ length: 15 }, (_, i) => i + 8); // 08–22
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const visible = () => posts().map((p) => Object.assign(p, { at: at(p) })).filter((p) => p.platforms.some((x) => filterP.has(x)) && (!camp || p.campaign === camp));
+  const DN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  // special days come from research (the workspace region's holiday calendar), keyed by date
+  const EVENTS = Object.fromEntries(M.research.events.map((e) => [e.date, e.name]));
+  const EV_COLOR = Object.fromEntries(M.research.events.map((e) => [e.date, e.color || 'danger']));
+  const campaign = (id) => M.campaigns.find((c) => c.id === id);
+  const tz = WF.region().tzLabel.replace(/^.*\((.*)\)$/, '$1');
+  // Instagram-style previews show the handle, others the page name (from connected accounts)
+  const who = (pid) => { const a = M.accounts.find((x) => x.platform === pid); return a ? (a.handle.startsWith('@') ? a.handle.slice(1) : a.name) : M.workspace.name; };
+
+  // platform filter from registry
+  $('#pf-filter').innerHTML = M.platforms.map((p) => p.status === 'enabled'
+    ? `<button class="chip is-on" data-pf="${p.id}">${pf(p.id)}${p.name}</button>`
+    : '').join('') + `<button class="chip soon" disabled title="${M.platforms.filter((p) => p.status !== 'enabled').map((p) => p.name).join(', ')}">+${M.platforms.filter((p) => p.status !== 'enabled').length} coming soon</button>`;
+  $('#pf-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-pf]'); if (!b) return; b.classList.toggle('is-on'); filterP.has(b.dataset.pf) ? filterP.delete(b.dataset.pf) : filterP.add(b.dataset.pf); render(); });
+  $('#camp').insertAdjacentHTML('beforeend', M.campaigns.map((c) => `<option value="${c.id}">${WF.esc(c.name)}</option>`).join(''));
+  $('#camp').addEventListener('change', (e) => { camp = e.target.value; render(); });
+  $('#legend').innerHTML = Object.keys(WF.STATUS).map((s) => `<div class="row between small" style="padding:4px 6px">${statusBadge(s)}<span class="micro muted">${{ idea: 'AI idea', draft: 'Being written', review: 'Waiting for you', approved: 'OK’d, not timed', scheduled: 'Will publish', publishing: 'Going out now', published: 'Live', failed: 'Didn’t go out', reconnect: 'Fix the account' }[s]}</span></div>`).join('');
+
+  function weekHead(start) {
+    return `<div class="micro muted" style="display:grid;place-items:end center;padding-bottom:10px" title="${WF.esc(WF.region().tzLabel)}">${tz}</div>` + DN.map((d, i) => { const iso = addDays(start, i); const n = +iso.slice(8);
+      return `<div class="${iso === '2026-04-06' ? 'today' : ''}"><div class="micro muted">${d}</div><div class="dn">${n}</div>${EVENTS[iso] ? `<span class="ev" style="background:var(--${EV_COLOR[iso]}-t);color:var(--${EV_COLOR[iso]}-ink)">${EVENTS[iso]}</span>` : ''}</div>`; }).join('');
+  }
+  function renderWeek() {
+    const start = WEEKS[wi][0], ps = visible();
+    let h = `<div class="wk wk-head">${weekHead(start)}</div><div class="wk" style="position:relative">`;
+    HOURS.forEach((hr) => {
+      h += `<div class="hr">${String(hr).padStart(2, '0')}:00</div>`;
+      DN.forEach((_, di) => {
+        const iso = addDays(start, di), key = iso + 'T' + String(hr).padStart(2, '0');
+        const bt = M.analytics.bestTime.instagram[di][hr];
+        const past = key < '2026-04-06T10';
+        const here = ps.filter((p) => p.at.slice(0, 13) === key);
+        h += `<div class="slot ${past ? 'past' : ''}" data-key="${key}" data-di="${di}" data-hr="${hr}" style="--bt:${bt}">${here.map((p) => card(p)).join('')}${key === '2026-04-06T10' ? '<span class="now-line" style="top:0"></span>' : ''}</div>`;
+      });
+    });
+    $('#week').innerHTML = h + '</div>';
+  }
+  function card(p) {
+    const html = WF.postCard(p, 'compact');
+    return html.replace('<article ', `<article draggable="${['published', 'publishing'].includes(p.status) ? 'false' : 'true'}" `).replace(/(tnum">\d\d:\d\d<\/span>)/, '$1' + (p.campaign ? `<span class="camp-tag">${campaign(p.campaign).name.split(' ')[0]}</span>` : ''));
+  }
+  function renderMonth() {
+    let h = DN.map((d) => `<div class="mh">${d}</div>`).join('');
+    const start = '2026-03-30', ps = visible();
+    for (let i = 0; i < 35; i++) {
+      const iso = addDays(start, i), here = ps.filter((p) => p.at.startsWith(iso)), out = !iso.startsWith('2026-04');
+      h += `<div class="mc ${out ? 'out' : ''} ${iso === '2026-04-06' ? 'today' : ''}"><div class="row between"><span class="d">${+iso.slice(8)}</span>${EVENTS[iso] ? `<span class="badge ${EV_COLOR[iso]}" style="height:20px;font-size:10px">${EVENTS[iso]}</span>` : ''}</div>
+        <div class="mthumbs">${here.slice(0, 3).map((p) => `<img src="${WF.postImg(p)}" data-s="${p.status}" data-post="${p.id}" title="${time(p.at)} · ${p.title}" alt="">`).join('')}${here.length > 3 ? `<span class="micro muted" style="align-self:center">+${here.length - 3}</span>` : ''}</div>
+        ${here.length ? `<span class="micro muted">${here.length} post${here.length > 1 ? 's' : ''}</span>` : ''}</div>`;
+    }
+    $('#month').innerHTML = `<div class="mo">${h}</div>`;
+  }
+  function renderList() {
+    const start = WEEKS[wi][0], ps = visible();
+    const daypick = `<div class="daypick show-m">${DN.map((d, i) => { const iso = addDays(start, i); return `<button class="${iso === '2026-04-06' ? 'is-on' : ''}" data-jump="${iso}">${d}<b>${+iso.slice(8)}</b></button>`; }).join('')}</div>`;
+    $('#list').innerHTML = `<div style="padding:12px 16px 0" class="show-m">${daypick}</div>` + DN.map((d, i) => { const iso = addDays(start, i), here = ps.filter((p) => p.at.startsWith(iso)).sort((a, b) => a.at.localeCompare(b.at));
+      return `<div class="lst-day" id="d-${iso}"><div><div class="card-title">${d} ${+iso.slice(8)} Apr</div><div class="micro muted">${here.length} post${here.length === 1 ? '' : 's'}${EVENTS[iso] ? ' · ' + EVENTS[iso] : ''}${iso === '2026-04-06' ? ' · Today' : ''}</div></div>
+        <div class="posts">${here.map((p) => WF.postCard(p)).join('') || '<div class="small muted" style="padding:10px 0">Nothing planned. <a href="10-editor.html" style="color:var(--brand-text);font-weight:600">Add a post</a></div>'}</div></div>`; }).join('');
+  }
+  function render() {
+    $('#range').textContent = WEEKS[wi][1];
+    const n = visible().filter((p) => p.at >= WEEKS[wi][0] && p.at < addDays(WEEKS[wi][0], 7)).length;
+    const evs = M.research.events.filter((e) => e.date >= WEEKS[wi][0] && e.date < addDays(WEEKS[wi][0], 7)).map((e) => e.name + ' week');
+    $('#range-sub').textContent = WEEKS[wi][1].replace(' 2026', '') + ' 2026 · ' + n + ' posts' + (wi === 1 ? ' · Summer Collection week 1' : wi === 2 ? ' · Summer Collection week 2' : '') + (evs.length ? ' · ' + evs.join(' · ') : '');
+    renderWeek(); renderMonth(); renderList(); WF.icons();
+  }
+  $('#empty-head').innerHTML = weekHead('2026-04-13');
+  $('#prev').onclick = () => { if (wi > 0) { wi--; render(); } };
+  $('#next').onclick = () => { if (wi < WEEKS.length - 1) { wi++; render(); } };
+  $('#today').onclick = () => { wi = 1; render(); };
+  document.addEventListener('click', (e) => { const j = e.target.closest('[data-jump]'); if (j) { $$('.daypick button').forEach((b) => b.classList.toggle('is-on', b === j)); const el = document.getElementById('d-' + j.dataset.jump); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+
+  // open side panel
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-post]'); if (!c || e.target.closest('.drawer')) return;
+    openSide(c.dataset.post);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.post-card')) openSide(e.target.dataset.post); });
+  function openSide(id) {
+    const p = Object.assign(post(id), { at: moved[id] || post(id).at });
+    $('#side-head').innerHTML = `<div class="row gap-8">${statusBadge(p.status, p.changes)}${p.campaign ? `<span class="badge brand">${p.step || ''} · ${WF.esc(campaign(p.campaign).name)}</span>` : ''}</div><h3 class="section-title mt-8">${p.title}</h3><div class="small muted">${when(p.at)} · ${WF.FORMAT[p.format][0]}</div>`;
+    const pv = (pid) => { const pl = WF.plat(pid); return `<div class="pv mt-12"><div class="pv-head"><span class="ws-logo" style="background:${M.workspace.color};width:28px;height:28px;font-size:11px;border-radius:50%">FS</span><div class="grow"><div class="who">${who(pid)}</div><div class="sub">${pl.name} preview</div></div>${pf(pid)}</div>
+      ${p.format !== 'text' ? `<div class="pv-media" style="aspect-ratio:${p.format === 'reel' || p.format === 'story' ? '9/12' : pid === 'instagram' ? '4/5' : '1/1'}"><img src="${WF.postImg(p)}" alt="" style="width:100%;height:100%;object-fit:cover"></div>` : ''}
+      <div class="pv-cap" style="padding-top:10px">${WF.caption(p)}</div></div>`; };
+    $('#side-body').innerHTML = `${p.failReason ? `<div class="alert ${p.status === 'reconnect' ? 'warn' : 'danger'} mb-16"><i data-lucide="alert-triangle"></i><div class="alert-body small">${p.failReason}</div></div>` : ''}
+      ${p.note ? `<div class="alert info mb-16"><i data-lucide="info"></i><div class="alert-body small">${p.note}</div></div>` : ''}
+      <div class="seg" data-tabs="sidepv">${p.platforms.map((x, i) => `<button data-tab="${x}" class="${i ? '' : 'is-on'}">${pf(x)}${WF.plat(x).name}</button>`).join('')}</div>
+      ${p.platforms.map((x, i) => `<div data-pane="sidepv:${x}" ${i ? 'hidden' : ''}>${pv(x)}</div>`).join('')}
+      <div class="well mt-16 small"><div class="row between"><span class="muted">Quality check</span><b>${p.score ? p.score + ' / 100' : 'Not checked yet'}</b></div><div class="row between mt-8"><span class="muted">Pillar</span><b>${p.pillar}</b></div><div class="row between mt-8"><span class="muted">Product</span><b>${p.product ? WF.product(p.product).name + ' · ' + WF.money(WF.product(p.product).price) : '—'}</b></div></div>
+      <div class="grid g2 mt-16" style="gap:8px">
+        <button class="btn btn-ghost btn-sm" data-toast="Pick a new time on the calendar or drag the card" data-icon="move">${ic('move', 'ic-16')}Move</button>
+        <button class="btn btn-ghost btn-sm" data-toast="Duplicated as a draft" data-icon="copy">${ic('copy', 'ic-16')}Duplicate</button>
+        <button class="btn btn-danger-ghost btn-sm" data-close data-toast="Post deleted · Undo" data-icon="trash-2">${ic('trash-2', 'ic-16')}Delete</button>
+        <a class="btn btn-ghost btn-sm" href="12-approvals.html">${ic('history', 'ic-16')}History</a>
+      </div>`;
+    $('#side-foot').innerHTML = (p.status === 'review' && !p.changes ? `<button class="btn btn-primary" id="side-approve">${ic('check')}Approve</button>` : '') + `<a class="btn btn-ink" href="10-editor.html${p.id !== 'c08' ? '?id=' + p.id : ''}">${ic('pen-line')}Edit in studio</a>`;
+    const ap = $('#side-approve'); if (ap) ap.onclick = () => { store.setStatus(id, 'approved', M.members[0].name); WF.close('side'); WF.toast('Approved · ' + when(p.at)); render(); };
+    WF.open('side'); WF.icons();
+  }
+
+  // drag to move with best-time hint
+  let dragId = null, lastDrop = null;
+  document.addEventListener('dragstart', (e) => { const c = e.target.closest('.post-card'); if (!c) return; dragId = c.dataset.post; c.classList.add('is-dragging'); document.body.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; });
+  document.addEventListener('dragend', () => { document.body.classList.remove('is-dragging'); $$('.is-dragging').forEach((x) => x.classList.remove('is-dragging')); $$('.drop-on').forEach((x) => x.classList.remove('drop-on')); });
+  document.addEventListener('dragover', (e) => { const s = e.target.closest('.slot'); if (!s || s.classList.contains('past')) return; e.preventDefault(); $$('.drop-on').forEach((x) => x !== s && x.classList.remove('drop-on')); s.classList.add('drop-on'); });
+  document.addEventListener('drop', (e) => {
+    const s = e.target.closest('.slot'); if (!s || !dragId) return; e.preventDefault();
+    const orig = post(dragId).at; moved[dragId] = s.dataset.key + ':' + (moved[dragId] || orig).slice(14, 16);
+    const di = +s.dataset.di, hr = +s.dataset.hr, sc = M.analytics.bestTime.instagram[di][hr];
+    const best = HOURS.reduce((b, h2) => (M.analytics.bestTime.instagram[di][h2] > M.analytics.bestTime.instagram[di][b] ? h2 : b), 20);
+    lastDrop = { id: dragId, di, best, key: s.dataset.key };
+    render();
+    if (sc < 60 && best !== hr) {
+      const less = Math.round((1 - sc / M.analytics.bestTime.instagram[di][best]) * 100);
+      $('#hint-title').textContent = String(hr).padStart(2, '0') + ':00 gets about ' + less + '% less reach';
+      $('#hint-sub').textContent = 'Your audience is most active around ' + best + ':00 on ' + DN[di] + 'day.'.replace('Monday', 'Monday');
+      $('#hint-move').textContent = 'Move to ' + best + ':00';
+      $('#hint').classList.add('is-open');
+    } else WF.toast('Moved to ' + DN[di] + ' ' + String(hr).padStart(2, '0') + ':00', 'move');
+    dragId = null;
+  });
+  $('#hint-keep').onclick = () => $('#hint').classList.remove('is-open');
+  $('#hint-move').onclick = () => { const k = lastDrop.key.slice(0, 11) + String(lastDrop.best).padStart(2, '0'); moved[lastDrop.id] = k + ':00'; $('#hint').classList.remove('is-open'); render(); WF.toast('Moved to ' + lastDrop.best + ':00, the best time that day', 'sparkles'); };
+
+  // generate next week
+  const GSTEPS = ['Reading this week’s research', 'Checking stock (2 items out of stock are skipped)', 'Planning 10 posts around the Summer Collection and the Mother’s Day teaser', 'Writing captions in ' + WF.captionLangs().map((l) => l.name).join(' and '), 'Picking the best times'];
+  $('#gen').onclick = () => {
+    let i = 0; WF.open('gen-modal'); $('#week').classList.add('gen-shimmer');
+    const draw = () => { $('#gen-steps').innerHTML = GSTEPS.map((s, k) => `<div class="ai-step ${k < i ? 'done' : k === i ? 'active' : ''}"><span class="n">${k < i ? ic('check', 'ic-10') : ''}</span>${s}</div>`).join(''); WF.icons(); };
+    draw(); const t = setInterval(() => { i++; draw(); if (i > GSTEPS.length) { clearInterval(t); WF.close('gen-modal'); $('#week').classList.remove('gen-shimmer'); wi = 2; render(); WF.toast('Next week is planned: 10 posts waiting for your review', 'sparkles'); } }, 900);
+  };
+
+  // mobile defaults to list
+  if (matchMedia('(max-width: 760px)').matches) { $('[data-tab="list"]').click(); }
+  render();
+  WF.boot();
+</script>
+</body>
+</html>

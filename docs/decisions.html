@@ -319,7 +319,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
 <section class="sec" id="s-general" data-noedit>
   <div class="sec-head"><span class="num">✎</span><h2>General notes for Claude</h2></div>
   <p class="sec-sub">Anything that isn't tied to one decision: new ideas, changes, things to avoid, priorities. Also editable from 📝 Notes on any page.</p>
-  <textarea id="gen-notes" style="width:100%;min-height:130px;font:14px var(--f-body);color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:12px 14px;resize:vertical" placeholder="e.g. Add WhatsApp as a notification channel. Keep the first release small. Use Bangla captions by default…"></textarea>
+  <textarea id="gen-notes" style="width:100%;min-height:130px;font:14px var(--f-body);color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:12px 14px;resize:vertical" placeholder="e.g. Add WhatsApp as a notification channel. Keep the first release small. Add French captions for our Canadian clients…"></textarea>
 </section>
 
 <div id="groups"></div>
@@ -400,9 +400,9 @@ window.CB_DECISIONS = [
    q:"Which launch market and language?",
    why:"Affects language models, payment gateways and research sources.",
    opts:[
-    {v:"bd", l:"Bangladesh first, Bangla + English", d:"Local payments (bKash/SSLCommerz), Bangla captions, Facebook-heavy market.", rec:true},
-    {v:"global", l:"Global, English only", d:"Stripe payments, English content, broader competition."},
-    {v:"sa", l:"South Asia multi-language", d:"Bangla, Hindi, Urdu, English; more research coverage needed."}]},
+    {v:"intl", l:"International, with market packs", d:"Decided 2026-12-07. English interface, captions in 7 languages, any currency, card payments. Local markets (e.g. Bangladesh: Bangla, BDT, local wallets, holidays) are added later as market packs.", rec:true},
+    {v:"bd", l:"Bangladesh first, Bangla + English", d:"Local payments (bKash/SSLCommerz), Bangla captions, Facebook-heavy market. Now planned as a later market pack."},
+    {v:"global", l:"Global, English only", d:"Stripe payments, English content, broader competition."}]},
   {id:"prod-pricing", group:"Product & market", where:"wireframes.html#s-billing",
    q:"How is it priced?",
    why:"Image and video generation have real per-unit cost.",
@@ -513,7 +513,7 @@ window.CB_DECISIONS = [
    q:"Voiceover in videos?",
    why:"",
    opts:[
-    {v:"optional", l:"Optional AI voiceover (Bangla/English)", d:"Off by default; toggle per video.", rec:true},
+    {v:"optional", l:"Optional AI voiceover (in the caption languages)", d:"Off by default; toggle per video.", rec:true},
     {v:"none", l:"No voiceover in v1", d:"Text overlays and subtitles only."},
     {v:"always", l:"Always add voiceover", d:"More engaging, more cost."}]},
 
@@ -559,7 +559,7 @@ window.CB_DECISIONS = [
    q:"Which platforms ship in the first release?",
    why:"Every platform needs its own app review; each one adds weeks.",
    opts:[
-    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"Decided 2026-12-07. One Meta app review covers both; biggest market in Bangladesh.", rec:true},
+    {v:"meta", l:"Facebook Pages + Instagram first, then add others", d:"Decided 2026-12-07. One Meta app review covers both; the biggest platforms for small shops in most markets.", rec:true},
     {v:"five", l:"Facebook, Instagram, LinkedIn, YouTube, TikTok", d:"Broader launch, longer before release."},
     {v:"all", l:"All 8 platforms", d:"Including X, Pinterest, Threads."}]},
   {id:"pb-method", group:"Publishing", where:"architecture.html#s-publish",

@@ -68,7 +68,7 @@ Each reference folder `design/references/<site>/` holds `screenshots/` (fold + f
 |---|---|
 | **Small business owners** (online sellers, restaurants, salons, gyms); busy, not marketers | One clear primary action per screen; plain words ("Waiting for you", not "Pending review"); Home starts with "Needs you"; every AI result has a one-line "why" |
 | **Many work from a phone**, between customers, on mid-range Android phones and sometimes slow mobile data | Mobile-first layouts at 390px, bottom tab bar, big touch targets (min 44px), bottom sheets instead of modals, skeletons instead of spinners, light pages (no canvas sequences, no video autoplay on mobile data), approvals on Telegram |
-| **Bangla + English** | Bangla fonts chosen for UI and display, Bangla line-height rules, EN/বাং toggle everywhere, captions edited per language, no text in images that can't be translated, ৳ prices with Bangla or Latin digits |
+| **Bangla + English** *(superseded 2026-12-07: ContentBee is international; this becomes part of a future Bangladesh market pack, see `../product/markets.md`)* | Bangla fonts chosen for UI and display, Bangla line-height rules, EN/বাং toggle everywhere, captions edited per language, no text in images that can't be translated, ৳ prices with Bangla or Latin digits |
 | **Low design skill** | The AI does the design; the owner chooses (A/B captions, tone cards, template cards) instead of building; brand kit is set once with live previews |
 | **Nervous about AI posting alone** | Approval mode is the default; honest research labels; quality-gate checklist before anything goes out; audit trail; a big "Pause all" |
 | **Agencies** with many clients | Workspace switcher with counts per client; the current client's name always visible so nothing is posted to the wrong account |
@@ -78,7 +78,7 @@ Each reference folder `design/references/<site>/` holds `screenshots/` (fold + f
 | Gap | How we will design it |
 |---|---|
 | **Telegram-style chat approval** (Buffer shows comment threads; no one shows approving from a chat app) | A phone-frame chat simulator with preview cards and inline buttons, plus a live "what happened in the app" log; tapping updates the post everywhere with a visible flash |
-| **Bangla typography in a SaaS UI** | Our own type rules (fonts, line-height, no tracking, no uppercase eyebrows, larger body) and testing every component with real Bangla strings |
+| **Bangla typography in a SaaS UI** *(superseded 2026-12-07: moves to a future Bangladesh market pack)* | Our own type rules (fonts, line-height, no tracking, no uppercase eyebrows, larger body) and testing every component with real Bangla strings |
 | **Honest research labels** (VERIFIED / ESTIMATED / AI SUGGESTION) | Three labels with distinct icon + colour + word, a "Why?" drawer with sources on every finding |
 | **Platform previews that follow the manifest** | Preview frames and limits generated from each platform's manifest (ratios, caption length, clickable links), with "Coming soon" platforms visible but disabled |
 | **Quality gate before publishing** | A score ring + checklist component reused in editor, approvals and Telegram |

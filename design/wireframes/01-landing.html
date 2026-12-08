@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee · Your AI marketing team (landing wireframe)</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  /* ===== marketing shell (shared by 01/02/03; candidate for wf.css) ===== */
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  .mk { overflow-x: clip; }
+  .mk-wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+  .mk-wrap.wide { max-width: 1320px; }
+  .mk-sec { padding: 64px 0; position: relative; }
+  .mk-sec.tight { padding-top: 40px; }
+  .mk-sec.sec-tint { padding: 112px 0; margin: 32px 0; background: linear-gradient(var(--paper), var(--sunken) 18%, var(--sunken) 82%, var(--paper)); }
+  .sec-head { max-width: 760px; margin-bottom: 56px; }
+  .sec-head.center { margin-left: auto; margin-right: auto; text-align: center; }
+  .sec-head .h2 { margin-top: 14px; }
+  .sec-head .lead { margin-top: 18px; }
+  .mk-nav { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--paper) 80%, transparent); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid transparent; transition: border-color var(--d-base) var(--e-standard); }
+  .mk-nav.is-scrolled { border-bottom-color: var(--line); }
+  .mk-nav .in { height: 68px; display: flex; align-items: center; gap: 28px; }
+  .mk-links { display: flex; gap: 2px; }
+  .mk-links a { padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--ink-2); transition: background var(--d-fast), color var(--d-fast); }
+  .mk-links a:hover, .mk-links a.is-on { background: var(--sunken); color: var(--ink); }
+  .mk-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .mk-menu-btn { display: none; }
+  .mk-lang .btn { gap: 6px; }
+  .mk-foot { border-top: 1px solid var(--line); padding: 64px 0 40px; background: var(--paper); }
+  .mk-foot .cols { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 32px; }
+  .mk-foot h4 { font: 600 13px/18px var(--f-text); color: var(--ink); margin-bottom: 12px; }
+  .mk-foot ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 14px; color: var(--muted); }
+  .mk-foot ul a:hover { color: var(--ink); }
+  .mk-foot .base { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .menu-links a { display: flex; align-items: center; justify-content: space-between; padding: 14px 4px; border-bottom: 1px solid var(--line); font: 600 18px/1.2 var(--f-display); }
+  @media (max-width: 1024px) { .mk-wide-only { display: none !important; } .mk-menu-btn { display: inline-flex; } .mk-foot .cols { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 1100px) { .mk-sec { padding: 48px 0; } }
+  @media (max-width: 760px) { .mk-sec { padding: 32px 0; } .mk-sec.tight { padding-top: 24px; } .mk-sec.sec-tint { padding: 64px 0; margin: 16px 0; } .mk-wrap { padding: 0 20px; } .sec-head { margin-bottom: 36px; } .lead { font-size: 18px; line-height: 28px; } .mk-nav .in { height: 60px; } }
+
+  /* ===== hero ===== */
+  .hero { position: relative; padding: 72px 0 40px; text-align: center; overflow: hidden; }
+  .hero .hex-bg { position: absolute; inset: 0; -webkit-mask-image: radial-gradient(70% 60% at 50% 30%, #000 30%, transparent 75%); mask-image: radial-gradient(70% 60% at 50% 30%, #000 30%, transparent 75%); pointer-events: none; }
+  .hero .dawn-glow { left: 50%; top: 380px; transform: translateX(-50%); }
+  .pill-ann { display: inline-flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px 0 5px; border-radius: var(--r-full); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-xs), var(--hl); font-size: 13px; font-weight: 500; color: var(--ink-2); transition: border-color var(--d-fast); }
+  .pill-ann:hover { border-color: var(--line-strong); }
+  .hero h1 { max-width: 980px; margin: 26px auto 0; }
+  .hero h1 .tone { display: block; }
+  .hero .lead { max-width: 640px; margin: 22px auto 0; }
+  .hero-ctas { display: flex; justify-content: center; gap: 12px; margin-top: 34px; flex-wrap: wrap; }
+  .trust { display: flex; justify-content: center; gap: 8px 22px; flex-wrap: wrap; margin-top: 22px; font-size: 13px; color: var(--muted); }
+  .trust span { display: inline-flex; align-items: center; gap: 6px; }
+  .trust svg { color: var(--ok); width: 16px !important; height: 16px !important; }
+  .h-in { animation: heroIn var(--d-hero) var(--e-enter) both; animation-delay: calc(var(--i, 0) * 80ms); }
+  @keyframes heroIn { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } }
+  body.wf-shot .h-in, body.wf-shot .st-el { animation: none !important; }
+
+  /* hero stage: design canvas 1300 × 620, scaled to fit on desktop/tablet. The pieces sit side by side (no piece covers another's content) */
+  .stage { position: relative; margin: 56px auto 0; max-width: 1200px; height: calc(620px * var(--s, 1)); text-align: left; }
+  .stage-in { position: absolute; left: 50%; top: 0; width: 1300px; height: 620px; transform: translateX(-50%) scale(var(--s, 1)); transform-origin: top center; }
+  .st-el { position: absolute; animation: stageIn var(--d-hero) var(--e-enter) both; animation-delay: calc(240ms + var(--i, 0) * 120ms); }
+  @keyframes stageIn { from { opacity: 0; transform: translateY(28px); } }
+  .st-win { left: 258px; top: 0; width: 770px; height: 540px; }
+  .st-phone { left: 1042px; top: 20px; }
+  .st-phone .phone { transform: scale(.86); transform-origin: top left; }
+  .st-ig { left: 0; top: 150px; width: 236px; }
+  .st-chip1 { left: 0; top: 66px; }
+  .st-chip2 { left: 520px; top: 560px; }
+  .float { animation: float 6s ease-in-out infinite; }
+  .float.d2 { animation-delay: -3s; }
+  @keyframes float { 50% { transform: translateY(-6px); } }
+  body.wf-shot .float { animation: none; }
+  .fchip { display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh-md), var(--hl); font-size: 13px; white-space: nowrap; }
+  .fchip .ib { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+  .fchip .ring { width: 34px; height: 34px; } .fchip .ring::before { inset: 3px; } .fchip .ring span { font-size: 11px; }
+
+  /* window chrome + mini app */
+  .win { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--sh-lg), var(--hl); overflow: hidden; display: flex; flex-direction: column; }
+  .win-bar { height: 38px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .win-bar .d { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+  .win-url { margin: 0 auto; height: 22px; padding: 0 12px; border-radius: 7px; background: var(--surface); font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .win-url svg { width: 12px !important; height: 12px !important; }
+  .win-body { flex: 1; min-height: 0; display: flex; }
+  .mside { width: 54px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--paper); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; }
+  .mside .mk-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); position: relative; }
+  .mside .mk-ic.is-on { background: var(--surface); color: var(--brand-text); box-shadow: var(--sh-xs), inset 0 0 0 1px var(--line); }
+  .mside .mk-ic .count { position: absolute; top: -3px; right: -5px; min-width: 16px; height: 16px; font-size: 9.5px; padding: 0 4px; }
+  .mside .logo .mark { width: 24px; height: 26px; margin-bottom: 8px; }
+  .mmain { flex: 1; min-width: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; flex: 1; min-height: 0; }
+  .wk-col { display: flex; flex-direction: column; gap: 6px; border-radius: 12px; padding: 6px; background: var(--sunken); min-width: 0; overflow: hidden; }
+  .wk-col.today { background: color-mix(in srgb, var(--brand-500) 9%, var(--sunken)); box-shadow: inset 0 0 0 1px var(--brand-tint-2); }
+  .wk-h { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 4px; font-size: 11px; color: var(--muted); }
+  .wk-h b { font: 700 16px/1 var(--f-display); color: var(--ink); }
+  .today .wk-h b { color: var(--brand-text); }
+  .mc { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 6px 6px 6px 9px; box-shadow: var(--sh-xs); overflow: hidden; }
+  .mc::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--status-c); }
+  .mc .t { font-size: 11px; font-weight: 600; line-height: 1.3; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .mc img { width: 100%; height: 46px; object-fit: cover; border-radius: 6px; margin-top: 5px; }
+  .mc .pf { width: 15px; height: 15px; border-radius: 4px; } .mc .pf svg { width: 10px !important; height: 10px !important; }
+
+  /* telegram phone */
+  .tg-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; border-bottom: 1px solid var(--line); background: var(--surface); flex-shrink: 0; }
+  .tg-av { width: 34px; height: 34px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--brand); color: var(--brand-on); display: grid; place-items: center; flex-shrink: 0; }
+  .tg-av svg { width: 16px !important; height: 16px !important; }
+  .tg-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  .bubble.media img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; }
+  .bubble b { font-weight: 600; }
+  .kb button.hot { background: var(--brand); color: var(--brand-on); box-shadow: var(--glow); }
+  .kb button.tapped { transform: scale(.96); background: var(--brand-600); color: var(--brand-on); }
+  .phone .screen { background: var(--sunken); }
+
+  /* platform strip */
+  .pstrip { padding: 36px 0 8px; }
+  .ps-label { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+  .ps-mask { overflow: hidden; }
+  .ps-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .ps-row.copy { display: none; }
+  .ps-item { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; white-space: nowrap; box-shadow: var(--sh-xs), var(--hl); }
+  .ps-item.soon { background: transparent; box-shadow: none; border-style: dashed; color: var(--muted); font-weight: 500; }
+  .ps-item .badge { height: 20px; font-size: 11px; padding: 0 7px; }
+  .ps-row { align-items: center; }
+  .ps-sep { width: 1px; height: 28px; background: var(--line-strong); margin: 0 10px; }
+  .ps-soon-l { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin-right: 4px; white-space: nowrap; }
+  .ps-soon { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px dashed var(--line-strong); font-size: 13.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+
+  /* problems → solutions */
+  .flips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .flip { position: relative; height: 188px; padding: 0; border: 0; background: none; text-align: left; perspective: 1100px; }
+  .flip-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform var(--d-slower) var(--e-enter); }
+  @media (hover: hover) { .flip:hover .flip-in { transform: rotateY(180deg); } }
+  .flip.is-flipped .flip-in { transform: rotateY(180deg); }
+  .flip-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: var(--r-xl); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .flip-front { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-sm), var(--hl); }
+  .flip-back { transform: rotateY(180deg); background: var(--brand-tint); border: 1px solid var(--brand-tint-2); }
+  .flip-face .q { font: 600 19px/1.3 var(--f-display); letter-spacing: -0.01em; }
+  .flip-front .q { color: var(--ink-2); }
+  .flip-back .q { font-size: 17px; line-height: 1.35; }
+  .flip-face .ib { flex-shrink: 0; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--sunken); color: var(--muted); }
+  .flip-back .ib { background: var(--brand); color: var(--brand-on); }
+  .flip-face .hint { margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
+  .flip-back .hint { color: var(--brand-text); font-weight: 600; }
+
+  /* weekly loop */
+  .loop-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; }
+  .lstep { position: relative; min-height: 46vh; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 24px 0 24px 32px; border-left: 2px solid var(--line); opacity: .36; cursor: pointer; transition: opacity var(--d-slow) var(--e-standard); }
+  .lstep::before { content: ''; position: absolute; left: -2px; top: 0; bottom: 0; width: 2px; background: var(--brand); transform: scaleY(0); transform-origin: top; transition: transform var(--d-slower) var(--e-enter); }
+  .lstep.is-on { opacity: 1; } .lstep.is-on::before { transform: scaleY(1); }
+  .lstep:hover { opacity: .8; } .lstep.is-on:hover { opacity: 1; }
+  .hexn { width: 36px; height: 40px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: grid; place-items: center; background: var(--sunken); font: 700 15px/1 var(--f-display); color: var(--ink-2); flex-shrink: 0; transition: background var(--d-base), color var(--d-base); }
+  .is-on .hexn, .lcard .hexn { background: var(--brand); color: var(--brand-on); }
+  .lstep .h3 { font-size: 26px; line-height: 32px; }
+  .lstep p { color: var(--ink-2); max-width: 420px; }
+  .loop-panel-col { position: relative; }
+  .loop-panel { position: sticky; top: 112px; height: 560px; }
+  .loop-panel .meta { position: absolute; top: -34px; left: 4px; right: 4px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .ldots { display: flex; gap: 5px; } .ldots i { width: 18px; height: 4px; border-radius: 4px; background: var(--line-strong); transition: background var(--d-base), width var(--d-base) var(--e-enter); } .ldots i.is-on { background: var(--brand); width: 30px; }
+  .lscr { position: absolute; inset: 0; opacity: 0; transform: translateY(14px) scale(.985); transition: opacity var(--d-slow) var(--e-enter), transform var(--d-slower) var(--e-enter); pointer-events: none; }
+  .lscr.is-on { opacity: 1; transform: none; pointer-events: auto; }
+  .lscr > .win { height: 100%; }
+  .scr-body { flex: 1; min-height: 0; padding: 20px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .loop-cards { display: none; }
+  .lcard { flex: 0 0 min(86%, 520px); scroll-snap-align: start; display: flex; flex-direction: column; gap: 14px; }
+  .lcard .win { height: 452px; }
+  .lcard .scr-body { zoom: .86; }
+  .swipe-dots { display: none; justify-content: center; gap: 6px; margin-top: 8px; }
+  .swipe-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); transition: all var(--d-base) var(--e-enter); } .swipe-dots i.is-on { width: 22px; border-radius: 6px; background: var(--brand); }
+  .tile-mini { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .mixbar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; gap: 2px; }
+  .kpi-s { padding: 12px; border-radius: 12px; background: var(--sunken); }
+  .kpi-s .n { font: 700 26px/1.1 var(--f-display); letter-spacing: -0.02em; }
+
+  /* bento */
+  .bento-mk { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .bt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--sh-sm), var(--hl); padding: 26px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; position: relative; transition: transform var(--d-base) var(--e-standard), box-shadow var(--d-base) var(--e-standard); }
+  .bt:hover { transform: translateY(-2px); box-shadow: var(--sh-md), var(--hl); }
+  .bt h3 { font: 600 21px/1.25 var(--f-display); letter-spacing: -0.01em; }
+  .bt p.d { color: var(--muted); font-size: 14px; line-height: 21px; max-width: 460px; }
+  .bt .ui { margin-top: auto; }
+  .bt-ic { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--brand-tint-2); color: var(--brand-text); }
+  .cap-box { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); padding: 16px; font-size: 15px; line-height: 1.6; min-height: 112px; transition: opacity var(--d-base); }
+  .swatch-d { width: 22px; height: 22px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+  .banned { text-decoration: line-through; text-decoration-color: var(--danger); color: var(--muted); }
+  .reel { width: 132px; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; position: relative; flex-shrink: 0; box-shadow: var(--sh-md); background: #222; }
+  .reel img { width: 100%; height: 100%; object-fit: cover; }
+  .reel .segs { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 3px; } .reel .segs i { flex: 1; height: 3px; border-radius: 3px; background: rgb(255 255 255 / .45); } .reel .segs i.on { background: #fff; }
+  .reel::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgb(0 0 0 / .55)); }
+  .reel .txt { z-index: 1; position: absolute; left: 10px; right: 10px; bottom: 14px; color: #fff; font: 700 14px/1.2 var(--f-display); text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+  .scenes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .scenes span { aspect-ratio: 9 / 14; border-radius: 8px; overflow: hidden; } .scenes img { width: 100%; height: 100%; object-fit: cover; }
+  .variants { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .variants .pimg { border-radius: 12px; }
+  .heat-wrap .heat { gap: 2px; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); font-size: 10px; }
+  .heat-wrap .heat > span:not(.c) { overflow: visible; white-space: nowrap; } .heat-wrap .heat .c { border-radius: 3px; }
+
+  /* approve from phone */
+  .appr-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
+  .appr-phone { display: flex; justify-content: center; position: relative; }
+  .appr-phone .dawn-glow { width: 520px; height: 420px; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: .22; }
+  .msg-in { animation: msgIn var(--d-slow) var(--e-enter) both; }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  .mode-card { padding: 28px; }
+  .mode-flow { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+  .mf { flex: 1 1 120px; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: var(--sunken); font-size: 13px; line-height: 1.4; position: relative; }
+  .mf .ib { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--surface); box-shadow: var(--sh-xs); }
+  .mf.you { background: var(--brand-tint); box-shadow: inset 0 0 0 1px var(--brand-tint-2); }
+  .mf.you .ib { background: var(--brand); color: var(--brand-on); }
+  .mf.ai .ib { background: var(--ai-t); color: var(--ai-ink); }
+  .mode-pane { animation: msgIn var(--d-slow) var(--e-enter); }
+  .plat-mode { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); } .plat-mode:last-child { border-bottom: 0; }
+  .plat-mode .seg button { height: 26px; font-size: 12px; padding: 0 10px; }
+
+  /* journey */
+  .journey { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; position: relative; }
+  .journey::before { content: ''; position: absolute; left: 20px; right: calc(100% / 7 - 20px); top: 19px; height: 2px; background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 12px); }
+  .jn { position: relative; display: flex; flex-direction: column; gap: 12px; }
+  .jn .jdot { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--line-strong); color: var(--ink-2); position: relative; z-index: 1; }
+  .jn.done .jdot { border-color: var(--brand); background: var(--brand-tint); color: var(--brand-text); }
+  .jn.last .jdot { border-color: var(--ok); background: var(--ok-t); color: var(--ok-ink); }
+  .jn .card { flex: 1; padding: 12px; border-radius: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 176px; }
+  .jn .when { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .jn .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 9px; }
+
+  /* use cases */
+  .uc { padding: 24px; display: flex; flex-direction: column; gap: 14px; border-radius: var(--r-xl); }
+  .uc .top { display: flex; align-items: center; gap: 12px; }
+  .uc .ib { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; }
+  .uc ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--ink-2); }
+  .uc li { display: flex; gap: 8px; } .uc li svg { color: var(--ok); width: 16px !important; height: 16px !important; margin-top: 2px; }
+  .uc .ex { margin-top: auto; padding: 10px 12px; border-radius: 12px; background: var(--sunken); font-size: 13px; }
+
+  /* pricing teaser */
+  .plan { padding: 28px; border-radius: var(--r-xl); display: flex; flex-direction: column; gap: 16px; position: relative; }
+  .plan.pop { border: 1.5px solid var(--brand); box-shadow: var(--sh-md), 0 0 0 4px var(--brand-tint); }
+  .plan .price { font: 700 44px/1 var(--f-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .plan .per { font-size: 14px; color: var(--muted); font-weight: 500; }
+  .tick { animation: tick var(--d-base) var(--e-enter); }
+  @keyframes tick { from { opacity: 0; transform: translateY(-8px); } }
+  .plan ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 14px; }
+  .plan li { display: flex; gap: 8px; align-items: flex-start; } .plan li svg { color: var(--ok); width: 16px !important; height: 16px !important; margin-top: 2px; }
+  .free-tag { color: var(--ok-ink); background: var(--ok-t); }
+
+  /* faq */
+  .faq-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; }
+  .faq-grid .acc > button { font-size: 17px; }
+  .faq-grid .acc > button svg { color: var(--muted); }
+
+  /* final CTA band */
+  .cta-band { position: relative; border-radius: var(--r-2xl); background: var(--dawn); overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; min-height: 420px; color: #1A1712; }
+  .cta-band::after { content: ''; position: absolute; inset: 0; background: radial-gradient(60% 80% at 20% 20%, rgb(255 255 255 / .35), transparent 70%); pointer-events: none; }
+  [data-theme="dark"] .cta-band { filter: saturate(.92) brightness(.94); }
+  .cta-band .hex-bg { position: absolute; inset: 0; opacity: .9; }
+  .cta-band .txt { position: relative; z-index: 1; padding: 64px; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+  .cta-band .txt p { color: rgb(26 23 18 / .78); font-size: 18px; line-height: 28px; max-width: 480px; }
+  .cta-band .ph { position: relative; z-index: 1; align-self: end; height: 380px; overflow: hidden; }
+  .cta-band .ph .phone { margin-top: 30px; transform: rotate(-4deg); }
+  .cta-band .ph .tg-body { justify-content: flex-start; } /* the band crops the phone's bottom, so the message sits at the top */
+  .btn-on-dawn { background: #1A1712; color: #FBF9F4; } .btn-on-dawn:hover { background: #2B2720; }
+  .btn-ghost-dawn { background: rgb(255 255 255 / .45); color: #1A1712; border-color: rgb(26 23 18 / .15); } .btn-ghost-dawn:hover { background: rgb(255 255 255 / .65); }
+
+  /* demo modal */
+  .video-ph { aspect-ratio: 16 / 9; border-radius: 16px; background: radial-gradient(120% 120% at 20% 0, color-mix(in srgb, var(--brand-500) 30%, #1A1712), #1A1712 60%); display: grid; place-items: center; position: relative; overflow: hidden; color: #F4F1EA; }
+  .video-ph .play { width: 72px; height: 72px; border-radius: 50%; background: var(--brand); color: var(--brand-on); display: grid; place-items: center; box-shadow: var(--glow); }
+
+  /* responsive */
+  @media (max-width: 1100px) {
+    .flips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bento-mk > * { grid-column: span 6 !important; }
+    .bento-mk > .full-t { grid-column: span 12 !important; }
+    .appr-grid { grid-template-columns: 1fr; }
+    .faq-grid { grid-template-columns: 1fr; gap: 24px; }
+    .cta-band { grid-template-columns: 1fr; } .cta-band .ph { display: none; }
+  }
+  @media (min-width: 761px) and (max-width: 1024px) { .display-xl { font-size: 60px; line-height: 64px; } }
+  @media (max-width: 1024px) {
+    .loop-grid { display: none; }
+    .loop-cards { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 24px; margin: 0 -24px; padding: 4px 24px 18px; scrollbar-width: none; }
+    .loop-cards::-webkit-scrollbar { display: none; }
+    .swipe-dots { display: flex; }
+    .journey { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 24px; margin: 0 -24px; padding: 0 24px 12px; scrollbar-width: none; }
+    .journey::before { left: 40px; right: auto; width: 1600px; }
+    .jn { flex: 0 0 210px; scroll-snap-align: start; }
+  }
+  @media (max-width: 760px) {
+    .hero { padding-top: 44px; }
+    /* phone: pieces stack instead of overlapping (phone, then the two status chips; the Instagram card repeats the phone's post, so it is hidden) */
+    .stage { height: auto; margin-top: 40px; }
+    .stage-in { position: static; width: 100%; height: auto; transform: none; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .st-el { position: static; }
+    .st-win, .st-ig { display: none; }
+    .st-phone .phone { transform: none; }
+    .st-chip1 { order: 2; } .st-chip2 { order: 3; }
+    .ps-mask { -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+    .ps-track { display: flex; width: max-content; animation: marquee 40s linear infinite; }
+    .ps-track:hover { animation-play-state: paused; }
+    .ps-row { flex-wrap: nowrap; padding-right: 10px; } .ps-row.copy { display: flex; }
+    body.wf-shot .ps-track { animation: none; }
+    .flips { gap: 10px; } .flip { height: 168px; } .flip-face { padding: 16px; border-radius: 18px; } .flip-face .q { font-size: 16px; }
+    .bento-mk > * { grid-column: span 12 !important; }
+    .bt { padding: 20px; }
+    .loop-cards, .journey { margin: 0 -20px; padding-left: 20px; padding-right: 20px; scroll-padding: 0 20px; }
+    .flips { grid-template-columns: 1fr; } .flip { height: 92px; }
+    .flip-face { flex-direction: row; align-items: center; gap: 14px; padding: 14px 16px; }
+    .flip-face .hint { margin: 0 0 0 auto; font-size: 0; gap: 0; }
+    .flip-back .q { font-size: 15px; } .flip-front .q { font-size: 16px; }
+    .hero-ctas .btn { width: 100%; }
+    .st-chip1 .micro, .st-chip2 .micro { display: none; }
+    .st-chip1 { top: 40px; }
+    .appr-phone { margin-bottom: 52px; }
+    .mf { flex: none; flex-direction: row; align-items: center; gap: 12px; }
+    .appr-phone .phone { transform: scale(.9); transform-origin: top center; margin-bottom: -60px; }
+    .mode-card { padding: 20px; }
+    .mode-flow { flex-direction: column; }
+    .plan { padding: 22px; }
+    .cta-band .txt { padding: 36px 24px; }
+    .mk-foot .cols { grid-template-columns: 1fr 1fr; } .mk-foot .brandcol { grid-column: span 2; }
+  }
+  @keyframes marquee { to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .ps-track, .float { animation: none !important; } .flip-in { transition: none; } }
+</style>
+</head>
+<body>
+<div class="mk">
+<div id="nav-slot"></div>
+
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="hex-bg"></div>
+  <div class="dawn-glow"></div>
+  <div class="mk-wrap wide" style="position:relative">
+    <a href="#approve" class="pill-ann h-in" style="--i:0"><span class="badge solid-brand">New</span><span>Captions in <span data-capn></span> languages + Telegram approvals</span><i data-lucide="arrow-right" class="ic-16"></i></a>
+    <h1 class="display-xl two-tone h-in" style="--i:1">Your AI marketing team. <span class="tone">You just approve.</span></h1>
+    <p class="lead h-in" style="--i:2">ContentBee researches, plans and makes your <span data-plats></span> posts, in the languages your customers speak. You approve each one on Telegram with one tap, or let Autopilot post for you.</p>
+    <div class="hero-ctas h-in" style="--i:3">
+      <a class="btn btn-primary btn-xl" href="03-login.html?mode=signup"><span>Start free</span><i data-lucide="arrow-right"></i></a>
+      <button class="btn btn-ghost btn-xl" data-open="demo"><i data-lucide="play-circle"></i><span>Watch the 60-second demo</span></button>
+    </div>
+    <div class="trust h-in" style="--i:4">
+      <span><i data-lucide="check-circle-2"></i>No card needed</span>
+      <span><i data-lucide="check-circle-2"></i><span data-plats></span></span>
+      <span><i data-lucide="check-circle-2"></i><span data-captxt>Captions in 7 languages</span></span>
+      <span><i data-lucide="check-circle-2"></i>Official APIs, never your password</span>
+    </div>
+    <span class="mnote">Hero entrance: pill, headline, sub, CTAs and trust line fade up 16 px with blur 6→0 (700 ms, ease-enter), 80 ms stagger. Runs once on load.</span>
+
+    <div class="stage" id="stage">
+      <div class="stage-in">
+        <div class="st-el st-win" style="--i:0" id="hero-win"></div>
+        <div class="st-el st-ig" style="--i:2"><div class="float" id="hero-ig"></div></div>
+        <div class="st-el st-phone" style="--i:1" id="hero-phone"></div>
+        <div class="st-el st-chip1" style="--i:3"><div class="fchip float d2" id="chip1"></div></div>
+        <div class="st-el st-chip2" style="--i:4"><div class="fchip float" id="chip2"></div></div>
+      </div>
+    </div>
+    <span class="mnote">Product composition: calendar window rises 28 px + fades (700 ms, ease-enter) 240 ms after the headline; phone +120 ms, Instagram card +240 ms, chips after. Then the floating chips and card bob ±6 px on a 6 s ease-in-out loop (off with reduced motion). The ✅ Approve button carries the brand glow.</span>
+  </div>
+</section>
+
+<!-- ============ PLATFORM STRIP ============ -->
+<section class="pstrip" aria-label="Platforms">
+  <div class="mk-wrap wide">
+    <p class="ps-label">Posts through the official APIs of</p>
+    <div class="ps-mask"><div class="ps-track" id="pstrip"></div></div>
+    <div style="text-align:center"><span class="mnote">Desktop: static row. Mobile: marquee, 40 s linear loop, pauses on hover/touch and when off-screen. Coming-soon platforms are greyscale with a dashed border.</span></div>
+  </div>
+</section>
+
+<!-- ============ PROBLEMS ============ -->
+<section class="mk-sec" id="problems">
+  <div class="mk-wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Sound familiar?</span>
+      <h2 class="h2 two-tone">Running the shop or running the page? <span class="tone">Now you can do both.</span></h2>
+      <p class="lead">Tap a problem to see how ContentBee handles it.</p>
+    </div>
+    <div class="flips" id="flips"></div>
+    <span class="mnote">Card flips on hover (desktop) or tap (touch): rotateY 0→180° in 480 ms, ease-enter. Tapping again flips back. Reduced motion: instant swap. Cards reveal with a 60 ms stagger.</span>
+  </div>
+</section>
+
+<!-- ============ WEEKLY LOOP ============ -->
+<section class="mk-sec tight" id="how">
+  <div class="mk-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">How it works</span>
+      <h2 class="h2 two-tone">One loop, every week. <span class="tone">It gets better each time.</span></h2>
+      <p class="lead">Set it up once in about 6 minutes. After that, ContentBee runs the week and checks with you before anything goes out.</p>
+    </div>
+    <div class="loop-grid">
+      <div class="loop-steps" id="lsteps"></div>
+      <div class="loop-panel-col">
+        <div class="loop-panel" id="lpanel">
+          <div class="meta"><span id="lmeta">Step 1 of 7</span><span class="ldots" id="ldots"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="loop-cards" id="lcards"></div>
+    <div class="swipe-dots" id="lcdots"></div>
+    <span class="mnote">Pinned scroll story (no scroll-jacking): the right panel is sticky; as each step crosses the middle of the screen, the step's left rule fills (480 ms, ease-enter) and the panel cross-fades to its screen (opacity 320 ms + 14 px rise, ease-enter). Clicking a step scrolls it to the centre. ≤1024 px: swipeable cards with scroll-snap and dot indicator.</span>
+  </div>
+</section>
+
+<!-- ============ FEATURE BENTO ============ -->
+<section class="mk-sec sec-tint" id="features">
+  <div class="mk-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Features</span>
+      <h2 class="h2 two-tone">Everything a small shop needs. <span class="tone">Nothing it doesn't.</span></h2>
+    </div>
+    <div class="bento-mk" id="bento"></div>
+    <span class="mnote">Tiles reveal on scroll (480 ms, 60 ms stagger). Hover: lift 2 px, shadow sm→md (200 ms). The caption-language switch (English · Español · Both, from the workspace languages) cross-fades the caption (200 ms). Heatmap cells fade in row by row (40 ms stagger).</span>
+  </div>
+</section>
+
+<!-- ============ APPROVE FROM YOUR PHONE ============ -->
+<section class="mk-sec" id="approve">
+  <div class="mk-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Approve from your phone</span>
+      <h2 class="h2 two-tone">Approve between customers. <span class="tone">On Telegram, in one tap.</span></h2>
+    </div>
+    <div class="appr-grid">
+      <div class="appr-phone reveal">
+        <div class="dawn-glow"></div>
+        <div id="appr-phone" style="position:relative"></div>
+      </div>
+      <div class="col gap-16 reveal" style="--i:1">
+        <div class="card mode-card">
+          <div class="row between wrap" style="gap:12px">
+            <div><div class="section-title">How should posts go out?</div><div class="small muted">Flip it to see the difference. You can change it any time.</div></div>
+            <div class="seg" id="mode-seg" role="tablist"><button class="is-on" data-mode="approval"><i data-lucide="hand" class="ic-16"></i>Approval</button><button data-mode="autopilot"><i data-lucide="plane" class="ic-16"></i>Autopilot</button></div>
+          </div>
+          <div id="mode-pane" class="mt-24"></div>
+        </div>
+        <div class="row gap-8 small muted"><i data-lucide="pause-circle" class="ic-16"></i>Pause all posting with one tap, from the app or from Telegram.</div>
+      </div>
+    </div>
+    <span class="mnote">Chat plays when the phone is 30% in view: the preview arrives, the ✅ Approve key presses (80 ms scale .96), then "Approved" and "Published ✓" bubbles slide up (320 ms, ease-enter) 900 ms apart. "Replay" restarts it. Mode switch: segment thumb slides (140 ms); the pane fades up 10 px (320 ms).</span>
+  </div>
+</section>
+
+<!-- ============ ONE POST, START TO FINISH ============ -->
+<section class="mk-sec tight" id="journey">
+  <div class="mk-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">One post, start to finish</span>
+      <h2 class="h2 two-tone">From a photo on Monday morning <span class="tone">to a lesson for next week.</span></h2>
+      <p class="lead" id="journey-lead"></p>
+    </div>
+    <div class="journey" id="journey-row"></div>
+    <span class="mnote">Nodes reveal left to right on scroll (480 ms, 60 ms stagger); the dashed line draws behind them (700 ms). Mobile: horizontal swipe with scroll-snap.</span>
+  </div>
+</section>
+
+<!-- ============ USE CASES ============ -->
+<section class="mk-sec" id="shops">
+  <div class="mk-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Made for shops like yours</span>
+      <h2 class="h2 two-tone">Built for small businesses everywhere. <span class="tone">Website, DMs, in store.</span></h2>
+    </div>
+    <div class="grid g4" id="usecases"></div>
+  </div>
+</section>
+
+<!-- ============ PRICING TEASER ============ -->
+<section class="mk-sec tight" id="pricing">
+  <div class="mk-wrap">
+    <div class="row between wrap mb-24" style="align-items:flex-end;gap:20px">
+      <div class="sec-head reveal" style="margin-bottom:0">
+        <span class="eyebrow">Pricing</span>
+        <h2 class="h2 two-tone">Simple monthly prices. <span class="tone">Start free, no card.</span></h2>
+      </div>
+      <div class="row gap-12 reveal"><div class="seg" id="bill-seg"><button class="is-on" data-period="month">Monthly</button><button data-period="year">Yearly</button></div><span class="badge ok">2 months free</span></div>
+    </div>
+    <div class="grid g3" id="plans" style="gap:16px"></div>
+    <div class="row mt-24" style="justify-content:center"><a class="btn btn-ghost btn-lg" href="02-pricing.html">Compare all plans<i data-lucide="arrow-right"></i></a></div>
+    <p class="small muted mt-12" style="text-align:center" id="plans-note"></p>
+    <span class="mnote">Monthly ↔ Yearly: the price slides down 8 px + fades in (200 ms, ease-enter); "per month" text swaps with it.</span>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="mk-sec tight" id="faq">
+  <div class="mk-wrap">
+    <div class="faq-grid">
+      <div class="reveal">
+        <span class="eyebrow">FAQ</span>
+        <h2 class="h2 mt-12">Questions owners ask us</h2>
+        <p class="muted mt-16">Still unsure? Send us a message and a real person will reply.</p>
+        <button class="btn btn-ghost mt-24" data-toast="Opens a support chat (mock)" data-icon="message-circle"><i data-lucide="message-circle"></i>Ask a question</button>
+      </div>
+      <div id="faq-list" class="reveal" style="--i:1"></div>
+    </div>
+    <span class="mnote">Accordion: the body expands with a grid-rows 0fr→1fr transition (320 ms, ease-enter); the + icon rotates 45° (200 ms).</span>
+  </div>
+</section>
+
+<!-- ============ FINAL CTA ============ -->
+<section style="padding:0 0 96px">
+  <div class="mk-wrap">
+    <div class="cta-band reveal">
+      <div class="hex-bg"></div>
+      <div class="txt">
+        <h2 class="display-l" style="color:#1A1712">Your next week of posts is 6 minutes away.</h2>
+        <p>Tell ContentBee about your shop, add three product photos and connect your Page. Your first plan is ready before your tea gets cold.</p>
+        <div class="row wrap gap-12 mt-8">
+          <a class="btn btn-on-dawn btn-xl" href="03-login.html?mode=signup">Start free<i data-lucide="arrow-right"></i></a>
+          <a class="btn btn-ghost-dawn btn-xl" href="03-login.html">Log in</a>
+        </div>
+        <span class="small" style="color:rgb(26 23 18 / .7)">No card needed · Cancel any time</span>
+      </div>
+      <div class="ph" id="cta-phone"></div>
+    </div>
+    <span class="mnote">Band reveals on scroll (480 ms). The phone tilts −4° and rises 24 px into place as the band enters (700 ms, ease-enter). The dawn gradient is used here, in the hero glow, and nowhere else on the page.</span>
+  </div>
+</section>
+
+<div id="foot-slot"></div>
+</div>
+
+<!-- demo video modal -->
+<div class="modal" id="demo" role="dialog" aria-label="60-second demo" style="width:min(860px,calc(100vw - 32px))">
+  <div class="modal-head"><h3 class="section-title">ContentBee in 60 seconds</h3><button class="btn btn-quiet btn-icon btn-sm" data-close aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="modal-body">
+    <div class="video-ph"><div class="hex-bg" style="position:absolute;inset:0;opacity:.5"></div><div class="col" style="align-items:center;position:relative"><span class="play"><i data-lucide="play" class="ic-24"></i></span><span class="small mt-8" style="opacity:.8">Video placeholder · Fashion Store's first week</span></div></div>
+    <div class="row wrap gap-8 mt-16"><span class="chip">0:00 Set up</span><span class="chip">0:12 The plan</span><span class="chip">0:24 A post is made</span><span class="chip">0:38 Approve on Telegram</span><span class="chip">0:50 Results</span></div>
+  </div>
+</div>
+
+<!-- mobile menu -->
+<aside class="drawer" id="mk-menu" aria-label="Menu">
+  <div class="drawer-head"><a class="logo" href="01-landing.html"><span class="mark"><i data-lucide="sparkle"></i></span>ContentBee</a><button class="btn btn-quiet btn-icon btn-sm" data-close aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="drawer-body">
+    <nav class="menu-links" id="menu-links"></nav>
+    <div class="row between mt-24"><span class="small muted">Language</span><span class="row gap-4 small"><i data-lucide="globe" class="ic-16"></i>English <span class="muted">· more coming</span></span></div>
+  </div>
+  <div class="drawer-foot" style="justify-content:stretch"><a class="btn btn-ghost grow" href="03-login.html">Log in</a><a class="btn btn-primary grow" href="03-login.html?mode=signup">Start free</a></div>
+</aside>
+
+<script>
+  const { M, $, $$, ic, pf, pfStack, money, planMoney, plat, enabledPlatforms, postImg, productImg, post, posts, rlabel, ring, time } = WF;
+  const shot = !!WF.qs.get('shot');
+  const EN = enabledPlatforms(), SOON = M.platforms.filter((p) => p.status !== 'enabled');
+  const platNames = EN.map((p) => p.name).join(' and ');
+  const CAPN = M.languages.filter((l) => l.captions).length;   // caption languages in the registry
+  const LANGS = WF.captionLangs();                              // this workspace's caption languages (English · Español)
+  const ME = M.members[0].name.split(' ')[0];
+
+  /* ---------- marketing nav + footer (shared pattern for 01/02/03) ---------- */
+  /* interface language: English only for now (globe button + small menu) */
+  const langMenu = (id, cls = '', up = false) => `<div class="mk-lang ${cls}" style="position:relative"><button class="btn btn-quiet btn-sm" data-open="${id}" title="Language" aria-haspopup="true">${ic('globe', 'ic-16')}EN</button>
+    <div class="popover" id="${id}" style="right:0;${up ? 'bottom' : 'top'}:calc(100% + 6px);width:220px">${M.languages.filter((l) => l.ui).map((l) => `<div class="menu-item"><span class="grow">${l.native}</span>${ic('check', 'ic-16')}</div>`).join('')}<div class="micro muted" style="padding:4px 10px 6px">More languages coming</div></div></div>`;
+  function mkNav(active) {
+    const links = [['01-landing.html#how', 'How it works'], ['01-landing.html#features', 'Features'], ['02-pricing.html', 'Pricing', 'pricing'], ['01-landing.html#faq', 'FAQ']];
+    $('#menu-links').innerHTML = links.map(([h, l]) => `<a href="${h}" data-close-menu>${l}${ic('arrow-up-right', 'ic-16')}</a>`).join('');
+    return `<header class="mk-nav" id="mk-nav"><div class="mk-wrap wide in">
+      <a class="logo" href="01-landing.html"><span class="mark">${ic('sparkle')}</span>ContentBee</a>
+      <nav class="mk-links mk-wide-only">${links.map(([h, l, k]) => `<a href="${h}" class="${k === active ? 'is-on' : ''}">${l}</a>`).join('')}</nav>
+      <div class="mk-right">
+        ${langMenu('mk-lang-pop', 'mk-wide-only')}
+        <button class="btn btn-quiet btn-icon btn-sm" data-mk-theme aria-label="Light or dark">${ic('moon')}</button>
+        <a class="btn btn-quiet btn-sm hide-m" href="03-login.html">Log in</a>
+        <a class="btn btn-primary btn-sm" href="03-login.html?mode=signup">Start free</a>
+        <button class="btn btn-ghost btn-icon btn-sm mk-menu-btn" data-open="mk-menu" aria-label="Menu">${ic('menu')}</button>
+      </div></div></header>`;
+  }
+  function mkFoot() {
+    return `<footer class="mk-foot"><div class="mk-wrap wide">
+      <div class="cols">
+        <div class="brandcol col gap-12"><a class="logo" href="01-landing.html"><span class="mark">${ic('sparkle')}</span>ContentBee</a>
+          <p class="small muted" style="max-width:280px">The AI marketing assistant for small businesses everywhere.</p>
+          <div class="row gap-8 mt-8">${EN.map((p) => `<a href="#" aria-label="ContentBee on ${p.name}" class="btn btn-ghost btn-icon btn-sm">${ic(p.icon, 'ic-16')}</a>`).join('')}</div></div>
+        <div><h4>Product</h4><ul><li><a href="01-landing.html#how">How it works</a></li><li><a href="01-landing.html#features">Features</a></li><li><a href="02-pricing.html">Pricing</a></li><li><a href="01-landing.html#faq">FAQ</a></li></ul></div>
+        <div><h4>Company</h4><ul><li><a href="#">About</a></li><li><a href="#">Contact</a></li><li><a href="#">Help centre</a></li><li><a href="#">Status</a></li></ul></div>
+        <div><h4>Legal</h4><ul><li><a href="#">Terms</a></li><li><a href="#">Privacy</a></li><li><a href="#">Data deletion</a></li><li><a href="#">Refunds</a></li></ul></div>
+      </div>
+      <div class="base"><span class="small muted">© 2026 ContentBee · Prices in ${M.billing.currency} · ${M.billing.localNote}</span>
+        <div class="row gap-8"><span class="small muted">Language</span>${langMenu('foot-lang-pop', '', true)}</div></div>
+    </div></footer>`;
+  }
+  function fillPlats() { $$('[data-plats]').forEach((el) => { el.textContent = platNames; }); $$('[data-capn]').forEach((el) => { el.textContent = CAPN; }); $$('[data-captxt]').forEach((el) => { el.textContent = `Captions in ${CAPN} languages`; }); }
+  $('#nav-slot').outerHTML = mkNav('home');
+  $('#foot-slot').outerHTML = mkFoot();
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-mk-theme]')) WF.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    if (e.target.closest('[data-close-menu]')) WF.closeAll();
+  });
+  addEventListener('scroll', () => $('#mk-nav').classList.toggle('is-scrolled', scrollY > 8), { passive: true });
+
+  /* ---------- shared bits ---------- */
+  const WEEK = ['2026-04-06', '2026-04-07', '2026-04-08', '2026-04-09', '2026-04-10', '2026-04-11', '2026-04-12'];
+  const DN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const winBar = (url) => `<div class="win-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="win-url">${ic('lock')}${url}</span><span style="width:46px"></span></div>`;
+  const miniCard = (p, img) => `<div class="mc" data-s="${p.status}"><div class="row between"><span class="micro muted tnum" style="font-size:10.5px">${time(p.at)}</span>${pfStack(p.platforms)}</div><div class="t">${p.title}</div>${img && p.product ? `<img src="${postImg(p)}" alt="">` : ''}</div>`;
+  function weekGrid(withImg = true, days = 7) {
+    return `<div class="wk" style="grid-template-columns:repeat(${days},minmax(0,1fr))">${WEEK.slice(0, days).map((d, i) => {
+      const ps = posts().filter((p) => p.at.startsWith(d)).sort((a, b) => (a.at < b.at ? -1 : 1));
+      return `<div class="wk-col ${i === 0 ? 'today' : ''}"><div class="wk-h"><span>${DN[i]}</span><b>${6 + i}</b></div>${ps.map((p, j) => miniCard(p, withImg && j < 2)).join('')}</div>`; }).join('')}</div>`;
+  }
+  const statusbar = `<div class="statusbar"><span>10:00</span><span class="row gap-4">${ic('signal', 'ic-16')}${ic('wifi', 'ic-16')}${ic('battery-full', 'ic-16')}</span></div>`;
+  const tgHead = `<div class="tg-head">${ic('chevron-left')}<span class="tg-av">${ic('sparkle')}</span><div class="grow"><div class="small" style="font-weight:700">ContentBee</div><div class="micro muted">bot · ${M.workspace.name}</div></div>${ic('more-vertical', 'ic-16')}</div>`;
+  const phone = (body) => `<div class="phone"><div class="screen"><span class="notch"></span>${statusbar}${tgHead}<div class="tg-body chat-bg"><div class="chat" style="padding:10px">${body}</div></div></div></div>`;
+  const c08 = post('c08'), ig = plat(c08.platforms[0]), c08p = WF.product(c08.product);
+  const igAcc = M.accounts.find((a) => a.platform === ig.id) || { handle: M.workspace.name };
+  const capOf = (p, l) => WF.caption(p, l.code);
+  const previewBubble = (p, extra = '') => `<div class="bubble bot media"><img src="${postImg(p)}" alt=""><div class="cap"><b>New post for ${plat(p.platforms[0]).name}</b> · today ${time(p.at)}<div class="clamp2 mt-4">${WF.caption(p)}</div><div class="micro muted mt-4">Quality ${p.score}/100 · all checks passed</div><div class="time">09:30</div></div></div>${extra}`;
+  const kb = (hot) => `<div class="kb"><button class="wide ${hot ? 'hot' : ''}" data-tg-approve>✅ Approve</button><button>✏️ Edit</button><button>❌ Reject</button></div>`;
+
+  /* ---------- hero composition ---------- */
+  $('#hero-win').innerHTML = `<div class="win" style="height:100%">${winBar('app.contentbee.example/calendar')}
+    <div class="win-body">
+      <div class="mside"><span class="logo"><span class="mark">${ic('sparkle')}</span></span>
+        ${[['house'], ['calendar-days', 1], ['inbox', 0, 3], ['send'], ['chart-column'], ['settings']].map(([n, on, c]) => `<span class="mk-ic ${on ? 'is-on' : ''}">${ic(n)}${c ? `<b class="count">${c}</b>` : ''}</span>`).join('')}</div>
+      <div class="mmain">
+        <div class="row between"><div><div style="font:650 19px/1.2 var(--f-display)">This week</div><div class="micro muted">6 – 12 April · ${M.workspace.name} · 14 posts planned</div></div>
+          <div class="row gap-8"><span class="seg"><button class="is-on" style="height:24px;font-size:12px">Week</button><button style="height:24px;font-size:12px">Month</button></span><span class="btn btn-primary btn-sm" style="height:28px">${ic('plus', 'ic-16')}Create</span></div></div>
+        ${weekGrid(true)}
+      </div></div></div>`;
+  $('#hero-phone').innerHTML = phone(`<span class="sys">Today</span>
+    <div class="bubble bot">☀️ Good morning, ${ME}! 2 posts need you today.<div class="time">08:00</div></div>
+    ${previewBubble(c08)}${kb(true)}`);
+  $('#hero-ig').innerHTML = `<div class="pv" style="box-shadow:var(--sh-lg),var(--hl)">
+      <div class="pv-head">${pf(ig.id)}<div class="grow"><div class="who">${igAcc.handle.replace('@', '')}</div><div class="sub">${M.workspace.city}, ${WF.region().country}</div></div>${ic('more-horizontal', 'ic-16')}</div>
+      <div class="pv-media"><img src="${productImg('p2')}" alt="" style="width:100%;aspect-ratio:1;object-fit:cover"></div>
+      <div class="pv-actions">${ic('heart', 'ic-20')}${ic('message-circle', 'ic-20')}${ic('send', 'ic-20')}<span class="grow"></span>${ic('bookmark', 'ic-20')}</div>
+      <div class="pv-cap"><b>${igAcc.handle.replace('@', '')}</b> ${capOf(c08, LANGS[0]).split('.')[0]}.${LANGS.slice(1).map((l) => `<div class="mt-4" style="color:var(--ink-2)">${capOf(c08, l).split('.')[0]}.</div>`).join('')}</div></div>`;
+  $('#chip1').innerHTML = `${ring(92)}<div><b>Quality 92/100</b><div class="micro muted">Price, photo and tone checked</div></div>`;
+  $('#chip2').innerHTML = `<span class="ib" style="background:var(--ok-t);color:var(--ok-ink)">${ic('check', 'ic-16')}</span><div><b>Published on ${plat(post('c06').platforms[0]).name}</b><div class="micro muted">“${post('c06').title}” · ${time(post('c06').at)}</div></div>`;
+  function fitStage() { const st = $('#stage'); if (innerWidth <= 760) { st.style.removeProperty('--s'); return; } st.style.setProperty('--s', Math.min(1, st.clientWidth / 1300)); }
+  fitStage(); addEventListener('resize', fitStage);
+
+  /* ---------- platform strip (from the registry) ---------- */
+  const psItems = EN.map((p) => `<span class="ps-item">${pf(p.id, 'lg')}${p.name}<span class="badge ok">${ic('check', 'ic-10')}Live</span></span>`).join('')
+    + `<span class="ps-sep"></span><span class="ps-soon-l">Coming soon</span>` + SOON.map((p) => `<span class="ps-soon">${pf(p.id)}${p.name}</span>`).join('');
+  $('#pstrip').innerHTML = `<div class="ps-row">${psItems}</div><div class="ps-row copy" aria-hidden="true">${psItems}</div>`;
+
+  /* ---------- problems → solutions ---------- */
+  const PROBS = [
+    ['help-circle', 'I never know what to post', 'calendar-check', 'A weekly plan from real research, ready every Monday at 08:00'],
+    ['palette', 'I don’t have a designer', 'image-plus', 'On-brand images made from your own product photos'],
+    ['pen-off', 'Writing captions takes forever', 'languages', `Captions in ${CAPN} languages, in your shop’s tone`],
+    ['clock-alert', 'I post when I remember, not when people look', 'clock', 'Scheduled for the hours your customers are online'],
+    ['clapperboard', 'Reels feel impossible', 'clapperboard', 'Short reels from your photos, with licensed music'],
+    ['shield-alert', 'I’m scared the AI will post something wrong', 'shield-check', 'Nothing goes out without your OK, unless you choose Autopilot'],
+    ['tag', 'Prices get mixed up in posts', 'badge-check', 'Every caption is checked against your real product price'],
+    ['circle-help', 'I can’t tell what’s working', 'trending-up', 'A weekly report that says what worked, and changes next week’s plan']];
+  $('#flips').innerHTML = PROBS.map(([i1, q, i2, a], i) => `<button class="flip reveal ${shot && (i === 1 || i === 5) ? 'is-flipped' : ''}" style="--i:${i}" aria-label="${q}">
+    <span class="flip-in"><span class="flip-face flip-front"><span class="ib">${ic(i1)}</span><span class="q">“${q}”</span><span class="hint">${ic('rotate-cw', 'ic-16')}Tap to see the fix</span></span>
+    <span class="flip-face flip-back"><span class="ib">${ic(i2)}</span><span class="q">${a}</span><span class="hint">${ic('sparkle', 'ic-16')}ContentBee does this</span></span></span></button>`).join('');
+  document.addEventListener('click', (e) => { const f = e.target.closest('.flip'); if (f) f.classList.toggle('is-flipped'); });
+
+  /* ---------- weekly loop ---------- */
+  const fs = M.workspace;
+  const STEPS = [
+    { t: 'Set up', d: 'Tell ContentBee about your shop, your tone and your products. Connect your Page with the official login. About 6 minutes.', url: 'brand', body: () => `
+      <div class="row gap-12"><span class="ws-logo" style="background:${fs.color};width:44px;height:44px;border-radius:12px;font-size:15px">${fs.initials}</span><div class="grow"><div class="card-title">${fs.name}</div><div class="micro muted">${fs.city} · ${fs.hours.split(',')[0]}</div></div><span class="badge ok">${ic('check', 'ic-10')}Business brain ready</span></div>
+      <p class="small ink2 clamp2">${fs.about}</p>
+      <div class="row wrap gap-8"><span class="small muted" style="width:52px">Tone</span>${['Friendly', 'Elegant', 'Playful', 'Professional'].map((t, i) => `<span class="chip ${i === 0 ? 'is-on' : ''}" style="height:26px">${t}</span>`).join('')}</div>
+      <div class="row gap-8"><span class="small muted" style="width:52px">Colours</span>${fs.colors.map((c) => `<span class="swatch-d" style="background:${c}"></span>`).join('')}<span class="grow"></span><span class="small muted">Languages</span>${LANGS.map((l) => `<span class="badge" title="${l.name}">${l.code.toUpperCase()}</span>`).join('')}</div>
+      <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${['p1', 'p2', 'p3', 'p5'].map((id) => { const p = WF.product(id); return `<div><div class="pimg"><img src="${productImg(id)}" alt=""></div><div class="micro mt-4 truncate" style="font-weight:600">${p.name}</div><div class="micro muted">${money(p.price)}</div></div>`; }).join('')}</div>
+      <div class="row gap-8 small muted" style="margin-top:auto">${pfStack(EN.map((p) => p.id))}Connected with the official login · we never see your password</div>` },
+    { t: 'Research', d: 'Every week it checks trends, holidays, your competitors and your own results. Every finding is labelled Verified, Estimated or AI suggestion.', url: 'research', body: () => `
+      <div class="tile-mini" style="background:var(--brand-tint);border-color:var(--brand-tint-2)"><div class="row between">${rlabel('verified')}<span class="micro muted">Top opportunity</span></div><div class="card-title mt-8">${M.research.top.title}</div><div class="micro muted mt-4">Source: ${M.research.top.source}</div></div>
+      ${M.research.findings.slice(1, 4).map((f) => `<div class="tile-mini"><div class="row between">${rlabel(f.label)}<span class="micro muted">${f.tab}</span></div><div class="small mt-8" style="font-weight:600">${f.title}</div><div class="micro muted mt-4">${f.source}</div></div>`).join('')}` },
+    { t: 'Plan', d: 'Your week is planned around the research: what to post, on which platform, and at the hour your customers are online.', url: 'calendar', body: () => `
+      <div class="row between"><div><div class="card-title">Week 15 · 14 posts</div><div class="micro muted">Mix: product, styling, campaign, community, trust</div></div><span class="badge brand">${ic('sparkle', 'ic-10')}Plan ready Mon 08:00</span></div>
+      <div class="mixbar">${M.research.mix.map((m, i) => `<span style="flex:${m.v};background:${['var(--brand)', 'var(--ai)', 'var(--info)', 'var(--teal)', 'var(--slate)'][i]}"></span>`).join('')}</div>
+      ${weekGrid(false, 5)}` },
+    { t: 'Create', d: `Captions in ${LANGS.map((l) => l.name).join(' and ')} (or any of ${CAPN} languages), images from your real product photos and short reels. A quality check runs on every post.`, url: 'studio/c08', body: () => `
+      <div class="row top gap-16" style="flex:1;min-height:0">
+        <div style="width:42%"><div class="pimg" style="aspect-ratio:4/5"><img src="${productImg('p2')}" alt=""><span class="badge ok" style="position:absolute;left:8px;bottom:8px">${ic('check', 'ic-10')}Product unchanged</span></div></div>
+        <div class="grow col gap-12">
+          <div class="row between"><span class="seg">${LANGS.map((l, i) => `<button class="${i === 0 ? 'is-on' : ''}" style="height:24px;font-size:12px">${l.code.toUpperCase()}</button>`).join('')}</span>${pf(ig.id)}</div>
+          ${LANGS.map((l, i) => `<div class="small ${i ? 'ink2' : ''}" style="line-height:1.55">${capOf(c08, l)}</div>`).join('')}
+          <div class="row gap-12" style="padding-top:8px;border-top:1px solid var(--line)">${ring(92)}<div class="checklist grow">${M.qualityChecks.c08.slice(0, 3).map((c) => `<div class="ci ${c.s}" style="padding:2px 0;font-size:12px"><span class="st">${ic(c.s === 'pass' ? 'check' : 'alert-triangle')}</span>${c.k}</div>`).join('')}</div></div>
+        </div></div>` },
+    { t: 'Approve', d: 'Each post arrives on Telegram with a preview and buttons. Approve, edit, or reply in your own words: “make it shorter”.', url: 'approvals', body: () => `
+      <div class="chat-bg" style="flex:1;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;justify-content:flex-end;overflow:hidden">
+        ${previewBubble(c08)}
+        <div class="bubble me">make the caption shorter and add the price<div class="time">09:34 ✓✓</div></div>
+        <div class="bubble bot">✏️ Here is a shorter version: “New cotton tunic 🌿 ${money(c08p.price)} · ${c08p.sizes}.”<div class="time">09:34</div></div>
+        ${kb(true)}</div>` },
+    { t: 'Publish', d: 'Approved posts go out on time through the official APIs. If something fails, it retries and tells you why, in plain words.', url: 'queue', body: () => `
+      <div class="tile-mini"><div class="row gap-12"><img src="${postImg(post('c07'))}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover"><div class="grow"><div class="card-title">Summer Collection is live</div><div class="micro muted">Reel · ${post('c07').platforms.map((i) => plat(i).name).join(' + ')}</div></div><span class="badge info publishing-stripe"><span class="dot"></span>Publishing</span></div>
+        <div class="mt-16">${WF.tracker(3)}</div></div>
+      ${['c06', 'c05'].map((id) => { const p = post(id); return `<div class="tile-mini row gap-12">${pfStack(p.platforms, 'lg')}<div class="grow"><div class="small" style="font-weight:600">${p.title}</div><div class="micro muted">${WF.when(p.at)}</div></div>${WF.statusBadge('published')}</div>`; }).join('')}
+      <div class="row gap-8 small muted" style="margin-top:auto">${ic('shield-check', 'ic-16')}Retries up to 3 times, then tells you on Telegram.</div>` },
+    { t: 'Learn', d: 'It measures every post and changes next week’s plan. You always see why, and you can undo it.', url: 'analytics', body: () => `
+      <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${M.analytics.kpis.slice(0, 3).map((k) => `<div class="kpi-s"><div class="micro muted">${k.k}</div><div class="n mt-4">${k.v}</div><span class="micro" style="color:var(--ok-ink);font-weight:600">${k.d}</span></div>`).join('')}</div>
+      <div class="tile-mini"><div class="small muted mb-8">Reach vs your average, by format</div>${WF.bars(M.analytics.byFormat.slice(0, 4))}</div>
+      <div class="tile-mini" style="background:var(--brand-tint);border-color:var(--brand-tint-2)"><div class="row between">${rlabel('verified')}<span class="micro muted">Why? 6 reels in 8 weeks</span></div><div class="small mt-8" style="font-weight:600">${M.analytics.insights[0].title}</div><div class="micro mt-4 row gap-4">${ic('calendar-plus', 'ic-16')}${M.analytics.insights[0].change}</div></div>` }];
+  const scrWin = (s) => `<div class="win">${winBar('app.contentbee.example/' + s.url)}<div class="scr-body">${s.body()}</div></div>`;
+  $('#lsteps').innerHTML = STEPS.map((s, i) => `<div class="lstep ${i === 0 ? 'is-on' : ''}" data-step="${i}"><div class="row gap-12"><span class="hexn">${i + 1}</span><h3 class="h3">${s.t}</h3></div><p>${s.d}</p></div>`).join('');
+  $('#lpanel').insertAdjacentHTML('beforeend', STEPS.map((s, i) => `<div class="lscr ${i === 0 ? 'is-on' : ''}" data-screen="${i}">${scrWin(s)}</div>`).join(''));
+  $('#ldots').innerHTML = STEPS.map((_, i) => `<i class="${i === 0 ? 'is-on' : ''}"></i>`).join('');
+  $('#lcards').innerHTML = STEPS.map((s, i) => `<div class="lcard"><div class="row gap-12"><span class="hexn">${i + 1}</span><div><h3 class="h3">${s.t}</h3></div></div><p class="ink2 small" style="min-height:54px">${s.d}</p>${scrWin(s)}</div>`).join('');
+  $('#lcdots').innerHTML = STEPS.map((_, i) => `<i class="${i === 0 ? 'is-on' : ''}"></i>`).join('');
+  let cur = 0;
+  function setStep(i) {
+    if (i === cur) return; cur = i;
+    $$('.lstep').forEach((el, j) => el.classList.toggle('is-on', j === i));
+    $$('.lscr').forEach((el, j) => el.classList.toggle('is-on', j === i));
+    $$('#ldots i').forEach((el, j) => el.classList.toggle('is-on', j === i));
+    $('#lmeta').textContent = `Step ${i + 1} of 7 · ${STEPS[i].t}`;
+  }
+  $('#lmeta').textContent = 'Step 1 of 7 · Set up';
+  if (!shot && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) setStep(+en.target.dataset.step); }), { rootMargin: '-45% 0px -45% 0px' });
+    $$('.lstep').forEach((el) => io.observe(el));
+  }
+  $('#lsteps').addEventListener('click', (e) => { const s = e.target.closest('.lstep'); if (s) { setStep(+s.dataset.step); s.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+  $('#lcards').addEventListener('scroll', (e) => { const el = e.target; const w = el.firstElementChild.getBoundingClientRect().width + 14; const i = Math.round(el.scrollLeft / w); $$('#lcdots i').forEach((d, j) => d.classList.toggle('is-on', j === i)); }, { passive: true });
+  if (shot) { const sty = document.createElement('style'); sty.textContent = '.lstep{min-height:0;padding-top:22px;padding-bottom:22px}'; document.head.appendChild(sty); }
+
+  /* ---------- feature bento ---------- */
+  $('#bento').innerHTML = `
+    <article class="bt span-5 reveal" style="--i:0">
+      <span class="bt-ic">${ic('brain')}</span><h3>A business brain that remembers your shop</h3>
+      <p class="d">Products, prices, sizes, tone, colours and words you never use. Every post is written from it, so nothing is made up.</p>
+      <div class="ui col gap-12">
+        <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${['p9', 'p6', 'p7', 'p11'].map((id) => `<div class="pimg"><img src="${productImg(id)}" alt=""></div>`).join('')}</div>
+        <div class="row wrap gap-8 small"><span class="muted">Never say:</span>${fs.banned.slice(0, 3).map((b) => `<span class="chip banned" style="height:26px">${b}</span>`).join('')}</div>
+      </div></article>
+    <article class="bt span-7 reveal" style="--i:1">
+      <div class="row between"><span class="bt-ic">${ic('languages')}</span><span class="seg" id="cap-seg">${LANGS.map((l, i) => `<button class="${i === 0 ? 'is-on' : ''}" data-cap="${l.code}">${l.native}</button>`).join('')}<button data-cap="all">${LANGS.length === 2 ? 'Both' : 'All'}</button></span></div>
+      <h3>Captions in ${CAPN} languages, in your tone</h3>
+      <p class="d">Written the way your customers talk, with prices in your currency. One post can carry captions in more than one language: here ${LANGS.map((l) => l.native).join(' · ')}. Choose the default for each platform.</p>
+      <div class="ui"><div class="cap-box" id="cap-box"></div><div class="row gap-8 mt-12 micro muted">${pf(ig.id)}${ig.name} · ${c08.en.length} / ${ig.captionLimit.toLocaleString()} characters · 4 hashtags</div></div></article>
+    <article class="bt span-4 reveal" style="--i:2">
+      <span class="bt-ic">${ic('image')}</span><h3>Your real product, never altered</h3>
+      <p class="d">The AI changes the background and adds text. Your product stays exactly as it is, and a check proves it.</p>
+      <div class="ui"><div class="variants">${['#F6E7DC', '#DDEBE3', '#E6E1F5'].map((bg) => `<div class="pimg"><img src="${productImg('p1', { bg })}" alt=""></div>`).join('')}</div><div class="row gap-8 mt-12 small" style="color:var(--ok-ink)">${ic('scan-eye', 'ic-16')}Product match 100% on all 3</div></div></article>
+    <article class="bt span-4 reveal" style="--i:3">
+      <span class="bt-ic">${ic('clapperboard')}</span><h3>Reels made for you</h3>
+      <p class="d">15-second reels from your photos, with text and licensed music.</p>
+      <div class="ui row gap-12" style="align-items:flex-end"><div class="reel"><img src="${productImg('p3')}" alt=""><div class="segs"><i class="on"></i><i class="on"></i><i></i><i></i></div><div class="txt">1 scarf,<br>3 ways 🧣</div></div>
+        <div class="col gap-8 grow"><div class="scenes">${M.video.scenes.map((s) => `<span><img src="${productImg(s.product)}" alt=""></span>`).join('')}</div><span class="chip" style="height:26px;font-size:12px">${ic('music', 'ic-16')}${(M.video.music.find((m) => m.on) || M.video.music[0]).k}</span><span class="micro muted">0:15 · 9:16 · 4 scenes</span></div></div></article>
+    <article class="bt span-4 reveal" style="--i:4">
+      <span class="bt-ic">${ic('badge-check')}</span><h3>Honest research labels</h3>
+      <p class="d">You always know where a claim came from.</p>
+      <div class="tile-mini" style="background:var(--paper)"><div class="row between">${rlabel('verified')}<span class="micro muted">High confidence</span></div><div class="small mt-8" style="font-weight:600">${M.research.findings[0].title}</div><div class="micro muted mt-4 row gap-4">${ic('link', 'ic-16')}${M.research.findings[0].source}</div></div>
+      <div class="ui col gap-12">${[['verified', 'From real data you can check'], ['estimated', 'Counted from a sample'], ['ai', 'An idea worth testing']].map(([k, t]) => `<div class="row gap-12">${rlabel(k)}<span class="small muted">${t}</span></div>`).join('')}</div></article>
+    <article class="bt span-6 reveal" style="--i:5">
+      <div class="row between"><span class="bt-ic">${ic('clock')}</span><span class="badge brand">Best: 20:00–22:00</span></div><h3>Posts at the best time for your customers</h3>
+      <p class="d">Learned from your own insights, per platform. Darker means more of your customers are online.</p>
+      <div class="ui col gap-12"><div class="row between wrap gap-8"><span class="seg" id="heat-seg">${EN.filter((p) => M.analytics.bestTime[p.id]).map((p, i) => `<button class="${p.id === ig.id ? 'is-on' : ''}" data-hp="${p.id}">${pf(p.id)}${p.name}</button>`).join('')}</span><span class="row gap-4 micro muted">Fewer${[10, 35, 65, 95].map((v) => `<i style="width:12px;height:12px;border-radius:3px;background:color-mix(in srgb, var(--brand-500) ${v}%, var(--sunken))"></i>`).join('')}More</span></div><div class="heat-wrap" id="heat">${WF.heatmap(M.analytics.bestTime[ig.id])}</div></div></article>
+    <article class="bt span-6 reveal" style="--i:6">
+      <div class="row between"><span class="bt-ic">${ic('shield-check')}</span>${ring(92, 'lg')}</div><h3>A quality check before anything goes out</h3>
+      <p class="d">Price, photo, ratio, length, banned words and tone. A post that fails comes back to you with the reason.</p>
+      <div class="ui checklist">${M.qualityChecks.c08.slice(0, 5).map((c) => `<div class="ci ${c.s}"><span class="st">${ic(c.s === 'pass' ? 'check' : 'alert-triangle')}</span>${c.k}</div>`).join('')}</div></article>`;
+  function drawCap(k) {
+    const box = $('#cap-box'); box.style.opacity = 0;
+    const tags = `<div class="mt-8" style="color:var(--info-ink)">${fs.hashtags.slice(0, 3).join(' ')}</div>`;
+    setTimeout(() => { box.innerHTML = k === 'all' ? LANGS.map((l) => capOf(c08, l)).join('<hr style="margin:10px 0">') : capOf(c08, WF.lang(k)) + tags; box.style.opacity = 1; }, shot ? 0 : 140);
+  }
+  drawCap(shot ? 'all' : LANGS[0].code); if (shot) $$('#cap-seg button').forEach((b) => b.classList.toggle('is-on', b.dataset.cap === 'all'));
+  $('#cap-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-cap]'); if (b) drawCap(b.dataset.cap); });
+
+  $('#heat-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-hp]'); if (b) $('#heat').innerHTML = WF.heatmap(M.analytics.bestTime[b.dataset.hp]); });
+
+  /* ---------- approve from phone (animated chat) ---------- */
+  const apprBody = () => `<span class="sys">Today</span>${previewBubble(c08)}<div id="kb-slot">${kb(true)}</div><div id="tg-more" class="col" style="gap:8px"></div>`;
+  $('#appr-phone').innerHTML = phone(apprBody()) + `<button class="btn btn-ghost btn-sm" id="replay" style="position:absolute;left:50%;bottom:-48px;transform:translateX(-50%)">${ic('rotate-ccw', 'ic-16')}Replay</button>`;
+  const MSGS = [
+    `<div class="bubble me msg-in">✅ Approve<div class="time">09:31 ✓✓</div></div>`,
+    `<div class="bubble bot msg-in">👍 Approved. It goes out on ${ig.name} today at ${time(c08.at)}.<div class="time">09:31</div></div>`,
+    `<div class="bubble bot msg-in">✅ Published on ${ig.name} · ${time(c08.at)}<br><span style="color:var(--info-ink)">View post →</span><div class="time">20:00</div></div>`];
+  let tmr = [];
+  function playChat() {
+    tmr.forEach(clearTimeout); tmr = [];
+    $('#kb-slot').innerHTML = kb(true); $('#tg-more').innerHTML = '';
+    if (shot) { $('#kb-slot').innerHTML = ''; $('#tg-more').innerHTML = MSGS.join(''); return; }
+    tmr.push(setTimeout(() => { const b = $('[data-tg-approve]', $('#kb-slot')); if (b) b.classList.add('tapped'); }, 900));
+    tmr.push(setTimeout(() => { $('#kb-slot').innerHTML = ''; $('#tg-more').insertAdjacentHTML('beforeend', MSGS[0]); }, 1200));
+    tmr.push(setTimeout(() => $('#tg-more').insertAdjacentHTML('beforeend', MSGS[1]), 2100));
+    tmr.push(setTimeout(() => $('#tg-more').insertAdjacentHTML('beforeend', MSGS[2]), 3000));
+  }
+  $('#replay').addEventListener('click', playChat);
+  $('#appr-phone').addEventListener('click', (e) => { if (e.target.closest('[data-tg-approve]')) { tmr.forEach(clearTimeout); e.target.closest('[data-tg-approve]').classList.add('tapped'); setTimeout(() => { $('#kb-slot').innerHTML = ''; $('#tg-more').innerHTML = MSGS[0]; }, 200); setTimeout(() => $('#tg-more').insertAdjacentHTML('beforeend', MSGS[1]), 900); setTimeout(() => $('#tg-more').insertAdjacentHTML('beforeend', MSGS[2]), 1800); } });
+  if (shot) playChat(); else if ('IntersectionObserver' in window) { const io2 = new IntersectionObserver((ents) => { if (ents[0].isIntersecting) { playChat(); io2.disconnect(); } }, { threshold: .3 }); io2.observe($('#appr-phone')); }
+
+  const MODES = {
+    approval: () => `<div class="mode-pane">
+      <div class="mode-flow">
+        <div class="mf ai"><span class="ib">${ic('sparkles', 'ic-16')}</span>ContentBee makes the post and checks it</div>
+        <div class="mf you"><span class="ib">${ic('send', 'ic-16')}</span><b>You get it on Telegram</b></div>
+        <div class="mf you"><span class="ib">${ic('check', 'ic-16')}</span><span><b>You tap ✅ Approve</b> or ask for a change</span></div>
+        <div class="mf"><span class="ib">${ic('calendar-clock', 'ic-16')}</span>It goes out at the planned time</div></div>
+      <p class="small ink2 mt-16"><b>Best when you're starting out.</b> Nothing is ever posted without your OK. If you don't reply, the post waits; it never goes out by itself.</p></div>`,
+    autopilot: () => `<div class="mode-pane">
+      <div class="mode-flow">
+        <div class="mf ai"><span class="ib">${ic('sparkles', 'ic-16')}</span>ContentBee makes the post and checks it</div>
+        <div class="mf"><span class="ib">${ic('gauge', 'ic-16')}</span>Quality ${M.automation.minScore}+ and inside your rules</div>
+        <div class="mf"><span class="ib">${ic('rocket', 'ic-16')}</span>It goes out by itself, max ${M.automation.maxPerDay} a day</div>
+        <div class="mf you"><span class="ib">${ic('file-text', 'ic-16')}</span><b>You get a report</b> on Telegram at 21:00</div></div>
+      <div class="well mt-16 small"><b>Always asks you first about:</b> ${M.automation.alwaysAsk.join(' · ')}. Quiet hours ${M.automation.quiet.join('–')}.</div></div>`
+  };
+  const drawMode = (m) => {
+    $('#mode-pane').innerHTML = MODES[m]() + `<div class="mt-24"><div class="small muted mb-8">Set it per platform</div>${EN.map((p) => `<div class="plat-mode">${pf(p.id, 'lg')}<span class="grow card-title">${p.name}</span><span class="seg"><button class="${m === 'approval' ? 'is-on' : ''}">Approval</button><button class="${m === 'autopilot' ? 'is-on' : ''}">Autopilot</button></span></div>`).join('')}</div>`;
+    WF.icons();
+  };
+  drawMode('approval');
+  $('#mode-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) drawMode(b.dataset.mode); });
+
+  /* ---------- one post journey ---------- */
+  $('#journey-lead').textContent = `A real week at ${fs.name} in ${fs.city}, with one ${c08p.name}.`;
+  const JOURNEY = [
+    ['camera', 'Mon 08:12', 'Photo', `<img src="${productImg('p2')}" alt=""><span class="small">${ME} adds the ${c08p.name}, ${money(c08p.price)}</span>`],
+    ['telescope', 'Mon 08:13', 'Research', `${rlabel('estimated')}<span class="small">1 in 5 comments ask “is it cotton?”, so lead with the fabric</span>`],
+    ['calendar-days', 'Mon 08:15', 'Plan', `<span class="small">Slot: <b>Mon 20:00</b> on ${ig.name}, when her customers are online</span><span class="badge brand">Summer campaign</span>`],
+    ['pen-line', 'Mon 08:20', 'Caption', LANGS.map((l, i) => `<span class="small clamp2 ${i ? 'ink2' : ''}">${capOf(c08, l)}</span>`).join('')],
+    ['send', 'Mon 09:34', 'Approve', `<div class="bubble me" style="align-self:flex-start;max-width:100%;font-size:12.5px">make it shorter and add the price</div><span class="small">Then ✅ on Telegram</span>`],
+    ['badge-check', 'Mon 20:00', 'Published', `<span class="row gap-8 small">${pf(ig.id)}Live on ${ig.name}</span>${WF.statusBadge('published')}`],
+    ['lightbulb', 'Sun 21:00', 'Learned', `<span class="small"><b>3,410 reach</b>, 1.6× her average</span><span class="micro muted">Next week: 2 more carousels with the price in line 1</span>`]];
+  $('#journey-row').innerHTML = JOURNEY.map(([i, w, t, b], n) => `<div class="jn reveal ${n === 6 ? 'last' : 'done'}" style="--i:${n}"><span class="jdot">${ic(i, 'ic-16')}</span><div class="card">${'<span class="when">' + w + ' · ' + t + '</span>'}${b}</div></div>`).join('');
+
+  /* ---------- use cases ---------- */
+  const UC = [
+    ['shopping-bag', 'var(--brand-tint-2)', 'var(--brand-text)', 'Online seller', 'Clothes, cosmetics, gadgets. Orders from your website, DMs and Messenger.', ['Daily product posts with your real prices', 'Seasonal campaigns: Mother’s Day, Black Friday, holidays', 'Reels from your product photos'], `Example: <b>${WF.product('p1').name}</b>, ${money(WF.product('p1').price)} · “${fs.ctas[1]}”`],
+    ['utensils-crossed', 'var(--warn-t)', 'var(--warn-ink)', 'Restaurant or café', 'Menus, offers and busy-hour reminders.', ['Lunch specials at the right hour', 'Menus that read naturally in your customers’ language', 'Weekend offer reminders'], `Example: <b>Friday brunch platter</b>, ${money(18)} · posted 12:00`],
+    ['scissors', 'var(--ai-t)', 'var(--ai-ink)', 'Salon or gym', 'Bookings, before-and-after and seasonal offers.', ['Booking reminders and open slots', 'Wedding-season and new-year offers', 'Tips that bring people back'], `Example: <b>Bridal trial week</b> · “Tap to book”`],
+    ['briefcase', 'var(--teal-t)', 'var(--teal-ink)', 'Agency', 'Many shops, one login, clients who approve fast.', ['Up to 5 client workspaces', 'All clients on one screen', 'Clients approve from a link or Telegram'], `Example: <b>${M.clients.length} clients</b>, 9 posts waiting, all in one place`]];
+  $('#usecases').innerHTML = UC.map(([i, bg, c, t, w, li, ex], n) => `<article class="card uc lift reveal" style="--i:${n}"><div class="top"><span class="ib" style="background:${bg};color:${c}">${ic(i)}</span><h3 style="font:600 19px/1.25 var(--f-display)">${t}</h3></div><p class="small muted">${w}</p><ul>${li.map((x) => `<li>${ic('check')}${x}</li>`).join('')}</ul><div class="ex">${ex}</div></article>`).join('');
+
+  /* ---------- pricing teaser ---------- */
+  let period = 'month';
+  function planCard(p, n) {
+    const price = period === 'month' ? p.month : p.year;
+    return `<article class="card plan ${p.popular ? 'pop' : ''} reveal" style="--i:${n}">
+      <div class="row between"><h3 style="font:650 22px/1 var(--f-display)">${p.name}</h3>${p.popular ? '<span class="badge solid-brand">Most popular</span>' : ''}</div>
+      <p class="small muted" style="margin-top:-6px">${p.for}</p>
+      <div><span class="price tick">${planMoney(price)}</span><span class="per"> / ${period}</span><div class="micro muted mt-4 tick">${period === 'year' ? `= ${planMoney(Math.round(p.year / 12))} a month · 2 months free` : 'Billed monthly, cancel any time'}</div></div>
+      <ul><li>${ic('check')}${p.posts} posts a month</li><li>${ic('check')}${p.images} AI images · ${p.video} video credits</li><li>${ic('check')}${p.workspaces > 1 ? p.workspaces + ' workspaces · ' : ''}${p.seats} team seats</li><li>${ic('check')}${p.features[{ starter: 2, growth: 1, agency: 2 }[p.id] || 1]}</li></ul>
+      <a class="btn ${p.popular ? 'btn-primary' : 'btn-ghost'} btn-lg" href="03-login.html?mode=signup" style="margin-top:auto">Start free</a></article>`;
+  }
+  const drawPlans = () => { $('#plans').innerHTML = M.plans.map(planCard).join(''); $$('#plans .reveal').forEach((e) => e.classList.add('is-in')); WF.icons(); };
+  $('#plans').innerHTML = M.plans.map(planCard).join('');
+  $('#plans-note').textContent = `Pay by card. ${M.billing.localNote} Prices are a design mock.`;
+  $('#bill-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-period]'); if (b) { period = b.dataset.period; drawPlans(); } });
+
+  /* ---------- FAQ ---------- */
+  $('#faq-list').innerHTML = M.faq.map(([q, a], i) => `<div class="acc ${i === 0 ? 'is-open' : ''}"><button data-acc>${q}${ic('plus')}</button><div class="acc-body"><div>${a}</div></div></div>`).join('');
+
+  /* ---------- CTA phone ---------- */
+  $('#cta-phone').innerHTML = phone(`<span class="sys">Monday</span><div class="bubble bot">🎉 Your first week is ready, ${ME}!<br><b>14 posts</b> planned for 6–12 April. 3 need you today.<div class="time">08:00</div></div><div class="kb"><button class="wide hot">👀 Review the plan</button></div>`);
+
+  fillPlats();
+  WF.boot();
+</script>
+</body>
+</html>

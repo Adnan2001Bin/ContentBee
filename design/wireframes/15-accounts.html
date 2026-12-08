@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connected accounts · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  /* trust strip */
+  .trust { display: flex; align-items: center; gap: 18px; padding: 18px 20px; position: relative; overflow: hidden; }
+  .trust .hexic { width: 46px; height: 50px; flex-shrink: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--ok-t); color: var(--ok-ink); display: grid; place-items: center; }
+  .trust .hexic svg { width: 22px !important; height: 22px !important; }
+  .trust-pts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .trust-pts .chip { height: 28px; background: var(--sunken); border-color: transparent; }
+  .trust-pts .chip svg { width: 14px !important; height: 14px !important; color: var(--ok); }
+
+  /* account cards */
+  .acards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .acard { position: relative; display: flex; flex-direction: column; overflow: hidden; cursor: pointer; text-align: left; padding: 0; transition: transform var(--d-base) var(--e-standard), box-shadow var(--d-base) var(--e-standard), border-color var(--d-fast); }
+  .acard.is-sel { border-color: var(--brand-600); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 18%, transparent), var(--sh-md); }
+  [data-theme="dark"] .acard.is-sel { border-color: var(--brand-400); }
+  .acard .a-band { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 13px; font-weight: 600; }
+  .acard .a-band.warn { background: var(--warn-t); color: var(--warn-ink); }
+  .acard .a-band.danger { background: var(--danger-t); color: var(--danger-ink); }
+  .acard .a-band .btn { margin-left: auto; }
+  .acard .a-body { padding: 18px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+  .acard .a-who { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r-md); background: var(--sunken); }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
+  .facts dt { font-size: 12px; color: var(--muted); } .facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
+  .token .meter { height: 6px; }
+  .acard .a-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+
+  /* coming soon */
+  .soon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .soon-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: color-mix(in srgb, var(--surface) 60%, transparent); transition: border-color var(--d-fast); }
+  .soon-card:hover { border-color: var(--faint); }
+  .soon-card .btn { width: 100%; }
+  .soon-card .btn.is-done { background: var(--ok-t); color: var(--ok-ink); border-color: transparent; }
+
+  /* capabilities panel */
+  .caps { position: sticky; top: calc(var(--topbar) + 16px); }
+  .caps-anim { animation: capsIn var(--d-base) var(--e-enter); }
+  @keyframes capsIn { from { opacity: 0; transform: translateY(6px); } }
+  .caps-head { display: flex; align-items: center; gap: 12px; }
+  .fmt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .fmt { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--sunken); font-size: 13px; }
+  .fmt .yn { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
+  .fmt .yn svg { width: 12px !important; height: 12px !important; stroke-width: 3; }
+  .fmt.y .yn { background: var(--ok-t); color: var(--ok-ink); } .fmt.n { color: var(--muted); } .fmt.n .yn { background: var(--danger-t); color: var(--danger-ink); }
+  .spec { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .spec:last-child { border-bottom: 0; } .spec .k { color: var(--muted); } .spec .v { font-weight: 600; text-align: right; }
+  .guide ol { margin: 0; padding: 0; list-style: none; counter-reset: g; display: flex; flex-direction: column; gap: 10px; }
+  .guide li { counter-increment: g; display: flex; gap: 10px; font-size: 14px; color: var(--ink-2); }
+  .guide li::before { content: counter(g); width: 22px; height: 22px; border-radius: 50%; background: var(--brand-tint-2); color: var(--brand-text); font: 700 12px/22px var(--f-text); text-align: center; flex-shrink: 0; }
+  .acc.guide > button { font-size: 14px; padding: 14px 0; }
+
+  /* oauth modal */
+  .osteps { display: flex; gap: 6px; margin-bottom: 18px; }
+  .osteps .os { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .osteps .os::before { content: ''; height: 4px; border-radius: 4px; background: var(--line); transition: background var(--d-slow) var(--e-standard); }
+  .osteps .os.done::before, .osteps .os.on::before { background: var(--brand); } .osteps .os.on { color: var(--ink); font-weight: 600; }
+  .ostage { animation: capsIn var(--d-base) var(--e-enter); }
+  .owin { border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); }
+  .owin-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .owin-bar .dots { display: flex; gap: 5px; } .owin-bar .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); }
+  .owin-bar .url { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; background: var(--surface); color: var(--ink-2); }
+  .owin-bar .url svg { width: 13px !important; height: 13px !important; color: var(--ok); }
+  .owin-body { padding: 26px 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .perm { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .perm:last-child { border-bottom: 0; }
+  .done-hex { width: 72px; height: 80px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--ok); color: #fff; display: grid; place-items: center; animation: pop var(--d-slower) cubic-bezier(.34, 1.4, .64, 1); }
+  .done-hex svg { width: 34px !important; height: 34px !important; stroke-width: 2.6; }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+
+  body[data-state="empty"] .bento > .span-8 { grid-column: span 12; }
+  body[data-state="empty"] .soon-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .trust { flex-wrap: wrap; } .trust .grow { flex-basis: calc(100% - 70px); } .trust-pts { margin-left: 64px; } body[data-state="empty"] .soon-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .caps { position: static; } .soon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 760px) {
+    .acards { grid-template-columns: 1fr; }
+    body[data-state="empty"] .soon-grid { grid-template-columns: 1fr 1fr; }
+    .acard .a-foot { padding: 10px 12px; } .acard .a-foot .btn-quiet:first-child { padding: 0 8px; }
+    .trust { flex-direction: column; align-items: flex-start; gap: 12px; } .trust-pts { margin-left: 0; }
+    .soon-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">Publish</div>
+      <h1 class="page-title mt-4">Connected accounts</h1>
+      <p class="sub">Where ContentBee posts for Fashion Store. Each platform is a plug-in that uses its official API.</p>
+    </div>
+    <div class="row wrap">
+      <a class="btn btn-ghost" href="16-queue.html"><i data-lucide="list-checks"></i>Queue</a>
+      <button class="btn btn-primary" data-open="pick-plat"><i data-lucide="plus"></i>Connect account</button>
+    </div>
+  </div>
+
+  <!-- trust note (all states except error) -->
+  <section class="card trust mb-16" data-when="default empty loading">
+    <span class="hexic"><i data-lucide="shield-check"></i></span>
+    <div class="grow">
+      <div class="card-title">We use official APIs. We never ask for your password.</div>
+      <p class="small muted mt-4">You log in on each platform's own page and choose what ContentBee may do. You can disconnect at any time, here or on the platform.</p>
+    </div>
+    <div class="trust-pts">
+      <span class="chip"><i data-lucide="lock"></i>Official login page</span>
+      <span class="chip"><i data-lucide="list-checks"></i>You pick permissions</span>
+      <span class="chip"><i data-lucide="unplug"></i>Disconnect any time</span>
+    </div>
+  </section>
+
+  <!-- ERROR -->
+  <div data-when="error" class="card pad-lg error-state">
+    <span class="ic"><i data-lucide="cloud-off"></i></span>
+    <h3 class="section-title">We couldn't check your connections</h3>
+    <p class="muted small">Your scheduled posts are safe. We will try again in a minute, or you can try now.</p>
+    <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+  </div>
+
+  <!-- EMPTY: nothing connected yet -->
+  <section data-when="empty" class="card pad-lg hex-bg mb-16" style="position:relative;overflow:hidden">
+    <div class="row top gap-24 wrap">
+      <div class="grow" style="min-width:260px">
+        <span class="eyebrow">Step 1 of getting posts out</span>
+        <h2 class="h3 mt-8">Connect your first account</h2>
+        <p class="muted mt-8" style="max-width:460px">ContentBee can't publish anything until you connect at least one place where you sell. It takes about a minute.</p>
+        <div class="row wrap mt-16" id="empty-connect"></div>
+      </div>
+      <div class="col gap-12" style="min-width:240px">
+        <div class="row gap-12 small"><span class="badge ok" style="width:28px;height:28px;padding:0;justify-content:center"><i data-lucide="lock" class="ic-16"></i></span>Log in on the platform's own page</div>
+        <div class="row gap-12 small"><span class="badge ok" style="width:28px;height:28px;padding:0;justify-content:center"><i data-lucide="list-checks" class="ic-16"></i></span>Choose what we may do</div>
+        <div class="row gap-12 small"><span class="badge ok" style="width:28px;height:28px;padding:0;justify-content:center"><i data-lucide="mouse-pointer-click" class="ic-16"></i></span>Pick your Page or account</div>
+      </div>
+    </div>
+  </section>
+
+
+  <div class="bento" data-when="default empty loading">
+    <div class="span-8 col gap-24">
+      <section data-when="default loading">
+        <div class="card-head">
+          <div class="row"><h2 class="section-title">Your accounts</h2><span class="count quiet" id="acct-count">2</span></div>
+          <div class="row gap-8">
+            <span class="micro muted hide-m">Demo scenario</span>
+            <div class="seg" id="scenario"><button class="is-on" data-sc="today">Today</button><button data-sc="later">After 11 Apr</button></div>
+          </div>
+        </div>
+        <div class="acards" id="acards"></div>
+        <span class="mnote">Select a card: border turns honey (140 ms) and the capabilities panel cross-fades with a 6 px rise (200 ms, ease-enter). Scenario switch: the band slides down from the card top (200 ms) and the badge cross-fades.</span>
+      </section>
+
+      <section>
+        <div class="card-head">
+          <div><h2 class="section-title">Coming soon</h2><p class="small muted">New platforms plug in without changing how you work. Tap Notify me and we'll tell you on Telegram.</p></div>
+        </div>
+        <div class="soon-grid" id="soon"></div>
+      </section>
+    </div>
+
+    <aside class="span-4" data-when="default loading">
+      <div class="card pad-lg caps" id="caps" data-skel></div>
+    </aside>
+  </div>
+
+  <p class="mnote">Page enter: content fades up 6 px (200 ms). Loading: each card shows a honey shimmer skeleton of its own shape (1.6 s loop).</p>
+
+  <!-- platform picker -->
+  <div class="modal" id="pick-plat" role="dialog" aria-label="Connect an account" style="width:min(460px,calc(100vw - 32px))">
+    <div class="modal-head"><h3 class="section-title">Connect an account</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body"><p class="small muted mb-16">Pick a platform. You'll log in on its own page next.</p><div class="col" id="pick-list"></div></div>
+  </div>
+
+  <!-- mock OAuth flow -->
+  <div class="modal" id="oauth" role="dialog" aria-label="Connect" style="width:min(520px,calc(100vw - 32px))">
+    <div class="modal-head"><h3 class="section-title" id="o-title">Connect</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body">
+      <div class="osteps" id="o-steps"></div>
+      <div id="o-stage"></div>
+      <span class="mnote">Each step slides in 6 px + fades (200 ms, ease-enter). The progress bar fills left to right (320 ms). Final hexagon pops in with a soft spring (480 ms).</span>
+    </div>
+    <div class="modal-foot" id="o-foot"></div>
+  </div>
+
+  <!-- disconnect confirm -->
+  <div class="modal" id="disc" role="dialog" aria-label="Disconnect" style="width:min(440px,calc(100vw - 32px))">
+    <div class="modal-head"><h3 class="section-title" id="disc-title">Disconnect?</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body col gap-12">
+      <p class="small ink2" id="disc-body"></p>
+      <div class="alert warn"><i data-lucide="alert-triangle"></i><div class="alert-body small">Your drafts, plan and results stay in ContentBee. You can reconnect later.</div></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close>Keep connected</button><button class="btn btn-danger" data-close id="disc-go">Disconnect</button></div>
+  </div>
+</main>
+
+<script>
+  WF.mountShell('15-accounts');
+  const { M, $, $$, ic, pf, plat, enabledPlatforms, esc, FORMAT } = WF;
+
+  /* Step-by-step guides per account kind. Should move into the platform manifests in mock.js. */
+  const GUIDES = {
+    'Professional account': (p) => [
+      `Open ${p.name} on your phone and go to your profile.`,
+      'Tap Menu → Settings → Account type and tools.',
+      'Tap Switch to professional account and choose Business (best for shops).',
+      'Link it to the Page you manage, then come back and tap Reconnect.'
+    ]
+  };
+
+  let scenario = 'today';
+  let selected = enabledPlatforms()[0].id;
+  const accountOf = (id) => M.accounts.find((a) => a.platform === id);
+  const healthOf = (a) => (!a ? 'none' : scenario === 'later' && a.health === 'expiring' ? 'reconnect' : a.health);
+  const ws = M.clients.find((c) => c.current);
+
+  function badge(h, a) {
+    if (h === 'ok') return `<span class="badge ok"><span class="dot"></span>Connected</span>`;
+    if (h === 'expiring') return `<span class="badge warn"><span class="dot"></span>Ends in ${a.tokenDays} days</span>`;
+    if (h === 'reconnect') return `<span class="badge danger"><span class="dot"></span>Needs reconnect</span>`;
+    return `<span class="badge"><span class="dot"></span>Not connected</span>`;
+  }
+  const postsWaiting = (pid) => WF.posts().filter((p) => p.platforms.includes(pid) && ['scheduled', 'approved', 'reconnect'].includes(p.status) && p.at >= '2026-04-11');
+
+  function renderCards() {
+    const list = enabledPlatforms();
+    $('#acct-count').textContent = list.filter((p) => accountOf(p.id)).length;
+    $('#acards').innerHTML = list.map((p) => {
+      const a = accountOf(p.id), h = healthOf(a);
+      if (!a) return `<article class="card acard" data-pid="${p.id}" data-skel><div class="a-body" style="align-items:flex-start">${pf(p.id, 'xl')}<div><div class="card-title">${p.name}</div><div class="small muted">${p.needs}</div></div><button class="btn btn-primary" data-connect="${p.id}">${ic('plug', 'ic-16')}Connect</button></div></article>`;
+      const days = h === 'reconnect' ? 0 : a.tokenDays;
+      const band = h === 'expiring' ? `<div class="a-band warn">${ic('alert-triangle', 'ic-16')}Access ends Sat 11 Apr<button class="btn btn-primary btn-sm" data-connect="${p.id}">Reconnect</button></div>`
+        : h === 'reconnect' ? `<div class="a-band danger">${ic('link-2-off', 'ic-16')}Disconnected. Posts are on hold<button class="btn btn-primary btn-sm" data-connect="${p.id}">Reconnect</button></div>` : '';
+      return `<article class="card acard ${p.id === selected ? 'is-sel' : ''}" data-pid="${p.id}" tabindex="0" data-skel>
+        ${band}
+        <div class="a-body">
+          <div class="row gap-12">${pf(p.id, 'xl')}<div class="grow"><div class="card-title">${p.name}</div><div class="micro muted">${p.kind}</div></div>${badge(h, a)}</div>
+          <div class="a-who"><span class="ws-logo" style="background:${ws.color}">${ws.initials}</span><div class="grow" style="min-width:0"><div class="small truncate" style="font-weight:600">${a.name}</div><div class="micro muted truncate">${a.handle}</div></div></div>
+          <dl class="facts">
+            <div><dt>Followers</dt><dd class="tnum">${WF.num(a.followers)}</dd></div>
+            <div><dt>Last post</dt><dd>${a.lastPost}</dd></div>
+            <div><dt>Account type</dt><dd>${a.type}</dd></div>
+            <div><dt>Posting mode</dt><dd>${M.workspace.modes[p.id] === 'autopilot' ? `<span class="badge ai">Autopilot</span>` : `<span class="badge brand">Approval</span>`}</dd></div>
+          </dl>
+          <div class="token">
+            <div class="row between micro"><span class="muted">Access</span><b class="tnum" style="color:var(--${h === 'ok' ? 'ink-2' : h === 'expiring' ? 'warn-ink' : 'danger-ink'})">${h === 'reconnect' ? 'Ended' : days + ' of 60 days left'}</b></div>
+            <div class="meter ${h === 'ok' ? 'ok' : 'warn'} mt-4"><span style="--v:${(days / 60) * 100}%;${h === 'reconnect' ? 'background:var(--danger)' : ''}"></span></div>
+            ${h !== 'ok' ? `<p class="micro mt-8" style="color:var(--${h === 'expiring' ? 'warn' : 'danger'}-ink)">${postsWaiting(p.id).length} upcoming post${postsWaiting(p.id).length === 1 ? '' : 's'} need${postsWaiting(p.id).length === 1 ? 's' : ''} this connection: ${postsWaiting(p.id).map((x) => '“' + esc(x.title) + '”').join(', ')}</p>` : ''}
+          </div>
+        </div>
+        <div class="a-foot">
+          <button class="btn btn-quiet btn-sm" data-sel="${p.id}">${ic('list-checks', 'ic-16')}Capabilities</button>
+          <span class="grow"></span>
+          ${h === 'ok' ? `<button class="btn btn-ghost btn-sm" data-connect="${p.id}">${ic('refresh-cw', 'ic-16')}Refresh access</button>` : ''}
+          <button class="btn btn-quiet btn-icon btn-sm" data-disc="${p.id}" title="Disconnect" aria-label="Disconnect ${p.name}">${ic('unplug', 'ic-16')}</button>
+        </div>
+      </article>`;
+    }).join('');
+    WF.icons();
+  }
+
+  function renderCaps(anim) {
+    const p = plat(selected), a = accountOf(p.id);
+    const guide = GUIDES[p.kind];
+    $('#caps').innerHTML = `<div class="${anim ? 'caps-anim' : ''}">
+      <div class="caps-head">${pf(p.id, 'xl')}<div class="grow"><div class="eyebrow">Capabilities</div><div class="section-title">${p.name}</div></div><span class="badge slate">${ic('plug', 'ic-16')}Plug-in</span></div>
+      <p class="small muted mt-12">What ContentBee can do on ${p.name} through the official API. The editor and quality checks use these rules.</p>
+      <div class="label mt-16 mb-8">Formats</div>
+      <div class="fmt-grid">${Object.keys(FORMAT).map((f) => `<div class="fmt ${p.formats[f] ? 'y' : 'n'}">${ic(FORMAT[f][1], 'ic-16')}${FORMAT[f][0]}<span class="yn">${ic(p.formats[f] ? 'check' : 'x')}</span></div>`).join('')}</div>
+      <div class="mt-16">
+        <div class="spec"><span class="k">Caption limit</span><span class="v tnum">${WF.num(p.captionLimit)} characters</span></div>
+        <div class="spec"><span class="k">Hashtags advised</span><span class="v tnum">Up to ${p.hashtagsAdvised}</span></div>
+        <div class="spec"><span class="k">Links in captions</span><span class="v">${p.links ? 'Clickable' : 'Not clickable · we use “link in bio”'}</span></div>
+        <div class="spec"><span class="k">Image shapes</span><span class="v row gap-4 wrap" style="justify-content:flex-end">${p.ratios.map((r) => `<span class="badge">${r}</span>`).join('')}</span></div>
+        <div class="spec"><span class="k">Posting limit</span><span class="v tnum">${p.dailyLimit} posts a day</span></div>
+      </div>
+      <div class="well mt-16">
+        <div class="row gap-8 small" style="font-weight:600">${ic('user-cog', 'ic-16')}You need</div>
+        <p class="small ink2 mt-4">${p.needs}.</p>
+        ${a ? `<div class="row gap-8 micro mt-8" style="color:var(--ok-ink)">${ic('check-circle-2', 'ic-16')}${esc(a.name)} is a ${a.type.toLowerCase()}. You're all set.</div>` : ''}
+      </div>
+      ${guide ? `<div class="acc guide mt-8"><button data-acc>How to switch to a ${p.kind}${ic('plus', 'ic-16')}</button><div class="acc-body"><div><ol>${guide(p).map((s) => `<li>${s}</li>`).join('')}</ol><p class="micro muted mt-12">Free, takes about 2 minutes, and your followers and posts stay the same.</p></div></div></div>` : ''}
+    </div>`;
+    WF.icons();
+  }
+
+  function renderSoon() {
+    $('#soon').innerHTML = M.platforms.filter((p) => p.status !== 'enabled').map((p) => `
+      <div class="soon-card" data-skel><div class="row gap-12">${pf(p.id, 'lg')}<div class="grow"><div class="small" style="font-weight:600">${p.name}</div><div class="micro muted">Coming soon</div></div></div>
+      <button class="btn btn-ghost btn-sm" data-notify="${p.id}">${ic('bell', 'ic-16')}Notify me</button></div>`).join('');
+    $('#empty-connect').innerHTML = enabledPlatforms().map((p) => `<button class="btn btn-lg btn-ghost" data-connect="${p.id}">${pf(p.id)}Connect ${p.name}</button>`).join('');
+    $('#pick-list').innerHTML = M.platforms.map((p) => p.status === 'enabled'
+      ? `<button class="radio-card row gap-12" data-connect="${p.id}" style="width:100%">${pf(p.id, 'lg')}<span class="grow"><b class="small">${p.name}</b><br><span class="micro muted">${p.needs}</span></span>${accountOf(p.id) ? '<span class="badge ok">Connected</span>' : ic('chevron-right', 'ic-16')}</button>`
+      : `<div class="radio-card row gap-12" style="opacity:.55;cursor:default">${pf(p.id, 'lg')}<span class="grow"><b class="small">${p.name}</b></span><span class="badge">Coming soon</span></div>`).join('');
+    WF.icons();
+  }
+
+  /* ----- mock OAuth ----- */
+  let oPlat = null, oStep = 0;
+  const OSTEPS = ['Log in', 'Allow', 'Choose', 'Done'];
+  function renderOAuth() {
+    const p = plat(oPlat), a = accountOf(oPlat);
+    $('#o-title').innerHTML = `<span class="row gap-8">${pf(p.id)}${oStep === 3 ? p.name + ' connected' : (a ? 'Reconnect ' : 'Connect ') + p.name}</span>`;
+    $('#o-steps').innerHTML = OSTEPS.map((s, i) => `<span class="os ${i < oStep ? 'done' : i === oStep ? 'on' : ''}">${s}</span>`).join('');
+    let body = '', foot = '';
+    if (oStep === 0) {
+      body = `<div class="owin"><div class="owin-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">${ic('lock')}${p.id}.example/login · official page</span></div>
+        <div class="owin-body">${pf(p.id, 'xl')}<div class="section-title">Continue to ContentBee?</div>
+        <div class="row gap-8 small" style="padding:8px 12px;border-radius:var(--r-full);background:var(--sunken)">${WF.avatar(M.members[0], 'sm')}Logged in as ${M.members[0].name}</div>
+        <p class="micro muted" style="max-width:320px">This window belongs to ${p.name}. ContentBee never sees or stores your password.</p></div></div>`;
+      foot = `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-ink" data-onext>Continue as ${M.members[0].name.split(' ')[0]}</button>`;
+    } else if (oStep === 1) {
+      const perms = [['Publish posts', `Post images, carousels${p.formats.reel ? ', reels' : ''} and stories you approve.`, true], ['Read results', 'Reach, likes and comments, so the AI can learn what works.', true], ['Read and reply to comments', 'Optional. Lets you answer comments from ContentBee later.', false]];
+      body = `<p class="small muted mb-8">${p.name} will ask you to allow these. You can change them later on ${p.name}.</p>` + perms.map(([k, d, req]) => `<div class="perm"><span class="badge ${req ? 'ok' : ''}" style="width:30px;height:30px;padding:0;justify-content:center">${ic(req ? 'check' : 'message-circle', 'ic-16')}</span><div class="grow"><div class="small" style="font-weight:600">${k}</div><div class="micro muted">${d}</div></div>${req ? '<span class="micro muted">Needed</span>' : '<button class="switch" aria-label="Allow comments"></button>'}</div>`).join('') +
+        `<div class="row gap-8 micro muted mt-12">${ic('shield-check', 'ic-16')}ContentBee can't send messages, change your profile or see your password.</div>`;
+      foot = `<button class="btn btn-ghost" data-oback>Back</button><button class="btn btn-ink" data-onext>Allow</button>`;
+    } else if (oStep === 2) {
+      const opts = [a ? { name: a.name, sub: `${a.type} · ${WF.num(a.followers)} followers`, on: true } : { name: M.onboarding.pages[0].name, sub: `${p.kind} · ${M.onboarding.pages[0].followers} followers`, on: true },
+        { name: M.onboarding.pages[1].name, sub: `${p.kind} · ${M.onboarding.pages[1].followers} followers` }];
+      body = `<p class="small muted mb-12">Which ${p.kind.toLowerCase()} should ContentBee post to for <b style="color:var(--ink)">${ws.name}</b>?</p><div class="col" data-radio>${opts.map((o) => `<button class="radio-card row gap-12 ${o.on ? 'is-on' : ''}" style="width:100%"><span class="ws-logo" style="background:${ws.color}">${ws.initials}</span><span class="grow"><b class="small">${o.name}</b><br><span class="micro muted">${o.sub}</span></span></button>`).join('')}</div>`;
+      foot = `<button class="btn btn-ghost" data-oback>Back</button><button class="btn btn-primary" data-onext>Connect</button>`;
+    } else {
+      const w = postsWaiting(p.id);
+      body = `<div class="col" style="align-items:center;text-align:center;gap:12px;padding:8px 0 4px"><span class="done-hex">${ic('check')}</span><div class="h3" style="font-size:22px">${p.name} is connected</div>
+        <p class="small muted" style="max-width:340px">Access is good for 60 days. We'll remind you on Telegram a week before it ends.${a && a.health !== 'ok' && w.length ? ` “${esc(w[0].title)}” is back on schedule.` : ''}</p></div>`;
+      foot = `<a class="btn btn-ghost" href="16-queue.html">See queue</a><button class="btn btn-primary" data-odone>Done</button>`;
+    }
+    $('#o-stage').innerHTML = `<div class="ostage">${body}</div>`; $('#o-foot').innerHTML = foot; WF.icons();
+  }
+
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-connect]');
+    if (c) { e.stopPropagation(); oPlat = c.dataset.connect; oStep = 0; WF.close('pick-plat'); renderOAuth(); WF.open('oauth'); return; }
+    if (e.target.closest('[data-onext]')) { oStep = Math.min(3, oStep + 1); renderOAuth(); return; }
+    if (e.target.closest('[data-oback]')) { oStep = Math.max(0, oStep - 1); renderOAuth(); return; }
+    if (e.target.closest('[data-odone]')) {
+      const a = accountOf(oPlat), p = plat(oPlat);
+      if (a) { a.health = 'ok'; a.tokenDays = 60; }
+      WF.close('oauth'); selected = oPlat; renderCards(); renderCaps(true);
+      WF.toast(`${p.name} connected. Access renewed for 60 days`, 'link-2'); return;
+    }
+    const d = e.target.closest('[data-disc]');
+    if (d) { e.stopPropagation(); const p = plat(d.dataset.disc); $('#disc-title').textContent = `Disconnect ${p.name}?`;
+      $('#disc-body').textContent = `ContentBee will stop posting to ${accountOf(p.id).name} on ${p.name}. Scheduled posts for ${p.name} will wait until you connect again.`;
+      $('#disc-go').dataset.toast = `${p.name} disconnected (mock)`; $('#disc-go').dataset.icon = 'unplug'; WF.open('disc'); return; }
+    const n = e.target.closest('[data-notify]');
+    if (n) { const p = plat(n.dataset.notify); n.classList.add('is-done'); n.innerHTML = ic('check', 'ic-16') + 'We’ll tell you'; WF.icons(); WF.toast(`We'll message you on Telegram when ${p.name} is ready`, 'bell'); return; }
+    const sc = e.target.closest('[data-sc]');
+    if (sc) { scenario = sc.dataset.sc; renderCards(); return; }
+    const card = e.target.closest('.acard, [data-sel]');
+    if (card && !e.target.closest('.a-band .btn')) { const id = card.dataset.pid || card.dataset.sel; if (id && id !== selected) { selected = id; $$('.acard').forEach((x) => x.classList.toggle('is-sel', x.dataset.pid === id)); renderCaps(true);
+      if (innerWidth <= 1100) $('#caps').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+  });
+
+  renderCards(); renderCaps(false); renderSoon();
+  WF.boot();
+</script>
+</body>
+</html>

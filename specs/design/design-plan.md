@@ -12,7 +12,7 @@ The references were analysed, not copied. Every choice below is ContentBee's own
 ### Personality: "a calm, capable marketing teammate"
 | We are | We are not |
 |---|---|
-| **Warm**: honey and paper tones, friendly words, Bangla treated as a first-class language | Cold enterprise grey, or "AI magic" purple-space visuals |
+| **Warm**: honey and paper tones, friendly words, every caption language treated as first-class | Cold enterprise grey, or "AI magic" purple-space visuals |
 | **Confident**: big, bold headlines, one clear action per screen | Busy dashboards with ten equal buttons |
 | **Honest**: labels on every AI claim (VERIFIED / ESTIMATED / AI SUGGESTION), "why?" behind every insight | Fake testimonials, made-up stats, hype |
 | **Light and fast**: calm surfaces, skeletons instead of spinners, instant feedback | Heavy shadows, scroll-jacking, decorative motion that slows people down |
@@ -22,7 +22,7 @@ Why: our users are busy shop owners with low design skill who are nervous about 
 
 ### The brand idea: the hive
 ContentBee is a small team of AI "bees" working for the shop. We use this lightly:
-- **Honey** is the brand colour (warm, Bangladeshi-market friendly, and not used by any competitor we studied: they use blue, green, purple or black).
+- **Honey** is the brand colour (warm, friendly in every market, and not used by any competitor we studied: they use blue, green, purple or black).
 - **The hexagon cell** is the logo mark, the shape of the "AI is working" loader, and a faint honeycomb pattern (3–4% opacity) in hero and empty-state backgrounds.
 - **No mascot, no cartoon bees, no 3D robots.** The research showed mascots (Ocoya) read as gimmicky; our users need trust.
 
@@ -88,24 +88,26 @@ Theme follows the system setting, with a toggle in the top bar and on the market
 
 ---
 
-## 3. Typography (with Bangla)
+## 3. Typography (Latin by default, other scripts through market packs)
 
-| Role | Latin | Bangla | Why |
+> Changed 2026-12-07: ContentBee is international. The default type is Latin only; scripts for other markets
+> (Arabic, Bengali, Devanagari, …) are added by that market's pack. See `specs/product/markets.md`.
+
+| Role | Default (Latin) | Added by a market pack | Why |
 |---|---|---|---|
-| Display (marketing headlines, page titles, big numbers in heroes) | **Bricolage Grotesque** (variable 200–800, optical size) | **Anek Bangla** (variable, 100–800) | Bricolage has warmth and character at large sizes, so ContentBee does not look like every Inter/Geist SaaS. Anek Bangla is a modern Bangla family with matching weight range, so mixed headlines look like one voice. |
-| UI and body | **Inter** (variable) | **Noto Sans Bengali** | Inter is very readable at small sizes and has tabular numbers for data. Noto Sans Bengali covers every conjunct and the ৳ sign and is the most legible Bangla UI face. |
-| Numbers in tables/charts | Inter with `tnum` | Latin digits by default; Bangla digits (০১২…) as a setting | Prices and metrics must line up. |
+| Display (marketing headlines, page titles, big numbers in heroes) | **Bricolage Grotesque** (variable 200–800, optical size) | A display face for the pack's script with a matching weight range | Bricolage has warmth and character at large sizes, so ContentBee does not look like every Inter/Geist SaaS. |
+| UI and body | **Inter** (variable) | A legible UI face for the script (e.g. a Noto Sans family) | Inter is very readable at small sizes and has tabular numbers for data. |
+| Numbers in tables/charts | Inter with `tnum` | Number format and digits from the region setting | Prices and metrics must line up. |
 
-All four are free (Google Fonts, OFL) and were checked to exist (2026-12-07); Anek Bangla's files cover the Bengali block U+0980–09FE, which includes ৳.
+Both default fonts are free (Google Fonts, OFL). Font stacks: display `"Bricolage Grotesque", system-ui`; text `"Inter", system-ui`.
+A market pack appends its script fonts to these stacks, so mixed-script captions render correctly.
 
-Font stacks: display `"Bricolage Grotesque", "Anek Bangla", system-ui`; text `"Inter", "Noto Sans Bengali", system-ui`. The browser picks the Bangla face automatically for Bangla characters, so mixed English + Bangla captions render correctly.
-
-**Bangla rules**
-- Bangla lines need more room for vowel signs above and below: body line height 1.7 for `:lang(bn)` (Latin 1.5), headings 1.3 (Latin 1.05–1.15).
-- Negative letter-spacing applies to Latin only. Bangla stays at 0.
-- Uppercase eyebrows have no meaning in Bangla. In Bangla mode, eyebrows become small honey-tinted pills instead.
-- Bangla body text is set 1px larger than Latin at the same step for an even look.
-- Long Bangla words can't be hyphenated well, so buttons and chips must allow two lines or grow, never cut text.
+**Rules for non-Latin scripts (applied when a pack adds one)**
+- Scripts with marks above and below the line need more room: body line height 1.7 (`.script-tall`; Latin 1.5), headings 1.3.
+- Negative letter-spacing applies to Latin only; other scripts stay at 0.
+- Uppercase eyebrows have no meaning in scripts without case; they become small honey-tinted pills (`.eyebrow.no-case`).
+- Buttons and chips must allow two lines or grow, never cut text (some languages run 15–30% longer than English).
+- Right-to-left scripts (Arabic, Hebrew) need the layout mirrored: use logical CSS properties (`margin-inline-start`, `inset-inline-end`) from day one.
 
 **Type scale**
 | Step | Marketing (desktop → mobile) | App |
@@ -147,7 +149,7 @@ Headlines use **two tones** (first clause `ink`, second clause `muted`), a patte
 
 **Images and illustration**
 - **Marketing**: the product UI *is* the illustration. Hero and features show real ContentBee screens filled with Fashion Store data, layered (window + phone + floating cards).
-- **Photography**: warm, natural-light photos of Bangladeshi small businesses (boutique rack, tailor, food stall, owner with phone). In wireframes these are labelled placeholders; final photos must be licensed or commissioned.
+- **Photography**: warm, natural-light photos of small businesses from many countries (boutique rack, tailor, food stall, owner with phone). In wireframes these are labelled placeholders; final photos must be licensed or commissioned.
 - **Product photos** in mock data: flat-lay clothing placeholders. The product itself is never altered (a product rule).
 - **Empty states**: small two-tone line drawings (ink + honey) built from hexagon shapes, with one helpful sentence and one action.
 - Avoid: stock "AI brain" images, 3D blobs, mascots, gradient meshes everywhere.
@@ -196,7 +198,7 @@ Built in F2 (wireframes) and F3 (code, on shadcn/ui). States in brackets.
 - Mode chip in the top bar: Approval / Autopilot / Paused (with pause menu)
 - Command palette (⌘K) and search
 - Breadcrumbs, page header (title, subtitle, actions), tabs, segmented control
-- Language toggle (EN / বাং) and theme toggle
+- Language and region menu (globe) and theme toggle
 - Notifications popover
 - Demo scenario panel (dev only, floating)
 
@@ -204,11 +206,11 @@ Built in F2 (wireframes) and F3 (code, on shadcn/ui). States in brackets.
 - **Post card** (calendar, list, approval variants; with status edge, platform icons, format, time, thumbnail) [default, hover, selected, dragging, disabled]
 - **Platform chip** and **platform filter** (from the registry; "Coming soon" variant)
 - **Platform preview** frames: Facebook feed post, Instagram feed (1:1, 4:5), Instagram reel (9:16), story. Built from manifest rules, drawn in a neutral style that suggests each platform without copying its UI pixel-for-pixel
-- Caption editor with character counter (limit from manifest), hashtag chips, AI rewrite chips, language tabs (EN / বাং)
+- Caption editor with character counter (limit from manifest), hashtag chips, AI rewrite chips, language tabs (one per workspace caption language, e.g. English / Español) and "+ Add language"
 - Media picker and image tile (regenerate, crop to manifest ratios)
 - **Quality gate** panel: score ring + checklist [pass, warning, fail]
 - Status badge (lifecycle) and **research label** (VERIFIED / ESTIMATED / AI SUGGESTION, each with an icon)
-- Product card and product row (photo, name, ৳ price, sizes, stock badge)
+- Product card and product row (photo, name, price in the workspace currency, sizes, stock badge)
 - Campaign card and **sequence stepper** (teaser → launch → showcase → reminder → last chance)
 - Trend / opportunity card with "Why?" and "Use in plan"
 - Insight card (finding, evidence, label, plan change link)
@@ -245,21 +247,21 @@ Built in F2 (wireframes) and F3 (code, on shadcn/ui). States in brackets.
 - Inspired by: calm developer-tool shells with dense but quiet navigation (Linear), a sidebar plus workspace switcher (Buffer, Peec product shots).
 
 ### 1. Landing `/`
-1. **Sticky glass nav**: logo, How it works, Features, Pricing, FAQ, EN/বাং, Log in, **Start free**.
-2. **Hero**: announcement pill ("Bangla captions + Telegram approvals"), H1 two-tone, for example "Your AI marketing team. *You just approve.*", one-line sub, CTAs **Start free** + **Watch the 60-second demo**, trust line (no card · Facebook & Instagram · Bangla + English). Below: a **layered product composition**: calendar window (Fashion Store week) in the centre, a phone on the right showing a Telegram approval card with ✅ Approve, and a floating Instagram preview card on the left, on a soft dawn glow with a faint honeycomb. *Inspired by: real product UI as hero (Peec, Attio).*
+1. **Sticky glass nav**: logo, How it works, Features, Pricing, FAQ, language menu, Log in, **Start free**.
+2. **Hero**: announcement pill ("Captions in 7 languages + Telegram approvals"), H1 two-tone, for example "Your AI marketing team. *You just approve.*", one-line sub, CTAs **Start free** + **Watch the 60-second demo**, trust line (no card · Facebook & Instagram · captions in 7 languages). Below: a **layered product composition**: calendar window (Fashion Store week) in the centre, a phone on the right showing a Telegram approval card with ✅ Approve, and a floating Instagram preview card on the left, on a soft dawn glow with a faint honeycomb. *Inspired by: real product UI as hero (Peec, Attio).*
 3. **Platform strip** from the registry: Facebook and Instagram in colour; the others grey with "Soon". Marquee on mobile.
 4. **"Sound familiar?"**: 8 problem chips (don't know what to post, no designer, no time…). Each flips to its solution on hover/tap. *Ours (from the blueprint review page).*
 5. **The weekly loop**: pinned scroll story with 7 steps (Set up → Research → Plan → Create → Approve → Publish → Learn) on the left; the right panel swaps to the matching screen. Mobile: swipeable step cards. *Inspired by: pinned scroll-telling (Attio), "4 steps" explainer (Ocoya).*
-6. **Feature bento** (6–7 tiles): Business brain · Bangla + English captions · Real product photos, never altered · Reels made for you · Honest research labels · Best time to post · Quality check before anything goes out. Each tile shows a small real UI piece. *Inspired by: bento with real UI per tile (Buffer, Peec).*
+6. **Feature bento** (6–7 tiles): Business brain · Captions in your languages · Real product photos, never altered · Reels made for you · Honest research labels · Best time to post · Quality check before anything goes out. Each tile shows a small real UI piece. *Inspired by: bento with real UI per tile (Buffer, Peec).*
 7. **Approve from your phone**: left: animated Telegram conversation (preview → tap Approve → "Published ✓ on Instagram"). Right: **Approval vs Autopilot** explained with a toggle the visitor can flip. *Ours: no reference shows chat approval well.*
 8. **One post, start to finish**: horizontal journey for Fashion Store (photo → research → plan → caption → approve → published → learned). *Ours (from the blueprint review page).*
 9. **Made for shops like yours**: 4 use-case cards (online seller, restaurant, salon/gym, agency). Replaces testimonials until we have real customers. *Avoids fake social proof.*
-10. **Pricing teaser**: 3 plans in ৳ with monthly/yearly toggle, link to /pricing.
+10. **Pricing teaser**: 3 plans (USD by default) with monthly/yearly toggle, link to /pricing.
 11. **FAQ**: two columns, title left, accordion right. *Inspired by: Peec FAQ layout.*
 12. **Final CTA band** in the dawn gradient with a phone mock. 13. **Footer**: product links, language, legal, socials.
 
 ### 2. Pricing `/pricing`
-Header (two-tone H1 + monthly/yearly toggle, "save 2 months") → 3 plan cards (Starter, **Growth** highlighted, Agency) with ৳ prices, posts/images/video credits and platforms → "What counts as a credit?" explainer with usage examples → full **compare table** with sticky plan header → add-ons (extra video credits, extra workspace) → payment methods row (local options and cards, as decided in the billing decisions; mock only) → FAQ → CTA. *Inspired by: pricing toggle + compare table (Ocoya, Attio).*
+Header (two-tone H1 + monthly/yearly toggle, "save 2 months") → 3 plan cards (Starter, **Growth** highlighted, Agency) with prices, posts/images/video credits and platforms → "What counts as a credit?" explainer with usage examples → full **compare table** with sticky plan header → add-ons (extra video credits, extra workspace) → payment methods row (cards by default; local methods come with market packs, as decided in the billing decisions; mock only) → FAQ → CTA. *Inspired by: pricing toggle + compare table (Ocoya, Attio).*
 
 ### 3. Login / Sign up `/login`, `/signup`
 Split screen. Left: logo, title, **Continue with Google**, email + password (or email link), language toggle, link to switch login/signup, small terms text. Right (desktop only): honey panel with a looping phone mock (Telegram approval) and three one-line promises. Mobile: form only. States: error, loading, "check your email". *Inspired by: minimal centred auth forms (Linear, Buffer signup).*
@@ -267,7 +269,7 @@ Split screen. Left: logo, title, **Continue with Google**, email + password (or 
 ### 4. Onboarding `/onboarding`
 Full-screen wizard without the app sidebar. Top: logo, **7-step progress** (Business · Brand · Products · Accounts · Telegram · Mode · First plan), "Save and finish later".
 - Two columns: **left** the step form in one card; **right** a **live "business brain" preview card** that fills in as the owner types (name, logo, colours, tone sample caption, product thumbnails, connected accounts, Telegram linked).
-- Step 2 shows a live sample caption in the chosen tone, in English and Bangla.
+- Step 2 shows a live sample caption in the chosen tone, in each caption language the owner picked (e.g. English and Spanish).
 - Step 3: drag-and-drop product photos; the AI fills name, category and colour tags for the owner to confirm.
 - Step 4: connect cards from the registry; Facebook/Instagram run a **mock OAuth** dialog (go to platform → allow → pick Page/account → connected); others show "Coming soon".
 - Step 5: QR code + one-time code + "Open Telegram" button; a "linked ✓" state.
@@ -291,13 +293,13 @@ Empty state (new workspace): checklist "finish setup". *Inspired by: KPI row + d
 ### 6. Business brain `/app/brand`
 Page header + tabs **Profile · Brand kit · Products · Competitors**.
 - **Profile**: form cards (about the business, audience, location, opening hours, website/WhatsApp) with a side note "How the AI uses this".
-- **Brand kit**: logo uploader, colour swatches, tone picker (4 tone cards) with a live sample caption, languages (EN/বাং, default per platform), banned words (tag input), standard hashtags, CTA phrases.
-- **Products**: toolbar (search, category, stock filter, grid/table toggle, **Add product**, bulk photo upload) → product grid (photo, name, ৳ price, sizes, stock badge; out-of-stock cards dimmed with "never promoted") → edit drawer (photos, details, AI tags to confirm, colours, sizes, stock).
+- **Brand kit**: logo uploader, colour swatches, tone picker (4 tone cards) with a live sample caption, caption languages (from the language registry, default per platform), banned words (tag input), standard hashtags, CTA phrases.
+- **Products**: toolbar (search, category, stock filter, grid/table toggle, **Add product**, bulk photo upload) → product grid (photo, name, price, sizes, stock badge; out-of-stock cards dimmed with "never promoted") → edit drawer (photos, details, AI tags to confirm, colours, sizes, stock).
 - **Competitors**: 3 competitor cards (handle, what they post, ESTIMATED labels), add competitor.
 *Inspired by: record/list views with drawers (Attio); visual media library (Later).*
 
 ### 7. Research `/app/research`
-Header ("Research · week 15", updated 2 h ago, **Run again**) → **top opportunity** hero card (label, topic ideas, **Add to plan**, **Why?**) → tabs **Overview · Trends · Competitors · Audience · Seasonal** → trend cards in a grid, each with a research label, source line, confidence note and **Use in plan** → competitor snapshot table (posting frequency, top formats, themes; ESTIMATED) → **seasonal events timeline** (Pohela Boishakh, Eid) with suggested campaigns → suggested content mix donut. "Why?" opens a drawer with evidence and sources.
+Header ("Research · week 15", updated 2 h ago, **Run again**) → **top opportunity** hero card (label, topic ideas, **Add to plan**, **Why?**) → tabs **Overview · Trends · Competitors · Audience · Seasonal** → trend cards in a grid, each with a research label, source line, confidence note and **Use in plan** → competitor snapshot table (posting frequency, top formats, themes; ESTIMATED) → **seasonal events timeline** (from the market's holiday calendar, e.g. Earth Day, Mother’s Day) with suggested campaigns → suggested content mix donut. "Why?" opens a drawer with evidence and sources.
 *Inspired by: prompt table with tag chips and side detail (Peec).*
 
 ### 8. Content calendar `/app/calendar`
@@ -318,7 +320,7 @@ Toolbar: date range, Today, **Week / Month / List** segmented control, platform 
 ### 10. Post editor `/app/studio/[postId]`
 Header: back, title, status badge, quality score, **Save**, **Send for approval** (primary). Under it: **version tabs per platform** (from the registry; one content item → many versions).
 Desktop three columns:
-- **Left, words**: caption variants A/B, caption editor with counter (limit from the manifest), language tabs EN / বাং, **AI rewrite chips** (Shorter · Add price · More professional · Translate to Bangla · More emoji), hashtags, CTA, link field (disabled with a reason if the platform has no clickable links).
+- **Left, words**: caption variants A/B, caption editor with counter (limit from the manifest), language tabs per caption language, **AI rewrite chips** (Shorter · Add price · More professional · Translate · More emoji), hashtags, CTA, link field (disabled with a reason if the platform has no clickable links).
 - **Centre, media**: image or carousel with product, **New image**, crop to manifest ratios, alt text; or "Open video studio".
 - **Right, preview**: live platform preview in a phone frame, switchable feed/reel/story where the manifest allows; light/dark preview.
 - **Bottom, ready to go**: quality gate checklist (price matches · product unchanged · ratio · length · banned words · tone) and schedule picker with suggested best time.
@@ -353,16 +355,16 @@ Tabs **Upcoming · Publishing · Published · Failed** (with counts) + platform 
 *Inspired by: dense, calm lists with status (Linear); action list with status chips (Peec).*
 
 ### 17. Analytics & learning `/app/analytics`
-Filter bar (30 days, platform chips, compare to previous) → **KPI row** (reach, engagement rate, link clicks, followers, posts) with deltas and sparklines → **engagement over time** chart with event markers (campaign start, Pohela Boishakh) → **by platform** cards → **by pillar / format** bars → **top posts** gallery → **best-time heatmap** (7 × 24, per platform) → **What the AI learned**: insight cards with label, evidence ("Styling reels: 2.1× your average over 6 posts") and **See plan changes** → **weekly report preview** (as sent on Telegram).
+Filter bar (30 days, platform chips, compare to previous) → **KPI row** (reach, engagement rate, link clicks, followers, posts) with deltas and sparklines → **engagement over time** chart with event markers (campaign start, holidays from the market calendar) → **by platform** cards → **by pillar / format** bars → **top posts** gallery → **best-time heatmap** (7 × 24, per platform) → **What the AI learned**: insight cards with label, evidence ("Styling reels: 2.1× your average over 6 posts") and **See plan changes** → **weekly report preview** (as sent on Telegram).
 *Inspired by: chart cards with one-line captions (Attio reporting); delta chips, segmented D/W/M control and ranked tables (Peec); best-time heatmap (Metricool).*
 
 ### 18. Settings `/app/settings`
 Left sub-nav: **Workspace · Team & roles · Telegram · Notifications · Language & region · Audit log · Danger zone**.
-Team: members table (avatar, role select, Telegram linked ✓/link), **Invite** modal, roles matrix (Owner, Approver, Editor, Viewer). Telegram: link per member (QR + code). Notifications: matrix of events × channels (Telegram, email, in-app). Language & region: interface language, default caption languages, Bangla/Latin digits, time zone (Asia/Dhaka), currency (৳). Audit log: filterable table.
+Team: members table (avatar, role select, Telegram linked ✓/link), **Invite** modal, roles matrix (Owner, Approver, Editor, Viewer). Telegram: link per member (QR + code). Notifications: matrix of events × channels (Telegram, email, in-app). Region & languages: country, time zone, currency, number/date format, week start, caption languages, interface language, and the **market packs** list (Global active; local packs coming soon). Audit log: filterable table.
 *Inspired by: quiet settings layout with sub-nav (Linear).*
 
 ### 19. Billing `/app/billing`
-Current plan card (Growth, renewal date, **Change plan**) → **usage meters** (posts, images, video credits, workspaces) with "resets in 12 days" → compact plan comparison → payment method card (mock) → invoices table (date, amount in ৳, status, download).
+Current plan card (Growth, renewal date, **Change plan**) → **usage meters** (posts, images, video credits, workspaces) with "resets in 12 days" → compact plan comparison → payment method card (mock) → invoices table (date, amount, status, download).
 *Inspired by: usage-first billing pages (Attio/Linear pricing).*
 
 ### 20. Agency workspace switcher (in the shell)
@@ -373,19 +375,19 @@ Popover from the sidebar top: search, **All clients** summary row, list of clien
 
 ## 8. Mock data each page needs
 
-The base scenario is in `mock-data.md` (Fashion Store, Dhaka). F1 added the items marked **new** there.
+The base scenario is in `mock-data.md` (Fashion Store, a boutique; demo region United States). F1 added the items marked **new** there.
 
 | Page | Needs |
 |---|---|
-| Landing, Pricing | Plans in ৳ (monthly/yearly), credit examples, FAQ list, platform list from the registry, demo journey content (one Fashion Store post) |
+| Landing, Pricing | Plans in USD (monthly/yearly), credit examples, FAQ list, platform list from the registry, demo journey content (one Fashion Store post) |
 | Login / Sign up | Demo user (Nadia), error cases |
-| Onboarding | Draft workspace, tone samples (EN/বাং), 3 starter product photos with AI tags, mock OAuth Pages/accounts list, Telegram link code, the first generated week |
+| Onboarding | Draft workspace, tone samples (English/Spanish), 3 starter product photos with AI tags, mock OAuth Pages/accounts list, Telegram link code, the first generated week |
 | Home | Approvals waiting (3), this week's slots, next posts, one publishing job, top insight, 30-day KPIs + sparklines, account health |
 | Business brain | Profile, brand kit (logo, colours, tone, banned words, hashtags, CTAs), 12 products, 3 competitors |
 | Research | 8 findings with labels + sources, top opportunity, competitor metrics, 2 seasonal events, content mix |
 | Calendar | ~25 posts across states over 2 weeks, best-time scores per hour (for the drag hint), campaign tags |
 | Campaigns | "Summer Collection" (10 slots) + 1 finished and 1 draft campaign, sequence template |
-| Post editor | One content item with FB and IG versions, A/B captions EN + বাং, media assets, quality checks, suggested times |
+| Post editor | One content item with FB and IG versions, A/B captions in each caption language (EN + ES), media assets, quality checks, suggested times |
 | Video | Video project (scenes, template list, licensed music list, render job states) |
 | Approvals | Items waiting / changes requested / approved, reject reasons, audit events |
 | Telegram | Message history (previews, inline buttons, taps, free-text instruction, report, reconnect alert) linked to post IDs |
@@ -426,6 +428,6 @@ The base scenario is in `mock-data.md` (Fashion Store, Dhaka). F1 added the item
 ## 10. Decisions at approval (2026-12-07)
 The user approved the recommended options and said any of them can be changed later.
 1. **Brand colour**: honey, **built as one editable token** (see §2 "The brand colour is editable").
-2. **Display font**: Bricolage Grotesque for headlines (Anek Bangla for Bangla headlines). It is one token (`font-display`), so switching to a quieter Inter Display look later is a one-line change.
-3. **Demo clock**: mock data uses a fixed "now" of **Monday 6 April 2026, 10:00 (Asia/Dhaka)**. The real app will use the real clock.
+2. **Display font**: Bricolage Grotesque for headlines (a market pack adds a matching face for its script). It is one token (`font-display`), so switching to a quieter Inter Display look later is a one-line change.
+3. **Demo clock**: mock data uses a fixed "now" of **Monday 6 April 2026, 10:00 workspace time** (demo region: United States, Central Time). The real app will use the real clock.
 4. **Landing social proof**: use-case cards ("Made for shops like yours") instead of testimonials or logos until real customers exist.

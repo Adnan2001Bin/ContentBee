@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContentBee wireframes (F2)</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .ix { max-width: 1240px; margin: 0 auto; padding: 56px 28px 120px; position: relative; }
+  .ix-hero { position: relative; overflow: hidden; border-radius: var(--r-2xl); padding: 56px 48px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-md), var(--hl); }
+  .ix-hero .dawn-glow { right: -260px; top: -300px; }
+  .group { margin-top: 48px; } .group h2 { font: 650 22px/28px var(--f-display); display: flex; align-items: center; gap: 10px; }
+  .group h2 .n { font: 600 12px/1 var(--f-text); color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; margin-top: 16px; }
+  .pc { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); overflow: hidden; box-shadow: var(--sh-sm), var(--hl); transition: transform var(--d-base) var(--e-standard), box-shadow var(--d-base) var(--e-standard); }
+  .pc:hover { transform: translateY(-3px); box-shadow: var(--sh-md), var(--hl); }
+  .pc .th { aspect-ratio: 16 / 10; background: var(--sunken); overflow: hidden; border-bottom: 1px solid var(--line); position: relative; }
+  .pc .th img { width: 100%; height: 100%; object-fit: cover; object-position: top; transition: transform 700ms var(--e-enter); }
+  .pc:hover .th img { transform: scale(1.03); }
+  .pc .th .num { position: absolute; left: 10px; top: 10px; font: 700 11px/1 var(--f-text); background: rgb(26 23 18 / .8); color: #fff; padding: 5px 7px; border-radius: 6px; }
+  .pc .bd { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .pc .lnks { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
+  .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 28px; }
+  .legend .well { font-size: 13px; }
+  @media (max-width: 760px) { .ix-hero { padding: 32px 22px; } .ix { padding: 24px 16px 140px; } }
+</style>
+</head>
+<body>
+<div class="ix">
+  <section class="ix-hero hex-bg">
+    <span class="dawn-glow"></span>
+    <div style="position:relative">
+      <span class="logo"><span class="mark"><i data-lucide="hexagon"></i></span>ContentBee</span>
+      <div class="eyebrow mt-24">F2 · Design system + wireframes · for review</div>
+      <h1 class="display-l mt-8" style="max-width:820px">Every screen, clickable, with Fashion Store's real week.</h1>
+      <p class="lead mt-16" style="max-width:720px">20 pages plus the component sheet. Demo clock: Monday 6 April 2026, 10:00 workspace time, <span id="demo-region"></span>. All names and numbers are mock data.</p>
+      <div class="row wrap mt-24 gap-12">
+        <a class="btn btn-primary btn-lg" href="05-home.html"><i data-lucide="play"></i>Start the app walkthrough</a>
+        <a class="btn btn-ghost btn-lg" href="01-landing.html">Marketing site</a>
+        <a class="btn btn-ghost btn-lg" href="components.html">Component sheet</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend">
+    <div class="well"><b>Toolbar (bottom right)</b><br><span class="muted">Page switcher, previous/next, light/dark, desktop/tablet/mobile, default/empty/loading/error states, brand colour and motion notes.</span></div>
+    <div class="well"><b>Brand colour is editable</b><br><span class="muted">Pick a swatch or any colour: the whole UI regenerates brand-50…900. Your choice is remembered across pages.</span></div>
+    <div class="well"><b>Linked like the real app</b><br><span class="muted">Approve a post in the Telegram simulator and it disappears from Approvals and Home. <a href="#" id="reset" style="color:var(--brand-text);font-weight:600">Reset demo data</a></span></div>
+    <div class="well"><b>Suggested path</b><br><span class="muted">Landing → Login → Onboarding → Home → Calendar → Post editor → Approvals → Telegram → Queue → Analytics.</span></div>
+  </div>
+
+  <div id="groups"></div>
+</div>
+<script>
+  const DESC = {
+    '01-landing': 'Hero with live product UI, weekly loop story, feature bento, Telegram approval demo, pricing teaser, FAQ.',
+    '02-pricing': `Plans in ${WF.M.billing.currency} with monthly/yearly toggle, credits explainer, full comparison, card payment, FAQ.`,
+    '03-login': 'Split screen with Google or email, errors, loading and "check your email".',
+    '04-onboarding': '7-step wizard with a live business-brain preview, mock official login, first plan.',
+    '05-home': 'Needs you, publishing now, this week, top insight, results, account health.',
+    '06-brand': 'Profile, brand kit with tone samples, product library, competitors.',
+    '07-research': 'Top opportunity, labelled findings with sources, competitors, seasonal events.',
+    '08-calendar': 'Week / month / list, drag with best-time hint, side panel, generate next week.',
+    '09-campaigns': 'Campaign list, sequence stepper detail, new-campaign drawer.',
+    '10-editor': `Per-platform versions, captions per workspace language (${WF.captionLangs().map((l) => l.native).join(' · ')}), AI rewrites, live preview, quality gate.`,
+    '11-video': 'Storyboard, 9:16 player, templates, licensed music, render progress.',
+    '12-approvals': 'Inbox with bulk approve, previews, quality check, reject reasons, audit trail.',
+    '13-telegram': 'Phone chat with inline buttons that really change post states.',
+    '14-automation': 'Approval vs Autopilot per platform, rules, live "what this means".',
+    '15-accounts': 'Connect cards from the registry, capabilities, mock official login.',
+    '16-queue': 'Upcoming, publishing (live tracker), published, failed with retry.',
+    '17-analytics': 'KPIs, trends with events, best-time heatmap, what the AI learned.',
+    '18-settings': 'Team & roles, Telegram links, notifications, region and market packs, audit log.',
+    '19-billing': `Plan, usage meters, card payment (mock), invoices in ${WF.M.billing.currency}.`,
+    '20-agency': 'All clients at a glance, from the workspace switcher.',
+    'components': 'Tokens and every component with its states.'
+  };
+  const R = WF.region();
+  document.getElementById('demo-region').textContent = `${WF.M.workspace.name} · ${WF.M.workspace.city}, ${R.country} · ${R.tzLabel}`;
+  const groups = {};
+  WF.PAGES.forEach(([id, name, g]) => { (groups[g] = groups[g] || []).push([id, name]); });
+  document.getElementById('groups').innerHTML = Object.entries(groups).map(([g, items]) => `
+    <section class="group"><h2>${g} <span class="n">${items.length} page${items.length > 1 ? 's' : ''}</span></h2>
+      <div class="cards">${items.map(([id, name], i) => `<a class="pc reveal" style="--i:${i}" href="${id}.html">
+        <div class="th"><img src="assets/thumbs/${id}.jpg" alt="" loading="lazy" onerror="this.style.display='none'"><span class="num">${id.startsWith('c') ? 'System' : id.slice(0, 2)}</span></div>
+        <div class="bd"><b class="card-title">${name}</b><span class="small muted">${DESC[id] || ''}</span>
+          <div class="lnks"><span class="btn btn-ghost btn-sm">Open</span><span class="btn btn-quiet btn-sm" onclick="event.preventDefault();location.href='viewer.html?p=${id}&w=390'"><i data-lucide="smartphone" class="ic-16"></i>Mobile</span></div></div></a>`).join('')}</div></section>`).join('');
+  document.getElementById('reset').onclick = (e) => { e.preventDefault(); WF.store.reset(); WF.toast('Demo data reset', 'rotate-ccw'); };
+  WF.boot();
+</script>
+</body>
+</html>

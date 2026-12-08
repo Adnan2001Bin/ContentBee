@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings · ContentBee wireframe</title>
+<link rel="stylesheet" href="assets/wf.css">
+<script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
+<style>
+  .set { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .subnav { position: sticky; top: calc(var(--topbar) + 20px); display: flex; flex-direction: column; gap: 2px; }
+  .subnav .tab { height: 38px; justify-content: flex-start; border-radius: var(--r-sm); padding: 0 12px; color: var(--ink-2); }
+  .subnav .tab:hover { background: var(--sunken); }
+  .subnav .tab.is-on { background: var(--surface); box-shadow: var(--sh-xs), inset 0 0 0 1px var(--line); }
+  .subnav .tab.is-on::after { left: 0; right: auto; top: 9px; bottom: 9px; width: 3px; height: auto; }
+  .subnav .tab.is-on svg { color: var(--brand-600); } [data-theme="dark"] .subnav .tab.is-on svg { color: var(--brand-400); }
+  .subnav .tab.danger { color: var(--danger-ink); }
+  .subnav hr { margin: 8px 0; }
+  .pane { display: flex; flex-direction: column; gap: 16px; animation: paneIn var(--d-base) var(--e-enter); }
+  .pane[hidden] { display: none; }
+  @keyframes paneIn { from { opacity: 0; transform: translateY(6px); } }
+  .pane-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .pane-head h2 { font: 600 22px/28px var(--f-display); letter-spacing: -0.01em; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .saved { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ok-ink); }
+  .sw { width: 30px; height: 30px; border-radius: 9px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+  .sw.is-on { border-color: var(--ink); }
+
+  /* tables */
+  .mtable td .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mtable .select { height: 34px; width: 130px; font-size: 13px; }
+  .tg-ok { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok-ink); font-weight: 600; }
+  .matrix th, .matrix td { text-align: center; }
+  .matrix th:first-child, .matrix td:first-child { text-align: left; }
+  .matrix td .yes { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ok-t); color: var(--ok-ink); }
+  .matrix td .yes svg { width: 12px !important; height: 12px !important; stroke-width: 3; }
+  .matrix td .no { color: var(--faint); }
+  .matrix .grp td { background: var(--sunken); font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .matrix .switch { margin: 0 auto; }
+  .role-h { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+
+  /* telegram */
+  .tgm { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  .tgm.open { align-items: flex-start; }
+  .qr { width: 112px; height: 112px; padding: 8px; border-radius: 12px; background: #fff; border: 1px solid var(--line); flex-shrink: 0; }
+  .qr svg { width: 100%; height: 100%; }
+  .code { align-self: flex-start; font: 700 22px/1 var(--f-display); letter-spacing: .08em; padding: 10px 14px; border-radius: var(--r-md); background: var(--sunken); border: 1px dashed var(--line-strong); display: inline-flex; align-items: center; gap: 10px; }
+  .steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .steps3 > div { padding: 14px; border-radius: var(--r-md); background: var(--sunken); font-size: 13px; }
+  .steps3 b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand-tint-2); color: var(--brand-text); font-size: 12px; margin-bottom: 8px; }
+
+  /* region & languages */
+  .fmt-preview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .fmt-preview > div { padding: 14px; border-radius: var(--r-md); background: var(--sunken); min-width: 0; }
+  .fmt-preview b { display: block; font: 650 22px/1.2 var(--f-display); margin-top: 4px; font-variant-numeric: tabular-nums; transition: opacity var(--d-fast); }
+  .chip .def { font-size: 11px; font-weight: 600; color: inherit; opacity: .7; margin-left: 2px; }
+  .mpack { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  .mpack.soon { background: var(--sunken); }
+  .mpack ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+
+  /* audit */
+  .afilter { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .afilter .input-icon { flex: 1; min-width: 200px; }
+  .ai-hex { width: 24px; height: 26px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--brand); color: var(--brand-on); display: grid; place-items: center; flex-shrink: 0; }
+  .ai-hex svg { width: 12px !important; height: 12px !important; }
+  .audit tr.is-new td { animation: rowflash 1.2s var(--e-standard); }
+  @keyframes rowflash { 0%, 30% { background: var(--brand-tint-2); } 100% { background: transparent; } }
+
+  /* danger */
+  .dz { border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); }
+  .dz-row { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .dz-row:last-child { border-bottom: 0; }
+
+  .scroll-x { overflow-x: auto; }
+
+  @media (max-width: 1100px) { .set { grid-template-columns: 180px minmax(0, 1fr); gap: 20px; } }
+  @media (max-width: 760px) {
+    .set { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .matrix .role-h .micro { display: none; } .matrix td:first-child { min-width: 150px; }
+    .subnav { position: sticky; top: 56px; z-index: 10; flex-direction: row; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 8px 16px; background: color-mix(in srgb, var(--paper) 90%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+    .subnav .tab { height: 34px; flex-shrink: 0; border: 1px solid var(--line); border-radius: var(--r-full); }
+    .subnav .tab.is-on { background: var(--ink); color: var(--paper); box-shadow: none; } .subnav .tab.is-on svg { color: inherit !important; }
+    .subnav .tab.is-on::after, .subnav hr { display: none; }
+    .form-grid { grid-template-columns: 1fr; }
+    .mtable thead { display: none; }
+    .mtable, .mtable tbody, .mtable tr, .mtable td { display: block; width: 100%; }
+    .mtable tr { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
+    .mtable td { padding: 0; border: 0 !important; }
+    .mtable td:first-child { grid-column: 1 / -1; }
+    .mtable td.hide-mc { display: none; }
+    .steps3, .fmt-preview { grid-template-columns: 1fr; }
+    .tgm.open { flex-direction: column; }
+    .dz-row { flex-wrap: wrap; } .dz-row .btn { width: 100%; }
+    .matrix { font-size: 13px; } .matrix th, .matrix td { padding: 10px 6px; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">Account</div>
+      <h1 class="page-title mt-4">Settings</h1>
+      <p class="sub">Fashion Store workspace. Changes save as you go.</p>
+    </div>
+    <span class="saved" data-when="default"><i data-lucide="check-circle-2" class="ic-16"></i>All changes saved</span>
+  </div>
+
+  <div data-when="error" class="card pad-lg error-state">
+    <span class="ic"><i data-lucide="cloud-off"></i></span>
+    <h3 class="section-title">We couldn't load your settings</h3>
+    <p class="muted small">Nothing was changed. Posting and approvals keep working.</p>
+    <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+  </div>
+
+  <div class="set" data-when="default empty loading">
+    <nav class="subnav" data-tabs="set" aria-label="Settings sections">
+      <button class="tab is-on" data-tab="workspace"><i data-lucide="store"></i>Workspace</button>
+      <button class="tab" data-tab="team"><i data-lucide="users"></i>Team &amp; roles</button>
+      <button class="tab" data-tab="telegram"><i data-lucide="send"></i>Telegram</button>
+      <button class="tab" data-tab="notifications"><i data-lucide="bell"></i>Notifications</button>
+      <button class="tab" data-tab="region"><i data-lucide="globe"></i>Region &amp; languages</button>
+      <button class="tab" data-tab="audit"><i data-lucide="scroll-text"></i>Audit log</button>
+      <hr>
+      <button class="tab danger" data-tab="danger"><i data-lucide="octagon-alert"></i>Danger zone</button>
+    </nav>
+
+    <div>
+      <!-- WORKSPACE -->
+      <section class="pane" data-pane="set:workspace">
+        <div class="pane-head"><div><h2>Workspace</h2><p class="small muted mt-4">The basics. Your products, tone and brand live in the Business brain.</p></div><a class="btn btn-ghost btn-sm" href="06-brand.html"><i data-lucide="brain" class="ic-16"></i>Business brain</a></div>
+        <div class="card pad-lg" data-skel>
+          <div class="row gap-16 wrap">
+            <span class="ws-logo" id="ws-logo" style="width:64px;height:64px;border-radius:18px;font-size:22px;transition:background var(--d-base)"></span>
+            <div class="col gap-8"><span class="label">Workspace colour</span><div class="row gap-8" id="ws-colors"></div><span class="help">Shown next to the workspace name everywhere, so your team always knows which business they're in.</span></div>
+          </div>
+          <hr>
+          <div class="form-grid">
+            <div class="field"><label>Workspace name</label><input class="input" id="ws-name"></div>
+            <div class="field"><label>Type of business</label><select class="select"><option>Clothing shop</option><option>Restaurant / café</option><option>Salon / beauty</option><option>Other</option></select></div>
+            <div class="field"><label>City</label><input class="input" id="ws-city"><span class="help">Country, currency and time zone are in <a href="?tab=region" data-tab-go="region" style="text-decoration:underline">Region &amp; languages</a>.</span></div>
+            <div class="field"><label>Website</label><input class="input" id="ws-web"></div>
+            <div class="field"><label>Phone for orders</label><input class="input" id="ws-phone"><span class="help">Used in captions like “Call or message us”.</span></div>
+            <div class="field"><label>Opening hours</label><input class="input" id="ws-hours"></div>
+          </div>
+        </div>
+        <div class="card pad row between wrap" data-skel><div class="row gap-12"><span class="badge brand" style="height:32px;padding:0 12px">Growth plan</span><span class="small muted">Renews 6 May · 4 of 5 seats used</span></div><a class="btn btn-quiet btn-sm" href="19-billing.html">Billing<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      </section>
+
+      <!-- TEAM -->
+      <section class="pane" data-pane="set:team" hidden>
+        <div class="pane-head"><div><h2>Team &amp; roles</h2><p class="small muted mt-4">Who can do what. Approvers can approve from Telegram.</p></div>
+          <div class="row gap-12"><span class="small muted"><b class="tnum" style="color:var(--ink)" id="seat-n">4</b> of 5 seats</span><button class="btn btn-primary" data-open="invite"><i data-lucide="user-plus"></i>Invite</button></div></div>
+        <div class="card" style="padding:4px 20px" data-skel>
+          <table class="table mtable"><thead><tr><th>Member</th><th>Role</th><th>Telegram</th><th>Last active</th><th></th></tr></thead><tbody id="members"></tbody></table>
+        </div>
+        <div class="card pad-lg" data-skel>
+          <div class="card-head"><div><h3 class="section-title">What each role can do</h3><p class="small muted">Roles are the same in the app and on Telegram.</p></div></div>
+          <div class="scroll-x"><table class="table matrix" id="roles"></table></div>
+        </div>
+        <span class="mnote">Role change: the select commits instantly, the row flashes honey once (1.2 s) and a toast offers Undo for 5 s.</span>
+      </section>
+
+      <!-- TELEGRAM -->
+      <section class="pane" data-pane="set:telegram" hidden>
+        <div class="pane-head"><div><h2>Telegram</h2><p class="small muted mt-4">Approve posts, get alerts and read reports from Telegram. Each person links their own account.</p></div><a class="btn btn-ghost btn-sm" href="13-telegram.html"><i data-lucide="smartphone" class="ic-16"></i>Simulator</a></div>
+        <div class="card pad row gap-16 wrap" data-skel>
+          <span class="badge info" style="width:44px;height:44px;padding:0;justify-content:center;border-radius:14px"><i data-lucide="send"></i></span>
+          <div class="grow"><div class="card-title">ContentBee bot is ready</div><div class="small muted">Bot: @ContentBeeDemoBot (demo) · 2 of 4 people linked</div></div>
+          <span class="badge ok"><span class="dot"></span>Working</span>
+        </div>
+        <div class="col gap-12" id="tg-members"></div>
+        <div class="card pad-lg" data-skel>
+          <h3 class="section-title mb-16">How linking works</h3>
+          <div class="steps3">
+            <div><b>1</b>Scan the QR code with your phone, or open the bot and send the code.</div>
+            <div><b>2</b>The bot checks the code. It works once and ends in 30 minutes.</div>
+            <div><b>3</b>Done. Previews with Approve, Edit and Reject buttons arrive in your chat.</div>
+          </div>
+        </div>
+        <span class="mnote">When a member links, their row turns green with a 200 ms cross-fade and the QR folds away (320 ms height collapse).</span>
+      </section>
+
+      <!-- NOTIFICATIONS -->
+      <section class="pane" data-pane="set:notifications" hidden>
+        <div class="pane-head"><div><h2>Notifications</h2><p class="small muted mt-4">Choose where each alert goes. These are your settings; each person sets their own.</p></div></div>
+        <div class="card" style="padding:4px 20px 12px" data-skel><div class="scroll-x"><table class="table matrix" id="notif"></table></div></div>
+        <div class="alert info"><i data-lucide="moon"></i><div class="alert-body small"><b>Quiet hours 23:00–08:00.</b> Only failures and reconnect alerts come through at night. Change quiet hours in <a href="14-automation.html" style="text-decoration:underline">Automation</a>.</div></div>
+        <span class="mnote">Switches slide with a soft spring (200 ms). The column header shows a count that ticks when you change a switch.</span>
+      </section>
+
+      <!-- REGION & LANGUAGES -->
+      <section class="pane" data-pane="set:region" hidden>
+        <div class="pane-head"><div><h2>Region &amp; languages</h2><p class="small muted mt-4">Where you sell, which languages your captions use, and how prices, numbers and dates look.</p></div></div>
+        <div class="card pad-lg col gap-16" data-skel>
+          <div><div class="label">Region</div><span class="help">Pick a country and ContentBee fills in the currency, time zone and formats. You can change each one.</span></div>
+          <div class="form-grid" id="region-form"></div>
+          <div class="fmt-preview" id="rprev"></div>
+          <span class="mnote">Country change: currency, time zone and formats fill in, and the preview values cross-fade (140 ms).</span>
+        </div>
+        <div class="card pad-lg col gap-16" data-skel>
+          <div class="field"><label>Caption languages</label>
+            <div class="row gap-8 wrap" style="position:relative" id="cap-langs"></div>
+            <span class="help">Every post gets a caption in each language you pick. The default is the one shown first.</span></div>
+          <div class="form-grid" id="default-lang"></div>
+          <hr style="margin:0">
+          <div class="field"><label>Interface language</label>
+            <div class="grid g2" data-radio style="gap:10px" id="ui-langs"></div></div>
+        </div>
+        <div class="card pad-lg col gap-16" data-skel>
+          <div class="card-head" style="margin:0"><div><h3 class="section-title">Market packs</h3><p class="small muted">A market pack adds local languages and fonts, currency, payment methods, holidays and research sources. It is turned on per workspace.</p></div></div>
+          <div class="grid g2" style="gap:12px" id="markets"></div>
+          <span class="mnote">Notify me on a Coming soon pack: the button turns into “We’ll tell you” with a check (200 ms cross-fade).</span>
+        </div>
+      </section>
+
+      <!-- AUDIT -->
+      <section class="pane" data-pane="set:audit" hidden>
+        <div class="pane-head"><div><h2>Audit log</h2><p class="small muted mt-4">Everything people and the AI did in this workspace, newest first. Kept for 12 months.</p></div><button class="btn btn-ghost btn-sm" data-toast="Audit log exported as CSV (mock)" data-icon="download"><i data-lucide="download" class="ic-16"></i>Export CSV</button></div>
+        <div class="afilter">
+          <div class="input-icon"><i data-lucide="search" class="ic-16"></i><input class="input" id="a-q" placeholder="Search actions or posts"></div>
+          <select class="select" id="a-who" style="width:180px"></select>
+          <div class="seg" id="a-where"><button class="is-on" data-w="">All</button><button data-w="Web">Web</button><button data-w="Telegram">Telegram</button><button data-w="AI">AI</button><button data-w="Autopilot">Autopilot</button></div>
+        </div>
+        <div class="card" style="padding:4px 20px" data-skel><table class="table mtable audit"><thead><tr><th style="width:110px">When</th><th>Who</th><th>Where</th><th>What happened</th></tr></thead><tbody id="audit"></tbody></table>
+          <div class="empty hide" id="a-empty"><h3>No matching actions</h3><p>Try another person or clear the search.</p></div></div>
+      </section>
+
+      <!-- DANGER -->
+      <section class="pane" data-pane="set:danger" hidden>
+        <div class="pane-head"><div><h2 style="color:var(--danger-ink)">Danger zone</h2><p class="small muted mt-4">Big changes. Each one asks you to confirm first.</p></div></div>
+        <div class="card dz" style="overflow:hidden">
+          <div class="dz-row"><div class="grow"><div class="card-title">Export all data</div><div class="small muted">Posts, captions, images, results and the audit log as a ZIP file.</div></div><button class="btn btn-ghost" data-toast="We'll email you a download link (mock)" data-icon="download">Export</button></div>
+          <div class="dz-row"><div class="grow"><div class="card-title">Transfer ownership</div><div class="small muted">Make another member the Owner. You become an Approver.</div></div><button class="btn btn-ghost">Transfer</button></div>
+          <div class="dz-row"><div class="grow"><div class="card-title">Disconnect all accounts</div><div class="small muted">Stops all posting. Scheduled posts wait until you reconnect.</div></div><button class="btn btn-danger-ghost" data-toast="All accounts disconnected (mock)" data-icon="unplug">Disconnect all</button></div>
+          <div class="dz-row"><div class="grow"><div class="card-title">Delete this workspace</div><div class="small muted">Deletes Fashion Store, its plan, posts and results for everyone. This can't be undone.</div></div><button class="btn btn-danger" data-open="del-ws">Delete workspace</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- invite modal -->
+  <div class="modal" id="invite" role="dialog" aria-label="Invite a teammate">
+    <div class="modal-head"><h3 class="section-title">Invite a teammate</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body col gap-16">
+      <div class="field"><label>Email</label><input class="input" id="inv-email" placeholder="name@example.com" value="alex@fashionstore.example"></div>
+      <div class="field"><label>Role</label>
+        <div class="col" data-radio id="inv-role">
+          <button class="radio-card is-on" data-role="Approver"><b class="small">Approver</b><br><span class="micro muted">Approves or rejects posts in the app and on Telegram.</span></button>
+          <button class="radio-card" data-role="Editor"><b class="small">Editor</b><br><span class="micro muted">Writes and edits posts. Can't approve or publish.</span></button>
+          <button class="radio-card" data-role="Viewer"><b class="small">Viewer</b><br><span class="micro muted">Sees the plan and results. Good for a business partner.</span></button>
+        </div></div>
+      <div class="row gap-12"><button class="switch is-on" aria-label="Send Telegram link"></button><span class="small">Also send a Telegram link so they can approve from their phone</span></div>
+      <p class="micro muted">Uses 1 of your 5 seats. They get an email and join when they accept.</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="inv-send"><i data-lucide="send" class="ic-16"></i>Send invite</button></div>
+  </div>
+
+  <!-- delete confirm -->
+  <div class="modal" id="del-ws" role="dialog" aria-label="Delete workspace" style="width:min(460px,calc(100vw - 32px))">
+    <div class="modal-head"><h3 class="section-title" style="color:var(--danger-ink)">Delete Fashion Store?</h3><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
+    <div class="modal-body col gap-12">
+      <p class="small ink2">This deletes the plan, 25 posts, results and the audit log for all 4 members. Connected accounts are disconnected. It can't be undone.</p>
+      <div class="field"><label>Type <b>Fashion Store</b> to confirm</label><input class="input" id="del-in" placeholder="Fashion Store"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close>Keep workspace</button><button class="btn btn-danger" id="del-go" disabled data-close data-toast="Workspace deletion requested (mock)" data-icon="trash-2">Delete forever</button></div>
+  </div>
+</main>
+
+<script>
+  WF.mountShell('18-settings');
+  const { M, $, $$, ic, pf, plat, enabledPlatforms, esc, avatar } = WF;
+  const W = M.workspace;
+
+  /* workspace */
+  const setLogo = (c) => { $('#ws-logo').style.background = c; };
+  $('#ws-logo').textContent = W.initials; setLogo(W.color);
+  $('#ws-colors').innerHTML = [W.color, '#2F7FE0', '#0F9B8E', '#7C5CFA', '#E36B00', '#2B2A33'].map((c, i) => `<button class="sw ${i === 0 ? 'is-on' : ''}" data-sw="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('');
+  $('#ws-name').value = W.name; $('#ws-city').value = W.city; $('#ws-web').value = W.website; $('#ws-phone').value = W.phone; $('#ws-hours').value = W.hours;
+
+  /* team */
+  const ROLES = ['Owner', 'Approver', 'Editor', 'Viewer'];
+  const tgCell = (m) => m.telegram ? `<span class="tg-ok">${ic('check-circle-2', 'ic-16')}Linked</span>` : m.invited ? `<span class="small muted">After they join</span>` : `<button class="btn btn-ghost btn-sm" data-tab-go="telegram">${ic('qr-code', 'ic-16')}Link</button>`;
+  const memberRow = (m, isNew) => `<tr data-m="${m.id}" class="${isNew ? 'is-new' : ''}">
+    <td><div class="who">${avatar(m)}<div style="min-width:0"><div class="small truncate" style="font-weight:600">${esc(m.name)}${m.id === 'm1' ? ' <span class="micro muted">(you)</span>' : ''}</div><div class="micro muted truncate">${esc(m.email)}</div></div></div></td>
+    <td>${m.role === 'Owner' ? '<span class="badge brand">Owner</span>' : `<select class="select" data-role-sel="${m.id}">${ROLES.slice(1).map((r) => `<option ${r === m.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td>
+    <td>${tgCell(m)}</td>
+    <td class="hide-mc"><span class="small ${m.invited ? '' : 'muted'}">${m.invited ? '<span class="badge warn">Invited</span>' : m.last}</span></td>
+    <td class="hide-mc" style="text-align:right">${m.id === 'm1' ? '' : m.invited ? `<button class="btn btn-quiet btn-sm" data-toast="Invite sent again to ${esc(m.email)}" data-icon="mail">Resend</button>` : `<button class="btn btn-quiet btn-icon btn-sm" aria-label="More">${ic('more-horizontal', 'ic-16')}</button>`}</td></tr>`;
+  $('#members').innerHTML = M.members.map((m) => memberRow(m)).join('');
+  const PERMS = [['Content', [['See the plan, posts and results', [1, 1, 1, 1]], ['Write and edit posts', [1, 1, 1, 0]], ['Approve or reject posts', [1, 1, 0, 0]], ['Publish now and change Autopilot rules', [1, 0, 0, 0]]]],
+    ['Workspace', [['Connect or disconnect accounts', [1, 0, 0, 0]], ['Invite people and change roles', [1, 0, 0, 0]], ['Billing and plan', [1, 0, 0, 0]]]]];
+  const ROLE_D = { Owner: 'Everything', Approver: 'Says yes or no', Editor: 'Makes posts', Viewer: 'Looks only' };
+  $('#roles').innerHTML = `<thead><tr><th>Permission</th>${ROLES.map((r) => `<th><span class="role-h"><span style="color:var(--ink)">${r}</span><span class="micro muted" style="font-weight:500">${ROLE_D[r]}</span></span></th>`).join('')}</tr></thead><tbody>` +
+    PERMS.map(([g, rows]) => `<tr class="grp"><td colspan="5">${g}</td></tr>` + rows.map(([k, v]) => `<tr><td class="small">${k}</td>${v.map((x) => `<td>${x ? `<span class="yes">${ic('check')}</span>` : '<span class="no">–</span>'}</td>`).join('')}</tr>`).join('')).join('') + '</tbody>';
+
+  /* telegram members */
+  const codes = { m2: 'BEE-4821', m4: 'BEE-7350' };
+  function qr(seed) { // fake QR pattern (decorative, not scannable)
+    let s = seed, cells = ''; const N = 21, rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#111"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#111"/>`;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const inF = (x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12); if (!inF && rnd() > 0.52) cells += `<rect x="${x}" y="${y}" width="1" height="1" fill="#111"/>`; }
+    return `<svg viewBox="0 0 21 21" shape-rendering="crispEdges">${cells}${finder(0, 0)}${finder(14, 0)}${finder(0, 14)}</svg>`;
+  }
+  function renderTg() {
+    $('#tg-members').innerHTML = M.members.map((m) => m.telegram
+      ? `<div class="tgm" data-skel>${avatar(m, 'lg')}<div class="grow"><div class="card-title">${esc(m.name)}</div><div class="micro muted">${m.role} · linked as @${m.name.split(' ')[0].toLowerCase()}_demo</div></div><span class="tg-ok">${ic('check-circle-2', 'ic-16')}Linked</span><button class="btn btn-quiet btn-sm hide-m" data-toast="${esc(m.name)} unlinked (mock)" data-icon="unplug">Unlink</button></div>`
+      : `<div class="tgm open" data-skel data-tgm="${m.id}">${avatar(m, 'lg')}<div class="grow col gap-12"><div><div class="card-title">${esc(m.name)}</div><div class="micro muted">${m.role} · ${m.invited ? 'invited, not joined yet' : 'not linked yet'}</div></div>
+        <div class="row gap-16 top wrap"><div class="qr">${qr(m.id.charCodeAt(1) * 77)}</div><div class="col gap-8"><span class="small muted">Or open the bot and send this code</span><span class="code">${codes[m.id] || 'BEE-0000'}<button class="btn btn-quiet btn-icon btn-sm" data-toast="Code copied" data-icon="copy" aria-label="Copy code">${ic('copy', 'ic-16')}</button></span><span class="micro muted">Works once · ends in 30 min</span>
+        <div class="row gap-8 wrap"><button class="btn btn-ghost btn-sm" data-toast="Link sent to ${esc(m.email)}" data-icon="mail">${ic('mail', 'ic-16')}Email them the link</button><button class="btn btn-quiet btn-sm" data-link-demo="${m.id}">Simulate linking</button></div></div></div></div></div>`).join('');
+    WF.icons();
+  }
+  renderTg();
+
+  /* notifications matrix */
+  const CH = [['Telegram', 'send'], ['Email', 'mail'], ['In-app', 'bell']];
+  const EV = [['Approvals', [['A post needs my approval', [1, 0, 1]], ['Changes were requested on a post', [1, 0, 1]], ['Someone else approved or rejected', [0, 0, 1]]]],
+    ['Publishing', [['A post was published', [1, 0, 1]], ['A post failed', [1, 1, 1]], ['An account needs reconnecting', [1, 1, 1]]]],
+    ['Learning', [['Weekly report (Mon 09:00)', [1, 1, 0]], ['The AI learned something new', [0, 0, 1]], ['Daily summary (21:00)', [1, 0, 0]]]],
+    ['Team', [['Someone joined or left', [0, 1, 1]], ['A role was changed', [0, 1, 1]]]]];
+  $('#notif').innerHTML = `<thead><tr><th>Event</th>${CH.map(([c, i]) => `<th style="width:96px"><span class="role-h">${ic(i, 'ic-16')}<span>${c}</span></span></th>`).join('')}</tr></thead><tbody>` +
+    EV.map(([g, rows]) => `<tr class="grp"><td colspan="4">${g}</td></tr>` + rows.map(([k, v]) => `<tr><td class="small">${k}</td>${v.map((x, ci) => `<td><button class="switch ${x ? 'is-on' : ''}" role="switch" aria-label="${k}: ${CH[ci][0]}"></button></td>`).join('')}</tr>`).join('')).join('') + '</tbody>';
+
+  /* region & languages (reads MOCK.workspace.region, MOCK.languages and MOCK.markets; nothing country-specific is hard-coded) */
+  const R = Object.assign({}, WF.region());
+  // mock country list (the real list comes from the region service). The workspace's own country always comes from its region.
+  const COUNTRIES = [
+    { country: 'United States', currency: 'USD', tzLabel: 'Central Time (UTC−5)', weekStart: 'Sunday', numberFormat: '1,234.56' },
+    { country: 'United Kingdom', currency: 'GBP', tzLabel: 'London (UTC+1)', weekStart: 'Monday', numberFormat: '1,234.56' },
+    { country: 'Canada', currency: 'CAD', tzLabel: 'Eastern Time (UTC−4)', weekStart: 'Sunday', numberFormat: '1,234.56' },
+    { country: 'Australia', currency: 'AUD', tzLabel: 'Sydney (UTC+10)', weekStart: 'Monday', numberFormat: '1,234.56' },
+    { country: 'Germany', currency: 'EUR', tzLabel: 'Berlin (UTC+2)', weekStart: 'Monday', numberFormat: '1.234,56' },
+    { country: 'Spain', currency: 'EUR', tzLabel: 'Madrid (UTC+2)', weekStart: 'Monday', numberFormat: '1.234,56' },
+    { country: 'Mexico', currency: 'MXN', tzLabel: 'Mexico City (UTC−6)', weekStart: 'Sunday', numberFormat: '1,234.56' }
+  ].filter((c) => c.country !== R.country);
+  COUNTRIES.unshift({ country: R.country, currency: R.currency, tzLabel: R.tzLabel, weekStart: R.weekStart, numberFormat: R.numberFormat });
+  const uniq = (a) => a.filter((v, i) => a.indexOf(v) === i);
+  const opts = (list, cur) => list.map((v) => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const curName = (c) => { try { return new Intl.DisplayNames([R.locale], { type: 'currency' }).of(c); } catch (e) { return c; } };
+  const dtNow = () => `${R.dateFormat} · ${R.timeFormat}`;
+  const DATE_TIME = uniq([dtNow(), 'Mon 6 Apr · 24-hour', 'Mon, Apr 6 · 12-hour', '06/04/2026 · 24-hour', '04/06/2026 · 12-hour']);
+  function renderRegion() {
+    $('#region-form').innerHTML = `
+      <div class="field"><label>Country</label><select class="select" id="r-country">${opts(COUNTRIES.map((c) => c.country), R.country)}</select></div>
+      <div class="field"><label>Time zone</label><select class="select" id="r-tz">${opts(uniq([R.tzLabel].concat(COUNTRIES.map((c) => c.tzLabel), ['UTC'])), R.tzLabel)}</select></div>
+      <div class="field"><label>Currency</label><select class="select" id="r-cur">${uniq([R.currency].concat(COUNTRIES.map((c) => c.currency))).map((c) => `<option value="${c}" ${c === R.currency ? 'selected' : ''}>${esc(curName(c))} (${c})</option>`).join('')}</select><span class="help">Used for your product prices.</span></div>
+      <div class="field"><label>Number format</label><select class="select" id="r-num">${opts(uniq([R.numberFormat, '1,234.56', '1.234,56', '1 234,56']), R.numberFormat)}</select></div>
+      <div class="field"><label>Date and time format</label><select class="select" id="r-dt">${opts(DATE_TIME, dtNow())}</select></div>
+      <div class="field"><label>Week starts on</label><select class="select" id="r-week">${opts(uniq([R.weekStart, 'Monday', 'Sunday', 'Saturday']), R.weekStart)}</select></div>`;
+    renderPreview();
+  }
+  function renderPreview() {
+    const p = M.products.find((x) => x.stock > 0) || M.products[0];
+    const grp = R.numberFormat.charAt(1), t12 = /12/.test(R.timeFormat);
+    $('#rprev').innerHTML = [['Price · ' + p.name, WF.money(p.price, R.currency)], ['Date and time', `${R.dateFormat} · ${t12 ? '8:00 PM' : '20:00'}`], ['Followers', String(M.accounts[0].followers).replace(/\B(?=(\d{3})+(?!\d))/g, grp)]]
+      .map(([k, v]) => `<div><span class="micro muted truncate" style="display:block">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  }
+  renderRegion();
+  document.addEventListener('change', (e) => {
+    const id = e.target.id; if (!/^r-/.test(id)) return;
+    if (id === 'r-country') { const c = COUNTRIES.find((x) => x.country === e.target.value); Object.assign(R, c); renderRegion(); WF.toast(`Region set to ${c.country} · ${c.currency}`, 'map-pin'); return; }
+    if (id === 'r-cur') R.currency = e.target.value;
+    if (id === 'r-tz') R.tzLabel = e.target.value;
+    if (id === 'r-num') R.numberFormat = e.target.value;
+    if (id === 'r-week') R.weekStart = e.target.value;
+    if (id === 'r-dt') { const [d, t] = e.target.value.split(' · '); R.dateFormat = d; R.timeFormat = t; }
+    renderPreview();
+  });
+
+  // caption languages: chips from the workspace (default marked) + "Add language" from registry entries with captions:true
+  let capLangs = M.workspace.languages.slice(); const defLang = M.workspace.defaultLanguage;
+  function renderLangs() {
+    const ls = capLangs.map(WF.lang).filter(Boolean);
+    const more = M.languages.filter((l) => l.captions && !capLangs.includes(l.code));
+    const later = M.languages.filter((l) => !l.captions);
+    $('#cap-langs').innerHTML = ls.map((l) => `<span class="chip is-on">${esc(l.native)}${l.code === defLang ? '<span class="def">Default</span>' : `<button class="btn btn-quiet btn-icon btn-sm" style="width:20px;height:20px;margin-right:-6px" data-rm-lang="${l.code}" aria-label="Remove ${esc(l.name)}">${ic('x', 'ic-16')}</button>`}</span>`).join('') +
+      `<button class="chip" data-open="add-lang">${ic('plus', 'ic-16')}Add language</button>
+       <div class="popover" id="add-lang" style="left:0;top:calc(100% + 6px);width:280px">
+         ${more.map((l) => `<button class="menu-item" data-add-lang="${l.code}"><span class="grow">${esc(l.native)}</span><span class="micro muted">${esc(l.name)}</span></button>`).join('') || '<div class="small muted" style="padding:8px 10px">All available languages are added.</div>'}
+         ${later.length ? '<hr style="margin:6px 0">' + later.map((l) => `<div class="menu-item" style="opacity:.6;cursor:default"><span class="grow" dir="auto">${esc(l.native)}</span><span class="micro muted">${esc(l.note || 'Later')}</span></div>`).join('') : ''}
+       </div>`;
+    const names = ls.map((l) => l.name);
+    $('#default-lang').innerHTML = enabledPlatforms().map((p) => `<div class="field"><label class="row gap-8">${pf(p.id)}Default caption on ${p.name}</label><select class="select">${(names.length > 1 ? [names.join(' + ')] : []).concat(names.map((n) => n + ' only')).map((o) => `<option>${esc(o)}</option>`).join('')}</select></div>`).join('');
+    WF.icons();
+  }
+  renderLangs();
+  $('#ui-langs').innerHTML = M.languages.filter((l) => l.ui).map((l, i) => `<button class="radio-card ${i === 0 ? 'is-on' : ''}"><b>${esc(l.native)}</b><br><span class="micro muted">Menus and messages in ${esc(l.name)}</span></button>`).join('') +
+    `<button class="radio-card" disabled style="opacity:.55;cursor:default"><b>Other languages</b><br><span class="micro muted">More interface languages come later</span></button>`;
+
+  // market packs (plug-ins, like platforms): Global is active, the rest show Coming soon with what they include
+  $('#markets').innerHTML = M.markets.map((m) => { const on = m.status === 'enabled' && m.id === R.market;
+    return `<div class="mpack ${m.status === 'enabled' ? '' : 'soon'}">
+      <div class="row gap-12"><span class="badge ${on ? 'brand' : ''}" style="width:36px;height:36px;padding:0;justify-content:center;border-radius:12px">${ic(m.default ? 'globe' : 'map', 'ic-16')}</span>
+        <div class="grow"><div class="card-title">${esc(m.name)}</div><div class="micro muted">${m.default ? 'Default pack' : 'Market pack'}</div></div>
+        ${on ? '<span class="badge ok"><span class="dot"></span>Active</span>' : m.status === 'enabled' ? '<button class="btn btn-ghost btn-sm">Turn on</button>' : '<span class="badge">Coming soon</span>'}</div>
+      <ul class="small muted">${m.includes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      ${m.status === 'coming_soon' ? `<button class="btn btn-quiet btn-sm" style="align-self:flex-start" data-notify-mk="${m.id}">${ic('bell', 'ic-16')}Notify me</button>` : ''}
+    </div>`; }).join('');
+
+  /* audit */
+  const whoAv = (who) => { const m = M.members.find((x) => x.name === who); return m ? avatar(m, 'sm') : `<span class="ai-hex">${ic('sparkles')}</span>`; };
+  const WHERE_C = { Web: '', Telegram: 'info', AI: 'ai', Autopilot: 'ai' };
+  $('#a-who').innerHTML = `<option value="">Everyone</option>` + M.members.filter((m) => !m.invited).map((m) => `<option>${m.name}</option>`).join('') + '<option>ContentBee AI</option>';
+  let aWhere = '';
+  function renderAudit() {
+    const q = $('#a-q').value.toLowerCase(), who = $('#a-who').value;
+    const rows = WF.store.events().concat(M.audit).filter((a) => (!q || a.what.toLowerCase().includes(q)) && (!who || a.who === who) && (!aWhere || a.where === aWhere));
+    $('#audit').innerHTML = rows.map((a) => `<tr><td class="small muted tnum">${a.at}</td><td><div class="who small" style="font-weight:600">${whoAv(a.who)}${esc(a.who)}</div></td><td><span class="badge ${WHERE_C[a.where] || ''}">${a.where}</span></td><td class="small">${esc(a.what)}</td></tr>`).join('');
+    $('#a-empty').classList.toggle('hide', rows.length > 0); WF.icons();
+  }
+  renderAudit();
+  $('#a-q').addEventListener('input', renderAudit); $('#a-who').addEventListener('change', renderAudit);
+  $('#del-in').addEventListener('input', (e) => { $('#del-go').disabled = e.target.value.trim() !== W.name; });
+
+  document.addEventListener('click', (e) => {
+    const sw = e.target.closest('[data-sw]'); if (sw) { $$('[data-sw]').forEach((b) => b.classList.toggle('is-on', b === sw)); setLogo(sw.dataset.sw); WF.toast('Workspace colour updated', 'palette'); return; }
+    const tg = e.target.closest('[data-tab-go]'); if (tg) { $(`.subnav [data-tab="${tg.dataset.tabGo}"]`).click(); return; }
+    const al = e.target.closest('[data-add-lang]'); if (al) { capLangs.push(al.dataset.addLang); renderLangs(); WF.toast(`${WF.lang(al.dataset.addLang).name} added to caption languages`, 'languages'); return; }
+    const rl = e.target.closest('[data-rm-lang]'); if (rl) { capLangs = capLangs.filter((c) => c !== rl.dataset.rmLang); renderLangs(); WF.toast(`${WF.lang(rl.dataset.rmLang).name} removed`, 'languages'); return; }
+    const nm = e.target.closest('[data-notify-mk]'); if (nm) { const mk = M.markets.find((m) => m.id === nm.dataset.notifyMk); nm.outerHTML = `<span class="small" style="color:var(--ok-ink);display:inline-flex;align-items:center;gap:6px">${ic('check', 'ic-16')}We’ll tell you</span>`; WF.icons(); WF.toast(`We’ll tell you when the ${mk.name} pack is ready`, 'bell'); return; }
+    const w = e.target.closest('[data-w]'); if (w) { aWhere = w.dataset.w; renderAudit(); return; }
+    const ld = e.target.closest('[data-link-demo]'); if (ld) { const m = M.members.find((x) => x.id === ld.dataset.linkDemo); m.telegram = true; renderTg(); $('#members').innerHTML = M.members.map((x) => memberRow(x)).join(''); WF.icons(); WF.toast(`${m.name} linked Telegram`, 'send'); return; }
+    if (e.target.closest('#inv-send')) {
+      const email = $('#inv-email').value.trim() || 'new@example.com', role = ($('#inv-role .is-on') || {}).dataset ? $('#inv-role .is-on').dataset.role : 'Viewer';
+      const m = { id: 'm' + (M.members.length + 1), name: email.split('@')[0].replace(/^./, (c) => c.toUpperCase()), initials: email.slice(0, 2).toUpperCase(), color: '#E36B00', role, email, telegram: false, invited: true };
+      M.members.push(m); $('#members').insertAdjacentHTML('beforeend', memberRow(m, true)); $('#seat-n').textContent = M.members.length; WF.icons();
+      WF.close('invite'); WF.toast(`Invite sent to ${email}`, 'mail'); return;
+    }
+  });
+  document.addEventListener('change', (e) => { const s = e.target.closest('[data-role-sel]'); if (s) { const m = M.members.find((x) => x.id === s.dataset.roleSel); m.role = s.value; WF.store.log({ who: M.members[0].name, where: 'Web', what: `Changed ${m.name}'s role to ${s.value}` }); renderAudit(); WF.toast(`${m.name} is now ${s.value === 'Approver' ? 'an' : 'a'} ${s.value}`, 'user-cog'); } });
+
+  // deep link: ?tab=team · ?tab=region (old ?tab=language still works)
+  const t = WF.qs.get('tab') === 'language' ? 'region' : WF.qs.get('tab'); if (t && $(`.subnav [data-tab="${t}"]`)) $(`.subnav [data-tab="${t}"]`).click();
+  WF.boot();
+</script>
+</body>
+</html>
