@@ -5,11 +5,10 @@ import { addDays, weekDates } from "@/lib/region";
 import { holidaysBetween } from "@/markets/holidays";
 import { registry } from "@/platforms/registry";
 import type { Format, PlatformId } from "@/platforms/types";
-import { addAudit, getDb, nextId, nowWall } from "../state";
+import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import type { Campaign, ContentItem, ResearchReport, SequenceStep, WallTime } from "../types";
 import { ApiError, authWrite, read, write } from "./core";
 
-const me = () => getDb().members[0];
 const pad = (n: number) => String(n).padStart(2, "0");
 export const bestGrid = () => {
   const bt = getDb().analytics.bestTime;

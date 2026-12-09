@@ -5,6 +5,9 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **Charts are plain SVG components, no chart library**; line series use each platform manifest's colour (validated for colour-blind separation and contrast in light and dark). | Two chart types are needed; a library would add weight and fight the design tokens. Colour follows the platform everywhere in the app. |
+| 2026-12-09 | **An insight's plan change can be undone from its Why? drawer**, and brought back. | The owner stays in charge of the plan the AI changes. |
+| 2026-12-09 | **Analytics Export is a CSV of the shown period** (PDF reports come with the backend). | Works offline in the mock and opens in any spreadsheet. |
 | 2026-12-09 | **One official-login flow for every place that connects an account** (`useConnectFlow`): onboarding, Connect, Reconnect and Refresh access. | Same steps and wording everywhere, and one place to swap in the real OAuth. |
 | 2026-12-09 | **A new login puts on-hold posts back on schedule** and tells the owner which ones. | Reconnecting is the fix the owner was asked for, so the posts should go out without another step. |
 | 2026-12-09 | **Token expiry is stored as a workspace wall time**, converted from the platform's instant. | Days-left and "ends Sat 11 Apr" must match the workspace clock, not UTC. |

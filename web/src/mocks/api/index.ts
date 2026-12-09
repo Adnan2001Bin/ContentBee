@@ -6,7 +6,7 @@ import { languages } from "@/markets/languages";
 import { PermissionDeniedError } from "@/platforms/mock/adapter";
 import type { PlatformId } from "@/platforms/types";
 import { publishPostNow, toConnected } from "../publishing";
-import { addAudit, getDb, nextId, nowWall } from "../state";
+import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import type {
   AutomationRules, ContentItem, Faq, Plan, PostStatus, Product, PublishMode, SocialAccount, WallTime, Workspace,
 } from "../types";
@@ -37,7 +37,6 @@ const findPost = (id: string): ContentItem => {
   if (!p) throw new ApiError("That post no longer exists.", "not_found");
   return p;
 };
-const me = () => getDb().members[0];
 
 export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
 export type { CampaignInput } from "./planning";

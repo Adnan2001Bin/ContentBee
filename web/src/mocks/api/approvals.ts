@@ -7,12 +7,11 @@ import { RECOMMENDED_RULES } from "@/lib/automation";
 import { languages } from "@/markets/languages";
 import { registry } from "@/platforms/registry";
 import { publishPostNow } from "../publishing";
-import { addAudit, getDb, nextId, nowWall } from "../state";
+import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import * as F from "../data";
 import type { Captions, ContentItem, TelegramButton, TelegramMessage, WallTime } from "../types";
 import { ApiError, authWrite, read, write } from "./core";
 
-const me = () => getDb().members[0];
 const fmt = () => regionFmt(getDb().workspace.region, nowWall());
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);

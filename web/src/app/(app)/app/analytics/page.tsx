@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { AnalyticsPage } from "@/components/analytics/analytics-page";
 
 export const metadata: Metadata = { title: "Analytics" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="analytics" />;
+  return <AnalyticsPage />;
 }

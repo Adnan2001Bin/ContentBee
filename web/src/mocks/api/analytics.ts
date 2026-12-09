@@ -2,7 +2,7 @@
    "first week" progress for new workspaces. Numbers are derived from the fixture so every period agrees. */
 import { addDays } from "@/lib/region";
 import type { PlatformId } from "@/platforms/types";
-import { addAudit, getDb, nowWall } from "../state";
+import { addAudit, getDb, me, nowWall } from "../state";
 import type { Kpi } from "../types";
 import { ApiError, read, write } from "./core";
 
@@ -93,7 +93,7 @@ export const analyticsExtraApi = {
       const ins = getDb().analytics.insights[index];
       if (!ins) throw new ApiError("That insight is gone.", "not_found");
       ins.undone = undone;
-      addAudit(getDb().members[0].name, "web", `${undone ? "Undid" : "Brought back"} the plan change “${ins.change}”`);
+      addAudit(me().name, "web", `${undone ? "Undid" : "Brought back"} the plan change “${ins.change}”`);
       return ins;
     }),
 };

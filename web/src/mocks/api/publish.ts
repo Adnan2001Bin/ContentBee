@@ -3,11 +3,10 @@
 import { registry } from "@/platforms/registry";
 import type { PlatformId } from "@/platforms/types";
 import { publishVersion } from "../publishing";
-import { addAudit, addNotification, getDb, nowWall } from "../state";
+import { addAudit, addNotification, getDb, nowWall, me } from "../state";
 import type { PublishJob } from "../types";
 import { ApiError, read, write } from "./core";
 
-const me = () => getDb().members[0];
 const findPost = (id: string) => {
   const p = getDb().posts.find((x) => x.id === id);
   if (!p) throw new ApiError("That post no longer exists.", "not_found");

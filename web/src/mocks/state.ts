@@ -44,7 +44,20 @@ export type MockDb = {
   onboardingDraft: OnboardingDraft | null;
   faq: Faq[];
   seq: number;
+  /** The member the demo is signed in as (scenario panel). Missing = the first member (the owner). */
+  meId?: string;
+  /** Data of the other client workspaces, by workspace id (agency switcher). */
+  shelf?: Record<string, WorkspaceData>;
+  /** Where each alert goes: event key → channel → on. */
+  notifyPrefs?: NotifyPrefs;
+  quietHours?: { on: boolean; from: string; to: string };
 };
+
+export type NotifyChannel = "telegram" | "email" | "inapp";
+export type NotifyPrefs = Record<string, Record<NotifyChannel, boolean>>;
+/** Everything that belongs to one workspace (the rest of MockDb is shared: clock, clients, billing, plans, onboarding). */
+export const WS_KEYS = ["workspace", "members", "accounts", "products", "campaigns", "posts", "qualityChecks", "jobs", "research", "analytics", "weeklyReport", "telegram", "automation", "video", "videos", "telegramActive", "demoExpired", "notifySoon", "notifications", "audit", "notifyPrefs", "quietHours"] as const;
+export type WorkspaceData = Pick<MockDb, (typeof WS_KEYS)[number]>;
 
 const VERSION = 1;
 export const DB_STORAGE_KEY = "cb:mock-db";
@@ -153,6 +166,8 @@ export function subscribe(listener: () => void): () => void {
 
 /* ---------- helpers ---------- */
 export const nextId = (prefix: string): string => `${prefix}${++getDb().seq}`;
+/** The signed-in member (the owner unless the scenario panel signed in as someone else). */
+export const me = (): Member => { const db = getDb(); return db.members.find((m) => m.id === db.meId) ?? db.members.find((m) => m.role === "owner") ?? db.members[0]; };
 export const tz = (): string => getDb().workspace.region.timezone;
 export const nowWall = (): WallTime => instantToWallTime(getDb().nowMs, tz());
 export const toInstant = (wall: WallTime): number => wallTimeToInstant(wall, tz()).getTime();

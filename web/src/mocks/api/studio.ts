@@ -7,12 +7,11 @@ import { planScenes, rewrite, versionFor, type RewriteKind } from "@/lib/studio"
 import { registry } from "@/platforms/registry";
 import type { PlatformId } from "@/platforms/types";
 import { studioControls } from "../controls";
-import { addAudit, getDb, nowWall } from "../state";
+import { addAudit, getDb, nowWall, me } from "../state";
 import type { Captions, ContentItem, PostVersion, VideoProject, VideoTextStyle, WallTime } from "../types";
 import { ApiError, authWrite, read, write } from "./core";
 import { bestFreeHour, bestGrid, ideaPost } from "./planning";
 
-const me = () => getDb().members[0];
 const pad = (n: number) => String(n).padStart(2, "0");
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
