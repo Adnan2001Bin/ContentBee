@@ -90,7 +90,7 @@ const PREVIEWS: Record<string, Preview> = {
   video: {
     title: "Scenes",
     empty: { title: "No scenes yet", body: "Pick a template and ContentBee drafts the scenes." },
-    rows: () => q(["video"], api.video.get, (v) => v.scenes.map((s, i) => ({ key: String(i), title: s.text, meta: `${s.from}–${s.to}s` }))),
+    rows: () => q(["video"], () => api.video.get(), (v) => v.scenes.map((s, i) => ({ key: String(i), title: s.text, meta: `${s.from}–${s.to}s` }))),
   },
   approvals: {
     title: "Waiting for you",

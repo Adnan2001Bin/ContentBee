@@ -162,6 +162,7 @@ test.describe("campaigns", () => {
 });
 
 test("research, calendar and campaigns pass axe", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const [path, ready] of [
     ["/app/research", "Findings"],
     ["/app/calendar", null],

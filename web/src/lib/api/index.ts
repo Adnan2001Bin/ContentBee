@@ -5,5 +5,5 @@ import { ApiError, mockApi } from "@/mocks/api";
 export const api = mockApi;
 export type Api = typeof api;
 export { ApiError };
-export type { CampaignInput, PostFilter, ProductInput } from "@/mocks/api";
+export type { CampaignInput, PostDraft, PostFilter, ProductInput, VideoPatch } from "@/mocks/api";
 export type { OAuthAccount, Starter, ToneSample } from "@/mocks/api/onboarding";

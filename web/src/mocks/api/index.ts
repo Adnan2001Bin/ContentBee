@@ -13,6 +13,7 @@ import type {
 import { ApiError, authWrite, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
+import { studioPostApi, studioVideoApi } from "./studio";
 import * as F from "../data";
 
 export { ApiError };
@@ -36,6 +37,7 @@ const me = () => getDb().members[0];
 
 export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
 export type { CampaignInput } from "./planning";
+export type { PostDraft, VideoPatch } from "./studio";
 export type ProductInput = Omit<Product, "id">;
 
 export const mockApi = {
@@ -241,6 +243,7 @@ export const mockApi = {
         return p;
       }),
     ...postPlanApi,
+    ...studioPostApi,
   },
 
   publishing: {
@@ -287,9 +290,7 @@ export const mockApi = {
       }),
   },
 
-  video: {
-    get: () => read("page", () => getDb().video, () => ({ ...getDb().video, scenes: [] })),
-  },
+  video: studioVideoApi,
 
   billing: {
     get: () =>

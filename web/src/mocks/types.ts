@@ -175,8 +175,14 @@ export type ContentItem = {
   failReason?: string;
   note?: string;
   hasVideo?: boolean;
+  /** Per-platform version edited in the studio (captions, hashtags, image ratio). Missing = built from `captions`. */
+  versions?: Partial<Record<PlatformId, PostVersion>>;
+  /** Which AI background the image uses (New image steps through them). */
+  imageSeed?: number;
   metrics: PostMetricsSummary | null;
 };
+
+export type PostVersion = { captions: Captions; hashtags: string[]; ratio: string };
 
 export type CheckStatus = "pass" | "warn" | "fail";
 export type QualityCheck = { label: string; status: CheckStatus; note?: string };
@@ -257,6 +263,7 @@ export type Notification = { id: string; kind: NotificationKind; text: string; a
 /* ---------- video ---------- */
 export type VideoScene = { n: number; from: number; to: number; productId: string; text: string; transition: string };
 export type MusicTrack = { title: string; mood: string; length: string; selected: boolean };
+export type VideoTextStyle = "bold" | "clean" | "label";
 export type VideoProject = {
   postId: string;
   title: string;
@@ -267,6 +274,8 @@ export type VideoProject = {
   scenes: VideoScene[];
   music: MusicTrack[];
   render: { state: "idle" | "rendering" | "done" | "failed"; steps: string[] };
+  textStyle?: VideoTextStyle;
+  subtitles?: boolean;
 };
 
 /* ---------- agency and billing ---------- */

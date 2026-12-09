@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { VideoStudio } from "@/components/studio/video-studio";
 
 export const metadata: Metadata = { title: "Video studio" };
 
-export default function Page() {
-  return <RoutePlaceholder preview="video" title="Video studio" />;
+export default async function Page({ params }: { params: Promise<{ postId: string }> }) {
+  const { postId } = await params;
+  return <VideoStudio postId={postId} />;
 }

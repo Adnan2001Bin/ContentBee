@@ -11,7 +11,7 @@ import { ApiError, authWrite, read, write } from "./core";
 
 const me = () => getDb().members[0];
 const pad = (n: number) => String(n).padStart(2, "0");
-const bestGrid = () => {
+export const bestGrid = () => {
   const bt = getDb().analytics.bestTime;
   return bt.instagram ?? Object.values(bt)[0];
 };
@@ -28,7 +28,7 @@ const findCampaign = (id: string): Campaign => {
 const enabledIds = () => registry.enabled().map((m) => m.id);
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
-function ideaPost(p: { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null }): ContentItem {
+export function ideaPost(p: { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null }): ContentItem {
   const ws = getDb().workspace;
   return {
     id: nextId("c"),
@@ -49,7 +49,7 @@ function ideaPost(p: { title: string; at: WallTime; productId: string | null; fo
 }
 
 /** The best hour of a day (08–22) that has no post yet. */
-function bestFreeHour(grid: number[][] | undefined, date: string, taken: number[]): number {
+export function bestFreeHour(grid: number[][] | undefined, date: string, taken: number[]): number {
   const row = grid?.[mondayIndex(date)] ?? [];
   const hours = Array.from({ length: 15 }, (_, i) => i + 8).filter((h) => !taken.includes(h));
   return hours.sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0))[0] ?? 20;

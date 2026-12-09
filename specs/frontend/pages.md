@@ -106,6 +106,11 @@ ContentBee is international (see `../product/markets.md`). Region, languages, cu
 - **Pricing** matches wireframe 02. The comparison table rows come from the plans' feature lists (each feature is ticked from the first plan that lists it), plus allowance and platform rows. The popular plan comes first on phones.
 - **Log in / sign up** is one page at `/login` and `/signup`; the switch changes the URL without a reload. `/signup?plan=<id>` shows the chosen plan. "Forgot password?" and "Email me a login link" both lead to a "Check your email" screen with a 45-second resend timer and a demo "pretend I clicked the link" button. The brand panel (from 1280 px) plays a short Telegram loop and stays still with reduced motion.
 
+## Built in F8 (frontend), 2026-12-09
+- **Post editor** matches wireframe 10 without the removed parts (no A/B, CTA or link fields). Each platform keeps its own version (captions per language, hashtags, image ratio). The quality gate runs live in the page and again when sending; failed checks block "Send for approval", warnings don't. The checks list has a platform switch when the post is on more than one platform. On phones, Edit / Preview switch the columns and Save / Send sit in a bar above the tab bar.
+- **New post** (`/app/studio/new`, the sidebar's Post editor): three starts (Let the AI write it, Start from a product, Write it yourself). It lands on the best free hour of the chosen day (`?date=`) or tomorrow.
+- **Video studio** matches wireframe 11 (storyboard, player, one row of options). `/app/studio/new/video` first asks which upcoming product post gets the reel. Changing the template re-plans the scenes; other changes ask for a re-render. "Use video" makes the post a reel and keeps only platforms that take reels.
+
 ## Built in F7 (frontend), 2026-12-09
 - **Research** matches wireframe 07: "Use in plan" and the idea chips add AI idea posts to the coming days (shown on the calendar) and can be taken back. The seasonal event and its days-to-go come from the region's holiday calendar.
 - **Calendar** matches wireframe 08. The week view shows 08:00–22:00. Besides dragging, a post can be moved from its drawer with a day and time (keyboard and phone friendly). "Generate next week" fills each day that has fewer than two posts with an AI idea at the day's best free hour. `?date=` opens a week (Home links here).

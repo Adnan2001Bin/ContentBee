@@ -1,0 +1,110 @@
+/* The quality gate for one platform version of a post. Limits come from the platform manifest, prices are read
+   in the workspace currency and locale, banned words come from the brand kit. Pure, so the editor, the mock API
+   and later the backend agree. */
+import type { PlatformManifest } from "@/platforms/types";
+import type { QualityCheck } from "@/mocks/types";
+import { formatMoney } from "./format";
+
+export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio";
+export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Characters as the platforms count them (code points), caption plus hashtags on their own line. */
+export function captionLength(caption: string, hashtags: string[] = []): number {
+  return [...(caption + (hashtags.length ? `\n\n${hashtags.join(" ")}` : ""))].length;
+}
+
+/** Amounts written in the workspace currency ("$54", "54 $", "1.234,50 €"). */
+function priceRegex(region: { currency: string; locale: string }) {
+  const nf = new Intl.NumberFormat(region.locale, { style: "currency", currency: region.currency });
+  const parts = nf.formatToParts(1234.5);
+  const cur = parts.find((p) => p.type === "currency")?.value ?? region.currency;
+  const grp = parts.find((p) => p.type === "group")?.value ?? ",";
+  const dec = parts.find((p) => p.type === "decimal")?.value ?? ".";
+  const num = `(\\d+(?:[${esc(grp + dec)}]\\d+)*)`;
+  return { re: new RegExp(`${esc(cur)}\\s?${num}|${num}\\s?${esc(cur)}`, "g"), grp, dec };
+}
+
+/** Amounts written in the workspace currency ("$54", "54 $", "1.234,50 €"). */
+export function findPrices(text: string, region: { currency: string; locale: string }): number[] {
+  const { re, grp, dec } = priceRegex(region);
+  return [...text.matchAll(re)].map((m) => Number((m[1] ?? m[2]).split(grp).join("").replace(dec, ".")));
+}
+
+/** The first banned phrase in the text (words of a phrase may have one word between them). */
+export function bannedHit(text: string, banned: string[]): { phrase: string; text: string } | null {
+  for (const b of banned) {
+    const words = b.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${words.map(esc).join("(?:\\s+\\S+)?\\s+")}(?![\\p{L}\\p{N}])`, "iu");
+    const m = text.match(re);
+    if (m) return { phrase: b, text: m[0] };
+  }
+  return null;
+}
+
+export type GateInput = {
+  manifest: PlatformManifest;
+  /** Caption per caption language for this version. */
+  captions: Record<string, string>;
+  hashtags: string[];
+  ratio: string;
+  product: { price: number } | null;
+  region: { currency: string; locale: string };
+  banned: string[];
+  tone: string;
+};
+
+export function qualityChecks(i: GateInput): GateCheck[] {
+  const out: GateCheck[] = [];
+  const all = Object.values(i.captions).join("\n");
+  const money = (n: number) => formatMoney(n, i.region);
+  if (i.product) {
+    const amounts = findPrices(all, i.region);
+    const wrong = amounts.find((a) => a !== i.product!.price);
+    const label = `Price matches the product (${money(i.product.price)})`;
+    out.push(
+      wrong != null ? { label, status: "fail", note: `The caption says ${money(wrong)}`, fix: "price", fixLabel: `Use ${money(i.product.price)}` }
+        : amounts.length ? { label, status: "pass" }
+          : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
+    );
+    out.push({ label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" });
+  }
+  const ratios = i.manifest.media.image?.ratios ?? [];
+  out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
+    : { label: `Image ratio fits ${i.manifest.name}`, status: "fail", note: `${i.manifest.name} takes ${ratios.join(", ")}`, fix: "ratio", fixLabel: `Use ${ratios[0]}` });
+  const max = i.manifest.text.maxCaption;
+  const longest = Math.max(0, ...Object.values(i.captions).map((c) => captionLength(c, i.hashtags)));
+  out.push(longest <= max ? { label: `Caption length ${longest.toLocaleString(i.region.locale)} / ${max.toLocaleString(i.region.locale)}`, status: "pass" }
+    : { label: `Caption length ${longest.toLocaleString(i.region.locale)} / ${max.toLocaleString(i.region.locale)}`, status: "fail", note: `Too long for ${i.manifest.name}`, fix: "trim", fixLabel: "Make it shorter" });
+  const hit = bannedHit(all, i.banned);
+  out.push(hit ? { label: "No banned words", status: "fail", note: `“${hit.text}” is on your banned list`, fix: "banned", fixLabel: "Remove it" } : { label: "No banned words", status: "pass" });
+  out.push(hit ? { label: `Tone: ${i.tone.toLowerCase()}`, status: "warn", note: "Sounds pushy" } : { label: `Tone: ${i.tone.toLowerCase()}`, status: "pass" });
+  const adv = i.manifest.text.hashtagsAdvised ?? 3;
+  const maxTags = i.manifest.text.maxHashtags;
+  const n = i.hashtags.length;
+  out.push(
+    maxTags != null && n > maxTags ? { label: `Hashtags: ${n} (max ${maxTags})`, status: "fail", note: `${i.manifest.name} allows ${maxTags}` }
+      : n < adv ? { label: `Hashtags: ${n} (${adv} advised)`, status: "warn", note: `Add ${adv - n} more for better reach`, fix: "tags", fixLabel: `Add ${adv - n}` }
+        : n > adv * 2 ? { label: `Hashtags: ${n} (${adv} advised)`, status: "warn", note: "Too many can look like spam" }
+          : { label: `Hashtags: ${n} (${adv} advised)`, status: "pass" },
+  );
+  return out;
+}
+
+export function qualityScore(checks: QualityCheck[]): number {
+  const fails = checks.filter((c) => c.status === "fail").length;
+  const warns = checks.filter((c) => c.status === "warn").length;
+  return Math.max(40, Math.min(99, 100 - 7 * fails - 4 * warns - 4));
+}
+
+/** Removes the banned phrase that was found, tidying the spaces around it. */
+export function removeBanned(text: string, hit: string): string {
+  return text.replace(hit, "").replace(/\s{2,}/g, " ").replace(/\s+([,.!?])/g, "$1").trim();
+}
+
+/** Puts `price` (already formatted) in place of every amount written in the workspace currency. */
+export function replacePrices(text: string, region: { currency: string; locale: string }, price: string): string {
+  return text.replace(priceRegex(region).re, price);
+}

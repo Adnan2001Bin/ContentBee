@@ -5,6 +5,9 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **A post keeps one version per platform** (captions per language, hashtags, image ratio) in `versions`; `captions` mirrors the first platform's version. | Limits and hashtag advice differ per platform (from the manifest); other pages (calendar, approvals, Telegram) keep reading one caption. |
+| 2026-12-09 | **The quality gate is one pure function** (`lib/quality.ts`) used by the editor live and by the API on send. Failed checks block sending; warnings don't. | The owner sees exactly what the server will refuse, and the real backend can reuse the same rules. |
+| 2026-12-09 | **Mock AI rewrites are deterministic stand-ins** (`lib/studio.ts`); Translate copies the default-language caption until the real model is connected. | Frontend phase: no real AI calls; tests and demos must repeat. |
 | 2026-12-09 | **Holidays are rules in each market pack's calendar** (fixed date or "nth weekday of a month", optional country list), not dated fixtures. The country comes from the workspace locale ("en-US" → US). | Dates repeat every year and differ by country (Mother's Day is in May in the US, March in the UK); no holiday is hard-coded in pages. |
 | 2026-12-09 | **AI ideas are ordinary posts with status `idea`** (empty captions, written 2 days before). Research "Use in plan", "Generate next week" and new campaigns all create them, so they show on the calendar and in campaigns at once. | One content model; the owner sees and can move or delete every idea like any post. |
 | 2026-12-09 | **Calendar moves have a keyboard path**: the post drawer has Move (day + time); dragging is the mouse shortcut. Published and publishing posts can't move, and nothing moves into the past. | Drag-and-drop alone is not accessible and doesn't work well on phones. |

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { mockControls } from "@/platforms/mock/adapter";
 import { registry } from "@/platforms/registry";
 import type { PlatformId } from "@/platforms/types";
+import { studioControls } from "./controls";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
 
@@ -92,8 +93,15 @@ export function expireToken(platform: PlatformId): ScenarioResult {
   return { ok: true, message: `${acc.name} access ended. ${waiting} posts are waiting.` };
 }
 
+/** The next video render in the studio fails. */
+export function failNextRender(): ScenarioResult {
+  studioControls.failNextRender = true;
+  return { ok: true, message: "The next video render will fail." };
+}
+
 export function resetDemo(): void {
   mockControls.reset();
+  studioControls.reset();
   registry.resetAdapters();
   useScenario.setState({ forced: "default", slowVideo: false });
   resetDb();

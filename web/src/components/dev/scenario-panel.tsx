@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useClock, useWorkspace } from "@/lib/api/hooks";
 import { BRAND_PRESETS } from "@/lib/brand";
 import { formatLongDate, formatTime, wallTimeToInstant } from "@/lib/format";
-import { advanceToNextPublish, expireToken, failNextPublish, resetDemo, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
+import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
 import { isPersistOn, setPersist } from "@/mocks/state";
 import { registry } from "@/platforms/registry";
 import { useBrand } from "@/stores/brand";
@@ -106,6 +106,10 @@ function Panel() {
               <Button size="sm" variant="ghost" onClick={() => report(failNextPublish())}>
                 <TriangleExclamationPoint aria-hidden />
                 Fail the next publish
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => report(failNextRender())}>
+                <TriangleExclamationPoint aria-hidden />
+                Fail the next video render
               </Button>
               {platforms.map((p) => (
                 <Button key={p.id} size="sm" variant="ghost" onClick={() => report(expireToken(p.id))}>
