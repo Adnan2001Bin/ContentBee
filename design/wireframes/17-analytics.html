@@ -9,7 +9,6 @@
   /* filter bar */
   .fbar { position: sticky; top: calc(var(--topbar) + 8px); z-index: 20; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(14px); box-shadow: var(--sh-sm), var(--hl); }
   .fbar .divider-v { height: 24px; align-self: center; }
-  .cmp { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 
   /* KPI row */
   .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
@@ -18,23 +17,16 @@
   .kpi .spark { width: 100%; height: 34px; }
   .delta { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
   .delta.up { background: var(--ok-t); color: var(--ok-ink); } .delta.down { background: var(--slate-t); color: var(--slate); }
-  .kpi .prev { font-size: 12px; color: var(--muted); display: none; } .cmp-on .kpi .prev { display: block; }
 
   /* chart */
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-  .chart-cap { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-md); background: var(--sunken); font-size: 13px; color: var(--ink-2); }
-  .chart-cap svg { color: var(--brand-text); }
 
-  /* by platform */
-  .pcard { display: flex; flex-direction: column; gap: 14px; transition: opacity var(--d-base); }
-  .pcard.is-dim { opacity: .4; }
-  .pcard .nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .pcard .nums > div { padding: 10px; border-radius: var(--r-sm); background: var(--sunken); }
-  .pcard .nums b { display: block; font: 650 18px/1.2 var(--f-display); font-variant-numeric: tabular-nums; }
-  .share { height: 6px; border-radius: 6px; background: var(--sunken); overflow: hidden; }
-  .share span { display: block; height: 100%; border-radius: 6px; }
+  /* what the AI learned */
+  .learn { display: flex; flex-direction: column; gap: 12px; }
+  .lrn { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: var(--r-md); background: var(--sunken); }
+  .lrn b { font-size: 14px; line-height: 20px; }
 
   /* top posts */
   .tops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
@@ -58,30 +50,11 @@
   .heat-anim { animation: fadeIn var(--d-base) var(--e-enter); }
   @keyframes fadeIn { from { opacity: 0; } }
 
-  /* insights */
-  .ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .ins { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
-  .ins h3 { font: 600 19px/26px var(--f-display); letter-spacing: -0.01em; }
-  .ins .ev { display: flex; gap: 8px; font-size: 13px; color: var(--muted); }
-  .ins .chg { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); background: var(--brand-tint); border: 1px solid var(--brand-tint-2); font-size: 13px; }
-  .ins .chg svg { color: var(--brand-text); }
-  .ins .foot { display: flex; gap: 8px; margin-top: auto; flex-wrap: wrap; }
-
-  /* weekly report */
-  .report { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: center; }
-  .tg { border-radius: var(--r-lg); padding: 18px; }
-  .tg .bubble { max-width: 100%; }
-  .tg .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .tg .bot-av { width: 34px; height: 36px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--brand); display: grid; place-items: center; color: var(--brand-on); }
-  .tg .bot-av svg { width: 16px !important; height: 16px !important; }
-  .tg .kb { width: 100%; margin-top: 4px; }
-
   .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 32px 0 14px; flex-wrap: wrap; }
 
   @media (max-width: 1100px) {
     .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } .kpis .kpi { grid-column: span 2; } .kpis .kpi:nth-child(n+4) { grid-column: span 3; }
     .tops { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .report { grid-template-columns: 1fr; }
   }
   @media (max-width: 760px) {
     .fbar { position: static; padding: 10px; gap: 10px; }
@@ -92,7 +65,6 @@
     .kpi { padding: 14px; } .kpi .top { flex-wrap: wrap; gap: 4px; align-items: flex-start; } .kpi .kpi-num { font-size: 26px; line-height: 30px; }
     .tops { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px 6px; scrollbar-width: none; }
     .tp { flex: 0 0 62%; scroll-snap-align: start; }
-    .ins-grid { grid-template-columns: 1fr; }
     .sec-head { margin-top: 24px; }
   }
 </style>
@@ -103,11 +75,10 @@
     <div>
       <div class="eyebrow">Learn</div>
       <h1 class="page-title mt-4">Analytics &amp; learning</h1>
-      <p class="sub">How your posts did, and what ContentBee changed in your plan because of it.</p>
+      <p class="sub">How your posts did, and what the AI learned.</p>
     </div>
     <div class="row wrap">
       <button class="btn btn-ghost" data-toast="Report exported as PDF (mock)" data-icon="download"><i data-lucide="download"></i>Export</button>
-      <a class="btn btn-ink" href="#weekly"><i data-lucide="send"></i>Weekly report</a>
     </div>
   </div>
 
@@ -115,30 +86,19 @@
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="cloud-off"></i></span>
     <h3 class="section-title">We couldn't load your results</h3>
-    <p class="muted small">The platforms didn't answer in time. Your posts and plan are not affected. Last good update: today 06:00.</p>
+    <p class="muted small">Your posts and plan are not affected.</p>
     <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
   </div>
 
   <!-- EMPTY: new account -->
   <section data-when="empty" class="card pad-lg hex-bg" style="overflow:hidden">
-    <div class="row top gap-32 wrap">
-      <div class="grow" style="min-width:280px">
-        <div class="empty" style="align-items:flex-start;text-align:left;padding:8px 0 0">
-          <svg class="art" viewBox="0 0 96 80"><path d="M48 6l22 12.7v25.4L48 56.8 26 44.1V18.7z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M36 42V34M44 42V26M52 42V30M60 42V22" stroke="var(--brand)" stroke-width="3" stroke-linecap="round"/><path d="M22 66h52" stroke="var(--line-strong)" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 5"/></svg>
-          <h3 class="h3" style="font-size:26px">Results appear after your first week</h3>
-          <p style="max-width:440px">ContentBee needs about 7 days of posts to show reach, engagement and the best times. Then it starts learning what works for your shop.</p>
-        </div>
-        <div class="mt-16" style="max-width:420px"><div class="row between small"><b>Day 3 of 7</b><span class="muted">4 posts published so far</span></div><div class="meter mt-8" style="--v:43%"><span></span></div></div>
-        <div class="row wrap mt-24"><a class="btn btn-primary" href="08-calendar.html"><i data-lucide="calendar-days"></i>See this week's plan</a><a class="btn btn-ghost" href="16-queue.html">Publishing queue</a></div>
-      </div>
-      <div class="col gap-12" style="min-width:260px;max-width:340px">
-        <div class="small muted" style="font-weight:600">What you'll see here</div>
-        <div class="row gap-12 small"><span class="badge brand" style="width:30px;height:30px;padding:0;justify-content:center"><i data-lucide="chart-line" class="ic-16"></i></span>Reach and engagement, week by week</div>
-        <div class="row gap-12 small"><span class="badge brand" style="width:30px;height:30px;padding:0;justify-content:center"><i data-lucide="trophy" class="ic-16"></i></span>Your best posts and formats</div>
-        <div class="row gap-12 small"><span class="badge brand" style="width:30px;height:30px;padding:0;justify-content:center"><i data-lucide="clock" class="ic-16"></i></span>The best hours to post</div>
-        <div class="row gap-12 small"><span class="badge ai" style="width:30px;height:30px;padding:0;justify-content:center"><i data-lucide="sparkles" class="ic-16"></i></span>What the AI learned, and how it changed your plan</div>
-      </div>
+    <div class="empty" style="align-items:flex-start;text-align:left;padding:8px 0 0">
+      <svg class="art" viewBox="0 0 96 80"><path d="M48 6l22 12.7v25.4L48 56.8 26 44.1V18.7z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M36 42V34M44 42V26M52 42V30M60 42V22" stroke="var(--brand)" stroke-width="3" stroke-linecap="round"/><path d="M22 66h52" stroke="var(--line-strong)" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 5"/></svg>
+      <h3 class="h3" style="font-size:26px">Results appear after your first week</h3>
+      <p style="max-width:440px">ContentBee needs about 7 days of posts to start learning.</p>
     </div>
+    <div class="mt-16" style="max-width:420px"><div class="row between small"><b>Day 3 of 7</b><span class="muted">4 posts published</span></div><div class="meter mt-8" style="--v:43%"><span></span></div></div>
+    <div class="row wrap mt-24"><a class="btn btn-primary" href="08-calendar.html"><i data-lucide="calendar-days"></i>See this week's plan</a></div>
   </section>
 
   <div data-when="default loading" id="dash">
@@ -147,10 +107,8 @@
       <div class="seg" id="period"><button data-d="7">7 days</button><button class="is-on" data-d="30">30 days</button><button data-d="90">90 days</button></div>
       <span class="divider-v"></span>
       <div class="row gap-8 chips" id="pchips"></div>
-      <span class="divider-v"></span>
-      <label class="cmp"><button class="switch" id="cmp" aria-label="Compare to previous period" role="switch"></button><span>Compare to previous <span id="cmp-d">30</span> days</span></label>
       <span class="grow"></span>
-      <span class="micro muted row gap-4 upd"><i data-lucide="badge-check" class="ic-16" style="color:var(--ok)"></i>From official insights · updated today 06:00</span>
+      <span class="micro muted row gap-4 upd"><i data-lucide="badge-check" class="ic-16" style="color:var(--ok)"></i>Updated today 06:00</span>
     </div>
     <span class="mnote">Filter bar sticks under the top bar on scroll (glass blur). Changing the period re-counts the KPIs (900 ms) and redraws the chart (700 ms, ease-enter).</span>
 
@@ -161,72 +119,41 @@
       <!-- reach over time -->
       <section class="card pad-lg span-8">
         <div class="card-head" style="align-items:flex-start">
-          <div><h2 class="section-title" id="chart-title">Reach over time</h2><p class="small muted">People reached each week, by platform</p></div>
+          <div><h2 class="section-title" id="chart-title">Reach over time</h2><p class="small muted">People reached each week</p></div>
           <div class="seg" id="metric"><button class="is-on" data-m="reach">Reach</button><button data-m="er">Engagement</button></div>
         </div>
         <div class="legend mb-8" id="legend"></div>
         <div id="chart" data-skel style="min-height:160px"></div>
-        <div class="chart-cap mt-12" data-skel><i data-lucide="sparkles" class="ic-16"></i><span>Reach grew <b>18%</b> in 30 days. Most of the growth came from Instagram reels after the Summer teaser. Markers show campaigns and events.</span></div>
         <span class="mnote">Lines draw left to right (700 ms, ease-enter); markers fade in after (140 ms). Hover a week: a guide line and a tooltip with each platform's value.</span>
       </section>
 
-      <!-- by platform -->
-      <div class="span-4 col gap-16" id="byplat"></div>
-
-      <!-- by format / pillar -->
-      <section class="card pad-lg span-6">
-        <div class="card-head"><div><h2 class="section-title">By format</h2><p class="small muted">Reach compared with your average post</p></div><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div>
-        <div id="byformat" data-skel></div>
-        <p class="micro muted mt-12">1× = your average reach (2,190 people).</p>
-      </section>
-      <section class="card pad-lg span-6">
-        <div class="card-head"><div><h2 class="section-title">By content pillar</h2><p class="small muted">Which topics work best for you</p></div><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div>
-        <div id="bypillar" data-skel></div>
-        <p class="micro muted mt-12">Bars grow in with a 40 ms stagger (mock: instant in screenshots).</p>
+      <!-- what the AI learned -->
+      <section class="card pad-lg span-4 learn">
+        <div class="card-head"><h2 class="section-title">What the AI learned</h2><span class="badge ai"><i data-lucide="sparkles" class="ic-16"></i>New</span></div>
+        <div class="col gap-8" id="insights"></div>
+        <a class="btn btn-ghost btn-sm" href="08-calendar.html" style="align-self:flex-start;margin-top:auto"><i data-lucide="calendar-days" class="ic-16"></i>See plan changes</a>
+        <span class="mnote">Lines rise in (16 px, 480 ms, 60 ms stagger). Why? opens a side drawer with the evidence.</span>
       </section>
     </div>
 
     <!-- top posts -->
-    <div class="sec-head"><div><h2 class="section-title">Top posts</h2><p class="small muted">Ranked by engagement rate, last 30 days</p></div><a class="btn btn-quiet btn-sm" href="16-queue.html?tab=published">All published<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+    <div class="sec-head"><div><h2 class="section-title">Top posts</h2><p class="small muted">By engagement rate</p></div><a class="btn btn-quiet btn-sm" href="16-queue.html?tab=published">All published<i data-lucide="arrow-right" class="ic-16"></i></a></div>
     <div class="tops" id="tops"></div>
 
     <!-- best time -->
-    <div class="sec-head"><div><h2 class="section-title">Best time to post</h2><p class="small muted">When your followers are online and your posts do best (<span id="heat-tz">Central Time</span>)</p></div><div class="seg" id="heat-plat"></div></div>
+    <div class="sec-head"><div><h2 class="section-title">Best time to post</h2><p class="small muted">When your followers are online (<span id="heat-tz">your time zone</span>)</p></div><div class="seg" id="heat-plat"></div></div>
     <div class="bento">
       <section class="card pad-lg span-8">
         <div class="heat-wrap" id="heat" data-skel></div>
-        <div class="row wrap gap-8 mt-16"><span id="heat-sum" class="row wrap gap-8"></span></div>
-        <div class="row between mt-16 wrap"><div class="heat-legend">Fewer people<span class="grad"></span>More people</div><span class="micro muted">Hover a cell to see the score</span></div>
+        <div class="row mt-16"><div class="heat-legend">Fewer people<span class="grad"></span>More people</div></div>
         <span class="mnote">Switching platform cross-fades the grid (200 ms). Cells fill from low to high with a 4 ms stagger per column on first view.</span>
       </section>
       <section class="card pad-lg span-4">
         <div class="card-head"><h3 class="section-title">Your best slots</h3><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div>
         <div class="col gap-8" id="slots" data-skel></div>
-        <p class="small muted mt-12">The calendar uses these when it picks times. Quiet hours (23:00–08:00) are never used.</p>
-        <a class="btn btn-ghost btn-sm mt-12" href="08-calendar.html"><i data-lucide="calendar-days" class="ic-16"></i>Open calendar</a>
+        <p class="small muted mt-12">The calendar uses these times.</p>
       </section>
     </div>
-
-    <!-- what the AI learned -->
-    <div class="sec-head"><div><div class="row gap-8"><h2 class="section-title">What the AI learned</h2><span class="badge ai"><i data-lucide="sparkles" class="ic-16"></i>4 new</span></div><p class="small muted">Every claim has a label and the evidence behind it. Changes to your plan are listed, and you can undo them.</p></div></div>
-    <div class="ins-grid" id="insights"></div>
-    <span class="mnote">Insight cards rise in (16 px, 480 ms, 60 ms stagger) when scrolled into view. Undo: the plan-change line strikes through and fades (200 ms) and a toast confirms.</span>
-
-    <!-- weekly report -->
-    <div class="sec-head" id="weekly"><div><h2 class="section-title">Weekly report</h2><p class="small muted">A short summary, sent to you on Telegram</p></div></div>
-    <section class="card pad-lg report">
-      <div class="col gap-16">
-        <div class="row gap-12"><span class="badge info" style="width:40px;height:40px;padding:0;justify-content:center;border-radius:12px"><i data-lucide="send"></i></span><div><div class="card-title">Every Monday at 09:00</div><div class="small muted" id="report-to">Sent to Nadia and Tom on Telegram</div></div><span class="grow"></span><button class="switch is-on" aria-label="Weekly report on"></button></div>
-        <p class="small ink2">Five lines, no charts: what went out, how many people saw it, your best post, what the AI learned, and what's next. Reply on Telegram to ask a question about any of it.</p>
-        <div class="field"><label>Also send by</label><div class="row gap-8 wrap"><button class="chip is-on" data-toggle><i data-lucide="send" class="ic-16"></i>Telegram</button><button class="chip" data-toggle><i data-lucide="mail" class="ic-16"></i>Email</button><button class="chip is-on" data-toggle><i data-lucide="bell" class="ic-16"></i>In-app</button></div></div>
-        <div class="row gap-8 wrap"><button class="btn btn-ink btn-sm" data-toast="Test report sent to your Telegram (mock)" data-icon="send"><i data-lucide="send" class="ic-16"></i>Send me a test</button><a class="btn btn-ghost btn-sm" href="13-telegram.html">Open Telegram simulator</a></div>
-      </div>
-      <div class="tg chat-bg">
-        <div class="head"><span class="bot-av"><i data-lucide="hexagon"></i></span><div><div class="small" style="font-weight:600">ContentBee</div><div class="micro muted">bot · Monday 09:00</div></div></div>
-        <div class="bubble bot" id="report-bubble"></div>
-        <div class="kb"><button>📊 Full report</button><button>💬 Ask a question</button><button class="wide">⏭️ See next week's plan</button></div>
-      </div>
-    </section>
   </div>
   <p class="mnote">Page enter: content fades up 6 px (200 ms). KPI numbers count up over 900 ms (ease-out) and sparklines draw left to right when the row enters the screen. Loading: every tile shows its own shimmer skeleton.</p>
 
@@ -240,13 +167,13 @@
 
 <script>
   WF.mountShell('17-analytics');
-  const { M, $, $$, ic, pf, plat, enabledPlatforms, esc, spark, lineChart, bars, heatmap, rlabel, posts, FORMAT } = WF;
-  const A = M.analytics, shot = !!WF.qs.get('shot');
+  const { M, $, $$, ic, pf, plat, enabledPlatforms, esc, spark, lineChart, bars, heatmap, rlabel, posts } = WF;
+  const A = M.analytics;
 
-  /* Page-local extras that belong in mock.js analytics later: per-platform engagement + follower growth. */
-  const PLAT_STATS = { facebook: { er: 3.9, gained: 118, erWeeks: [3.0, 3.1, 3.2, 3.2, 3.4, 3.5, 3.7, 3.9] }, instagram: { er: 5.3, gained: 194, erWeeks: [4.1, 4.2, 4.5, 4.4, 4.8, 4.9, 5.1, 5.3] } };
+  /* Page-local extra that belongs in mock.js analytics later: per-platform engagement by week. */
+  const ER_WEEKS = { facebook: [3.0, 3.1, 3.2, 3.2, 3.4, 3.5, 3.7, 3.9], instagram: [4.1, 4.2, 4.5, 4.4, 4.8, 4.9, 5.1, 5.3] };
 
-  let sel = new Set(enabledPlatforms().map((p) => p.id)), metric = 'reach', compare = false, period = 30, heatPlat = enabledPlatforms()[1] ? enabledPlatforms()[1].id : enabledPlatforms()[0].id;
+  let sel = new Set(enabledPlatforms().map((p) => p.id)), metric = 'reach', period = 30, heatPlat = enabledPlatforms()[1] ? enabledPlatforms()[1].id : enabledPlatforms()[0].id;
 
   /* filter chips */
   $('#pchips').innerHTML = `<button class="chip is-on" data-pall>All</button>` + enabledPlatforms().map((p) => `<button class="chip" data-pc="${p.id}">${pf(p.id)}${p.name}</button>`).join('');
@@ -255,11 +182,10 @@
   function renderKpis() {
     $('#kpis').innerHTML = A.kpis.map((k) => {
       const n = parseFloat(k.v.replace(/[^0-9.]/g, '')), suf = k.v.replace(/[0-9.,+]/g, ''), pre = k.v.startsWith('+') ? '+' : '';
-      const prev = k.k === 'Reach' ? '40.8K' : k.k === 'Engagement rate' ? '3.8%' : k.k === 'Link clicks' ? '1,138' : k.k === 'Followers gained' ? '+252' : '24';
       return `<div class="card kpi" data-skel><div class="top"><span class="small muted">${k.k}</span><span class="delta ${k.up ? 'up' : 'down'}">${ic(k.up ? 'arrow-up-right' : 'arrow-down-right', 'ic-10')}${k.d}</span></div>
         <span class="kpi-num" data-count="${n}" data-pre="${pre}" data-suf="${suf}">${k.v}</span>
         <div class="spk">${spark(k.spark, k.up ? 'var(--brand)' : 'var(--slate)', 200, 34)}</div>
-        <span class="micro muted">vs previous ${period} days</span><span class="prev">Previous: <b>${prev}</b></span></div>`;
+        <span class="micro muted">vs previous ${period} days</span></div>`;
     }).join('');
     $$('#kpis svg.spark').forEach((s) => { s.removeAttribute('width'); s.setAttribute('preserveAspectRatio', 'none'); });
   }
@@ -267,29 +193,10 @@
   /* chart */
   function renderChart() {
     const ps = enabledPlatforms().filter((p) => sel.has(p.id));
-    const series = ps.map((p) => ({ name: p.name, color: p.color, values: metric === 'reach' ? A.reach[p.id] : PLAT_STATS[p.id].erWeeks }));
-    if (compare && series.length) series.push({ name: 'Previous period', color: 'var(--faint)', values: series[0].values.map((v, i) => +(v * (0.78 + (i % 3) * 0.03)).toFixed(1)), prev: true });
+    const series = ps.map((p) => ({ name: p.name, color: p.color, values: metric === 'reach' ? A.reach[p.id] : (ER_WEEKS[p.id] || A.reach[p.id]) }));
     $('#chart').innerHTML = series.length ? lineChart({ series, labels: A.weeks, markers: A.markers, unit: metric === 'reach' ? 'K' : '%', h: innerWidth < 760 ? 230 : 260, w: innerWidth < 760 ? 380 : 720 }) : '<div class="empty"><p>Pick a platform to see the chart.</p></div>';
-    // previous period as a dashed line (lineChart has no dash option)
-    $$('#chart path[stroke="var(--faint)"]').forEach((p) => { p.classList.remove('draw'); p.setAttribute('stroke-dasharray', '0.008 0.012'); p.setAttribute('stroke-width', '2'); });
-    $$('#chart path[fill="var(--faint)"]').forEach((p) => p.remove());
     $('#chart-title').textContent = metric === 'reach' ? 'Reach over time' : 'Engagement rate over time';
-    $('#legend').innerHTML = series.map((s) => `<span><i style="background:${s.color};${s.prev ? 'background:repeating-linear-gradient(90deg,var(--faint) 0 3px,transparent 3px 6px)' : ''}"></i>${s.name}</span>`).join('') + A.markers.map((m) => `<span class="muted"><i style="background:var(--ai);width:3px;height:12px"></i>${m.label}</span>`).join('');
-  }
-
-  /* by platform */
-  function renderByPlat() {
-    const last4 = (id) => A.reach[id].slice(-4).reduce((a, b) => a + b, 0);
-    const tot = enabledPlatforms().reduce((a, p) => a + last4(p.id), 0);
-    $('#byplat').innerHTML = enabledPlatforms().map((p) => {
-      const acc = M.accounts.find((a) => a.platform === p.id), share = last4(p.id) / tot, st = PLAT_STATS[p.id];
-      const best = posts().filter((x) => x.metrics && x.platforms.includes(p.id)).sort((a, b) => b.metrics.er - a.metrics.er)[0];
-      return `<section class="card pad pcard grow ${sel.has(p.id) ? '' : 'is-dim'}" data-skel>
-        <div class="row gap-12">${pf(p.id, 'lg')}<div class="grow"><div class="card-title">${p.name}</div><div class="micro muted">${acc ? WF.num(acc.followers) + ' followers · +' + st.gained : ''}</div></div>${spark(A.reach[p.id], p.color, 72, 26)}</div>
-        <div class="nums"><div><span class="micro muted">Reach</span><b>${(48.2 * share).toFixed(1)}K</b></div><div><span class="micro muted">Engagement</span><b>${st.er}%</b></div><div><span class="micro muted">Best format</span><b style="font-size:15px">${best ? FORMAT[best.format][0] : '–'}</b></div></div>
-        <div><div class="row between micro muted mb-8"><span>Share of total reach</span><b class="tnum" style="color:var(--ink)">${Math.round(share * 100)}%</b></div><div class="share"><span style="width:${share * 100}%;background:${p.color}"></span></div></div>
-      </section>`;
-    }).join('');
+    $('#legend').innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('') + A.markers.map((m) => `<span class="muted"><i style="background:var(--ai);width:3px;height:12px"></i>${m.label}</span>`).join('');
   }
 
   /* top posts */
@@ -298,9 +205,7 @@
     $('#tops').innerHTML = list.map((p, i) => `<a class="tp" href="10-editor.html" data-skel>
       <div class="img"><img src="${WF.postImg(p)}" alt=""><span class="rank ${i === 0 ? 'first' : ''}">${i + 1}</span><span class="plats">${WF.pfStack(p.platforms)}</span></div>
       <div class="meta"><div class="small truncate" style="font-weight:600">${esc(p.title)}</div>
-        <div class="row between"><span class="er">${p.metrics.er}%</span><span class="micro muted">${FORMAT[p.format][0]}</span></div>
-        <div class="row gap-12 micro muted"><span class="row gap-4">${ic('eye', 'ic-16')}${WF.num(p.metrics.reach)}</span><span class="row gap-4">${ic('heart', 'ic-16')}${p.metrics.likes}</span><span class="row gap-4">${ic('bookmark', 'ic-16')}${p.metrics.saves}</span></div>
-        ${i === 0 ? `<span class="badge solid-brand" style="align-self:flex-start">${ic('trophy', 'ic-16')}Best post</span>` : ''}</div></a>`).join('');
+        <div class="row between"><span class="er">${p.metrics.er}%</span><span class="micro muted row gap-4">${ic('eye', 'ic-16')}${WF.num(p.metrics.reach)}</span></div></div></a>`).join('');
   }
 
   /* heatmap */
@@ -312,33 +217,21 @@
     const cells = []; g.forEach((r, d) => r.forEach((v, h) => cells.push({ d, h, v })));
     cells.sort((a, b) => b.v - a.v);
     const top = []; cells.forEach((c) => { if (top.length < 3 && !top.some((t) => t.d === c.d)) top.push(c); });
-    $('#heat-sum').innerHTML = [['moon', 'Evenings 20:00–22:00 are strongest'], ['utensils', 'Small lunch bump around 13:00'], ['calendar', 'Friday starts late, weekends run high']].map(([i, t]) => `<span class="chip" style="background:var(--sunken);border-color:transparent">${ic(i, 'ic-16')}${t}</span>`).join('');
-    $('#slots').innerHTML = top.map((c, i) => `<div class="slot"><span class="n">${i + 1}</span><div class="grow"><div class="small" style="font-weight:600">${days[c.d]} ${String(c.h).padStart(2, '0')}:00</div><div class="micro muted">${plat(heatPlat).name} · score ${c.v}</div></div><span class="badge ok">${i === 0 ? 'Best' : 'Great'}</span></div>`).join('');
+    $('#slots').innerHTML = top.map((c, i) => `<div class="slot"><span class="n">${i + 1}</span><div class="grow"><div class="small" style="font-weight:600">${days[c.d]} ${String(c.h).padStart(2, '0')}:00</div><div class="micro muted">${plat(heatPlat).name}</div></div><span class="badge ok">${i === 0 ? 'Best' : 'Great'}</span></div>`).join('');
   }
 
-  /* insights */
-  const WHY = { verified: 'From your own results through the official insights APIs.', estimated: 'A careful estimate from a small sample. Treat it as likely, not certain.', ai: 'An idea the AI suggests. Not proven for your shop yet.' };
+  /* what the AI learned: 3 short lines */
+  const WHY = { verified: 'From your own results through the official insights APIs.', estimated: 'An estimate from a small sample. Likely, not certain.', ai: 'An idea the AI suggests. Not proven for your shop yet.' };
   function renderInsights() {
-    $('#insights').innerHTML = A.insights.map((x, i) => `<article class="card ins reveal" style="--i:${i}" data-skel>
-      <div class="row between">${rlabel(x.label)}<span class="micro muted">Learned ${['today', 'today', 'Sun', 'Sat'][i]}</span></div>
-      <h3>${esc(x.title)}</h3>
-      <div class="ev">${ic('chart-column', 'ic-16')}<span>${esc(x.evidence)}</span></div>
-      <div class="chg" data-chg="${i}">${ic(x.label === 'ai' ? 'lightbulb' : 'calendar-check', 'ic-16')}<span class="grow"><b>${x.label === 'ai' ? 'Suggestion:' : 'Plan change:'}</b> ${esc(x.change)}</span></div>
-      <div class="foot">
-        ${x.label === 'ai' ? `<button class="btn btn-primary btn-sm" data-toast="Added a customer-favourite post on Thursday (mock)" data-icon="calendar-plus">${ic('plus', 'ic-16')}Try it</button>` : `<a class="btn btn-ink btn-sm" href="08-calendar.html">See plan changes${ic('arrow-right', 'ic-16')}</a>`}
-        <button class="btn btn-ghost btn-sm" data-why="${i}">${ic('help-circle', 'ic-16')}Why?</button>
-        ${x.label !== 'ai' ? `<button class="btn btn-quiet btn-sm" data-undo="${i}">Undo</button>` : ''}
-      </div></article>`).join('');
+    $('#insights').innerHTML = A.insights.slice(0, 3).map((x, i) => `<div class="lrn reveal" style="--i:${i}" data-skel>
+      <div class="row between">${rlabel(x.label)}<button class="btn btn-quiet btn-sm" data-why="${i}">Why?</button></div>
+      <b>${esc(x.title)}</b></div>`).join('');
   }
 
-  /* region time zone + report recipients (team members linked to Telegram) */
+  /* region time zone */
   $('#heat-tz').textContent = WF.region().tzLabel.replace(/\s*\(.*\)$/, '');
-  const tgTo = M.members.filter((m) => m.telegram && !m.invited).map((m) => m.name.split(' ')[0]);
-  $('#report-to').textContent = 'Sent to ' + tgTo.join(' and ') + ' on Telegram';
-  /* weekly report bubble */
-  $('#report-bubble').innerHTML = `<b>📊 ${esc(M.weeklyReport.title)}</b><br>${M.weeklyReport.lines.map(esc).join('<br>')}<div class="time">09:00</div>`;
 
-  function renderAll() { renderChart(); renderByPlat(); renderTops(); WF.icons(); }
+  function renderAll() { renderChart(); renderTops(); WF.icons(); }
 
   document.addEventListener('click', (e) => {
     const c = e.target.closest('[data-pc]');
@@ -347,20 +240,16 @@
       syncChips(); renderAll(); return; }
     if (e.target.closest('[data-pall]')) { sel = new Set(enabledPlatforms().map((p) => p.id)); syncChips(); renderAll(); return; }
     const m = e.target.closest('[data-m]'); if (m) { metric = m.dataset.m; renderChart(); return; }
-    const d = e.target.closest('[data-d]'); if (d) { period = +d.dataset.d; $('#cmp-d').textContent = period; renderKpis(); WF.icons(); WF.counters(); renderChart(); return; }
+    const d = e.target.closest('[data-d]'); if (d) { period = +d.dataset.d; renderKpis(); WF.icons(); WF.counters(); renderChart(); return; }
     const hp = e.target.closest('[data-hp]'); if (hp) { heatPlat = hp.dataset.hp; renderHeat(true); WF.icons(); return; }
     const w = e.target.closest('[data-why]'); if (w) { const x = A.insights[+w.dataset.why];
       $('#why-title').textContent = x.title;
-      $('#why-body').innerHTML = `${rlabel(x.label)}<p class="small">${WHY[x.label]}</p><div class="well small"><b>Evidence</b><br>${esc(x.evidence)}</div>${+w.dataset.why === 0 ? `<div class="well">${bars([{ k: 'Styling reels', v: 4610 }, { k: 'Other posts', v: 2190 }], { suffix: '' })}</div>` : ''}<div class="alert brand">${ic('calendar-plus')}<div class="alert-body small"><b>What changed:</b> ${esc(x.change)}.</div></div><p class="micro muted">Source: Instagram and Facebook insights via the official APIs. Updated today 06:00.</p>`;
+      $('#why-body').innerHTML = `${rlabel(x.label)}<p class="small">${WHY[x.label]}</p><div class="well small"><b>Evidence</b><br>${esc(x.evidence)}</div>${+w.dataset.why === 0 ? `<div class="well">${bars([{ k: 'Styling reels', v: 4610 }, { k: 'Other posts', v: 2190 }], { suffix: '' })}</div>` : ''}<div class="alert brand">${ic('calendar-plus')}<div class="alert-body small"><b>What changed:</b> ${esc(x.change)}.</div></div><p class="micro muted">Source: ${enabledPlatforms().map((p) => p.name).join(' and ')} insights. Updated today 06:00.</p>`;
       WF.icons(); WF.open('why'); return; }
-    const u = e.target.closest('[data-undo]'); if (u) { const chg = $(`[data-chg="${u.dataset.undo}"]`); chg.style.transition = 'opacity 200ms'; chg.style.opacity = .45; chg.style.textDecoration = 'line-through'; u.disabled = true; u.textContent = 'Undone'; WF.toast('Plan change undone. Next week goes back to before', 'undo-2'); return; }
   });
-  document.addEventListener('wf:switch', (e) => { if (e.target.id === 'cmp') { compare = e.target.classList.contains('is-on'); $('#dash').classList.toggle('cmp-on', compare); renderChart(); } });
   function syncChips() { const allOn = sel.size === enabledPlatforms().length; $('[data-pall]').classList.toggle('is-on', allOn); $$('[data-pc]').forEach((c) => c.classList.toggle('is-on', !allOn && sel.has(c.dataset.pc))); }
 
   renderKpis(); renderAll(); renderHeat(false); renderInsights();
-  $('#byformat').innerHTML = bars(A.byFormat);
-  $('#bypillar').innerHTML = bars(A.byPillar, { color: 'var(--teal)' });
   WF.boot();
 </script>
 </body>

@@ -43,3 +43,6 @@ design/references/**/*.mp4
 
 # F2 wireframe review screenshots (local only; regenerate with design/_tools/wf-shots.js)
 design/wireframes/_shots/
+
+# Temporary single-file review copy of the wireframes (rebuild: python design/_tools/build-review.py; delete after review)
+design/review/

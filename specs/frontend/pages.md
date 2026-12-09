@@ -100,3 +100,18 @@ ContentBee is international (see `../product/markets.md`). Region, languages, cu
 - **Settings**: the tab is renamed **"Region & languages"** (`?tab=region`): country, time zone, currency, number/date format, week start, caption languages, interface language, and a new **Market packs** card (Global active; Bangladesh, India and Gulf coming soon with what they add). "WhatsApp for orders" is now "Phone for orders".
 - **Billing**: prices in the billing currency (USD), a card payment method, a **Tax** row ("sales tax or VAT where it applies", mock) and a **Local payment methods** row pointing to market packs.
 - **Agency**: each client row shows its region (clients can be in different countries); the New workspace modal has a "Country and currency" field.
+
+## Simplification for the starting phase, 2026-12-08
+Every page keeps only its main job; these parts were removed from the wireframes (build them later only if asked):
+- **Landing**: problem flip cards, story timeline, use-case cards, 3 feature cards. Now: hero, platform strip, the weekly loop (7 steps, sticky screen), 4 features, "Approve between customers" (Telegram phone + Approval/Autopilot switch), pricing, 4 FAQs, CTA. (The loop and the approve section were restored on 2026-12-09 at the user's request.)
+- **Pricing**: usage calculator, top-ups, payment section; comparison table cut to 14 rows.
+- **Home**: Account health, Quick actions, separate insight card (now one line in "Last 30 days"). Layout: Needs you + Publishing now (with Next up, restored 2026-12-09), This week, Last 30 days.
+- **Business brain**: Competitors tab, "How the AI uses this", AI suggestion card, calls to action, per-platform language rows. Hours and delivery fold away.
+- **Research**: tabs, legend, competitor table, content mix, audience heatmap, coming-up timeline. Findings are one-line rows with Why?.
+- **Campaigns**: "Results so far" panel. **Calendar**: shorter drawer and texts.
+- **Post editor**: A/B variants, CTA and link fields, crop chips, alt text, video panel (now a "Make a reel" button), followers-online chart.
+- **Video studio**: right-hand panel and timeline; one row of options (template, text style, music, subtitles).
+- **Approvals**: activity timeline, reject-reason box. **Telegram**: "What the buttons do"; the app log is compact.
+- **Automation**: "What this means", quiet hours and report rules, extra columns.
+- **Accounts**: capabilities side panel; coming soon is one row. **Analytics**: per-platform cards, by-format and by-pillar charts, weekly report.
+- **Settings**: plan card, role table, Telegram explainer, market-pack cards (one line). **Billing**: plan comparison table, extra rows. **Agency**: plan usage card, next-post tile, sort.

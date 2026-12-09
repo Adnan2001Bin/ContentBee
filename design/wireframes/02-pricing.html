@@ -28,7 +28,7 @@
   .mk-menu-btn { display: none; }
   .mk-lang .btn { gap: 6px; }
   .mk-foot { border-top: 1px solid var(--line); padding: 64px 0 40px; background: var(--paper); }
-  .mk-foot .cols { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 32px; }
+  .mk-foot .cols { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
   .mk-foot h4 { font: 600 13px/18px var(--f-text); color: var(--ink); margin-bottom: 12px; }
   .mk-foot ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 14px; color: var(--muted); }
   .mk-foot ul a:hover { color: var(--ink); }
@@ -72,25 +72,8 @@
   .allow span { font-size: 12px; color: var(--muted); }
   .plan ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
   .plan li { display: flex; gap: 9px; align-items: flex-start; } .plan li svg { color: var(--ok); width: 16px !important; height: 16px !important; margin-top: 2px; }
-  .plat-line { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); padding-top: 14px; border-top: 1px solid var(--line); }
-  .plan.is-flash { animation: planFlash 1.2s var(--e-standard); }
-  @keyframes planFlash { 0%, 30% { background-color: var(--brand-tint-2); } }
-  .plan.rec-on::after { content: 'Fits your shop'; position: absolute; top: -11px; left: 24px; height: 22px; padding: 0 10px; border-radius: 999px; background: var(--ink); color: var(--paper); font: 600 11px/22px var(--f-text); }
   .plan.pop.lift:hover { box-shadow: var(--sh-lg), 0 0 0 5px var(--brand-tint), var(--hl); }
   .save { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ok-ink); }
-
-  /* credits */
-  .credit-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-  .cr { padding: 22px; border-radius: var(--r-xl); display: flex; flex-direction: column; gap: 12px; }
-  .cr .ib { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-tint-2); color: var(--brand-text); }
-  .cr .eq { font: 700 24px/1.1 var(--f-display); letter-spacing: -0.01em; }
-  .cr.free { background: var(--ok-t); border-color: transparent; } .cr.free .ib { background: var(--surface); color: var(--ok-ink); }
-  .calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; padding: 32px; margin-top: 16px; }
-  .calc .slider-row { display: flex; flex-direction: column; gap: 10px; }
-  .calc .val { font: 700 28px/1 var(--f-display); font-variant-numeric: tabular-nums; }
-  .usage-row { display: flex; align-items: center; gap: 12px; font-size: 14px; }
-  .usage-row .meter { flex: 1; height: 10px; }
-  .rec { padding: 20px; border-radius: 16px; background: var(--brand-tint); border: 1px solid var(--brand-tint-2); }
 
   /* compare table */
   .cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
@@ -108,14 +91,6 @@
   .cmp tbody tr:hover td:not(.grp-c) { background-color: color-mix(in srgb, var(--sunken) 70%, transparent); }
   .cmp .tip { display: inline-flex; vertical-align: middle; color: var(--faint); margin-left: 4px; }
 
-  /* add-ons + payments */
-  .addons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-  .addon { padding: 20px; border-radius: var(--r-lg); display: flex; flex-direction: column; gap: 10px; }
-  .addon .pr { font: 700 22px/1 var(--f-display); font-variant-numeric: tabular-nums; }
-  .pay { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 28px; flex-wrap: wrap; }
-  .pay-chip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; font-weight: 600; }
-  .pay-chip svg { color: var(--muted); }
-
   .faq-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; }
   .faq-grid .acc > button { font-size: 17px; } .faq-grid .acc > button svg { color: var(--muted); }
   .cta-band { position: relative; border-radius: var(--r-2xl); background: var(--dawn); overflow: hidden; padding: 64px; text-align: center; color: #1A1712; }
@@ -127,21 +102,16 @@
 
   @media (max-width: 1100px) {
     .plans { grid-template-columns: 1fr; max-width: 560px; margin-left: auto; margin-right: auto; } .plan.pop { order: -1; }
-    .credit-grid, .addons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .calc { grid-template-columns: 1fr; }
     .faq-grid { grid-template-columns: 1fr; gap: 24px; }
   }
   @media (max-width: 760px) {
     .p-hero { padding-top: 48px; }
     .plans { margin-top: 32px; }
     .plan { padding: 24px 20px; } .plan .price { font-size: 44px; }
-    .credit-grid, .addons { grid-template-columns: 1fr; }
-    .calc { padding: 20px; }
     .cmp { font-size: 13px; }
     .cmp thead th { top: 60px; padding: 12px 4px; } .cmp thead .pn { font-size: 15px; } .cmp thead .pp { font-size: 11px; }
     .cmp td { padding: 11px 4px; } .cmp td:first-child { padding-left: 0; } .cmp thead th:first-child { padding-left: 0; }
     .cmp .hide-m-c { display: none; }
-    .pay { padding: 20px; }
     .cta-band { padding: 40px 22px; }
   }
 </style>
@@ -156,7 +126,7 @@
   <div class="mk-wrap" style="position:relative">
     <span class="eyebrow h-in">Pricing</span>
     <h1 class="display-l two-tone h-in" style="--i:1">Simple monthly prices. <span class="tone">Start free, no card needed.</span></h1>
-    <p class="lead h-in" style="--i:2">Every plan includes captions in <span data-capn></span> languages, Telegram approvals and <span data-plats></span>. Pay monthly, or yearly and get 2 months free.</p>
+    <p class="lead h-in" style="--i:2">Every plan includes <span data-plats></span>. Pay yearly for 2 months free.</p>
     <div class="bill-toggle h-in" style="--i:3">
       <div class="seg" id="bill-seg" role="tablist" aria-label="Billing period"><button class="is-on" data-period="month">Monthly</button><button data-period="year">Yearly</button></div>
       <span class="badge ok">2 months free</span>
@@ -165,33 +135,8 @@
   </div>
   <div class="mk-wrap">
     <div class="plans" id="plans"></div>
-    <p class="small muted mt-24" style="text-align:center" id="plans-foot">Prices in <span data-cur></span> · Sales tax or VAT where it applies (mock) · Change or cancel any time · Plans and prices are a design mock</p>
+    <p class="small muted mt-24" style="text-align:center" id="plans-foot">Prices in <span data-cur></span> · Tax where it applies · Cancel any time</p>
     <span class="mnote">Growth card carries a soft brand glow and a 5 px brand-tint ring; on hover every card lifts 2 px (200 ms). Plan cards reveal with a 60 ms stagger.</span>
-  </div>
-</section>
-
-<!-- ============ CREDITS ============ -->
-<section class="mk-sec" id="credits">
-  <div class="mk-wrap">
-    <div class="sec-head reveal">
-      <span class="eyebrow">What counts as a credit?</span>
-      <h2 class="h2 two-tone">You pay for what gets made. <span class="tone">Thinking and planning are free.</span></h2>
-    </div>
-    <div class="credit-grid" id="credit-grid"></div>
-    <div class="card calc reveal" id="calc">
-      <div class="col gap-24">
-        <div><div class="section-title">How much would my shop use?</div><div class="small muted mt-4">Move the sliders. We'll suggest the smallest plan that fits.</div></div>
-        <div class="slider-row"><div class="row between"><span class="small" style="font-weight:600">Posts a week</span><span class="val" id="v-posts">10</span></div><input class="slider" type="range" min="2" max="40" value="10" id="s-posts" aria-label="Posts a week"></div>
-        <div class="slider-row"><div class="row between"><span class="small" style="font-weight:600">Reels a week <span class="muted" style="font-weight:400">(15 s each)</span></span><span class="val" id="v-reels">2</span></div><input class="slider" type="range" min="0" max="12" value="2" id="s-reels" aria-label="Reels a week"></div>
-        <div class="slider-row"><div class="row between"><span class="small" style="font-weight:600">Shops or brands</span><span class="val" id="v-shops">1</span></div><input class="slider" type="range" min="1" max="5" value="1" id="s-shops" aria-label="Shops"></div>
-      </div>
-      <div class="col gap-16">
-        <div class="small muted">Each month that's about</div>
-        <div class="col gap-12" id="usage"></div>
-        <div class="rec" id="rec"></div>
-      </div>
-    </div>
-    <span class="mnote">Sliders update instantly; meters animate width (700 ms, ease-enter). When the suggested plan changes, the suggestion box cross-fades (200 ms) and the matching plan card above flashes a brand tint once (1.2 s).</span>
   </div>
 </section>
 
@@ -200,26 +145,10 @@
   <div class="mk-wrap">
     <div class="sec-head reveal">
       <span class="eyebrow">Compare plans</span>
-      <h2 class="h2">Everything in each plan</h2>
+      <h2 class="h2">What each plan includes</h2>
     </div>
     <table class="cmp reveal" id="cmp"></table>
     <span class="mnote">Plan header row is sticky under the nav while the table scrolls (glass: paper 88% + 12 px blur). Row hover tints the row (140 ms). Prices in the header follow the Monthly/Yearly toggle.</span>
-  </div>
-</section>
-
-<!-- ============ ADD-ONS + PAYMENT ============ -->
-<section class="mk-sec" id="addons">
-  <div class="mk-wrap">
-    <div class="sec-head reveal">
-      <span class="eyebrow">Add-ons</span>
-      <h2 class="h2 two-tone">Need more in a busy month? <span class="tone">Top up, no upgrade needed.</span></h2>
-    </div>
-    <div class="addons" id="addon-grid"></div>
-    <div class="card pay mt-24 reveal">
-      <div><div class="section-title">Pay by card</div><div class="small muted mt-4">Monthly or yearly, through a secure card payment provider. We never see your full card number. <span id="pay-local"></span></div></div>
-      <div class="row wrap gap-8" id="pay-row"></div>
-    </div>
-    <p class="micro muted mt-12">Add-on prices and payment options are a design mock and will follow the billing decision.</p>
   </div>
 </section>
 
@@ -227,7 +156,7 @@
 <section class="mk-sec" id="faq">
   <div class="mk-wrap">
     <div class="faq-grid">
-      <div class="reveal"><span class="eyebrow">Billing questions</span><h2 class="h2 mt-12">Before you pay</h2><p class="muted mt-16">Anything else? Send us a message and a real person will reply.</p><button class="btn btn-ghost mt-24" data-toast="Opens a support chat (mock)" data-icon="message-circle"><i data-lucide="message-circle"></i>Ask a question</button></div>
+      <div class="reveal"><span class="eyebrow">Billing questions</span><h2 class="h2 mt-12">Before you pay</h2><p class="muted mt-16">A real person replies to every message.</p><button class="btn btn-ghost mt-24" data-toast="Opens a support chat (mock)" data-icon="message-circle"><i data-lucide="message-circle"></i>Ask a question</button></div>
       <div id="faq-list" class="reveal" style="--i:1"></div>
     </div>
     <span class="mnote">Accordion: body expands via grid-rows 0fr→1fr (320 ms, ease-enter); the + rotates 45° (200 ms).</span>
@@ -240,7 +169,7 @@
     <div class="cta-band reveal">
       <div class="hex-bg" style="position:absolute;inset:0;z-index:0"></div>
       <h2 class="h2" style="color:#1A1712;max-width:720px;margin:0 auto">Not sure which plan? Start free and decide later.</h2>
-      <p style="color:rgb(26 23 18 / .78);font-size:18px;line-height:28px;max-width:520px;margin:16px auto 0">Your first weekly plan is ready in about 6 minutes. Pick a plan only when you want to publish more.</p>
+      <p style="color:rgb(26 23 18 / .78);font-size:18px;line-height:28px;max-width:520px;margin:16px auto 0">Your first weekly plan is ready in about 6 minutes.</p>
       <div class="row wrap gap-12 mt-32" style="justify-content:center"><a class="btn btn-on-dawn btn-xl" href="03-login.html?mode=signup">Start free<i data-lucide="arrow-right"></i></a><a class="btn btn-ghost-dawn btn-xl" href="01-landing.html#how">See how it works</a></div>
     </div>
   </div>
@@ -291,10 +220,9 @@
           <p class="small muted" style="max-width:280px">The AI marketing assistant for small businesses everywhere.</p>
           <div class="row gap-8 mt-8">${EN.map((p) => `<a href="#" aria-label="ContentBee on ${p.name}" class="btn btn-ghost btn-icon btn-sm">${ic(p.icon, 'ic-16')}</a>`).join('')}</div></div>
         <div><h4>Product</h4><ul><li><a href="01-landing.html#how">How it works</a></li><li><a href="01-landing.html#features">Features</a></li><li><a href="02-pricing.html">Pricing</a></li><li><a href="01-landing.html#faq">FAQ</a></li></ul></div>
-        <div><h4>Company</h4><ul><li><a href="#">About</a></li><li><a href="#">Contact</a></li><li><a href="#">Help centre</a></li><li><a href="#">Status</a></li></ul></div>
-        <div><h4>Legal</h4><ul><li><a href="#">Terms</a></li><li><a href="#">Privacy</a></li><li><a href="#">Data deletion</a></li><li><a href="#">Refunds</a></li></ul></div>
+        <div><h4>Legal</h4><ul><li><a href="#">Terms</a></li><li><a href="#">Privacy</a></li><li><a href="#">Contact</a></li></ul></div>
       </div>
-      <div class="base"><span class="small muted">© 2026 ContentBee · Prices in ${M.billing.currency} · ${M.billing.localNote}</span>
+      <div class="base"><span class="small muted">© 2026 ContentBee</span>
         <div class="row gap-8"><span class="small muted">Language</span>${langMenu('foot-lang-pop', '', true)}</div></div>
     </div></footer>`;
   }
@@ -315,9 +243,9 @@
   const priceOf = (p) => (period === 'month' ? p.month : p.year);
 
   /* ---------- plan cards ---------- */
-  function drawPlans(flash) {
+  function drawPlans() {
     $('#plans').innerHTML = M.plans.map((p, i) => `
-      <article class="card plan lift ${p.popular ? 'pop' : ''} ${flash === p.id ? 'is-flash' : ''}" data-plan="${p.id}">
+      <article class="card plan lift ${p.popular ? 'pop' : ''}" data-plan="${p.id}">
         <div class="row between"><span class="name">${p.name}</span>${p.popular ? '<span class="badge solid-brand">Most popular</span>' : ''}</div>
         <p class="small muted" style="margin-top:-8px">${p.for}</p>
         <div><span class="price tick" style="animation-delay:${i * 40}ms">${money(priceOf(p))}</span><span class="per"> / ${perLabel()}</span>
@@ -327,61 +255,24 @@
           <div><b>${p.posts}</b><span>posts a month</span></div><div><b>${p.images}</b><span>AI images</span></div>
           <div><b>${p.video}</b><span>video credits</span></div><div><b>${p.seats}</b><span>team seats</span></div>
         </div>
-        <ul>${p.features.map((f) => `<li>${ic('check')}${f}</li>`).join('')}</ul>
-        <div class="plat-line" style="margin-top:auto">${pfStack(EN.map((x) => x.id), 'lg')}<span class="grow"><b style="color:var(--ink)">${platNames}</b><br>${SOON.length} more coming soon, at no extra cost</span></div>
+        <ul>${p.features.slice(0, 3).map((f) => `<li>${ic('check')}${f}</li>`).join('')}</ul>
       </article>`).join('');
     WF.icons();
   }
   drawPlans();
   $('#bill-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-period]'); if (!b || b.dataset.period === period) return; period = b.dataset.period; drawPlans(); drawTable(); });
 
-  /* ---------- credits ---------- */
-  const CR = [
-    ['file-text', '1 post', `One idea published to your connected platforms. The ${platNames} versions of the same post count once.`, ''],
-    ['image-plus', '1 AI image', 'A new image or background made by the AI. Your own product photos never use credits.', ''],
-    ['clapperboard', '1 video credit', 'Up to 15 seconds of reel. A 30-second reel uses 2 credits.', ''],
-    ['sparkles', 'Always free', 'Research, the weekly plan, captions, rewrites, quality checks, Telegram approvals and reports.', 'free']];
-  $('#credit-grid').innerHTML = CR.map(([i, t, d, k], n) => `<div class="card cr ${k} reveal" style="--i:${n}"><span class="ib">${ic(i)}</span><div class="eq">${t}</div><p class="small ink2">${d}</p></div>`).join('');
-
-  function calc() {
-    const pw = +$('#s-posts').value, rw = +$('#s-reels').value, sh = +$('#s-shops').value;
-    $$('.calc .slider').forEach((s) => s.style.setProperty('--v', ((s.value - s.min) / (s.max - s.min)) * 100 + '%'));
-    $('#v-posts').textContent = pw; $('#v-reels').textContent = rw; $('#v-shops').textContent = sh;
-    const posts = Math.round(pw * 4.3 * sh), imgs = Math.round(pw * 4.3 * 0.6 * sh), vids = Math.round(rw * 4.3 * sh);
-    const fit = M.plans.find((p) => p.posts >= posts && p.images >= imgs && p.video >= vids && p.workspaces >= sh);
-    const ref = fit || M.plans[M.plans.length - 1];
-    $('#usage').innerHTML = [['Posts', posts, ref.posts], ['AI images', imgs, ref.images], ['Video credits', vids, ref.video]].map(([k, v, of]) =>
-      `<div class="usage-row"><span style="width:96px">${k}</span><div class="meter ${v > of ? 'warn' : ''}"><span style="--v:${Math.min(100, (v / of) * 100)}%"></span></div><b class="tnum" style="width:84px;text-align:right">${v} <span class="muted" style="font-weight:400">/ ${of}</span></b></div>`).join('');
-    $('#rec').innerHTML = fit
-      ? `<div class="row between wrap gap-8"><div><div class="micro muted" style="font-weight:600;letter-spacing:.04em;text-transform:uppercase">We suggest</div><div style="font:700 26px/1.1 var(--f-display)" class="mt-4">${fit.name} · ${money(priceOf(fit))}<span class="per small muted" style="font-weight:500"> / ${perLabel()}</span></div></div><a class="btn btn-primary" href="03-login.html?mode=signup&plan=${fit.id}">Start with ${fit.name}</a></div>`
-      : `<div class="row gap-12">${ic('building-2')}<div><b>More than the Agency plan</b><div class="small muted">Talk to us about a custom plan, or add extra credits on Agency.</div></div></div>`;
-    $$('.plan').forEach((c) => c.classList.toggle('rec-on', fit && c.dataset.plan === fit.id));
-    if (fit && calc.last && calc.last !== fit.id) { const c = $(`.plan[data-plan="${fit.id}"]`); if (c) { c.classList.remove('is-flash'); void c.offsetWidth; c.classList.add('is-flash'); } }
-    calc.last = fit && fit.id; WF.icons();
-  }
-  $('#calc').addEventListener('input', calc); calc();
-
   /* ---------- compare table ---------- */
   const Y = `<span class="y">${ic('check')}</span>`, N = `<span class="n">${ic('minus')}</span>`;
-  const t3 = (a, b, c) => [a, b, c];
   const ROWS = () => [
-    ['Usage each month'],
+    ['Each month'],
     ['Posts', ...M.plans.map((p) => p.posts)], ['AI images', ...M.plans.map((p) => p.images)], ['Video credits', ...M.plans.map((p) => p.video)],
-    ['Workspaces (shops or brands)', ...M.plans.map((p) => p.workspaces)], ['Team seats', ...M.plans.map((p) => p.seats)],
-    ['Platforms'],
-    ...EN.map((p) => [`<span class="row gap-8">${pf(p.id)}${p.name} ${p.kind ? `<span class="muted hide-m-c">${p.kind}</span>` : ''}</span>`, Y, Y, Y]),
-    ...SOON.slice(0, 3).map((p) => [`<span class="row gap-8">${pf(p.id)}<span class="muted">${p.name}</span></span>`, ...t3('<span class="badge slate">Soon</span>', '<span class="badge slate">Soon</span>', '<span class="badge slate">Soon</span>')]),
-    [`<span class="muted small">+ ${SOON.length - 3} more coming soon</span>`, '', '', ''],
-    ['Create'],
-    [`Captions in ${CAPN} languages`, Y, Y, Y], ['Brand kit and product library', Y, Y, Y], ['Images from your product photos', Y, Y, Y], ['Reels with licensed music', Y, Y, Y], ['Quality check on every post', Y, Y, Y],
-    ['Approve and publish'],
-    ['Telegram approvals', Y, Y, Y], ['Approval mode', Y, Y, Y], ['Autopilot with your rules', N, Y, Y], ['Best-time scheduling', N, Y, Y], ['Campaigns (sales, launches, holidays)', N, Y, Y],
-    ['Research and learning'],
-    ['Weekly research with honest labels', Y, Y, Y], ['Analytics', 'Basic', 'Full', 'Full'], ['Weekly learning report', N, Y, Y],
-    ['Agencies'],
-    ['All-clients overview', N, N, Y], ['Client approval links', N, N, Y], ['Roles: owner, approver, editor, viewer', Y, Y, Y],
-    ['Support'],
-    ['Help centre and email support', Y, Y, Y], ['Chat support', 'Email', Y, Y], ['Onboarding call', N, N, Y]];
+    ['Workspaces', ...M.plans.map((p) => p.workspaces)], ['Team seats', ...M.plans.map((p) => p.seats)],
+    ['Features'],
+    [`<span class="row gap-8">${pfStack(EN.map((p) => p.id))}${platNames}</span>`, Y, Y, Y],
+    [`Captions in ${CAPN} languages`, Y, Y, Y], ['Telegram approvals', Y, Y, Y],
+    ['Autopilot with your rules', N, Y, Y], ['Campaigns', N, Y, Y], ['Weekly learning report', N, Y, Y],
+    ['All-clients overview', N, N, Y], ['Client approval links', N, N, Y]];
   function drawTable() {
     const popI = M.plans.findIndex((p) => p.popular) + 1;
     $('#cmp').innerHTML = `<thead><tr><th style="width:40%"><span class="small muted" style="font-weight:500">Prices ${period === 'month' ? 'per month' : 'per year'}</span></th>${M.plans.map((p) => `<th class="${p.popular ? 'pop' : ''}"><div class="pn">${p.name}</div><div class="pp tick">${money(priceOf(p))}</div><a class="btn ${p.popular ? 'btn-primary' : 'btn-ghost'} btn-sm mt-8 hide-m" href="03-login.html?mode=signup&plan=${p.id}">Start free</a></th>`).join('')}</tr></thead>
@@ -390,20 +281,11 @@
   }
   drawTable();
 
-  /* ---------- add-ons + payments ---------- */
-  // add-on prices are a mock (in the billing currency) until the billing decision
-  const ADD = [['clapperboard', 'Extra video credits', '10 credits', 9, 'Valid for 12 months'], ['image-plus', 'Extra AI images', '50 images', 7, 'Valid for 12 months'], ['store', 'Extra workspace', 'per month', 15, 'Growth and Agency'], ['user-plus', 'Extra team seat', 'per month', 4, 'Any plan']];
-  $('#addon-grid').innerHTML = ADD.map(([i, t, u, pr, n], k) => `<div class="card addon reveal" style="--i:${k}"><div class="row between"><span class="bt-ic" style="width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--sunken)">${ic(i)}</span><span class="micro muted">${n}</span></div><div class="card-title">${t}</div><div><span class="pr">${money(pr)}</span> <span class="small muted">${u}</span> <span class="badge slate">mock</span></div></div>`).join('');
-  $('#pay-row').innerHTML = [['credit-card', 'Visa · Mastercard · Amex'], ['landmark', 'Invoice (yearly Agency)'], ['globe', 'Local methods: with market packs']].map(([i, t], n) => `<span class="pay-chip" ${n === 2 ? 'style="opacity:.7;border-style:dashed"' : ''}>${ic(i, 'ic-16')}${t}</span>`).join('');
-  $('#pay-local').textContent = `${M.billing.taxNote} ${M.billing.localNote}`;
-
   /* ---------- FAQ ---------- */
   const PFAQ = [
-    ['Is there a free trial?', 'Yes. Start free with no card. You get your business brain and first weekly plan, and you only pay when you choose a plan to keep publishing.'],
-    ['What happens when I run out of credits?', 'We tell you on Telegram when you reach 80%. You can add extra credits in one tap or wait for next month. Posts that are already made and approved still go out.'],
-    ['Do unused credits roll over?', 'Monthly posts and images reset at the start of each billing month. Extra credits you buy last 12 months.'],
-    ['Can I change plans later?', 'Any time. Upgrades start straight away and you pay only the difference for this month. Downgrades start next month.'],
-    ...M.faq.filter((f) => /pay|platforms/i.test(f[0]))];
+    ['Is there a free trial?', 'Yes. Start free with no card, and pay only when you pick a plan.'],
+    ['What if I run out of credits?', 'We tell you at 80%. Add credits in one tap or wait for next month.'],
+    ['Can I change plans later?', 'Any time. Upgrades start now; downgrades start next month.']];
   $('#faq-list').innerHTML = PFAQ.map(([q, a], i) => `<div class="acc ${i === 0 ? 'is-open' : ''}"><button data-acc>${q}${ic('plus')}</button><div class="acc-body"><div>${a}</div></div></div>`).join('');
 
   fillPlats();

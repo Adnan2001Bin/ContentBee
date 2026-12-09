@@ -112,7 +112,7 @@
     <div>
       <div class="eyebrow">Publish</div>
       <h1 class="page-title mt-4">Publishing queue</h1>
-      <p class="sub">What's going out, what's going out right now, and what's done. All times are <span id="tz">Central Time (UTC−5)</span>, your workspace time zone.</p>
+      <p class="sub">Scheduled, live and published posts. Times in <span id="tz">your time zone</span>.</p>
     </div>
     <div class="row wrap">
       <a class="btn btn-ghost" href="15-accounts.html"><i data-lucide="link-2"></i>Accounts</a>
@@ -124,7 +124,7 @@
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="cloud-off"></i></span>
     <h3 class="section-title">We couldn't load the queue</h3>
-    <p class="muted small">Nothing has stopped. Scheduled posts still go out on time. This only affects this page.</p>
+    <p class="muted small">Scheduled posts still go out on time.</p>
     <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
   </div>
 
@@ -132,7 +132,7 @@
   <div data-when="empty" class="card pad-lg empty">
     <svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M40 31h16M40 37h10" stroke="var(--brand)" stroke-width="2.5" stroke-linecap="round"/><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
     <h3>Nothing in the queue yet</h3>
-    <p>When you approve a post (or Autopilot does), it shows up here with its time, and you can watch it go out live.</p>
+    <p>Approved posts show up here with their time.</p>
     <div class="row wrap mt-8" style="justify-content:center"><a class="btn btn-primary" href="12-approvals.html"><i data-lucide="inbox"></i>Go to approvals</a><a class="btn btn-ghost" href="08-calendar.html">Open calendar</a></div>
   </div>
 
@@ -207,8 +207,8 @@
     $('#stats').innerHTML = `
       <button class="qstat" data-go="publishing" data-skel><div class="row between"><span class="ic-b" style="background:var(--info-t);color:var(--info-ink)">${ic('send')}</span><span class="badge info publishing-stripe"><span class="live-dot"></span>Live</span></div><div><div class="big" id="s-pub">${counts.publishing}</div><div class="small muted mt-4">Publishing now</div></div></button>
       <button class="qstat" data-go="upcoming" data-skel><div class="row between"><span class="ic-b" style="background:var(--brand-tint-2);color:var(--brand-text)">${ic('calendar-clock')}</span><span class="micro muted">${counts.upcoming} queued</span></div><div><div class="big" style="font-size:20px;line-height:26px">${when(next.at)}</div><div class="small muted mt-4 truncate">Next: ${esc(next.title)}</div></div></button>
-      <button class="qstat" data-go="published" data-skel><div class="row between"><span class="ic-b" style="background:var(--ok-t);color:var(--ok-ink)">${ic('check-circle-2')}</span><span class="micro muted">last 7 days</span></div><div><div class="big">${counts.published}</div><div class="small muted mt-4">Published · 4,020 average reach</div></div></button>
-      <button class="qstat" data-go="failed" data-skel style="border-color:color-mix(in srgb, var(--danger) 30%, var(--line))"><div class="row between"><span class="ic-b" style="background:var(--danger-t);color:var(--danger-ink)">${ic('alert-triangle')}</span><span class="micro" style="color:var(--danger-ink);font-weight:600">Needs you</span></div><div><div class="big" id="s-fail">${counts.failed}</div><div class="small muted mt-4">1 failed · 1 needs reconnect</div></div></button>`;
+      <button class="qstat" data-go="published" data-skel><div class="row between"><span class="ic-b" style="background:var(--ok-t);color:var(--ok-ink)">${ic('check-circle-2')}</span><span class="micro muted">last 7 days</span></div><div><div class="big">${counts.published}</div><div class="small muted mt-4">Published</div></div></button>
+      <button class="qstat" data-go="failed" data-skel style="border-color:color-mix(in srgb, var(--danger) 30%, var(--line))"><div class="row between"><span class="ic-b" style="background:var(--danger-t);color:var(--danger-ink)">${ic('alert-triangle')}</span><span class="micro" style="color:var(--danger-ink);font-weight:600">Needs you</span></div><div><div class="big" id="s-fail">${counts.failed}</div><div class="small muted mt-4">Need a fix</div></div></button>`;
   }
   function renderFilter() {
     $('#pfilter').innerHTML = `<button class="chip is-on" data-pf="all">All</button>` + enabledPlatforms().map((p) => `<button class="chip" data-pf="${p.id}">${pf(p.id)}${p.name}</button>`).join('');
@@ -236,14 +236,14 @@
       ${WF.tracker(j.step, done ? 'published' : 'publishing')}</div>`;
   }
   function renderPublishing() {
-    if (!publishing.length) { $('#p-publishing').innerHTML = `<div class="empty"><h3>Nothing publishing right now</h3><p>The next post goes out ${when(upcoming[0].at).toLowerCase()}.</p></div>`; return; }
+    if (!publishing.length) { $('#p-publishing').innerHTML = `<div class="empty"><h3>Nothing publishing right now</h3><p>Next post: ${when(upcoming[0].at).toLowerCase()}.</p></div>`; return; }
     $('#p-publishing').innerHTML = publishing.map((p) => {
       const jobs = live[p.id] || [], done = jobs.every((j) => j.step >= 6);
       return qrow(p, { cls: 'is-open', badge: done ? statusBadge('published') : statusBadge('publishing'),
         extra: `<span>· started ${jobs[0] ? jobs[0].started : ''}</span>`,
         acts: `<button class="btn btn-quiet btn-icon btn-sm" data-exp="${p.id}" aria-label="Show steps">${ic('chevron-down', 'ic-16 exp')}</button>` }) +
         `<div class="qexp is-open" data-expbox="${p.id}"><div><div class="qexp-in">${jobs.map(jobHtml).join('')}
-          <p class="micro muted row gap-4">${ic('info', 'ic-16')}Each platform publishes on its own. If one fails, the other still goes out and we tell you on Telegram.</p></div></div></div>`;
+          <p class="micro muted row gap-4">${ic('info', 'ic-16')}Each platform publishes on its own.</p></div></div></div>`;
     }).join('');
     WF.icons();
   }
@@ -293,7 +293,7 @@
           <div class="col gap-12">
             <div class="micro muted" style="font-weight:600;text-transform:uppercase;letter-spacing:.05em">What happened</div>
             <p class="reason">${esc(recon ? `${pl.name} access is ending, so we're holding this post.` : p.failReason)}</p>
-            <p class="small muted">${recon ? `Reconnect ${pl.name} before Sat 11 Apr, 10:00 and it goes out on time at 20:00. Nothing else to do.` : `This usually fixes itself. Retry now, or we can make the image smaller first. Your caption and image are saved.`}</p>
+            <p class="small muted">${recon ? `Reconnect before Sat 11 Apr and it goes out on time.` : `Usually fixes itself. Your post is saved.`}</p>
             <div class="ftrack mt-8">${tracker(j.step, recon ? 'reconnect' : 'failed')}</div>
           </div>
           <div>
@@ -303,8 +303,8 @@
         </div>
         <div class="ffoot">
           ${recon ? `<a class="btn btn-primary btn-sm" href="15-accounts.html">${ic('link-2', 'ic-16')}Reconnect ${pl.name}</a><button class="btn btn-ghost btn-sm" data-toast="Moved to Sun 12 Apr 20:00 (mock)" data-icon="calendar-clock">Change time</button>`
-            : `<button class="btn btn-primary btn-sm" data-retry="${p.id}">${ic('rotate-cw', 'ic-16')}Retry now</button><button class="btn btn-ghost btn-sm" data-toast="Image resized to 1080 px, retrying (mock)" data-icon="image">Make image smaller and retry</button><a class="btn btn-quiet btn-sm" href="10-editor.html">${ic('pen-line', 'ic-16')}Edit post</a>`}
-          <span class="grow"></span><span class="micro muted">We also told you on Telegram</span>
+            : `<button class="btn btn-primary btn-sm" data-retry="${p.id}">${ic('rotate-cw', 'ic-16')}Retry now</button><button class="btn btn-ghost btn-sm" data-toast="Image resized to 1080 px, retrying (mock)" data-icon="image">Smaller image</button><a class="btn btn-quiet btn-sm" href="10-editor.html">${ic('pen-line', 'ic-16')}Edit post</a>`}
+          <span class="grow"></span>
         </div></article>`;
     }).join('') || `<div class="empty"><h3>No failed posts 🎉</h3><p>Everything went out as planned.</p></div>`;
   }
@@ -319,8 +319,7 @@
       if (step >= 6) {
         $('#att-new').className = 'att ok'; $('#att-new .n').innerHTML = ic('check'); $('#att-msg').textContent = 'Published. Link ready.';
         $('.fbadge', card).innerHTML = statusBadge('published'); btn.classList.remove('is-loading'); $$('.ffoot .btn-ghost, .ffoot .btn-quiet', card).forEach((x) => { x.style.display = 'none'; }); btn.outerHTML = `<span class="badge ok">${ic('check', 'ic-16')}Published · now in the Published tab</span>`; WF.icons();
-        const sub = $('#s-fail').nextElementSibling; if (sub) sub.textContent = '1 needs reconnect';
-        WF.toast(`“${esc(post(id).title)}” published on ${plat(j.platform).name}`, 'check-circle-2');
+                WF.toast(`“${esc(post(id).title)}” published on ${plat(j.platform).name}`, 'check-circle-2');
         counts.failed--; $('#c-failed').textContent = counts.failed; $('#s-fail').textContent = counts.failed;
         return;
       }

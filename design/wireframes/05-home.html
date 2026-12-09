@@ -10,24 +10,22 @@
   .need { display: flex; gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); transition: opacity var(--d-base) var(--e-exit), transform var(--d-base) var(--e-exit), max-height var(--d-slow) var(--e-standard), padding var(--d-slow), margin var(--d-slow); max-height: 140px; }
   .need .ph { width: 76px; height: 76px; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
   .need.is-gone { opacity: 0; transform: translateX(24px); max-height: 0; padding-top: 0; padding-bottom: 0; margin: -5px 0; border-width: 0; }
+  .kpi-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 760px) { .kpi-row { grid-template-columns: 1fr; } }
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
   .wday { border-radius: 12px; padding: 10px 6px; text-align: center; background: var(--sunken); transition: background var(--d-fast), transform var(--d-base) var(--e-standard); }
   .wday:hover { transform: translateY(-2px); }
   .wday.today { background: var(--ink); color: var(--paper); }
   .wday .dots { display: flex; justify-content: center; gap: 3px; margin-top: 8px; min-height: 8px; flex-wrap: wrap; }
   .wday .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-c); }
-  .kpi { padding: 16px; border-radius: var(--r-md); background: var(--sunken); }
+  .insight { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--brand-tint); font-size: 13.5px; text-align: left; transition: border-color var(--d-fast); }
+  .insight:hover { border-color: var(--line-strong); } .insight b { color: var(--brand-text); }
+  .kpi { padding: 14px 16px; border-radius: var(--r-md); background: var(--sunken); }
   .delta { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
   .delta.up { background: var(--ok-t); color: var(--ok-ink); } .delta.down { background: var(--danger-t); color: var(--danger-ink); }
-  .acct { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .acct:last-child { border-bottom: 0; }
-  .qa { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); text-align: left; transition: border-color var(--d-fast), transform var(--d-base) var(--e-standard); }
-  .qa:hover { border-color: var(--line-strong); transform: translateY(-2px); }
-  .qa .q-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-tint-2); color: var(--brand-text); }
   .hero-tile { position: relative; overflow: hidden; }
   .hero-tile::before { content: ''; position: absolute; right: -120px; top: -160px; width: 360px; height: 300px; border-radius: 50%; background: var(--dawn); filter: blur(70px); opacity: .18; pointer-events: none; }
   @media (max-width: 760px) {
-    .acct { flex-wrap: wrap; } .acct .grow { min-width: 60%; }
-    .o1 { order: 1 } .o2 { order: 2 } .o3 { order: 3 } .o4 { order: 4 } .o5 { order: 5 } .o6 { order: 6 } .o7 { order: 7 }
     .needs-list { flex-direction: row; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; margin: 0 -20px; padding-left: 20px; padding-right: 20px; scrollbar-width: none; }
     .need { flex: 0 0 86%; scroll-snap-align: center; flex-direction: column; align-items: stretch; max-height: none; }
     .need .ph { width: 100%; height: 150px; }
@@ -45,7 +43,6 @@
     </div>
     <div class="row wrap">
       <button class="btn btn-ghost" data-open="pause-menu">${'pause'}</button>
-      <a class="btn btn-ghost" href="17-analytics.html"><i data-lucide="file-bar-chart"></i>Weekly report</a>
     </div>
   </div>
 
@@ -69,7 +66,7 @@
         <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Tell us about your business</div>
         <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Pick your brand colours and tone</div>
         <div class="ci pass"><span class="st"><i data-lucide="check"></i></span>Add 3 products</div>
-        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Connect Facebook and Instagram <a href="04-onboarding.html" class="btn btn-primary btn-sm" style="margin-left:auto">Continue</a></div>
+        <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Connect your social accounts <a href="04-onboarding.html" class="btn btn-primary btn-sm" style="margin-left:auto">Continue</a></div>
         <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Link Telegram for approvals</div>
         <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Choose Approval or Autopilot</div>
         <div class="ci"><span class="st" style="border:1.5px dashed var(--line-strong)"></span>Get your first plan</div>
@@ -83,9 +80,9 @@
   </div>
 
   <!-- DEFAULT + LOADING -->
-  <div data-when="default loading" class="bento" style="grid-auto-flow:dense">
+  <div data-when="default loading" class="bento">
     <!-- Needs you -->
-    <section class="card pad-lg span-7 o1">
+    <section class="card pad-lg span-7">
       <div class="card-head">
         <div class="row"><h2 class="section-title">Needs you</h2><span class="count" id="need-count">3</span></div>
         <a href="12-approvals.html" class="btn btn-quiet btn-sm">View all<i data-lucide="arrow-right" class="ic-16"></i></a>
@@ -99,7 +96,7 @@
     </section>
 
     <!-- Publishing now + next up -->
-    <section class="card pad-lg span-5 o2" style="grid-row:span 2">
+    <section class="card pad-lg span-5">
       <div class="card-head"><h2 class="section-title">Publishing now</h2><span class="badge info publishing-stripe"><span class="dot"></span>Live</span></div>
       <div class="row gap-12" data-skel>
         <span class="thumb" style="width:44px;height:44px;border-radius:10px;overflow:hidden" id="pub-thumb"></span>
@@ -113,51 +110,24 @@
     </section>
 
     <!-- This week -->
-    <section class="card pad-lg span-7 o6">
+    <section class="card pad-lg span-12">
       <div class="card-head"><h2 class="section-title">This week</h2><a class="btn btn-quiet btn-sm" href="08-calendar.html">Calendar<i data-lucide="arrow-right" class="ic-16"></i></a></div>
       <div class="week" id="week" data-skel></div>
       <div class="row wrap mt-12 micro muted" style="gap:12px">
         <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></i>Published</span>
         <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--info)"></i>Scheduled</span>
         <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--brand)"></i>Needs you</span>
-        <span class="row gap-4"><i style="width:7px;height:7px;border-radius:50%;background:var(--warn)"></i>Needs reconnect</span>
-      </div>
-    </section>
-
-    <!-- Insight -->
-    <section class="card pad-lg span-4 o3" style="display:flex;flex-direction:column">
-      <div class="card-head"><h2 class="section-title">Top insight</h2><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div>
-      <p class="h3" style="font-size:22px;line-height:28px" data-skel>Styling reels reach <span style="color:var(--brand-text)">2.1×</span> more people than your average post.</p>
-      <p class="small muted mt-8" data-skel>6 styling reels in 8 weeks · 4,610 average reach vs 2,190.</p>
-      <div class="row mt-16" style="margin-top:auto;padding-top:16px">
-        <button class="btn btn-ghost btn-sm" data-open="why"><i data-lucide="help-circle" class="ic-16"></i>Why?</button>
-        <span class="small muted">Added 2 reels to next week</span>
       </div>
     </section>
 
     <!-- Results -->
-    <section class="card pad-lg span-8 o5">
-      <div class="card-head"><h2 class="section-title">Results · last 30 days</h2><a class="btn btn-quiet btn-sm" href="17-analytics.html">Analytics<i data-lucide="arrow-right" class="ic-16"></i></a></div>
-      <div class="grid g3" id="kpis"></div>
+    <section class="card pad-lg span-12" style="display:flex;flex-direction:column">
+      <div class="card-head"><h2 class="section-title">Last 30 days</h2><a class="btn btn-quiet btn-sm" href="17-analytics.html">Analytics<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <div class="kpi-row" id="kpis"></div>
+      <button class="insight mt-12" style="align-self:flex-start" data-open="why" data-skel><i data-lucide="sparkles" class="ic-16"></i><span>Styling reels reach <b>2.1×</b> more people</span><i data-lucide="chevron-right" class="ic-16" style="margin-left:auto"></i></button>
       <span class="mnote">Numbers count up (900 ms, ease-out) when the tile enters the screen; sparklines draw left to right (900 ms).</span>
     </section>
 
-    <!-- Account health -->
-    <section class="card pad-lg span-6 o4">
-      <div class="card-head"><h2 class="section-title">Account health</h2><a class="btn btn-quiet btn-sm" href="15-accounts.html">Accounts<i data-lucide="arrow-right" class="ic-16"></i></a></div>
-      <div id="health" data-skel></div>
-    </section>
-
-    <!-- Quick actions -->
-    <section class="card pad-lg span-6 o7">
-      <div class="card-head"><h2 class="section-title">Quick actions</h2></div>
-      <div class="grid g2" style="gap:10px">
-        <a class="qa" href="10-editor.html"><span class="q-ic"><i data-lucide="pen-line"></i></span><span><b class="small">New post</b><br><span class="micro muted">Write or let the AI start</span></span></a>
-        <a class="qa" href="09-campaigns.html"><span class="q-ic"><i data-lucide="megaphone"></i></span><span><b class="small">New campaign</b><br><span class="micro muted">A sale, launch or holiday</span></span></a>
-        <a class="qa" href="07-research.html"><span class="q-ic"><i data-lucide="telescope"></i></span><span><b class="small">Run research</b><br><span class="micro muted">Updated 2 h ago</span></span></a>
-        <a class="qa" href="13-telegram.html"><span class="q-ic"><i data-lucide="send"></i></span><span><b class="small">Open Telegram</b><br><span class="micro muted">Approve from your phone</span></span></a>
-      </div>
-    </section>
   </div>
   <p class="mnote">Page enter: content fades up 6 px (200 ms). Bento tiles reveal with a 60 ms stagger on first load. Loading state: each tile shows a honey-tinted shimmer skeleton of its own shape.</p>
 
@@ -176,10 +146,9 @@
     <div class="drawer-head"><div><div class="eyebrow">Why?</div><h3 class="section-title">Styling reels reach 2.1× more</h3></div><button class="btn btn-quiet btn-icon btn-sm" data-close><i data-lucide="x"></i></button></div>
     <div class="drawer-body col gap-16">
       <span class="rlabel verified"><i data-lucide="badge-check"></i>Verified · from your own results</span>
-      <p class="small">We compared every post from the last 8 weeks. The 6 “how to style” reels reached 4,610 people on average. All your other posts averaged 2,190.</p>
+      <p class="small">Your 6 styling reels averaged 4,610 reach over 8 weeks. Other posts averaged 2,190.</p>
       <div class="well" id="why-bars"></div>
-      <div class="alert brand"><i data-lucide="calendar-plus"></i><div class="alert-body small"><b>What changed in your plan:</b> 2 styling reels were added to next week (Tue 20:30 and Sat 20:00).</div></div>
-      <p class="micro muted">Source: Instagram and Facebook insights through the official APIs. Updated today 06:00.</p>
+      <div class="alert brand"><i data-lucide="calendar-plus"></i><div class="alert-body small">2 styling reels added to next week.</div></div>
     </div>
     <div class="drawer-foot"><a class="btn btn-ghost" href="17-analytics.html">See all insights</a><a class="btn btn-ink" href="08-calendar.html">See plan changes</a></div>
   </aside>
@@ -187,7 +156,7 @@
 
 <script>
   WF.mountShell('05-home');
-  const { M, $, post, posts, store, ic, pf, pfStack, when, time, thumb, ring, tracker, spark, statusBadge } = WF;
+  const { M, $, post, posts, store, ic, pfStack, when, ring, spark, tracker } = WF;
   document.querySelector('[data-open="pause-menu"]').innerHTML = ic('pause') + 'Pause';
   // local time label comes from the workspace region
   $('#clock').textContent = 'Monday, 6 April · 10:00 ' + WF.region().tzLabel.replace(/\s*\(.*\)$/, '');
@@ -239,20 +208,13 @@
   const drawTracker = () => { $('#pub-tracker').innerHTML = tracker(step, step >= 6 ? 'published' : 'publishing') + `<p class="micro muted mt-8">${step >= 6 ? '✓ Published on ' + c07names.join(' and ') + ' at 10:02' : M.jobs[0].note}</p>`; WF.icons(); };
   drawTracker();
   if (!WF.qs.get('shot')) { const tm = setInterval(() => { step++; drawTracker(); if (step >= 6) clearInterval(tm); }, 1600); }
-  $('#next').innerHTML = ['c08', 'c10', 'c09'].map((id) => WF.postCard(id)).join('');
+  $('#next').innerHTML = ['c08', 'c10'].map((id) => WF.postCard(id)).join('');
 
   // KPIs
   $('#kpis').innerHTML = M.analytics.kpis.slice(0, 4).filter((_, i) => i !== 2).map((k) => {
     const n = parseFloat(k.v.replace(/[^0-9.]/g, '')); const suf = k.v.replace(/[0-9.,+]/g, ''); const pre = k.v.startsWith('+') ? '+' : '';
-    return `<div class="kpi" data-skel><div class="small muted">${k.k}</div><div class="row between mt-8" style="align-items:flex-end"><span class="kpi-num" data-count="${n}" data-pre="${pre}" data-suf="${suf}">${k.v}</span>${spark(k.spark)}</div><span class="delta ${k.up ? 'up' : 'down'} mt-8">${ic(k.up ? 'arrow-up-right' : 'arrow-down-right', 'ic-10')}${k.d}</span><span class="micro muted"> vs previous 30 days</span></div>`;
+    return `<div class="kpi" data-skel><div class="row between"><span class="small muted">${k.k}</span><span class="delta ${k.up ? 'up' : 'down'}">${ic(k.up ? 'arrow-up-right' : 'arrow-down-right', 'ic-10')}${k.d}</span></div><div class="row between mt-4" style="align-items:flex-end"><span class="kpi-num" data-count="${n}" data-pre="${pre}" data-suf="${suf}">${k.v}</span>${spark(k.spark)}</div></div>`;
   }).join('');
-
-  // Account health (from the registry)
-  $('#health').innerHTML = M.accounts.map((a) => {
-    const p = WF.plat(a.platform);
-    const st = a.health === 'ok' ? `<span class="badge ok"><span class="dot"></span>Connected</span>` : `<span class="badge warn"><span class="dot"></span>Ends in ${a.tokenDays} days</span>`;
-    return `<div class="acct">${pf(a.platform, 'lg')}<div class="grow"><div class="card-title">${a.name}</div><div class="micro muted">${p.name} ${a.type} · ${WF.num(a.followers)} followers</div></div>${st}${a.health !== 'ok' ? `<a class="btn btn-primary btn-sm" href="15-accounts.html">Reconnect</a>` : ''}</div>`;
-  }).join('') + `<div class="acct"><span class="pf-stack">${M.platforms.filter((p) => p.status !== 'enabled').slice(0, 4).map((p) => pf(p.id, 'lg')).join('')}</span><div class="grow small muted">${M.platforms.filter((p) => p.status !== 'enabled').length} more platforms coming soon</div></div>`;
 
   $('#why-bars').innerHTML = WF.bars([{ k: 'Styling reels', v: 4610 }, { k: 'Other posts', v: 2190 }], { suffix: '' });
   WF.boot();

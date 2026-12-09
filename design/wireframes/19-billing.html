@@ -11,9 +11,6 @@
   .plan-name { font: 700 44px/1 var(--f-display); letter-spacing: -0.025em; }
   .price { font: 650 28px/1 var(--f-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .price small { font: 500 14px/1 var(--f-text); color: var(--muted); letter-spacing: 0; }
-  .feat { display: flex; flex-wrap: wrap; gap: 8px; }
-  .feat span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 10px; border-radius: var(--r-full); background: var(--sunken); color: var(--ink-2); }
-  .feat svg { width: 14px !important; height: 14px !important; color: var(--ok); }
   .renew { display: flex; gap: 16px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--r-md); background: color-mix(in srgb, var(--sunken) 80%, transparent); }
   .renew > div { display: flex; flex-direction: column; gap: 2px; min-width: 120px; }
   .renew b { font-size: 14px; }
@@ -22,20 +19,10 @@
   .use .meter { height: 8px; }
   .use .nums { font-variant-numeric: tabular-nums; }
 
-  .cmp th, .cmp td { text-align: center; }
-  .cmp th:first-child, .cmp td:first-child { text-align: left; color: var(--ink-2); }
-  .cmp td.cur, .cmp th.cur { background: var(--brand-tint); }
-  .cmp th.cur { box-shadow: inset 0 2px 0 var(--brand); }
-  .cmp .yes { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ok-t); color: var(--ok-ink); }
-  .cmp .yes svg { width: 12px !important; height: 12px !important; stroke-width: 3; }
-  .cmp .pp { font: 650 18px/1.2 var(--f-display); font-variant-numeric: tabular-nums; }
-  .cmp tr.price-row td { transition: opacity var(--d-fast); }
-
   .pm { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); }
   .pm.is-def { border-color: var(--brand-600); background: var(--brand-tint); }
   [data-theme="dark"] .pm.is-def { border-color: var(--brand-400); }
   .pm .ico { width: 44px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); }
-  .mock-stripe { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); background: repeating-linear-gradient(-45deg, var(--sunken) 0 8px, transparent 8px 16px); border: 1px dashed var(--line-strong); font-size: 12px; color: var(--muted); }
 
   .inv td.amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 
@@ -56,8 +43,6 @@
     .inv td { padding: 0; border: 0 !important; width: auto; }
     .inv td:nth-child(1) { grid-area: id; } .inv td:nth-child(2) { grid-area: dt; } .inv td:nth-child(4) { grid-area: amt; } .inv td:nth-child(5) { grid-area: st; justify-self: end; } .inv td.dl { grid-area: dl; }
     .inv td.d-hide { display: none; }
-    .cmp { min-width: 560px; } .cmp th:first-child, .cmp td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
-    .cmp-wrap { margin: 0 -24px; padding: 0 24px; }
     #plans-grid { grid-template-columns: 1fr; }
   }
 </style>
@@ -68,24 +53,23 @@
     <div>
       <div class="eyebrow">Account</div>
       <h1 class="page-title mt-4">Billing</h1>
-      <p class="sub" id="bill-sub">Your plan, what you've used and your invoices.</p>
+      <p class="sub">Your plan, usage and invoices.</p>
     </div>
-    <button class="btn btn-ghost" data-toast="Billing help opened (mock)" data-icon="help-circle"><i data-lucide="help-circle"></i>Billing help</button>
   </div>
 
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="cloud-off"></i></span>
     <h3 class="section-title">We couldn't load billing</h3>
-    <p class="muted small">Your plan is active and nothing has stopped. Try again in a moment.</p>
+    <p class="muted small">Your plan is still active.</p>
     <button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
   </div>
 
   <!-- EMPTY = free trial, no plan yet -->
   <section data-when="empty" class="card pad-lg plan-hero hex-bg mb-16">
     <div class="row between wrap gap-12"><span class="badge info"><span class="dot"></span>Free trial</span><span class="small muted">No payment method yet</span></div>
-    <div><div class="plan-name">9 days left</div><p class="muted mt-8" style="max-width:520px">Your trial has everything in Growth. Pick a plan before 15 April to keep posting. Nothing is charged until you choose.</p></div>
+    <div><div class="plan-name">9 days left</div><p class="muted mt-8" style="max-width:520px">Pick a plan before 15 April to keep posting.</p></div>
     <div class="meter" style="--v:36%;max-width:420px"><span></span></div>
-    <div class="row wrap"><button class="btn btn-primary btn-lg" data-open="change"><i data-lucide="sparkles"></i>Choose a plan</button><a class="btn btn-ghost btn-lg" href="02-pricing.html">Compare plans</a></div>
+    <div class="row wrap"><button class="btn btn-primary btn-lg" data-open="change"><i data-lucide="sparkles"></i>Choose a plan</button></div>
   </section>
 
   <div class="bento" data-when="default loading">
@@ -96,54 +80,41 @@
         <div><div class="plan-name" id="cur-name">Growth</div><p class="muted mt-8" id="cur-for"></p></div>
         <div class="price" id="cur-price"></div>
       </div>
-      <div class="feat" id="cur-feat"></div>
       <div class="renew">
         <div><span class="micro muted">Renews on</span><b>6 May 2026</b></div>
-        <div><span class="micro muted">Billed</span><b>Monthly</b></div>
         <div><span class="micro muted">Next charge</span><b class="tnum" id="next-charge"></b></div>
         <div><span class="micro muted">Pay with</span><b id="pay-with"></b></div>
       </div>
       <div class="row wrap gap-8" style="margin-top:auto">
         <button class="btn btn-primary" data-open="change"><i data-lucide="arrow-left-right"></i>Change plan</button>
-        <button class="btn btn-ghost" id="go-yearly"><i data-lucide="badge-percent"></i>Pay yearly, save <span id="save"></span></button>
         <span class="grow"></span>
         <button class="btn btn-quiet btn-sm" data-toast="We'll ask why before cancelling (mock)" data-icon="info">Cancel plan</button>
       </div>
     </section>
 
-    <!-- usage -->
-    <section class="card pad-lg span-5" data-skel>
-      <div class="card-head"><div><h2 class="section-title">This month's usage</h2><p class="small muted">Resets in 30 days, on 6 May</p></div><span class="badge"><i data-lucide="refresh-cw" class="ic-16"></i>6 Apr – 5 May</span></div>
-      <div class="col gap-16" id="usage"></div>
-      <div class="alert brand mt-16"><i data-lucide="clapperboard"></i><div class="alert-body small"><b>Video credits are running low.</b> 4 left. Add 10 for <span id="vc-price"></span>, or they reset on 6 May.</div><button class="btn btn-ink btn-sm" data-toast="10 video credits added (mock)" data-icon="plus">Add</button></div>
-      <span class="mnote">Meters fill from 0 when the card enters the screen (700 ms, ease-enter). Above 70% the bar turns ember.</span>
-    </section>
-
-    <!-- compare -->
-    <section class="card pad-lg span-12" data-skel>
-      <div class="card-head" style="flex-wrap:wrap"><div><h2 class="section-title">Compare plans</h2><p class="small muted">Switch any time. Changes apply right away and we adjust the price for the days left.</p></div>
-        <div class="seg" id="cycle"><button class="is-on" data-cy="month">Monthly</button><button data-cy="year">Yearly <span class="badge ok" style="height:18px;font-size:10px;padding:0 6px">2 months free</span></button></div></div>
-      <div class="scroll-x cmp-wrap" style="overflow-x:auto"><table class="table cmp" id="cmp"></table></div>
-      <span class="mnote">Monthly ↔ Yearly: prices cross-fade with a 4 px rise (200 ms). The current plan column keeps a honey tint.</span>
-    </section>
-
     <!-- payment method -->
     <section class="card pad-lg span-5" data-skel>
       <div class="card-head"><h2 class="section-title">Payment method</h2><span class="badge warn">Design mock</span></div>
-      <div class="mock-stripe mb-16"><i data-lucide="info" class="ic-16"></i>Mock only. No real card numbers are shown or stored in this wireframe.</div>
       <div class="col gap-8" data-radio id="pms"></div>
       <div class="row wrap gap-8 mt-16"><button class="btn btn-ghost btn-sm" data-toast="Add a card (mock)" data-icon="plus"><i data-lucide="plus" class="ic-16"></i>Add card</button></div>
       <hr>
       <div class="col gap-8 small">
         <div class="row between"><span class="muted">Billing email</span><b>billing@fashionstore.example</b></div>
-        <div class="row between"><span class="muted">Invoice name</span><b id="inv-name"></b></div>
         <div class="row between"><span class="muted">Tax</span><span class="ink2" id="tax-note" style="text-align:right"></span></div>
       </div>
     </section>
 
+    <!-- usage -->
+    <section class="card pad-lg span-5" data-skel>
+      <div class="card-head"><div><h2 class="section-title">This month's usage</h2><p class="small muted">Resets on 6 May</p></div></div>
+      <div class="col gap-16" id="usage"></div>
+      <div class="alert brand mt-16"><i data-lucide="clapperboard"></i><div class="alert-body small"><b>Video credits low.</b> Add 10 for <span id="vc-price"></span>.</div><button class="btn btn-ink btn-sm" data-toast="10 video credits added (mock)" data-icon="plus">Add</button></div>
+      <span class="mnote">Meters fill from 0 when the card enters the screen (700 ms, ease-enter). Above 70% the bar turns ember.</span>
+    </section>
+
     <!-- invoices -->
     <section class="card pad-lg span-7" data-skel>
-      <div class="card-head"><div><h2 class="section-title">Invoices</h2><p class="small muted" id="inv-sub">PDF receipts, for your records</p></div><button class="btn btn-quiet btn-sm" data-toast="All invoices downloaded as ZIP (mock)" data-icon="download"><i data-lucide="download" class="ic-16"></i>Download all</button></div>
+      <div class="card-head"><div><h2 class="section-title">Invoices</h2><p class="small muted" id="inv-sub">PDF receipts</p></div><button class="btn btn-quiet btn-sm" data-toast="All invoices downloaded as ZIP (mock)" data-icon="download"><i data-lucide="download" class="ic-16"></i>Download all</button></div>
       <table class="table inv"><thead><tr><th>Invoice</th><th>Date</th><th>Plan</th><th style="text-align:right">Amount</th><th>Status</th><th></th></tr></thead><tbody id="inv"></tbody></table>
     </section>
   </div>
@@ -168,17 +139,15 @@
   WF.mountShell('19-billing');
   const { M, $, $$, ic, esc } = WF;
   const money = WF.planMoney; // ContentBee's own prices are in the billing currency (M.billing), not the shop's product currency
-  const B = M.billing, RG = WF.region();
+  const B = M.billing;
   const curName = (c) => { try { return new Intl.DisplayNames([B.locale], { type: 'currency' }).of(c); } catch (e) { return c; } };
   const capLangCount = M.languages.filter((l) => l.captions).length;
-  let current = M.plans.find((p) => p.id === M.workspace.plan.toLowerCase()), cycle = 'month', mcycle = 'month', pick = current.id;
-  const save = (p) => p.month * 12 - p.year;
+  let current = M.plans.find((p) => p.id === M.workspace.plan.toLowerCase()), mcycle = 'month', pick = current.id;
 
   function renderCurrent() {
     $('#cur-name').textContent = current.name; $('#cur-for').textContent = current.for;
     $('#cur-price').innerHTML = `${money(current.month)}<small> / month</small>`;
-    $('#cur-feat').innerHTML = current.features.map((f) => `<span>${ic('check')}${f}</span>`).join('');
-    $('#next-charge').textContent = money(current.month); $('#save').textContent = money(save(current));
+    $('#next-charge').textContent = money(current.month);
     WF.icons();
   }
   function renderUsage() {
@@ -186,27 +155,12 @@
     $('#usage').innerHTML = M.usage.concat(extra).map((u) => { const pct = u.used / u.of * 100; const tone = pct >= 70 && u.of > 1 ? 'warn' : '';
       return `<div class="use"><div class="row between small"><span style="font-weight:600">${u.k}</span><span class="nums"><b>${u.used}</b> <span class="muted">of ${u.of}</span></span></div><div class="meter ${tone}"><span style="--v:${pct}%"></span></div>${pct >= 70 && u.of > 1 ? `<span class="micro" style="color:var(--warn-ink)">${u.of - u.used} left</span>` : ''}</div>`; }).join('');
   }
-  function renderCmp() {
-    const P = M.plans, yr = cycle === 'year';
-    const rows = [['Posts a month', 'posts'], ['AI images', 'images'], ['Video credits', 'video'], ['Client workspaces', 'workspaces'], ['Team seats', 'seats']];
-    const feats = ['Autopilot with rules', 'Campaigns', 'Best-time scheduling', 'All-clients overview', 'Client approval links'];
-    const has = (p, f) => p.features.includes(f) || (p.id !== 'starter' && ['Autopilot with rules', 'Campaigns', 'Best-time scheduling'].includes(f)) || (p.id === 'agency');
-    $('#cmp').innerHTML = `<thead><tr><th style="width:30%"></th>${P.map((p) => `<th class="${p.id === current.id ? 'cur' : ''}"><span class="row gap-8" style="justify-content:center;color:var(--ink);font-size:14px">${p.name}${p.id === current.id ? '<span class="badge solid-brand" style="height:20px;font-size:11px">Current</span>' : ''}</span></th>`).join('')}</tr></thead><tbody>
-      <tr class="price-row"><td>Price</td>${P.map((p) => `<td class="${p.id === current.id ? 'cur' : ''}"><div class="pp flip">${money(yr ? p.year : p.month)}</div><div class="micro muted">${yr ? `a year · save ${money(save(p))}` : 'a month'}</div></td>`).join('')}</tr>
-      ${rows.map(([k, f]) => `<tr><td>${k}</td>${P.map((p) => `<td class="tnum ${p.id === current.id ? 'cur' : ''}" style="font-weight:600">${p[f]}</td>`).join('')}</tr>`).join('')}
-      ${feats.map((f) => `<tr><td>${f}</td>${P.map((p) => `<td class="${p.id === current.id ? 'cur' : ''}">${has(p, f) ? `<span class="yes">${ic('check')}</span>` : '<span class="faint">–</span>'}</td>`).join('')}</tr>`).join('')}
-      <tr><td></td>${P.map((p) => `<td class="${p.id === current.id ? 'cur' : ''}">${p.id === current.id ? '<span class="small muted">Your plan</span>' : `<button class="btn btn-ghost btn-sm" data-switch="${p.id}">${M.plans.indexOf(p) > M.plans.indexOf(current) ? 'Upgrade' : 'Downgrade'}</button>`}</td>`).join('')}</tr></tbody>`;
-    WF.icons();
-  }
   function renderBilling() {
-    $('#bill-sub').textContent = `Your plan, what you've used and your invoices. Prices in ${B.currency}. ${B.taxNote}`;
     $('#pay-with').textContent = B.method.label;
     $('#vc-price').textContent = money(8);
-    $('#pms').innerHTML = `<div class="pm is-def"><span class="ico">${ic('credit-card', 'ic-16')}</span><div class="grow"><div class="small" style="font-weight:600">${esc(B.method.label)}</div><div class="micro muted">Demo card · exp ${esc(B.method.exp)} · ${esc(B.provider)}</div></div><span class="badge brand">Default</span></div>
-      <div class="pm" style="border-style:dashed"><span class="ico">${ic('globe', 'ic-16')}</span><div class="grow"><div class="small" style="font-weight:600">Local payment methods</div><div class="micro muted">${esc(B.localNote)}</div></div><a class="btn btn-quiet btn-sm" href="18-settings.html?tab=region">Market packs</a></div>`;
-    $('#inv-name').textContent = `${M.workspace.name}, ${M.workspace.city}, ${RG.country}`;
+    $('#pms').innerHTML = `<div class="pm is-def"><span class="ico">${ic('credit-card', 'ic-16')}</span><div class="grow"><div class="small" style="font-weight:600">${esc(B.method.label)}</div><div class="micro muted">Demo card · exp ${esc(B.method.exp)}</div></div><span class="badge brand">Default</span></div>`;
     $('#tax-note').textContent = B.taxNote;
-    $('#inv-sub').textContent = `PDF receipts in ${B.currency}, for your records`;
+    $('#inv-sub').textContent = `PDF receipts in ${B.currency}`;
     $('#m-tax').textContent = B.taxNote;
     WF.icons();
   }
@@ -224,7 +178,7 @@
     const same = p.id === current.id && !yr;
     const diff = yr ? p.year : Math.max(0, Math.round((p.month - current.month) * 30 / 30));
     $('#sum-t').textContent = same ? 'No change' : `${p.name}, paid ${yr ? 'yearly' : 'monthly'}`;
-    $('#sum-d').textContent = same ? 'You are already on this plan.' : yr ? `Then ${money(p.year)} every year from 6 Apr 2027. Mock price, no real charge.` : p.month > current.month ? 'Today you pay the difference for the 30 days left. Mock price, no real charge.' : `Starts on 6 May. You keep ${current.name} until then.`;
+    $('#sum-d').textContent = same ? 'You are already on this plan.' : yr ? `Then ${money(p.year)} a year. Mock price.` : p.month > current.month ? 'You pay the difference today. Mock price.' : `Starts on 6 May.`;
     $('#sum-p').innerHTML = same ? '–' : `${money(diff)}<small> today</small>`;
     $('#confirm-plan').disabled = same; $('#keep').textContent = 'Keep ' + current.name;
     $('#all-incl').textContent = `All plans include ${WF.enabledPlatforms().map((x) => x.name).join(' + ')}, captions in ${capLangCount} languages and Telegram approvals.`;
@@ -232,16 +186,13 @@
   }
 
   document.addEventListener('click', (e) => {
-    const cy = e.target.closest('[data-cy]'); if (cy) { cycle = cy.dataset.cy; renderCmp(); return; }
     const mc = e.target.closest('[data-mcy]'); if (mc) { mcycle = mc.dataset.mcy; renderModal(); return; }
     const pk = e.target.closest('[data-pick]'); if (pk) { pick = pk.dataset.pick; renderModal(); return; }
-    const sw = e.target.closest('[data-switch]'); if (sw) { pick = sw.dataset.switch; renderModal(); WF.open('change'); return; }
-    if (e.target.closest('#go-yearly')) { pick = current.id; mcycle = 'year'; $$('#m-cycle button').forEach((b) => b.classList.toggle('is-on', b.dataset.mcy === 'year')); renderModal(); WF.open('change'); return; }
     if (e.target.closest('[data-open="change"]')) { renderModal(); return; }
-    if (e.target.closest('#confirm-plan')) { const p = M.plans.find((x) => x.id === pick); current = p; WF.close('change'); renderCurrent(); renderUsage(); renderCmp(); WF.toast(`Plan changed to ${p.name}${mcycle === 'year' ? ', paid yearly' : ''} (mock)`, 'sparkles'); return; }
+    if (e.target.closest('#confirm-plan')) { const p = M.plans.find((x) => x.id === pick); current = p; WF.close('change'); renderCurrent(); renderUsage(); WF.toast(`Plan changed to ${p.name}${mcycle === 'year' ? ', paid yearly' : ''} (mock)`, 'sparkles'); return; }
   });
 
-  renderBilling(); renderCurrent(); renderUsage(); renderCmp(); renderInvoices(); renderModal();
+  renderBilling(); renderCurrent(); renderUsage(); renderInvoices(); renderModal();
   WF.boot();
 </script>
 </body>

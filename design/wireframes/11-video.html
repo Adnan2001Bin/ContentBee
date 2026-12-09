@@ -8,7 +8,7 @@
 <style>
   .vs-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
   .vs-head .grow { min-width: 220px; }
-  .studio { display: grid; grid-template-columns: 250px minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
+  .studio { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; align-items: start; }
   .studio > * { min-width: 0; }
   .player-card { position: sticky; top: 76px; }
 
@@ -62,9 +62,10 @@
   .controls { width: 100%; max-width: 420px; display: flex; align-items: center; gap: 10px; margin-top: 16px; }
   .controls .t { font: 600 12px/1 var(--f-text); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
   .controls .slider { flex: 1; }
-  .vchecks { width: 100%; max-width: 440px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
-  .vchecks .ci { padding: 5px 4px; font-size: 13px; }
-  @media (max-width: 760px) { .vchecks { grid-template-columns: 1fr; } }
+  .opts { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 20px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .opt .select { height: 34px; font-size: 13px; width: auto; min-width: 130px; }
+  .opt .seg button { height: 28px; font-size: 12.5px; }
 
   /* render + error panels */
   .panel-over { position: absolute; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(6px); text-align: center; animation: pageIn var(--d-slow) var(--e-enter); }
@@ -76,67 +77,11 @@
   .pring small { display: block; font: 500 11px/1 var(--f-text); color: var(--muted); margin-top: 4px; text-align: center; }
   .render-panel .ai-work { text-align: left; width: min(280px, 100%); }
 
-  /* inspector */
-  .insp-sec { padding: 18px 0; border-top: 1px solid var(--line); }
-  .insp-sec:first-of-type { border-top: 0; padding-top: 4px; }
-  .insp-sec h3 { font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-  .tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .tpl-grid .radio-card { padding: 10px; border-radius: var(--r-md); }
-  .tpl-grid .tpl-ic { width: 100%; height: 44px; border-radius: 8px; background: var(--sunken); display: flex; gap: 3px; padding: 6px; margin-bottom: 8px; }
-  .tpl-grid .tpl-ic i { flex: 1; border-radius: 3px; background: color-mix(in srgb, var(--brand-500) 28%, var(--surface)); }
-  .tpl-grid .radio-card.is-on .tpl-ic i { background: color-mix(in srgb, var(--brand-500) 60%, var(--surface)); }
-  .tpl-grid .k { font-size: 13px; font-weight: 600; } .tpl-grid .d { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
-  .ovl-inputs { display: flex; flex-direction: column; gap: 6px; }
-  .ovl-inputs .row .no { width: 22px; height: 22px; border-radius: 7px; background: var(--sunken); display: grid; place-items: center; font: 700 11px/1 var(--f-text); color: var(--muted); flex-shrink: 0; }
-  .ovl-inputs .input { height: 36px; font-size: 13px; }
-  .swatches { display: flex; gap: 6px; }
-  .swatches button { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); padding: 0; }
-  .swatches button.is-on { box-shadow: 0 0 0 2px var(--ink); }
-  .track { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-md); border: 1px solid transparent; transition: background var(--d-fast), border-color var(--d-fast); cursor: pointer; }
-  .track:hover { background: var(--sunken); }
-  .track.is-on { border-color: var(--brand-600); background: var(--brand-tint); }
-  .track .pbtn { width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--surface); box-shadow: var(--sh-xs), 0 0 0 1px var(--line); flex-shrink: 0; }
-  .track .pbtn svg { width: 15px; height: 15px; }
-  .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
-  .eq i { width: 3px; background: var(--brand-600); border-radius: 1px; height: 30%; }
-  .track.is-playing .eq i { animation: eq 900ms var(--e-standard) infinite alternate; }
-  .track.is-playing .eq i:nth-child(2) { animation-delay: -300ms; } .track.is-playing .eq i:nth-child(3) { animation-delay: -600ms; }
-  @keyframes eq { from { height: 20%; } to { height: 100%; } }
-  .sw-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
-  .sw-row .grow .micro { display: block; }
-  .reveal-sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--d-slow) var(--e-enter); }
-  .reveal-sub > div { overflow: hidden; }
-  .reveal-sub.is-open { grid-template-rows: 1fr; }
-  .sheet-btn { display: none; }
 
-  /* timeline */
-  .timeline { margin-top: 20px; }
-  .tl { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr); row-gap: 8px; column-gap: 12px; user-select: none; }
-  .tl .lbl { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  .tl .lane { overflow: hidden; position: relative; height: 44px; border-radius: 10px; background: var(--sunken); cursor: pointer; display: flex; gap: 3px; padding: 3px; }
-  .tl .lane.thin { height: 30px; }
-  .tl .ruler { position: relative; height: 18px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; cursor: pointer; }
-  .tl .ruler span { position: absolute; top: 0; transform: translateX(-50%); }
-  .tl .ruler span:first-child { transform: none; } .tl .ruler span:last-child { transform: translateX(-100%); }
-  .tl .ruler span:first-child::after { left: 0; } .tl .ruler span:last-child::after { left: auto; right: 0; }
-  .tl .ruler span::after { content: ''; position: absolute; left: 50%; top: 14px; width: 1px; height: 4px; background: var(--line-strong); }
-  .blk { flex: var(--w); border-radius: 7px; overflow: hidden; position: relative; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 11.5px; font-weight: 600; min-width: 0; transition: box-shadow var(--d-fast); }
-  .blk.img { background-size: auto 100%; background-repeat: repeat-x; color: #fff; text-shadow: 0 1px 4px rgb(0 0 0 / .6); }
-  .blk.is-on { box-shadow: inset 0 0 0 2px var(--brand-600); }
-  .blk.txt { background: var(--ai-t); color: var(--ai-ink); box-shadow: none; }
-  .blk.txt.is-on { box-shadow: inset 0 0 0 2px var(--ai); }
-  .blk span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wave { flex: 1; border-radius: 7px; background: color-mix(in srgb, var(--teal) 14%, var(--surface)); display: flex; align-items: center; gap: 2px; padding: 0 8px; overflow: hidden; }
-  .wave i { flex: 1; background: var(--teal); border-radius: 2px; opacity: .65; min-width: 1px; }
-  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); left: calc(86px + (100% - 86px) * var(--x, 0)); pointer-events: none; z-index: 3; transform: translateX(-1px); }
-  .playhead::before { content: ''; position: absolute; top: -3px; left: -5px; width: 12px; height: 12px; border-radius: 3px 3px 6px 6px; background: var(--ink); }
-
+ 
   @media (max-width: 1100px) {
     .studio { grid-template-columns: 220px minmax(0, 1fr); }
     .player-card { position: relative; top: 0; }
-    .inspector { grid-column: span 2; }
-    .inspector .insp-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
-    .inspector .insp-sec:nth-of-type(2) { border-top: 0; padding-top: 4px; }
   }
   @media (max-width: 760px) {
     .vs-head .head-actions { width: 100%; } .vs-head .head-actions .btn { flex: 1; }
@@ -146,15 +91,8 @@
     .board { flex-direction: row; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 2px 16px 6px; scrollbar-width: none; }
     .scene-card { flex: 0 0 210px; scroll-snap-align: start; }
     .add-scene { flex: 0 0 90px; height: auto; flex-direction: column; }
-    .sheet-btn { display: flex; width: 100%; }
-    .inspector { grid-column: auto; position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; max-height: 84vh; overflow: auto; border-radius: var(--r-xl) var(--r-xl) 0 0; transform: translateY(105%); transition: transform var(--d-slow) var(--e-enter); visibility: hidden; }
-    .inspector.is-open { transform: none; visibility: visible; }
-    .inspector .insp-body { display: block; }
-    .inspector .grab { display: block !important; }
-    body.wf-shot .inspector { position: relative; transform: none; visibility: visible; border-radius: var(--r-lg); margin-top: 8px; max-height: none; }
-    .tl { grid-template-columns: 54px minmax(0, 1fr); column-gap: 8px; }
-    .player-card { position: relative; top: 0; } .playhead { left: calc(62px + (100% - 62px) * var(--x, 0)); }
-    .tl .lbl svg { display: none; }
+    .player-card { position: relative; top: 0; }
+    .opts { justify-content: flex-start; }
   }
 </style>
 </head>
@@ -170,7 +108,7 @@
       <div class="empty" style="padding:24px 12px">
         <svg class="art" viewBox="0 0 96 80"><rect x="34" y="6" width="28" height="50" rx="6" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M44 24l10 7-10 7z" fill="var(--brand-600)"/><path d="M18 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M78 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
         <h3>No video for this post yet</h3>
-        <p>Pick a template. We use your product photos, add text and licensed music, and make a 15-second 9:16 reel in about a minute.</p>
+        <p>Pick a template. We make a short reel from your product photos.</p>
       </div>
       <div class="grid g4" id="empty-tpls" data-radio></div>
       <div class="row mt-24" style="justify-content:center"><button class="btn btn-primary btn-lg"><i data-lucide="sparkles"></i>Make my video</button></div>
@@ -192,14 +130,14 @@
       </div>
     </div>
 
-    <div data-when="error" class="alert danger mb-16"><i data-lucide="alert-triangle"></i><div class="alert-body small"><b>The last render failed at “Add music”.</b> Your scenes, text and settings are saved. Retry, or pick another track. Nothing was posted.</div></div>
+    <div data-when="error" class="alert danger mb-16"><i data-lucide="alert-triangle"></i><div class="alert-body small"><b>The last render failed.</b> Your scenes are saved.</div></div>
 
     <div class="studio" id="studio">
       <!-- storyboard -->
       <section aria-label="Storyboard">
         <div class="row between mb-8"><h2 class="section-title">Scenes</h2><span class="small muted" id="scene-count"></span></div>
         <div class="board" id="board"></div>
-        <span class="mnote">Active scene card gets a honey ring (140 ms) and a thin progress line that fills while it plays. Tap a card to jump there. Drag the handle to reorder (spring).</span>
+        <span class="mnote">Active scene card gets a honey ring (140 ms) and a thin progress line that fills while it plays. Tap a card to jump there.</span>
       </section>
 
       <!-- player -->
@@ -218,13 +156,18 @@
           <span class="t" id="t-len">0:15</span>
           <button class="btn btn-quiet btn-icon btn-sm" id="mute" aria-label="Mute"><i data-lucide="volume-2"></i></button>
         </div>
-        <div class="vchecks" id="vchecks"></div>
-        <span class="mnote">Preview plays the real timing: scenes cross-fade (320 ms) with their own transition (slide 28% / zoom 1.18 → 1, 480 ms ease-enter), photos slowly zoom (Ken Burns, 4.2 s linear), text rises 14 px 180 ms after each cut. Top bars fill with time.</span>
+        <div class="opts" id="opts">
+          <label class="opt">Template<select class="select" id="tpl-sel" aria-label="Template"></select></label>
+          <div class="opt">Text<div class="seg" id="style-seg"><button class="is-on" data-style="bold">Bold</button><button data-style="clean">Clean</button><button data-style="label">Label</button></div></div>
+          <label class="opt">Music<select class="select" id="music-sel" aria-label="Music"></select></label>
+          <div class="opt">Subtitles<button class="switch is-on" id="sw-subs" aria-label="Subtitles" role="switch" aria-checked="true"></button></div>
+        </div>
+        <span class="mnote">Preview plays the real timing: scenes cross-fade (320 ms) with their own transition (slide 28% / zoom 1.18 → 1, 480 ms ease-enter), photos slowly zoom (Ken Burns, 4.2 s linear), text rises 14 px 180 ms after each cut. Top bars fill with time. Changing an option saves and asks for a re-render.</span>
 
         <!-- render progress (state=loading, or after Re-render) -->
         <div class="panel-over render-panel" aria-live="polite">
           <div class="pring" id="pring"><div style="position:relative"><span id="pct">0%</span><small>rendering</small></div></div>
-          <div><div class="section-title">Making your video</div><p class="small muted mt-4">About 1 minute. <b style="color:var(--ink)">You can leave this page.</b> We'll send it to you on Telegram when it's ready.</p></div>
+          <div><div class="section-title">Making your video</div><p class="small muted mt-4">About 1 minute. We'll notify you when it's ready.</p></div>
           <div class="ai-work" id="steps"></div>
           <div class="row"><a class="btn btn-ghost btn-sm" href="05-home.html"><i data-lucide="log-out" class="ic-16"></i>Leave and notify me</a><button class="btn btn-quiet btn-sm" id="cancel-render">Cancel</button></div>
           <span class="mnote">Ring sweeps with progress (320 ms per tick); each step's hexagon spins while active (1.4 s) and turns green when done. Keeps running if the owner leaves.</span>
@@ -234,61 +177,14 @@
           <div class="error-state" style="padding:0">
             <span class="ic"><i data-lucide="clapperboard"></i></span>
             <h3 class="section-title">Render failed</h3>
-            <p class="small muted" style="max-width:300px">The music track “<span id="err-track"></span>” couldn't be loaded. Your scenes and text are safe.</p>
+            <p class="small muted" style="max-width:300px">The track “<span id="err-track"></span>” didn't load.</p>
             <div class="row wrap mt-8" style="justify-content:center"><button class="btn btn-ink" id="retry"><i data-lucide="rotate-cw"></i>Retry render</button><button class="btn btn-ghost" id="other-track"><i data-lucide="music"></i>Pick another track</button></div>
           </div>
         </div>
       </section>
 
-      <button class="btn btn-ghost sheet-btn" id="open-insp"><i data-lucide="sliders-horizontal"></i>Style, music &amp; sound</button>
-
-      <!-- inspector -->
-      <aside class="card pad-lg inspector" id="inspector" aria-label="Inspector">
-        <div class="grab" style="display:none;width:40px;height:4px;border-radius:4px;background:var(--line-strong);margin:-10px auto 14px"></div>
-        <div class="insp-body">
-          <div class="insp-sec">
-            <h3>Template <span class="micro muted" style="font-weight:500">Re-times the scenes</span></h3>
-            <div class="tpl-grid" id="tpls"></div>
-          </div>
-          <div class="insp-sec">
-            <h3>Text on screen <span class="rlabel ai"><i data-lucide="sparkles"></i>AI wrote this</span></h3>
-            <div class="ovl-inputs" id="ovl-inputs"></div>
-            <div class="row between mt-12 wrap gap-8">
-              <div class="seg" id="style-seg"><button class="is-on" data-style="bold">Bold</button><button data-style="clean">Clean</button><button data-style="label">Label</button></div>
-              <div class="swatches" id="swatches"></div>
-            </div>
-            <div class="seg mt-8" id="pos-seg" style="width:100%"><button data-pos="top" style="flex:1;justify-content:center">Top</button><button data-pos="middle" style="flex:1;justify-content:center">Middle</button><button class="is-on" data-pos="bottom" style="flex:1;justify-content:center">Bottom</button></div>
-          </div>
-          <div class="insp-sec">
-            <h3>Music <span class="badge ok" style="height:22px"><i data-lucide="badge-check" class="ic-16"></i>Licensed for social</span></h3>
-            <div class="col gap-4" id="tracks"></div>
-            <div class="row gap-12 mt-8"><i data-lucide="volume-1" class="ic-16" style="color:var(--muted)"></i><input type="range" class="slider" id="vol" min="0" max="100" value="60" style="--v:60%" aria-label="Music volume"><span class="micro muted tnum" id="vol-t">60%</span></div>
-            <span class="mnote">Track preview: the equaliser bars bounce (900 ms alternate loop) while a 10-second sample plays; tapping another track stops the first.</span>
-          </div>
-          <div class="insp-sec">
-            <h3>Sound &amp; captions</h3>
-            <div class="sw-row"><span class="grow"><span class="small" style="font-weight:600">Subtitles</span><span class="micro muted">Most people watch with the sound off</span></span><button class="switch is-on" id="sw-subs" aria-label="Subtitles" role="switch" aria-checked="true"></button></div>
-            <div class="sw-row"><span class="grow"><span class="small" style="font-weight:600">AI voice-over</span><span class="micro muted">Reads the text on screen</span></span><button class="switch" id="sw-voice" aria-label="Voice-over" role="switch" aria-checked="false"></button></div>
-            <div class="reveal-sub" id="voice-opts"><div><div class="grid g2 mt-8" style="gap:8px"><select class="select" style="height:36px;font-size:13px" id="voice-lang" aria-label="Voice language"></select><select class="select" style="height:36px;font-size:13px"><option>Warm</option><option>Calm</option><option>Energetic</option></select></div><p class="help mt-4">Uses 1 video credit. 11 of 15 used this month.</p></div></div>
-            <span class="mnote">Voice options slide open (grid-rows 0fr → 1fr, 320 ms ease-enter). Subtitles fade in/out on the player (200 ms).</span>
-          </div>
-        </div>
-        <button class="btn btn-ink mt-8 show-m" style="width:100%" data-close-insp>Done</button>
-      </aside>
     </div>
 
-    <!-- timeline -->
-    <section class="card pad timeline" aria-label="Timeline">
-      <div class="row between mb-16"><h2 class="section-title">Timeline</h2><div class="row gap-8"><span class="micro muted hide-m">Click anywhere to jump</span><button class="btn btn-quiet btn-sm" data-toast="Split at the playhead (mock)" data-icon="scissors"><i data-lucide="scissors" class="ic-16"></i>Split</button></div></div>
-      <div class="tl" id="tl">
-        <span></span><div class="ruler" id="ruler"></div>
-        <span class="lbl"><i data-lucide="film" class="ic-16"></i>Scenes</span><div class="lane" id="lane-sc"></div>
-        <span class="lbl"><i data-lucide="type" class="ic-16"></i>Text</span><div class="lane thin" id="lane-tx"></div>
-        <span class="lbl"><i data-lucide="music" class="ic-16"></i>Music</span><div class="lane thin" id="lane-mu"></div>
-        <span class="playhead" id="playhead"></span>
-      </div>
-      <span class="mnote">Playhead glides with playback (rAF, no easing); dragging on any lane scrubs. The block under the playhead outlines in honey (140 ms).</span>
-    </section>
   </div>
 </main>
 
@@ -304,8 +200,6 @@
   const fmt = (t) => '0:' + String(Math.floor(t)).padStart(2, '0');
   const lastProd = WF.product(scenes[scenes.length - 1].product);
   const SUBS = ['One scarf. Three looks. Let’s go.', 'For the office, let it fall loose over one shoulder.', 'At the café, tie a soft knot at the neck.', `For the evening, wrap it over your hair. Only ${WF.money(lastProd.price)}.`];
-  /* voice-over languages = the workspace caption languages (registry), never a fixed list */
-  $('#voice-lang').innerHTML = WF.captionLangs().flatMap((l) => ['Female', 'Male'].map((g) => `<option lang="${l.code}">${esc(l.native)} · ${g}</option>`)).join('');
   $('#err-track').textContent = VID.music[S.music].k;
 
   $('#vs-title').textContent = VID.title;
@@ -326,32 +220,15 @@
     $('#scenes').innerHTML = scenes.map((s, i) => `<div class="scene" data-tr="${s.tr}"><img src="${s.img}" alt=""><div class="ovl" data-n="${i + 1}"><span>${esc(s.text)}</span></div></div>`).join('');
     $('#segs').innerHTML = scenes.map((s) => `<i style="--w:${s.to - s.from}"><b></b></i>`).join('');
   }
-  /* ---------- inspector ---------- */
-  const tplBars = { Showcase: [1], Lookbook: [1, 1, 1, 1], Slideshow: [2, 1, 2, 1], Tips: [1, 1, 1] };
-  function renderInspector() {
-    $('#tpls').innerHTML = VID.templates.map((t) => `<button class="radio-card ${t.k === S.tpl ? 'is-on' : ''}" data-tpl="${t.k}"><span class="tpl-ic">${tplBars[t.k].map((w) => `<i style="flex:${w}"></i>`).join('')}</span><div class="k">${t.k}</div><div class="d">${t.d}</div></button>`).join('');
+  /* ---------- options ---------- */
+  function renderOptions() {
+    $('#tpl-sel').innerHTML = VID.templates.map((t) => `<option value="${t.k}" ${t.k === S.tpl ? 'selected' : ''}>${esc(t.k)}</option>`).join('');
     $('#tpl-b').innerHTML = ic('layout-template', 'ic-16') + S.tpl;
-    $('#ovl-inputs').innerHTML = scenes.map((s, i) => `<label class="row"><span class="no">${i + 1}</span><input class="input" data-ovl="${i}" value="${esc(s.text)}"></label>`).join('');
-    const sw = [['#FFFFFF', 'White'], ['var(--brand)', 'Brand colour'], [M.workspace.colors[0], 'Shop colour'], ['#1A1712', 'Ink']];
-    $('#swatches').innerHTML = sw.map(([c, n], i) => `<button class="${i === 0 ? 'is-on' : ''}" data-sw="${c}" title="${n}" style="background:${c}"></button>`).join('');
-    $('#tracks').innerHTML = VID.music.map((m, i) => `<div class="track ${i === S.music ? 'is-on' : ''}" data-track="${i}"><button class="pbtn" data-preview="${i}" aria-label="Preview ${esc(m.k)}">${ic(S.previewing === i ? 'pause' : 'play')}</button><span class="grow"><span class="small" style="font-weight:600;display:block">${esc(m.k)}</span><span class="micro muted">${m.mood} · ${m.len}</span></span><span class="eq"><i></i><i></i><i></i></span>${i === S.music ? ic('check', 'ic-16') : ''}</div>`).join('');
+    $('#music-sel').innerHTML = VID.music.map((m, i) => `<option value="${i}" ${i === S.music ? 'selected' : ''}>${esc(m.k)}</option>`).join('');
     $('#empty-tpls').innerHTML = VID.templates.map((t, i) => `<button class="radio-card ${i === 1 ? 'is-on' : ''}"><div class="card-title">${t.k}</div><div class="small muted">${t.d}</div></button>`).join('');
     WF.icons();
   }
-  /* ---------- timeline ---------- */
-  function renderTimeline() {
-    $('#ruler').innerHTML = Array.from({ length: LEN / 3 + 1 }, (_, i) => `<span style="left:${(i * 3 / LEN) * 100}%">${fmt(i * 3)}</span>`).join('');
-    $('#lane-sc').innerHTML = scenes.map((s, i) => `<div class="blk img" style="--w:${s.to - s.from};background-image:url('${s.img}')"><span>${s.n}</span></div>`).join('');
-    $('#lane-tx').innerHTML = scenes.map((s) => `<div class="blk txt" style="--w:${s.to - s.from}"><span>${esc(s.text)}</span></div>`).join('');
-    const m = VID.music[S.music];
-    $('#lane-mu').innerHTML = `<div class="wave" title="${esc(m.k)}">${Array.from({ length: 90 }, (_, i) => `<i style="height:${20 + Math.round(Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.17)) * 70)}%"></i>`).join('')}</div>`;
-  }
-  const reelFmt = M.platforms.filter((p) => P.platforms.includes(p.id));
-  $('#vchecks').innerHTML = `<div class="small muted" style="grid-column:1/-1;font-weight:600;margin-bottom:4px">Checks for ${reelFmt.map((p) => p.name).join(' + ')} reels</div>` + [
-    ['pass', 'Product photos unchanged'], ['pass', `Size ${VID.ratio} fits ${reelFmt.every((p) => p.ratios.includes(VID.ratio)) ? 'every platform' : 'some platforms'}`],
-    ['pass', `Length ${LEN} s`], ['pass', 'Music is licensed'], ['pass', 'Price matches (' + WF.money(lastProd.price) + ')'], ['warn', 'Scene 1 text is close to the edge']
-  ].map(([s, k]) => `<div class="checklist"><div class="ci ${s}"><span class="st">${ic(s === 'pass' ? 'check' : 'alert-triangle')}</span>${k}</div></div>`).join('');
-  renderBoard(); renderPlayer(); renderInspector(); renderTimeline();
+  renderBoard(); renderPlayer(); renderOptions();
 
   /* ---------- playback ---------- */
   let lastIdx = -1;
@@ -361,7 +238,6 @@
     if (i !== lastIdx) {
       $$('#scenes .scene').forEach((el, k) => el.classList.toggle('on', k === i));
       $$('#board .scene-card').forEach((el, k) => el.classList.toggle('is-on', k === i));
-      $$('#lane-sc .blk, #lane-tx .blk').forEach((el, k) => el.classList.toggle('is-on', k % scenes.length === i));
       $('#subs span').textContent = SUBS[i] || scenes[i].text;
       lastIdx = i;
     }
@@ -369,7 +245,6 @@
     const cur = scenes[i]; const card = $$('#board .scene-card')[i]; if (card) card.querySelector('.prog').style.setProperty('--p', Math.min(1, (t - cur.from) / (cur.to - cur.from)));
     $('#t-now').textContent = fmt(t);
     const sc = $('#scrub'); sc.value = Math.round((t / LEN) * 150); sc.style.setProperty('--v', (t / LEN) * 100 + '%');
-    $('#playhead').style.setProperty('--x', t / LEN);
   }
   let raf, prev;
   function loop(ts) { if (!S.playing) return; if (prev) { S.t += (ts - prev) / 1000; if (S.t >= LEN) S.t = 0; } prev = ts; draw(); raf = requestAnimationFrame(loop); }
@@ -384,39 +259,20 @@
   $('#player').addEventListener('click', (e) => { if (!e.target.closest('.big-play')) setPlaying(!S.playing); });
   $('#scrub').addEventListener('input', (e) => seek((+e.target.value / 150) * LEN));
   $('#mute').addEventListener('click', () => { S.muted = !S.muted; $('#mute').innerHTML = ic(S.muted ? 'volume-x' : 'volume-2'); WF.icons(); });
-  // timeline scrubbing
-  let dragging = false;
-  const tlSeek = (e) => { const lane = $('#lane-sc').getBoundingClientRect(); seek(((e.clientX - lane.left) / lane.width) * LEN); };
-  $('#tl').addEventListener('pointerdown', (e) => { if (e.target.closest('.lane, .ruler')) { dragging = true; tlSeek(e); } });
-  window.addEventListener('pointermove', (e) => { if (dragging) tlSeek(e); });
-  window.addEventListener('pointerup', () => { dragging = false; });
   draw();
   if (!SHOT && document.body.dataset.state !== 'loading') setTimeout(() => setPlaying(true), 600);
 
-  /* ---------- inspector events ---------- */
+  /* ---------- option events ---------- */
   function markSaved() { const s = $('#vs-saved'); s.innerHTML = ic('loader', 'ic-16') + 'Saving…'; WF.icons(); clearTimeout(markSaved.t); markSaved.t = setTimeout(() => { s.innerHTML = ic('cloud-check', 'ic-16') + 'Saved · Re-render to apply'; WF.icons(); }, 700); }
   document.addEventListener('click', (e) => {
     const t = e.target;
     const sc = t.closest('[data-scene]'); if (sc) { seek(scenes[+sc.dataset.scene].from + 0.05); return; }
-    const tp = t.closest('[data-tpl]'); if (tp && tp.closest('#tpls')) { S.tpl = tp.dataset.tpl; $('#player').dataset.tpl = S.tpl; renderInspector(); markSaved(); WF.toast(`Template: ${S.tpl}. Scenes re-timed.`, 'layout-template'); return; }
     const st = t.closest('#style-seg [data-style]'); if (st) { $('#player').dataset.style = st.dataset.style; markSaved(); return; }
-    const ps = t.closest('#pos-seg [data-pos]'); if (ps) { $('#player').dataset.pos = ps.dataset.pos; markSaved(); return; }
-    const sw = t.closest('[data-sw]'); if (sw) { $$('#swatches button').forEach((b) => b.classList.toggle('is-on', b === sw)); const pl = $('#player'); const c = sw.dataset.sw;
-      pl.style.setProperty('--ovl-c', c); pl.style.setProperty('--ovl-bg', c); pl.style.setProperty('--ovl-fg', c === '#FFFFFF' ? '#1A1712' : c === 'var(--brand)' ? 'var(--brand-on)' : '#FFFFFF'); markSaved(); return; }
-    const pv = t.closest('[data-preview]'); if (pv) { const i = +pv.dataset.preview; S.previewing = S.previewing === i ? -1 : i; renderInspector(); $$('.track').forEach((el, k) => el.classList.toggle('is-playing', k === S.previewing)); return; }
-    const tr = t.closest('[data-track]'); if (tr) { S.music = +tr.dataset.track; renderInspector(); renderTimeline(); $$('.track').forEach((el, k) => el.classList.toggle('is-playing', k === S.previewing)); markSaved(); WF.toast('Music: ' + VID.music[S.music].k, 'music'); return; }
-    if (t.closest('[data-close-insp]')) { closeInsp(); return; }
   });
-  document.addEventListener('input', (e) => { const o = e.target.closest('[data-ovl]'); if (!o) return; const i = +o.dataset.ovl; scenes[i].text = o.value; $$('#scenes .ovl span')[i].textContent = o.value; $$('#board .txt')[i].textContent = o.value; $$('#lane-tx .blk span')[i].textContent = o.value; markSaved(); });
-  $('#vol').addEventListener('input', (e) => { e.target.style.setProperty('--v', e.target.value + '%'); $('#vol-t').textContent = e.target.value + '%'; });
+  $('#tpl-sel').addEventListener('change', (e) => { S.tpl = e.target.value; $('#player').dataset.tpl = S.tpl; renderOptions(); markSaved(); WF.toast(`Template: ${S.tpl}. Scenes re-timed.`, 'layout-template'); });
+  $('#music-sel').addEventListener('change', (e) => { S.music = +e.target.value; markSaved(); WF.toast('Music: ' + VID.music[S.music].k, 'music'); });
   $('#sw-subs').addEventListener('wf:switch', (e) => $('#player').classList.toggle('has-subs', e.currentTarget.classList.contains('is-on')));
-  $('#sw-voice').addEventListener('wf:switch', (e) => { $('#voice-opts').classList.toggle('is-open', e.currentTarget.classList.contains('is-on')); markSaved(); });
   $('#player').classList.add('has-subs');
-  // mobile sheet
-  let scr;
-  const closeInsp = () => { $('#inspector').classList.remove('is-open'); if (scr) scr.classList.remove('is-open'); };
-  const openInsp = () => { if (!scr) { scr = document.createElement('div'); scr.className = 'scrim'; document.body.appendChild(scr); scr.onclick = closeInsp; } $('#inspector').classList.add('is-open'); scr.classList.add('is-open'); };
-  $('#open-insp').addEventListener('click', openInsp);
 
   /* ---------- render simulation ---------- */
   const STEPS = VID.render.steps;
@@ -438,7 +294,7 @@
   }
   $('#rerender').addEventListener('click', () => startRender(0));
   $('#retry').addEventListener('click', () => { if (document.body.dataset.state === 'error') WF.setState('default'); startRender(0); });
-  $('#other-track').addEventListener('click', () => { if (document.body.dataset.state === 'error') WF.setState('default'); $('#studio').classList.remove('is-error'); S.music = 1; renderInspector(); renderTimeline(); WF.toast('Switched to “' + VID.music[1].k + '”. Re-render to apply.', 'music'); });
+  $('#other-track').addEventListener('click', () => { if (document.body.dataset.state === 'error') WF.setState('default'); $('#studio').classList.remove('is-error'); S.music = 1; renderOptions(); WF.toast('Switched to “' + VID.music[1].k + '”. Re-render to apply.', 'music'); });
   $('#cancel-render').addEventListener('click', () => { clearInterval(rT); $('#studio').classList.remove('is-rendering'); if (document.body.dataset.state === 'loading') WF.setState('default'); WF.toast('Render cancelled. The last video is kept.', 'x'); });
   $('#use-video').addEventListener('click', (e) => { e.currentTarget.classList.add('is-loading'); WF.store.log({ who: M.members[0].name, where: 'Web', what: 'Added the video to “' + P.title + '”', post: P.id }); WF.toast('Video added to the post', 'check-circle-2'); setTimeout(() => { location.href = '10-editor.html?id=' + P.id; }, 700); });
   document.addEventListener('wf:state', (e) => { if (e.detail === 'loading') startRender(SHOT ? 62 : 40); else { clearInterval(rT); $('#studio').classList.remove('is-rendering'); } });

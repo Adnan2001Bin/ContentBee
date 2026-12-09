@@ -18,9 +18,6 @@
   .versions { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 340px)); gap: 16px; }
   .action-bar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 90%, transparent); backdrop-filter: blur(12px); border-radius: 0 0 var(--r-lg) var(--r-lg); }
   .reasons { display: none; } .reasons.is-open { display: block; animation: pageIn var(--d-base) var(--e-enter); }
-  .tl { position: relative; padding-left: 22px; } .tl::before { content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
-  .tl .ev { position: relative; padding: 6px 0; font-size: 13px; } .tl .ev::before { content: ''; position: absolute; left: -19px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line-strong); }
-  .tl .ev.tg::before { border-color: var(--info); } .tl .ev.ai::before { border-color: var(--ai); } .tl .ev.ok::before { border-color: var(--ok); background: var(--ok); }
   .bulk { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .mob-nav { display: none; }
   body.wf-shot .action-bar { position: static !important; }
@@ -40,10 +37,10 @@
     <div>
       <div class="eyebrow">Approve</div>
       <h1 class="page-title mt-4">Approvals</h1>
-      <p class="sub" id="sub">3 posts are waiting. Approve here or on Telegram, whichever is closer.</p>
+      <p class="sub" id="sub">3 posts are waiting. Approve here or on Telegram.</p>
     </div>
     <div class="row wrap">
-      <a class="btn btn-ghost" href="13-telegram.html"><i data-lucide="send"></i>Open Telegram preview</a>
+      <a class="btn btn-ghost" href="13-telegram.html"><i data-lucide="send"></i>Telegram preview</a>
       <a class="btn btn-ghost" href="14-automation.html"><i data-lucide="workflow"></i>Approval rules</a>
     </div>
   </div>
@@ -52,12 +49,12 @@
 
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="inbox"></i></span><h3 class="section-title">Approvals didn't load</h3>
-    <p class="small muted">You can still approve from Telegram. Nothing publishes without your OK.</p><button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+    <p class="small muted">You can still approve on Telegram.</p><button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
   </div>
   <div data-when="empty" class="card pad-lg empty" style="padding:72px 24px">
     <svg class="art" viewBox="0 0 96 80"><path d="M48 8l24 13.9v27.7L48 63.5 24 49.6V21.9z" fill="var(--ok-t)" stroke="var(--ok)" stroke-width="2"/><path d="M37 36l8 8 14-16" fill="none" stroke="var(--ok)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <h3>All caught up 🎉</h3>
-    <p>Nothing is waiting for you. Next up: “Fast, free shipping” publishes tomorrow at 13:00.</p>
+    <p>Nothing is waiting for you.</p>
     <a class="btn btn-ghost mt-8" href="08-calendar.html"><i data-lucide="calendar-days"></i>See the calendar</a>
     <span class="mnote">Empty state: the hexagon draws its tick (stroke 480 ms) and gently bobs once.</span>
   </div>
@@ -107,7 +104,7 @@
     $('#n-waiting').textContent = all.filter((p) => p.status === 'review' && !p.changes).length;
     $('#n-changes').textContent = all.filter((p) => p.status === 'review' && p.changes).length;
     const w = all.filter((p) => p.status === 'review').length;
-    $('#sub').textContent = w ? `${w} post${w > 1 ? 's are' : ' is'} waiting. Approve here or on Telegram, whichever is closer.` : 'Nothing is waiting. Nice work.';
+    $('#sub').textContent = w ? `${w} post${w > 1 ? 's are' : ' is'} waiting. Approve here or on Telegram.` : 'Nothing is waiting.';
     $$('.nav-item[href="12-approvals.html"] .count, .bottom-nav a[href="12-approvals.html"] .count').forEach((c) => { c.textContent = w; c.style.display = w ? '' : 'none'; });
   }
   function renderList(pickFirst) {
@@ -131,58 +128,51 @@
   $('#selall').onclick = () => { const L = list().filter((p) => p.status === 'review'); if (sel.size === L.length) sel.clear(); else L.forEach((p) => sel.add(p.id)); setTimeout(renderList); };
   $('#bulk-approve').onclick = () => { const n = sel.size; sel.forEach((id) => store.setStatus(id, 'approved', ME)); sel.clear(); renderList(true); WF.toast(n + ' posts approved'); };
 
-  const capFor = (p, pid) => WF.esc(WF.caption(p, capLang)) + (pid === 'instagram' ? ' <span class="tags">' + M.workspace.hashtags.slice(0, 3).join(' ') + '</span>' : '');
+  const capFor = (p, pid) => WF.esc(WF.caption(p, capLang)) + (WF.plat(pid).hashtagsAdvised ? ' <span class="tags">' + M.workspace.hashtags.slice(0, Math.min(3, WF.plat(pid).hashtagsAdvised)).join(' ') + '</span>' : '');
   function preview(p, pid) {
     const pl = WF.plat(pid), tall = p.format === 'reel' || p.format === 'story';
     const cap = capFor(p, pid);
-    return `<div class="pv"><div class="pv-head"><span class="ws-logo" style="background:${M.workspace.color};width:30px;height:30px;font-size:11px;border-radius:50%">FS</span><div class="grow"><div class="who">${who(pid)}</div><div class="sub">${when(p.at)} · ${WF.FORMAT[p.format][0]}</div></div>${pf(pid)}</div>
-      ${p.format === 'text' ? '' : `<div class="pv-media" style="aspect-ratio:${tall ? '9/14' : pid === 'instagram' ? '4/5' : '1/1'}"><img src="${WF.postImg(p)}" alt="" style="width:100%;height:100%;object-fit:cover">${p.format === 'carousel' ? '<span class="badge" style="position:absolute;top:10px;right:10px;background:rgb(0 0 0/.55);color:#fff">1/4</span>' : ''}${tall ? `<span style="position:absolute;inset:0;display:grid;place-items:center"><span style="width:52px;height:52px;border-radius:50%;background:rgb(0 0 0/.45);display:grid;place-items:center;color:#fff">${ic('play')}</span></span>` : ''}</div>`}
+    return `<div class="pv"><div class="pv-head"><span class="ws-logo" style="background:${M.workspace.color};width:30px;height:30px;font-size:11px;border-radius:50%">${WF.esc(M.workspace.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><div class="grow"><div class="who">${who(pid)}</div><div class="sub">${when(p.at)} · ${WF.FORMAT[p.format][0]}</div></div>${pf(pid)}</div>
+      ${p.format === 'text' ? '' : `<div class="pv-media" style="aspect-ratio:${tall ? '9/14' : (WF.plat(pid).ratios || []).includes('4:5') ? '4/5' : '1/1'}"><img src="${WF.postImg(p)}" alt="" style="width:100%;height:100%;object-fit:cover">${p.format === 'carousel' ? '<span class="badge" style="position:absolute;top:10px;right:10px;background:rgb(0 0 0/.55);color:#fff">1/4</span>' : ''}${tall ? `<span style="position:absolute;inset:0;display:grid;place-items:center"><span style="width:52px;height:52px;border-radius:50%;background:rgb(0 0 0/.45);display:grid;place-items:center;color:#fff">${ic('play')}</span></span>` : ''}</div>`}
       <div class="pv-actions">${ic('heart', 'ic-20')}${ic('message-circle', 'ic-20')}${ic('send', 'ic-20')}</div>
       <div class="pv-cap" data-pid="${pid}">${cap}</div></div>`;
   }
   function renderDetail() {
     const d = $('#detail');
-    if (!cur) { d.innerHTML = `<div class="empty" style="padding:80px 24px"><svg class="art" viewBox="0 0 96 80"><path d="M48 8l24 13.9v27.7L48 63.5 24 49.6V21.9z" fill="var(--ok-t)" stroke="var(--ok)" stroke-width="2"/><path d="M37 36l8 8 14-16" fill="none" stroke="var(--ok)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>All caught up 🎉</h3><p>Next up: “Fast, free shipping” publishes tomorrow at 13:00.</p><a class="btn btn-ghost mt-8" href="08-calendar.html">See the calendar</a></div>`; return; }
+    if (!cur) { d.innerHTML = `<div class="empty" style="padding:80px 24px"><svg class="art" viewBox="0 0 96 80"><path d="M48 8l24 13.9v27.7L48 63.5 24 49.6V21.9z" fill="var(--ok-t)" stroke="var(--ok)" stroke-width="2"/><path d="M37 36l8 8 14-16" fill="none" stroke="var(--ok)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>All caught up 🎉</h3><p>Nothing is waiting for you.</p><a class="btn btn-ghost mt-8" href="08-calendar.html">See the calendar</a></div>`; return; }
     const p = post(cur), L = list(), i = L.findIndex((x) => x.id === cur);
     const qc = M.qualityChecks[p.id] || [{ k: 'Price matches the product', s: 'pass' }, { k: 'Product photo is unchanged', s: 'pass' }, { k: 'Ratio fits every platform', s: 'pass' }, { k: 'No banned words', s: 'pass' }, { k: 'Tone: friendly', s: 'pass' }];
-    const evs = store.events().filter((e) => e.post === p.id).map((e) => ({ at: e.at, who: e.who, where: e.where, what: e.what }))
-      .concat(M.audit.filter((a) => a.what.includes(p.title)));
-    const base = p.id === 'c08' ? [] : [{ at: 'Sun 21:00', who: 'ContentBee AI', where: 'AI', what: 'Created this post from the Summer Collection plan' }];
     d.innerHTML = `
       <div class="mob-nav" style="padding:14px 16px 0"><button class="btn btn-ghost btn-sm" data-step="-1" ${i <= 0 ? 'disabled' : ''}>${ic('chevron-left', 'ic-16')}Previous</button><span class="small muted">${i + 1} of ${L.length}</span><button class="btn btn-ghost btn-sm" data-step="1" ${i >= L.length - 1 ? 'disabled' : ''}>Next${ic('chevron-right', 'ic-16')}</button></div>
       <div style="padding:20px 20px 0" class="row between top wrap gap-12">
         <div style="min-width:0"><div class="row gap-8 wrap">${statusBadge(p.status, p.changes)}${p.campaign ? `<span class="badge brand">${p.step} · ${WF.esc((M.campaigns.find((c) => c.id === p.campaign) || {}).name || '')}</span>` : ''}<span class="small muted">${WF.FORMAT[p.format][0]} · ${when(p.at)}</span></div>
           <h2 class="h3 mt-8" style="font-size:24px">${p.title}</h2>
-          <div class="small muted mt-4">${p.product ? 'Product: ' + WF.product(p.product).name + ' · ' + WF.money(WF.product(p.product).price) : 'No product'} · made by ContentBee AI</div></div>
-        <div class="row gap-12">${ring(p.score, 'lg')}<div class="small"><b>Quality ${p.score}</b><br><span class="muted">${p.score >= 90 ? 'Ready to go' : p.score >= 80 ? 'Check the warnings' : 'Fix before approving'}</span></div></div>
+          <div class="small muted mt-4">${p.product ? 'Product: ' + WF.product(p.product).name + ' · ' + WF.money(WF.product(p.product).price) : 'No product'}</div></div>
+        <div class="row gap-12">${ring(p.score, 'lg')}<div class="small"><b>Quality ${p.score}</b><br><span class="muted">${p.score >= 90 ? 'Ready to go' : p.score >= 80 ? 'Check warnings' : 'Fix first'}</span></div></div>
       </div>
       ${p.issues ? `<div class="alert danger" style="margin:16px 20px 0"><i data-lucide="octagon-alert"></i><div class="alert-body small"><b>${editor ? editor.name.split(' ')[0] : 'Your team'} asked for changes:</b> ${p.issues.join(' · ')}.</div></div>` : ''}
       <div class="detail-grid" style="padding:20px">
         <div style="min-width:0">
           <div class="row between wrap mb-8" style="gap:8px"><div class="small muted" style="font-weight:600">How it will look · ${p.platforms.length} version${p.platforms.length > 1 ? 's' : ''}</div>${WF.captionLangs().length > 1 ? `<div class="seg" data-tabs="caplang" aria-label="Caption language">${WF.captionLangs().map((l) => `<button data-tab="${l.code}" class="${l.code === capLang ? 'is-on' : ''}" title="${l.name} caption">${l.native}</button>`).join('')}</div>` : ''}</div>
           <div class="versions">${p.platforms.map((x) => preview(p, x)).join('')}</div>
-          <span class="mnote">Preview frames: image fades in over a shimmer (320 ms). Carousel dots and reel play button are tappable in F3.</span>
+          <span class="mnote">Preview frames: image fades in over a shimmer (320 ms).</span>
         </div>
         <div class="col gap-16">
           <div class="well"><div class="row between mb-8"><b class="small">Quality check</b><a class="micro" style="color:var(--brand-text);font-weight:600" href="10-editor.html${p.id !== 'c08' ? '?id=' + p.id : ''}">Details</a></div>
             <div class="checklist">${qc.map((c) => `<div class="ci ${c.s}" style="padding:5px 2px;font-size:13px"><span class="st">${ic(c.s === 'pass' ? 'check' : c.s === 'warn' ? 'minus' : 'x')}</span><span class="grow">${c.k}${c.note ? `<br><span class="micro muted">${c.note}</span>` : ''}</span></div>`).join('')}</div></div>
-          <div><b class="small">Activity</b>
-            <div class="tl mt-8">${base.concat(evs).slice(0, 5).map((e) => `<div class="ev ${e.where === 'Telegram' ? 'tg' : e.where === 'AI' || e.where === 'Autopilot' ? 'ai' : ''}"><b>${e.who}</b> ${e.what.replace(/“.*?”/, 'this post')}<br><span class="micro muted">${e.at} · ${e.where === 'Telegram' ? 'via Telegram' : e.where === 'AI' ? 'AI' : 'in the app'}</span></div>`).join('') || '<div class="ev micro muted">No activity yet</div>'}</div></div>
         </div>
       </div>
       <div class="reasons" id="reasons" style="padding:0 20px 16px">
-        <div class="well"><b class="small">What's wrong? <span class="muted" style="font-weight:400">This teaches the AI for next time.</span></b>
+        <div class="well"><b class="small">What's wrong? <span class="muted" style="font-weight:400">The AI learns from it.</span></b>
           <div class="row wrap mt-12">${['Wrong product', 'Tone', 'Image', 'Timing', 'Price or offer', 'Other'].map((r) => `<button class="chip" data-toggle>${r}</button>`).join('')}</div>
-          <textarea class="textarea mt-12" placeholder="Optional: tell the AI what to change, e.g. “use the mint colour photo”" style="min-height:70px"></textarea>
           <div class="row mt-12" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" id="rej-cancel">Cancel</button><button class="btn btn-danger btn-sm" id="rej-send">Reject and send back</button></div></div>
         <span class="mnote">Reason chips expand in place (200 ms enter); picked chips fill ink (140 ms).</span>
       </div>
       ${p.status === 'review' ? `<div class="action-bar">
         ${p.changes ? `<a class="btn btn-primary" href="10-editor.html?id=${p.id}">${ic('wrench')}Fix in editor</a>` : `<button class="btn btn-primary" id="approve">${ic('check')}Approve</button>`}
         <a class="btn btn-ghost" href="10-editor.html${p.id !== 'c08' ? '?id=' + p.id : ''}">${ic('pen-line')}Edit</a>
-        <button class="btn btn-ghost hide-m" data-toast="Making a new image… (about 20 s)" data-icon="image-plus">${ic('image-plus')}New image</button>
         <button class="btn btn-danger-ghost" id="reject">${ic('x')}Reject</button>
-        <span class="grow hide-m"></span><span class="micro muted hide-m">Shortcuts: A approve · E edit · R reject · J/K next</span></div>`
+</div>`
       : `<div class="action-bar"><span class="badge teal"><span class="dot"></span>Approved</span><span class="small muted grow">Publishes ${when(p.at).toLowerCase()}.</span><button class="btn btn-ghost btn-sm" data-toast="Moved back to review" data-icon="undo-2">Undo approval</button></div>`}`;
     WF.icons();
     const a = $('#approve'); if (a) a.onclick = approve;
@@ -200,7 +190,7 @@
 
   // handled on Telegram banner
   const tg = store.events().find((e) => e.where === 'Telegram');
-  if (tg) $('#tg-banner').innerHTML = `<div class="alert info mb-16"><i data-lucide="send"></i><div class="alert-body small"><b>${tg.what} on Telegram</b> · ${tg.at}. The list below is up to date.</div><button class="btn btn-quiet btn-sm" onclick="this.closest('.alert').remove()">Dismiss</button></div>`;
+  if (tg) $('#tg-banner').innerHTML = `<div class="alert info mb-16"><i data-lucide="send"></i><div class="alert-body small"><b>${tg.what} on Telegram</b> · ${tg.at}</div><button class="btn btn-quiet btn-sm" onclick="this.closest('.alert').remove()">Dismiss</button></div>`;
   renderList(true);
   WF.boot();
 </script>

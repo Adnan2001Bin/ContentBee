@@ -6,9 +6,6 @@
 <link rel="stylesheet" href="assets/wf.css">
 <script src="assets/vendor/lucide.min.js"></script><script src="assets/mock.js"></script><script src="assets/wf.js"></script>
 <style>
-  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-bottom: 20px; font-size: 12.5px; color: var(--muted); }
-  .legend > span { display: inline-flex; align-items: center; gap: 8px; }
-
   /* run again */
   .run-card { display: grid; grid-template-columns: auto minmax(0, 1fr) 260px; gap: 24px; align-items: center; margin-bottom: 16px; overflow: hidden; position: relative; animation: runIn var(--d-slow) var(--e-enter); }
   @keyframes runIn { from { opacity: 0; transform: translateY(-8px); } }
@@ -33,61 +30,26 @@
   .countdown b { font: 700 56px/1 var(--f-display); letter-spacing: -0.03em; }
   .mult { display: inline-flex; align-items: center; gap: 4px; font: 700 14px/1 var(--f-text); color: var(--ok-ink); background: var(--ok-t); padding: 4px 8px; border-radius: 7px; }
 
-  .rtabs { margin: 28px 0 20px; }
-  .tab .count { height: 18px; min-width: 18px; font-size: 10.5px; } .tab:not(.is-on) .count { background: var(--sunken); color: var(--ink-2); }
-
   /* findings */
-  .fgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .find { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 20px; animation: fIn var(--d-slower) var(--e-enter) backwards; animation-delay: calc(var(--i, 0) * 50ms); }
+  .flist { display: flex; flex-direction: column; }
+  .find { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); animation: fIn var(--d-slower) var(--e-enter) backwards; animation-delay: calc(var(--i, 0) * 50ms); }
+  .find:first-child { border-top: 0; padding-top: 0; }
+  .find .rl { width: 128px; flex-shrink: 0; }
   @keyframes fIn { from { opacity: 0; transform: translateY(10px); } }
-  .find .src { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding-top: 10px; border-top: 1px dashed var(--line); margin-top: auto; }
-  .find .src svg { width: 13px !important; height: 13px !important; flex-shrink: 0; }
-  .conf { font-size: 11.5px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
-  .conf .bars { display: inline-flex; gap: 2px; align-items: flex-end; } .conf .bars i { width: 3px; border-radius: 2px; background: var(--line-strong); }
-  .conf .bars i:nth-child(1) { height: 5px; } .conf .bars i:nth-child(2) { height: 8px; } .conf .bars i:nth-child(3) { height: 11px; }
-  .conf .bars i.on { background: var(--ink-2); }
   .find.is-flash { animation: flash 1.2s var(--e-standard); }
+  .find .use { min-width: 124px; justify-content: center; }
   .use.is-on { background: var(--ok-t); color: var(--ok-ink); border-color: transparent; }
-
-  /* competitor table */
-  .ctable td { vertical-align: middle; } .ctable .nw { white-space: nowrap; }
-  .ctable .you td { background: var(--brand-tint); }
-  .ctable .av { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font: 700 12px/1 var(--f-display); color: #fff; flex-shrink: 0; }
-  .pw { display: inline-flex; align-items: center; gap: 8px; } .pw .meter { width: 70px; height: 6px; }
-
-  /* seasonal timeline */
-  .tl { position: relative; padding: 52px 0 8px; }
-  .tl-track { position: relative; height: 6px; border-radius: 6px; background: var(--sunken); }
-  .tl-track .past { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--line-strong); }
-  .tl-months { display: flex; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--faint); }
-  .tl-now { position: absolute; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--ink); }
-  .tl-now::after { content: ''; width: 2px; height: 30px; background: var(--ink); border-radius: 2px; }
-  .tl-pin { position: absolute; top: 44px; transform: translateX(-50%); width: 22px; height: 24px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: grid; place-items: center; color: #fff; }
-  .tl-pin svg { width: 12px !important; height: 12px !important; stroke-width: 2.4; }
-  .tl-pin.pulse { animation: pinPulse 2s var(--e-standard) infinite; }
-  @keyframes pinPulse { 50% { transform: translateX(-50%) scale(1.15); } }
-  .tl-pin.span-pin { clip-path: none; height: 6px; top: 52px; border-radius: 6px; transform: none; opacity: .35; }
-  .ev-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
-  .ev { display: flex; gap: 14px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); }
-  .ev .date { width: 56px; flex-shrink: 0; border-radius: 12px; overflow: hidden; text-align: center; border: 1px solid var(--line); background: var(--surface); }
-  .ev .date .m { font: 700 10.5px/1 var(--f-text); letter-spacing: .06em; text-transform: uppercase; padding: 5px 0; color: #fff; }
-  .ev .date .d { font: 700 24px/1 var(--f-display); padding: 7px 0 8px; }
 
   .why-chart { padding: 14px; border-radius: var(--r-md); background: var(--sunken); }
   .src-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .src-item:first-child { border-top: 0; }
 
-  @media (max-width: 1100px) { .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hero { grid-template-columns: 1fr; } .run-card { grid-template-columns: auto 1fr; } .run-card .run-meter { grid-column: 1 / -1; } }
+  @media (max-width: 1100px) { .hero { grid-template-columns: minmax(0, 1fr); } .run-card { grid-template-columns: auto 1fr; } .run-card .run-meter { grid-column: 1 / -1; } }
   @media (max-width: 760px) {
-    .fgrid { grid-template-columns: minmax(0, 1fr); }
+    .find { flex-wrap: wrap; gap: 8px; } .find .rl { width: auto; } .find .grow { flex-basis: 100%; order: -1; } .find [data-why] { margin-left: auto; } .find .use { min-width: 0; }
+    #te-camp { max-width: 100%; white-space: normal; height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; text-align: left; }
     .hero { padding: 22px; gap: 20px; } .hero h2 { font-size: 23px; line-height: 29px; }
     .countdown b { font-size: 44px; }
-    .rtabs { margin: 22px -16px 16px; padding: 0 8px; }
-    .ev-cards { grid-template-columns: 1fr; }
-    .ctable-wrap { overflow-x: auto; margin: 0 -24px; padding: 0 24px; }
-    .ctable { min-width: 640px; }
-    .legend { gap: 8px 14px; }
-    .legend .lg-txt { display: none; }
     .run-card { grid-template-columns: 1fr; gap: 14px; } .run-card .hex-loader { display: none; }
   }
 </style>
@@ -98,18 +60,11 @@
     <div>
       <div class="eyebrow" id="r-eyebrow">Research · week 15</div>
       <h1 class="page-title mt-4">What's working for shops like yours this week</h1>
-      <p class="sub" id="updated">Updated 2 h ago from 6 sources · runs again every Monday at 06:00</p>
+      <p class="sub" id="updated">Updated 2 h ago · runs every Monday</p>
     </div>
     <div class="row wrap">
-      <a class="btn btn-ghost" href="08-calendar.html"><i data-lucide="calendar-days"></i>See the plan</a>
       <button class="btn btn-ink" id="run"><i data-lucide="refresh-cw"></i>Run again</button>
     </div>
-  </div>
-
-  <div class="legend" data-when="default loading">
-    <span><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span><span class="lg-txt">from real numbers we checked</span></span>
-    <span><span class="rlabel estimated"><i data-lucide="gauge"></i>Estimated</span><span class="lg-txt">counted from a sample, could be off</span></span>
-    <span><span class="rlabel ai"><i data-lucide="sparkles"></i>AI suggestion</span><span class="lg-txt">an idea worth testing, not a fact</span></span>
   </div>
 
   <!-- run-again working card -->
@@ -124,7 +79,7 @@
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="cloud-off"></i></span>
     <h3 class="section-title">This week's research couldn't finish</h3>
-    <p class="muted small" style="max-width:420px">One source (Google Trends) didn't answer. Your plan still uses last week's research, so nothing breaks. We'll try again in 1 hour.</p>
+    <p class="muted small" style="max-width:420px">Your plan still uses last week's research. We'll retry in 1 hour.</p>
     <div class="row mt-8"><button class="btn btn-ink" id="run-err"><i data-lucide="rotate-cw"></i>Try again now</button><a class="btn btn-ghost" href="?state=default">Show last week's results</a></div>
   </div>
 
@@ -133,7 +88,7 @@
     <div class="empty" style="padding:56px 24px">
       <svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><circle cx="46" cy="29" r="8" fill="none" stroke="var(--ink-2)" stroke-width="2"/><path d="M52 35l6 6" stroke="var(--ink-2)" stroke-width="2.4" stroke-linecap="round"/><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
       <h3>Your first research runs tonight</h3>
-      <p>We look at trends in your region, shops like yours and your own results, then tell you what to post. It takes about a minute.</p>
+      <p>Trends, similar shops and your results, turned into post ideas.</p>
       <button class="btn btn-primary mt-8" id="run-empty"><i data-lucide="telescope"></i>Run it now</button>
     </div>
   </div>
@@ -144,8 +99,7 @@
       <div class="col gap-4">
         <div class="row wrap"><span class="eyebrow">Top opportunity</span><span id="top-label"></span></div>
         <h2 id="top-title"></h2>
-        <p class="small muted mt-4 row gap-4" id="top-src"></p>
-        <div class="small mt-16" style="font-weight:600">Post ideas from this</div>
+        <div class="small mt-16" style="font-weight:600">Post ideas</div>
         <div class="row wrap mt-4" id="ideas" style="gap:8px"></div>
         <div class="row wrap mt-24" style="gap:10px">
           <button class="btn btn-primary btn-lg" id="add-top"><i data-lucide="calendar-plus"></i>Add 3 posts to the plan</button>
@@ -157,46 +111,16 @@
         <div class="row between"><span class="small muted" id="te-name"></span><span class="badge danger" id="te-badge"><span class="dot"></span>Seasonal</span></div>
         <div class="countdown"><b class="tnum" id="te-days"></b><span class="muted">days to go</span></div>
         <div><div class="row between small"><span id="te-search"></span><span class="mult"><i data-lucide="trending-up" class="ic-16"></i><span id="te-mult"></span></span></div>
-          <div class="mt-8" id="top-spark"></div>
-          <div class="row between micro muted"><span>9 Feb</span><span>this week</span></div></div>
+          <div class="mt-8" id="top-spark"></div></div>
         <a class="btn btn-ghost btn-sm" id="te-camp" href="09-campaigns.html" style="align-self:flex-start"><i data-lucide="megaphone" class="ic-16"></i><span></span></a>
       </div>
     </section>
 
-    <div class="tabs rtabs" data-tabs="research" role="tablist" id="rtabs"></div>
-
-    <!-- findings -->
-    <div class="row between mb-16"><h2 class="section-title" id="f-title">All findings</h2><span class="small muted" id="f-count"></span></div>
-    <div class="fgrid" id="findings"></div>
-    <span class="mnote">Tab change filters the cards: leaving cards fade (140 ms), new ones rise 10 px with a 50 ms stagger (480 ms, ease-enter). “Use in plan” flips to a green “In plan ✓” (140 ms).</span>
-
-    <div class="bento mt-24">
-      <!-- competitors -->
-      <section class="card pad-lg span-12" data-show="overview competitors">
-        <div class="card-head"><div><h2 class="section-title">Competitor snapshot</h2><p class="micro muted">Last 4 weeks · public posts only</p></div><span class="rlabel estimated"><i data-lucide="gauge"></i>Estimated</span></div>
-        <div class="ctable-wrap"><table class="table ctable" id="ctable"></table></div>
-        <div class="row between mt-16 wrap"><span class="small muted">Your numbers come from your own insights and are verified.</span><a class="btn btn-quiet btn-sm" href="06-brand.html?tab=competitors">Edit competitors<i data-lucide="arrow-right" class="ic-16"></i></a></div>
-      </section>
-      <!-- mix -->
-      <section class="card pad-lg span-4" data-show="overview trends">
-        <div class="card-head"><div><h2 class="section-title">Suggested content mix</h2><p class="micro muted">For the next 2 weeks</p></div><span class="rlabel ai"><i data-lucide="sparkles"></i>AI</span></div>
-        <div id="mix" data-skel></div>
-        <p class="small muted mt-16">More styling posts than last month (25% vs 15%), because styling reels reach 2.1× more people.</p>
-        <span class="mnote">Donut segments draw in clockwise (700 ms, ease-enter) when the card enters the screen.</span>
-      </section>
-      <!-- audience heatmap -->
-      <section class="card pad-lg span-12" data-show="audience">
-        <div class="card-head"><div><h2 class="section-title">When your audience is online</h2><p class="micro muted">Last 8 weeks · darker means more people active</p></div><div class="row"><div class="seg" id="heat-plat"></div><span class="rlabel verified"><i data-lucide="badge-check"></i>Verified</span></div></div>
-        <div id="heat" style="overflow-x:auto"></div>
-      </section>
-      <!-- seasonal -->
-      <section class="card pad-lg span-8" data-show="overview seasonal">
-        <div class="card-head"><div><h2 class="section-title">Coming up</h2><p class="micro muted">Festivals and dates that change what people buy</p></div><a class="btn btn-quiet btn-sm" href="08-calendar.html">Calendar<i data-lucide="arrow-right" class="ic-16"></i></a></div>
-        <div class="tl" id="tl"></div>
-        <div class="ev-cards" id="events"></div>
-        <span class="mnote">The next event's pin breathes (2 s loop). Hovering an event card highlights its pin.</span>
-      </section>
-    </div>
+    <section class="card pad-lg mt-24">
+      <div class="card-head"><h2 class="section-title">This week's findings</h2><span class="small muted" id="f-count"></span></div>
+      <div class="flist" id="findings"></div>
+      <span class="mnote">Rows rise 10 px with a 50 ms stagger (480 ms, ease-enter). “Use in plan” flips to a green “In plan ✓” (140 ms).</span>
+    </section>
   </div>
   <p class="mnote">Page enter: content fades up 6 px (200 ms). Loading: hero, cards and charts show brand-tinted shimmer skeletons in their own shapes.</p>
 
@@ -210,7 +134,7 @@
 
 <script>
   WF.mountShell('07-research');
-  const { M, $, $$, ic, pf, esc } = WF;
+  const { M, $, $$, ic, esc } = WF;
   const R = M.research;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const camp = (id) => M.campaigns.find((c) => c.id === id);
@@ -218,9 +142,6 @@
   const MULT = ((R.top.title.match(/([\d.]+)×/) || [])[1] || '2') + '×';
   const TREND = [12, 13, 12, 14, 16, 20, 25, 31];
   const used = new Set(['r4']);
-  const TABS = [['overview', 'Overview'], ['trends', 'Trends'], ['competitors', 'Competitors'], ['audience', 'Audience'], ['seasonal', 'Seasonal']];
-  const startTab = WF.qs.get('tab') || 'overview';
-  let tab = startTab;
 
   // hero (region + seasonal event come from the mock research, never hard-coded)
   $('#r-eyebrow').textContent = `Research · week ${R.week} · ${R.region}`;
@@ -233,71 +154,24 @@
   else { $('#te-camp').href = '09-campaigns.html?new=1'; $('#te-camp span').textContent = 'Create a campaign for it'; }
   $('#top-label').innerHTML = WF.rlabel(R.top.label);
   $('#top-title').textContent = R.top.title;
-  $('#top-src').innerHTML = ic('link-2', 'ic-16') + R.top.source;
   $('#ideas').innerHTML = R.top.ideas.map((t, i) => `<button class="idea" data-idea="${i}"><span>${esc(t)}</span><span class="plus">${ic('plus', 'ic-16')}</span></button>`).join('');
   $('#top-spark').innerHTML = WF.spark(TREND, 'var(--ok)', 320, 56).replace('width="320"', 'width="100%" preserveAspectRatio="none"');
   $('#ideas').addEventListener('click', (e) => { const b = e.target.closest('[data-idea]'); if (!b) return; const on = b.classList.toggle('is-on'); b.querySelector('.plus').innerHTML = ic(on ? 'check' : 'plus', 'ic-16'); WF.icons(); if (on) WF.toast('Added “' + b.textContent.trim() + '” to the plan', 'calendar-plus'); });
   $('#add-top').addEventListener('click', () => { $$('#ideas .idea').forEach((b) => { b.classList.add('is-on'); b.querySelector('.plus').innerHTML = ic('check', 'ic-16'); }); WF.icons(); WF.toast('3 posts added for 10–14 Apr. <a href="08-calendar.html" style="text-decoration:underline;margin-left:4px">See calendar</a>', 'calendar-plus'); });
 
-  // tabs
-  const countFor = (k) => k === 'overview' ? R.findings.length : R.findings.filter((f) => f.tab.toLowerCase() === k).length;
-  $('#rtabs').innerHTML = TABS.map(([k, l]) => `<button class="tab ${k === tab ? 'is-on' : ''}" data-tab="${k}">${l}<span class="count">${countFor(k)}</span></button>`).join('');
-
   // findings
-  const CONF = { High: 3, Medium: 2, 'Try it': 1 };
   function drawFindings() {
-    const L = tab === 'overview' ? R.findings : R.findings.filter((f) => f.tab.toLowerCase() === tab);
-    $('#f-title').textContent = tab === 'overview' ? 'All findings' : TABS.find((t) => t[0] === tab)[1] + ' findings';
+    const L = R.findings;
     $('#f-count').textContent = L.length + ' this week';
-    $('#findings').innerHTML = L.map((f, i) => `<article class="card find lift" style="--i:${i}" data-skel data-f="${f.id}">
-        <div class="row between">${WF.rlabel(f.label)}<span class="conf" title="How sure we are"><span class="bars">${[1, 2, 3].map((n) => `<i class="${n <= CONF[f.conf] ? 'on' : ''}"></i>`).join('')}</span>${f.conf === 'Try it' ? 'Worth a try' : f.conf + ' confidence'}</span></div>
-        <div class="card-title" style="font-size:16px;line-height:23px">${esc(f.title)}</div>
-        <p class="small muted">${esc(f.detail)}</p>
-        <div class="src">${ic('link-2')}<span class="truncate">${esc(f.source)}</span><span class="badge" style="height:20px;margin-left:auto;font-size:11px">${f.tab}</span></div>
-        <div class="row"><button class="btn btn-quiet btn-sm" data-why="${f.id}">${ic('help-circle', 'ic-16')}Why?</button><button class="btn btn-ghost btn-sm use ${used.has(f.id) ? 'is-on' : ''}" data-use="${f.id}" style="margin-left:auto">${used.has(f.id) ? ic('check', 'ic-16') + 'In plan' : ic('calendar-plus', 'ic-16') + 'Use in plan'}</button></div>
-      </article>`).join('');
-    $$('[data-show]').forEach((s) => { s.hidden = !s.dataset.show.split(' ').includes(tab); s.style.gridColumn = tab === 'overview' ? '' : 'span 12'; });
+    $('#findings').innerHTML = L.map((f, i) => `<div class="find" style="--i:${i}" data-skel data-f="${f.id}">
+        <span class="rl">${WF.rlabel(f.label)}</span>
+        <span class="grow small" style="font-weight:600;min-width:0">${esc(f.title)}</span>
+        <button class="btn btn-quiet btn-sm" data-why="${f.id}" aria-label="Why?">${ic('help-circle', 'ic-16')}<span class="hide-m">Why?</span></button>
+        <button class="btn btn-ghost btn-sm use ${used.has(f.id) ? 'is-on' : ''}" data-use="${f.id}">${used.has(f.id) ? ic('check', 'ic-16') + 'In plan' : ic('calendar-plus', 'ic-16') + 'Use in plan'}</button>
+      </div>`).join('');
     WF.icons();
   }
-  document.addEventListener('wf:tab', (e) => { if (e.detail.group !== 'research') return; tab = e.detail.tab; drawFindings(); });
-  function use(id) { if (used.has(id)) { used.delete(id); WF.toast('Removed from the plan', 'undo-2'); } else { used.add(id); WF.toast('Added to next week’s plan. The AI will draft the posts tonight.', 'calendar-plus'); } drawFindings(); }
-
-  // competitor table
-  const CC = ['#2F7FE0', '#E36B00', '#0F9B8E'];
-  const maxW = Math.max(...R.competitors.map((c) => c.perWeek));
-  $('#ctable').innerHTML = `<thead><tr><th>Shop</th><th>Posts a week</th><th>Top formats</th><th>Themes</th><th style="text-align:right">Followers</th><th style="text-align:right">Engagement</th></tr></thead><tbody>
-    ${R.competitors.map((c, i) => `<tr data-skel><td><div class="row gap-12"><span class="av" style="background:${CC[i]}">${c.name.split(' ').map((w) => w[0]).join('')}</span><div><div style="font-weight:600">${c.name}</div><div class="micro muted">${c.handle}</div></div></div></td>
-      <td><span class="pw"><span class="tnum" style="font-weight:600;width:14px">${c.perWeek}</span><span class="meter"><span style="--v:${c.perWeek / maxW * 100}%;background:var(--info)"></span></span></span></td><td class="small nw">${c.formats}</td><td class="small muted">${c.themes}</td><td class="tnum" style="text-align:right">${c.followers}</td><td class="tnum" style="text-align:right">${c.er}</td></tr>`).join('')}
-    <tr class="you"><td><div class="row gap-12"><span class="av" style="background:${M.workspace.color}">${M.workspace.initials}</span><div><div style="font-weight:600">You</div><div class="micro muted">${M.workspace.name}</div></div></div></td>
-      <td><span class="pw"><span class="tnum" style="font-weight:600;width:14px">5</span><span class="meter"><span style="--v:${5 / maxW * 100}%"></span></span></span></td><td class="small nw">Images 40% · Reels 30%</td><td class="small muted">Product, styling</td><td class="tnum" style="text-align:right">27.7K</td><td class="tnum" style="text-align:right;font-weight:600">4.6% <span class="rlabel verified" style="height:18px;padding:0 5px">${ic('badge-check')}</span></td></tr></tbody>`;
-
-  // mix donut
-  $('#mix').innerHTML = WF.donut(R.mix, ['var(--brand)', 'var(--ai)', 'var(--teal)', 'var(--info)', 'var(--slate)'], 140);
-
-  // heatmap (platforms from the registry)
-  const EN = WF.enabledPlatforms();
-  let heatP = EN[EN.length - 1].id;
-  const drawHeat = () => { $('#heat-plat').innerHTML = EN.map((p) => `<button class="${p.id === heatP ? 'is-on' : ''}" data-hp="${p.id}">${pf(p.id)}${p.name}</button>`).join(''); $('#heat').innerHTML = `<div style="min-width:640px">${WF.heatmap(M.analytics.bestTime[heatP])}</div>`; };
-  $('#heat-plat').addEventListener('click', (e) => { const b = e.target.closest('[data-hp]'); if (!b) return; heatP = b.dataset.hp; drawHeat(); WF.icons(); });
-  drawHeat();
-
-  // seasonal timeline
-  const T0 = new Date('2026-04-01'), T1 = new Date('2026-06-01'), NOW = new Date(M.NOW.slice(0, 10));
-  const pos = (d) => ((new Date(d) - T0) / (T1 - T0) * 100).toFixed(2) + '%';
-  const COL = { danger: 'var(--danger)', teal: 'var(--teal)' };
-  $('#tl').innerHTML = `<div class="tl-now" style="left:${pos(NOW)}">Today</div>
-    <div class="tl-track"><span class="past" style="width:${pos(NOW)}"></span></div>
-    ${R.events.map((e, i) => `<span class="tl-pin ${i === 0 ? 'pulse' : ''}" data-ev="${i}" style="left:${pos(e.date)};background:${COL[e.color]}" title="${e.name}">${ic(e.campaign ? 'gift' : 'calendar-heart')}</span>`).join('')}
-    <div class="tl-months"><span>April</span><span>May</span><span>June</span></div>`;
-  // event note: the matching seasonal finding's detail (falls back to the event idea)
-  const evNote = (e) => { const f = R.findings.find((x) => x.tab === 'Seasonal' && x.title.includes(e.name)); return f ? f.detail : e.idea; };
-  $('#events').innerHTML = R.events.map((e, i) => { const d = new Date(e.date);
-    return `<div class="ev" data-ev-card="${i}"><div class="date"><div class="m" style="background:${COL[e.color]}">${MONTHS[d.getMonth()]}</div><div class="d tnum">${d.getDate()}</div></div>
-      <div class="grow" style="min-width:0"><div class="row between wrap" style="gap:6px"><div class="card-title">${e.name}</div><span class="badge ${e.color}">${e.when}</span></div>
-        <p class="small muted mt-4">${esc(evNote(e))}</p>
-        <div class="row wrap mt-12" style="gap:8px"><span class="micro muted row gap-4">${ic('sparkles', 'ic-16')}${e.idea}</span>
-        ${e.campaign ? `<a class="btn btn-ink btn-sm" href="09-campaigns.html?id=${e.campaign}" style="margin-left:auto">Open campaign</a>` : `<a class="btn btn-ghost btn-sm" href="09-campaigns.html?new=1" style="margin-left:auto">${ic('plus', 'ic-16')}Create campaign</a>`}</div></div></div>`; }).join('');
-  $('#events').addEventListener('mouseover', (e) => { const c = e.target.closest('[data-ev-card]'); $$('.tl-pin[data-ev]').forEach((p) => p.style.outline = ''); if (c) { const p = $(`.tl-pin[data-ev="${c.dataset.evCard}"]`); p.style.transform = 'translateX(-50%) scale(1.25)'; setTimeout(() => p.style.transform = '', 400); } });
+  function use(id) { if (used.has(id)) { used.delete(id); WF.toast('Removed from the plan', 'undo-2'); } else { used.add(id); WF.toast('Added to next week’s plan', 'calendar-plus'); } drawFindings(); }
 
   // why drawer
   const WHY = {
@@ -332,14 +206,13 @@
     draw(); if (WF.qs.get('shot')) { k = 2; draw(); return; }
     const t = setInterval(() => { k++; draw(); if (k >= RUN.length) { clearInterval(t); setTimeout(() => {
       card.classList.add('hide'); $('#body').classList.remove('is-dim'); $('#run').disabled = false; $('#run').innerHTML = ic('refresh-cw') + 'Run again'; WF.icons();
-      $('#updated').textContent = 'Updated just now from 6 sources · runs again every Monday at 06:00';
+      $('#updated').textContent = 'Updated just now · runs every Monday';
       drawFindings(); $$('.find').slice(0, 2).forEach((c) => c.classList.add('is-flash')); WF.toast('Research updated · 2 findings changed', 'telescope'); }, 500); } }, 1500);
   }
   $('#run').addEventListener('click', run); $('#run-err').addEventListener('click', run); $('#run-empty').addEventListener('click', run);
 
   drawFindings();
   WF.boot();
-  if (startTab !== 'overview') { const t = document.querySelector(`[data-tabs="research"] [data-tab="${startTab}"]`); if (t) t.click(); }
   if (WF.qs.get('run')) run();
   if (WF.qs.get('why')) why(WF.qs.get('why'));
 </script>

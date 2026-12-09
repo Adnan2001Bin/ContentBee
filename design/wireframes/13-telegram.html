@@ -8,8 +8,6 @@
 <style>
   .tg-grid { display: grid; grid-template-columns: 260px 344px minmax(0, 1fr); gap: 24px; align-items: start; }
   .tg-grid > * { min-width: 0; }
-  .note-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--info-t); color: var(--info-ink); margin-bottom: 24px; font-size: 14px; }
-  .note-bar .alert-body { color: var(--ink); flex: 1; }
 
   /* phone + chat */
   .tg-phone { margin: 0 auto; }
@@ -97,7 +95,6 @@
     .tg-grid { grid-template-columns: 1fr; }
     .tg-left { grid-column: auto; grid-template-columns: 1fr; }
     .tg-phone .screen { height: 640px; }
-    .note-bar { align-items: flex-start; flex-wrap: wrap; }
   }
 </style>
 </head>
@@ -107,14 +104,13 @@
     <div>
       <div class="eyebrow">Telegram preview</div>
       <h1 class="page-title mt-4">What your bot sends you</h1>
-      <p class="sub">Approve, change and get reports from your phone. Buttons here work like the real ones.</p>
+      <p class="sub">Approve posts from your phone. These buttons work like the real ones.</p>
     </div>
     <div class="row wrap">
       <button class="btn btn-ghost" id="reset"><i data-lucide="rotate-ccw"></i>Reset demo</button>
       <a class="btn btn-ink" href="18-settings.html"><i data-lucide="link-2"></i>Link the real bot</a>
     </div>
   </div>
-  <div class="note-bar"><i data-lucide="info"></i><div class="alert-body small"><b>This is a preview of what your Telegram bot sends.</b> Tapping a button here changes the post in the app, exactly as it would from Telegram. To get these messages on your phone, go to <a href="18-settings.html" style="color:var(--info-ink);font-weight:600;text-decoration:underline">Settings › Telegram</a>.</div></div>
 
   <!-- EMPTY: not linked -->
   <div data-when="empty" class="card pad-lg">
@@ -122,13 +118,11 @@
       <div class="grow" style="min-width:260px">
         <span class="badge warn"><span class="dot"></span>Not linked yet</span>
         <h2 class="h3 mt-12">Link Telegram to approve from your phone</h2>
-        <p class="muted mt-8">Takes about a minute. You'll get each new post with Approve and Edit buttons, plus a short report every evening.</p>
+        <p class="muted mt-8">Takes a minute. Then approve each post from your phone.</p>
         <ol class="steps-l mt-24" style="padding:0">
           <li><span>Open Telegram and search for <b>@ContentBeeBot</b> (or scan the code).</span></li>
           <li><span>Tap <b>Start</b>, then send this code:<br><span class="code mt-8"><span id="link-code"></span><button class="btn btn-quiet btn-icon btn-sm" data-toast="Code copied" data-icon="copy" aria-label="Copy code"><i data-lucide="copy"></i></button></span></span></li>
-          <li><span>That's it. This page turns green when the bot hears from you.</span></li>
         </ol>
-        <p class="micro muted mt-16 row gap-4"><i data-lucide="clock" class="ic-16"></i>The code works for 15 minutes. <a href="#" class="row gap-4" style="color:var(--brand-text);font-weight:600" data-toast="New code made (mock)">Make a new one</a></p>
       </div>
       <div class="col" style="align-items:center"><div class="qr" id="qr"></div><span class="micro muted mt-8">Scan with your phone camera</span></div>
     </div>
@@ -138,7 +132,7 @@
   <div data-when="error" class="card pad-lg error-state">
     <span class="ic"><i data-lucide="message-circle-off"></i></span>
     <h3 class="section-title">Your bot can't reach you on Telegram</h3>
-    <p class="muted small" style="max-width:440px">Telegram says the bot was blocked or stopped. Posts waiting for you are safe in the <a href="12-approvals.html" style="text-decoration:underline">Approvals inbox</a>. Open Telegram, find @ContentBeeBot and tap <b>Restart</b>.</p>
+    <p class="muted small" style="max-width:440px">The bot was blocked or stopped. Your posts wait safely in <a href="12-approvals.html" style="text-decoration:underline">Approvals</a>.</p>
     <div class="row mt-8"><a class="btn btn-ghost" href="18-settings.html">Telegram settings</a><button class="btn btn-ink"><i data-lucide="rotate-cw"></i>Check again</button></div>
   </div>
 
@@ -148,26 +142,13 @@
     <div class="tg-left col gap-16">
       <section class="card pad">
         <h2 class="card-title mb-8">Try it</h2>
-        <p class="small muted mb-16">Make the bot send another message.</p>
+        <p class="small muted mb-16">Make the bot send a message.</p>
         <div class="col">
-          <button class="try-btn" data-try="post"><span class="ti" style="background:var(--brand-tint-2);color:var(--brand-text)"><i data-lucide="image" class="ic-16"></i></span><span class="grow"><b class="small">A new post to approve</b><br><span class="micro muted">With buttons</span></span></button>
-          <button class="try-btn" data-try="published"><span class="ti" style="background:var(--ok-t);color:var(--ok-ink)"><i data-lucide="check-circle-2" class="ic-16"></i></span><span class="grow"><b class="small">Published message</b><br><span class="micro muted">After a post goes live</span></span></button>
-          <button class="try-btn" data-try="report"><span class="ti" style="background:var(--info-t);color:var(--info-ink)"><i data-lucide="file-bar-chart" class="ic-16"></i></span><span class="grow"><b class="small">Evening report</b><br><span class="micro muted">Every day at 21:00</span></span></button>
-          <button class="try-btn" data-try="failed"><span class="ti" style="background:var(--danger-t);color:var(--danger-ink)"><i data-lucide="x-circle" class="ic-16"></i></span><span class="grow"><b class="small">A post failed</b><br><span class="micro muted">With retry</span></span></button>
+          <button class="try-btn" data-try="post"><span class="ti" style="background:var(--brand-tint-2);color:var(--brand-text)"><i data-lucide="image" class="ic-16"></i></span><span class="grow"><b class="small">A new post to approve</b></span></button>
+          <button class="try-btn" data-try="published"><span class="ti" style="background:var(--ok-t);color:var(--ok-ink)"><i data-lucide="check-circle-2" class="ic-16"></i></span><span class="grow"><b class="small">Published message</b></span></button>
+          <button class="try-btn" data-try="report"><span class="ti" style="background:var(--info-t);color:var(--info-ink)"><i data-lucide="file-bar-chart" class="ic-16"></i></span><span class="grow"><b class="small">Evening report</b></span></button>
+          <button class="try-btn" data-try="failed"><span class="ti" style="background:var(--danger-t);color:var(--danger-ink)"><i data-lucide="x-circle" class="ic-16"></i></span><span class="grow"><b class="small">A post failed</b></span></button>
         </div>
-      </section>
-      <section class="card pad">
-        <h2 class="card-title mb-12">What the buttons do</h2>
-        <div class="col gap-8 small">
-          <div><b>✅ Approve</b> <span class="muted">schedules it</span></div>
-          <div><b>✏️ Edit</b> <span class="muted">type what to change</span></div>
-          <div><b>❌ Reject</b> <span class="muted">teaches the AI why</span></div>
-          <div><b>🖼 New image</b> <span class="muted">same product, new photo</span></div>
-          <div><b>🕒 Change time</b> <span class="muted">pick a new slot</span></div>
-        </div>
-        <hr>
-        <div class="small" style="font-weight:600">Who gets messages</div>
-        <div class="col mt-8" id="recipients"></div>
       </section>
     </div>
 
@@ -194,17 +175,11 @@
       <span class="mnote">New messages slide up 8 px and fade in (200 ms, ease-enter). Bot replies show a 3-dot typing bubble first (dots bob 1 s loop, ~1.1 s) and the header says “typing…”. A tapped button pulses, then the keyboard swaps for a result line (200 ms).</span>
     </div>
 
-    <!-- right: what happened in the app -->
-    <section class="card pad-lg" aria-label="What happened in the app">
-      <div class="card-head"><h2 class="section-title row gap-8"><span class="live-dot"></span>What happened in the app</h2><a class="btn btn-quiet btn-sm" href="12-approvals.html">Approvals<i data-lucide="arrow-right" class="ic-16"></i></a></div>
-      <div class="small muted mb-8" style="font-weight:600">Posts in this chat</div>
-      <div class="grid g2" style="gap:8px" id="chat-posts" data-skel></div>
-      <span class="mnote">Status badge cross-fades and the card flashes honey once (1.2 s) when a Telegram tap changes it. The same change shows on Approvals and Home.</span>
-      <div class="row between mt-24 mb-8"><span class="small muted" style="font-weight:600">Live log</span><span class="micro muted" id="log-count"></span></div>
+    <!-- right: compact log -->
+    <section class="card pad" aria-label="What changed in the app">
+      <div class="card-head"><h2 class="card-title row gap-8"><span class="live-dot"></span>What changed in the app</h2><a class="btn btn-quiet btn-sm" href="12-approvals.html">Approvals<i data-lucide="arrow-right" class="ic-16"></i></a></div>
       <div class="log-list" id="log"></div>
-      <div class="small muted mt-16 mb-8" style="font-weight:600">Earlier</div>
-      <div class="log-list" id="log-old"></div>
-      <span class="mnote">New log rows drop in from above (480 ms ease-enter) with a honey highlight that fades over 1.6 s.</span>
+      <span class="mnote">New log rows drop in from above (480 ms ease-enter) with a honey highlight that fades over 1.6 s. The same change shows on Approvals and Home.</span>
     </section>
   </div>
 </main>
@@ -293,15 +268,11 @@
   }
   function renderLog(flashPost) {
     const ev = store.events(), fresh = ev.length - seen; seen = ev.length;
-    $('#log').innerHTML = ev.length ? ev.map((e, i) => evHTML(e, i < fresh ? 'is-new' : '')).join('') : `<div class="well small muted row gap-8">${ic('mouse-pointer-click', 'ic-16')}Tap a button in the chat. What it changes in the app shows up here.</div>`;
-    $('#log-count').textContent = ev.length ? ev.length + ' today' : '';
-    $('#log-old').innerHTML = M.audit.slice(0, 4).map((e) => evHTML(e, 'old')).join('');
-    $('#chat-posts').innerHTML = ['c08', 'c09'].map((id) => WF.postCard(id)).join('');
-    if (flashPost) { const c = $(`#chat-posts [data-post="${flashPost}"]`); if (c) c.classList.add('is-flash'); }
-    $$('#chat-posts .post-card').forEach((c) => c.addEventListener('click', () => { location.href = '10-editor.html?id=' + c.dataset.post; }));
+    $('#log').innerHTML = (ev.length ? '' : `<div class="well small muted row gap-8 mb-8">${ic('mouse-pointer-click', 'ic-16')}Tap a chat button to see the change here.</div>`)
+      + ev.slice(0, 5).map((e, i) => evHTML(e, i < fresh ? 'is-new' : '')).join('')
+      + M.audit.slice(0, Math.max(0, 4 - ev.length)).map((e) => evHTML(e, 'old')).join('');
     WF.icons();
   }
-  $('#recipients').innerHTML = M.members.filter((m) => m.telegram).map((m) => `<div class="row gap-8">${WF.avatar(m, 'sm')}<span class="small grow">${esc(m.name)}</span><span class="micro muted">${m.role}</span></div>`).join('');
 
   /* ---------- quick replies + composer ---------- */
   /* the language quick reply names the workspace's second caption language (from the registry) */

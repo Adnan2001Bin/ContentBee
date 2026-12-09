@@ -132,9 +132,6 @@
   .cn { padding: 18px; border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 12px; transition: border-color var(--d-base), background var(--d-base); }
   .cn.is-done { border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); background: color-mix(in srgb, var(--ok-t) 40%, var(--surface)); }
   .cn-acct { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); animation: fillIn var(--d-slower) var(--e-enter); }
-  .soon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .soon-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: 13px; color: var(--muted); cursor: not-allowed; }
-  .soon-card .badge { margin-left: auto; height: 20px; font-size: 10.5px; padding: 0 7px; }
 
   /* oauth modal */
   .oa-flow { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 0 18px; }
@@ -234,7 +231,6 @@
     .ob-foot .grow, #back .t { display: none; } .ob-foot .btn-primary { flex: 1; min-width: 0; } #back { width: 48px; padding: 0; flex-shrink: 0; } #skip { padding: 0 10px; }
     .ob-head .h3 { font-size: 24px; line-height: 30px; }
     .f-grid, .tones, .connect, .modes, .sample-cols { grid-template-columns: 1fr; }
-    .soon-grid { grid-template-columns: 1fr 1fr; }
     .prod { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px; } .prod .pimg { width: 64px; height: 64px; }
     .prod-f { grid-template-columns: 1fr 1fr; } .prod-f > :first-child { grid-column: 1 / -1; }
     .tg { grid-template-columns: 1fr; } .qr { margin: 0 auto; width: 200px; }
@@ -271,16 +267,16 @@
 
     <!-- STEP 1 · Business -->
     <section class="pane" data-step="1">
-      <div class="ob-head"><span class="eyebrow">Step 1 of 7 · Business</span><h1 class="h3">Tell us about your business</h1><p>Plain words are best. The AI reads this before it writes anything for you.</p></div>
+      <div class="ob-head"><span class="eyebrow">Step 1 of 7 · Business</span><h1 class="h3">Tell us about your business</h1><p>Plain words are best. The AI reads this first.</p></div>
       <div class="f-grid">
         <div class="field"><label for="f-name">Business name</label><input class="input" id="f-name" data-bind="name"></div>
         <div class="field"><label for="f-cat">What do you sell?</label>
-          <select class="select" id="f-cat"></select><span class="help">We use it to suggest example products, pictures and captions.</span></div>
+          <select class="select" id="f-cat"></select></div>
         <div class="field"><label for="f-country">Where do you sell?</label><select class="select" id="f-country"></select><span class="help" id="f-region-help"></span></div>
         <div class="field"><label for="f-city">City</label><input class="input" id="f-city" data-bind="city"></div>
         <div class="field full"><label>Languages for your captions</label>
-          <div class="row wrap" id="langs"></div><span class="help">The first one you pick is the default. More languages come with market packs.</span></div>
-        <div class="field full"><label for="f-about">What makes your shop special?</label><textarea class="textarea" id="f-about" data-bind="about" rows="3"></textarea><span class="help">Example: what you sell, where, how people order and pay.</span></div>
+          <div class="row wrap" id="langs"></div></div>
+        <div class="field full"><label for="f-about">What makes your shop special?</label><textarea class="textarea" id="f-about" data-bind="about" rows="3"></textarea></div>
         <div class="field full"><label for="f-aud">Who buys from you?</label><textarea class="textarea" id="f-aud" data-bind="audience" rows="2" style="min-height:72px"></textarea></div>
       </div>
       <span class="mnote">Typing here updates the preview on the right on every keystroke (no animation); a section that becomes filled for the first time flashes a brand tint (480 ms, ease-enter).</span>
@@ -288,7 +284,7 @@
 
     <!-- STEP 2 · Brand -->
     <section class="pane" data-step="2">
-      <div class="ob-head"><span class="eyebrow">Step 2 of 7 · Brand</span><h1 class="h3">Your look and your voice</h1><p>Your logo and colours go on images. The tone decides how captions sound.</p></div>
+      <div class="ob-head"><span class="eyebrow">Step 2 of 7 · Brand</span><h1 class="h3">Your look and your voice</h1><p>Used on your images and captions.</p></div>
       <div class="col gap-24">
         <div class="field"><label>Logo</label>
           <div class="logo-up"><span class="lg" id="logo-big"></span>
@@ -296,7 +292,7 @@
             <button class="btn btn-ghost btn-sm" data-toast="Mock: pick a new logo file" data-icon="upload"><i data-lucide="upload" class="ic-16"></i>Replace</button></div></div>
         <div class="field"><div class="row between"><span class="label">Your shop colours</span><span class="ai-hint"><i data-lucide="sparkles"></i>Found in your logo</span></div>
           <div class="swatches" id="swatches"></div>
-          <span class="help">Tap a colour to make it the main one. These are your shop's colours, used on your post images.</span></div>
+          <span class="help">Tap a colour to make it the main one.</span></div>
         <div class="field"><label>How should your posts sound?</label>
           <div class="tones" id="tones" data-radio></div>
           <div class="sample"><div class="row between"><span class="small" style="font-weight:600" id="s-title">Sample caption</span><span class="ai-hint"><i data-lucide="sparkles"></i>Written by AI</span></div>
@@ -307,9 +303,9 @@
 
     <!-- STEP 3 · Products -->
     <section class="pane" data-step="3">
-      <div class="ob-head"><span class="eyebrow">Step 3 of 7 · Products</span><h1 class="h3">Add a few products to start</h1><p>Drop a few photos. The AI fills in the name, category and colour. You check it, add more or remove any. You can add the rest later.</p></div>
-      <button class="dropzone drop-row" id="drop" type="button"><span class="d-ic"><i data-lucide="image-plus"></i></span><span class="grow"><b style="color:var(--ink)">Drop product photos here</b> or <u>browse</u><br><span class="micro">JPG or PNG · up to 10 at a time · we never change your product in the photo</span></span><span class="badge ok" id="up-count"><span class="dot"></span>3 uploaded</span></button>
-      <div class="alert brand mt-16" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Check what the AI filled in.</b> Tap a tag to confirm it, or fix any field. Prices are never guessed: please type them.</div></div>
+      <div class="ob-head"><span class="eyebrow">Step 3 of 7 · Products</span><h1 class="h3">Add a few products to start</h1><p>Drop a few photos. The AI fills in the details; you check them.</p></div>
+      <button class="dropzone drop-row" id="drop" type="button"><span class="d-ic"><i data-lucide="image-plus"></i></span><span class="grow"><b style="color:var(--ink)">Drop product photos here</b> or <u>browse</u><br><span class="micro">JPG or PNG · up to 10 at a time</span></span><span class="badge ok" id="up-count"><span class="dot"></span>3 uploaded</span></button>
+      <div class="alert brand mt-16" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Check what the AI filled in.</b> Prices are never guessed: please type them.</div></div>
       <div class="prods" id="prods"></div>
       <button class="p-add" id="p-add" type="button"><i data-lucide="plus"></i>Add a product</button>
       <span class="mnote">Photos upload with a thin progress bar; then a violet scan line sweeps each photo (1.1 s loop) while fields shimmer, and the AI fills each product in turn (500 ms stagger). Confirmed tags turn green (140 ms).</span>
@@ -317,16 +313,13 @@
 
     <!-- STEP 4 · Accounts -->
     <section class="pane" data-step="4">
-      <div class="ob-head"><span class="eyebrow">Step 4 of 7 · Accounts</span><h1 class="h3">Connect where you post</h1><p>You log in on each platform's own page and choose what ContentBee may do. We never see or store your password.</p></div>
+      <div class="ob-head"><span class="eyebrow">Step 4 of 7 · Accounts</span><h1 class="h3">Connect where you post</h1><p>Log in on each platform's own page. We never see your password.</p></div>
       <div class="connect" id="connect"></div>
-      <div class="row between mt-24 mb-8"><span class="small" style="font-weight:600">Coming soon</span><span class="micro muted">We'll tell you when they're ready</span></div>
-      <div class="soon-grid" id="soon"></div>
-      <div class="alert info mt-24"><i data-lucide="shield-check"></i><div class="alert-body small">ContentBee posts only through each platform's official tools. You can disconnect at any time in Connected accounts.</div></div>
     </section>
 
     <!-- STEP 5 · Telegram -->
     <section class="pane" data-step="5">
-      <div class="ob-head"><span class="eyebrow">Step 5 of 7 · Telegram</span><h1 class="h3">Approve posts from your phone</h1><p>We send each post to Telegram before it goes out. Tap ✅ to approve, or reply in plain words to change it.</p></div>
+      <div class="ob-head"><span class="eyebrow">Step 5 of 7 · Telegram</span><h1 class="h3">Approve posts from your phone</h1><p>Each post comes to Telegram first. Tap ✅ to approve.</p></div>
       <div class="tg">
         <div class="col gap-12" style="align-items:center"><div class="qr"><div id="qr"></div><span class="qr-mid"><i data-lucide="sparkles" class="ic-16"></i></span></div><span class="micro muted">Scan with your phone camera</span></div>
         <div class="col gap-16">
@@ -339,17 +332,17 @@
 
     <!-- STEP 6 · Mode -->
     <section class="pane" data-step="6">
-      <div class="ob-head"><span class="eyebrow">Step 6 of 7 · Mode</span><h1 class="h3">How much should ContentBee do alone?</h1><p>You can change this any time, for each platform, in Automation.</p></div>
+      <div class="ob-head"><span class="eyebrow">Step 6 of 7 · Mode</span><h1 class="h3">How much should ContentBee do alone?</h1><p>You can change this any time.</p></div>
       <div class="modes" data-radio id="modes">
         <button class="radio-card" data-mode="approval" type="button">
           <div class="row between"><span class="m-ic"><i data-lucide="hand"></i></span><span class="badge brand">Recommended</span></div>
           <div><div class="section-title">Approval</div><p class="small muted mt-4">Nothing goes out without your OK.</p></div>
-          <ul><li><i data-lucide="check"></i>Every post comes to you on Telegram first</li><li><i data-lucide="check"></i>Approve, edit or reject in one tap</li><li><i data-lucide="check"></i>Best while you get to know ContentBee</li></ul>
+          <ul><li><i data-lucide="check"></i>Every post comes to you first</li><li><i data-lucide="check"></i>Approve in one tap</li></ul>
         </button>
         <button class="radio-card" data-mode="autopilot" type="button">
           <div class="row between"><span class="m-ic"><i data-lucide="rocket"></i></span><span class="badge ai">For busy days</span></div>
           <div><div class="section-title">Autopilot</div><p class="small muted mt-4">Good posts go out by themselves.</p></div>
-          <ul><li><i data-lucide="check"></i>Only posts that score 90+ in the quality check</li><li><i data-lucide="check"></i>Price claims, new products and giveaways still ask you</li><li><i data-lucide="check"></i>A daily report on Telegram at 21:00</li></ul>
+          <ul><li><i data-lucide="check"></i>Only posts that pass the quality check</li><li><i data-lucide="check"></i>A daily report on Telegram</li></ul>
         </button>
       </div>
       <div class="well mt-16"><div class="small" style="font-weight:600;margin-bottom:4px">Per platform</div><div id="plat-modes"></div></div>
@@ -362,7 +355,7 @@
         <div class="hex-loader big"><i></i><i></i><i></i><i></i></div>
         <span class="eyebrow">Step 7 of 7 · First plan</span>
         <h2 class="h2 mt-8">Your first plan is being made</h2>
-        <p class="muted mt-8">About 8 seconds. The AI is reading everything you just told it.</p>
+        <p class="muted mt-8">About 8 seconds.</p>
         <div class="ai-work" id="gen-steps"></div>
         <div class="gen-meter"><div class="meter" style="height:6px"><span id="gen-bar" style="--v:4%"></span></div></div>
         <div class="ghost-week">${'7 skeleton cols'}</div>
@@ -413,7 +406,7 @@
   const { M, $, $$, ic, pf, esc } = WF;
   const OB = M.onboarding, W = M.workspace;
   const SHOT = !!WF.qs.get('shot');
-  const ENABLED = WF.enabledPlatforms(), SOON = M.platforms.filter((p) => p.status !== 'enabled');
+  const ENABLED = WF.enabledPlatforms();
   const START = Math.min(7, Math.max(1, parseInt(WF.qs.get('step'), 10) || 1));
   // ---------- business type → example products, pictures, captions (from MOCK.onboarding.starters) ----------
   const STARTERS = OB.starters.map((st) => st.id === 'fashion'
@@ -524,7 +517,7 @@
     WF.toast('Examples updated for ' + next.label, 'sparkles');
   });
   $('#f-country').innerHTML = COUNTRIES.map((c) => `<option ${c.country === S.country ? 'selected' : ''}>${esc(c.country)}</option>`).join('');
-  const drawRegionHelp = () => { $('#f-region-help').textContent = `Prices in ${S.currency} · ${S.tz}. You can change these later in Settings.`; };
+  const drawRegionHelp = () => { $('#f-region-help').textContent = `Prices in ${S.currency} · ${S.tz}`; };
   $('#f-country').addEventListener('change', (e) => { const c = COUNTRIES.find((x) => x.country === e.target.value); Object.assign(S, { country: c.country, currency: c.currency, tz: c.tz }); drawRegionHelp(); drawBrain(); if (analysed) drawProds(); });
   drawRegionHelp();
   function drawLangs() {
@@ -625,7 +618,7 @@
         ${a ? `<div class="cn-acct">${pf(p.id)}<div class="grow" style="min-width:0"><div class="small truncate" style="font-weight:600">${esc(a.name)}</div><div class="micro muted truncate">${esc(a.sub)} · ${a.followers} followers</div></div><button class="btn btn-quiet btn-sm" data-connect="${p.id}">Change</button></div>`
              : `<div class="row wrap" style="gap:6px">${Object.keys(p.formats).filter((f) => p.formats[f]).map((f) => `<span class="badge">${WF.FORMAT[f][0]}</span>`).join('')}</div><button class="btn btn-primary" data-connect="${p.id}">${ic('link-2', 'ic-16')}Connect ${p.name}</button>`}
       </div>`; }).join('');
-    $('#soon').innerHTML = SOON.map((p) => `<div class="soon-card" aria-disabled="true">${pf(p.id)}<span>${p.name}</span><span class="badge slate">Soon</span></div>`).join('');
+
     WF.icons();
   }
   let OA = { pid: null, stage: 'go', pick: 0 };

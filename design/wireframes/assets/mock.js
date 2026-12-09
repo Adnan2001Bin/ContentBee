@@ -313,7 +313,7 @@
   const billing = { currency: 'USD', locale: 'en-US', method: { kind: 'card', label: 'Visa ending 4242', exp: '08/28' }, provider: 'Card payments (provider to choose)',
     taxNote: 'Sales tax or VAT is added where it applies (mock).', localNote: 'Local currencies and payment methods come with market packs.' };
   const plans = [
-    { id: 'starter', name: 'Starter', month: 19, year: 190, for: 'One shop getting started', posts: 30, images: 30, video: 4, workspaces: 1, seats: 2, features: ['Facebook + Instagram', 'Captions in 7 languages', 'Telegram approvals', 'Weekly research'] },
+    { id: 'starter', name: 'Starter', month: 19, year: 190, for: 'One shop getting started', posts: 30, images: 30, video: 4, workspaces: 1, seats: 2, features: [platforms.filter((x) => x.status === 'enabled').map((x) => x.name).join(' + '), 'Captions in 7 languages', 'Telegram approvals', 'Weekly research'] },
     { id: 'growth', name: 'Growth', month: 49, year: 490, for: 'Shops posting every day', posts: 90, images: 90, video: 15, workspaces: 1, seats: 5, popular: true, features: ['Everything in Starter', 'Autopilot with rules', 'Campaigns', 'Best-time scheduling', 'Weekly learning report'] },
     { id: 'agency', name: 'Agency', month: 129, year: 1290, for: 'Agencies and multi-brand owners', posts: 300, images: 300, video: 50, workspaces: 5, seats: 15, features: ['Everything in Growth', '5 client workspaces', 'All-clients overview', 'Client approval links'] }
   ];
@@ -399,11 +399,11 @@
   };
 
   const faq = [
-    ['Do you need my Facebook or Instagram password?', 'No. You connect with the official Facebook login and choose what ContentBee may do. We never see or store your password, and you can disconnect at any time.'],
+    ['Do you need my social media passwords?', 'No. You connect with each platform’s official login and choose what ContentBee may do. We never see or store your password, and you can disconnect at any time.'],
     ['Will anything be posted without my OK?', 'Not unless you turn on Autopilot. In Approval mode every post comes to you on Telegram or in the app first. You can set Autopilot per platform with your own rules.'],
     ['Which languages can it write in?', 'English, Spanish, French, German, Portuguese, Italian and Dutch today. A post can have captions in more than one language, and you choose the default per platform. More languages come with market packs.'],
     ['Does the AI change my product photos?', 'No. Your real product stays exactly as it is. The AI can add a background or text around it, and a check stops any post where the product looks different.'],
-    ['Which platforms work today?', 'Facebook Pages and Instagram professional accounts. TikTok, YouTube, LinkedIn and others are coming next.'],
+    ['Which platforms work today?', `${platforms.filter((x) => x.status === 'enabled').map((x) => x.name).join(' and ')} today. ${platforms.filter((x) => x.status !== 'enabled').slice(0, 3).map((x) => x.name).join(', ')} and others come next.`],
     ['How do I pay?', 'Monthly or yearly by card. Your products can be priced in any currency; local payment methods come with market packs. (Prices and payment details shown here are a design mock.)']
   ];
 

@@ -132,7 +132,7 @@
       <div>
         <div class="eyebrow">Plan</div>
         <h1 class="page-title mt-4">Campaigns</h1>
-        <p class="sub">A short series of posts with one goal: a sale, a launch or a holiday. The AI plans the order for you.</p>
+        <p class="sub">A short series of posts with one goal.</p>
       </div>
       <button class="btn btn-primary" data-new><i data-lucide="plus"></i>New campaign</button>
     </div>
@@ -147,7 +147,7 @@
     <div data-when="default loading">
       <div class="hint">
         <span class="h-ic"><i data-lucide="flower-2"></i></span>
-        <div class="grow" id="hint-text"><div class="card-title">Mother’s Day is in 5 weeks</div><div class="small muted">Your draft “Mother’s Day Gift Edit” has 4 empty slots. Let the AI fill them tonight?</div></div>
+        <div class="grow" id="hint-text"><div class="card-title">Mother’s Day is in 5 weeks</div><div class="small muted">Your draft has empty slots.</div></div>
         <a class="btn btn-ink btn-sm" href="?id=mothers" data-go="mothers" id="hint-go">Finish draft</a>
       </div>
       <div class="tabs mb-24" data-tabs="camps" id="ctabs"></div>
@@ -159,13 +159,13 @@
       <div class="empty" style="padding:48px 24px 32px">
         <svg class="art" viewBox="0 0 96 80"><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/></svg>
         <h3>No campaigns yet</h3>
-        <p>Pick an idea below. The AI suggests the posts, the order and the dates. You approve each one.</p>
+        <p>Pick an idea below. You approve every post.</p>
         <button class="btn btn-primary mt-8" data-new><i data-lucide="plus"></i>New campaign</button>
       </div>
     </div>
 
     <div data-when="default loading empty">
-      <div class="row between mt-32 mb-16"><h2 class="section-title">Start from an idea</h2><span class="small muted">Ready-made sequences</span></div>
+      <div class="row between mt-32 mb-16"><h2 class="section-title">Start from an idea</h2></div>
       <div class="templates" id="tpls"></div>
     </div>
   </div>
@@ -186,11 +186,10 @@
     </section>
 
     <div class="bento mt-16">
-      <section class="card pad-lg span-8">
-        <div class="card-head"><div><h2 class="section-title">Products in this campaign</h2><p class="micro muted">From your business brain · out-of-stock items are swapped automatically</p></div><a class="btn btn-quiet btn-sm" href="06-brand.html?tab=products">Products<i data-lucide="arrow-right" class="ic-16"></i></a></div>
+      <section class="card pad-lg span-12">
+        <div class="card-head"><div><h2 class="section-title">Products in this campaign</h2><p class="micro muted">Out-of-stock items are swapped out</p></div><a class="btn btn-quiet btn-sm" href="06-brand.html?tab=products">Products<i data-lucide="arrow-right" class="ic-16"></i></a></div>
         <div class="prod-row" id="d-prods"></div>
       </section>
-      <section class="card pad-lg span-4" id="d-results"></section>
     </div>
   </div>
 
@@ -204,10 +203,9 @@
       <!-- 1 -->
       <div class="nc-pane is-on" data-nc="1">
         <div class="field"><label>Type</label><div class="themes" data-radio id="themes"></div></div>
-        <div class="field"><label for="nc-name">Name</label><input class="input" id="nc-name" value="Memorial Day weekend sale"></div>
+        <div class="field"><label for="nc-name">Name</label><input class="input" id="nc-name" placeholder="e.g. Weekend sale"></div>
         <div class="field"><label for="nc-goal">Goal</label><select class="select" id="nc-goal"><option>Sell more of these products</option><option>Launch something new</option><option>Get more followers</option><option>Bring people to the shop</option></select></div>
         <div class="grid g2"><div class="field"><label>Starts</label><input class="input" type="date" value="2026-05-14"></div><div class="field"><label>Ends</label><input class="input" type="date" value="2026-05-25"></div></div>
-        <div class="alert brand"><i data-lucide="calendar-heart"></i><div class="alert-body small" id="nc-holiday"><b>Memorial Day is Monday 25 May.</b> 12 days is a good length: enough for a teaser, a launch and reminders. From your region’s holiday calendar.</div></div>
       </div>
       <!-- 2 -->
       <div class="nc-pane" data-nc="2">
@@ -224,7 +222,7 @@
           <span class="mnote">AI-working: steps tick every ~0.9 s (≈ 3 s total); then proposed slots drop in one by one (50 ms stagger, 480 ms ease-enter).</span>
         </div>
         <div id="nc-result" class="col gap-12 hide">
-          <div class="alert brand" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Here's the plan.</b> Drag to change the order, or remove what you don't want. Nothing is written until you create it, and every post comes to you for approval.</div></div>
+          <div class="alert brand" style="background:var(--ai-t);border-color:transparent"><i data-lucide="sparkles" style="color:var(--ai-ink)"></i><div class="alert-body small"><b>Here's the plan.</b> Drag to reorder or remove posts.</div></div>
           <div class="col gap-8" id="props"></div>
           <span class="mnote">Removing a slot slides it out right (200 ms, ease-exit); the button count updates.</span>
         </div>
@@ -257,7 +255,7 @@
   // upcoming special day with a draft campaign (from research events)
   const hintEv = M.research.events.find((e) => e.campaign && (M.campaigns.find((c) => c.id === e.campaign) || {}).status === 'draft');
   if (hintEv) { const hc = M.campaigns.find((c) => c.id === hintEv.campaign); const empty = hc.slots - WF.posts().filter((p) => p.campaign === hc.id).length;
-    $('#hint-text').innerHTML = `<div class="card-title">${esc(hintEv.name)} is ${esc(hintEv.when)}</div><div class="small muted">Your draft “${esc(hc.name)}” has ${empty} empty slots. Let the AI fill them tonight?</div>`;
+    $('#hint-text').innerHTML = `<div class="card-title">${esc(hintEv.name)} is ${esc(hintEv.when)}</div><div class="small muted">Your draft “${esc(hc.name)}” has ${empty} empty slots.</div>`;
     $('#hint-go').href = '?id=' + hc.id; $('#hint-go').dataset.go = hc.id; }
   function drawList() {
     const L = M.campaigns.filter((c) => c.status === ctab);
@@ -305,7 +303,6 @@
           <button class="btn btn-quiet" data-toast="Campaign duplicated as a draft" data-icon="copy">${ic('copy', 'ic-16')}Duplicate</button></div>
       </div>`;
     // kpis
-    const best = WF.posts().filter((p) => p.campaign === c.id && p.metrics).sort((a, b) => b.metrics.reach - a.metrics.reach)[0];
     $('#d-kpis').innerHTML = [['People reached', c.reach, ''], ['Link clicks', c.clicks, ''], ['Posts published', c.published, ' / ' + c.slots], ['Engagement', c.status === 'draft' ? 0 : c.status === 'active' ? 11.6 : 8.4, '%']].map(([l, v, suf]) =>
       `<div class="kpi" data-skel><div class="small muted">${l}</div><div class="kpi-num mt-4" data-count="${v}" data-suf="${suf}">${WF.num(v)}${suf}</div></div>`).join('');
     // sequence
@@ -313,27 +310,19 @@
     const groups = STEPS.map((s) => ({ step: s, slots: slots.filter((x) => x.step === s) })).filter((g) => g.slots.length);
     const stateOf = (g) => { if (c.status === 'finished') return 'done'; const sts = g.slots.map((x) => x.post && x.post.status); if (sts.every((s) => s === 'published')) return 'done'; if (sts.some((s) => ['publishing', 'review', 'approved', 'scheduled', 'reconnect', 'failed'].includes(s))) return 'now'; return ''; };
     let firstNow = false;
-    $('#seq-sub').textContent = `${slots.length} posts in ${groups.length} stages · the AI picked the order and times`;
+    $('#seq-sub').textContent = `${slots.length} posts in ${groups.length} stages`;
     $('#seq').innerHTML = groups.map((g, i) => { let s = stateOf(g); if (s === 'now') { if (firstNow) s = 'next'; firstNow = true; }
       const dates = g.slots.filter((x) => x.post).map((x) => x.post.at);
       return `<div class="stage ${s === 'next' ? '' : s}">
         <div class="stage-h"><span class="node">${s === 'done' ? ic('check') : i + 1}</span><div class="s-name">${g.step}</div><div class="s-sub">${g.slots.length} post${g.slots.length > 1 ? 's' : ''}${dates.length ? ' · ' + d(dates[0]) + (dates.length > 1 ? ' – ' + d(dates[dates.length - 1]) : '') : ''}</div></div>
         ${g.slots.map((x) => x.post ? WF.postCard(x.post) + (x.post.note ? `<div class="slot-note">${ic('package-x')}${esc(x.post.note)}</div>` : '')
           : c.status === 'finished' ? `<div class="slot-done"><img src="${WF.productImg(c.products[(i + 1) % c.products.length])}" alt=""><span class="grow"><b>${g.step}</b><br><span class="muted">Published</span></span>${ic('check-circle-2', 'ic-16')}</div>`
-          : `<div class="slot-empty"><b style="color:var(--ink-2)">${ic('sparkles', 'ic-16')} Not written yet</b>The AI drafts it 2 days before, then asks you.</div>`).join('')}
+          : `<div class="slot-empty"><b style="color:var(--ink-2)">${ic('sparkles', 'ic-16')} Not written yet</b>AI drafts it 2 days before.</div>`).join('')}
       </div>`; }).join('');
     $('#seq-list').innerHTML = `<table class="table"><thead><tr><th>When</th><th>Stage</th><th>Post</th><th>Platforms</th><th>Status</th></tr></thead><tbody>${slots.map((x) => `<tr ${x.post ? 'style="cursor:pointer" data-edit' : ''}><td class="tnum small">${x.post ? WF.when(x.post.at) : '–'}</td><td><span class="step-b" style="background:var(--${STEP_T[x.step] === 'brand' ? 'brand-tint-2' : STEP_T[x.step] + '-t'});color:var(--${STEP_T[x.step] === 'brand' ? 'brand-text' : STEP_T[x.step] + (STEP_T[x.step] === 'slate' ? '' : '-ink')})">${x.step}</span></td><td>${x.post ? `<div class="row gap-8">${WF.thumb(x.post, 'thumb" style="width:32px;height:32px;border-radius:7px;overflow:hidden;display:block')}<span class="small" style="font-weight:600">${esc(x.post.title)}</span></div>` : '<span class="small muted">Not written yet</span>'}</td><td>${x.post ? WF.pfStack(x.post.platforms) : WF.pfStack(c.platforms)}</td><td>${x.post ? WF.statusBadge(x.post.status, x.post.changes) : c.status === 'finished' ? WF.statusBadge('published') : '<span class="badge slate"><span class="dot"></span>Empty</span>'}</td></tr>`).join('')}</tbody></table>`;
     // products
     $('#d-prods').innerHTML = c.products.map((id) => { const p = product(id); const oos = p.stock === 0;
       return `<a class="pmini ${oos ? 'oos' : ''}" href="06-brand.html?tab=products&drawer=${id}"><span class="pimg" style="display:block"><img src="${WF.productImg(id)}" alt=""></span><span class="pb" style="display:block"><span class="small truncate" style="font-weight:600;display:block">${esc(p.name)}</span><span class="row between micro"><b class="tnum">${money(p.price)}</b>${oos ? '<span class="badge danger" style="height:20px;font-size:10.5px">Swapped out</span>' : `<span class="muted">${p.stock} in stock</span>`}</span></span></a>`; }).join('');
-    // results
-    $('#d-results').innerHTML = c.status === 'draft'
-      ? `<div class="card-head"><h2 class="section-title">Results</h2></div><div class="empty" style="padding:20px 8px"><h3>No results yet</h3><p>Results show up after the first post goes out on ${d(c.start)}.</p></div>`
-      : `<div class="card-head"><h2 class="section-title">Results so far</h2>${WF.rlabel('verified')}</div>
-         ${best ? `<div class="row gap-12"><span style="width:52px;height:52px;border-radius:12px;overflow:hidden;flex-shrink:0"><img src="${WF.postImg(best)}" alt="" style="width:100%;height:100%;object-fit:cover"></span><div class="grow" style="min-width:0"><div class="micro muted">Best post</div><div class="small truncate" style="font-weight:600">${esc(best.title)}</div><div class="micro muted">${WF.num(best.metrics.reach)} reached · ${best.metrics.er}% engagement</div></div></div>
-         <div class="well mt-16">${WF.bars([{ k: 'This post', v: best.metrics.reach }, { k: 'Your average', v: 2190 }], { suffix: '' })}</div>
-         <p class="small muted mt-12">The teaser reached 2.8× your usual post. The launch reel is publishing now.</p>` : `<p class="small muted">8 posts reached 38.9K people. The Georgette party top reel did best.</p>`}
-         <a class="btn btn-ghost btn-sm mt-16" href="17-analytics.html">${ic('chart-column', 'ic-16')}See in analytics</a>`;
     WF.icons(); WF.counters();
   }
   $('#seq-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; $('#seq').classList.toggle('hide', b.dataset.v !== 'seq'); $('#seq-list').classList.toggle('hide', b.dataset.v !== 'list'); });
@@ -365,7 +354,7 @@
   const AI_STEPS = ['Reading your products', 'Choosing the order', 'Picking the best times'];
   function propose() {
     const ids = [...picked]; const seq = ['Teaser', 'Launch', 'Showcase', 'Showcase', 'Showcase', 'Reminder', 'Showcase', 'Reminder', 'Last chance', 'Last chance'];
-    const IDEAS = { Teaser: 'Something sunny is coming ☀️', Launch: 'The long-weekend sale is here', Showcase: 'Look of the day', Reminder: 'Order by 20 May for delivery before the long weekend', 'Last chance': 'Last day of the long-weekend sale' };
+    const IDEAS = { Teaser: 'Something sunny is coming ☀️', Launch: 'The sale is here', Showcase: 'Look of the day', Reminder: 'Order soon to get it in time', 'Last chance': 'Last day of the sale' };
     const dates = ['14 May', '15 May', '16 May', '17 May', '18 May', '19 May', '20 May', '21 May', '23 May', '24 May'];
     proposals = seq.map((s, i) => ({ step: s, date: dates[i] + ' · ' + (i % 3 === 1 ? '13:00' : '20:00'), pid: ids[i % ids.length] || 'p6', title: IDEAS[s] + (s === 'Showcase' ? ': ' + product(ids[i % ids.length] || 'p6').name : ''), fmt: ['image', 'reel', 'carousel', 'reel', 'image', 'story', 'reel', 'image', 'carousel', 'story'][i] }));
   }
@@ -394,7 +383,7 @@
     }
     setNext();
   }
-  $('#nc-next').addEventListener('click', () => { if (nc < 3) return ncGo(nc + 1); WF.close('new-camp'); WF.toast(`“${esc($('#nc-name').value)}” created as a draft · ${proposals.length} posts will be written tonight`, 'megaphone'); });
+  $('#nc-next').addEventListener('click', () => { if (nc < 3) return ncGo(nc + 1); WF.close('new-camp'); WF.toast(`“${esc($('#nc-name').value || 'New campaign')}” created as a draft · ${proposals.length} posts`, 'megaphone'); });
   $('#nc-back').addEventListener('click', () => ncGo(Math.max(1, nc - 1)));
   function openNew(theme) { if (theme && theme !== 'true' && theme !== '') $$('#themes .radio-card').forEach((b) => b.classList.toggle('is-on', b.dataset.themeK === theme)); ncGo(1); WF.open('new-camp'); }
 

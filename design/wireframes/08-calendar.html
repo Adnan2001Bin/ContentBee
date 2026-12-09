@@ -55,7 +55,7 @@
       <p class="sub" id="range-sub">6 – 12 April 2026 · 11 posts · Summer Collection week 1</p>
     </div>
     <div class="row wrap">
-      <button class="btn btn-ghost" data-open="legend-pop" style="position:relative"><i data-lucide="info"></i>Status colours</button>
+      <button class="btn btn-ghost hide-m" data-open="legend-pop" style="position:relative"><i data-lucide="info"></i>Status colours</button>
       <button class="btn btn-primary" id="gen"><i data-lucide="sparkles"></i>Generate next week</button>
     </div>
   </div>
@@ -82,14 +82,14 @@
 
   <div data-when="error" class="cal error-state">
     <span class="ic"><i data-lucide="calendar-x-2"></i></span><h3 class="section-title">The calendar didn't load</h3>
-    <p class="small muted">Scheduled posts still go out on time. Try again in a moment.</p><button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
+    <p class="small muted">Scheduled posts still go out on time.</p><button class="btn btn-ink mt-8"><i data-lucide="rotate-cw"></i>Try again</button>
   </div>
   <div data-when="empty" class="cal">
     <div class="wk wk-head" id="empty-head"></div>
     <div class="empty" style="padding:72px 24px">
       <svg class="art" viewBox="0 0 96 80"><rect x="14" y="14" width="68" height="56" rx="10" fill="var(--sunken)" stroke="var(--line-strong)" stroke-width="2"/><path d="M14 30h68" stroke="var(--line-strong)" stroke-width="2"/><path d="M48 38l9 5.2v10.4L48 59l-9-5.4V43.2z" fill="var(--brand-tint-2)" stroke="var(--brand)" stroke-width="2"/></svg>
       <h3>No posts planned for this week</h3>
-      <p>Let the AI plan it from your research and products. You approve every post before it goes out.</p>
+      <p>Let the AI plan it. You approve every post.</p>
       <button class="btn btn-primary mt-8"><i data-lucide="sparkles"></i>Generate this week</button>
     </div>
   </div>
@@ -126,7 +126,6 @@
     <div class="modal-body" style="padding:28px">
       <div class="row gap-16"><div class="hex-loader"><i></i><i></i><i></i><i></i></div><div><div class="eyebrow">AI is planning</div><h3 class="section-title">Next week: 13 – 19 April</h3></div></div>
       <div class="ai-work mt-24" id="gen-steps"></div>
-      <p class="micro muted mt-16">You can close this. We'll send the plan to Telegram when it's ready.</p>
     </div>
   </div>
   <p class="mnote">Generate: modal scales in (0.96 → 1, 240 ms enter). Steps tick one by one (hexagon spins while active). When done, new idea cards fade up into the grid with a 40 ms stagger.</p>
@@ -230,12 +229,10 @@
       ${p.note ? `<div class="alert info mb-16"><i data-lucide="info"></i><div class="alert-body small">${p.note}</div></div>` : ''}
       <div class="seg" data-tabs="sidepv">${p.platforms.map((x, i) => `<button data-tab="${x}" class="${i ? '' : 'is-on'}">${pf(x)}${WF.plat(x).name}</button>`).join('')}</div>
       ${p.platforms.map((x, i) => `<div data-pane="sidepv:${x}" ${i ? 'hidden' : ''}>${pv(x)}</div>`).join('')}
-      <div class="well mt-16 small"><div class="row between"><span class="muted">Quality check</span><b>${p.score ? p.score + ' / 100' : 'Not checked yet'}</b></div><div class="row between mt-8"><span class="muted">Pillar</span><b>${p.pillar}</b></div><div class="row between mt-8"><span class="muted">Product</span><b>${p.product ? WF.product(p.product).name + ' · ' + WF.money(WF.product(p.product).price) : '—'}</b></div></div>
-      <div class="grid g2 mt-16" style="gap:8px">
-        <button class="btn btn-ghost btn-sm" data-toast="Pick a new time on the calendar or drag the card" data-icon="move">${ic('move', 'ic-16')}Move</button>
-        <button class="btn btn-ghost btn-sm" data-toast="Duplicated as a draft" data-icon="copy">${ic('copy', 'ic-16')}Duplicate</button>
+      <div class="row between mt-16 small"><span class="muted">Quality check</span><b>${p.score ? p.score + ' / 100' : 'Not checked yet'}</b></div>
+      <div class="row mt-16" style="gap:8px">
+        <button class="btn btn-ghost btn-sm" data-toast="Drag the card to a new time" data-icon="move">${ic('move', 'ic-16')}Move</button>
         <button class="btn btn-danger-ghost btn-sm" data-close data-toast="Post deleted · Undo" data-icon="trash-2">${ic('trash-2', 'ic-16')}Delete</button>
-        <a class="btn btn-ghost btn-sm" href="12-approvals.html">${ic('history', 'ic-16')}History</a>
       </div>`;
     $('#side-foot').innerHTML = (p.status === 'review' && !p.changes ? `<button class="btn btn-primary" id="side-approve">${ic('check')}Approve</button>` : '') + `<a class="btn btn-ink" href="10-editor.html${p.id !== 'c08' ? '?id=' + p.id : ''}">${ic('pen-line')}Edit in studio</a>`;
     const ap = $('#side-approve'); if (ap) ap.onclick = () => { store.setStatus(id, 'approved', M.members[0].name); WF.close('side'); WF.toast('Approved · ' + when(p.at)); render(); };
@@ -267,7 +264,7 @@
   $('#hint-move').onclick = () => { const k = lastDrop.key.slice(0, 11) + String(lastDrop.best).padStart(2, '0'); moved[lastDrop.id] = k + ':00'; $('#hint').classList.remove('is-open'); render(); WF.toast('Moved to ' + lastDrop.best + ':00, the best time that day', 'sparkles'); };
 
   // generate next week
-  const GSTEPS = ['Reading this week’s research', 'Checking stock (2 items out of stock are skipped)', 'Planning 10 posts around the Summer Collection and the Mother’s Day teaser', 'Writing captions in ' + WF.captionLangs().map((l) => l.name).join(' and '), 'Picking the best times'];
+  const GSTEPS = ['Reading this week’s research', 'Checking stock', 'Planning 10 posts', 'Writing captions in ' + WF.captionLangs().map((l) => l.name).join(' and '), 'Picking the best times'];
   $('#gen').onclick = () => {
     let i = 0; WF.open('gen-modal'); $('#week').classList.add('gen-shimmer');
     const draw = () => { $('#gen-steps').innerHTML = GSTEPS.map((s, k) => `<div class="ai-step ${k < i ? 'done' : k === i ? 'active' : ''}"><span class="n">${k < i ? ic('check', 'ic-10') : ''}</span>${s}</div>`).join(''); WF.icons(); };

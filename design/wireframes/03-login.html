@@ -66,9 +66,6 @@
   .mail-art .dot svg { width: 13px !important; height: 13px !important; stroke-width: 3; }
   @keyframes pop { from { opacity: 0; transform: scale(.7); } }
   body.wf-shot .mail-art * { animation: none !important; }
-  .steps-mini { display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 16px; border-radius: 14px; background: var(--sunken); font-size: 14px; }
-  .steps-mini div { display: flex; gap: 10px; align-items: flex-start; }
-  .steps-mini b.n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); font-size: 12px; flex-shrink: 0; box-shadow: var(--sh-xs); }
 
   /* brand panel */
   .auth-panel { --pt: var(--brand-on); position: relative; margin: 12px; border-radius: 28px; background: var(--brand); color: var(--pt); overflow: hidden; display: flex; flex-direction: column; padding: 48px 48px 0; position: sticky; top: 12px; height: calc(100vh - 24px); min-height: 640px; }
@@ -128,8 +125,8 @@
             <span class="only-signup inline">Create your account</span>
           </h1>
           <p class="auth-sub">
-            <span class="only-login" style="display:inline">Log in to see what's waiting for you today.</span>
-            <span class="only-signup inline">Start free, no card needed. Your first weekly plan is ready in about 6 minutes.</span>
+            <span class="only-login" style="display:inline">See what's waiting for you today.</span>
+            <span class="only-signup inline">Start free, no card needed.</span>
           </p>
 
           <div class="seg mode-seg" id="mode-seg" role="tablist"><button data-auth="login" class="is-on">Log in</button><button data-auth="signup">Sign up</button></div>
@@ -158,8 +155,8 @@
               <div class="row-lbl"><label for="pw" class="label">Password</label><a class="link only-login" href="#" data-forgot>Forgot password?</a></div>
               <div class="pw-wrap"><input class="input" id="pw" type="password" autocomplete="current-password" placeholder="At least 8 characters"><button type="button" class="btn btn-quiet btn-icon btn-sm pw-eye" id="pw-eye" aria-label="Show password"><i data-lucide="eye" class="ic-16"></i></button></div>
               <div class="strength only-signup" id="strength"><i></i><i></i><i></i><i></i></div>
-              <span class="help only-signup" id="strength-txt">Use 8 or more characters. A short sentence works well.</span>
-              <span class="err" data-when="error"><span class="only-login" style="display:inline">Wrong password. You have 4 tries left before a 15-minute pause.</span><span class="only-signup inline">Use a different email or log in.</span></span>
+              <span class="help only-signup" id="strength-txt">8 or more characters.</span>
+              <span class="err" data-when="error"><span class="only-login" style="display:inline">Wrong password. 4 tries left.</span><span class="only-signup inline">Use a different email or log in.</span></span>
               <span class="err hide" id="pw-err">Enter your password</span>
             </div>
             <label class="row only-signup small" style="gap:10px;align-items:flex-start;cursor:pointer"><span class="check" data-toggle id="terms"></span><span class="ink2">I agree to the <a class="link" href="#">Terms</a> and <a class="link" href="#">Privacy Policy</a>.</span></label>
@@ -172,8 +169,8 @@
             <span class="only-login" style="display:inline">New to ContentBee? <a class="link" style="font-size:14px" href="#" data-auth="signup">Create an account</a></span>
             <span class="only-signup inline">Already have an account? <a class="link" style="font-size:14px" href="#" data-auth="login">Log in</a></span>
           </p>
-          <div class="safe"><i data-lucide="shield-check" class="ic-16"></i><span>We never ask for your <span data-plats></span> password. You'll connect your Page later with the official login, and you can disconnect any time.</span></div>
-          <div class="demo-hint" id="demo-hint"><b>Wireframe demo:</b> any email and password log you in. Type <b>wrong</b> as the password to see the error state. The toolbar also switches Default · Loading · Error · Empty (check your email).</div>
+          <div class="safe"><i data-lucide="shield-check" class="ic-16"></i><span>We never ask for your <span data-plats></span> password.</span></div>
+          <div class="demo-hint" id="demo-hint"><b>Demo:</b> any login works. Password <b>wrong</b> shows the error.</div>
           <span class="mnote">Log in ↔ Sign up: the segment thumb slides (140 ms); fields that appear fade up 6 px (320 ms, ease-enter). Submit: button turns into a spinner and a 3 px brand bar runs across the top (indeterminate, 1.1 s loop). Error: the alert fades down 6 px (200 ms) and the fields turn danger red. No shaking.</span>
         </div>
 
@@ -181,17 +178,12 @@
         <div data-when="empty" class="mode-swap" style="text-align:center">
           <div class="mail-art"><span class="hx"></span><span class="env"><i data-lucide="mail"></i></span><span class="dot"><i data-lucide="check"></i></span></div>
           <h1 class="auth-title mt-8">Check your email</h1>
-          <p class="auth-sub">We sent a login link to <b style="color:var(--ink)" id="sent-to">nadia@fashionstore.example</b>. It works for 15 minutes.</p>
-          <div class="steps-mini mt-24">
-            <div><b class="n">1</b><span>Open the email from ContentBee</span></div>
-            <div><b class="n">2</b><span>Tap <b>Log in to ContentBee</b></span></div>
-            <div><b class="n">3</b><span>You'll land back here, logged in</span></div>
-          </div>
+          <p class="auth-sub">We sent a login link to <b style="color:var(--ink)" id="sent-to">nadia@fashionstore.example</b>.</p>
           <div class="col gap-8 mt-24">
             <button class="btn btn-primary btn-lg" style="width:100%" data-toast="Opens your email app (mock)" data-icon="mail"><i data-lucide="mail-open"></i>Open my email</button>
             <button class="btn btn-ghost btn-lg" style="width:100%" id="resend" disabled>Resend link in <span id="cd" class="tnum">0:45</span></button>
           </div>
-          <p class="small muted mt-16">Can't find it? Check Spam or Promotions. <a class="link" href="#" id="diff-email">Use a different email</a></p>
+          <p class="small muted mt-16">Not there? Check Spam. <a class="link" href="#" id="diff-email">Use a different email</a></p>
           <a class="btn btn-quiet btn-sm mt-16" href="04-onboarding.html"><i data-lucide="mouse-pointer-click" class="ic-16"></i>Demo: pretend I clicked the link</a>
           <div><span class="mnote">Enter: hexagon pops in (scale .7→1, 480 ms, ease-enter), then the envelope (+120 ms) and the green tick (+360 ms). The resend button counts down every second and becomes active at 0:00.</span></div>
         </div>
@@ -208,9 +200,8 @@
     <div>
       <h2>Marketing that runs itself, with you in charge.</h2>
       <div class="promises">
-        <div><span class="ib"><i data-lucide="calendar-check" class="ic-16"></i></span>A week of posts planned for you every Monday</div>
+        <div><span class="ib"><i data-lucide="calendar-check" class="ic-16"></i></span>A week of posts, planned for you</div>
         <div><span class="ib"><i data-lucide="send" class="ic-16"></i></span>Approve each one on Telegram with one tap</div>
-        <div><span class="ib"><i data-lucide="languages" class="ic-16"></i></span><span>Captions in <span data-capn></span> languages, in your tone</span></div>
       </div>
       <span class="mnote">The phone loops a real approval every 7 s: preview arrives → ✅ key presses (80 ms) → “Approved” and “Published ✓” bubbles slide up (320 ms, ease-enter) → chat fades and restarts. Paused when the tab is hidden and with reduced motion.</span>
     </div>
@@ -254,7 +245,7 @@
     const v = $('#pw').value; const sc = Math.min(4, (v.length >= 8) + (v.length >= 12) + /[0-9]/.test(v) + /[^A-Za-z0-9]/.test(v));
     const col = ['var(--danger)', 'var(--warn)', 'var(--brand)', 'var(--ok)'][Math.max(0, sc - 1)];
     $$('#strength i').forEach((el, i) => { el.style.background = i < sc ? col : ''; });
-    $('#strength-txt').textContent = !v ? 'Use 8 or more characters. A short sentence works well.' : ['Too short', 'Okay', 'Good', 'Strong', 'Very strong'][sc];
+    $('#strength-txt').textContent = !v ? '8 or more characters.' : ['Too short', 'Okay', 'Good', 'Strong', 'Very strong'][sc];
   });
   $('#form').addEventListener('submit', (e) => {
     e.preventDefault(); clearErrs();
