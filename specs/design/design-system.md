@@ -187,7 +187,7 @@ drag = lift and tilt + best-time glow on the grid. Every page has motion notes: 
 | Top bar | search (Ctrl K), mode chip, Create, notifications, language, theme; on mobile: menu, client badge, mode chip | – |
 | Mode chip | per-platform mode list + pause menu | [approval/autopilot, paused] |
 | Bottom tab bar | 5 items, centre Create button with glow, count on Approvals | [active] |
-| Tabs, segmented control | brand underline / raised thumb | [default, active, with count] |
+| Tabs, segmented control | brand underline / raised thumb | [default, active, with count]. A segmented control that changes a value (not a panel) is a radio group (`Segmented`); arrow keys move the choice. |
 | Notifications popover | icon tone per event | [unread, read, empty] |
 
 ### Content

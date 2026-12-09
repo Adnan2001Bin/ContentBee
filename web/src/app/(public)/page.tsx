@@ -1,21 +1,25 @@
-import Link from "next/link";
-import { PublicPlaceholder } from "@/components/marketing/public-placeholder";
-import { Button } from "@/components/ui/button";
+import type { Metadata } from "next";
+import { Hero, PlatformStrip } from "@/components/marketing/landing-hero";
+import { WeeklyLoop } from "@/components/marketing/landing-loop";
+import { ApproveSection, FaqSection, Features, FinalCta, PricingTeaser } from "@/components/marketing/landing-sections";
+import { SiteShell } from "@/components/marketing/site-shell";
+
+export const metadata: Metadata = {
+  title: { absolute: "ContentBee · Your AI marketing team" },
+  description: "Add your products. ContentBee makes the posts. You approve with one tap.",
+};
 
 export default function Landing() {
   return (
-    <PublicPlaceholder
-      title="Your AI social media teammate"
-      lead="ContentBee researches, plans and creates your posts, asks for your OK, publishes through official platform APIs and learns from the results."
-    >
-      <div className="flex flex-wrap gap-3">
-        <Button asChild size="lg">
-          <Link href="/app">Open the demo</Link>
-        </Button>
-        <Button asChild size="lg" variant="ghost">
-          <Link href="/dev/components">Component gallery</Link>
-        </Button>
-      </div>
-    </PublicPlaceholder>
+    <SiteShell active="home">
+      <Hero />
+      <PlatformStrip />
+      <WeeklyLoop />
+      <Features />
+      <ApproveSection />
+      <PricingTeaser />
+      <FaqSection />
+      <FinalCta />
+    </SiteShell>
   );
 }

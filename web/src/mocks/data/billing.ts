@@ -16,7 +16,7 @@ export const billing: Billing = {
   localNote: "Local currencies and payment methods come with market packs."
 };
 
-/** "{enabledPlatforms}" is filled from the platform registry. */
+/** "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. */
 export const plans: Plan[] = [
   {
     id: "starter",
@@ -29,7 +29,7 @@ export const plans: Plan[] = [
     video: 4,
     workspaces: 1,
     seats: 2,
-    features: ["{enabledPlatforms}", "Captions in 7 languages", "Telegram approvals", "Weekly research"]
+    features: ["{enabledPlatforms}", "Captions in {captionLanguageCount} languages", "Telegram approvals", "Weekly research"]
   },
   {
     id: "growth",

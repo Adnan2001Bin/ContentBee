@@ -1,7 +1,7 @@
 # Status (tracking)
 
 **Current phase:** Phase 2, Frontend with mock data
-**Next step:** start **F4 · Marketing site** when the user says so ([PROMPTS.md](PROMPTS.md#f4--f12--page-chunks-one-prompt-change-the-chunk-line)). Landing, pricing and login/sign-up from `design/wireframes/01-landing.html`–`03-login.html`, into the `(public)` routes in `web/` (onboarding is F5).
+**Next step:** start **F5 · Onboarding + home** when the user says so ([PROMPTS.md](PROMPTS.md#f4--f12--page-chunks-one-prompt-change-the-chunk-line)). Onboarding (`/onboarding`) and Home (`/app`) from `design/wireframes/04-onboarding.html` and `05-home.html`.
 **Blockers:** none
 
 ## Chunks
@@ -11,7 +11,7 @@
 | F1 | Design research + design plan | done | 10 references + 1 functional captured; research-summary.md and design-plan.md approved 2026-12-07 (recommended options; brand colour editable) |
 | F2 | Design system + wireframes | done | Approved by the user 2026-12-09. design-system.md + 20 simplified page wireframes, component sheet, index, viewer and a temporary single-file review copy (git-ignored). All 20 pages kept for now. |
 | F3 | Frontend setup + foundations | done | `web/`: Next.js 16 + Tailwind 4 + shadcn, tokens, base components, app shell, platform registry (8 + mock), markets, formatters, mock API + scenario panel, placeholder pages for every route. 120 unit + 8 e2e tests pass. |
-| F4 | Marketing site | todo | |
+| F4 | Marketing site | done | Landing, pricing, log in / sign up in the `(public)` routes. Copy, plans, FAQ and platforms come from the mock API and registries; mock auth. 134 unit + 30 e2e tests pass (one is phone-only). |
 | F5 | Onboarding + home | todo | |
 | F6 | Business brain | todo | |
 | F7 | Research + calendar + campaigns | todo | |
@@ -27,10 +27,16 @@ _(Write here during a chunk: what is done, what is left and the exact next step.
 
 _(No chunk in progress.)_
 
+F4 notes for later chunks:
+- Marketing code is in `web/src/components/marketing/`; the public layout adds `(public)/marketing.css`. Shared pieces F5+ can reuse: `components/telegram/phone.tsx` (phone, chat bubbles, inline keyboard), `components/ui/score-ring.tsx` (quality ring and publish tracker), `components/ui/segmented.tsx` (one-of-few switch, a radio group), `lib/product-art.ts` (the demo product and post art).
+- Mock auth (`api.auth`): any login works, the password "wrong" fails, sign-up with an existing member's email fails, login goes to `/app` and sign-up to `/onboarding`. Nothing is stored. Forced loading / error from the scenario panel apply to these calls too.
+- Plans and FAQ text use `{platforms}`, `{captionLanguageCount}` and `{captionLanguages}` placeholders that the mock API fills from the registries.
+- The scenario panel's forced state resets on a full page load (it is not saved).
+
 F3 notes for later chunks:
 - Run the app: `pnpm dev` in `web/` (or the "web" entry in `.claude/launch.json`, port 3100). Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm e2e`, `pnpm build`.
 - Every app route is a placeholder (`components/layout/route-placeholder.tsx`) that names its chunk and previews its mock data with loading / empty / error states. A chunk replaces its page file with the real page; delete the placeholder entry when the last page is built.
-- Public routes (`/`, `/pricing`, `/login`, `/signup`) are simple placeholders for F4, and `/onboarding` for F5. `/dev/components` is the component gallery.
+- Public routes `/`, `/pricing`, `/login`, `/signup` are built (F4). `/onboarding` is still a placeholder for F5. `/dev/components` is the component gallery.
 - Data goes through `src/lib/api` (`api` = mock API) and the hooks in `src/lib/api/hooks.ts`; add a hook per page as it is built. Never import fixtures in components.
 - The mock API and scenario panel cover everything F5–F12 need (approve/reject, publish now, retry, connect/reconnect, products CRUD, pause/resume, automation rules). Add calls there as pages need them.
 - Search (Ctrl K) jumps to pages only; posts and products join the results when their pages exist.
@@ -44,8 +50,8 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 ## Tests
 | Suite | Count | Last run | Result |
 |---|---|---|---|
-| Unit/component (Vitest) | 120 (8 files) | 2026-12-09 | pass |
-| E2E (Playwright) | 8 (4 specs × desktop + mobile) | 2026-12-09 | pass |
+| Unit/component (Vitest) | 134 (9 files) | 2026-12-09 | pass |
+| E2E (Playwright) | 30 (15 tests × desktop + mobile; 1 phone-only test skips on desktop) | 2026-12-09 | 29 pass, 1 skipped |
 
 ## Session log
 | Date | Chunk | Summary |
@@ -67,3 +73,4 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 | 2026-12-09 | F2 | Fix: hovering a selected chip made its text disappear (shared hover colour overrode the selected text colour). Added a selected-chip hover style in wf.css; checked light and dark. |
 | 2026-12-09 | F2 | **User approved F2.** Marked done; all 20 pages kept for now (which pages ship first can still change later). Next: F3 when the user says go. |
 | 2026-12-09 | F3 | Built `web/` (checked Next.js, Tailwind, shadcn, Vitest and Playwright setup docs first): design tokens in Tailwind 4 with the editable brand colour (boot script, presets, guard rails), base components restyled to the design system, app shell (sidebar that collapses to icons under 1100 px, top bar with search, mode and pause popover, notifications, language and region, theme; phone bottom bar and More sheet; workspace switcher). Platform registry with 8 manifests + mock adapter (FB and IG checked in Meta's docs), market packs + language registry, region-aware formatters, typed fixtures generated from the wireframe mock data, mock API with delays, forced states and ApiError, scenario panel. Placeholder pages for every route, public placeholders, component gallery. Tests: 120 unit/component (registry, contract suite for all plug-ins, validation, mock API, scenario controls, formatters, brand, markets, components) and 8 e2e (smoke, navigation, forced error, axe on desktop + mobile). Fixed what the tests found: Threads/LinkedIn/Pinterest/X manifests lacked media specs for formats they list; faint text failed contrast. Checked at 1440/768/390, light and dark. Updated stack-and-structure, plugin-contract, mock-data, design-system and DECISIONS. F3 → done. |
+| 2026-12-09 | F4 | Built the marketing site from wireframes 01–03. Landing: hero stage (calendar, post card, Telegram phone, quality and published chips, scaled canvas), platform strip from the registry (marquee on phones), the weekly loop (7 steps with a sticky screen, swipe cards under 1024 px), 4 features (caption language switch, product variants, reel, checks), "Approve between customers" (playing Telegram chat, Approval/Autopilot switch per platform), pricing teaser, FAQ, CTA. Pricing: plans with Monthly/Yearly, comparison table built from plan features, billing FAQ. Log in / sign up: one page with a switch, Google button, validation, password strength, mock errors, email-link screen with resend countdown, brand panel. Added mock `api.auth` and registry placeholders for caption languages. Tests: 14 unit (auth, placeholders, plans, FAQ, platform strip, auth form) and 15 e2e × 2 (sections, CTA → sign-up, yearly → plan sign-up, mode switch + chat, phone menu and no overflow, pricing table, login error, axe on 4 pages). Fixed what they found: tabs used as switches had no panels (now a radio-group `Segmented`), dimmed loop steps failed contrast, phone mock-ups marked as images held buttons, swipe cards weren't keyboard-reachable, the login prefill overwrote typed email. Checked at 1440/768/390, light and dark, and forced error states. Updated pages.md and DECISIONS. F4 → done. |

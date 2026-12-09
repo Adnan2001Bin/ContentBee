@@ -1,6 +1,7 @@
 /* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
 import { registry } from "@/platforms/registry";
+import { languages } from "@/markets/languages";
 import { PermissionDeniedError } from "@/platforms/mock/adapter";
 import type { PlatformId } from "@/platforms/types";
 import { publishVersion, publishPostNow, toConnected } from "../publishing";
@@ -51,10 +52,24 @@ async function write<T>(change: () => T | Promise<T>): Promise<T> {
   return clone(out);
 }
 
-const fillPlatforms = (s: string) =>
-  s
+/** Sign-in writes (mock): forced "loading" never answers and forced "error" fails like a network problem, so the auth screens can be checked from the scenario panel. */
+async function authWrite<T>(change: () => T): Promise<T> {
+  const forced = useScenario.getState().forced;
+  if (forced === "loading") return NEVER();
+  await wait();
+  if (forced === "error") throw new ApiError("We couldn't reach ContentBee right now. Please try again in a moment.");
+  return clone(change());
+}
+
+/** Fills registry placeholders in fixture text: platform names from the platform registry, caption languages from the language registry. */
+const fillPlatforms = (s: string) => {
+  const caption = languages.captionLanguages().map((l) => l.name);
+  return s
     .replace("{enabledPlatforms}", registry.enabled().map((p) => p.name).join(" and "))
-    .replace("{comingSoonPlatforms}", registry.comingSoon().slice(0, 3).map((p) => p.name).join(", "));
+    .replace("{comingSoonPlatforms}", registry.comingSoon().slice(0, 3).map((p) => p.name).join(", "))
+    .replace("{captionLanguageCount}", String(caption.length))
+    .replace("{captionLanguages}", new Intl.ListFormat("en", { type: "conjunction" }).format(caption));
+};
 
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
@@ -333,6 +348,25 @@ export const mockApi = {
 
   onboarding: {
     get: () => read("page", () => getDb().onboarding, () => getDb().onboarding),
+  },
+
+  /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */
+  auth: {
+    logIn: (input: { email: string; password: string }) =>
+      authWrite(() => {
+        if (input.password.toLowerCase() === "wrong") throw new ApiError("That email and password don't match.", "invalid");
+        const m = getDb().members.find((x) => x.email.toLowerCase() === input.email.toLowerCase()) ?? me();
+        return { name: m.name, next: "/app" as const };
+      }),
+    signUp: (input: { name: string; email: string; password: string }) =>
+      authWrite(() => {
+        if (getDb().members.some((m) => m.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError("There's already an account with this email.", "conflict");
+        return { name: input.name.trim() || input.email.split("@")[0], next: "/onboarding" as const };
+      }),
+    /** Email a login (or password reset) link. */
+    sendLink: (email: string) => authWrite(() => ({ sentTo: email })),
+    /** Official Google sign-in (mock). */
+    google: (mode: "login" | "signup") => authWrite(() => ({ name: me().name, next: mode === "signup" ? ("/onboarding" as const) : ("/app" as const) })),
   },
 
   faq: {

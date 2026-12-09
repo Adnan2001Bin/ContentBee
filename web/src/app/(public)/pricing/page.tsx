@@ -1,8 +1,16 @@
 import type { Metadata } from "next";
-import { PublicPlaceholder } from "@/components/marketing/public-placeholder";
+import { PricingPage } from "@/components/marketing/pricing-page";
+import { SiteShell } from "@/components/marketing/site-shell";
 
-export const metadata: Metadata = { title: "Pricing" };
+export const metadata: Metadata = {
+  title: "Pricing",
+  description: "Simple monthly prices. Start free, no card needed.",
+};
 
-export default function Page() {
-  return <PublicPlaceholder title="Pricing" lead="Simple plans that grow with you. The full pricing page comes in F4." />;
+export default function Pricing() {
+  return (
+    <SiteShell active="pricing">
+      <PricingPage />
+    </SiteShell>
+  );
 }

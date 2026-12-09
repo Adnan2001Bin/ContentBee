@@ -2,7 +2,7 @@
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import type { Faq } from "../types";
 
-/** "{enabledPlatforms}" and "{comingSoonPlatforms}" are filled from the platform registry. */
+/** "{enabledPlatforms}", "{comingSoonPlatforms}" and "{captionLanguages}" are filled from the registries. */
 export const faq: Faq[] = [
   {
     q: "Do you need my social media passwords?",
@@ -14,7 +14,7 @@ export const faq: Faq[] = [
   },
   {
     q: "Which languages can it write in?",
-    a: "English, Spanish, French, German, Portuguese, Italian and Dutch today. A post can have captions in more than one language, and you choose the default per platform. More languages come with market packs."
+    a: "{captionLanguages} today. A post can have captions in more than one language, and you choose the default per platform. More languages come with market packs."
   },
   {
     q: "Does the AI change my product photos?",

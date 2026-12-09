@@ -101,6 +101,11 @@ ContentBee is international (see `../product/markets.md`). Region, languages, cu
 - **Billing**: prices in the billing currency (USD), a card payment method, a **Tax** row ("sales tax or VAT where it applies", mock) and a **Local payment methods** row pointing to market packs.
 - **Agency**: each client row shows its region (clients can be in different countries); the New workspace modal has a "Country and currency" field.
 
+## Built in F4 (frontend), 2026-12-09
+- **Landing** matches wireframe 01. All data (hero post, week, products, scores, analytics, automation, plans, FAQ) comes from the mock API; the hero, loop and approve sections show placeholders while loading and still render text if data fails. The demo button opens a video placeholder with chapters.
+- **Pricing** matches wireframe 02. The comparison table rows come from the plans' feature lists (each feature is ticked from the first plan that lists it), plus allowance and platform rows. The popular plan comes first on phones.
+- **Log in / sign up** is one page at `/login` and `/signup`; the switch changes the URL without a reload. `/signup?plan=<id>` shows the chosen plan. "Forgot password?" and "Email me a login link" both lead to a "Check your email" screen with a 45-second resend timer and a demo "pretend I clicked the link" button. The brand panel (from 1280 px) plays a short Telegram loop and stays still with reduced motion.
+
 ## Simplification for the starting phase, 2026-12-08
 Every page keeps only its main job; these parts were removed from the wireframes (build them later only if asked):
 - **Landing**: problem flip cards, story timeline, use-case cards, 3 feature cards. Now: hero, platform strip, the weekly loop (7 steps, sticky screen), 4 features, "Approve between customers" (Telegram phone + Approval/Autopilot switch), pricing, 4 FAQs, CTA. (The loop and the approve section were restored on 2026-12-09 at the user's request.)
