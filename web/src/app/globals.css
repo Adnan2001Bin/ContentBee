@@ -339,7 +339,7 @@
   .bubble.bot { align-self: flex-start; background: var(--surface); border-bottom-left-radius: 6px; }
   .bubble.me { align-self: flex-end; background: var(--brand-100); color: #1A1712; border-bottom-right-radius: 6px; }
   .bubble .time { font-size: 11px; color: var(--muted-text); text-align: right; margin-top: 2px; }
-  .bubble.me .time { color: rgb(26 23 18 / .6); }
+  .bubble.me .time { color: rgb(26 23 18 / .74); }
   .bubble.media { padding: 4px; } .bubble.media .cap { padding: 6px 8px 4px; }
   .bubble.media img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; }
   .kb { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; align-self: flex-start; width: 86%; }
@@ -368,3 +368,8 @@
 @keyframes spark-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .spark-draw { animation: spark-draw 900ms var(--ease-enter) both; }
 @media (prefers-reduced-motion: reduce) { .spark-draw { animation: none; } }
+
+/* AI scanning a photo (onboarding, product drawer). */
+@keyframes ob-scan { from { top: -30%; } to { top: 100%; } }
+.ob-scan { position: absolute; left: 0; right: 0; height: 30%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ai) 35%, transparent)); animation: ob-scan 1.1s var(--ease-standard) infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .ob-scan { animation: none; top: 35%; } }

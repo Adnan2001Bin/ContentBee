@@ -111,6 +111,8 @@ test.describe("marketing site", () => {
 
   for (const path of ["/", "/pricing", "/login", "/signup"]) {
     test(`${path} has no serious accessibility problems`, async ({ page }) => {
+      // the landing loops animate forever; measure contrast on still frames
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForLoadState("networkidle");

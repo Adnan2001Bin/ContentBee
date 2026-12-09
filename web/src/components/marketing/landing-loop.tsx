@@ -50,7 +50,7 @@ const STEPS: Step[] = [
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-[52px] text-sm text-muted-foreground">Tone</span>
             {TONES.map((t) => (
-              <span key={t} className={cn("inline-flex h-[26px] items-center rounded-full border px-3 text-[13px]", t.toLowerCase() === ws.brand.tone ? "border-brand bg-brand-tint font-semibold text-ink" : "border-line text-ink-2")}>
+              <span key={t} className={cn("inline-flex h-[26px] items-center rounded-full border px-3 text-[13px]", t.toLowerCase() === ws.brand.tone.toLowerCase() ? "border-brand bg-brand-tint font-semibold text-ink" : "border-line text-ink-2")}>
                 {t}
               </span>
             ))}

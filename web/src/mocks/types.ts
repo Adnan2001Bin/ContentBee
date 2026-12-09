@@ -21,16 +21,26 @@ export type BrandKit = {
   ctas: string[];
 };
 
+export type OpeningHours = { label: string; open: string; close: string; isOpen: boolean };
+export type LogoOnPosts = "never" | "corner" | "big";
+
 export type Workspace = {
   id: string;
   name: string;
+  /** Business type (an onboarding starter id, e.g. "fashion"). */
+  category: string;
   initials: string;
   color: string;
   city: string;
   plan: PlanId;
   about: string;
   audience: string;
+  /** Opening hours as one line (derived from openingHours). */
   hours: string;
+  openingHours: OpeningHours[];
+  delivery: string[];
+  ordersByInbox: boolean;
+  logoOnPosts: LogoOnPosts;
   website: string;
   phone: string;
   region: WorkspaceRegion;
@@ -81,6 +91,12 @@ export type Product = {
   color: string;
   shape: ProductShape;
   tags: string[];
+  /** Tags the owner confirmed (the rest are AI suggestions). */
+  confirmedTags?: string[];
+  /** Name per extra caption language; empty = the AI translates it. */
+  names?: Partial<Record<LanguageCode, string>>;
+  /** The AI may plan posts about it (never while out of stock). Default true. */
+  promote?: boolean;
 };
 
 /* ---------- planning ---------- */

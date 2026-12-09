@@ -157,6 +157,8 @@ export const mockApi = {
       write(() => {
         const p = getDb().products.find((x) => x.id === id);
         if (!p) throw new ApiError("That product no longer exists.", "not_found");
+        if (patch.name != null && !patch.name.trim()) throw new ApiError("Give the product a name.", "invalid");
+        if (patch.price != null && !(patch.price >= 0)) throw new ApiError("The price must be 0 or more.", "invalid");
         Object.assign(p, patch);
         return p;
       }),
@@ -168,6 +170,17 @@ export const mockApi = {
         db.products = db.products.filter((x) => x.id !== id);
         addAudit(me().name, "web", `Removed product “${p.name}”`);
         return { id };
+      }),
+    /** Reads a new product photo (AI, mock): name, category, sizes, colour and tags. The price is left for the owner. */
+    analysePhoto: (n = 0) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
+    /** Puts a removed product back where it was (Undo). */
+    restore: (product: Product, index = 0) =>
+      write(() => {
+        const db = getDb();
+        if (db.products.some((x) => x.id === product.id)) return product;
+        db.products.splice(Math.min(index, db.products.length), 0, structuredClone(product));
+        addAudit(me().name, "web", `Restored product “${product.name}”`);
+        return product;
       }),
   },
 

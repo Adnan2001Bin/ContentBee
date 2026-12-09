@@ -171,6 +171,7 @@ function finish(d: OnboardingDraft) {
   const name = d.name.trim() || ws.name;
   Object.assign(ws, {
     name,
+    category: d.starterId,
     initials: initialsOf(name),
     city: d.city.trim(),
     about: aboutText(d),

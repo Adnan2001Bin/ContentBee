@@ -5,6 +5,8 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **The business brain saves as you type** (profile and brand kit, about 0.6 s after the last change); there is no Save button. An empty business name is never saved. Products still use Save in their drawer. | Small owners forget Save buttons; product edits are a deliberate unit with a required price. |
+| 2026-12-09 | **Tone of voice is stored as a tone key** ("Friendly", "Elegant"...) shared with onboarding, not free text. | One list of tones for onboarding, the brand kit and the AI prompt. |
 | 2026-12-09 | **The frontend (F5–F13) is built without stopping for approval between chunks.** Each chunk still ships with passing tests, updated specs and its own commit, pushed to `main`. | The user asked for this ("until whole frontend complete not need my permission"). |
 | 2026-12-09 | **Onboarding writes its answers into the workspace when the first plan is ready** (name, city, region, caption languages, colours, tone, posting modes, Telegram link, new products). "Save and finish later" keeps a draft; Home offers to continue it. | The owner sees their own business everywhere right after setup, and can stop at any step. |
 | 2026-12-09 | **Prices read from photos are always left empty for the owner to type**; only products already in the catalogue keep their price. Onboarding blocks Continue while a named product has no price. | A wrong price in a post is costly; the design rule "prices are never guessed" applies to the AI everywhere. |

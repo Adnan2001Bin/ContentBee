@@ -137,3 +137,10 @@ export const products: Product[] = [
     tags: ["olive", "midi"]
   }
 ];
+
+/** What the mock AI "reads" from a new product photo, in turn. Prices are never part of it. */
+export const photoSuggestions: Omit<Product, "id" | "price" | "stock">[] = [
+  { name: "Cotton Wrap Top", category: "Top", sizes: "S–XL", color: "#F2B49B", shape: "tunic", tags: ["peach", "cotton", "wrap"] },
+  { name: "Striped Linen Dress", category: "Dress", sizes: "XS–L", color: "#8FB3D9", shape: "dress", tags: ["stripes", "linen", "blue"] },
+  { name: "Silk Square Scarf", category: "Scarf", sizes: "One size", color: "#E8B23A", shape: "scarf", tags: ["silk", "mustard", "print"] },
+];

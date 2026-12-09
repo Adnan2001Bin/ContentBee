@@ -8,7 +8,7 @@ export { faq } from "./faq";
 export { onboarding } from "./onboarding";
 export { regionOptions } from "./regions";
 export { posts, qualityChecks } from "./posts";
-export { products } from "./products";
+export { photoSuggestions, products } from "./products";
 export { jobs } from "./publishing";
 export { research } from "./research";
 export { telegram } from "./telegram";

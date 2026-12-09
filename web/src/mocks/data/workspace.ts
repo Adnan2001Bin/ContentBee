@@ -5,6 +5,7 @@ import type { ClientWorkspace, Member, SocialAccount, Workspace } from "../types
 export const workspace: Workspace = {
   id: "ws1",
   name: "Fashion Store",
+  category: "fashion",
   initials: "FS",
   color: "#C2477A",
   city: "Austin",
@@ -12,6 +13,13 @@ export const workspace: Workspace = {
   about: "Women’s clothing boutique with an online shop. Summer dresses, tunics and scarves. Orders through the website, Instagram DMs and Facebook Messenger; ships nationwide.",
   audience: "Women 22–40, office workers and students, who shop on their phones in the evening.",
   hours: "Mon–Sat 10:00–19:00, Sun 12:00–17:00",
+  openingHours: [
+    { label: "Mon–Sat", open: "10:00", close: "19:00", isOpen: true },
+    { label: "Sun", open: "12:00", close: "17:00", isOpen: true }
+  ],
+  delivery: ["Local delivery", "Ships nationwide", "Store pickup"],
+  ordersByInbox: true,
+  logoOnPosts: "corner",
   website: "fashionstore.example",
   phone: "+1 512 555 0142",
   region: {
@@ -35,7 +43,7 @@ export const workspace: Workspace = {
   },
   pausedUntil: null,
   brand: {
-    tone: "friendly",
+    tone: "Friendly",
     colors: ["#C2477A", "#F6E7DC", "#2B2A33", "#E8B23A"],
     banned: ["cheapest", "guaranteed", "best in town", "100% original"],
     hashtags: ["#FashionStore", "#SummerCollection", "#LinenSeason", "#OOTD"],
