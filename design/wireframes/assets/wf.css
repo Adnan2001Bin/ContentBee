@@ -160,6 +160,7 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.75; flex
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; transition: all var(--d-fast) var(--e-standard); }
 button.chip:hover { border-color: var(--ink-2); color: var(--ink); }
 .chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button.chip.is-on:hover { color: var(--paper); background: color-mix(in srgb, var(--ink) 86%, var(--paper)); border-color: var(--ink); }
 .chip.ai { background: var(--ai-t); border-color: transparent; color: var(--ai-ink); }
 .chip.ai:hover { border-color: var(--ai); }
 .chip.soon { opacity: .55; border-style: dashed; }

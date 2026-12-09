@@ -72,6 +72,13 @@
   /* form bits */
   .f-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; }
   .f-grid .full { grid-column: 1 / -1; }
+  .pick { gap: 8px; }
+  .pick .chip.add { border-style: dashed; color: var(--ink-2); }
+  .pick .chip-in { height: 30px; width: 160px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--brand); font: inherit; font-size: 13px; background: var(--surface); outline: none; }
+  .aud { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  .aud-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; }
+  .aud-l { font-size: 13px; color: var(--muted); }
+  @media (max-width: 760px) { .aud-row { grid-template-columns: 1fr; gap: 6px; } }
   .ai-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--ai-ink); }
   .ai-hint svg { width: 12px !important; height: 12px !important; }
   .logo-up { display: flex; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--sunken); }
@@ -276,10 +283,16 @@
         <div class="field"><label for="f-city">City</label><input class="input" id="f-city" data-bind="city"></div>
         <div class="field full"><label>Languages for your captions</label>
           <div class="row wrap" id="langs"></div></div>
-        <div class="field full"><label for="f-about">What makes your shop special?</label><textarea class="textarea" id="f-about" data-bind="about" rows="3"></textarea></div>
-        <div class="field full"><label for="f-aud">Who buys from you?</label><textarea class="textarea" id="f-aud" data-bind="audience" rows="2" style="min-height:72px"></textarea></div>
+        <div class="field full"><label>What makes your shop special? <span class="micro muted" style="font-weight:500">Pick up to 4</span></label>
+          <div class="row wrap pick" id="f-special"></div></div>
+        <div class="field full"><label>Who buys from you?</label>
+          <div class="aud">
+            <div class="aud-row"><span class="aud-l">Mostly</span><div class="seg" id="f-who" role="radiogroup"></div></div>
+            <div class="aud-row"><span class="aud-l">Age</span><div class="row wrap pick" id="f-ages"></div></div>
+            <div class="aud-row"><span class="aud-l">Type</span><div class="row wrap pick" id="f-buyers"></div></div>
+          </div></div>
       </div>
-      <span class="mnote">Typing here updates the preview on the right on every keystroke (no animation); a section that becomes filled for the first time flashes a brand tint (480 ms, ease-enter).</span>
+      <span class="mnote">Typing or tapping an option updates the preview on the right at once (no animation); a section that becomes filled for the first time flashes a brand tint (480 ms, ease-enter).</span>
     </section>
 
     <!-- STEP 2 · Brand -->
@@ -443,7 +456,7 @@
     { country: 'Australia', currency: 'AUD', tz: 'Sydney (UTC+10)' }, { country: 'Germany', currency: 'EUR', tz: 'Berlin (UTC+2)' },
     { country: 'Spain', currency: 'EUR', tz: 'Madrid (UTC+2)' }, { country: 'Mexico', currency: 'MXN', tz: 'Mexico City (UTC−6)' }].filter((c) => c.country !== RG.country));
   const CAP_LANGS = M.languages.filter((l) => l.captions);
-  const S = { step: START, name: W.name, cat: KIND.label, city: W.city, about: W.about, audience: W.audience, langs: W.languages.slice(),
+  const S = { step: START, name: W.name, cat: KIND.label, city: W.city, about: '', audience: '', langs: W.languages.slice(),
     country: RG.country, currency: RG.currency, tz: RG.tzLabel,
     logo: false, colors: [], main: 0, tone: null, prods: [], tags: {}, accounts: {}, telegram: false, mode: null, plan: false };
   const fillStep = (k) => {
@@ -487,7 +500,7 @@
         <div class="shop-logo ${S.logo ? '' : 'is-empty'}" style="${S.logo ? 'background:' + c0 : ''}">${S.logo ? esc(initials) : ic('image')}</div>
         <div class="shop-name">${esc(S.name) || '<span class="faint">Your shop name</span>'}</div>
         <div class="small muted">${esc(S.cat)}${S.city ? ' · ' + esc(S.city) : ''} · ${esc(S.country)}</div>
-        <p class="small ink2 mt-8 clamp2">${esc(S.about) || '<span class="faint">What makes your shop special…</span>'}</p>
+        <p class="small ink2 mt-8 clamp2">${esc(S.about) || '<span class="faint">What makes your shop special…</span>'}</p>${S.audience ? `<p class="micro muted mt-4 row gap-4" style="align-items:flex-start">${ic('users', 'ic-16')}<span class="clamp2">${esc(S.audience)}</span></p>` : ''}
         <div class="row wrap mt-8" style="gap:6px">${S.langs.map((l) => `<span class="lang-tag" title="${esc(WF.lang(l).name)}">${l.toUpperCase()}</span>`).join('')}<span class="lang-tag" title="Currency">${esc(S.currency)}</span></div>
       </div>
       <div class="b-row ${just('brand')}"><div class="lbl">Colours and tone${tick('brand')}</div>${filled.brand ? `<div class="row between"><div class="sw-row">${S.colors.map((c) => `<span class="sw" style="background:${c}"></span>`).join('')}</div><span class="badge brand">${ic(TONE_IC[S.tone], 'ic-16')}${S.tone}</span></div>${sampleLangs().map((l, i) => `<div class="bubble-mini ${i ? '' : 'mt-8'}" lang="${l}">${esc(tone[l])}</div>`).join('')}` : ph('Waiting for step 2')}</div>
@@ -503,13 +516,48 @@
 
   // ---------- step 1 bindings ----------
   $$('[data-bind]').forEach((el) => { el.value = S[el.dataset.bind]; el.addEventListener('input', () => { S[el.dataset.bind] = el.value.trim(); drawBrain(); drawLogo(); }); });
+  // ---------- "special" and "who buys" as options (per business type, from MOCK.onboarding.starters) ----------
+  const defPick = (k) => ({ special: k.pick.special.map((i) => k.special[i]), who: k.pick.who, ages: k.pick.ages.map((i) => OB.ages[i]), buyers: k.pick.buyers.map((i) => k.buyers[i]), extraS: [], extraB: [] });
+  let P = defPick(KIND);
+  function syncPicks() {
+    S.about = P.special.join(' · ');
+    const ages = OB.ages.filter((a) => P.ages.includes(a)), range = ages.length ? (ages.length > 1 ? ages[0].split('–')[0].replace('Under ', '<') + '–' + ages[ages.length - 1].split('–').pop() : ages[0]) : '';
+    S.audience = [P.who === 'Everyone' ? 'Everyone' : P.who, range, P.buyers.join(', ')].filter(Boolean).join(' · ');
+  }
+  const chipBtn = (grp, v, on) => `<button class="chip ${on ? 'is-on' : ''}" type="button" data-pick="${grp}" data-v="${esc(v)}" aria-pressed="${on}">${on ? ic('check', 'ic-16') : ''}${esc(v)}</button>`;
+  const addBtn = (grp) => `<button class="chip add" type="button" data-add="${grp}">${ic('plus', 'ic-16')}Add your own</button>`;
+  function drawPicks() {
+    $('#f-special').innerHTML = KIND.special.concat(P.extraS).map((v) => chipBtn('special', v, P.special.includes(v))).join('') + addBtn('special');
+    $('#f-who').innerHTML = OB.who.map((v) => `<button type="button" class="${P.who === v ? 'is-on' : ''}" data-who="${esc(v)}" role="radio" aria-checked="${P.who === v}">${esc(v)}</button>`).join('');
+    $('#f-ages').innerHTML = OB.ages.map((v) => chipBtn('ages', v, P.ages.includes(v))).join('');
+    $('#f-buyers').innerHTML = KIND.buyers.concat(P.extraB).map((v) => chipBtn('buyers', v, P.buyers.includes(v))).join('') + addBtn('buyers');
+    WF.icons();
+  }
+  $('[data-step="1"]').addEventListener('click', (e) => {
+    const w = e.target.closest('[data-who]'); if (w) { P.who = w.dataset.who; syncPicks(); drawPicks(); drawBrain(); return; }
+    const c = e.target.closest('[data-pick]');
+    if (c) { const g = c.dataset.pick, v = c.dataset.v, list = P[g];
+      if (list.includes(v)) P[g] = list.filter((x) => x !== v);
+      else { if (g === 'special' && list.length >= 4) { WF.toast('Pick up to 4. Tap one to remove it first.', 'info'); return; } list.push(v); }
+      syncPicks(); drawPicks(); drawBrain(); return; }
+    const a = e.target.closest('[data-add]');
+    if (a) { const g = a.dataset.add; a.outerHTML = `<input class="chip-in" data-new="${g}" placeholder="Type and press Enter" maxlength="32">`; const inp = $(`[data-new="${g}"]`); inp.focus();
+      const done = () => { const v = inp.value.trim(); const key = g === 'special' ? 'extraS' : 'extraB', all = g === 'special' ? KIND.special : KIND.buyers;
+        if (v && !all.concat(P[key]).includes(v)) { P[key].push(v); if (!(g === 'special' && P.special.length >= 4)) P[g].push(v); }
+        syncPicks(); drawPicks(); drawBrain(); };
+      inp.addEventListener('keydown', (k) => { if (k.key === 'Enter') { k.preventDefault(); inp.blur(); } if (k.key === 'Escape') { inp.value = ''; inp.blur(); } });
+      inp.addEventListener('blur', done, { once: true }); }
+  });
+  syncPicks(); drawPicks();
   $('#f-cat').innerHTML = STARTERS.map((k) => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
   $('#f-cat').addEventListener('change', (e) => {
     const prev = KIND, next = STARTERS.find((k) => k.id === e.target.value);
     // only replace what the owner has not changed yet (still the previous example)
-    ['name', 'about', 'audience'].forEach((f) => { if (!S[f] || S[f] === prev[f]) { S[f] = next[f]; const el = $(`[data-bind="${f}"]`); if (el) el.value = next[f]; } });
+    ['name'].forEach((f) => { if (!S[f] || S[f] === prev[f]) { S[f] = next[f]; const el = $(`[data-bind="${f}"]`); if (el) el.value = next[f]; } });
     if (S.logo && S.colors.join() === prev.colors.join()) { S.colors = next.colors.slice(); S.main = 0; }
     KIND = next; PRODUCTS = next.products.slice(); S.cat = next.label;
+    P = defPick(next); syncPicks();   // the old type's options don't apply to the new one
+    drawPicks();
     if (S.prods.length) { S.prods = PRODUCTS.map((x) => x.id); PRODUCTS.forEach((x) => x.tags.forEach((t) => S.tags[x.id + t] = true)); }
     drawBrain(); drawLogo(); drawSwatches(); drawTone(false); $('#s-title').textContent = 'Sample caption · ' + sampleProduct().name;
     if (analysed) drawProds();
