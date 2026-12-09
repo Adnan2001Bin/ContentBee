@@ -1,6 +1,6 @@
 # Frontend stack and structure
 
-## Stack (recommended in the blueprint; confirm in F3 before installing)
+## Stack (installed in F3, 2026-12-09)
 - **Next.js (App Router) + React + TypeScript**
 - **Tailwind CSS**, with design tokens from `specs/design/design-system.md` mapped into the Tailwind theme
 - **shadcn/ui** (Radix-based) components restyled to the design system, plus **lucide** icons
@@ -11,30 +11,39 @@
 - **Vitest + React Testing Library** for unit and component tests, and **Playwright** for e2e tests
 - Package manager: pnpm
 
-Before installing, check each library's current docs (Context7) for the current setup steps and versions.
+Versions installed in F3: Next.js 16.5 (Turbopack), React 19.3, TypeScript 5, Tailwind CSS 4.3 (CSS-first `@theme`, no `tailwind.config`), shadcn 4.24 (style `radix-nova`, `radix-ui` package), lucide-react 1.89 (no brand icons: platform icons are SVG paths in each manifest), TanStack Query 5, Zustand, Motion 15, React Hook Form 7 + Zod, Recharts, next-themes, sonner; Vitest 5 + jsdom + Testing Library, Playwright 1.65 + @axe-core/playwright. Node 26, pnpm 11.
+Before adding a library, check its current docs (Context7) for the current setup steps and versions.
+
+Scripts (in `web/`): `pnpm dev` (port 3000; the e2e tests and `.claude/launch.json` use 3100), `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), `pnpm e2e` (Playwright, desktop 1440 + Pixel 7).
 
 ## Folder layout
 ```
 web/
   src/
     app/
-      (marketing)/            landing, pricing, login, signup
+      (public)/               landing, pricing, login, signup, onboarding
       (app)/app/...           the dashboard (see pages.md for routes)
+      dev/components/         component gallery (dev and demo only)
     components/
-      ui/                     base components (button, card, dialog, tabs, ...)
+      ui/                     base components (button, badge, card, dialog, sheet, tabs, states, query-state, misc)
+      dev/                    scenario panel
       layout/                 app shell, sidebar, topbar, workspace switcher
       platform/               PlatformChip, PlatformPreview, ConnectCard (all read the registry)
       post/                   PostCard, StatusBadge, CaptionEditor, MediaPicker
       calendar/ research/ approvals/ analytics/ ...
     platforms/                registry.ts, types.ts, facebook/, instagram/, tiktok/, ... , mock/
+    markets/                  market-pack registry, language registry, region types
     mocks/
-      data/                   fixtures: workspace, brand, products, posts, campaigns, research, metrics
-      api/                    mock API handlers (same function names the real API will have)
+      data/                   fixtures (generated once from design/wireframes/assets/mock.js)
+      api/                    mock API (same function names the real API will have)
+      state.ts                in-memory store, optional localStorage persist, reset
+      publishing.ts           publish flow through the platform adapters
       scenario.ts             time controls: "advance to publish time", "fail next publish", etc.
-    lib/                      api client, utils, formatters (Intl currency/number/date from the workspace region, language registry)
-    stores/
-  tests/
-    e2e/                      Playwright specs, one per chunk plus the full journey
+    lib/                      api client + hooks (lib/api), brand colour maths, formatters (Intl currency/number/date from the workspace region)
+    stores/                   small UI state (brand colour)
+    test/setup.ts             Vitest setup (fresh mock data, no delay)
+    **/__tests__/             unit and component tests next to the code
+  e2e/                        Playwright specs, one per chunk plus the full journey
 ```
 
 ## Rules

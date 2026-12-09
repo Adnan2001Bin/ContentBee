@@ -1,0 +1,49 @@
+"use client";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { useScenario } from "@/mocks/scenario";
+import { BottomNav, MoreSheet } from "./mobile-nav";
+import { Sidebar } from "./sidebar";
+import { Topbar } from "./topbar";
+
+/* The app frame: sidebar + top bar + content; phones get the bottom bar and the More sheet. */
+export function AppShell({ children }: { children: ReactNode }) {
+  const [more, setMore] = useState(false);
+  const pathname = usePathname();
+  const setForced = useScenario((s) => s.setForced);
+
+  // A forced page state (scenario panel) is for one page: going to another page clears it.
+  useEffect(() => {
+    setForced("default");
+  }, [pathname, setForced]);
+
+  return (
+    <div className="grid min-h-dvh md:grid-cols-[72px_1fr] lg:grid-cols-[248px_1fr]">
+      <a href="#main" className="sr-only z-50 rounded-sm bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+        Skip to content
+      </a>
+      <Sidebar />
+      <div className="flex min-w-0 flex-col">
+        <Topbar onMenu={() => setMore(true)} />
+        <main id="main" key={pathname} className="mx-auto w-full max-w-[1440px] flex-1 animate-page-in px-4 pt-5 pb-28 md:px-6 md:pt-7 md:pb-14 xl:px-8">
+          {children}
+        </main>
+      </div>
+      <BottomNav onMore={() => setMore(true)} />
+      <MoreSheet open={more} onOpenChange={setMore} />
+    </div>
+  );
+}
+
+/** Page header: title + optional subtitle and actions. */
+export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="type-page-title">{title}</h1>
+        {sub && <p className="mt-1 text-[15px] text-muted-foreground">{sub}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}

@@ -1,0 +1,324 @@
+/* Mock data model (specs/frontend/mock-data.md), kept close to docs/architecture.html §18.
+   Times are workspace wall times ("2026-04-06T20:00") in the workspace time zone; convert with lib/format. */
+import type { LanguageCode, MarketId, WorkspaceLanguages, WorkspaceRegion } from "@/markets/types";
+import type { FeatureSwitches } from "@/platforms/registry";
+import type { Format, PlatformId } from "@/platforms/types";
+
+export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
+export type DateOnly = string; // "YYYY-MM-DD"
+export type Captions = Record<LanguageCode, string>;
+export type Tone = "ok" | "info" | "warn" | "danger" | "ai" | "teal" | "slate" | "brand";
+
+/* ---------- account ---------- */
+export type PublishMode = "approval" | "autopilot";
+export type Role = "owner" | "editor" | "approver" | "viewer";
+
+export type BrandKit = {
+  tone: string;
+  colors: string[];
+  banned: string[];
+  hashtags: string[];
+  ctas: string[];
+};
+
+export type Workspace = {
+  id: string;
+  name: string;
+  initials: string;
+  color: string;
+  city: string;
+  plan: PlanId;
+  about: string;
+  audience: string;
+  hours: string;
+  website: string;
+  phone: string;
+  region: WorkspaceRegion;
+  languages: WorkspaceLanguages;
+  markets: MarketId[];
+  features: FeatureSwitches;
+  modes: Partial<Record<PlatformId, PublishMode>>;
+  /** Wall time until which posting is paused; null = not paused. "forever" = until resumed. */
+  pausedUntil: WallTime | "forever" | null;
+  brand: BrandKit;
+};
+
+export type Member = {
+  id: string;
+  name: string;
+  initials: string;
+  color: string;
+  role: Role;
+  email: string;
+  telegramLinked: boolean;
+  lastActiveAt: WallTime | null;
+  invited: boolean;
+};
+
+export type AccountHealth = "connected" | "expiring" | "needs_reconnect";
+export type SocialAccount = {
+  id: string;
+  platform: PlatformId;
+  name: string;
+  handle: string;
+  accountType: string;
+  followers: number;
+  health: AccountHealth;
+  tokenExpiresAt: WallTime;
+  lastPostAt: WallTime | null;
+};
+
+/* ---------- business brain ---------- */
+export type ProductShape = string; // picture shape for the placeholder art: "maxi", "tunic", "scarf", …
+export type Product = {
+  id: string;
+  name: string;
+  category: string;
+  /** In the workspace currency. */
+  price: number;
+  sizes: string;
+  stock: number;
+  color: string;
+  shape: ProductShape;
+  tags: string[];
+};
+
+/* ---------- planning ---------- */
+export type CampaignStatus = "draft" | "active" | "finished";
+export type SequenceStep = "Teaser" | "Launch" | "Showcase" | "Reminder" | "Last chance";
+export type Campaign = {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  start: DateOnly;
+  end: DateOnly;
+  goal: string;
+  platforms: PlatformId[];
+  productIds: string[];
+  slots: number;
+  published: number;
+  reach: number;
+  clicks: number;
+  coverProductId: string;
+  sequence: SequenceStep[];
+};
+
+export type ResearchLabel = "verified" | "estimated" | "ai";
+export type ResearchFinding = {
+  id: string;
+  label: ResearchLabel;
+  topic: "Seasonal" | "Trends" | "Audience" | "Competitors";
+  title: string;
+  detail: string;
+  source: string;
+  confidence: "High" | "Medium" | "Try it";
+};
+export type Competitor = { name: string; handle: string; postsPerWeek: number; formats: string; themes: string; followers: number; engagementRate: number };
+export type SeasonalEvent = { name: string; date: DateOnly; idea: string; tone: Tone; campaignId?: string };
+export type ContentMixItem = { pillar: string; percent: number };
+export type ResearchReport = {
+  week: number;
+  updatedAt: WallTime;
+  region: string;
+  top: { label: ResearchLabel; title: string; ideas: string[]; source: string };
+  findings: ResearchFinding[];
+  competitors: Competitor[];
+  events: SeasonalEvent[];
+  mix: ContentMixItem[];
+};
+
+/* ---------- content and publishing ---------- */
+export const POST_STATUSES = ["idea", "draft", "review", "approved", "scheduled", "publishing", "published", "failed", "reconnect"] as const;
+export type PostStatus = (typeof POST_STATUSES)[number];
+
+export type PostMetricsSummary = { reach: number; likes: number; comments: number; saves: number; shares: number; engagementRate: number };
+
+export type ContentItem = {
+  id: string;
+  title: string;
+  productId: string | null;
+  platforms: PlatformId[];
+  format: Format;
+  status: PostStatus;
+  scheduledAt: WallTime;
+  score: number | null;
+  pillar: string;
+  campaignId: string | null;
+  step: SequenceStep | null;
+  changesRequested: boolean;
+  /** One caption per workspace caption language. */
+  captions: Captions;
+  /** A/B variant for the post being edited. */
+  variantB?: Captions;
+  issues?: string[];
+  failReason?: string;
+  note?: string;
+  hasVideo?: boolean;
+  metrics: PostMetricsSummary | null;
+};
+
+export type CheckStatus = "pass" | "warn" | "fail";
+export type QualityCheck = { label: string; status: CheckStatus; note?: string };
+
+export const PUBLISH_STEPS = ["Check account", "Prepare", "Upload", "Processing", "Publish", "Confirm"] as const;
+export type PublishJobState = "queued" | "publishing" | "published" | "failed" | "reconnect";
+export type PublishAttempt = { n: number; at: WallTime; result: string };
+export type PublishJob = {
+  id: string;
+  postId: string;
+  platform: PlatformId;
+  state: PublishJobState;
+  /** Steps done (0–6) of PUBLISH_STEPS. */
+  step: number;
+  startedAt?: WallTime;
+  note?: string;
+  attempts: PublishAttempt[];
+  url?: string;
+  firstResults?: string;
+};
+
+/* ---------- learning ---------- */
+export type KpiUnit = "count" | "percent" | "signed";
+export type Kpi = {
+  key: "reach" | "engagement_rate" | "link_clicks" | "followers_gained" | "posts_published";
+  label: string;
+  value: number;
+  unit: KpiUnit;
+  delta: { value: number; unit: "percent" | "points" | "count" };
+  up: boolean;
+  spark: number[];
+};
+export type Insight = { label: ResearchLabel; title: string; evidence: string; change: string };
+export type Analytics = {
+  kpis: Kpi[];
+  /** Week start dates. */
+  weeks: DateOnly[];
+  /** Reach per week per platform, in thousands. */
+  reach: Partial<Record<PlatformId, number[]>>;
+  markers: { index: number; label: string }[];
+  byFormat: { key: string; value: number }[];
+  byPillar: { key: string; value: number }[];
+  insights: Insight[];
+  /** 7 × 24 scores (0–100), Monday first. */
+  bestTime: Partial<Record<PlatformId, number[][]>>;
+};
+export type WeeklyReport = { title: string; lines: string[] };
+
+/* ---------- approvals and Telegram ---------- */
+export type TelegramAction =
+  | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later";
+export type TelegramButton = { label: string; action: TelegramAction };
+export type TelegramMessage = {
+  id: string;
+  kind: "system" | "bot" | "preview" | "me";
+  at: WallTime;
+  text: string;
+  postId?: string;
+  linkPostId?: string;
+  buttons?: TelegramButton[];
+};
+
+export type AutomationRules = {
+  formats: Record<Format, boolean>;
+  minScore: number;
+  alwaysAsk: string[];
+  maxPerDay: number;
+  quietHours: [string, string];
+  report: string;
+  projected: { auto: number; ask: number; total: number };
+};
+
+export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot"; what: string };
+
+export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published";
+export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
+
+/* ---------- video ---------- */
+export type VideoScene = { n: number; from: number; to: number; productId: string; text: string; transition: string };
+export type MusicTrack = { title: string; mood: string; length: string; selected: boolean };
+export type VideoProject = {
+  postId: string;
+  title: string;
+  lengthSec: number;
+  ratio: string;
+  template: string;
+  templates: { key: string; description: string }[];
+  scenes: VideoScene[];
+  music: MusicTrack[];
+  render: { state: "idle" | "rendering" | "done" | "failed"; steps: string[] };
+};
+
+/* ---------- agency and billing ---------- */
+export type ClientWorkspace = {
+  id: string;
+  name: string;
+  initials: string;
+  color: string;
+  waiting: number;
+  failed: number;
+  health: "ok" | "warn" | "danger";
+  nextPostAt: WallTime | null;
+  paused: boolean;
+  usagePercent: number;
+  country: string;
+  currency: string;
+};
+
+export type PlanId = "starter" | "growth" | "agency";
+export type Plan = {
+  id: PlanId;
+  name: string;
+  month: number;
+  year: number;
+  for: string;
+  posts: number;
+  images: number;
+  video: number;
+  workspaces: number;
+  seats: number;
+  popular?: boolean;
+  features: string[];
+};
+export type Usage = { key: string; used: number; of: number };
+export type Invoice = { id: string; date: DateOnly; amount: number; status: "paid" | "due" | "failed" };
+export type Billing = {
+  currency: string;
+  locale: string;
+  method: { kind: "card"; label: string; exp: string };
+  provider: string;
+  taxNote: string;
+  localNote: string;
+};
+
+/* ---------- onboarding ---------- */
+export type StarterProduct = { id: string; name: string; category: string; price: number; detail: string; color: string; shape: string; tags: string[] };
+export type BusinessStarter = {
+  id: string;
+  label: string;
+  special: string[];
+  buyers: string[];
+  pick: { special: number[]; who: string; ages: number[]; buyers: number[] };
+  /** Product ids from the demo catalogue (the demo business), or example products. */
+  productIds?: string[];
+  products?: StarterProduct[];
+  sample: string;
+  name?: string;
+  colors?: string[];
+  about?: string;
+  audience?: string;
+  hook?: Captions;
+  facts?: Captions;
+  emoji?: string;
+  posts?: string[];
+};
+export type OnboardingData = {
+  steps: string[];
+  tones: { key: string; samples: Captions }[];
+  pages: { name: string; type: string; followers: number; linkedHandle: string | null }[];
+  telegramCode: string;
+  who: string[];
+  ages: string[];
+  starters: BusinessStarter[];
+};
+
+export type Faq = { q: string; a: string };

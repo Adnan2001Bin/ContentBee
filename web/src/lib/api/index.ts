@@ -1,0 +1,8 @@
+/* The API client. Components and hooks import `api` from here, never fixtures.
+   Frontend phase: it is the mock API. Phase 3 swaps this file to real HTTP calls with the same function names. */
+import { ApiError, mockApi } from "@/mocks/api";
+
+export const api = mockApi;
+export type Api = typeof api;
+export { ApiError };
+export type { PostFilter, ProductInput } from "@/mocks/api";

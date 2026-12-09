@@ -1,0 +1,156 @@
+/* In-memory demo database, with an optional localStorage copy and a reset. */
+import { instantToWallTime, wallTimeToInstant } from "@/lib/format";
+import * as F from "./data";
+import type {
+  Analytics, AuditEvent, AutomationRules, Billing, Campaign, ClientWorkspace, ContentItem, Faq, Invoice, Member, Notification,
+  OnboardingData, Plan, Product, PublishJob, QualityCheck, ResearchReport, SocialAccount, TelegramMessage, Usage, VideoProject,
+  WallTime, WeeklyReport, Workspace,
+} from "./types";
+
+export type MockDb = {
+  version: number;
+  /** Current demo time (ms since epoch). The scenario panel can move it forward. */
+  nowMs: number;
+  workspace: Workspace;
+  members: Member[];
+  accounts: SocialAccount[];
+  clients: ClientWorkspace[];
+  products: Product[];
+  campaigns: Campaign[];
+  posts: ContentItem[];
+  qualityChecks: Record<string, QualityCheck[]>;
+  jobs: PublishJob[];
+  research: ResearchReport;
+  analytics: Analytics;
+  weeklyReport: WeeklyReport;
+  telegram: TelegramMessage[];
+  automation: AutomationRules;
+  video: VideoProject;
+  billing: Billing;
+  plans: Plan[];
+  usage: Usage[];
+  invoices: Invoice[];
+  notifications: Notification[];
+  audit: AuditEvent[];
+  onboarding: OnboardingData;
+  faq: Faq[];
+  seq: number;
+};
+
+const VERSION = 1;
+export const DB_STORAGE_KEY = "cb:mock-db";
+export const PERSIST_STORAGE_KEY = "cb:mock-persist";
+
+export function createInitialDb(): MockDb {
+  const clone = <T,>(v: T): T => structuredClone(v);
+  return {
+    version: VERSION,
+    nowMs: wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone).getTime(),
+    workspace: clone(F.workspace),
+    members: clone(F.members),
+    accounts: clone(F.accounts),
+    clients: clone(F.clients),
+    products: clone(F.products),
+    campaigns: clone(F.campaigns),
+    posts: clone(F.posts),
+    qualityChecks: clone(F.qualityChecks),
+    jobs: clone(F.jobs),
+    research: clone(F.research),
+    analytics: clone(F.analytics),
+    weeklyReport: clone(F.weeklyReport),
+    telegram: clone(F.telegram),
+    automation: clone(F.automation),
+    video: clone(F.video),
+    billing: clone(F.billing),
+    plans: clone(F.plans),
+    usage: clone(F.usage),
+    invoices: clone(F.invoices),
+    notifications: clone(F.notifications),
+    audit: clone(F.audit),
+    onboarding: clone(F.onboarding),
+    faq: clone(F.faq),
+    seq: 100,
+  };
+}
+
+const storage = (): Storage | null => {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+};
+
+export function isPersistOn(): boolean {
+  return storage()?.getItem(PERSIST_STORAGE_KEY) === "1";
+}
+
+function load(): MockDb | null {
+  const s = storage();
+  if (!s || !isPersistOn()) return null;
+  try {
+    const raw = s.getItem(DB_STORAGE_KEY);
+    if (!raw) return null;
+    const db = JSON.parse(raw) as MockDb;
+    return db.version === VERSION ? db : null;
+  } catch {
+    return null;
+  }
+}
+
+let db: MockDb | null = null;
+const listeners = new Set<() => void>();
+
+export function getDb(): MockDb {
+  if (!db) db = load() ?? createInitialDb();
+  return db;
+}
+
+/** Call after every change: saves the copy (if persist is on) and tells listeners. */
+export function commit(): void {
+  const s = storage();
+  if (s && isPersistOn() && db) {
+    try {
+      s.setItem(DB_STORAGE_KEY, JSON.stringify(db));
+    } catch {
+      /* storage full or blocked: the in-memory copy still works */
+    }
+  }
+  listeners.forEach((l) => l());
+}
+
+export function resetDb(): void {
+  db = createInitialDb();
+  storage()?.removeItem(DB_STORAGE_KEY);
+  commit();
+}
+
+export function setPersist(on: boolean): void {
+  const s = storage();
+  if (!s) return;
+  if (on) s.setItem(PERSIST_STORAGE_KEY, "1");
+  else {
+    s.removeItem(PERSIST_STORAGE_KEY);
+    s.removeItem(DB_STORAGE_KEY);
+  }
+  commit();
+}
+
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/* ---------- helpers ---------- */
+export const nextId = (prefix: string): string => `${prefix}${++getDb().seq}`;
+export const tz = (): string => getDb().workspace.region.timezone;
+export const nowWall = (): WallTime => instantToWallTime(getDb().nowMs, tz());
+export const toInstant = (wall: WallTime): number => wallTimeToInstant(wall, tz()).getTime();
+
+export function addAudit(who: string, via: AuditEvent["via"], what: string): void {
+  getDb().audit.unshift({ id: nextId("a"), at: nowWall(), who, via, what });
+}
+
+export function addNotification(kind: Notification["kind"], text: string): void {
+  getDb().notifications.unshift({ id: nextId("n"), kind, text, at: nowWall(), read: false });
+}

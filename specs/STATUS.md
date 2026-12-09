@@ -1,7 +1,7 @@
 # Status (tracking)
 
-**Current phase:** Phase 2, Frontend with mock data (starting)
-**Next step:** start **F3 · Frontend setup + foundations** when the user says so ([PROMPTS.md](PROMPTS.md#f3--frontend-setup--foundations)). Build from the approved wireframes in `design/wireframes/` and `specs/design/design-system.md`.
+**Current phase:** Phase 2, Frontend with mock data
+**Next step:** start **F4 · Marketing site** when the user says so ([PROMPTS.md](PROMPTS.md#f4--f12--page-chunks-one-prompt-change-the-chunk-line)). Landing, pricing and login/sign-up from `design/wireframes/01-landing.html`–`03-login.html`, into the `(public)` routes in `web/` (onboarding is F5).
 **Blockers:** none
 
 ## Chunks
@@ -10,7 +10,7 @@
 | P0 | Blueprint (`docs/`) | done | Architecture, blueprint wireframes, 40 decisions, review page. Publishing updated to official APIs + plug-ins (2026-12-07). |
 | F1 | Design research + design plan | done | 10 references + 1 functional captured; research-summary.md and design-plan.md approved 2026-12-07 (recommended options; brand colour editable) |
 | F2 | Design system + wireframes | done | Approved by the user 2026-12-09. design-system.md + 20 simplified page wireframes, component sheet, index, viewer and a temporary single-file review copy (git-ignored). All 20 pages kept for now. |
-| F3 | Frontend setup + foundations | todo | |
+| F3 | Frontend setup + foundations | done | `web/`: Next.js 16 + Tailwind 4 + shadcn, tokens, base components, app shell, platform registry (8 + mock), markets, formatters, mock API + scenario panel, placeholder pages for every route. 120 unit + 8 e2e tests pass. |
 | F4 | Marketing site | todo | |
 | F5 | Onboarding + home | todo | |
 | F6 | Business brain | todo | |
@@ -25,15 +25,27 @@
 ## Current chunk details
 _(Write here during a chunk: what is done, what is left and the exact next step. Clear it when the chunk is done.)_
 
-_(No chunk in progress. F2 notes for F3: helpers that pages copied inline and should become shared components are listed in `design/wireframes/README.md`; known small issues: the interface is English only, the country lists in Settings and Onboarding are a small in-page list, Analytics 7/30/90 days changes labels only. Onboarding examples and step 1 options per business type come from `MOCK.onboarding.starters`.)_
+_(No chunk in progress.)_
+
+F3 notes for later chunks:
+- Run the app: `pnpm dev` in `web/` (or the "web" entry in `.claude/launch.json`, port 3100). Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm e2e`, `pnpm build`.
+- Every app route is a placeholder (`components/layout/route-placeholder.tsx`) that names its chunk and previews its mock data with loading / empty / error states. A chunk replaces its page file with the real page; delete the placeholder entry when the last page is built.
+- Public routes (`/`, `/pricing`, `/login`, `/signup`) are simple placeholders for F4, and `/onboarding` for F5. `/dev/components` is the component gallery.
+- Data goes through `src/lib/api` (`api` = mock API) and the hooks in `src/lib/api/hooks.ts`; add a hook per page as it is built. Never import fixtures in components.
+- The mock API and scenario panel cover everything F5–F12 need (approve/reject, publish now, retry, connect/reconnect, products CRUD, pause/resume, automation rules). Add calls there as pages need them.
+- Search (Ctrl K) jumps to pages only; posts and products join the results when their pages exist.
+- Workspace switching and "New workspace" show a toast for now (F12).
+- The Next.js dev badge is hidden (`devIndicators: false`) because it covered the phone bottom bar; build errors still show.
+
+F2 notes for F3 (kept for reference): helpers that pages copied inline and should become shared components are listed in `design/wireframes/README.md`; known small issues: the interface is English only, the country lists in Settings and Onboarding are a small in-page list, Analytics 7/30/90 days changes labels only. Onboarding examples and step 1 options per business type come from `MOCK.onboarding.starters`.)_
 
 F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored; `npm i` to reinstall). Downloaded assets, raw probe data and recordings are local only; screenshots and notes are in git. The brand colour must stay a single editable token (design-plan.md §2).
 
 ## Tests
 | Suite | Count | Last run | Result |
 |---|---|---|---|
-| Unit/component (Vitest) | – | – | – |
-| E2E (Playwright) | – | – | – |
+| Unit/component (Vitest) | 120 (8 files) | 2026-12-09 | pass |
+| E2E (Playwright) | 8 (4 specs × desktop + mobile) | 2026-12-09 | pass |
 
 ## Session log
 | Date | Chunk | Summary |
@@ -54,3 +66,4 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 | 2026-12-09 | F2 | Review change: onboarding step 1 text boxes "What makes your shop special?" and "Who buys from you?" are now option chips that follow the business type (pick up to 4 special points; Mostly / Age / Type for buyers; Add your own). Checked all 6 types at 1440/390 (no errors); other onboarding tests still pass. |
 | 2026-12-09 | F2 | Fix: hovering a selected chip made its text disappear (shared hover colour overrode the selected text colour). Added a selected-chip hover style in wf.css; checked light and dark. |
 | 2026-12-09 | F2 | **User approved F2.** Marked done; all 20 pages kept for now (which pages ship first can still change later). Next: F3 when the user says go. |
+| 2026-12-09 | F3 | Built `web/` (checked Next.js, Tailwind, shadcn, Vitest and Playwright setup docs first): design tokens in Tailwind 4 with the editable brand colour (boot script, presets, guard rails), base components restyled to the design system, app shell (sidebar that collapses to icons under 1100 px, top bar with search, mode and pause popover, notifications, language and region, theme; phone bottom bar and More sheet; workspace switcher). Platform registry with 8 manifests + mock adapter (FB and IG checked in Meta's docs), market packs + language registry, region-aware formatters, typed fixtures generated from the wireframe mock data, mock API with delays, forced states and ApiError, scenario panel. Placeholder pages for every route, public placeholders, component gallery. Tests: 120 unit/component (registry, contract suite for all plug-ins, validation, mock API, scenario controls, formatters, brand, markets, components) and 8 e2e (smoke, navigation, forced error, axe on desktop + mobile). Fixed what the tests found: Threads/LinkedIn/Pinterest/X manifests lacked media specs for formats they list; faint text failed contrast. Checked at 1440/768/390, light and dark. Updated stack-and-structure, plugin-contract, mock-data, design-system and DECISIONS. F3 → done. |

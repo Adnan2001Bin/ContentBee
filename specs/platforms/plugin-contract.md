@@ -7,7 +7,7 @@ The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plu
 | Platform | id | Status | Notes |
 |---|---|---|---|
 | Facebook Pages | `facebook` | **first release** | Meta Graph API. Needs Page admin, app review and business verification. |
-| Instagram | `instagram` | **first release** | Meta Graph API. Needs a Business or Creator account. ~100 API posts / 24h. |
+| Instagram | `instagram` | **first release** | Meta Graph API. Needs a Business or Creator account. Meta's pages say 50 or 100 API posts / 24h: the manifest plans for 50 and the backend reads `content_publishing_limit`. |
 | TikTok | `tiktok` | later | Needs the Content Posting API audit (before that, posts are private only). |
 | YouTube | `youtube` | later | Data API, daily quota. |
 | LinkedIn | `linkedin` | later | Needs Community Management API approval. |
@@ -21,11 +21,15 @@ The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plu
 type PlatformManifest = {
   id: PlatformId;                    // "facebook" | "instagram" | ... | "mock"
   name: string;                      // "Instagram"
-  icon: string; color: string;       // for chips, previews, filters
+  icon: string;                      // SVG path data on a 24px viewBox, drawn as a stroke
+  color: string; iconBackground?: string;  // tile colour (a CSS gradient is allowed)
+  order: number;                     // display order in lists
+  accountLabel: string;              // "Page", "Business account", ...
+  requirements: string;              // what the owner needs before connecting
   status: "enabled" | "beta" | "coming_soon" | "off";
   accountTypes: AccountType[];       // "page" | "business_profile" | "channel" | "board" | "profile"
   formats: Format[];                 // "text" | "image" | "carousel" | "video" | "reel" | "story"
-  text: { maxCaption: number; maxHashtags?: number; linksClickable: boolean; textOnlyPosts: boolean };
+  text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean };
   media: {
     image?: { ratios: string[]; maxMB: number; types: string[] };
     carousel?: { min: number; max: number };
@@ -35,7 +39,8 @@ type PlatformManifest = {
   oauth: { scopes: string[]; reviewRequired: boolean };
   cost: { model: "free" | "per_post"; note?: string };
   apiGaps: string[];                 // things only "assisted posting" can do
-  docsCheckedOn: string;             // date the values were checked against official docs
+  docsCheckedOn: string;             // date the values were checked against official docs ("" = not checked yet)
+  docs?: string[];                   // the official pages the values came from
 };
 ```
 The values must come from the platform's current official docs and be dated in `docsCheckedOn`.
@@ -44,26 +49,27 @@ The values must come from the platform's current official docs and be dated in `
 ```ts
 interface PlatformAdapter {
   manifest: PlatformManifest;
-  connect(workspaceId): Promise<{ redirectUrl: string }>;          // start OAuth
+  connect(workspaceId): Promise<{ redirectUrl: string; state: string }>; // start OAuth
   handleCallback(code, state): Promise<ConnectedAccount[]>;          // the accounts the owner can pick
   refresh(account): Promise<TokenStatus>;
   disconnect(account): Promise<void>;
   validate(post: PlatformPost): ValidationResult;                   // checks against the manifest
   prepareMedia(post): Promise<PreparedMedia>;                        // resize, convert, chunk or temp link
-  publish(post, account): Promise<PublishResult>;                    // idempotent (uses a job key)
+  publish(post, account, jobKey): Promise<PublishResult>;            // idempotent: the same jobKey never posts twice
   status(publishId): Promise<"processing" | "published" | "failed">;
   metrics(postRef): Promise<PostMetrics>;
 }
 ```
 
 ## Registry
-- `registry.list()` returns the manifests filtered by status and the workspace's feature switches.
-- `registry.get(id)` returns the adapter.
+- `registry.list({ statuses?, includeMock?, switches? })` returns the manifests in display order, filtered by status and the workspace's feature switches (`false` hides a platform; `true` shows a `beta` one). `registry.enabled()` and `registry.comingSoon()` are shortcuts.
+- `registry.manifest(id)` returns the manifest, `registry.get(id)` the adapter, `registry.register(adapter)` replaces one, and `registry.all()` lists everything (for the contract tests).
 - UI rule: connect buttons, format pickers, preview frames, calendar filters and analytics tabs are all generated from `registry.list()`. A `coming_soon` platform shows a disabled card with a "Coming soon" label.
 
 ## Frontend phase (now)
 - `web/src/platforms/` holds one folder per platform, containing only `manifest.ts`, plus the `mock` adapter that simulates connect, publish and status, including failures.
-- Facebook and Instagram are `enabled`, and the other 6 are `coming_soon`.
+- Facebook and Instagram are `enabled` (limits checked in Meta's docs on 2026-12-09), and the other 6 are `coming_soon` with first-sketch values (`docsCheckedOn: ""`); check them in the official docs before a platform moves to `beta`.
+- The contract suite is `web/src/platforms/__tests__/contract.test.ts`. It runs for every manifest, including `mock`, and checks the manifest shape, a media spec for every media format listed, validation, OAuth state and refused permission, idempotent publish, clear failures and retry, and metrics.
 
 ## Adding a platform (checklist)
 1. Create the developer app and request permissions on the platform.

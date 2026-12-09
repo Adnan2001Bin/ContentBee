@@ -1,0 +1,18 @@
+/* All demo fixtures. Only src/mocks/ may import these: components read data through src/lib/api. */
+export { audit, notifications } from "./activity";
+export { analytics, weeklyReport } from "./analytics";
+export { automation } from "./automation";
+export { billing, invoices, plans, usage } from "./billing";
+export { campaigns } from "./campaigns";
+export { faq } from "./faq";
+export { onboarding } from "./onboarding";
+export { posts, qualityChecks } from "./posts";
+export { products } from "./products";
+export { jobs } from "./publishing";
+export { research } from "./research";
+export { telegram } from "./telegram";
+export { video } from "./video";
+export { accounts, clients, members, workspace } from "./workspace";
+
+/** The fixed demo clock: Monday 6 April 2026, 10:00 workspace time (approved 2026-12-07). */
+export const DEMO_NOW: string = "2026-04-06T10:00";
