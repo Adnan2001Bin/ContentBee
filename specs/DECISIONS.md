@@ -5,6 +5,9 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **Autopilot decides with one pure function** (`autopilotDecision` in `lib/automation.ts`): platform mode, format allowed, quality at or above the minimum, no Always-ask topic, then the daily cap. The automation page uses the same function to project the next 7 days. | The owner sees what Autopilot would do before turning it on, and the backend can reuse the rule. |
+| 2026-12-09 | **The Telegram simulator works on the real mock posts**, not a scripted chat: a button in the chat changes the post in the app, and approving in the app marks the chat preview as approved. | The demo has to show that Telegram and the app are one system. |
+| 2026-12-09 | **Bulk approve skips posts with issues or changes asked** and names them, instead of failing the whole batch. | One bad post shouldn't block the rest. |
 | 2026-12-09 | **A post keeps one version per platform** (captions per language, hashtags, image ratio) in `versions`; `captions` mirrors the first platform's version. | Limits and hashtag advice differ per platform (from the manifest); other pages (calendar, approvals, Telegram) keep reading one caption. |
 | 2026-12-09 | **The quality gate is one pure function** (`lib/quality.ts`) used by the editor live and by the API on send. Failed checks block sending; warnings don't. | The owner sees exactly what the server will refuse, and the real backend can reuse the same rules. |
 | 2026-12-09 | **Mock AI rewrites are deterministic stand-ins** (`lib/studio.ts`); Translate copies the default-language caption until the real model is connected. | Frontend phase: no real AI calls; tests and demos must repeat. |

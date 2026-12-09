@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { ApprovalsPage } from "@/components/approve/approvals-page";
 
 export const metadata: Metadata = { title: "Approvals" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="approvals" />;
+  return <ApprovalsPage />;
 }

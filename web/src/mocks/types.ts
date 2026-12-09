@@ -233,8 +233,10 @@ export type WeeklyReport = { title: string; lines: string[] };
 
 /* ---------- approvals and Telegram ---------- */
 export type TelegramAction =
-  | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later";
-export type TelegramButton = { label: string; action: TelegramAction };
+  | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
+  | "reason" | "time" | "retry" | "open";
+/** `value` carries the choice (a reject reason, a wall time) or a link (`open`). */
+export type TelegramButton = { label: string; action: TelegramAction; value?: string };
 export type TelegramMessage = {
   id: string;
   kind: "system" | "bot" | "preview" | "me";
@@ -242,7 +244,15 @@ export type TelegramMessage = {
   text: string;
   postId?: string;
   linkPostId?: string;
+  /** Where the link goes (default: the post in the editor). */
+  link?: { href: string; label: string };
   buttons?: TelegramButton[];
+  /** Set once a button was pressed: the buttons turn into this line. */
+  done?: { tone: "ok" | "no" | "info"; text: string; at: WallTime };
+  /** Captions before an AI change, so Undo can put them back. */
+  undo?: Captions;
+  /** A new image the bot made (art seed). */
+  imageSeed?: number;
 };
 
 export type AutomationRules = {

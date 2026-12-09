@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { TelegramPage } from "@/components/approve/telegram-page";
 
-export const metadata: Metadata = { title: "Telegram" };
+export const metadata: Metadata = { title: "Telegram preview" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="telegram" />;
+  return <TelegramPage />;
 }

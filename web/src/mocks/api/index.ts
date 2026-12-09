@@ -14,6 +14,7 @@ import { ApiError, authWrite, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
+import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import * as F from "../data";
 
 export { ApiError };
@@ -244,6 +245,7 @@ export const mockApi = {
       }),
     ...postPlanApi,
     ...studioPostApi,
+    ...approvalsApi,
   },
 
   publishing: {
@@ -276,9 +278,7 @@ export const mockApi = {
     weeklyReport: () => read("page", () => getDb().weeklyReport, () => ({ ...getDb().weeklyReport, lines: [] })),
   },
 
-  telegram: {
-    messages: () => read("page", () => getDb().telegram, () => []),
-  },
+  telegram: telegramApi,
 
   automation: {
     get: () => read("page", () => getDb().automation, () => getDb().automation),
@@ -288,6 +288,7 @@ export const mockApi = {
         addAudit(me().name, "web", "Changed the Autopilot rules");
         return getDb().automation;
       }),
+    ...automationExtraApi,
   },
 
   video: studioVideoApi,

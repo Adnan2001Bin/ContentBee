@@ -28,6 +28,8 @@ export type MockDb = {
   video: VideoProject;
   /** Video projects made in the studio for other posts (by post id). */
   videos?: Record<string, VideoProject>;
+  /** The post the Telegram chat is talking about (for typed replies). */
+  telegramActive?: string;
   billing: Billing;
   plans: Plan[];
   usage: Usage[];
