@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAccounts, useCampaigns, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
-import type { RegionFmt } from "@/lib/region";
+import { inSentence, type RegionFmt } from "@/lib/region";
 import { languages } from "@/markets/languages";
 import type { LanguageCode } from "@/markets/types";
 import type { ContentItem, Product, Workspace } from "@/mocks/types";
@@ -167,7 +167,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
 
   const approve = useMutation({
     mutationFn: () => api.posts.approve(p.id),
-    onSuccess: () => { onDone(); toast(`Approved · publishes ${fmt.when(p.scheduledAt).toLowerCase()}`, { icon: <Check className="size-4" /> }); if (list[i + 1]) onGo(list[i + 1].id); },
+    onSuccess: () => { onDone(); toast(`Approved · publishes ${inSentence(fmt.when(p.scheduledAt))}`, { icon: <Check className="size-4" /> }); if (list[i + 1]) onGo(list[i + 1].id); },
     onError: (e) => toast.error(e.message),
   });
   const reject = useMutation({
@@ -303,7 +303,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
         ) : ["approved", "scheduled"].includes(p.status) ? (
           <>
             <Badge tone="teal" dot>Approved</Badge>
-            <span className="flex-1 text-sm text-muted-foreground">Publishes {fmt.when(p.scheduledAt).toLowerCase()}.</span>
+            <span className="flex-1 text-sm text-muted-foreground">Publishes {inSentence(fmt.when(p.scheduledAt))}.</span>
             <Button size="sm" variant="ghost" onClick={() => undo.mutate()} loading={undo.isPending}><Undo2 aria-hidden />Undo approval</Button>
           </>
         ) : (

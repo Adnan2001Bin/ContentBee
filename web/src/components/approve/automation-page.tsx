@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { projectWeek } from "@/lib/automation";
-import { addDays, pauseOptions, pauseUntil, type PauseKind } from "@/lib/region";
+import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence } from "@/lib/region";
 import type { AutomationRules, PublishMode } from "@/mocks/types";
 import { registry } from "@/platforms/registry";
 import { FORMAT_LABEL, type Format, type PlatformId } from "@/platforms/types";
@@ -71,7 +71,7 @@ export function AutomationPage() {
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>Stop all publishing</DropdownMenuLabel>
         {pauseOptions(ws.data.region, fmt.nowWall).map((o) => (
-          <DropdownMenuItem key={o.kind} onSelect={() => pause.mutate(pauseUntil(o.kind as PauseKind, fmt.nowWall, ws.data!.region), { onSuccess: () => toast(`Posting paused · ${o.label.toLowerCase()}`, { icon: <Pause className="size-4" /> }) })}>{o.label}</DropdownMenuItem>
+          <DropdownMenuItem key={o.kind} onSelect={() => pause.mutate(pauseUntil(o.kind as PauseKind, fmt.nowWall, ws.data!.region), { onSuccess: () => toast(`Posting paused · ${o.label}`, { icon: <Pause className="size-4" /> }) })}>{o.label}</DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -82,7 +82,7 @@ export function AutomationPage() {
       {paused && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-warn/40 bg-warn-tint p-4" role="status">
           <span className="grid size-10 place-items-center rounded-full bg-warn text-white"><Pause aria-hidden /></span>
-          <div className="min-w-0 flex-1"><b>All posting is paused {paused === "forever" ? "until you resume" : `until ${fmt.when(paused).toLowerCase()}`}.</b><div className="text-sm text-muted-foreground">Scheduled posts wait in the queue.</div></div>
+          <div className="min-w-0 flex-1"><b>All posting is paused {paused === "forever" ? "until you resume" : `until ${inSentence(fmt.when(paused))}`}.</b><div className="text-sm text-muted-foreground">Scheduled posts wait in the queue.</div></div>
           <Button variant="ink" onClick={() => resume.mutate()} loading={resume.isPending}><Play aria-hidden />Resume now</Button>
         </div>
       )}

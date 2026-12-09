@@ -79,6 +79,10 @@ export const analytics: Analytics = {
     facebook: [7.1, 7.6, 7.4, 8, 8.9, 8.5, 9.4, 10.2],
     instagram: [6.2, 6.8, 7, 7.9, 9.3, 9.1, 10.6, 12.4]
   },
+  engagement: {
+    facebook: [3, 3.1, 3.2, 3.2, 3.4, 3.5, 3.7, 3.9],
+    instagram: [4.1, 4.2, 4.5, 4.4, 4.8, 4.9, 5.1, 5.3]
+  },
   markers: [
     {
       index: 4,

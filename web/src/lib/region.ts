@@ -73,3 +73,6 @@ export function pauseOptions(region: WorkspaceRegion, nowWall: string): { kind: 
     { kind: "forever", label: "Until I resume" },
   ];
 }
+
+/** A relative day label used mid-sentence: "Today 20:00" → "today 20:00"; dates stay as formatted. */
+export const inSentence = (label: string) => label.replace(/^(Today|Tomorrow|Yesterday)\b/, (w) => w.toLowerCase());

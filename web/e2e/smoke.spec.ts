@@ -26,8 +26,8 @@ test.describe("smoke", () => {
       await page.getByRole("link", { name: "Accounts" }).click();
     }
     await expect(page).toHaveURL(/\/app\/accounts$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
-    await expect(page.getByText("Needs reconnect").or(page.getByText("Expiring soon")).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Connected accounts" })).toBeVisible();
+    await expect(page.getByText(/Ends in \d+ days/).first()).toBeVisible();
   });
 
   test("the scenario panel can force an error state", async ({ page }) => {

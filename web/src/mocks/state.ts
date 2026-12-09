@@ -30,6 +30,9 @@ export type MockDb = {
   videos?: Record<string, VideoProject>;
   /** The post the Telegram chat is talking about (for typed replies). */
   telegramActive?: string;
+  /** Accounts the Accounts page demo switch moved past their token end. */
+  demoExpired?: string[];
+  notifySoon?: boolean;
   billing: Billing;
   plans: Plan[];
   usage: Usage[];

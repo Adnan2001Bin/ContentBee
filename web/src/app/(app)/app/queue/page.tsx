@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { QueuePage } from "@/components/publish/queue-page";
 
-export const metadata: Metadata = { title: "Queue" };
+export const metadata: Metadata = { title: "Publishing queue" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="queue" />;
+  return <QueuePage />;
 }

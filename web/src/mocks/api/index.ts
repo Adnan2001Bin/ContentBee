@@ -1,11 +1,12 @@
 /* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
+import { instantToWallTime } from "@/lib/format";
 import { registry } from "@/platforms/registry";
 import { languages } from "@/markets/languages";
 import { PermissionDeniedError } from "@/platforms/mock/adapter";
 import type { PlatformId } from "@/platforms/types";
-import { publishVersion, publishPostNow, toConnected } from "../publishing";
-import { addAudit, addNotification, getDb, nextId, nowWall } from "../state";
+import { publishPostNow, toConnected } from "../publishing";
+import { addAudit, getDb, nextId, nowWall } from "../state";
 import type {
   AutomationRules, ContentItem, Faq, Plan, PostStatus, Product, PublishMode, SocialAccount, WallTime, Workspace,
 } from "../types";
@@ -15,6 +16,8 @@ import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
+import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
+import { analyticsExtraApi } from "./analytics";
 import * as F from "../data";
 
 export { ApiError };
@@ -38,6 +41,7 @@ const me = () => getDb().members[0];
 
 export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
 export type { CampaignInput } from "./planning";
+export type { Period, PeriodResults } from "./analytics";
 export type { PostDraft, VideoPatch } from "./studio";
 export type ProductInput = Omit<Product, "id">;
 
@@ -106,10 +110,14 @@ export const mockApi = {
       write(() => {
         const db = getDb();
         db.accounts = db.accounts.filter((a) => a.platform !== account.platform);
-        const acc: SocialAccount = { ...account, id: `acc-${account.platform}`, health: "connected", lastPostAt: null };
+        // the platform returns an instant; accounts keep workspace wall times
+        const exp = account.tokenExpiresAt.length > 16 ? instantToWallTime(new Date(account.tokenExpiresAt), db.workspace.region.timezone) : account.tokenExpiresAt;
+        const acc: SocialAccount = { ...account, tokenExpiresAt: exp, id: `acc-${account.platform}`, health: "connected", lastPostAt: null };
         db.accounts.push(acc);
+        db.demoExpired = (db.demoExpired ?? []).filter((x) => x !== acc.id);
+        const back = restoreOnHold(account.platform);
         addAudit(me().name, "web", `Connected ${registry.manifest(account.platform).name}: ${account.name}`);
-        return acc;
+        return { ...acc, back };
       }),
     disconnect: (id: string) =>
       write(async () => {
@@ -129,14 +137,13 @@ export const mockApi = {
         if (!acc) throw new ApiError("That account isn't connected.", "not_found");
         const t = await registry.get(acc.platform).refresh(toConnected(acc));
         acc.health = "connected";
-        if (t.expiresAt) acc.tokenExpiresAt = t.expiresAt.slice(0, 16);
-        for (const p of db.posts) if (p.status === "reconnect" && p.platforms.includes(acc.platform)) {
-          p.status = "scheduled";
-          p.failReason = undefined;
-        }
+        if (t.expiresAt) acc.tokenExpiresAt = instantToWallTime(new Date(t.expiresAt), db.workspace.region.timezone);
+        db.demoExpired = (db.demoExpired ?? []).filter((x) => x !== acc.id);
+        restoreOnHold(acc.platform);
         addAudit(me().name, "web", `Reconnected ${registry.manifest(acc.platform).name}`);
         return acc;
       }),
+    ...accountsExtraApi,
   },
 
   products: {
@@ -252,30 +259,15 @@ export const mockApi = {
     jobs: () => read("page", () => getDb().jobs, () => []),
     /** Publish a post now (all its platforms). */
     publishNow: (postId: string) => write(async () => ({ status: await publishPostNow(postId) })),
-    /** Try a failed job again. */
-    retry: (jobId: string) =>
-      write(async () => {
-        const db = getDb();
-        const job = db.jobs.find((j) => j.id === jobId);
-        if (!job) throw new ApiError("That publish job no longer exists.", "not_found");
-        const post = findPost(job.postId);
-        const res = await publishVersion(post, job.platform);
-        const all = db.jobs.filter((j) => j.postId === post.id);
-        if (all.every((j) => j.state === "published")) {
-          post.status = "published";
-          post.failReason = undefined;
-          addNotification("published", `“${post.title}” published on ${registry.manifest(job.platform).name}`);
-        }
-        addAudit(me().name, "web", `Retried “${post.title}” on ${registry.manifest(job.platform).name}: ${res.state}`);
-        return res;
-      }),
+    ...publishExtraApi,
   },
 
   research: researchApi,
 
   analytics: {
-    get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, insights: [], markers: [] })),
+    get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, engagement: {}, insights: [], markers: [] })),
     weeklyReport: () => read("page", () => getDb().weeklyReport, () => ({ ...getDb().weeklyReport, lines: [] })),
+    ...analyticsExtraApi,
   },
 
   telegram: telegramApi,

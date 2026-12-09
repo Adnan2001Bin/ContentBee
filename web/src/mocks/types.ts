@@ -215,13 +215,16 @@ export type Kpi = {
   up: boolean;
   spark: number[];
 };
-export type Insight = { label: ResearchLabel; title: string; evidence: string; change: string };
+/** `undone`: the owner reversed the plan change this insight made. */
+export type Insight = { label: ResearchLabel; title: string; evidence: string; change: string; undone?: boolean };
 export type Analytics = {
   kpis: Kpi[];
   /** Week start dates. */
   weeks: DateOnly[];
   /** Reach per week per platform, in thousands. */
   reach: Partial<Record<PlatformId, number[]>>;
+  /** Engagement rate per week per platform, in percent. */
+  engagement: Partial<Record<PlatformId, number[]>>;
   markers: { index: number; label: string }[];
   byFormat: { key: string; value: number }[];
   byPillar: { key: string; value: number }[];

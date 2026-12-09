@@ -5,6 +5,9 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **One official-login flow for every place that connects an account** (`useConnectFlow`): onboarding, Connect, Reconnect and Refresh access. | Same steps and wording everywhere, and one place to swap in the real OAuth. |
+| 2026-12-09 | **A new login puts on-hold posts back on schedule** and tells the owner which ones. | Reconnecting is the fix the owner was asked for, so the posts should go out without another step. |
+| 2026-12-09 | **Token expiry is stored as a workspace wall time**, converted from the platform's instant. | Days-left and "ends Sat 11 Apr" must match the workspace clock, not UTC. |
 | 2026-12-09 | **Autopilot decides with one pure function** (`autopilotDecision` in `lib/automation.ts`): platform mode, format allowed, quality at or above the minimum, no Always-ask topic, then the daily cap. The automation page uses the same function to project the next 7 days. | The owner sees what Autopilot would do before turning it on, and the backend can reuse the rule. |
 | 2026-12-09 | **The Telegram simulator works on the real mock posts**, not a scripted chat: a button in the chat changes the post in the app, and approving in the app marks the chat preview as approved. | The demo has to show that Telegram and the app are one system. |
 | 2026-12-09 | **Bulk approve skips posts with issues or changes asked** and names them, instead of failing the whole batch. | One bad post shouldn't block the rest. |

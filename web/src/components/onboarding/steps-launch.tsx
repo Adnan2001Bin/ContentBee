@@ -1,72 +1,47 @@
 "use client";
 /* Onboarding steps 4–7: connect accounts (official login, mock), Telegram, posting mode, first plan. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, Copy, Hand, LayoutDashboard, Link2, Lock, Play, Rocket, Send, ShieldOff, Sparkles, X } from "lucide-react";
+import { CalendarDays, Check, Copy, Hand, LayoutDashboard, Link2, Play, Rocket, Send, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useConnectFlow } from "@/components/platform/connect-flow";
 import { PlatformIcon, PlatformStack } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Logo } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
-import { api, ApiError, type OAuthAccount } from "@/lib/api";
+import { api } from "@/lib/api";
 import { addDays } from "@/lib/region";
 import { graphicArt, productArt } from "@/lib/product-art";
 import { languages } from "@/markets/languages";
 import { registry } from "@/platforms/registry";
-import { FORMAT_LABEL, type PlatformId, type PlatformManifest } from "@/platforms/types";
+import { FORMAT_LABEL } from "@/platforms/types";
 import type { PlanItem, PublishMode } from "@/mocks/types";
 import { useOb } from "./context";
 import { StepHead } from "./steps-profile";
 
-/** The account type hangs off another one (e.g. a professional account linked to a Page), from the manifest. */
-const isLinkedType = (m: PlatformManifest) => m.accountTypes[0] !== "page";
-
 /* ---------- step 4 · connect ---------- */
-type OAStage = "go" | "allow" | "pick" | "done" | "denied";
-
 export function StepConnect() {
   const { draft: d, set, owner } = useOb();
   const enabled = registry.enabled();
-  const [oa, setOa] = useState<{ pid: PlatformId; stage: OAStage; state?: string; accounts: OAuthAccount[]; pick: number } | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const start = useMutation({
-    mutationFn: (pid: PlatformId) => api.accounts.connect(pid),
-    onMutate: (pid) => setOa({ pid, stage: "go", accounts: [], pick: 0 }),
-    onSuccess: (res, pid) => {
-      setOa((o) => (o && o.pid === pid ? { ...o, state: res.state } : o));
-      // the platform's own login window opens after a short hand-off
-      timer.current = window.setTimeout(() => setOa((o) => (o && o.pid === pid && o.stage === "go" ? { ...o, stage: "allow" } : o)), 1300);
-    },
-    onError: (e) => {
-      setOa(null);
-      toast.error(e.message);
+  const flow = useConnectFlow({
+    owner,
+    onSaved: (a) => set((cur) => ({ accounts: { ...cur.accounts, [a.platform]: { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, note: a.note } } })),
+    doneFooter: (pid, close, open) => {
+      const left = enabled.find((p) => !d.accounts[p.id] && p.id !== pid);
+      return left ? (
+        <>
+          <Button variant="ghost" onClick={close}>Done</Button>
+          <Button onClick={() => open(left.id)}>Connect {left.name} next</Button>
+        </>
+      ) : (
+        <Button onClick={close}>Done</Button>
+      );
     },
   });
-  const finish = useMutation({
-    mutationFn: ({ pid, state, code }: { pid: PlatformId; state: string; code: "ok" | "denied" }) => api.accounts.completeConnect(pid, state, code),
-    onSuccess: (accounts) => setOa((o) => (o ? { ...o, stage: "pick", accounts: accounts as OAuthAccount[], pick: 0 } : o)),
-    onError: (e) => setOa((o) => (o ? { ...o, stage: e instanceof ApiError && e.code === "permission_denied" ? "denied" : "denied" } : o)),
-  });
-  const save = useMutation({
-    mutationFn: (a: OAuthAccount) =>
-      api.accounts.add({ platform: a.platform, name: a.name, handle: a.handle, accountType: registry.manifest(a.platform).accountLabel, followers: a.followers, tokenExpiresAt: (a.token.expiresAt ?? "").slice(0, 16) }),
-    onSuccess: (_, a) => {
-      set((cur) => ({ accounts: { ...cur.accounts, [a.platform]: { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, note: a.note } } }));
-      setOa((o) => (o ? { ...o, stage: "done" } : o));
-    },
-  });
-
-  const m = oa ? registry.manifest(oa.pid) : null;
-  const left = enabled.find((p) => !d.accounts[p.id] && p.id !== oa?.pid);
-  const guideAt = oa ? ({ go: 0, allow: 1, denied: 1, pick: 2, done: -1 } as const)[oa.stage] : -1;
 
   return (
     <>
@@ -91,12 +66,12 @@ export function StepConnect() {
                     <div className="truncate text-sm font-semibold">{a.name}</div>
                     <div className="type-micro truncate text-muted-foreground">{a.note ?? `${p.name} ${p.accountLabel}`} · {new Intl.NumberFormat(undefined, { notation: "compact" }).format(a.followers)} followers</div>
                   </div>
-                  <Button variant="quiet" size="sm" onClick={() => start.mutate(p.id)}>Change</Button>
+                  <Button variant="quiet" size="sm" onClick={() => flow.open(p.id)}>Change</Button>
                 </div>
               ) : (
                 <>
                   <div className="flex flex-wrap gap-1.5">{p.formats.map((f) => <Badge key={f}>{FORMAT_LABEL[f]}</Badge>)}</div>
-                  <Button className="mt-auto" onClick={() => start.mutate(p.id)} loading={start.isPending && start.variables === p.id}>
+                  <Button className="mt-auto" onClick={() => flow.open(p.id)} loading={flow.pending === p.id}>
                     <Link2 aria-hidden />
                     Connect {p.name}
                   </Button>
@@ -106,138 +81,8 @@ export function StepConnect() {
           );
         })}
       </div>
-
-      <Dialog open={!!oa} onOpenChange={(o) => !o && setOa(null)}>
-        <DialogContent className="sm:max-w-[520px]">
-          {oa && m && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{oa.stage === "done" ? "Connected" : `Connect ${m.name}`}</DialogTitle>
-                <DialogDescription className="sr-only">Official {m.name} login (demo)</DialogDescription>
-              </DialogHeader>
-              {guideAt >= 0 && (
-                <ol className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" aria-label="Steps">
-                  {[`Log in on ${m.name}`, "Allow access", `Choose your ${isLinkedType(m) ? "account" : m.accountLabel}`].map((t, i) => (
-                    <li key={t} className={cn("flex items-center gap-1.5", i === guideAt && "font-semibold text-ink")} aria-current={i === guideAt ? "step" : undefined}>
-                      {i > 0 && <i aria-hidden className="h-px w-3.5 bg-line-strong" />}
-                      <b className={cn("grid size-[18px] place-items-center rounded-full bg-sunken text-[11px]", i === guideAt && "bg-brand text-brand-on", i < guideAt && "bg-ok-tint text-ok-ink")}>{i < guideAt ? "✓" : i + 1}</b>
-                      {t}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {oa.stage === "go" && (
-                <div className="py-2 text-center">
-                  <div className="flex items-center justify-center gap-3.5 pb-4" aria-hidden>
-                    <Logo markOnly />
-                    <span className="flex gap-1">{[0, 1, 2].map((i) => <i key={i} className="size-1.5 animate-hexpop rounded-full bg-line-strong" style={{ animationDelay: `${i * 0.15}s` }} />)}</span>
-                    <PlatformIcon id={oa.pid} size="lg" />
-                  </div>
-                  <p className="type-lead" role="status">Opening {m.name} so you can log in there…</p>
-                  <p className="mt-2 text-sm text-muted-foreground">You log in on {m.name}&apos;s own page. ContentBee never sees your password.</p>
-                </div>
-              )}
-              {oa.stage === "allow" && (
-                <div className="overflow-hidden rounded-lg border border-line-strong">
-                  <div className="flex items-center gap-2 border-b border-line bg-sunken px-3 py-2 text-xs text-muted-foreground">
-                    <span className="flex gap-1" aria-hidden>{[0, 1, 2].map((i) => <i key={i} className="size-[9px] rounded-full bg-line-strong" />)}</span>
-                    <span className="flex h-6 flex-1 items-center gap-1.5 rounded-[7px] bg-surface px-2.5"><Lock className="size-3.5" aria-hidden />{m.name} · official login</span>
-                  </div>
-                  <div className="p-[18px]">
-                    <div className="mb-4 flex items-center gap-3">
-                      <PlatformIcon id={oa.pid} size="md" />
-                      <div>
-                        <div className="type-card-title">ContentBee wants to use your {m.name} {m.accountLabel}</div>
-                        {owner && <div className="type-micro text-muted-foreground">Logged in as {owner.name}</div>}
-                      </div>
-                    </div>
-                    <Perm>Publish posts{m.formats.includes("reel") ? ", reels" : ""}{m.formats.includes("story") ? " and stories" : ""} for you</Perm>
-                    <Perm>Read how your posts do (reach, likes, comments)</Perm>
-                    <Perm>See the list of {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} you manage</Perm>
-                    <Perm no><b>Never</b> your password or private messages</Perm>
-                  </div>
-                </div>
-              )}
-              {oa.stage === "pick" && (
-                <>
-                  <p className="text-sm text-muted-foreground">{m.name} shows the {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} you manage. Pick the one ContentBee should post to. You can add more later.</p>
-                  {oa.accounts.length ? (
-                    <div className="flex flex-col gap-2" role="radiogroup" aria-label={`Your ${m.name} ${isLinkedType(m) ? "accounts" : `${m.accountLabel}s`}`}>
-                      {oa.accounts.map((a, i) => (
-                        <button key={a.id} type="button" role="radio" aria-checked={i === oa.pick} onClick={() => setOa({ ...oa, pick: i })} className={cn("flex items-center gap-3 rounded-lg border border-line bg-surface p-3 text-left hover:border-line-strong", i === oa.pick && "border-brand bg-brand-tint")}>
-                          <PlatformIcon id={oa.pid} size="md" />
-                          <span className="min-w-0 flex-1">
-                            <span className="type-card-title block truncate">{a.name}</span>
-                            <span className="type-micro text-muted-foreground">{a.note ?? `${m.name} ${m.accountLabel}`} · {new Intl.NumberFormat(undefined, { notation: "compact" }).format(a.followers)} followers</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <ErrorState title={`No ${m.accountLabel} found`} body={m.requirements} />
-                  )}
-                </>
-              )}
-              {oa.stage === "done" && d.accounts[oa.pid] && (
-                <div className="pt-2 pb-1 text-center" role="status">
-                  <div className="ob-pop mx-auto mb-3 grid size-16 place-items-center rounded-full bg-ok text-white"><Check className="size-[30px]" strokeWidth={2.8} aria-hidden /></div>
-                  <div className="type-section-title">{d.accounts[oa.pid]?.name} is connected</div>
-                  <p className="mt-1 text-sm text-muted-foreground">ContentBee can now post here when you say so.</p>
-                </div>
-              )}
-              {oa.stage === "denied" && (
-                <div className="flex flex-col items-center gap-2 py-3 text-center" role="alert">
-                  <span className="grid size-12 place-items-center rounded-[14px] bg-danger-tint text-danger-ink"><ShieldOff aria-hidden /></span>
-                  <div className="type-section-title">Nothing was connected</div>
-                  <p className="max-w-[340px] text-sm text-muted-foreground">You didn&apos;t allow access on {m.name}. That&apos;s fine. ContentBee needs permission to post, so try again when you&apos;re ready.</p>
-                </div>
-              )}
-              <DialogFooter>
-                {oa.stage === "go" && <Button variant="ghost" onClick={() => setOa(null)}>Cancel</Button>}
-                {oa.stage === "allow" && (
-                  <>
-                    <Button variant="ghost" onClick={() => oa.state && finish.mutate({ pid: oa.pid, state: oa.state, code: "denied" })} disabled={finish.isPending}>Cancel</Button>
-                    <Button variant="ink" onClick={() => oa.state && finish.mutate({ pid: oa.pid, state: oa.state, code: "ok" })} loading={finish.isPending}>Allow</Button>
-                  </>
-                )}
-                {oa.stage === "pick" && (
-                  <>
-                    <Button variant="ghost" onClick={() => start.mutate(oa.pid)}>Back</Button>
-                    <Button onClick={() => oa.accounts[oa.pick] && save.mutate(oa.accounts[oa.pick])} loading={save.isPending} disabled={!oa.accounts.length}>Connect this one</Button>
-                  </>
-                )}
-                {oa.stage === "done" &&
-                  (left ? (
-                    <>
-                      <Button variant="ghost" onClick={() => setOa(null)}>Done</Button>
-                      <Button onClick={() => start.mutate(left.id)}>Connect {left.name} next</Button>
-                    </>
-                  ) : (
-                    <Button onClick={() => setOa(null)}>Done</Button>
-                  ))}
-                {oa.stage === "denied" && (
-                  <>
-                    <Button variant="ghost" onClick={() => setOa(null)}>Close</Button>
-                    <Button variant="ink" onClick={() => start.mutate(oa.pid)}>Try again</Button>
-                  </>
-                )}
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      {flow.dialog}
     </>
-  );
-}
-
-function Perm({ children, no = false }: { children: React.ReactNode; no?: boolean }) {
-  return (
-    <div className="flex items-start gap-2.5 py-2 text-sm">
-      <span className={cn("grid size-[22px] shrink-0 place-items-center rounded-full", no ? "bg-danger-tint text-danger-ink" : "bg-ok-tint text-ok-ink")}>
-        {no ? <X className="size-[13px]" strokeWidth={2.6} aria-hidden /> : <Check className="size-[13px]" strokeWidth={2.6} aria-hidden />}
-      </span>
-      <span>{children}</span>
-    </div>
   );
 }
 

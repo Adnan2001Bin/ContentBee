@@ -1,7 +1,7 @@
 /* Mock approvals + Telegram + automation API (F9). The Telegram simulator works on the same posts as the app:
    pressing ✅ Approve in the chat approves the post everywhere, and approving in the app shows in the chat. */
 import { formatMoney } from "@/lib/format";
-import { regionFmt } from "@/lib/region";
+import { regionFmt, inSentence } from "@/lib/region";
 import { rewrite } from "@/lib/studio";
 import { RECOMMENDED_RULES } from "@/lib/automation";
 import { languages } from "@/markets/languages";
@@ -114,7 +114,7 @@ export const telegramApi = {
         case "approve": {
           approveOne(p!, "telegram");
           db.telegram.filter((x) => x.postId === p!.id && !x.done && x.buttons?.some((y) => y.action === "approve")).forEach((x) => markDone(x, "ok", "✅ Approved by you"));
-          say({ kind: "bot", text: `👍 Done. “${p!.title}” will publish ${fmt().when(p!.scheduledAt).toLowerCase()} on ${names(p!)}.` });
+          say({ kind: "bot", text: `👍 Done. “${p!.title}” will publish ${inSentence(fmt().when(p!.scheduledAt))} on ${names(p!)}.` });
           break;
         }
         case "reject":
