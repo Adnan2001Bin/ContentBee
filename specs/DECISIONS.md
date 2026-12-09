@@ -5,6 +5,9 @@ Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | **Holidays are rules in each market pack's calendar** (fixed date or "nth weekday of a month", optional country list), not dated fixtures. The country comes from the workspace locale ("en-US" → US). | Dates repeat every year and differ by country (Mother's Day is in May in the US, March in the UK); no holiday is hard-coded in pages. |
+| 2026-12-09 | **AI ideas are ordinary posts with status `idea`** (empty captions, written 2 days before). Research "Use in plan", "Generate next week" and new campaigns all create them, so they show on the calendar and in campaigns at once. | One content model; the owner sees and can move or delete every idea like any post. |
+| 2026-12-09 | **Calendar moves have a keyboard path**: the post drawer has Move (day + time); dragging is the mouse shortcut. Published and publishing posts can't move, and nothing moves into the past. | Drag-and-drop alone is not accessible and doesn't work well on phones. |
 | 2026-12-09 | **The business brain saves as you type** (profile and brand kit, about 0.6 s after the last change); there is no Save button. An empty business name is never saved. Products still use Save in their drawer. | Small owners forget Save buttons; product edits are a deliberate unit with a required price. |
 | 2026-12-09 | **Tone of voice is stored as a tone key** ("Friendly", "Elegant"...) shared with onboarding, not free text. | One list of tones for onboarding, the brand kit and the AI prompt. |
 | 2026-12-09 | **The frontend (F5–F13) is built without stopping for approval between chunks.** Each chunk still ships with passing tests, updated specs and its own commit, pushed to `main`. | The user asked for this ("until whole frontend complete not need my permission"). |

@@ -1,6 +1,8 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { regionFmt, type RegionFmt } from "@/lib/region";
 import { api, type PostFilter } from ".";
 
 export const qk = {
@@ -16,6 +18,9 @@ export const qk = {
   jobs: ["jobs"] as const,
   notifications: ["notifications"] as const,
   audit: ["audit"] as const,
+  research: ["research"] as const,
+  analytics: ["analytics"] as const,
+  campaign: (id: string) => ["campaigns", id] as const,
 };
 
 export const useClock = () => useQuery({ queryKey: qk.clock, queryFn: api.clock.now });
@@ -27,6 +32,9 @@ export const useProducts = () => useQuery({ queryKey: qk.products, queryFn: api.
 export const useCampaigns = () => useQuery({ queryKey: qk.campaigns, queryFn: api.campaigns.list });
 export const usePosts = (filter: PostFilter = {}) => useQuery({ queryKey: qk.posts(filter), queryFn: () => api.posts.list(filter) });
 export const usePostCounts = () => useQuery({ queryKey: qk.postCounts, queryFn: api.posts.counts });
+export const useResearch = () => useQuery({ queryKey: qk.research, queryFn: api.research.get });
+export const useAnalytics = () => useQuery({ queryKey: qk.analytics, queryFn: api.analytics.get });
+export const useCampaign = (id: string) => useQuery({ queryKey: qk.campaign(id), queryFn: () => api.campaigns.get(id), retry: false });
 export const useJobs = () => useQuery({ queryKey: qk.jobs, queryFn: api.publishing.jobs });
 export const useNotifications = () => useQuery({ queryKey: qk.notifications, queryFn: api.notifications.list });
 
@@ -46,4 +54,13 @@ export function usePause() {
 export function useResume() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: api.workspace.resume, onSuccess: () => qc.invalidateQueries({ queryKey: qk.workspace }) });
+}
+
+/** Region formatters for the current workspace and demo clock (null until both load). */
+export function useRegionFmt(): RegionFmt | null {
+  const ws = useWorkspace();
+  const clock = useClock();
+  const region = ws.data?.region;
+  const wall = clock.data?.wall;
+  return useMemo(() => (region && wall ? regionFmt(region, wall) : null), [region, wall]);
 }

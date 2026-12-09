@@ -1,0 +1,151 @@
+"use client";
+/* Post details from the calendar: preview per platform, quality score, move (keyboard-friendly), delete with Undo,
+   approve, and a link to the studio. */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Check, Info, Move, PenLine, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
+import { PlatformIcon } from "@/components/platform/platform-icon";
+import { StatusBadge } from "@/components/post/status-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Alert, WorkspaceLogo } from "@/components/ui/misc";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Segmented } from "@/components/ui/segmented";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
+import { useAccounts, useWorkspace } from "@/lib/api/hooks";
+import { postArt, type ArtProduct } from "@/lib/product-art";
+import type { RegionFmt } from "@/lib/region";
+import { useMediaQuery } from "@/lib/use-media";
+import { registry } from "@/platforms/registry";
+import { FORMAT_LABEL, type PlatformId } from "@/platforms/types";
+import type { LanguageCode } from "@/markets/types";
+import type { ContentItem } from "@/mocks/types";
+
+const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function PostSheet({
+  id, fmt, products, campaignName, captionLang, bestOf, onClose, onMove,
+}: {
+  id: string | null; fmt: RegionFmt; products: ArtProduct[]; campaignName: (id: string | null) => string | undefined;
+  captionLang?: LanguageCode; bestOf: (date: string) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
+}) {
+  const wide = useMediaQuery("(min-width: 761px)");
+  const post = useQuery({ queryKey: ["posts", "one", id], queryFn: () => api.posts.get(id!), enabled: !!id, retry: false });
+  return (
+    <Sheet open={!!id} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side={wide ? "right" : "bottom"} className="w-full gap-0 p-0 data-[side=right]:w-[min(480px,100vw)] data-[side=right]:sm:max-w-[480px] max-md:max-h-[92dvh]">
+        {post.data && post.data.id === id ? (
+          <Body key={post.data.id} p={post.data} fmt={fmt} products={products} campaignName={campaignName} captionLang={captionLang} bestOf={bestOf} onClose={onClose} onMove={onMove} />
+        ) : (
+          <>
+            <SheetHeader className="border-b border-line px-5 py-4"><SheetTitle>Post</SheetTitle><SheetDescription className="sr-only">Loading the post</SheetDescription></SheetHeader>
+            <div className="flex flex-col gap-3 p-5" aria-busy="true">
+              {post.isError ? <Alert tone="danger" icon={<AlertTriangle />}>{post.error.message}</Alert> : <><Skeleton className="h-6 w-2/3" /><Skeleton className="h-72" /></>}
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, onMove }: {
+  p: ContentItem; fmt: RegionFmt; products: ArtProduct[]; campaignName: (id: string | null) => string | undefined; captionLang?: LanguageCode;
+  bestOf: (date: string) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
+}) {
+  const qc = useQueryClient();
+  const ws = useWorkspace();
+  const accounts = useAccounts();
+  const [pf, setPf] = useState<PlatformId>(p.platforms[0]);
+  const [date, setDate] = useState(p.scheduledAt.slice(0, 10));
+  const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
+  const locked = p.status === "published" || p.status === "publishing";
+  const camp = campaignName(p.campaignId);
+  const acct = accounts.data?.find((a) => a.platform === pf);
+  const caption = (captionLang && p.captions[captionLang]) || Object.values(p.captions).find(Boolean) || "";
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
+
+  const approve = useMutation({
+    mutationFn: () => api.posts.approve(p.id),
+    onSuccess: () => { refresh(); onClose(); toast(`Approved · ${fmt.when(p.scheduledAt)}`, { icon: <Check className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const remove = useMutation({
+    mutationFn: () => api.posts.remove(p.id),
+    onSuccess: ({ post, index }) => {
+      refresh();
+      onClose();
+      toast("Post deleted", { action: { label: "Undo", onClick: () => void api.posts.restore(post, index).then(refresh) } });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const ratio = p.format === "reel" || p.format === "story" ? "9/12" : registry.manifest(pf).id === "instagram" ? "4/5" : "1/1";
+
+  return (
+    <>
+      <SheetHeader className="border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={p.status} changesRequested={p.changesRequested} />
+          {camp && <Badge tone="brand">{p.step ? `${p.step} · ` : ""}{camp}</Badge>}
+        </div>
+        <SheetTitle className="mt-1">{p.title}</SheetTitle>
+        <SheetDescription>{fmt.when(p.scheduledAt)} · {FORMAT_LABEL[p.format]}</SheetDescription>
+      </SheetHeader>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
+        {p.failReason && <Alert tone={p.status === "reconnect" ? "warn" : "danger"} icon={<AlertTriangle />}>{p.failReason}</Alert>}
+        {p.note && <Alert tone="info" icon={<Info />}>{p.note}</Alert>}
+        {p.platforms.length > 1 && (
+          <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
+        )}
+        <figure className="overflow-hidden rounded-lg border border-line bg-surface" aria-label={`${registry.manifest(pf).name} preview`}>
+          <div className="flex items-center gap-2.5 px-3 py-2.5">
+            {ws.data && <WorkspaceLogo initials={ws.data.initials} color={ws.data.color} size="sm" className="rounded-full" />}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.data?.name}</div>
+              <div className="text-xs text-muted-foreground">{registry.manifest(pf).name} preview</div>
+            </div>
+            <PlatformIcon id={pf} />
+          </div>
+          {p.format !== "text" && (
+            // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
+            <img src={postArt(p, products)} alt="" className="w-full object-cover" style={{ aspectRatio: ratio }} />
+          )}
+          <figcaption className="px-3 py-2.5 text-sm whitespace-pre-line">{caption || <span className="text-muted-foreground">The AI writes the caption 2 days before. You approve it first.</span>}</figcaption>
+        </figure>
+        <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Quality check</span><b>{p.score != null ? `${p.score} / 100` : "Not checked yet"}</b></div>
+
+        {!locked && (
+          <fieldset className="rounded-md bg-sunken p-3.5">
+            <legend className="sr-only">Move this post</legend>
+            <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Move className="size-4" aria-hidden />Move</div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">Day
+                <Input type="date" value={date} min={fmt.today} onChange={(e) => setDate(e.target.value)} className="h-9 w-[160px]" />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">Time
+                <NativeSelect value={String(hour)} onChange={(e) => setHour(Number(e.target.value))} className="h-9 w-[120px]">
+                  {HOURS.map((h) => <option key={h} value={h}>{fmt.time(`${date}T${pad(h)}:00`)}{date && h === bestOf(date) ? " · best" : ""}</option>)}
+                </NativeSelect>
+              </label>
+              <Button size="sm" variant="ghost" className="h-9" disabled={!date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</Button>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Or drag the card to a new time in the week view.</p>
+          </fieldset>
+        )}
+      </div>
+      <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
+        {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending}><Trash2 aria-hidden />Delete</Button>}
+        {p.status === "review" && !p.changesRequested && !p.issues?.length && (
+          <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending}><Check aria-hidden />Approve</Button>
+        )}
+        <Button variant="ink" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit in studio</Link></Button>
+      </SheetFooter>
+    </>
+  );
+}

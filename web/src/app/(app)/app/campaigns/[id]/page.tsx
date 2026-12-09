@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { CampaignDetail } from "@/components/planning/campaign-detail";
 
 export const metadata: Metadata = { title: "Campaign" };
 
-export default function Page() {
-  return <RoutePlaceholder preview="campaign" title="Campaign" />;
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <CampaignDetail id={id} />;
 }

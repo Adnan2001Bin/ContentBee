@@ -373,3 +373,7 @@
 @keyframes ob-scan { from { top: -30%; } to { top: 100%; } }
 .ob-scan { position: absolute; left: 0; right: 0; height: 30%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ai) 35%, transparent)); animation: ob-scan 1.1s var(--ease-standard) infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .ob-scan { animation: none; top: 35%; } }
+
+/* A changed row flashes a brand tint once (research rows, calendar moves). */
+@keyframes flash-once { 0%, 30% { background: var(--brand-tint); } }
+.flash-once { animation: flash-once 1.2s var(--ease-standard); }

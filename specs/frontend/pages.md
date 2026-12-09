@@ -106,6 +106,11 @@ ContentBee is international (see `../product/markets.md`). Region, languages, cu
 - **Pricing** matches wireframe 02. The comparison table rows come from the plans' feature lists (each feature is ticked from the first plan that lists it), plus allowance and platform rows. The popular plan comes first on phones.
 - **Log in / sign up** is one page at `/login` and `/signup`; the switch changes the URL without a reload. `/signup?plan=<id>` shows the chosen plan. "Forgot password?" and "Email me a login link" both lead to a "Check your email" screen with a 45-second resend timer and a demo "pretend I clicked the link" button. The brand panel (from 1280 px) plays a short Telegram loop and stays still with reduced motion.
 
+## Built in F7 (frontend), 2026-12-09
+- **Research** matches wireframe 07: "Use in plan" and the idea chips add AI idea posts to the coming days (shown on the calendar) and can be taken back. The seasonal event and its days-to-go come from the region's holiday calendar.
+- **Calendar** matches wireframe 08. The week view shows 08:00–22:00. Besides dragging, a post can be moved from its drawer with a day and time (keyboard and phone friendly). "Generate next week" fills each day that has fewer than two posts with an AI idea at the day's best free hour. `?date=` opens a week (Home links here).
+- **Campaigns** match wireframe 09. The new campaign drawer has 6 types; the AI's plan can be reordered with up/down buttons (the dates stay in order) or trimmed before "Create N posts". New campaigns start as drafts. Detail actions: Fill empty slots with AI (draft), N posts need you (active), See results (finished), Edit, Pause/Resume, Duplicate.
+
 ## Built in F6 (frontend), 2026-12-09
 - **Business brain** matches wireframe 06. The tab is kept in the URL (`?tab=kit`, `?tab=products`). There is no Save button: Profile and Brand kit save as you type, and the header shows "Saving…", "Saved just now" or "Not saved · Try again". The region is read-only here and links to Settings. Products open in a right drawer (a bottom sheet on phones); a new product starts by reading a photo, and the price field stays empty until the owner types it. Deleting a product shows an Undo toast.
 

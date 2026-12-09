@@ -1,0 +1,176 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+/* F7 (testing.md): labels render; drag to reschedule updates the slot; creating a campaign generates its slots. */
+
+async function seriousAxe(page: Page) {
+  await page.waitForTimeout(500); // let entry animations finish
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  return results.violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+}
+
+async function force(page: Page, state: "Empty" | "Error") {
+  await page.getByRole("button", { name: "Open the scenario panel" }).click();
+  await page.getByRole("radio", { name: state }).click();
+  await page.keyboard.press("Escape");
+}
+
+test.describe("research", () => {
+  test("research labels render and findings go into the plan", async ({ page }) => {
+    await page.goto("/app/research");
+    await expect(page.getByRole("heading", { level: 1, name: "What's working for shops like yours this week" })).toBeVisible();
+    const findings = page.getByRole("list", { name: "Findings" });
+    await expect(findings.getByRole("listitem")).toHaveCount(8);
+    for (const label of ["Verified", "Estimated", "AI suggestion"]) await expect(findings.getByText(label, { exact: true }).first()).toBeVisible();
+    // the seasonal event and its campaign come from the holiday calendar + research
+    await expect(page.getByRole("link", { name: /Open the Mother’s Day Gift Edit campaign/ })).toBeVisible();
+
+    const use = page.getByRole("button", { name: "Use in plan: Linen and cotton are the fabrics people ask about" });
+    await use.click();
+    await expect(page.getByRole("button", { name: "In plan: Linen and cotton are the fabrics people ask about" })).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("button", { name: "Why? Show the price in the first line" }).click();
+    const why = page.getByRole("dialog");
+    await expect(why.getByText("How sure are we?")).toBeVisible();
+    await expect(why.getByText(/AI suggestion means this is an idea/)).toBeVisible();
+    await why.getByRole("button", { name: "Close" }).first().click();
+
+    await page.getByRole("button", { name: "Gift guide carousel" }).click();
+    await expect(page.getByRole("button", { name: "Gift guide carousel" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("run again shows the AI working, then fresh results", async ({ page }) => {
+    await page.goto("/app/research");
+    await page.getByRole("button", { name: "Run again" }).click();
+    await expect(page.getByRole("region", { name: "Running research" })).toBeVisible();
+    await expect(page.getByText("Research updated · 2 findings changed")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Updated just now/)).toBeVisible();
+  });
+
+  test("forced error and empty states", async ({ page }) => {
+    await page.goto("/app/research");
+    await expect(page.getByRole("list", { name: "Findings" })).toBeVisible();
+    await force(page, "Empty");
+    await expect(page.getByText("Your first research runs tonight")).toBeVisible();
+    await force(page, "Error");
+    await expect(page.getByRole("alert").filter({ hasText: "This week's research couldn't load" })).toBeVisible();
+  });
+});
+
+test.describe("calendar", () => {
+  test("drag to reschedule updates the slot, with a best-time hint", async ({ page, isMobile }) => {
+    test.skip(isMobile, "dragging is a desktop gesture; phones move posts from the post drawer");
+    await page.goto("/app/calendar?date=2026-04-06");
+    const card = page.getByRole("button", { name: /^Friday style tips/ });
+    await expect(page.locator('[data-slot="2026-04-10T15"]').getByRole("button", { name: /^Friday style tips/ })).toBeVisible();
+    await page.waitForTimeout(400); // the page fades in; drag once the cards stand still
+    // native drag and drop in automation can miss a drop; retry the gesture until the card lands
+    await expect(async () => {
+      await card.dragTo(page.locator('[data-slot="2026-04-08T09"]'));
+      await expect(page.locator('[data-slot="2026-04-08T09"]').getByRole("button", { name: /^Friday style tips/ })).toBeVisible({ timeout: 2500 });
+    }).toPass({ timeout: 15_000 });
+    await expect(page.locator('[data-slot="2026-04-10T15"]').getByRole("button", { name: /^Friday style tips/ })).toHaveCount(0);
+    // 09:00 is a weak hour: the hint offers the best time that day
+    const hint = page.getByRole("status").filter({ hasText: "less reach" });
+    await expect(hint).toBeVisible();
+    await hint.getByRole("button", { name: /^Move to/ }).click();
+    await expect(page.locator('[data-slot^="2026-04-08T2"]').getByRole("button", { name: /^Friday style tips/ })).toBeVisible();
+    await expect(page.locator('[data-slot="2026-04-08T09"]').getByRole("button", { name: /^Friday style tips/ })).toHaveCount(0);
+  });
+
+  test("open a post, move it with the keyboard form, filter and switch views", async ({ page, isMobile }) => {
+    await page.goto("/app/calendar?date=2026-04-06");
+    await page.getByRole("radio", { name: "List" }).click();
+    await page.getByRole("button", { name: /^Friday style tips/ }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("heading", { name: "Friday style tips" })).toBeVisible();
+    await sheet.getByLabel("Day").fill("2026-04-09");
+    await sheet.getByLabel("Time").selectOption("20");
+    await sheet.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(page.locator("#day-2026-04-09").getByRole("button", { name: /^Friday style tips/ })).toBeVisible();
+
+    // platform filter comes from the registry
+    await page.getByRole("group", { name: "Platforms" }).getByRole("button", { name: "Facebook" }).click();
+    await expect(page.getByRole("button", { name: /^Friday style tips/ })).toHaveCount(0);
+    await page.getByRole("group", { name: "Platforms" }).getByRole("button", { name: "Facebook" }).click();
+
+    await page.getByRole("radio", { name: "Month" }).click();
+    await expect(page.getByRole("region", { name: /April 2026/ })).toBeVisible();
+    if (!isMobile) await expect(page.getByText("Earth Day").first()).toBeVisible(); // holiday names fold away on phones
+  });
+
+  test("generate next week adds AI ideas", async ({ page }) => {
+    await page.goto("/app/calendar?date=2026-04-06");
+    await page.getByRole("button", { name: "Generate next week" }).click();
+    await expect(page.getByRole("dialog").getByText("AI is planning")).toBeVisible();
+    await expect(page.getByText(/The week is planned: \d+ post ideas/)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("forced error state", async ({ page }) => {
+    await page.goto("/app/calendar");
+    await expect(page.getByRole("heading", { level: 1, name: "Content calendar" })).toBeVisible();
+    await force(page, "Error");
+    await expect(page.getByRole("alert").filter({ hasText: "The calendar didn't load" })).toBeVisible();
+  });
+});
+
+test.describe("campaigns", () => {
+  test("creating a campaign generates its slots", async ({ page }) => {
+    await page.goto("/app/campaigns");
+    await expect(page.getByText(/Mother’s Day is in \d+ weeks/)).toBeVisible();
+    await page.getByRole("button", { name: "New campaign" }).first().click();
+    const d = page.getByRole("dialog");
+    await d.getByRole("button", { name: "Continue" }).click();
+    await expect(d.getByText("Give the campaign a name.")).toBeVisible();
+    await d.getByRole("radio", { name: "New arrivals" }).click();
+    await d.getByLabel("Name").fill("Linen week");
+    await d.getByRole("button", { name: "Continue" }).click();
+    await d.getByRole("button", { name: "Plan it with AI" }).click();
+    await expect(d.getByRole("alert").filter({ hasText: "Pick at least one product." })).toBeVisible();
+    await d.getByRole("list", { name: "Products" }).getByRole("button").first().click();
+    await d.getByRole("list", { name: "Products" }).getByRole("button").nth(1).click();
+    await d.getByRole("button", { name: "Plan it with AI" }).click();
+    const plan = d.getByRole("list", { name: "Proposed posts" });
+    await expect(plan).toBeVisible({ timeout: 10_000 });
+    await expect(plan.getByRole("listitem")).toHaveCount(6);
+    await plan.getByRole("button", { name: /^Remove/ }).last().click();
+    await expect(plan.getByRole("listitem")).toHaveCount(5);
+    await d.getByRole("button", { name: "Create 5 posts" }).click();
+
+    await expect(page).toHaveURL(/\/app\/campaigns\/camp\d+$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Linen week" })).toBeVisible();
+    await expect(page.getByText("5 posts in 3 stages")).toBeVisible();
+    await page.getByRole("radio", { name: "List" }).click();
+    await expect(page.getByRole("table", { name: "Campaign posts" }).getByRole("row")).toHaveCount(6);
+  });
+
+  test("a draft's empty slots are filled by the AI", async ({ page }) => {
+    await page.goto("/app/campaigns/mothers");
+    await expect(page.getByRole("heading", { level: 1, name: "Mother’s Day Gift Edit" })).toBeVisible();
+    await expect(page.getByText("Not written yet").first()).toBeVisible();
+    await page.getByRole("button", { name: /Fill 4 empty slots with AI/ }).click();
+    await expect(page.getByText(/The AI drafted 4 posts/)).toBeVisible();
+    await expect(page.getByText("Not written yet")).toHaveCount(0);
+  });
+
+  test("a missing campaign shows a clear message", async ({ page }) => {
+    await page.goto("/app/campaigns/nope");
+    await expect(page.getByRole("alert").filter({ hasText: "That campaign no longer exists" })).toBeVisible();
+  });
+});
+
+test("research, calendar and campaigns pass axe", async ({ page }) => {
+  for (const [path, ready] of [
+    ["/app/research", "Findings"],
+    ["/app/calendar", null],
+    ["/app/campaigns", null],
+    ["/app/campaigns/summer", null],
+  ] as const) {
+    await page.goto(path);
+    if (ready) await expect(page.getByRole("list", { name: ready })).toBeVisible();
+    await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+    expect(await seriousAxe(page), path).toEqual([]);
+  }
+});

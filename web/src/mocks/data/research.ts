@@ -10,7 +10,8 @@ export const research: ResearchReport = {
     label: "verified",
     title: "Mother’s Day is in 5 weeks. Searches for “Mother’s Day dress” and “gift for mom” are up 2.6× in your region.",
     ideas: ["Gift guide carousel", "Mom-and-me styling reels", "Countdown stories"],
-    source: "Google Trends (your region), last 7 days"
+    source: "Google Trends (your region), last 7 days",
+    trend: [12, 13, 12, 14, 16, 20, 25, 31]
   },
   findings: [
     {

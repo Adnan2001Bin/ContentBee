@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { CalendarPage } from "@/components/planning/calendar-page";
 
-export const metadata: Metadata = { title: "Calendar" };
+export const metadata: Metadata = { title: "Content calendar" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="calendar" />;
+  return <CalendarPage />;
 }

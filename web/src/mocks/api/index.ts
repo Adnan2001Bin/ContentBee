@@ -12,6 +12,7 @@ import type {
 
 import { ApiError, authWrite, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
+import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
 import * as F from "../data";
 
 export { ApiError };
@@ -34,6 +35,7 @@ const findPost = (id: string): ContentItem => {
 const me = () => getDb().members[0];
 
 export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
+export type { CampaignInput } from "./planning";
 export type ProductInput = Omit<Product, "id">;
 
 export const mockApi = {
@@ -194,6 +196,7 @@ export const mockApi = {
       }, () => {
         throw new ApiError("That campaign no longer exists.", "not_found");
       }),
+    ...campaignPlanApi,
   },
 
   posts: {
@@ -237,6 +240,7 @@ export const mockApi = {
         addAudit(me().name, via, `Sent back “${p.title}”${reason ? `: ${reason}` : ""}`);
         return p;
       }),
+    ...postPlanApi,
   },
 
   publishing: {
@@ -262,9 +266,7 @@ export const mockApi = {
       }),
   },
 
-  research: {
-    get: () => read("page", () => getDb().research, () => ({ ...getDb().research, findings: [], competitors: [], events: [] })),
-  },
+  research: researchApi,
 
   analytics: {
     get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, insights: [], markers: [] })),

@@ -117,6 +117,8 @@ export type Campaign = {
   clicks: number;
   coverProductId: string;
   sequence: SequenceStep[];
+  /** Paused campaigns keep their posts but none go out. */
+  paused?: boolean;
 };
 
 export type ResearchLabel = "verified" | "estimated" | "ai";
@@ -136,11 +138,14 @@ export type ResearchReport = {
   week: number;
   updatedAt: WallTime;
   region: string;
-  top: { label: ResearchLabel; title: string; ideas: string[]; source: string };
+  /** `trend`: weekly search interest for the top opportunity, oldest first. */
+  top: { label: ResearchLabel; title: string; ideas: string[]; source: string; trend?: number[] };
   findings: ResearchFinding[];
   competitors: Competitor[];
   events: SeasonalEvent[];
   mix: ContentMixItem[];
+  /** Findings and idea chips the owner put in the plan: key → the idea post made for it. */
+  inPlan?: Record<string, string>;
 };
 
 /* ---------- content and publishing ---------- */
