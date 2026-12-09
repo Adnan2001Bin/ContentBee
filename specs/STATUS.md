@@ -1,7 +1,7 @@
 # Status (tracking)
 
-**Current phase:** Phase 1, Design
-**Next step:** the user reviews the F2 wireframes (open `design/wireframes/index.html`). After approval, mark F2 done and start **F3 · Frontend setup + foundations** ([PROMPTS.md](PROMPTS.md#f3--frontend-setup--foundations)).
+**Current phase:** Phase 2, Frontend with mock data (starting)
+**Next step:** start **F3 · Frontend setup + foundations** when the user says so ([PROMPTS.md](PROMPTS.md#f3--frontend-setup--foundations)). Build from the approved wireframes in `design/wireframes/` and `specs/design/design-system.md`.
 **Blockers:** none
 
 ## Chunks
@@ -9,7 +9,7 @@
 |---|---|---|---|
 | P0 | Blueprint (`docs/`) | done | Architecture, blueprint wireframes, 40 decisions, review page. Publishing updated to official APIs + plug-ins (2026-12-07). |
 | F1 | Design research + design plan | done | 10 references + 1 functional captured; research-summary.md and design-plan.md approved 2026-12-07 (recommended options; brand colour editable) |
-| F2 | Design system + wireframes | review | design-system.md + 20 page wireframes, component sheet, index and viewer in `design/wireframes/`. Waiting for user approval before F3 |
+| F2 | Design system + wireframes | done | Approved by the user 2026-12-09. design-system.md + 20 simplified page wireframes, component sheet, index, viewer and a temporary single-file review copy (git-ignored). All 20 pages kept for now. |
 | F3 | Frontend setup + foundations | todo | |
 | F4 | Marketing site | todo | |
 | F5 | Onboarding + home | todo | |
@@ -25,14 +25,7 @@
 ## Current chunk details
 _(Write here during a chunk: what is done, what is left and the exact next step. Clear it when the chunk is done.)_
 
-**F2 (review)**
-- Done: `specs/design/design-system.md` (tokens, components with states, page rules); `design/wireframes/`: `index.html` (grouped pages with thumbnails), `viewer.html` (1440/768/390 frames), `components.html`, and `01-landing` … `20-agency`. Shared `assets/wf.css` (tokens + components), `assets/wf.js` (toolbar, shell, helpers, shared demo state), `assets/mock.js` (Fashion Store data, demo clock Mon 6 Apr 2026 10:00).
-- Toolbar on every page: page switcher, light/dark, width, default/empty/loading/error states, brand colour switcher (4 presets + custom, with contrast/hue warnings), motion notes (off by default; shown as ◆ pins with a hover/tap tooltip so they never shift the layout).
-- Checked with Playwright screenshots at 1440, 768 and 390, light and dark, and the main states; no console errors.
-- Known small issues: the Automation per-platform mode switch is tight at 390 px; Analytics 7/30/90 days changes labels only; the interface is English only (other interface languages come later); the country lists in Settings and Onboarding are a small in-page list (a country registry belongs in F3 mock data); emoji show as boxes in headless screenshots only.
-- 2026-12-07 review change: **ContentBee is international**. Mock data, shared helpers and all 20 pages now read region, languages, currency and holidays from the workspace region, the language registry and market packs (`specs/product/markets.md`). Demo region: United States, USD, English + Spanish captions. Bangladesh is a later market pack. Specs, CLAUDE.md, ROADMAP (Phase 6: market packs) and the blueprint docs were updated.
-- Helpers that pages copied inline and F3 should turn into shared components are listed in `design/wireframes/README.md`.
-- Next: user review. Tools: `design/_tools/wf-shots.js` (screenshots to `design/wireframes/_shots/`, git-ignored) and `wf-thumbs.js` (index thumbnails).
+_(No chunk in progress. F2 notes for F3: helpers that pages copied inline and should become shared components are listed in `design/wireframes/README.md`; known small issues: the interface is English only, the country lists in Settings and Onboarding are a small in-page list, Analytics 7/30/90 days changes labels only. Onboarding examples and step 1 options per business type come from `MOCK.onboarding.starters`.)_
 
 F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored; `npm i` to reinstall). Downloaded assets, raw probe data and recordings are local only; screenshots and notes are in git. The brand colour must stay a single editable token (design-plan.md §2).
 
@@ -60,3 +53,4 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 | 2026-12-09 | F2 | Review change: restored three sections the user wants kept: the landing weekly loop ("One loop, every week", 7 steps) and "Approve between customers. On Telegram, in one tap." (with How should posts go out?), and Home's Publishing now card with Next up. Home layout rearranged so no card leaves empty space. Checked at 1440/390 and all Home states (no errors). Rebuilt the review copy. |
 | 2026-12-09 | F2 | Review change: onboarding step 1 text boxes "What makes your shop special?" and "Who buys from you?" are now option chips that follow the business type (pick up to 4 special points; Mostly / Age / Type for buyers; Add your own). Checked all 6 types at 1440/390 (no errors); other onboarding tests still pass. |
 | 2026-12-09 | F2 | Fix: hovering a selected chip made its text disappear (shared hover colour overrode the selected text colour). Added a selected-chip hover style in wf.css; checked light and dark. |
+| 2026-12-09 | F2 | **User approved F2.** Marked done; all 20 pages kept for now (which pages ship first can still change later). Next: F3 when the user says go. |

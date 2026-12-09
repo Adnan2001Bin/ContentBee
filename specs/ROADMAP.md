@@ -5,7 +5,7 @@ Progress is tracked in [STATUS.md](STATUS.md), and the starting prompts are in [
 
 ```
 Phase 0  Blueprint            ✓ done
-Phase 1  Design               F1 research + plan → F2 design system + wireframes → user review
+Phase 1  Design               ✓ done (F1 + F2 approved 2026-12-09)
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
 Phase 3  Backend + Meta       (planned after Phase 2 review)
 Phase 4  AI agents            (planned after Phase 3)
@@ -17,7 +17,7 @@ Phase 5  More platforms       one plug-in at a time
 ## Phase 0: Blueprint ✓
 `docs/` holds the architecture (20 sections), the blueprint wireframes (17 screens), 40 decisions and the one-page review. Done.
 
-## Phase 1: Design
+## Phase 1: Design ✓
 
 ### F1 · Design research + design plan
 - **Read**: `specs/design/README.md`, `specs/frontend/pages.md`, `specs/product/overview.md`
