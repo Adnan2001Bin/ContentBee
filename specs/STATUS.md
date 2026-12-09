@@ -1,7 +1,7 @@
 # Status (tracking)
 
 **Current phase:** Phase 2, Frontend with mock data
-**Next step:** start **F5 · Onboarding + home** when the user says so ([PROMPTS.md](PROMPTS.md#f4--f12--page-chunks-one-prompt-change-the-chunk-line)). Onboarding (`/onboarding`) and Home (`/app`) from `design/wireframes/04-onboarding.html` and `05-home.html`.
+**Next step:** **F6 · Business brain** (`/app/brand`, wireframe 06). The user waived per-chunk approval until the frontend is finished (F5–F13), so each chunk is built, tested, committed and pushed in turn.
 **Blockers:** none
 
 ## Chunks
@@ -12,7 +12,7 @@
 | F2 | Design system + wireframes | done | Approved by the user 2026-12-09. design-system.md + 20 simplified page wireframes, component sheet, index, viewer and a temporary single-file review copy (git-ignored). All 20 pages kept for now. |
 | F3 | Frontend setup + foundations | done | `web/`: Next.js 16 + Tailwind 4 + shadcn, tokens, base components, app shell, platform registry (8 + mock), markets, formatters, mock API + scenario panel, placeholder pages for every route. 120 unit + 8 e2e tests pass. |
 | F4 | Marketing site | done | Landing, pricing, log in / sign up in the `(public)` routes. Copy, plans, FAQ and platforms come from the mock API and registries; mock auth. 134 unit + 30 e2e tests pass (one is phone-only). |
-| F5 | Onboarding + home | todo | |
+| F5 | Onboarding + home | done | 7-step onboarding with a live business-brain preview, official-login connect (mock), Telegram link, posting mode and first plan; Home dashboard (Needs you, Publishing now + Next up, This week, Last 30 days, pause). 153 unit + 48 e2e tests (47 pass, 1 phone-only skip). |
 | F6 | Business brain | todo | |
 | F7 | Research + calendar + campaigns | todo | |
 | F8 | Content studio | todo | |
@@ -26,6 +26,13 @@
 _(Write here during a chunk: what is done, what is left and the exact next step. Clear it when the chunk is done.)_
 
 _(No chunk in progress.)_
+
+F5 notes for later chunks:
+- Onboarding code is in `web/src/components/onboarding/` (state in `context.tsx`, steps in `steps-profile.tsx` and `steps-launch.tsx`); mock calls in `web/src/mocks/api/onboarding.ts` (`api.onboarding`: get, toneSamples, analysePhotos, saveDraft, firstPlan, finish). `?step=n` opens a step directly and fills earlier steps with the business type's examples.
+- Connecting an account always goes through `api.accounts.connect` → the platform's login (a dialog in the mock) → `completeConnect(platform, state, "ok" | "denied")` → pick an account → `api.accounts.add`. F10's Accounts page should reuse the same flow.
+- Shared helpers added: `lib/region.ts` (`regionFmt` formatters bound to the workspace region and demo clock, `weekDates`, `addDays`, `greeting`, `pauseUntil`/`pauseOptions`), `lib/kpi.ts`, `components/ui/native-select.tsx`, `FORMAT_LABEL` in `platforms/types.ts`, the `--ok-solid` token (green buttons with white text), `api.regions.list()`.
+- Home is `components/home/home-page.tsx`; the setup checklist (empty workspace) is `components/home/setup-checklist.tsx`.
+- After a mutation that changes the workspace, invalidate the queries that read it (onboarding finish invalidates everything).
 
 F4 notes for later chunks:
 - Marketing code is in `web/src/components/marketing/`; the public layout adds `(public)/marketing.css`. Shared pieces F5+ can reuse: `components/telegram/phone.tsx` (phone, chat bubbles, inline keyboard), `components/ui/score-ring.tsx` (quality ring and publish tracker), `components/ui/segmented.tsx` (one-of-few switch, a radio group), `lib/product-art.ts` (the demo product and post art).
@@ -50,8 +57,8 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 ## Tests
 | Suite | Count | Last run | Result |
 |---|---|---|---|
-| Unit/component (Vitest) | 134 (9 files) | 2026-12-09 | pass |
-| E2E (Playwright) | 30 (15 tests × desktop + mobile; 1 phone-only test skips on desktop) | 2026-12-09 | 29 pass, 1 skipped |
+| Unit/component (Vitest) | 153 (11 files) | 2026-12-09 | pass |
+| E2E (Playwright) | 48 (24 tests × desktop + mobile; 1 phone-only test skips on desktop) | 2026-12-09 | 47 pass, 1 skipped |
 
 ## Session log
 | Date | Chunk | Summary |

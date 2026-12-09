@@ -16,7 +16,7 @@ const buttonVariants = cva(
         quiet: "bg-transparent text-ink-2 hover:bg-sunken hover:text-ink aria-expanded:bg-sunken aria-expanded:text-ink",
         danger: "bg-danger text-white hover:brightness-95",
         "danger-ghost": "border-line-strong bg-transparent text-danger-ink hover:bg-danger-tint",
-        ok: "bg-ok text-white hover:brightness-95",
+        ok: "bg-ok-solid text-white hover:brightness-110",
         link: "h-auto! px-0! text-brand-text underline-offset-4 hover:underline",
         /* shadcn aliases, so generated components keep working */
         default: "bg-brand text-brand-on hover:bg-brand-400 hover:shadow-glow dark:hover:bg-brand-300",

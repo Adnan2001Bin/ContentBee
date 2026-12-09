@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Kbd, WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useWorkspace } from "@/lib/api/hooks";
-import { formatTime, formatTimeZoneName, instantToWallTime, wallTimeToInstant } from "@/lib/format";
+import { formatTime, formatTimeZoneName, wallTimeToInstant } from "@/lib/format";
+import { pauseOptions, pauseUntil, type PauseKind } from "@/lib/region";
 import { languages } from "@/markets/languages";
 import type { Notification } from "@/mocks/types";
 import { registry } from "@/platforms/registry";
@@ -87,21 +88,11 @@ function ModeChip() {
   const modes = [...new Set(enabled.map((p) => ws.data.modes[p.id] ?? "approval"))];
   const label = modes.map((m) => (m === "autopilot" ? "Autopilot" : "Approval")).join(" · ");
   const paused = ws.data.pausedUntil != null;
-  const tz = ws.data.region.timezone;
 
-  const pauseFor = (kind: "hour" | "tomorrow" | "monday" | "forever") => {
+  const pauseFor = (kind: PauseKind) => {
     setOpen(false);
     if (!clock.data) return;
-    const now = wallTimeToInstant(clock.data.wall, tz).getTime();
-    let until: string = "forever";
-    if (kind === "hour") until = instantToWallTime(now + 36e5, tz);
-    if (kind === "tomorrow") until = instantToWallTime(wallTimeToInstant(clock.data.wall.slice(0, 10) + "T08:00", tz).getTime() + 864e5, tz);
-    if (kind === "monday") {
-      const day = new Date(clock.data.wall.slice(0, 10) + "T12:00Z").getUTCDay(); // 0 = Sunday
-      const add = ((8 - day) % 7 || 7) * 864e5;
-      until = instantToWallTime(wallTimeToInstant(clock.data.wall.slice(0, 10) + "T08:00", tz).getTime() + add, tz);
-    }
-    pause.mutate(until, { onSuccess: () => toast("Posting paused. Nothing will publish until you resume.") });
+    pause.mutate(pauseUntil(kind, clock.data.wall, ws.data.region), { onSuccess: () => toast("Posting paused. Nothing will publish until you resume.") });
   };
 
   return (
@@ -138,10 +129,7 @@ function ModeChip() {
         ) : (
           <>
             <div className="px-2.5 py-1 text-[13px] text-muted-foreground">Pause all posting</div>
-            <MenuButton icon={<Pause />} onClick={() => pauseFor("hour")}>For 1 hour</MenuButton>
-            <MenuButton icon={<Pause />} onClick={() => pauseFor("tomorrow")}>Until tomorrow</MenuButton>
-            <MenuButton icon={<Pause />} onClick={() => pauseFor("monday")}>Until Monday</MenuButton>
-            <MenuButton icon={<Pause />} onClick={() => pauseFor("forever")}>Until I resume</MenuButton>
+            {clock.data && pauseOptions(ws.data.region, clock.data.wall).map((o) => <MenuButton key={o.kind} icon={<Pause />} onClick={() => pauseFor(o.kind)}>{o.label}</MenuButton>)}
           </>
         )}
         <Link href="/app/automation" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm text-ink-2 hover:bg-sunken hover:text-ink">

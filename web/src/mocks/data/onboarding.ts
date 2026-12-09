@@ -8,29 +8,29 @@ export const onboarding: OnboardingData = {
     {
       key: "Friendly",
       samples: {
-        en: "New cotton tunic just landed 🌿 Soft, breathable and only $54!",
-        es: "Nueva túnica de algodón 🌿 Suave, fresca y solo $54."
+        en: "New cotton tunic just landed 🌿 Soft, breathable and only {price}!",
+        es: "Nueva túnica de algodón 🌿 Suave, fresca y solo {price}."
       }
     },
     {
       key: "Elegant",
       samples: {
-        en: "Introducing the Breezy Cotton Tunic. Quiet colour, fine cotton. $54.",
-        es: "Presentamos la Breezy Cotton Tunic. Color sereno, algodón fino. $54."
+        en: "Introducing the Breezy Cotton Tunic. Quiet colour, fine cotton. {price}.",
+        es: "Presentamos la Breezy Cotton Tunic. Color sereno, algodón fino. {price}."
       }
     },
     {
       key: "Playful",
       samples: {
-        en: "Hot outside? Your new tunic is very chill 😎 $54.",
-        es: "¿Hace calor? Tu nueva túnica es muy fresca 😎 $54."
+        en: "Hot outside? Your new tunic is very chill 😎 {price}.",
+        es: "¿Hace calor? Tu nueva túnica es muy fresca 😎 {price}."
       }
     },
     {
       key: "Professional",
       samples: {
-        en: "Breezy Cotton Tunic. 100% cotton, sizes S–XL. $54. Ships nationwide.",
-        es: "Breezy Cotton Tunic. 100% algodón, tallas S–XL. $54. Envíos a todo el país."
+        en: "Breezy Cotton Tunic. 100% cotton, sizes S–XL. {price}. Ships nationwide.",
+        es: "Breezy Cotton Tunic. 100% algodón, tallas S–XL. {price}. Envíos a todo el país."
       }
     }
   ],

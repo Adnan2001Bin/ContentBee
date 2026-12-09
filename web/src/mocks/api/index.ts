@@ -5,61 +5,16 @@ import { languages } from "@/markets/languages";
 import { PermissionDeniedError } from "@/platforms/mock/adapter";
 import type { PlatformId } from "@/platforms/types";
 import { publishVersion, publishPostNow, toConnected } from "../publishing";
-import { useScenario } from "../scenario";
-import { addAudit, addNotification, commit, getDb, nextId, nowWall } from "../state";
+import { addAudit, addNotification, getDb, nextId, nowWall } from "../state";
 import type {
   AutomationRules, ContentItem, Faq, Plan, PostStatus, Product, PublishMode, SocialAccount, WallTime, Workspace,
 } from "../types";
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public code: "network" | "not_found" | "invalid" | "permission_denied" | "conflict" = "network",
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+import { ApiError, authWrite, read, write } from "./core";
+import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
+import * as F from "../data";
 
-/** "shell" data (workspace, counts, notifications) is never forced, so the app frame keeps working. */
-type Scope = "shell" | "page";
-
-const clone = <T,>(v: T): T => structuredClone(v);
-
-async function wait(): Promise<void> {
-  const [min, max] = useScenario.getState().delay;
-  const ms = max <= 0 ? 0 : min + Math.random() * (max - min);
-  if (ms > 0) await new Promise((r) => setTimeout(r, ms));
-}
-
-const NEVER = () => new Promise<never>(() => {});
-const LOAD_ERROR = "We couldn't load this right now. Your data is safe. Please try again.";
-
-/** Read: applies delay + forced state. `empty` is what an empty workspace returns. */
-async function read<T>(scope: Scope, get: () => T, empty: () => T): Promise<T> {
-  const forced = scope === "page" ? useScenario.getState().forced : "default";
-  if (forced === "loading") return NEVER();
-  await wait();
-  if (forced === "error") throw new ApiError(LOAD_ERROR);
-  return clone(forced === "empty" ? empty() : get());
-}
-
-/** Write: delay, then the change, then commit. */
-async function write<T>(change: () => T | Promise<T>): Promise<T> {
-  await wait();
-  const out = await change();
-  commit();
-  return clone(out);
-}
-
-/** Sign-in writes (mock): forced "loading" never answers and forced "error" fails like a network problem, so the auth screens can be checked from the scenario panel. */
-async function authWrite<T>(change: () => T): Promise<T> {
-  const forced = useScenario.getState().forced;
-  if (forced === "loading") return NEVER();
-  await wait();
-  if (forced === "error") throw new ApiError("We couldn't reach ContentBee right now. Please try again in a moment.");
-  return clone(change());
-}
+export { ApiError };
 
 /** Fills registry placeholders in fixture text: platform names from the platform registry, caption languages from the language registry. */
 const fillPlatforms = (s: string) => {
@@ -129,13 +84,13 @@ export const mockApi = {
       write(async () => {
         const m = registry.manifest(platform);
         if (m.status !== "enabled" && m.status !== "beta") throw new ApiError(`${m.name} is coming soon.`, "invalid");
-        return registry.get(platform).connect(getDb().workspace.id);
+        return oauthAdapter(platform).connect(getDb().workspace.id);
       }),
     /** Finishes the login: the platform sends back a code; returns the accounts the owner can pick. */
     completeConnect: (platform: PlatformId, state: string, code = "ok") =>
       write(async () => {
         try {
-          return await registry.get(platform).handleCallback(code, state);
+          return (await oauthAdapter(platform).handleCallback(code, state)) as OAuthAccount[];
         } catch (e) {
           if (e instanceof PermissionDeniedError) throw new ApiError(`You didn't allow ContentBee to post on ${registry.manifest(platform).name}. Nothing was connected.`, "permission_denied");
           throw new ApiError(e instanceof Error ? e.message : "The login didn't finish.", "invalid");
@@ -346,8 +301,11 @@ export const mockApi = {
     list: () => read("page", () => getDb().audit, () => []),
   },
 
-  onboarding: {
-    get: () => read("page", () => getDb().onboarding, () => getDb().onboarding),
+  onboarding: onboardingApi,
+
+  /** Mock region service: the countries a business can choose (the workspace region first). */
+  regions: {
+    list: () => read("shell", () => [getDb().workspace.region, ...F.regionOptions.filter((r) => r.country !== getDb().workspace.region.country)], () => F.regionOptions),
   },
 
   /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */

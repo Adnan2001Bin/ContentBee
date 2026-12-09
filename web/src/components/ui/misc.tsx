@@ -72,6 +72,7 @@ const ALERT_TONES = {
   warn: "bg-warn-tint text-warn-ink",
   danger: "bg-danger-tint text-danger-ink",
   brand: "border-brand-tint-2 bg-brand-tint text-ink",
+  ai: "bg-ai-tint text-ai-ink",
 };
 
 export function Alert({ tone = "info", icon, children, action, className }: { tone?: keyof typeof ALERT_TONES; icon?: ReactNode; children: ReactNode; action?: ReactNode; className?: string }) {

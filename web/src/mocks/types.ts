@@ -322,3 +322,30 @@ export type OnboardingData = {
 };
 
 export type Faq = { q: string; a: string };
+
+/** What the owner filled in during onboarding (kept when they "save and finish later"). */
+export type OnboardingDraft = {
+  step: number;
+  starterId: string;
+  name: string;
+  city: string;
+  /** Country of the chosen region option. */
+  country: string;
+  captions: string[];
+  special: string[];
+  who: string;
+  ages: string[];
+  buyers: string[];
+  colors: string[];
+  mainColor: number;
+  tone: string;
+  products: DraftProduct[];
+  /** Platform id → the account picked in the official login. */
+  accounts: Partial<Record<PlatformId, { name: string; handle: string; accountType: string; followers: number; note?: string }>>;
+  telegram: boolean;
+  modes: Partial<Record<PlatformId, PublishMode>>;
+};
+export type DraftProduct = { key: string; catalogueId?: string; name: string; category: string; price: number | null; detail: string; color: string; shape: string | null; tags: string[]; confirmed: string[] };
+
+/** One post of the first plan shown at the end of onboarding. */
+export type PlanItem = { id: string; title: string; platforms: PlatformId[]; format: Format; scheduledAt: WallTime; product: { name: string; color: string; shape: string } | null };

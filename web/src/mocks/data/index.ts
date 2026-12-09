@@ -6,6 +6,7 @@ export { billing, invoices, plans, usage } from "./billing";
 export { campaigns } from "./campaigns";
 export { faq } from "./faq";
 export { onboarding } from "./onboarding";
+export { regionOptions } from "./regions";
 export { posts, qualityChecks } from "./posts";
 export { products } from "./products";
 export { jobs } from "./publishing";

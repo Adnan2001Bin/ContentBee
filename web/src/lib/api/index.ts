@@ -6,3 +6,4 @@ export const api = mockApi;
 export type Api = typeof api;
 export { ApiError };
 export type { PostFilter, ProductInput } from "@/mocks/api";
+export type { OAuthAccount, Starter, ToneSample } from "@/mocks/api/onboarding";

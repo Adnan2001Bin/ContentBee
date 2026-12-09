@@ -3,7 +3,7 @@
    Used wherever a product or post picture is shown until real uploads exist (Phase 3). */
 import { mix } from "./brand";
 
-type ArtProduct = { id: string; color: string; shape: string; tags: string[] };
+export type ArtProduct = { id: string; color: string; shape: string; tags: string[] };
 type ArtPost = { id: string; title: string; productId: string | null };
 
 export const SHAPES: Record<string, string> = {

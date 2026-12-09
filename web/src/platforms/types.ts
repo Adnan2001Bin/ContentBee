@@ -7,6 +7,8 @@ export type PlatformId = (typeof PLATFORM_IDS)[number];
 export type PlatformStatus = "enabled" | "beta" | "coming_soon" | "off";
 export type AccountType = "page" | "business_profile" | "channel" | "board" | "profile";
 export const FORMATS = ["text", "image", "carousel", "video", "reel", "story"] as const;
+/** Display names for formats (English UI copy). */
+export const FORMAT_LABEL = { text: "Text", image: "Image", carousel: "Carousel", video: "Video", reel: "Reel", story: "Story" } as const;
 export type Format = (typeof FORMATS)[number];
 
 export type PlatformManifest = {

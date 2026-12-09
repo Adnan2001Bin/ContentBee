@@ -5,7 +5,7 @@ test.describe("smoke", () => {
   test("the app loads with its shell and demo data", async ({ page, isMobile }) => {
     await page.goto("/app");
     await expect(page).toHaveTitle(/Home · ContentBee/);
-    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Mode:/ })).toBeVisible();
     if (isMobile) {
       await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Approvals/ })).toBeVisible();

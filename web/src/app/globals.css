@@ -27,7 +27,7 @@
   --overlay: rgb(26 23 18 / 0.42);
 
   /* meaning: solid · tint · ink (text on tint) */
-  --ok: #1f9d57; --ok-t: #e3f5ea; --ok-ink: #146b3b;
+  --ok: #1f9d57; --ok-t: #e3f5ea; --ok-ink: #146b3b; --ok-solid: #15803d;
   --info: #2f7fe0; --info-t: #e6f0fd; --info-ink: #1d5ba8;
   --warn: #e36b00; --warn-t: #fff0e0; --warn-ink: #9a4700;
   --danger: #d93d3d; --danger-t: #fce8e8; --danger-ink: #a32626;
@@ -161,7 +161,7 @@
   --color-overlay: var(--overlay);
 
   /* meaning */
-  --color-ok: var(--ok); --color-ok-tint: var(--ok-t); --color-ok-ink: var(--ok-ink);
+  --color-ok: var(--ok); --color-ok-tint: var(--ok-t); --color-ok-ink: var(--ok-ink); --color-ok-solid: var(--ok-solid);
   --color-info: var(--info); --color-info-tint: var(--info-t); --color-info-ink: var(--info-ink);
   --color-warn: var(--warn); --color-warn-tint: var(--warn-t); --color-warn-ink: var(--warn-ink);
   --color-danger: var(--danger); --color-danger-tint: var(--danger-t); --color-danger-ink: var(--danger-ink);
@@ -363,3 +363,8 @@
   .tracker .step.failed { color: var(--danger-ink); font-weight: 600; } .tracker .step.failed .node { background: var(--danger); border-color: var(--danger); color: #fff; }
 }
 @keyframes msg-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+
+/* Home: sparklines draw left to right (900 ms). */
+@keyframes spark-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.spark-draw { animation: spark-draw 900ms var(--ease-enter) both; }
+@media (prefers-reduced-motion: reduce) { .spark-draw { animation: none; } }

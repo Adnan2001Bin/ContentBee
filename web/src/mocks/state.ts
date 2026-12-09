@@ -3,7 +3,7 @@ import { instantToWallTime, wallTimeToInstant } from "@/lib/format";
 import * as F from "./data";
 import type {
   Analytics, AuditEvent, AutomationRules, Billing, Campaign, ClientWorkspace, ContentItem, Faq, Invoice, Member, Notification,
-  OnboardingData, Plan, Product, PublishJob, QualityCheck, ResearchReport, SocialAccount, TelegramMessage, Usage, VideoProject,
+  OnboardingData, OnboardingDraft, Plan, Product, PublishJob, QualityCheck, ResearchReport, SocialAccount, TelegramMessage, Usage, VideoProject,
   WallTime, WeeklyReport, Workspace,
 } from "./types";
 
@@ -33,6 +33,8 @@ export type MockDb = {
   notifications: Notification[];
   audit: AuditEvent[];
   onboarding: OnboardingData;
+  /** Onboarding saved half-way ("Save and finish later"); null when none. */
+  onboardingDraft: OnboardingDraft | null;
   faq: Faq[];
   seq: number;
 };
@@ -68,6 +70,7 @@ export function createInitialDb(): MockDb {
     notifications: clone(F.notifications),
     audit: clone(F.audit),
     onboarding: clone(F.onboarding),
+    onboardingDraft: null,
     faq: clone(F.faq),
     seq: 100,
   };

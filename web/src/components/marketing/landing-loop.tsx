@@ -8,11 +8,11 @@ import { ResearchLabel, StatusBadge } from "@/components/post/status-badge";
 import { Bubble, InlineKeyboard } from "@/components/telegram/phone";
 import { Badge } from "@/components/ui/badge";
 import { PublishTracker, ScoreRing } from "@/components/ui/score-ring";
-import { formatCompact, formatNumber, formatPercent } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { registry } from "@/platforms/registry";
-import type { Kpi } from "@/mocks/types";
 import { PreviewBubble } from "./landing-hero";
 import { ArtPlaceholder, WeekGrid, WinBar, artFor, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, type Showcase } from "./showcase";
+import { kpiDelta, kpiValue } from "@/lib/kpi";
 import { SectionHead } from "./site-shell";
 
 type Step = { t: string; d: (s: Showcase | null) => string; url: string; body: (s: Showcase) => ReactNode };
@@ -20,17 +20,6 @@ type Step = { t: string; d: (s: Showcase | null) => string; url: string; body: (
 const TONES = ["Friendly", "Elegant", "Playful", "Professional"];
 const MIX_COLORS = ["var(--brand)", "var(--ai)", "var(--info)", "var(--teal)", "var(--slate)"];
 
-function kpiValue(k: Kpi, locale: string) {
-  if (k.unit === "percent") return formatPercent(k.value, locale);
-  if (k.unit === "signed") return `${k.value > 0 ? "+" : ""}${formatNumber(k.value, locale)}`;
-  return formatCompact(k.value, locale);
-}
-function kpiDelta(k: Kpi, locale: string) {
-  const sign = k.delta.value > 0 ? "+" : "";
-  if (k.delta.unit === "percent") return `${sign}${formatPercent(k.delta.value, locale, 0)}`;
-  if (k.delta.unit === "points") return `${sign}${formatNumber(k.delta.value, locale)} pts`;
-  return `${sign}${formatNumber(k.delta.value, locale)}`;
-}
 
 const STEPS: Step[] = [
   {
