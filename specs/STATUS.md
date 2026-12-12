@@ -2,7 +2,7 @@
 
 **Current phase:** Phase 3, Backend + Meta
 **Next step:** start **B5 · Media storage and processing** (prompt in PROMPTS.md). In parallel the owner works through the owner track (OT): Meta business verification takes weeks, and the payment-provider applications (Paddle and Polar) are new. Known follow-up: the landing page's mobile Lighthouse score is still ~68 (blocking time from hydrating the large client-rendered landing; see B4 notes and DECISIONS).
-**Blockers:** none for B5. CI (GitHub Actions) is green on `main` after B3 (2026-12-12), including the new `e2e-real` job. B11 waits for a payment provider to approve the company; B8 needs only a Development-mode Meta app and test accounts (owner track §0).
+**Blockers:** none for B5. CI (GitHub Actions) is green on `main` after B4 (2026-12-12): all 10 jobs, including `e2e-real` and `e2e-mock`. B11 waits for a payment provider to approve the company; B8 needs only a Development-mode Meta app and test accounts (owner track §0).
 
 ## Chunks
 | Chunk | Title | Status | Notes |
