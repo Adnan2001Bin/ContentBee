@@ -3,6 +3,20 @@
 Tick each box when it is done, and note the date. Some steps take days or weeks, so start them early.
 **Secrets** (App Secret, bot token, API keys) never go into chat, specs or git. Keep them in a password manager. They go into the app's `.env` file later.
 
+## 0. Quick start: personal testing first (enough for B8)
+A new Meta app runs in **Development mode**. Only people with a role on the app (admin, developer, tester) can connect, using their **own** Page and Instagram account. In this mode you need no business verification, no App Review, no domain and no public privacy pages. Those come later, for real customers (Live mode, B12).
+- [ ] Two-factor login on your personal Facebook account
+- [ ] Register as a developer at developers.facebook.com
+- [ ] Create an app (type: Business). The business portfolio can be linked later.
+- [ ] Add the products Facebook Login for Business and Instagram (the Instagram API with Facebook Login)
+- [ ] Save the App ID and App Secret in a password manager. They go only into `.env`.
+- [ ] Add every tester's Facebook account as an app role (Roles → Testers)
+- [ ] Do step 7 below (test Page + linked Instagram Professional account + test media)
+- [ ] Note: Meta needs an HTTPS redirect URL. Use a tunnel or staging (B8 sets it up).
+- [ ] Note: while the app is in Development mode, its posts may be visible only to people with a role on the app. That is fine for testing.
+
+Steps 1–6 below are for going Live with real customers. Start step 5 early anyway, because verification takes weeks.
+
 ## 1. Company and documents (needed for everything else)
 - [ ] Company legally registered (trade licence or incorporation certificate) in the company's exact legal name
 - [ ] Business bank account in the company name

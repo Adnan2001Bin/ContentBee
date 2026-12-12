@@ -6,7 +6,7 @@ The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plu
 ## Status per platform
 | Platform | id | Status | Notes |
 |---|---|---|---|
-| Facebook Pages | `facebook` | **first release** | Meta Graph API. Needs Page admin, app review and business verification. |
+| Facebook Pages | `facebook` | **first release** | Meta Graph API. Needs Page admin. Development mode (own accounts) needs no review; app review and business verification are needed to go Live. |
 | Instagram | `instagram` | **first release** | Meta Graph API. Needs a Business or Creator account. Meta's pages say 50 or 100 API posts / 24h: the manifest plans for 50 and the backend reads `content_publishing_limit`. |
 | TikTok | `tiktok` | later | Needs the Content Posting API audit (before that, posts are private only). |
 | YouTube | `youtube` | later | Data API, daily quota. |
