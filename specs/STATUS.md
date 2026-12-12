@@ -2,7 +2,7 @@
 
 **Current phase:** Phase 3, Backend + Meta
 **Next step:** start **B4 · Core API + first frontend switch** (prompt in PROMPTS.md). In parallel the owner works through the owner track (OT): Meta business verification takes weeks, and the payment-provider applications (Paddle and Polar) are new. Known follow-up: mobile Lighthouse performance (fixed in B4).
-**Blockers:** none for B4. CI: B2 green on `main`; B3 adds the `e2e-real` job (check its first run after the push). B11 waits for a payment provider to approve the company; B8 needs only a Development-mode Meta app and test accounts (owner track §0).
+**Blockers:** none for B4. CI (GitHub Actions) is green on `main` after B3 (2026-12-12), including the new `e2e-real` job. B11 waits for a payment provider to approve the company; B8 needs only a Development-mode Meta app and test accounts (owner track §0).
 
 ## Chunks
 | Chunk | Title | Status | Notes |
