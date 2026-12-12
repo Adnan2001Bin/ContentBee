@@ -13,7 +13,8 @@ const CITY: Record<string, string> = { "United States": "Austin", "United Kingdo
 const TEAMMATE: Record<string, Pick<Member, "name" | "role">> = { ws2: { name: "Priya Shah", role: "approver" }, ws3: { name: "Chloé Martin", role: "editor" }, ws4: { name: "Jack Wilson", role: "viewer" } };
 const KIND: Record<string, string> = { ws2: "food", ws3: "beauty", ws4: "fitness" };
 
-export const initialsOf = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "WS";
+import { initialsOf } from "@contentbee/shared/rules/initials";
+export { initialsOf };
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "") || "client";
 
 function take(db: MockDb): WorkspaceData {

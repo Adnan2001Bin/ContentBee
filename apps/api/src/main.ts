@@ -1,6 +1,9 @@
+import { Redis } from "ioredis";
 import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/config";
+import { createDb } from "@contentbee/db";
 import { buildApp } from "./app";
 import { createChecks } from "./checks";
+import { ConsoleEmailSender } from "./email";
 
 async function main() {
   let config;
@@ -16,7 +19,17 @@ async function main() {
 
   const clock = createClock(config.pinnedClock);
   const { checks, close } = createChecks(config);
-  const app = await buildApp({ config, clock, checks });
+  const log = createLogger(config, "api");
+  if (config.isProduction) {
+    // The real email provider arrives in B11 (architecture.md §1); production must not run with the console sender.
+    log.fatal("no email provider is configured for production yet (B11)");
+    process.exit(1);
+  }
+  const database = createDb(config.databaseUrl, { applicationName: "contentbee-api" });
+  // Rate-limit store: fail fast per request instead of queueing when Redis is down (rate limits then skip, see app.ts).
+  const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 2000, enableOfflineQueue: false });
+  redis.on("error", () => {});
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.
@@ -28,6 +41,7 @@ async function main() {
     try {
       await app.close();
       await close();
+      await Promise.allSettled([database.close(), redis.quit()]);
       process.exit(0);
     } catch (err) {
       app.log.error({ err }, "error while shutting down");

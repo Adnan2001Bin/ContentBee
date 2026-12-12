@@ -11,6 +11,7 @@ export { EMPTY } from "./empty";
 export { MINIMAL } from "./minimal";
 export { seedId } from "./ids";
 export { seedPlans } from "./plans";
+export { SEED_SIGN_IN } from "./sign-in";
 
 export const SEEDS = ["demo", "minimal", "empty"] as const;
 export type SeedName = (typeof SEEDS)[number];

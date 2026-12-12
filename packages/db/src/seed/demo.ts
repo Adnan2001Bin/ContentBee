@@ -10,6 +10,7 @@ import * as t from "../schema";
 import type { SystemTx } from "../scope";
 import { seedId } from "./ids";
 import { seedPlans } from "./plans";
+import { addSignIn } from "./sign-in";
 
 const NS = "demo";
 export const DEMO = {
@@ -48,6 +49,8 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   await tx.insert(t.users).values(
     F.members.map((m) => ({ id: DEMO.userId(m.id), name: m.name, email: m.email, emailVerified: !m.invited, createdAt: at("2025-11-06T09:00") })),
   );
+  // Members who joined can sign in (dev and e2e only; seeds refuse production).
+  await addSignIn(s, F.members.filter((m) => !m.invited).map((m) => DEMO.userId(m.id)));
 
   await tx.insert(t.workspaces).values({
     id: ws,

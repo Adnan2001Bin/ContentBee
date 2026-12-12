@@ -111,6 +111,38 @@ jobs:
             apps/web/playwright-report
           retention-days: 7
 
+  # Browser tests on the real API for the areas switched so far (B3+): the API on a fresh test database seeded with the demo.
+  e2e-real:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: contentbee
+          POSTGRES_PASSWORD: contentbee
+          POSTGRES_DB: contentbee
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U contentbee -d contentbee" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @contentbee/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @contentbee/web e2e:real
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-real
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          retention-days: 7
+
   # The three images build (nothing is pushed yet; pushing and deploying arrive in B12).
   images:
     runs-on: ubuntu-latest

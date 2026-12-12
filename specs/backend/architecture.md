@@ -128,6 +128,9 @@ Company country: **Bangladesh**. Findings (checked 2026-12-12; the Paddle facts 
 4. Things the mock does that the real API does not: scenario panel forces (loading/empty/error), demo controls (`accounts.demo/setDemo`, `telegram.trigger/reset`, `session.signInAs`). They stay mock-only and are shown only when `NEXT_PUBLIC_DEMO=1` (checked per page when its area switches).
 5. The mock stays for the demo (`/demo` build or `NEXT_PUBLIC_DEMO=1`), the component gallery, Storybook-style unit tests and fast page tests.
 6. New client-side error codes are added to `ApiError` (additive): `unauthenticated` (401 → redirect to log in), `rate_limited` (429), `plan_limit` (402). Existing codes keep their meaning.
+7. **Same origin (B3):** the browser calls `/v1/*` on the web origin. Production: Caddy routes `/v1` to the API. Development and e2e: Next.js rewrites `/v1/*` to `API_PROXY_URL` (`NEXT_PUBLIC_API_URL` stays empty). So the session cookie is first-party and no CORS is needed. Every mutation sends `X-CB-CSRF: 1`.
+8. **Active workspace (B3):** the real client keeps the workspace id in `localStorage` (`cb:workspace`, an id, not a secret) and sends it as `X-Workspace`; with none it asks `GET /v1/session` first. Switching checks the new one with `GET /v1/workspace` before keeping it. A 401 clears it and sends `/app` pages to `/login?next=…`.
+9. **Mixed mode (until the last area switches):** real `session.me` tells the mock who is signed in (by email), so mock areas apply the same role. Areas not switched yet keep mock data (e.g. in B3 the settings page's workspace fields still save to the mock; they switch in B4).
 
 ## 9. Open items for approval
 See the end of the B0 summary in `../STATUS.md`. In short: approve the stack above, tell me which payment provider you want first once you have applied, and start the owner-track items for hosting, Cloudflare, email and error tracking.

@@ -3,7 +3,7 @@
    workspace; composite foreign keys refuse cross-workspace references even when RLS is bypassed. */
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { auditRepo, membersRepo, notificationsRepo, postsRepo, productsRepo, workspacesRepo } from "../repos";
+import { auditRepo, membersRepo, notificationsRepo, postsRepo, productsRepo, systemRepo, workspacesRepo } from "../repos";
 import * as schema from "../schema";
 import { GLOBAL_TABLES } from "../schema";
 import { withSystem, withWorkspace } from "../scope";
@@ -49,6 +49,48 @@ describe.skipIf(!run)("workspace isolation", () => {
     const list = await asA((s) => membersRepo.list(s));
     expect(list.map((m) => m.id)).toEqual([A.member]);
     expect(await asA((s) => membersRepo.get(s, B.member))).toBeNull();
+  });
+
+  it("members (B3): views / view / activeForUser / byEmail / update / unlinkTelegram never touch B", async () => {
+    const bMember = await withWorkspace(db.db, B.ws, (s) => membersRepo.get(s, B.member));
+    expect((await asA((s) => membersRepo.views(s))).map((m) => m.id)).toEqual([A.member]);
+    expect(await asA((s) => membersRepo.view(s, B.member))).toBeNull();
+    expect(await asA((s) => membersRepo.activeForUser(s, bMember!.userId!))).toBeNull();
+    expect(await asA((s) => membersRepo.byEmail(s, bMember!.email))).toBeNull();
+    expect(await asA((s) => membersRepo.update(s, B.member, { role: "viewer" }))).toBeNull();
+    expect(await asA((s) => membersRepo.unlinkTelegram(s, B.member, new Date()))).toBe(false);
+    expect(await asA((s) => membersRepo.seatsUsed(s))).toBe(1);
+    expect((await withWorkspace(db.db, B.ws, (s) => membersRepo.get(s, B.member)))?.role).toBe("owner");
+  });
+
+  it("workspaces (B3): modes / brand kit / counts / usage stay in the scoped workspace", async () => {
+    await withWorkspace(db.db, B.ws, async (s) => {
+      await workspacesRepo.setMode(s, "facebook", "autopilot");
+      await workspacesRepo.upsertBrandKit(s, { tone: "B tone" });
+    });
+    expect(await asA((s) => workspacesRepo.modes(s))).toEqual({});
+    expect(await asA((s) => workspacesRepo.brandKit(s))).toBeNull();
+    await asA((s) => workspacesRepo.setMode(s, "facebook", "approval"));
+    expect(await withWorkspace(db.db, B.ws, (s) => workspacesRepo.modes(s))).toEqual({ facebook: "autopilot" });
+    expect((await asA((s) => workspacesRepo.postCounts(s, new Date("2026-01-01T00:00:00Z")))).waiting).toBe(0);
+    expect(await asA((s) => workspacesRepo.usageNow(s, "posts"))).toBe(0);
+  });
+
+  it("workspaces.createSelf can only create the scoped workspace", async () => {
+    const id = crypto.randomUUID();
+    const w = await withWorkspace(db.db, id, (s) => workspacesRepo.createSelf(s, { name: "Self", planId: "starter", status: "setup" }));
+    expect(w.id).toBe(id);
+    // Inserting a row for another id from inside a scope is refused by RLS.
+    expect(await pgFailure(asA((s) => s.tx.insert(schema.workspaces).values({ id: crypto.randomUUID(), name: "Other", planId: "starter" })))).toMatch(/row-level security/);
+  });
+
+  it("systemRepo: memberships and invites are found across workspaces only through the system role", async () => {
+    const bMember = await withWorkspace(db.db, B.ws, (s) => membersRepo.get(s, B.member));
+    const list = await withSystem(db.db, (s) => systemRepo.membershipsForUser(s, bMember!.userId!));
+    expect(list.map((m) => m.workspaceId)).toEqual([B.ws]);
+    // From inside A's scope the same query sees nothing of B.
+    expect((await asA((s) => s.tx.select().from(schema.members))).every((m) => m.workspaceId === A.ws)).toBe(true);
+    expect(await withSystem(db.db, (s) => systemRepo.inviteByTokenHash(s, "nope"))).toBeNull();
   });
 
   it("products.list / get / update / softDelete / restore never touch B", async () => {

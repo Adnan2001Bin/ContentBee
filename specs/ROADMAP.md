@@ -97,6 +97,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 ### B3 · Auth, workspaces, members and roles
 - **Do**: sign up, log in, log out, email verification, password reset, sessions (Better Auth, identity only; our own `workspaces` and `members` tables); sign-up creates a `setup` workspace; create a workspace with its region; invites; roles (owner, editor, approver) checked on every endpoint; the agency workspace switch; audit events for sensitive actions. Switch `api.auth`, `api.members`, `api.workspace` (core) to real.
 - **Done when**: the onboarding and settings e2e tests pass against the real API, and the role tests prove that an editor can't approve.
+- **Done 2026-12-12.** Also switched `api.session` and `api.clients`; added `/reset-password`, log out, invite links on the auth page, the role matrix generated from the contract, and the real-API e2e stack (`e2e:real`, CI job `e2e-real`). The settings page's workspace fields stay on the mock until B4 switches `settings`.
 
 ### B4 · Core API + first frontend switch
 - **Do**: endpoints for workspace and business brain (profile, brand kit, products), regions, markets, languages, settings, notifications, audit log, onboarding draft (autosave). Switch those areas of `lib/api` to real. Server-render the pages that benefit (landing, home) to fix the mobile Lighthouse score deferred from F13 *(B0)* (the VPS serves Next.js behind Caddy compression and Cloudflare caching; B4 measures it). Add the public `plans.list` for the pricing page.
@@ -115,7 +116,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Done when**: the queue e2e tests (publish now, fail → retry, smaller image, on hold → reconnect) pass on the real API, and engine tests prove there are no double posts after a crash or retry.
 
 ### B8 · Facebook + Instagram plug-ins (Meta Graph API)
-- **Needs**: the Meta app from the owner track (test mode is enough to build; App Review comes in B12).
+- **Needs**: the Meta app from the owner track (Development mode is enough to build and test on our own accounts, see owner track §0; business verification and App Review come in B12).
 - **Do**: the OAuth connect and callback with `state` checks; the Page and Instagram account picker; encrypted tokens; refresh and daily health checks; a manifest checked against current Meta docs (`docsCheckedOn`); validate, prepare media, publish and status for Facebook (text, photo, carousel, video/reel) and Instagram (image, carousel, reel, using the container flow and `content_publishing_limit`); metrics; the data-deletion callback. Swap the connect dialog in `useConnectFlow` for the real redirect. *(B0)* Meta OAuth needs a public HTTPS URL: use staging or a tunnel. `accounts.add` takes `pendingId + externalId` (tokens never reach the browser).
 - **Done when**: the shared plug-in contract suite passes for `facebook` and `instagram` with recorded responses, and a live test on a test Page and a test Instagram account publishes each format and reads its metrics.
 

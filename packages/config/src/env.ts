@@ -24,6 +24,9 @@ const EnvSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: bool.default(false),
 
+  /** Signs session cookies (Better Auth). 32+ characters; required in production. Dev and tests use a fixed dev-only value. */
+  AUTH_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -47,9 +50,14 @@ export type Config = {
     secretAccessKey: string;
     forcePathStyle: boolean;
   };
+  /** Session-cookie signing secret. */
+  authSecret: string;
   /** ISO instant the clock is pinned to, or undefined for the real clock. */
   pinnedClock?: string;
 };
+
+/** Used only outside production when AUTH_SECRET is not set, so dev sessions survive a restart. Never valid in production. */
+export const DEV_AUTH_SECRET = "dev-only-session-signing-not-for-production";
 
 export class ConfigError extends Error {
   constructor(public readonly problems: string[]) {
@@ -69,6 +77,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (e.NODE_ENV === "production" && e.APP_CLOCK) {
     throw new ConfigError(["APP_CLOCK: a pinned clock is refused when NODE_ENV=production"]);
   }
+  if (e.NODE_ENV === "production" && !e.AUTH_SECRET) {
+    throw new ConfigError(["AUTH_SECRET: required when NODE_ENV=production"]);
+  }
   return {
     env: e.NODE_ENV,
     isProduction: e.NODE_ENV === "production",
@@ -86,6 +97,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       secretAccessKey: e.S3_SECRET_ACCESS_KEY,
       forcePathStyle: e.S3_FORCE_PATH_STYLE,
     },
+    authSecret: e.AUTH_SECRET ?? DEV_AUTH_SECRET,
     pinnedClock: e.APP_CLOCK,
   };
 }

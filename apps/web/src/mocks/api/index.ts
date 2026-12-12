@@ -21,6 +21,7 @@ import { analyticsExtraApi } from "./analytics";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
 import { addDays } from "@contentbee/shared/rules/region";
+import { passwordProblem } from "@contentbee/shared/rules/password";
 import * as F from "@contentbee/shared/fixtures";
 
 export { ApiError };
@@ -323,16 +324,27 @@ export const mockApi = {
 
   /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */
   auth: {
-    logIn: (input: { email: string; password: string }) =>
+    /** `invite` (from an invite link) joins that workspace after logging in (real API; the mock ignores it). */
+    logIn: (input: { email: string; password: string; invite?: string }) =>
       authWrite(() => {
         if (input.password.toLowerCase() === "wrong") throw new ApiError("That email and password don't match.", "invalid");
         const m = getDb().members.find((x) => x.email.toLowerCase() === input.email.toLowerCase()) ?? me();
         return { name: m.name, next: "/app" as const };
       }),
-    signUp: (input: { name: string; email: string; password: string }) =>
-      authWrite(() => {
+    signUp: (input: { name: string; email: string; password: string; invite?: string }) =>
+      authWrite((): { name: string; next: "/onboarding" | "/app" } => {
         if (getDb().members.some((m) => m.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError("There's already an account with this email.", "conflict");
-        return { name: input.name.trim() || input.email.split("@")[0], next: "/onboarding" as const };
+        return { name: input.name.trim() || input.email.split("@")[0], next: input.invite ? "/app" : "/onboarding" };
+      }),
+    /** Ends the session (mock: nothing to end). */
+    logOut: () => authWrite(() => ({ ok: true as const })),
+    /** Sets a new password from the emailed reset link. The mock checks the same rules as the server. */
+    resetPassword: (input: { token: string; password: string }) =>
+      authWrite(() => {
+        const problem = passwordProblem(input.password);
+        if (problem) throw new ApiError(problem, "invalid", { password: problem });
+        if (!input.token) throw new ApiError("This link has expired or was already used. Ask for a new one.", "invalid");
+        return { ok: true as const };
       }),
     /** Email a login (or password reset) link. */
     sendLink: (email: string) => authWrite(() => ({ sentTo: email })),

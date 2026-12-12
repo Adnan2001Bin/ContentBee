@@ -1,5 +1,6 @@
 "use client";
-import { Check, ChevronRight, ChevronsUpDown, LayoutGrid, Plus, Search } from "lucide-react";
+import { Check, ChevronRight, ChevronsUpDown, LayoutGrid, LogOut, Plus, Search } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { NewClientDialog } from "@/components/agency/new-client-dialog";
@@ -11,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
 import { useClients, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
 
 /* Workspace switcher (design-system §7): search, All clients row, clients with waiting / failed counts and a health dot. */
@@ -21,6 +23,7 @@ export function WorkspaceSwitcher() {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const switcher = useSwitchWorkspace();
+  const qc = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -120,6 +123,23 @@ export function WorkspaceSwitcher() {
         >
           <Plus className="size-[18px]" aria-hidden />
           New workspace
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            void api.auth
+              .logOut()
+              .catch(() => undefined)
+              .then(() => {
+                qc.clear();
+                router.push("/login");
+              });
+          }}
+          className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm text-ink-2 hover:bg-sunken hover:text-ink"
+        >
+          <LogOut className="size-[18px]" aria-hidden />
+          Log out
         </button>
       </PopoverContent>
     </Popover>

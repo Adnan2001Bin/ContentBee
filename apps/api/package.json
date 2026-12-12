@@ -7,13 +7,18 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "build": "tsup",
     "start": "node dist/main.js",
+    "e2e:server": "tsx src/testing/e2e-server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
     "@contentbee/shared": "workspace:*",
+    "@fastify/rate-limit": "11.3.0",
     "@fastify/type-provider-zod": "^1.0.4",
+    "better-auth": "1.7.30",
+    "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.9",
     "ioredis": "^6.1.1",
     "pg": "^8.23.1",

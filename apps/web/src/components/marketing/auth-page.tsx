@@ -1,6 +1,6 @@
 "use client";
-/* Log in / Sign up (wireframe 03). Mock auth through api.auth: any login works, the password "wrong" shows the error.
-   Passwords never leave this page: nothing is stored or sent anywhere. */
+/* Log in / Sign up (wireframe 03) through api.auth. In the mock any login works and the password "wrong" shows the error;
+   on the real API (B3) it is Better Auth behind /v1/auth. An invite link (?invite=…&email=…) joins that workspace. */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CalendarCheck, Check, CircleAlert, Eye, EyeOff, Mail, MailOpen, MousePointerClick, RotateCw, Send, ShieldCheck, WandSparkles } from "lucide-react";
 import Link from "next/link";
@@ -14,7 +14,9 @@ import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { api, ApiError } from "@/lib/api";
+import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
 import { PreviewBubble } from "./landing-hero";
 import { useBilling } from "./plans";
 import { ArtPlaceholder, fmt, isShowcaseEmpty, useShowcase, type Showcase } from "./showcase";
@@ -33,8 +35,9 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const [mode, setModeState] = useState<AuthMode>(initialMode);
   const [view, setView] = useState<"form" | "sent">("form");
   const [sentTo, setSentTo] = useState("");
+  const invite = params.get("invite") ?? undefined;
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => params.get("email") ?? "");
   const [pw, setPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [terms, setTerms] = useState(false);
@@ -42,7 +45,8 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const emailRef = useRef<HTMLInputElement>(null);
   const ids = useId();
 
-  const members = useQuery({ queryKey: ["marketing", "members"], queryFn: api.members.list, enabled: initialMode === "login" });
+  // Demo convenience only: on the real API nobody is signed in here, so there is no team to read.
+  const members = useQuery({ queryKey: ["marketing", "members"], queryFn: api.members.list, enabled: initialMode === "login" && modeForArea("members", readApiModeEnv()) === "mock" });
   const billing = useBilling();
   const planId = params.get("plan");
   const plan = billing.data?.plans.find((p) => p.id === planId);
@@ -62,10 +66,13 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
 
   const done = (r: { name: string; next: string }, kind: AuthMode | "google") => {
     toast(kind === "signup" ? "Account created. Let’s set up your shop." : kind === "google" ? "Signed in with Google (mock)" : `Welcome back, ${r.name.split(" ")[0]}`);
-    router.push(r.next);
+    // Back to the page that sent them to log in (only our own app pages).
+    const back = params.get("next");
+    router.push(kind === "login" && back && /^\/app(\/|$)/.test(back) ? back : r.next);
   };
   const submit = useMutation({
-    mutationFn: (): Promise<{ name: string; next: string }> => (mode === "signup" ? api.auth.signUp({ name, email: email.trim(), password: pw }) : api.auth.logIn({ email: email.trim(), password: pw })),
+    mutationFn: (): Promise<{ name: string; next: string }> =>
+      mode === "signup" ? api.auth.signUp({ name, email: email.trim(), password: pw, invite }) : api.auth.logIn({ email: email.trim(), password: pw, invite }),
     onSuccess: (r) => done(r, mode),
   });
   const google = useMutation({ mutationFn: () => api.auth.google(mode), onSuccess: (r) => done(r, "google") });
@@ -85,7 +92,14 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
     submit.reset();
     google.reset();
     link.reset();
-    window.history.replaceState(null, "", m === "signup" ? `/signup${planId ? `?plan=${planId}` : ""}` : "/login");
+    const keep = new URLSearchParams();
+    if (m === "signup" && planId) keep.set("plan", planId);
+    if (invite) {
+      keep.set("invite", invite);
+      if (params.get("email")) keep.set("email", params.get("email")!);
+    }
+    const q = keep.toString();
+    window.history.replaceState(null, "", `${m === "signup" ? "/signup" : "/login"}${q ? `?${q}` : ""}`);
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -93,7 +107,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
     const next: typeof errs = {};
     if (!emailOk(email.trim())) next.email = "Enter an email like name@shop.com";
     if (!pw) next.pw = mode === "signup" ? "Choose a password" : "Enter your password";
-    else if (mode === "signup" && pw.length < 8) next.pw = "Use 8 or more characters";
+    else if (mode === "signup" && pw.length < PASSWORD_MIN) next.pw = `Use ${PASSWORD_MIN} or more characters`;
     if (mode === "signup" && !terms) next.terms = "Please agree to the Terms to continue";
     setErrs(next);
     if (Object.keys(next).length) {
@@ -139,7 +153,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                 <MailArt />
                 <h1 className="mt-2 font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">Check your email</h1>
                 <p className="mt-2.5 text-[15px] leading-[22px] text-muted-foreground">
-                  We sent a login link to <b className="text-ink">{sentTo}</b>.
+                  We sent a link to <b className="text-ink">{sentTo}</b>. Open it to set a new password.
                 </p>
                 <div className="mt-6 flex flex-col gap-2">
                   <Button size="lg" className="w-full" onClick={() => toast("Opens your email app (mock)")}>
@@ -286,7 +300,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                           ))}
                         </div>
                         <span id={`${ids}-pw-help`} className="text-xs text-muted-foreground" aria-live="polite">
-                          {pw ? `Password strength: ${STRENGTH[score]}` : "8 or more characters."}
+                          {pw ? `Password strength: ${STRENGTH[score]}` : `${PASSWORD_MIN} or more characters.`}
                         </span>
                       </>
                     )}
@@ -321,7 +335,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   {mode === "login" && (
                     <Button type="button" variant="quiet" size="sm" className="self-center text-[13px]" onClick={sendLink} disabled={busy}>
                       <WandSparkles />
-                      Email me a login link instead
+                      Email me a link to set a new password
                     </Button>
                   )}
                 </form>

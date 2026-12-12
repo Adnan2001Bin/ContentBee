@@ -9,6 +9,8 @@ export type CallArgs = {
   query?: Record<string, string | number | boolean | undefined>;
   /** JSON body for POST, PUT and PATCH. */
   body?: unknown;
+  /** Use this workspace instead of the active one (switching checks the new one before it becomes active). */
+  workspace?: string;
 };
 
 export type HttpClientOptions = {
@@ -44,8 +46,10 @@ export function createHttpClient(opts: HttpClientOptions) {
       if (!route) throw new Error(`Unknown route "${id}". Add it to shared/contract before calling it.`);
 
       const headers: Record<string, string> = { accept: "application/json" };
-      const ws = opts.workspaceId();
+      const ws = args.workspace ?? opts.workspaceId();
       if (ws) headers["x-workspace"] = ws;
+      // Every change carries the CSRF header (security.md §4); the browser adds the Origin.
+      if (route.method !== "GET") headers["x-cb-csrf"] = "1";
       let body: string | undefined;
       if (args.body !== undefined && route.method !== "GET") {
         headers["content-type"] = "application/json";

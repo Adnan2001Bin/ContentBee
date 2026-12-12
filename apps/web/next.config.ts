@@ -8,6 +8,13 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@contentbee/shared"],
   // The idle badge sits on top of the phone bottom bar; errors still show.
   devIndicators: false,
+  // The real-API e2e runs its own dev server next to the usual one; a separate build folder keeps them apart.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // Development and e2e: the API answers on the same origin under /v1, like Caddy does in production (no CORS, first-party cookies).
+  async rewrites() {
+    const api = process.env.API_PROXY_URL;
+    return api ? [{ source: "/v1/:path*", destination: `${api.replace(/\/$/, "")}/v1/:path*` }] : [];
+  },
   turbopack: {
     rules: {
       "*.css": {

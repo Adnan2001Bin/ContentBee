@@ -1,0 +1,101 @@
+/* Better Auth: identity only (users, sessions, passwords, email verification, password reset). Workspaces, members and
+   roles are ours (specs/backend/architecture.md §4). Mounted under /v1/auth by routes/auth.ts, same origin as the web app.
+   Options checked against the Better Auth 1.7 docs (2026-12-12). */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { schema, type Db } from "@contentbee/db";
+import { uuidv7 } from "@contentbee/config";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@contentbee/shared/rules/password";
+import type { EmailSender } from "../email";
+
+/** What sign-up knows besides the user (the browser's region guess and an invite token). Set by routes/auth.ts for one request. */
+export type SignUpHints = { timezone?: string; locale?: string; invite?: string };
+export const signUpHints = new AsyncLocalStorage<SignUpHints>();
+
+export type AuthOptions = {
+  db: Db;
+  /** The web app's origin; the API is served on the same origin under /v1. */
+  appOrigin: string;
+  /** 32+ random bytes; signs the session cookie. */
+  secret: string;
+  email: EmailSender;
+  /** Called once a user exists: makes their setup workspace or joins the invite (services/provision.ts). */
+  onUserCreated: (user: { id: string; name: string; email: string }, hints: SignUpHints) => Promise<void>;
+};
+
+const DAY = 24 * 60 * 60;
+
+export function createAuth(o: AuthOptions) {
+  const secure = o.appOrigin.startsWith("https://");
+  return betterAuth({
+    appName: "ContentBee",
+    baseURL: o.appOrigin,
+    basePath: "/v1/auth",
+    secret: o.secret,
+    trustedOrigins: [o.appOrigin],
+    database: drizzleAdapter(o.db, {
+      provider: "pg",
+      // Our table names (data-model.md §3.1): the keys are Better Auth's model names.
+      schema: { user: schema.users, session: schema.sessions, account: schema.authAccounts, verification: schema.verifications },
+    }),
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: PASSWORD_MIN,
+      maxPasswordLength: PASSWORD_MAX,
+      // Sign-up goes straight to onboarding; the verification email is sent at once (B8 asks for a verified email before connecting accounts).
+      autoSignIn: true,
+      requireEmailVerification: false,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      sendResetPassword: async ({ user, url }) => {
+        await o.email.send({
+          kind: "reset-password",
+          to: user.email,
+          subject: "Reset your ContentBee password",
+          text: `Someone asked to reset the password for ${user.email}. If it was you, open this link within an hour:\n\n${url}\n\nIf it wasn't you, you can ignore this email.`,
+          link: url,
+        });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      expiresIn: 2 * DAY,
+      sendVerificationEmail: async ({ user, url }) => {
+        await o.email.send({
+          kind: "verify-email",
+          to: user.email,
+          subject: "Confirm your email for ContentBee",
+          text: `Welcome to ContentBee. Confirm your email by opening this link:\n\n${url}`,
+          link: url,
+        });
+      },
+    },
+    session: {
+      expiresIn: 30 * DAY,
+      updateAge: DAY,
+    },
+    // Our rate limits run in Fastify with Redis (routes/auth.ts); Better Auth's own limiter would count twice.
+    rateLimit: { enabled: false },
+    advanced: {
+      cookiePrefix: "cb",
+      useSecureCookies: secure,
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
+      database: { generateId: () => uuidv7() },
+      // Caddy is the only proxy: it sets X-Forwarded-For (security.md §5).
+      ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user) => {
+            await o.onUserCreated({ id: user.id, name: user.name, email: user.email }, signUpHints.getStore() ?? {});
+          },
+        },
+      },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;

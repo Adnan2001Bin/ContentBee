@@ -16,8 +16,11 @@ ContentBee posts on behalf of real businesses and holds their platform tokens, s
 
 ## 2. Authentication and sessions
 - **Better Auth** (verified in its docs): email + password, email verification, password reset, Google sign-in, session cookies. Passwords are hashed by the library (memory-hard); we never store or log passwords.
-- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, host-only, 30-day sliding expiry, rotated on login and role change. Sessions are revocable ("sign out everywhere", on password change).
-- Password rules: 10+ characters, checked against a common-password list; same message for "unknown email" and "wrong password"; reset links are single-use and expire in 1 hour.
+- Cookie (`cb.session_token`): `HttpOnly`, `Secure` in production, `SameSite=Lax`, host-only, 30-day sliding expiry (refreshed at most daily), a new session on every login. Roles are not kept in the session (read from `members` per request), so a role change needs no rotation. Sessions are revocable: log out ends one; a password reset ends all of them.
+- Password rules (`packages/shared/src/rules/password.ts`, the same in the browser and the API): 10–128 characters, not on the common-password list, not one repeated character, not the email or the name. Same message for "unknown email" and "wrong password"; reset links are single-use and expire in 1 hour; the reset `redirectTo` must be a path on our site (open-redirect guard).
+- Sign-up signs the person in at once and emails a verification link (B3: console sender; B11: real email). Connecting a social account will require a verified email (B8). Accepting an invite proves the email. Sign-up with an existing email answers `conflict` (accepted enumeration risk: rate limited; reviewed again in B12).
+- Invite links carry 32 random bytes; only their SHA-256 is stored (`members.invite_token_hash`); they expire in 7 days; a resend replaces the token.
+- `AUTH_SECRET` signs the session cookies: required (32+ characters) in production; development and tests use a fixed dev-only value. The API also refuses to start in production until a real email sender exists (B11).
 - No token in `localStorage`. The SSE stream and all API calls use the cookie.
 
 ## 3. Authorization (roles)
@@ -40,13 +43,14 @@ ContentBee posts on behalf of real businesses and holds their platform tokens, s
 | Scope | Limit (starting values, tuned in B12) | Key |
 |---|---|---|
 | Global default | 600 / min | user id, else IP |
-| `sign-in`, `sign-up`, `request-password-reset` | 10 / 10 min | IP + email |
-| email sending (verification, invites, resend) | 5 / hour | user |
+| `sign-in`, `sign-up`, `request-password-reset` | 10 / 10 min | IP + email (`reset-password`: IP) |
+| email sending: invites, resend | 5 / hour | user + workspace (contract `limit`) |
+| email sending: verification email | 5 / hour | IP + email |
 | AI stand-ins and rewrites | 60 / hour | workspace (plus the plan's usage limits) |
 | media upload start | 120 / hour | workspace |
 | `publish-now`, `retry` | 30 / hour | workspace |
 | webhooks | none by IP; signature check first, then dedupe | — |
-IPs come from Caddy (`X-Forwarded-For` trusted only from the proxy). Limits answer `rate_limited` with `Retry-After`.
+IPs come from Caddy (`X-Forwarded-For` trusted only from the proxy; `trustProxy` is on in production, loopback only elsewhere). Limits answer `rate_limited` with `Retry-After`. Better Auth's own limiter is off; these limits wrap its routes. If Redis is down the limits are skipped rather than failing requests (`skipOnError`).
 
 ## 6. Social tokens and secrets
 - **Token encryption:** AES-256-GCM, a random 96-bit nonce per value, the account id as authenticated data, and a **key id** stored with the ciphertext so keys can rotate. Keys are 32 random bytes in env (`TOKEN_KEYS="k1:<base64>,k2:<base64>"`, newest first). A rotation job re-encrypts under the newest key. Decryption happens only inside the worker/API service that calls the platform; the plaintext never goes to logs, errors, SSE or the browser. (A VPS has no managed KMS; the key file is `0600`, root-owned, and backed up in the password manager. Losing it means every owner must reconnect.)

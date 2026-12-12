@@ -1,23 +1,50 @@
-/* The Fastify app. `buildApp` takes its dependencies (config, clock, checks) so tests can pass fakes and call `app.inject`. */
-import Fastify, { type FastifyInstance } from "fastify";
+/* The Fastify app. `buildApp` takes its dependencies (config, clock, checks, and from B3 the database, auth and email)
+   so tests can pass fakes and call `app.inject`. Without `core` only /health and /ready exist (B1 tests, smoke checks). */
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import rateLimit from "@fastify/rate-limit";
 import { serializerCompiler, validatorCompiler } from "@fastify/type-provider-zod";
+import type { Redis } from "ioredis";
 import { loggerOptions, uuidv7, type Clock, type Config } from "@contentbee/config";
+import type { Db } from "@contentbee/db";
+import { routes, type RouteDef } from "@contentbee/shared/contract";
+import { createAuth, type Auth } from "./auth/better-auth";
+import { authRoutes } from "./auth/routes";
 import type { Checks } from "./checks";
-import { errorHandler, notFoundHandler } from "./errors";
+import type { EmailSender } from "./email";
+import { errorHandler, HttpError, notFoundHandler } from "./errors";
+import { registerContract, type Handlers } from "./plugins/contract";
+import { csrfGuard } from "./plugins/csrf";
+import { b3Handlers } from "./routes/b3";
 import { healthRoutes } from "./routes/health";
+import { onUserCreated } from "./services/provision";
+import type { ServiceDeps } from "./services/common";
 
-export type AppDeps = {
-  config: Pick<Config, "env" | "logLevel">;
-  clock: Clock;
-  checks: Checks;
+export type CoreDeps = {
+  db: Db;
+  email: EmailSender;
+  /** Rate-limit store shared by every API instance. Without it (unit tests) the limits are kept in memory. */
+  redis?: Redis;
+  /** Extra handlers and routes (tests register a probe route this way). */
+  extra?: { routes: readonly RouteDef[]; handlers: Handlers };
 };
 
-export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({
+export type AppDeps = {
+  config: Pick<Config, "env" | "logLevel"> & Partial<Pick<Config, "appOrigin" | "authSecret">>;
+  clock: Clock;
+  checks: Checks;
+  core?: CoreDeps;
+};
+
+export type App = FastifyInstance & { auth?: Auth };
+
+export async function buildApp(deps: AppDeps): Promise<App> {
+  const app: App = Fastify({
     logger: loggerOptions(deps.config, "api"),
     // We always make our own request id (the header is not trusted), and send it back for support.
     genReqId: () => uuidv7(deps.clock),
     bodyLimit: 1_048_576,
+    // Only Caddy (or the Next dev proxy) talks to the API; it sets X-Forwarded-For (security.md §5).
+    trustProxy: deps.config.env === "production" ? true : "127.0.0.1,::1",
   });
 
   app.setValidatorCompiler(validatorCompiler);
@@ -34,6 +61,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const startedAt = deps.clock.now().getTime();
   await app.register(healthRoutes, { checks: deps.checks, startedAt, now: () => deps.clock.now().getTime() });
 
-  // Route-contract routes (shared/contract) are registered here from B3 on.
+  if (deps.core) await registerCore(app, deps, deps.core);
   return app;
+}
+
+async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
+  const appOrigin = deps.config.appOrigin;
+  const secret = deps.config.authSecret;
+  if (!appOrigin || !secret) throw new Error("buildApp: the core API needs config.appOrigin and config.authSecret");
+
+  // Rate limits (security.md §5): 600 a minute per IP by default; auth and email routes set stricter ones.
+  await app.register(rateLimit, {
+    global: true,
+    max: 600,
+    timeWindow: "1 minute",
+    hook: "preHandler", // after the body is parsed, so auth limits can key on the email
+    ...(core.redis ? { redis: core.redis, nameSpace: "cb-rl-", skipOnError: true } : {}),
+    allowList: (req: FastifyRequest) => req.url === "/health" || req.url === "/ready",
+    errorResponseBuilder: () => new HttpError("rate_limited", "Too many tries. Wait a little and try again."),
+  });
+
+  await csrfGuard(app, { appOrigin });
+
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin };
+  const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
+  app.auth = auth;
+  await authRoutes(app, { auth, appOrigin });
+
+  const handlers: Handlers = { ...b3Handlers(services), ...(core.extra?.handlers ?? {}) };
+  await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
 }

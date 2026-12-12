@@ -11,6 +11,8 @@ const valid = {
   S3_SECRET_ACCESS_KEY: "super-secret-value",
 };
 
+const SECRET = "x".repeat(40);
+
 describe("loadConfig", () => {
   it("reads a valid environment and applies defaults", () => {
     const c = loadConfig(valid);
@@ -60,8 +62,23 @@ describe("loadConfig", () => {
   it("allows a pinned clock outside production and refuses it in production", () => {
     const pinned = "2026-04-06T10:00:00-05:00";
     expect(loadConfig({ ...valid, APP_CLOCK: pinned }).pinnedClock).toBe(pinned);
-    expect(() => loadConfig({ ...valid, NODE_ENV: "production", APP_CLOCK: pinned })).toThrow(/pinned clock/);
-    expect(loadConfig({ ...valid, NODE_ENV: "production" }).isProduction).toBe(true);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, APP_CLOCK: pinned })).toThrow(/pinned clock/);
+    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET }).isProduction).toBe(true);
+  });
+
+  it("AUTH_SECRET: a fixed dev-only value outside production, required (32+ characters) in production", () => {
+    expect(loadConfig(valid).authSecret).toMatch(/^dev-only-/);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production" })).toThrow(/AUTH_SECRET: required/);
+    expect(() => loadConfig({ ...valid, AUTH_SECRET: "too-short" })).toThrow(/AUTH_SECRET/);
+    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET }).authSecret).toBe(SECRET);
+  });
+
+  it("never puts a secret value in the error message", () => {
+    try {
+      loadConfig({ ...valid, AUTH_SECRET: "short-but-secret" });
+    } catch (e) {
+      expect((e as Error).message).not.toContain("short-but-secret");
+    }
   });
 
   it("rejects a bad pinned clock value", () => {

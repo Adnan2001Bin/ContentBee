@@ -6,6 +6,7 @@ import * as t from "../schema";
 import type { SystemTx } from "../scope";
 import { seedId } from "./ids";
 import { seedPlans } from "./plans";
+import { addSignIn } from "./sign-in";
 
 const NS = "minimal";
 export const MINIMAL = {
@@ -24,6 +25,7 @@ export async function seedMinimal(s: SystemTx): Promise<typeof MINIMAL> {
   const r = regionOptions[0];
   const lang = demoWorkspace.languages.default;
   await tx.insert(t.users).values({ id: MINIMAL.userId, name: "Owner", email: "owner@minimal.example", emailVerified: true });
+  await addSignIn(s, [MINIMAL.userId]);
   await tx.insert(t.workspaces).values({
     id: MINIMAL.workspaceId,
     name: "Minimal Shop",

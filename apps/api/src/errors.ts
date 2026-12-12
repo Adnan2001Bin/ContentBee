@@ -13,6 +13,11 @@ export class HttpError extends Error {
     super(message);
     this.name = "HttpError";
   }
+
+  /** Fastify plugins (rate limit) read the status from the thrown object. */
+  get statusCode(): number {
+    return HTTP_STATUS[this.code];
+  }
 }
 
 function body(code: ApiErrorCode, message: string, requestId: string, fields?: Record<string, string>): ApiErrorBody {
@@ -32,6 +37,7 @@ export function errorHandler(err: FastifyError | Error, req: FastifyRequest, rep
     return reply.status(HTTP_STATUS.invalid).send(body("invalid", "Some values are not valid.", req.id, fields));
   }
   const status = (err as FastifyError).statusCode;
+  if (status === 429) return reply.status(429).send(body("rate_limited", "Too many tries. Wait a little and try again.", req.id));
   if (status && status >= 400 && status < 500) {
     // Fastify's own client errors (bad JSON, payload too large, …).
     return reply.status(status === 404 ? 404 : 422).send(body(status === 404 ? "not_found" : "invalid", "The request could not be read.", req.id));

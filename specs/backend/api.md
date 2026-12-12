@@ -33,15 +33,16 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 ### 2.1 Auth and session (B3)
 | Mock call | Endpoint | Role | Errors / notes |
 |---|---|---|---|
-| `auth.logIn({email,password})` | `POST /v1/auth/sign-in/email` (Better Auth) | public | `invalid` wrong login (same message for unknown email); `rate_limited` |
-| `auth.signUp({name,email,password})` | `POST /v1/auth/sign-up/email` | public | `conflict` email exists (only after verification mail is sent, to avoid account enumeration: B3 decides the exact wording); creates a `setup` workspace + owner member |
-| `auth.sendLink(email)` | `POST /v1/auth/request-password-reset` / magic link | public | Always answers "sent" |
-| `auth.google(mode)` | `GET /v1/auth/sign-in/social?provider=google` | public | Redirect flow; needs a Google OAuth client (owner track, later) |
-| *(new)* log out | `POST /v1/auth/sign-out` | any | |
-| *(new)* verify email / reset password | `GET /v1/auth/verify-email`, `POST /v1/auth/reset-password` | public | Email sent in B3 with a console sender, real sender in B11 |
-| `session.me()` | `GET /v1/session` → `{ member, user, workspaces[] }` | any | `unauthenticated` |
-| `session.signInAs(id)` | — | **mock-only** | demo role switcher |
-| `clients.switchTo(id)` | none: the client sets `X-Workspace`; `GET /v1/session` lists workspaces | any | the agency switcher is client-side + membership check |
+| `auth.logIn({email,password,invite?})` | `POST /v1/auth/sign-in/email` (Better Auth) | public | `invalid` "That email and password don't match." (same for an unknown email); `rate_limited` (10 tries / 10 min per IP + email). With `invite` the client then calls `POST /v1/invites/accept`. |
+| `auth.signUp({name,email,password,invite?})` | `POST /v1/auth/sign-up/email` (+ `timezone`, `locale` from the browser) | public | `invalid` weak password (`rules/password.ts`: 10+ characters, not common, not the email or name); `conflict` "There's already an account with this email." (B3: accepted enumeration risk, rate limited). Signs in at once and sends a verification email. Creates a `setup` workspace (region guessed from time zone / locale) + owner member, or with a valid `invite` joins that workspace instead. |
+| `auth.sendLink(email)` | `POST /v1/auth/request-password-reset` `{email, redirectTo:"/reset-password"}` | public | Always answers the same; the link is `/v1/auth/reset-password/:token` → `/reset-password?token=…`; `redirectTo` must be a path on our site. Magic-link log-in is not built. |
+| *(new)* `auth.resetPassword({token,password})` | `POST /v1/auth/reset-password` `{token,newPassword}` | public | same password rules; the token works once, for 1 h; ends every session of that user |
+| `auth.google(mode)` | `GET /v1/auth/sign-in/social?provider=google` | public | Not built (real client says so); needs a Google OAuth client (owner track, later) |
+| *(new)* `auth.logOut()` | `POST /v1/auth/sign-out` | any | ends this session; the client forgets the active workspace |
+| *(new)* verify email | `GET /v1/auth/verify-email?token=…` (link in the email) | public | B3 sends with a console sender, B11 with the real one; B8 requires a verified email before connecting accounts |
+| `session.me()` | `GET /v1/session` → `{ user, member, workspace{id,name,status}, workspaces[] }` | account | `unauthenticated`. Uses `X-Workspace` when it names a workspace of this person, else their first one. Creates a setup workspace if the person has none. |
+| `session.signInAs(id)` | — | **mock-only** | demo role switcher (real client: `invalid`) |
+| `clients.switchTo(id)` | none: the client calls `GET /v1/workspace` with the new `X-Workspace`, then keeps it (`localStorage cb:workspace`) | any | the server checks membership on every request |
 
 ### 2.2 Workspace, team, settings (B3 core, B4 rest)
 | Mock call | Endpoint | Role | Notes |
@@ -57,8 +58,8 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `members.setRole(id, role)` | `PATCH /v1/members/:id` | manage | never to/from `owner` here |
 | `members.remove(id)` | `DELETE /v1/members/:id` | manage | can't remove the last owner |
 | `members.transferOwnership(id)` | `POST /v1/members/:id/transfer-ownership` | manage | one transaction; audit |
-| `members.setTelegram(id, linked)` | `DELETE /v1/members/:id/telegram` (unlink); linking is by code (2.9) | manage or self | |
-| *(new)* accept invite | `POST /v1/invites/accept` `{token}` | authenticated | |
+| `members.setTelegram(id, linked)` | `DELETE /v1/members/:id/telegram` (unlink); linking is by code (2.9) | manage or self | real client: linking from here answers `invalid` (use the Telegram page) |
+| *(new)* accept invite | `POST /v1/invites/accept` `{token}` → `{workspaceId}` | account | `not_found` unknown, used or expired (7 days); `conflict` the invite is for another email |
 | `settings.get()` | `GET /v1/settings` → `{notify, quietHours}` of the current member | any | |
 | `settings.saveWorkspace(patch, what)` | `PATCH /v1/workspace` (same as update; `what` goes to the audit text) | manage | |
 | `settings.setCountry(country)` | `PUT /v1/workspace/region` | manage | recomputes timezone/currency/locale from the market pack; posts keep their instants |
@@ -69,8 +70,8 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `settings.deleteWorkspace(confirmName)` | `POST /v1/data-requests` `{kind:"deletion", confirmName}` | manage | `invalid` if the name differs; 14-day grace, then hard delete (security.md §7) |
 | `audit.list()` | `GET /v1/audit?limit&cursor` | any | |
 | `notifications.list()` / `markAllRead()` | `GET /v1/notifications` / `POST /v1/notifications/read-all` | any | |
-| `clients.list()` / `overview()` | `GET /v1/clients` / `GET /v1/clients/overview` | any | workspaces the user belongs to that are managed by the current agency workspace |
-| `clients.create(input)` | `POST /v1/clients` | manage | `plan_limit` when over the workspace limit; creates workspace + invites the client approver |
+| `clients.list()` / `overview()` | `GET /v1/clients` (account: every workspace the person belongs to, for the switcher) / `GET /v1/clients/overview` (the agency and the clients it manages, with the plan's workspace limit) | any | waiting / failed counts; health `danger` with posts on hold, `warn` with failed posts |
+| `clients.create(input)` | `POST /v1/clients` | manage | `plan_limit` when the agency (its own workspace + managed clients) is at the plan's limit; region from the country; the caller becomes owner; optional approver invite; audit in both workspaces |
 | `regions.list()` | `GET /v1/regions` | public | from market packs; cacheable |
 | `faq.list()` | `GET /v1/public/faq` | public | static content, `Cache-Control` |
 | `marketing.showcase()` | `GET /v1/public/showcase` (or a static JSON file) | public | static demo content for the landing page |
@@ -194,6 +195,9 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `GET /health`, `GET /ready` | public | for Caddy, uptime monitor, deploy checks |
 | `POST /v1/webhooks/meta` | Meta signature | deauthorize and data-deletion callback → `data_requests` |
 | `POST /v1/webhooks/telegram` | Telegram secret token | see 2.9 |
+
+### 2.12 How a route is checked (B3)
+Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (method, path, `access`, input and output schemas, errors). The API registers exactly these (start-up fails on a missing or extra handler) and, before validation: no session → `unauthenticated`; `scope:"account"` routes need only a session; the rest need `X-Workspace` naming a workspace where the person is an active member (membership and role are read from the database on every request, so a removed member or a changed role applies at once) → otherwise `permission_denied`; then `can(role, access)`. A resource id from another workspace answers `not_found`. Better Auth routes (`external:"better-auth"`) are wrapped: password rules, rate limits, error mapping to this error shape. The role matrix test (`apps/api/src/__tests__/roles.int.test.ts`) is generated from this list.
 
 ## 3. Role summary (what a test must prove)
 | Role | Can |

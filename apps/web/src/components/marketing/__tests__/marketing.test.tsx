@@ -160,7 +160,7 @@ describe("log in / sign up", () => {
   it("the email link shows the 'check your email' screen with a resend countdown", async () => {
     await userEvent.clear(await loginWithPrefill());
     await userEvent.type(screen.getByLabelText("Email"), "owner@shop.example");
-    await userEvent.click(screen.getByRole("button", { name: "Email me a login link instead" }));
+    await userEvent.click(screen.getByRole("button", { name: "Email me a link to set a new password" }));
     const sent = await screen.findByTestId("link-sent");
     expect(sent).toHaveTextContent("owner@shop.example");
     expect(within(sent).getByRole("button", { name: /Resend link in/ })).toBeDisabled();

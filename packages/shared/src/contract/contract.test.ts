@@ -5,7 +5,7 @@ import { API_ERROR_CODES, ApiErrorBodySchema, HTTP_STATUS, codeForStatus } from 
 import { checkRoutes, defineRoute, rolesFor, routes } from "./index";
 
 describe("route contract", () => {
-  it("is valid (and empty until B3)", () => {
+  it("is valid", () => {
     expect(checkRoutes(routes)).toEqual([]);
   });
 

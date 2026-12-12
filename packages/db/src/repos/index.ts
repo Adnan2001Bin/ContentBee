@@ -4,4 +4,6 @@ export * as membersRepo from "./members";
 export * as notificationsRepo from "./notifications";
 export * as postsRepo from "./posts";
 export * as productsRepo from "./products";
+export * as systemRepo from "./system";
+export * as usersRepo from "./users";
 export * as workspacesRepo from "./workspaces";

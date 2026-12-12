@@ -5,6 +5,7 @@ import { composeApi } from "../compose";
 import { buildUrl, createHttpClient } from "../real/client";
 import { modeForArea, parseApiMode, parseRealAreas } from "../real/mode";
 import { api } from "..";
+import { realApi } from "../real";
 import { mockApi } from "@/mocks/api";
 
 const approve = defineRoute({
@@ -64,8 +65,17 @@ describe("composeApi", () => {
     expect(() => composeApi(mock, {}, { mode: "real" })).toThrow(/no real implementation/);
   });
 
-  it("the app's api is the mock, area for area, in this build", () => {
+  it("the app's api is the mock, area for area, unless the build lists real areas", () => {
     for (const area of Object.keys(mockApi)) expect(api[area as keyof typeof api]).toBe(mockApi[area as keyof typeof mockApi]);
+  });
+
+  it("B3: auth, session, members, workspace and clients are real, with every mock function", () => {
+    const composed = composeApi(mockApi, realApi, { realAreas: "auth,session,members,workspace,clients" });
+    for (const area of ["auth", "session", "members", "workspace", "clients"] as const) {
+      expect(composed[area]).toBe(realApi[area]);
+      expect(Object.keys(realApi[area]!).sort()).toEqual(Object.keys(mockApi[area]).sort());
+    }
+    expect(composed.posts).toBe(mockApi.posts);
   });
 });
 
@@ -85,7 +95,7 @@ describe("real HTTP client", () => {
     expect(url).toBe("/v1/posts/p1/approve");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
-    expect(init.headers).toMatchObject({ "x-workspace": "ws-1", "content-type": "application/json" });
+    expect(init.headers).toMatchObject({ "x-workspace": "ws-1", "content-type": "application/json", "x-cb-csrf": "1" });
     expect(init.body).toBe('{"via":"web"}');
   });
 

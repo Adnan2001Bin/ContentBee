@@ -1,0 +1,40 @@
+/* A starting region for a new workspace, guessed from the browser (time zone and language) at sign-up.
+   Onboarding shows it and the owner can change it, so a wrong guess costs one click. Nothing here is a product default:
+   the candidates are the regions the workspace may choose (the region list), and the first one is only the last resort. */
+import type { WorkspaceRegion } from "../markets/types";
+import { languages } from "../markets/languages";
+
+export type RegionHint = { timezone?: string; locale?: string };
+
+const validZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Picks a region from `options`: same time zone first, then the same locale, then the same country code, then the first option. */
+export function guessRegion(hint: RegionHint, options: readonly WorkspaceRegion[]): WorkspaceRegion {
+  if (!options.length) throw new Error("guessRegion: no region options");
+  const tz = hint.timezone && validZone(hint.timezone) ? hint.timezone : undefined;
+  const locale = hint.locale?.trim();
+  const country = locale?.split(/[-_]/)[1]?.toUpperCase();
+  const byZone = tz ? options.find((r) => r.timezone === tz) : undefined;
+  const byLocale = locale ? options.find((r) => r.locale.toLowerCase() === locale.toLowerCase()) : undefined;
+  const byCountry = country ? options.find((r) => r.locale.split("-")[1]?.toUpperCase() === country) : undefined;
+  const pick = byZone ?? byLocale ?? byCountry ?? options[0];
+  // Keep the browser's own zone when it is valid and the pick came from the locale (same country, another zone).
+  return { ...pick, timezone: !byZone && tz && (byLocale || byCountry) ? tz : pick.timezone };
+}
+
+/** The first caption language: the browser language when the AI writes it, else the region's language, else the first caption language. */
+export function guessCaptionLanguage(hint: RegionHint, region: WorkspaceRegion): string {
+  const caption = languages.captionLanguages().map((l) => l.code);
+  const fromBrowser = hint.locale?.split(/[-_]/)[0]?.toLowerCase();
+  const fromRegion = region.locale.split("-")[0].toLowerCase();
+  if (fromBrowser && caption.includes(fromBrowser)) return fromBrowser;
+  if (caption.includes(fromRegion)) return fromRegion;
+  return caption[0];
+}
