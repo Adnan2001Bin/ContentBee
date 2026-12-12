@@ -50,7 +50,7 @@ test.describe("analytics", () => {
     const drawer = page.getByRole("dialog");
     await expect(drawer).toContainText("6 styling reels in 8 weeks");
     await drawer.getByRole("button", { name: "Undo this change" }).click();
-    await expect(page.getByText("Undone: Added 2 styling reels to next week")).toBeVisible();
+    await expect(page.getByText("Undone: Added 2 styling reels to next week").first()).toBeVisible();
     await expect(drawer.getByRole("button", { name: "Bring it back" })).toBeVisible();
   });
 
@@ -68,6 +68,8 @@ test.describe("analytics", () => {
     const dl = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export" }).click();
     expect((await dl).suggestedFilename()).toBe("contentbee-results-30-days.csv");
+    // the "downloaded" toast sits over the scenario button on phones: wait for it to go
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
 
     await force(page, "Empty");
     await expect(page.getByRole("heading", { name: "Results appear after your first week" })).toBeVisible();

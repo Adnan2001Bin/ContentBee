@@ -5,7 +5,8 @@ import { cn } from "cn";
 import { Count } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/misc";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useMembers, usePostCounts } from "@/lib/api/hooks";
+import { useMe, usePostCounts } from "@/lib/api/hooks";
+import { roleLabel } from "@/lib/roles";
 import { FOOT_NAV, NAV, isActive, type NavItem } from "./nav";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
@@ -13,8 +14,7 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 export function Sidebar() {
   const pathname = usePathname();
   const counts = usePostCounts();
-  const members = useMembers();
-  const me = members.data?.[0];
+  const me = useMe().data;
 
   return (
     <aside
@@ -41,7 +41,7 @@ export function Sidebar() {
             <Avatar name={me.name} initials={me.initials} color={me.color} />
             <span className="min-w-0 flex-1 max-lg:hidden">
               <span className="block truncate text-[13px] font-semibold">{me.name}</span>
-              <span className="type-micro text-muted-foreground capitalize">{me.role}</span>
+              <span className="type-micro text-muted-foreground">{roleLabel(me.role)}</span>
             </span>
           </div>
         )}

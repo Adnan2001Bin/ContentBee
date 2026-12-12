@@ -8,7 +8,7 @@ const PACKS: MarketPack[] = [
     name: "Global",
     status: "enabled",
     default: true,
-    languages: ["en", "es", "fr", "de", "pt", "it", "nl"],
+    languages: ["en", "es", "fr", "de", "pt", "it", "nl", "bn"],
     currencies: [], // any ISO 4217 currency
     payments: ["card"],
     calendar: "international",

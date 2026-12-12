@@ -11,13 +11,16 @@ import type {
   AutomationRules, ContentItem, Faq, Plan, PostStatus, Product, PublishMode, SocialAccount, WallTime, Workspace,
 } from "../types";
 
-import { ApiError, authWrite, read, write } from "./core";
+import { ApiError, authWrite, instant, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import { analyticsExtraApi } from "./analytics";
+import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
+import { can, forbiddenText, type Action } from "@/lib/roles";
+import { addDays } from "@/lib/region";
 import * as F from "../data";
 
 export { ApiError };
@@ -79,11 +82,12 @@ export const mockApi = {
 
   members: {
     list: () => read("page", () => getDb().members, () => getDb().members.slice(0, 1)),
+    ...membersExtraApi,
   },
 
-  clients: {
-    list: () => read("shell", () => getDb().clients, () => getDb().clients.filter((c) => c.id === getDb().workspace.id)),
-  },
+  clients: clientsExtraApi,
+  session: sessionApi,
+  settings: settingsApi,
 
   accounts: {
     list: () => read("page", () => getDb().accounts, () => []),
@@ -289,11 +293,12 @@ export const mockApi = {
       read("page", () => {
         const db = getDb();
         const plans: Plan[] = db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) }));
-        return { billing: db.billing, plans, usage: db.usage, invoices: db.invoices, currentPlan: db.workspace.plan };
+        return { billing: billingView(), plans, usage: db.usage, invoices: db.invoices, currentPlan: db.workspace.plan, trialEndsOn: null as string | null, workspaces: db.clients.length };
       }, () => {
         const db = getDb();
-        return { billing: db.billing, plans: db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) })), usage: [], invoices: [], currentPlan: db.workspace.plan };
+        return { billing: { ...billingView(), method: null }, plans: db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) })), usage: [], invoices: [], currentPlan: db.workspace.plan, trialEndsOn: addDays(nowWall().slice(0, 10), 9) as string | null, workspaces: 1 };
       }),
+    ...billingExtraApi,
   },
 
   notifications: {
@@ -338,6 +343,60 @@ export const mockApi = {
   faq: {
     list: () => read("page", () => getDb().faq.map((f): Faq => ({ q: f.q, a: fillPlatforms(f.a) })), () => []),
   },
+
+  marketing: {
+    /** Demo data for the landing / sign-up illustrations. Public static content: no network delay
+        (the real product serves it with the page). Forced Loading / Error / Empty still apply. */
+    showcase: async () => {
+      const a = mockApi;
+      const [clock, workspace, members, products, posts, accounts, research, analytics, video, automation] = await instant(() =>
+        Promise.all([a.clock.now(), a.workspace.get(), a.members.list(), a.products.list(), a.posts.list(), a.accounts.list(), a.research.get(), a.analytics.get(), a.video.get(), a.automation.get()]),
+      );
+      // The post the illustrations follow: the next one waiting for approval, with a product picture.
+      const hero = posts.find((p) => p.status === "review" && p.productId && p.score) ?? posts.find((p) => p.productId) ?? posts[0];
+      const checks = hero ? await instant(() => a.posts.qualityChecks(hero.id)) : [];
+      return { clock, workspace, members, products, posts, accounts, research, analytics, video, automation, hero, checks };
+    },
+  },
 };
 
 export type MockApi = typeof mockApi;
+
+/** The billing record with its derived fields filled in. */
+function billingView() {
+  const db = getDb();
+  const last = db.invoices[0]?.date ?? nowWall().slice(0, 10);
+  const [y, m, d] = last.split("-").map(Number);
+  const renews = `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const site = db.workspace.website.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return { ...db.billing, cycle: db.billing.cycle ?? "month", renewsOn: db.billing.renewsOn ?? renews, email: db.billing.email ?? `billing@${site || "example.com"}`, cancelAt: db.billing.cancelAt ?? null };
+}
+
+/* Roles: writes that need a role. The mock API refuses them for members whose role can't (lib/roles.ts). */
+const NEEDS: Record<string, Action> = {
+  "workspace.update": "manage", "workspace.setMode": "publish", "workspace.pause": "publish", "workspace.resume": "publish",
+  "members.invite": "manage", "members.resend": "manage", "members.setRole": "manage", "members.remove": "manage", "members.transferOwnership": "manage",
+  "settings.saveWorkspace": "manage", "settings.setCountry": "manage", "settings.exportAll": "manage", "settings.disconnectAll": "manage", "settings.deleteWorkspace": "manage",
+  "clients.create": "manage",
+  "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",
+  "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
+  "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
+  "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
+  "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit",
+  "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish",
+  "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
+  "analytics.undoInsight": "edit",
+  "automation.update": "publish", "automation.resetRules": "publish",
+  "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.setTextStyle": "edit",
+  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.addVideoCredits": "manage", "billing.setEmail": "manage",
+};
+for (const [key, action] of Object.entries(NEEDS)) {
+  const [ns, name] = key.split(".");
+  const group = (mockApi as unknown as Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>>)[ns];
+  const fn = group?.[name];
+  if (!fn) throw new Error(`Unknown API method in the role table: ${key}`);
+  group[name] = (...args: unknown[]) => {
+    const role = me().role;
+    return can(role, action) ? fn(...args) : Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
+  };
+}

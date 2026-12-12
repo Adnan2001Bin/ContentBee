@@ -3,12 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { regionFmt, type RegionFmt } from "@/lib/region";
+import { can, type Action } from "@/lib/roles";
 import { api, type PostFilter } from ".";
 
 export const qk = {
   clock: ["clock"] as const,
   workspace: ["workspace"] as const,
   clients: ["clients"] as const,
+  me: ["me"] as const,
   members: ["members"] as const,
   accounts: ["accounts"] as const,
   products: ["products"] as const,
@@ -26,6 +28,9 @@ export const qk = {
 export const useClock = () => useQuery({ queryKey: qk.clock, queryFn: api.clock.now });
 export const useWorkspace = () => useQuery({ queryKey: qk.workspace, queryFn: api.workspace.get });
 export const useClients = () => useQuery({ queryKey: qk.clients, queryFn: api.clients.list });
+export const useMe = () => useQuery({ queryKey: qk.me, queryFn: api.session.me });
+/** Can the signed-in member do this? (lib/roles.ts). False while loading. */
+export const useCan = (action: Action) => can(useMe().data?.role, action);
 export const useMembers = () => useQuery({ queryKey: qk.members, queryFn: api.members.list });
 export const useAccounts = () => useQuery({ queryKey: qk.accounts, queryFn: api.accounts.list });
 export const useProducts = () => useQuery({ queryKey: qk.products, queryFn: api.products.list });
@@ -63,4 +68,13 @@ export function useRegionFmt(): RegionFmt | null {
   const region = ws.data?.region;
   const wall = clock.data?.wall;
   return useMemo(() => (region && wall ? regionFmt(region, wall) : null), [region, wall]);
+}
+
+/** Opens another workspace: every cached page refetches for it. */
+export function useSwitchWorkspace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.clients.switchTo(id),
+    onSuccess: () => qc.resetQueries(),
+  });
 }

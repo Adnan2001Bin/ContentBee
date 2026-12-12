@@ -43,6 +43,9 @@ html:has(.mk) { scroll-behavior: smooth; scroll-padding-top: 84px; }
   .st-phone .phone { transform: none; }
   .st-chip1 { order: 2; } .st-chip2 { order: 3; }
   .st-chip1 .fchip-sub, .st-chip2 .fchip-sub { display: none; }
+  /* while the hero loads, keep the space the phone and chips will take (no layout shift) */
+  .stage-wait { min-height: 746px; justify-content: flex-start; }
+  .stage-wait .st-phone > * { width: 300px; height: 620px; }
 }
 
 .fchip { display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh-md); font-size: 13px; white-space: nowrap; }

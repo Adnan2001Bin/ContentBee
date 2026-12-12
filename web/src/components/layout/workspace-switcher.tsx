@@ -1,6 +1,8 @@
 "use client";
 import { Check, ChevronRight, ChevronsUpDown, LayoutGrid, Plus, Search } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { NewClientDialog } from "@/components/agency/new-client-dialog";
 import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -9,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useClients, useWorkspace } from "@/lib/api/hooks";
+import { useClients, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
 
 /* Workspace switcher (design-system §7): search, All clients row, clients with waiting / failed counts and a health dot. */
 export function WorkspaceSwitcher() {
@@ -17,6 +19,10 @@ export function WorkspaceSwitcher() {
   const clients = useClients();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const switcher = useSwitchWorkspace();
+  const router = useRouter();
+  const pathname = usePathname();
 
   if (!ws.data) return <Skeleton className="h-[52px] w-full rounded-md" />;
   const list = (clients.data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
@@ -24,6 +30,8 @@ export function WorkspaceSwitcher() {
   const planName = ws.data.plan.charAt(0).toUpperCase() + ws.data.plan.slice(1);
 
   return (
+    <>
+    <NewClientDialog open={adding} onOpenChange={setAdding} />
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
@@ -72,7 +80,14 @@ export function WorkspaceSwitcher() {
                   aria-current={current || undefined}
                   onClick={() => {
                     setOpen(false);
-                    if (!current) toast(`Switching to ${c.name} comes in F12 (mock).`);
+                    if (current) return;
+                    switcher.mutate(c.id, {
+                      onSuccess: (w) => {
+                        toast.success(`Now working in ${w.name}`);
+                        if (/^\/app\/(studio|campaigns)\/[^/]+/.test(pathname)) router.push("/app");
+                      },
+                      onError: (e) => toast.error(e.message),
+                    });
                   }}
                   className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-sunken hover:text-ink"
                 >
@@ -99,7 +114,7 @@ export function WorkspaceSwitcher() {
           type="button"
           onClick={() => {
             setOpen(false);
-            toast("New workspaces come in F12 (mock).");
+            setAdding(true);
           }}
           className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm text-ink-2 hover:bg-sunken hover:text-ink"
         >
@@ -108,5 +123,6 @@ export function WorkspaceSwitcher() {
         </button>
       </PopoverContent>
     </Popover>
+    </>
   );
 }

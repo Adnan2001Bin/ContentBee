@@ -3,6 +3,8 @@
 import type { LanguageCode, MarketId, WorkspaceLanguages, WorkspaceRegion } from "@/markets/types";
 import type { FeatureSwitches } from "@/platforms/registry";
 import type { Format, PlatformId } from "@/platforms/types";
+import type { BrandColor } from "@/lib/brand-colors";
+import type { Availability, ProductAi } from "@/lib/product-ai";
 
 export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
 export type DateOnly = string; // "YYYY-MM-DD"
@@ -97,6 +99,13 @@ export type Product = {
   names?: Partial<Record<LanguageCode, string>>;
   /** The AI may plan posts about it (never while out of stock). Default true. */
   promote?: boolean;
+  /** From onboarding: what the owner reviewed, the original photos (references for the image agent), link and code. */
+  description?: string;
+  images?: string[];
+  url?: string;
+  sku?: string;
+  /** false when the owner hasn't typed a price yet: posts don't mention one. */
+  priceKnown?: boolean;
 };
 
 /* ---------- planning ---------- */
@@ -305,6 +314,8 @@ export type ClientWorkspace = {
   usagePercent: number;
   country: string;
   currency: string;
+  /** Business type (an onboarding starter id). */
+  category?: string;
 };
 
 export type PlanId = "starter" | "growth" | "agency";
@@ -327,10 +338,15 @@ export type Invoice = { id: string; date: DateOnly; amount: number; status: "pai
 export type Billing = {
   currency: string;
   locale: string;
-  method: { kind: "card"; label: string; exp: string };
+  method: { kind: "card"; label: string; exp: string } | null;
   provider: string;
   taxNote: string;
   localNote: string;
+  /** F12 additions (mock): billing cycle, billing email, renewal day, a cancel that takes effect at renewal. */
+  cycle?: "month" | "year";
+  email?: string;
+  renewsOn?: DateOnly;
+  cancelAt?: DateOnly | null;
 };
 
 /* ---------- onboarding ---------- */
@@ -379,8 +395,14 @@ export type OnboardingDraft = {
   who: string;
   ages: string[];
   buyers: string[];
-  colors: string[];
-  mainColor: number;
+  /** Brand colours with their roles (one primary). */
+  palette: BrandColor[];
+  /** Colours found in the logo that the owner hasn't accepted or rejected yet. */
+  suggested: string[];
+  /** undefined = not set yet (the demo logo is filled in), null = removed. */
+  logo?: DraftLogo | null;
+  /** Put the logo on generated images and videos. */
+  logoAuto: boolean;
   tone: string;
   products: DraftProduct[];
   /** Platform id → the account picked in the official login. */
@@ -388,7 +410,36 @@ export type OnboardingDraft = {
   telegram: boolean;
   modes: Partial<Record<PlatformId, PublishMode>>;
 };
-export type DraftProduct = { key: string; catalogueId?: string; name: string; category: string; price: number | null; detail: string; color: string; shape: string | null; tags: string[]; confirmed: string[] };
+/** An uploaded logo. src is a data URL; null means the demo logo (drawn from the initials). */
+export type DraftLogo = { name: string; type: string; width: number; height: number; bytes: number; src: string | null; transparent: boolean; darkSrc?: string | null };
+/** One product photo. src is a small data URL of the owner's photo; null means the example photo (drawn art). */
+export type ProductImage = { id: string; src: string | null; name: string };
+export type DraftProduct = {
+  key: string;
+  catalogueId?: string;
+  name: string;
+  category: string;
+  /** Typed by the owner. Never guessed; null until typed. */
+  price: number | null;
+  detail: string;
+  color: string;
+  shape: string | null;
+  tags: string[];
+  confirmed: string[];
+  /** The first image is the main one. The image agent keeps the product's real look from these. */
+  images: ProductImage[];
+  source: "ai" | "manual";
+  /** The AI is reading the photos. */
+  analyzing?: boolean;
+  ai?: ProductAi | null;
+  description: string;
+  /** "More product details": only what the owner types (never from the photo). */
+  sizes: string;
+  colors: string;
+  availability: Availability;
+  url: string;
+  sku: string;
+};
 
 /** One post of the first plan shown at the end of onboarding. */
 export type PlanItem = { id: string; title: string; platforms: PlatformId[]; format: Format; scheduledAt: WallTime; product: { name: string; color: string; shape: string } | null };

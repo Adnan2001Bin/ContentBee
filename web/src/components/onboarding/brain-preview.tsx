@@ -8,6 +8,8 @@ import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Meter } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { formatMoney } from "@/lib/format";
+import { ROLES, ROLE_LABEL, primaryOf, readableOn } from "@/lib/brand-colors";
 import { aboutText, audienceText, initialsOf } from "@/lib/onboarding";
 import { productArt } from "@/lib/product-art";
 import { languages } from "@/markets/languages";
@@ -44,8 +46,10 @@ export function BrainPreview({ className }: { className?: string }) {
   const { draft: d, data, region, owner } = useOb();
   const tones = useToneSamples();
   const { filled, pct } = brainProgress(d);
-  const c0 = d.colors[d.mainColor];
-  const c1 = d.colors.find((_, i) => i !== d.mainColor) ?? c0;
+  const c0 = primaryOf(d.palette)?.hex;
+  const c1 = d.palette.find((c) => c.role === "secondary" || c.role === "accent")?.hex ?? c0;
+  const palette = [...d.palette].sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role));
+  const logoSrc = d.logo?.src;
   const tone = tones.data?.find((t) => t.key === d.tone);
   const audience = audienceText(d, data.ages);
 
@@ -62,11 +66,12 @@ export function BrainPreview({ className }: { className?: string }) {
       <div className="relative p-5">
         <div className="shop-band" style={{ background: c0 ? `linear-gradient(120deg, color-mix(in srgb, ${c0} 26%, var(--surface)), color-mix(in srgb, ${c1} 22%, var(--surface)))` : "linear-gradient(120deg, var(--brand-tint), var(--sunken))" }} />
         <div
-          className={cn("relative mt-3.5 grid size-[60px] place-items-center rounded-[18px] font-display text-[22px] font-bold text-white shadow-[0_0_0_4px_var(--surface)]", !c0 && "border-[1.5px] border-dashed border-line-strong bg-sunken text-faint")}
-          style={c0 ? { background: c0 } : undefined}
+          className={cn("relative mt-3.5 grid size-[60px] place-items-center overflow-hidden rounded-[18px] font-display text-[22px] font-bold shadow-[0_0_0_4px_var(--surface)]", logoSrc ? "bg-surface p-1.5 ring-1 ring-line" : !c0 && "border-[1.5px] border-dashed border-line-strong bg-sunken text-faint")}
+          style={!logoSrc && c0 ? { background: c0, color: readableOn(c0) } : undefined}
           aria-hidden
         >
-          {c0 ? initialsOf(d.name) : <ImageIcon className="size-5" />}
+          {/* eslint-disable-next-line @next/next/no-img-element -- local data URL from the file the owner picked */}
+          {logoSrc ? <img src={logoSrc} alt="" className="size-full object-contain" /> : c0 ? initialsOf(d.name) : <ImageIcon className="size-5" />}
         </div>
         <div className="mt-3 font-display text-[22px] leading-7 font-semibold tracking-[-0.01em] break-words">{d.name.trim() || <span className="text-muted-foreground">Your shop name</span>}</div>
         <div className="text-sm text-muted-foreground">
@@ -89,7 +94,9 @@ export function BrainPreview({ className }: { className?: string }) {
       </div>
       <Row label="Colours and tone" done={filled.brand} wait="Waiting for step 2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-1.5">{d.colors.map((c) => <span key={c} className="size-7 rounded-lg shadow-[inset_0_0_0_1px_rgb(0_0_0/.08)]" style={{ background: c }} />)}</div>
+          <div className="flex gap-1.5" aria-label="Brand colours">
+            {palette.map((c) => <span key={c.hex} title={`${ROLE_LABEL[c.role]} ${c.hex}`} className={cn("size-7 rounded-lg shadow-[inset_0_0_0_1px_rgb(0_0_0/.08)]", c.role === "primary" && "ring-2 ring-ink ring-offset-2 ring-offset-surface")} style={{ background: c.hex }} />)}
+          </div>
           {d.tone && <Badge tone="brand">{TONE_ICONS[d.tone]}{d.tone}</Badge>}
         </div>
         {tone && sampleLangs(tone.samples, d.captions).map((l) => (
@@ -97,14 +104,25 @@ export function BrainPreview({ className }: { className?: string }) {
         ))}
       </Row>
       <Row label="Products" done={filled.prods} wait="Waiting for step 3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-1.5">
-            {d.products.filter((p) => p.shape).slice(0, 4).map((p) => (
-              // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
-              <img key={p.key} src={productArt({ id: p.key, color: p.color, shape: p.shape as string, tags: p.tags })} alt="" className="size-11 rounded-[10px] object-cover" />
-            ))}
-          </div>
-          <span className="text-sm text-muted-foreground">{d.products.length} {d.products.length === 1 ? "product" : "products"}</span>
+        <ul className="flex flex-col gap-2" aria-label="Products">
+          {d.products.slice(0, 3).map((p) => {
+            const src = p.images[0]?.src ?? (p.shape ? productArt({ id: p.key, color: p.color, shape: p.shape, tags: p.tags }) : null);
+            return (
+              <li key={p.key} className="flex items-center gap-2.5 text-sm">
+                {/* eslint-disable-next-line @next/next/no-img-element -- owner's photo or generated art */}
+                {src ? <img src={src} alt="" className="size-9 shrink-0 rounded-[9px] object-cover" /> : <span className="size-9 shrink-0 rounded-[9px] bg-sunken" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{p.analyzing ? "Reading the photo…" : p.name.trim() || "Unnamed product"}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{p.category || "No category"}</span>
+                </span>
+                <span className={cn("text-xs tabular-nums", p.price == null ? "text-warn-ink" : "text-ink-2")}>{p.price == null ? "No price" : formatMoney(p.price, { currency: region.currency, locale: region.locale })}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-2 text-xs text-muted-foreground">
+          {d.products.length} {d.products.length === 1 ? "product" : "products"} · {d.products.reduce((n, p) => n + p.images.length, 0)} photos
+          {d.products.length > 3 && ` · ${d.products.length - 3} more`}
         </div>
       </Row>
       <Row label="Accounts" done={filled.acc} wait="Waiting for step 4">

@@ -16,7 +16,7 @@ export function Avatar({ name, initials, color, size = "md", className }: { name
         size === "lg" && "size-11 text-[15px]",
         className
       )}
-      style={{ background: color }}
+      style={{ background: `color-mix(in oklab, ${color} 82%, black)` }}
     >
       {initials}
     </span>
@@ -35,7 +35,7 @@ export function WorkspaceLogo({ initials, color, size = "md", className }: { ini
         size === "md" && "size-8 rounded-[9px] text-[13px]",
         className
       )}
-      style={{ background: color }}
+      style={{ background: `color-mix(in oklab, ${color} 82%, black)` }}
     >
       {initials}
     </span>

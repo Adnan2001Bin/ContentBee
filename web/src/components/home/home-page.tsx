@@ -54,11 +54,11 @@ export function HomePage() {
 
   return (
     <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
-      {fmt && <div className="type-eyebrow mb-1">{fmt.longDate(fmt.nowWall)} · {fmt.time(fmt.nowWall)} {fmt.tzName()}</div>}
+      <div className="type-eyebrow mb-1">{fmt ? `${fmt.longDate(fmt.nowWall)} · ${fmt.time(fmt.nowWall)} ${fmt.tzName()}` : " "}</div>
       <PageHeader
         title={fmt ? `${greeting(fmt.hour())}${me ? `, ${me.name.split(" ")[0]}` : ""}` : "Home"}
         sub={sub}
-        actions={ws.data && fmt && <PauseControl ws={ws.data} fmt={fmt} />}
+        actions={ws.data && fmt ? <PauseControl ws={ws.data} fmt={fmt} /> : <Button variant="ghost" disabled><Pause aria-hidden />Pause</Button>}
       />
       {ob.data?.draft && !empty && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tint-2 bg-brand-tint px-4 py-3 text-sm">

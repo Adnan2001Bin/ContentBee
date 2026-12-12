@@ -17,7 +17,20 @@ type Scope = "shell" | "page";
 
 export const clone = <T,>(v: T): T => structuredClone(v);
 
+/* Public, static content (the marketing illustrations) ships with the page in the real product,
+   so it skips the fake network delay. Only reads *started* inside `instant()` are affected. */
+let instantDepth = 0;
+export function instant<T>(start: () => Promise<T>): Promise<T> {
+  instantDepth++;
+  try {
+    return start();
+  } finally {
+    instantDepth--;
+  }
+}
+
 async function wait(): Promise<void> {
+  if (instantDepth > 0) return;
   const [min, max] = useScenario.getState().delay;
   const ms = max <= 0 ? 0 : min + Math.random() * (max - min);
   if (ms > 0) await new Promise((r) => setTimeout(r, ms));

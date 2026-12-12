@@ -1,5 +1,25 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { crc32, deflateSync } from "node:zlib";
+
+/** A solid-colour PNG (a stand-in product photo). */
+function png(w: number, h: number, [r, g, b]: [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => [r, g, b][i % 3]))]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 
 /* F5 (testing.md): the full onboarding flow to the home page; home widgets show mock data. Plus axe on both pages. */
 
@@ -35,14 +55,16 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("radio", { name: /Playful/ })).toHaveAttribute("aria-checked", "true");
     await next(page).click();
 
-    // 3 · Products: the AI reads the photos; the demo catalogue keeps its prices
-    await expect(page.getByRole("heading", { level: 1, name: "Add a few products to start" })).toBeVisible();
-    await expect(main(page).getByText("Looking at the photo…")).toHaveCount(0, { timeout: 10_000 });
-    await expect(main(page).getByRole("button", { name: /^Remove / })).toHaveCount(3);
-    await main(page).getByRole("button", { name: /^Remove / }).first().click();
-    await expect(main(page).getByRole("button", { name: /^Remove / })).toHaveCount(2);
+    // 3 · Products: example photos; the AI suggests details but never prices
+    await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
+    await main(page).getByRole("button", { name: "Use example photos" }).click();
+    await expect(main(page).getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 10_000 });
+    await expect(main(page).getByRole("button", { name: /^Delete / })).toHaveCount(3);
+    await expect(main(page).getByText("Type the price. ContentBee never guesses prices.")).toHaveCount(3);
+    await main(page).getByRole("button", { name: /^Delete / }).first().click();
+    await expect(main(page).getByRole("button", { name: /^Delete / })).toHaveCount(2);
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(main(page).getByRole("button", { name: /^Remove / })).toHaveCount(3);
+    await expect(main(page).getByRole("button", { name: /^Delete / })).toHaveCount(3);
     await next(page).click();
 
     // 4 · Accounts: the official login (mock), allow, pick the Page
@@ -93,10 +115,147 @@ test.describe("onboarding", () => {
     await page.goto("/onboarding?step=2");
     await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
     await page.getByRole("button", { name: "Save and finish later" }).click();
-    await expect(page).toHaveURL(/\/app$/);
+    await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 }); // the mock save waits up to 1.2 s, then /app may compile
     await expect(page.getByText("You stopped at step 2 of 7.")).toBeVisible();
     await page.getByRole("link", { name: "Continue setup" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+  });
+
+  test("Bangla captions, product tags and a new category", async ({ page }) => {
+    await page.goto("/onboarding");
+    const langs = page.getByRole("group", { name: "Languages for your captions" });
+    // English only by default; no "coming soon" languages listed
+    await expect(langs.getByRole("button", { pressed: true })).toHaveCount(1);
+    await expect(langs.getByRole("button", { name: /English/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(langs.getByText(/soon/)).toHaveCount(0);
+    await langs.getByRole("button", { name: /বাংলা/ }).click();
+    await expect(langs.getByRole("button", { name: /বাংলা/ })).toHaveAttribute("aria-pressed", "true");
+    await next(page).click();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    await expect(main(page).locator('[lang="bn"]').first()).toContainText("টিউনিক");
+    await next(page).click();
+
+    await main(page).getByRole("button", { name: "Use example photos" }).click();
+    await expect(main(page).getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 10_000 });
+    await main(page).getByRole("button", { name: "Add a tag to Breezy Cotton Tunic" }).click();
+    await main(page).getByRole("textbox", { name: "Add a tag to Breezy Cotton Tunic" }).fill("summer");
+    await page.keyboard.press("Enter");
+    await expect(main(page).getByRole("button", { name: "summer: confirmed" })).toBeVisible();
+    await main(page).getByRole("button", { name: "Remove tag summer from Breezy Cotton Tunic" }).click();
+    await expect(main(page).getByRole("button", { name: "summer: confirmed" })).toHaveCount(0);
+
+    // searchable categories; a new one is offered to every product
+    await main(page).getByRole("button", { name: /^Category of Cotton Printed Scarf/ }).click();
+    await page.getByRole("textbox", { name: "Search or add a category" }).fill("accessories");
+    await page.getByRole("button", { name: /Add new category/ }).click();
+    await expect(main(page).getByRole("button", { name: /^Category of Cotton Printed Scarf/ })).toHaveAccessibleName("Category of Cotton Printed Scarf: Accessories");
+    await main(page).getByRole("button", { name: /^Category of Floral Maxi Dress/ }).click();
+    await page.getByRole("textbox", { name: "Search or add a category" }).fill("acc");
+    await expect(page.getByRole("option", { name: "Accessories" })).toBeVisible();
+  });
+
+  test("brand editor: logo upload, colour roles and live preview survive a refresh", async ({ page }) => {
+    await page.goto("/onboarding?step=2");
+    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    const palette = main(page).getByRole("list", { name: "Your colour palette" });
+    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveCount(1);
+
+    // a duplicate is refused, a new colour can become the one primary
+    await palette.getByRole("button", { name: /^Edit Background colour/ }).click();
+    const editor = page.getByRole("dialog", { name: "Edit brand colour" });
+    const hex = editor.getByRole("textbox", { name: "HEX value" });
+    const primaryHex = (await palette.getByRole("button", { name: /^Edit Primary colour/ }).getAttribute("aria-label"))!.slice(-7);
+    await hex.fill(primaryHex);
+    await editor.getByRole("button", { name: "Save colour" }).click();
+    await expect(editor.getByRole("alert")).toHaveText("That colour is already in your palette.");
+    await hex.fill("#0E7C6B");
+    await editor.getByRole("combobox").selectOption("primary");
+    await editor.getByRole("button", { name: "Save colour" }).click();
+    await expect(editor).toBeHidden();
+    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveAccessibleName("Edit Primary colour, #0E7C6B");
+    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveCount(1);
+    await expect(main(page).getByRole("figure", { name: "Example post in your brand colours" }).getByText("Learn more")).toHaveCSS("background-color", "rgb(14, 124, 107)");
+
+    // upload a logo: its colours come back as suggestions
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="60" height="60" fill="#F25C05"/><rect x="60" width="60" height="60" fill="#1D3557"/></svg>';
+    await page.locator('input[aria-label="Logo file"]').setInputFiles({ name: "sunrise.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
+    await expect(main(page).getByText("sunrise.svg")).toBeVisible();
+    await expect(main(page).getByText("Suggested from your logo")).toBeVisible();
+    await main(page).getByRole("button", { name: "Add #F25C05" }).click();
+    await expect(palette.getByRole("button", { name: /#F25C05$/ })).toBeVisible();
+    await main(page).getByRole("button", { name: "Dismiss #1D3557" }).click();
+    await expect(main(page).getByText("Suggested from your logo")).toBeHidden();
+
+    // logo toggle, then a refresh keeps everything
+    await main(page).getByRole("switch").click();
+    await expect(main(page).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await page.waitForTimeout(600); // autosave
+    await page.reload();
+    await expect(main(page).getByText("sunrise.svg")).toBeVisible();
+    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveAccessibleName("Edit Primary colour, #0E7C6B");
+    await expect(main(page).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+
+    // remove the logo: the upload area comes back
+    await main(page).getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(main(page).getByText("Drop your logo here or")).toBeVisible();
+  });
+
+  test("products: upload, one product from several photos, region currency, duplicate, delete, refresh", async ({ page }) => {
+    await page.goto("/onboarding");
+    // another region changes the currency used for prices
+    const country = page.getByLabel("Where do you sell?");
+    const options = await country.locator("option").count();
+    await country.selectOption({ index: options > 1 ? 1 : 0 });
+    const currency = (await main(page).getByText(/^Prices in [A-Z]{3}/).textContent())!.slice(10, 13);
+    await next(page).click();
+    await next(page).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
+    await expect(main(page).getByText("No products yet")).toBeVisible();
+    await expect(main(page).getByRole("button", { name: "Skip for now" })).toBeVisible();
+
+    // two photos of one product, plus a file that isn't a photo
+    await page.locator('input[aria-label="Product photos"]').setInputFiles([
+      { name: "tunic-front.png", mimeType: "image/png", buffer: png(40, 60, [233, 139, 176]) },
+      { name: "tunic-back.png", mimeType: "image/png", buffer: png(40, 60, [233, 139, 176]) },
+      { name: "notes.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") },
+    ]);
+    await expect(main(page).getByText("Use a JPG, PNG or WebP photo.")).toBeVisible();
+    await expect(main(page).getByText("2 of 3 photos ready")).toBeVisible();
+    // the owner says whether the photos show one product or several
+    await expect(main(page).getByRole("button", { name: "Add 2 products" })).toBeDisabled();
+    await main(page).getByRole("radio", { name: /One product/ }).click();
+    await main(page).getByRole("button", { name: "Add 1 product" }).click();
+
+    const card = main(page).getByRole("article");
+    await expect(card).toHaveCount(1);
+    await expect(card.getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 10_000 });
+    await expect(card.getByRole("list", { name: /^Photos of / }).getByRole("listitem")).toHaveCount(3); // 2 photos + add
+    await expect(card.getByText("Needs attention")).toBeVisible();
+    await expect(card.getByLabel(`Price (${currency})`)).toHaveValue("");
+    await expect(card.getByText("AI detected")).toBeVisible();
+    await card.getByLabel(`Price (${currency})`).fill("54");
+    await expect(card.getByText("Ready for review")).toBeVisible();
+
+    // more details are optional and never filled by the AI
+    await card.getByRole("button", { name: "More product details" }).click();
+    await expect(card.getByLabel("Available sizes")).toHaveValue("");
+    await expect(card.getByLabel("SKU / product code")).toHaveValue("");
+    await card.getByLabel("Available sizes").fill("S, M, L");
+
+    // duplicate, then delete the copy
+    await card.getByRole("button", { name: /^Duplicate / }).click();
+    await expect(main(page).getByRole("article")).toHaveCount(2);
+    await main(page).getByRole("button", { name: /^Delete .*\(copy\)$/ }).click();
+    await expect(main(page).getByRole("article")).toHaveCount(1);
+
+    // everything survives a refresh
+    await page.waitForTimeout(600);
+    await page.reload();
+    const again = main(page).getByRole("article");
+    await expect(again.getByLabel(`Price (${currency})`)).toHaveValue("54");
+    await expect(again.getByLabel("Available sizes")).toHaveValue("S, M, L");
+    await expect(again.getByRole("list", { name: /^Photos of / }).getByRole("listitem")).toHaveCount(3);
   });
 
   test("a refused permission connects nothing and can be tried again", async ({ page }) => {
@@ -115,8 +274,10 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
     expect(await seriousAxe(page)).toEqual([]);
     await page.goto("/onboarding?step=3");
-    await expect(page.getByRole("heading", { level: 1, name: "Add a few products to start" })).toBeVisible();
-    await expect(main(page).getByText("Looking at the photo…")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
+    expect(await seriousAxe(page)).toEqual([]);
+    await main(page).getByRole("button", { name: "Use example photos" }).click();
+    await expect(main(page).getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 10_000 });
     expect(await seriousAxe(page)).toEqual([]);
   });
 });

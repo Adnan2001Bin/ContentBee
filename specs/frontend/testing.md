@@ -26,3 +26,5 @@
 | F11 analytics | charts render from fixtures; date range filter |
 | F12 settings / billing / agency | roles restrict actions; the workspace switch changes data |
 | F13 QA | the full journey e2e (sign up → onboarding → plan → approve → publish → analytics) |
+
+**F13 QA suites:** `e2e/journey.spec.ts` (the whole journey), `e2e/qa.spec.ts` (22 pages at 1440/768/390: axe, no horizontal overflow, screenshots in `test-results/responsive`). To run e2e while your own dev server uses the `.next` lock, point Playwright at it with a config that sets `baseURL` to your server and `webServer: undefined`.

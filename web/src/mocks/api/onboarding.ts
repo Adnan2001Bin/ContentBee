@@ -1,13 +1,15 @@
 /* Mock onboarding: business-type starters, AI tone samples, the accounts each platform's official login returns,
    save-and-finish-later, the first plan and finishing setup. */
 import { aboutText, audienceText, initialsOf } from "@/lib/onboarding";
+import { primaryOf, type ColorRole } from "@/lib/brand-colors";
+import { colorName, describe, materialGuess, productType } from "@/lib/product-ai";
 import { formatMoney } from "@/lib/format";
 import { createMockAdapter } from "@/platforms/mock/adapter";
 import { registry } from "@/platforms/registry";
 import type { ConnectedAccount, Format, PlatformAdapter, PlatformId } from "@/platforms/types";
 import * as F from "../data";
-import { addAudit, getDb, nowWall } from "../state";
-import type { BusinessStarter, Captions, OnboardingDraft, PlanItem, StarterProduct } from "../types";
+import { addAudit, commit, getDb, nowWall } from "../state";
+import type { BusinessStarter, Captions, DraftLogo, OnboardingDraft, PlanItem, StarterProduct } from "../types";
 import { ApiError, authWrite, read, write } from "./core";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
@@ -53,10 +55,10 @@ const starter = (id: string) => {
 
 /* Sample captions per tone. The demo business has hand-written ones; other types fill a template with their product. */
 const TONE_TEMPLATES: Record<string, (k: Starter, name: string, price: string) => Captions> = {
-  Friendly: (k, n, pr) => ({ en: `${k.emoji} New ${n} is here! ${k.hook?.en}. Only ${pr}!`, es: `${k.emoji} ¡Ya llegó ${n}! ${k.hook?.es}. ¡Solo ${pr}!` }),
-  Elegant: (k, n, pr) => ({ en: `Introducing ${n}. ${k.hook?.en}. ${pr}.`, es: `Presentamos ${n}. ${k.hook?.es}. ${pr}.` }),
-  Playful: (k, n, pr) => ({ en: `Guess what’s new? ${n} ${k.emoji} ${k.hook?.en}. ${pr}!`, es: `¿Adivina qué hay de nuevo? ${n} ${k.emoji} ${k.hook?.es}. ¡${pr}!` }),
-  Professional: (k, n, pr) => ({ en: `${n}. ${k.facts?.en}. ${pr}.`, es: `${n}. ${k.facts?.es}. ${pr}.` }),
+  Friendly: (k, n, pr) => ({ en: `${k.emoji} New ${n} is here! ${k.hook?.en}. Only ${pr}!`, es: `${k.emoji} ¡Ya llegó ${n}! ${k.hook?.es}. ¡Solo ${pr}!`, bn: `${k.emoji} নতুন ${n} এসে গেছে! ${k.hook?.bn ?? k.hook?.en}। মাত্র ${pr}!` }),
+  Elegant: (k, n, pr) => ({ en: `Introducing ${n}. ${k.hook?.en}. ${pr}.`, es: `Presentamos ${n}. ${k.hook?.es}. ${pr}.`, bn: `পরিচয় করিয়ে দিচ্ছি ${n}। ${k.hook?.bn ?? k.hook?.en}। ${pr}।` }),
+  Playful: (k, n, pr) => ({ en: `Guess what’s new? ${n} ${k.emoji} ${k.hook?.en}. ${pr}!`, es: `¿Adivina qué hay de nuevo? ${n} ${k.emoji} ${k.hook?.es}. ¡${pr}!`, bn: `বলো তো নতুন কী? ${n} ${k.emoji} ${k.hook?.bn ?? k.hook?.en}। ${pr}!` }),
+  Professional: (k, n, pr) => ({ en: `${n}. ${k.facts?.en}. ${pr}.`, es: `${n}. ${k.facts?.es}. ${pr}.`, bn: `${n}। ${k.facts?.bn ?? k.facts?.en}। ${pr}।` }),
 };
 
 function toneSamples(starterId: string, country: string): ToneSample[] {
@@ -176,18 +178,28 @@ function finish(d: OnboardingDraft) {
     city: d.city.trim(),
     about: aboutText(d),
     audience: audienceText(d, db.onboarding.ages),
-    color: d.colors[d.mainColor] ?? ws.color,
+    color: primaryOf(d.palette)?.hex ?? ws.color,
   });
   if (region) ws.region = { ...region };
   if (d.captions.length) ws.languages = { ...ws.languages, captions: [...d.captions], default: d.captions[0] };
-  const main = d.colors[d.mainColor];
-  ws.brand = { ...ws.brand, tone: d.tone || ws.brand.tone, colors: main ? [main, ...d.colors.filter((_, i) => i !== d.mainColor)] : ws.brand.colors };
+  // The brand kit keeps colours by position: main, background, text, then the rest.
+  const order: ColorRole[] = ["primary", "background", "text", "secondary", "accent"];
+  const kit = [...d.palette].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)).map((c) => c.hex);
+  ws.brand = { ...ws.brand, tone: d.tone || ws.brand.tone, colors: kit.length ? kit.slice(0, 6) : ws.brand.colors };
+  ws.logoOnPosts = d.logoAuto ? (ws.logoOnPosts === "never" ? "corner" : ws.logoOnPosts) : "never";
   for (const [pid, mode] of Object.entries(d.modes)) if (mode) ws.modes[pid as PlatformId] = mode;
   const owner = db.members.find((m) => m.role === "owner") ?? db.members[0];
   if (d.telegram) owner.telegramLinked = true;
   for (const p of d.products) {
     if (p.catalogueId || !p.name.trim()) continue;
-    db.products.unshift({ id: `p-${p.key}`, name: p.name.trim(), category: p.category, price: p.price ?? 0, sizes: "", stock: 0, color: p.color, shape: p.shape ?? "box", tags: p.confirmed });
+    db.products.unshift({
+      id: `p-${p.key}`, name: p.name.trim(), category: p.category, price: p.price ?? 0, sizes: p.sizes.trim(),
+      // stock counts are never guessed: "in stock" without a number is kept as available
+      stock: p.availability === "out" ? 0 : p.availability === "low" ? 3 : p.availability ? 10 : 0,
+      color: p.color, shape: p.shape ?? "box", tags: p.tags, confirmedTags: p.confirmed,
+      description: p.description.trim(), images: p.images.map((im) => im.src).filter((s): s is string => !!s),
+      url: p.url.trim(), sku: p.sku.trim(), priceKnown: p.price != null,
+    });
   }
   db.onboardingDraft = null;
   addAudit(owner.name, "web", "Finished setting up the workspace");
@@ -203,7 +215,27 @@ export const onboardingApi = {
   analysePhotos: (starterId: string) =>
     authWrite(() => {
       const k = starter(starterId);
-      return k.products.map((p) => ({ ...p, price: k.fromCatalogue ? p.price : (null as number | null) }));
+      return k.products.map((p) => ({ ...p, price: null as number | null })); // a photo never tells the price
+    }, "We couldn't read the photos right now. Please try again."),
+  /** Uploads one product photo (mock: the small copy stays in the draft). */
+  uploadPhoto: (meta: { name: string; bytes: number }) => authWrite(() => ({ name: meta.name, uploaded: true }), "This photo didn't upload. Check your connection and retry."),
+  /** Reads uploaded product photos (AI vision, mock): name, category, type, colour, a likely material, a description and tags.
+   *  Never a price, stock, size or SKU. The mock picks this business type's example products in turn and uses the photo's real colour. */
+  recognisePhotos: (starterId: string, groups: { key: string; color: string | null }[], offset: number) =>
+    authWrite(() => {
+      const k = starter(starterId);
+      if (!k.products.length) throw new ApiError("We couldn't read the photos right now. Please try again.");
+      return groups.map((g, i) => {
+        const t = k.products[(offset + i) % k.products.length];
+        const color = g.color ?? t.color;
+        const tags = [...t.tags.slice(0, 2), colorName(color).toLowerCase()].filter((x, j, a) => a.indexOf(x) === j);
+        const material = materialGuess(t.name, t.tags);
+        return {
+          key: g.key, name: t.name, category: t.category, shape: t.shape, color, tags,
+          ai: { type: productType(t.name), colorName: colorName(color), material, fields: ["name", "category", "description", "tags"] },
+          description: describe(t.name, colorName(color), material),
+        };
+      });
     }, "We couldn't read the photos right now. Please try again."),
   /** "Save and finish later". */
   saveDraft: (d: OnboardingDraft) =>
@@ -211,6 +243,18 @@ export const onboardingApi = {
       getDb().onboardingDraft = structuredClone(d);
       return { saved: true };
     }),
+  /** Keeps the draft after every change (no toast, no delay), so a refresh or leaving the page loses nothing. */
+  autosave: async (d: OnboardingDraft) => {
+    getDb().onboardingDraft = structuredClone(d);
+    commit();
+    return { saved: true };
+  },
+  /** Stores an uploaded logo (mock: the file stays in the draft as a data URL). */
+  uploadLogo: (logo: DraftLogo) =>
+    authWrite(() => {
+      if (logo.bytes > 2 * 1024 * 1024) throw new ApiError("That file is over 2 MB. Please pick a smaller one.", "invalid");
+      return logo;
+    }, "We couldn't upload your logo right now. Please try again."),
   /** Makes the first week of posts (AI, mock). */
   firstPlan: (d: OnboardingDraft) => authWrite(() => firstPlan(d), "ContentBee couldn't make your plan right now. Your answers are saved. Please try again."),
   finish: (d: OnboardingDraft) => write(() => finish(d)),

@@ -16,14 +16,16 @@ import { api } from "@/lib/api";
 import { useClock, useMembers, useWorkspace } from "@/lib/api/hooks";
 import type { OnboardingDraft } from "@/mocks/types";
 import { BrainPreview, brainProgress } from "./brain-preview";
-import { OnboardingProvider, STEP_COUNT, fillUpTo, newDraft, useOb, type ObData } from "./context";
-import { StepBrand, StepBusiness, StepProducts } from "./steps-profile";
+import { OnboardingProvider, STEP_COUNT, fillUpTo, newDraft, upgradeDraft, useOb, type ObData } from "./context";
+import { StepBrand } from "./step-brand";
+import { StepProducts } from "./step-products";
+import { StepBusiness } from "./steps-profile";
 import { StepConnect, StepMode, StepPlan, StepTelegram } from "./steps-launch";
 
 const FOOT_NOTE: Record<number, string> = {
   1: "About 6 minutes in total",
   2: "You can change all of this later",
-  3: "Add the rest of your products later",
+  3: "Products are optional. Add more later",
   4: "Official login only",
   5: "Optional, but makes approving easy",
   6: "Last step before your plan",
@@ -41,7 +43,7 @@ export function OnboardingFlow() {
   useEffect(() => {
     if (!ready || initial || !ob.data || !ws.data) return;
     const fromUrl = Number(new URLSearchParams(window.location.search).get("step"));
-    const saved = ob.data.draft;
+    const saved = ob.data.draft ? upgradeDraft(ob.data.draft) : null;
     const base = saved ?? newDraft(ob.data as ObData, ws.data);
     const step = fromUrl >= 1 && fromUrl <= STEP_COUNT ? fromUrl : base.step;
     const k = ob.data.starters.find((s) => s.id === base.starterId) ?? ob.data.starters[0];
@@ -109,6 +111,12 @@ function Wizard() {
     onError: (e) => toast.error(e.message),
   });
 
+  // Every change is kept as a draft, so leaving or refreshing the page loses nothing.
+  useEffect(() => {
+    const t = window.setTimeout(() => void api.onboarding.autosave(d), 400);
+    return () => window.clearTimeout(t);
+  }, [d]);
+
   useEffect(() => {
     const u = new URL(window.location.href);
     u.searchParams.set("step", String(step));
@@ -118,14 +126,13 @@ function Wizard() {
 
   const blocked = (n: number): boolean => {
     if (n === 1) return !d.name.trim();
-    if (n === 3) return d.products.some((p) => p.name.trim() && p.price == null);
     return false;
   };
   const goTo = (n: number) => {
     if (n < 1 || n > STEP_COUNT) return;
     if (n > step && blocked(step)) {
       setTried((t) => ({ ...t, [step]: true }));
-      toast.error(step === 1 ? "Add your business name to continue" : "Type the missing prices to continue");
+      toast.error("Add your business name to continue");
       return;
     }
     setDir(n < step ? "back" : "fwd");
@@ -136,7 +143,7 @@ function Wizard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     window.setTimeout(() => top.current?.focus({ preventScroll: true }), 50);
   };
-  const skip = (step === 4 && !Object.keys(d.accounts).length) || (step === 5 && !d.telegram);
+  const skip = (step === 3 && !d.products.length) || (step === 4 && !Object.keys(d.accounts).length) || (step === 5 && !d.telegram);
   const final = step === STEP_COUNT;
 
   return (
@@ -193,7 +200,7 @@ function Wizard() {
             <div className="ob-pane" data-dir={dir}>
               {step === 1 && <StepBusiness nameError={!!tried[1] && !d.name.trim()} />}
               {step === 2 && <StepBrand />}
-              {step === 3 && <StepProducts priceErrors={!!tried[3]} />}
+              {step === 3 && <StepProducts />}
               {step === 4 && <StepConnect />}
               {step === 5 && <StepTelegram />}
               {step === 6 && <StepMode />}

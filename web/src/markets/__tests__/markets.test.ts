@@ -10,9 +10,15 @@ describe("market packs and languages", () => {
   });
 
   it("offers only caption languages from enabled packs", () => {
-    const codes = markets.captionLanguagesFor(["global", "bd"]).map((l) => l.code);
+    const codes = markets.captionLanguagesFor(["global", "in"]).map((l) => l.code);
     expect(codes).toContain("en");
-    expect(codes).not.toContain("bn");
+    expect(codes).not.toContain("hi");
+  });
+
+  it("offers Bangla captions everywhere (decision 2026-12-12)", () => {
+    const codes = markets.captionLanguagesFor(["global"]).map((l) => l.code);
+    expect(codes).toContain("bn");
+    expect(languages.get("bn").captions).toBe(true);
   });
 
   it("has English as the interface language", () => {

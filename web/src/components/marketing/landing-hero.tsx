@@ -88,7 +88,7 @@ function HeroStage() {
   const ready = q.data && !isShowcaseEmpty(q.data) ? q.data : null;
   return (
     <div className="stage" ref={ref} data-testid="hero-stage" aria-busy={q.isPending}>
-      <div className="stage-in" role="img" aria-label="ContentBee's weekly calendar, a post waiting for approval on Telegram, and the published post">
+      <div className={cn("stage-in", !ready && "stage-wait")} role="img" aria-label="ContentBee's weekly calendar, a post waiting for approval on Telegram, and the published post">
         {ready ? (
           <StagePieces d={ready} />
         ) : (
@@ -96,7 +96,7 @@ function HeroStage() {
             <div className="st-el st-win">
               <ArtPlaceholder className={cn("size-full", q.isPending && "skel")}>{q.isPending ? null : "The preview will be back soon."}</ArtPlaceholder>
             </div>
-            <div className="st-el st-phone max-md:hidden" style={{ ["--i" as string]: 1 }}>
+            <div className="st-el st-phone" style={{ ["--i" as string]: 1 }}>
               <ArtPlaceholder className={cn("h-[520px] w-[258px] rounded-[34px]", q.isPending && "skel")} />
             </div>
           </>

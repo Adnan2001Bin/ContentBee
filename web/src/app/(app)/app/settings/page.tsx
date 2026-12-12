@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { RoutePlaceholder } from "@/components/layout/route-placeholder";
+import { Suspense } from "react";
+import { SettingsPage } from "@/components/account/settings-page";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default function Page() {
-  return <RoutePlaceholder preview="settings" />;
+  return (
+    <Suspense>
+      <SettingsPage />
+    </Suspense>
+  );
 }

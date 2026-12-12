@@ -138,7 +138,7 @@ export function AutomationPage() {
                 const sup = enabled.filter((m) => m.formats.includes(f));
                 return (
                   <Chip key={f} selected={!!r.formats[f]} onClick={() => save.mutate({ formats: { ...r.formats, [f]: !r.formats[f] } })}>
-                    {r.formats[f] && <Check aria-hidden />}{FORMAT_LABEL[f]}{sup.length < enabled.length && <span className="text-[11px] opacity-70">· {sup.map((m) => m.name).join(", ")}</span>}
+                    {r.formats[f] && <Check aria-hidden />}{FORMAT_LABEL[f]}{sup.length < enabled.length && <span className="text-[11px] font-normal">· {sup.map((m) => m.name).join(", ")}</span>}
                   </Chip>
                 );
               })}

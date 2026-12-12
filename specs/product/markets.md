@@ -52,7 +52,7 @@ type MarketPack = {
 | Pack | id | Status | Adds |
 |---|---|---|---|
 | Global | `global` | **default, first release** | 7 caption languages, any product currency, international holiday calendar, card payments |
-| Bangladesh | `bd` | later, when we have clients there | Bangla captions and interface, Bangla fonts, BDT, local wallets, local holidays and research sources |
+| Bangladesh | `bd` | later, when we have clients there | Bangla interface, Bangla fonts, BDT, local wallets, local holidays and research sources (Bangla **captions** are available everywhere since 2026-12-12) |
 | India | `in` | later | Hindi captions, INR, UPI, festival calendar |
 | Gulf (Arabic) | `gulf` | later | Arabic captions, right-to-left layout, AED/SAR, regional holidays |
 

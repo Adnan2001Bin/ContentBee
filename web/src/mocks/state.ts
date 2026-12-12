@@ -124,8 +124,27 @@ function load(): MockDb | null {
 let db: MockDb | null = null;
 const listeners = new Set<() => void>();
 
+const DRAFT_KEY = "cb:ob-draft";
+const session = (): Storage | null => {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+};
+
 export function getDb(): MockDb {
-  if (!db) db = load() ?? createInitialDb();
+  if (!db) {
+    db = load() ?? createInitialDb();
+    if (!db.onboardingDraft) {
+      try {
+        const raw = session()?.getItem(DRAFT_KEY);
+        if (raw) db.onboardingDraft = JSON.parse(raw);
+      } catch {
+        /* a broken copy is ignored */
+      }
+    }
+  }
   return db;
 }
 
@@ -138,6 +157,16 @@ export function commit(): void {
     } catch {
       /* storage full or blocked: the in-memory copy still works */
     }
+  }
+  // the onboarding draft also survives a refresh of this tab
+  try {
+    const ss = session();
+    if (ss && db) {
+      if (db.onboardingDraft) ss.setItem(DRAFT_KEY, JSON.stringify(db.onboardingDraft));
+      else ss.removeItem(DRAFT_KEY);
+    }
+  } catch {
+    /* storage full or blocked */
   }
   listeners.forEach((l) => l());
 }

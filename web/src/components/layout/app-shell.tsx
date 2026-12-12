@@ -1,6 +1,9 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { Eye } from "lucide-react";
+import { useMe } from "@/lib/api/hooks";
+import { ROLES } from "@/lib/roles";
 import { useScenario } from "@/mocks/scenario";
 import { BottomNav, MoreSheet } from "./mobile-nav";
 import { Sidebar } from "./sidebar";
@@ -26,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-col">
         <Topbar onMenu={() => setMore(true)} />
         <main id="main" key={pathname} className="mx-auto w-full max-w-[1440px] flex-1 animate-page-in px-4 pt-5 pb-28 md:px-6 md:pt-7 md:pb-14 xl:px-8">
+          <RoleBanner />
           {children}
         </main>
       </div>
@@ -35,11 +39,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Members who aren't the owner see what their role allows, on every page. */
+function RoleBanner() {
+  const me = useMe().data;
+  if (!me || me.role === "owner") return null;
+  const r = ROLES.find((x) => x.id === me.role)!;
+  return (
+    <div role="status" className="mb-4 flex items-center gap-2.5 rounded-md border border-line bg-sunken px-3.5 py-2.5 text-sm">
+      <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span><b>You&apos;re signed in as {r.label}.</b> <span className="text-muted-foreground">{r.body}</span></span>
+    </div>
+  );
+}
+
 /** Page header: title + optional subtitle and actions. */
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-[1_1_18rem]">
         <h1 className="type-page-title">{title}</h1>
         {sub && <p className="mt-1 text-[15px] text-muted-foreground">{sub}</p>}
       </div>

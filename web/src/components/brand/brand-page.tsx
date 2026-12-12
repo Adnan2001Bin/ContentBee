@@ -93,23 +93,21 @@ export function BrandPage() {
             {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
           </TabsTrigger>
         </TabsList>
-        {ws.isError ? (
-          <LoadError onRetry={() => void ws.refetch()} />
-        ) : !ws.data ? (
-          <div className="grid gap-4 lg:grid-cols-12"><Skeleton className="h-80 lg:col-span-7" /><Skeleton className="h-80 lg:col-span-5" /></div>
-        ) : (
-          <>
-            <TabsContent value="profile" className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+        {(["profile", "kit", "products"] as const).map((t) => (
+          <TabsContent key={t} value={t} className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+            {ws.isError ? (
+              <LoadError onRetry={() => void ws.refetch()} />
+            ) : !ws.data ? (
+              <div className="grid gap-4 lg:grid-cols-12" aria-busy="true"><Skeleton className="h-80 lg:col-span-7" /><Skeleton className="h-80 lg:col-span-5" /></div>
+            ) : t === "profile" ? (
               <ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} />
-            </TabsContent>
-            <TabsContent value="kit" className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+            ) : t === "kit" ? (
               <KitTab key={ws.data.id} ws={ws.data} save={save} />
-            </TabsContent>
-            <TabsContent value="products" className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+            ) : (
               <ProductsTab ws={ws.data} />
-            </TabsContent>
-          </>
-        )}
+            )}
+          </TabsContent>
+        ))}
       </Tabs>
     </div>
   );

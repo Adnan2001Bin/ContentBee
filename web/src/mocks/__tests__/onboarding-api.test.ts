@@ -104,7 +104,7 @@ describe("onboarding API", () => {
     const region = regionOptions.find((r) => r.country !== getDb().workspace.region.country)!;
     const products = productsFrom(other, true);
     const d = await draft({
-      starterId: other.id, name: "Corner Bakery", city: "Somewhere", country: region.country, colors: ["#112233", "#445566"], mainColor: 1, tone: "Playful",
+      starterId: other.id, name: "Corner Bakery", city: "Somewhere", country: region.country, palette: [{ hex: "#112233", role: "secondary" }, { hex: "#445566", role: "primary" }], logoAuto: false, tone: "Playful",
       products, telegram: true, modes: { facebook: "autopilot" }, captions: ["es"],
     });
     await api.onboarding.saveDraft(d);
@@ -116,6 +116,7 @@ describe("onboarding API", () => {
     expect(ws.brand.tone).toBe("Playful");
     expect(ws.languages.default).toBe("es");
     expect(ws.modes.facebook).toBe("autopilot");
+    expect(ws.logoOnPosts).toBe("never");
     expect(getDb().members.find((m) => m.role === "owner")!.telegramLinked).toBe(true);
     expect(getDb().products.some((p) => p.name === products[0].name)).toBe(true);
     expect((await api.onboarding.get()).draft).toBeNull();

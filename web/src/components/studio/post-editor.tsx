@@ -210,10 +210,10 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       {/* header */}
       <div className="flex flex-wrap items-start gap-3">
         <Button variant="ghost" size="icon" asChild><Link href={`/app/calendar?date=${p.scheduledAt.slice(0, 10)}`} aria-label="Back to calendar"><ArrowLeft aria-hidden /></Link></Button>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 sm:flex-[1_1_min(24rem,calc(100%-3.25rem))]">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={p.status} changesRequested={p.changesRequested} />
-            {camp && <Badge tone="brand"><Megaphone aria-hidden />{camp.name}{p.step ? ` · ${p.step}` : ""}</Badge>}
+            {camp && <Badge tone="brand" className="max-w-full"><Megaphone aria-hidden /><span className="truncate">{camp.name}{p.step ? ` · ${p.step}` : ""}</span></Badge>}
             <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {fmt.when(at)}</span>
           </div>
           <h1 className="sr-only">Edit post: {title}</h1>

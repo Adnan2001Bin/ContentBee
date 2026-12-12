@@ -9,28 +9,32 @@ export const onboarding: OnboardingData = {
       key: "Friendly",
       samples: {
         en: "New cotton tunic just landed 🌿 Soft, breathable and only {price}!",
-        es: "Nueva túnica de algodón 🌿 Suave, fresca y solo {price}."
+        es: "Nueva túnica de algodón 🌿 Suave, fresca y solo {price}.",
+        bn: "নতুন সুতির টিউনিক এসে গেছে 🌿 নরম, আরামদায়ক আর মাত্র {price}!"
       }
     },
     {
       key: "Elegant",
       samples: {
         en: "Introducing the Breezy Cotton Tunic. Quiet colour, fine cotton. {price}.",
-        es: "Presentamos la Breezy Cotton Tunic. Color sereno, algodón fino. {price}."
+        es: "Presentamos la Breezy Cotton Tunic. Color sereno, algodón fino. {price}.",
+        bn: "পরিচয় করিয়ে দিচ্ছি Breezy Cotton Tunic। শান্ত রং, মিহি সুতি। {price}।"
       }
     },
     {
       key: "Playful",
       samples: {
         en: "Hot outside? Your new tunic is very chill 😎 {price}.",
-        es: "¿Hace calor? Tu nueva túnica es muy fresca 😎 {price}."
+        es: "¿Hace calor? Tu nueva túnica es muy fresca 😎 {price}.",
+        bn: "বাইরে গরম? তোমার নতুন টিউনিক একদম কুল 😎 {price}।"
       }
     },
     {
       key: "Professional",
       samples: {
         en: "Breezy Cotton Tunic. 100% cotton, sizes S–XL. {price}. Ships nationwide.",
-        es: "Breezy Cotton Tunic. 100% algodón, tallas S–XL. {price}. Envíos a todo el país."
+        es: "Breezy Cotton Tunic. 100% algodón, tallas S–XL. {price}. Envíos a todo el país.",
+        bn: "Breezy Cotton Tunic। ১০০% সুতি, সাইজ S–XL। {price}। সারা দেশে ডেলিভারি।"
       }
     }
   ],
@@ -144,11 +148,13 @@ export const onboarding: OnboardingData = {
       ],
       hook: {
         en: "Juicy, freshly made and ready in 10 minutes",
-        es: "Jugosa, recién hecha y lista en 10 minutos"
+        es: "Jugosa, recién hecha y lista en 10 minutos",
+        bn: "রসালো, টাটকা বানানো আর ১০ মিনিটে তৈরি"
       },
       facts: {
         en: "Fresh beef, brioche bun, house sauce",
-        es: "Carne fresca, pan brioche, salsa de la casa"
+        es: "Carne fresca, pan brioche, salsa de la casa",
+        bn: "টাটকা গরুর মাংস, ব্রিওশ বান, হাউস সস"
       }
     },
     {
@@ -220,11 +226,13 @@ export const onboarding: OnboardingData = {
       ],
       hook: {
         en: "Brighter skin in two weeks",
-        es: "Piel más luminosa en dos semanas"
+        es: "Piel más luminosa en dos semanas",
+        bn: "দুই সপ্তাহে উজ্জ্বল ত্বক"
       },
       facts: {
         en: "Vitamin C 15%, 30 ml, for every skin type",
-        es: "Vitamina C 15 %, 30 ml, para todo tipo de piel"
+        es: "Vitamina C 15 %, 30 ml, para todo tipo de piel",
+        bn: "ভিটামিন সি ১৫%, ৩০ মিলি, সব ধরনের ত্বকের জন্য"
       }
     },
     {
@@ -296,11 +304,13 @@ export const onboarding: OnboardingData = {
       ],
       hook: {
         en: "Leak-proof and easy to clean",
-        es: "Antigoteo y fácil de limpiar"
+        es: "Antigoteo y fácil de limpiar",
+        bn: "লিক-প্রুফ আর সহজে পরিষ্কার করা যায়"
       },
       facts: {
         en: "700 ml, mixing ball, dishwasher safe",
-        es: "700 ml, bola mezcladora, apto para lavavajillas"
+        es: "700 ml, bola mezcladora, apto para lavavajillas",
+        bn: "৭০০ মিলি, মিক্সিং বল, ডিশওয়াশারে ধোয়া যায়"
       }
     },
     {
@@ -364,11 +374,13 @@ export const onboarding: OnboardingData = {
       posts: ["Deal of the day", "Unboxing", "How to choose", "Customer setup", "New arrival", "Tech tip", "Weekend deal"],
       hook: {
         en: "40 hours of battery and noise cancelling",
-        es: "40 horas de batería y cancelación de ruido"
+        es: "40 horas de batería y cancelación de ruido",
+        bn: "৪০ ঘণ্টা ব্যাটারি আর নয়েজ ক্যানসেলিং"
       },
       facts: {
         en: "Bluetooth 5.3, 40 h battery, 1-year warranty",
-        es: "Bluetooth 5.3, 40 h de batería, 1 año de garantía"
+        es: "Bluetooth 5.3, 40 h de batería, 1 año de garantía",
+        bn: "ব্লুটুথ ৫.৩, ৪০ ঘণ্টা ব্যাটারি, ১ বছরের ওয়ারেন্টি"
       }
     },
     {
@@ -440,11 +452,13 @@ export const onboarding: OnboardingData = {
       ],
       hook: {
         en: "Hand-poured and burns for 40 hours",
-        es: "Hecha a mano y dura 40 horas"
+        es: "Hecha a mano y dura 40 horas",
+        bn: "হাতে ঢালা, জ্বলে ৪০ ঘণ্টা"
       },
       facts: {
         en: "Soy wax, cotton wick, 40 h burn time",
-        es: "Cera de soja, mecha de algodón, 40 h de duración"
+        es: "Cera de soja, mecha de algodón, 40 h de duración",
+        bn: "সয়া মোম, সুতির সলতে, ৪০ ঘণ্টা জ্বলে"
       }
     }
   ]

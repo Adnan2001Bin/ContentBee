@@ -1,6 +1,6 @@
 import type { Language, LanguageCode } from "./types";
 
-/* Language registry. First release: interface in English only; captions in 7 languages.
+/* Language registry. First release: interface in English only; captions in 8 languages (Bangla added 2026-12-12).
    Languages that need their own script, fonts or right-to-left layout come with a market pack. */
 const LANGUAGES: Language[] = [
   { code: "en", name: "English", native: "English", captions: true, ui: true },
@@ -10,7 +10,7 @@ const LANGUAGES: Language[] = [
   { code: "pt", name: "Portuguese", native: "Português", captions: true, ui: false },
   { code: "it", name: "Italian", native: "Italiano", captions: true, ui: false },
   { code: "nl", name: "Dutch", native: "Nederlands", captions: true, ui: false },
-  { code: "bn", name: "Bangla", native: "বাংলা", captions: false, ui: false, pack: "bd" },
+  { code: "bn", name: "Bangla", native: "বাংলা", captions: true, ui: false },
   { code: "hi", name: "Hindi", native: "हिन्दी", captions: false, ui: false, pack: "in" },
   { code: "ar", name: "Arabic", native: "العربية", captions: false, ui: false, rtl: true, pack: "gulf" },
 ];

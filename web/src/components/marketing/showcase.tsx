@@ -14,24 +14,8 @@ import type { ContentItem, Product, Workspace } from "@/mocks/types";
 import { POST_STATUS_META } from "@/components/post/status-badge";
 import { PlatformStack } from "@/components/platform/platform-icon";
 
-export async function loadShowcase() {
-  const [clock, workspace, members, products, posts, accounts, research, analytics, video, automation] = await Promise.all([
-    api.clock.now(),
-    api.workspace.get(),
-    api.members.list(),
-    api.products.list(),
-    api.posts.list(),
-    api.accounts.list(),
-    api.research.get(),
-    api.analytics.get(),
-    api.video.get(),
-    api.automation.get(),
-  ]);
-  // The post the illustrations follow: the next one waiting for approval, with a product picture.
-  const hero = posts.find((p) => p.status === "review" && p.productId && p.score) ?? posts.find((p) => p.productId) ?? posts[0];
-  const checks = hero ? await api.posts.qualityChecks(hero.id) : [];
-  return { clock, workspace, members, products, posts, accounts, research, analytics, video, automation, hero, checks };
-}
+/** Public static content: arrives without a network wait (see `api.marketing.showcase`). */
+export const loadShowcase = () => api.marketing.showcase();
 
 export type Showcase = Awaited<ReturnType<typeof loadShowcase>>;
 

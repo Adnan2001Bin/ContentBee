@@ -12,7 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { useClock, useWorkspace } from "@/lib/api/hooks";
+import { NativeSelect } from "@/components/ui/native-select";
+import { api } from "@/lib/api";
+import { useClock, useMe, useMembers, useWorkspace } from "@/lib/api/hooks";
+import { roleLabel } from "@/lib/roles";
 import { BRAND_PRESETS } from "@/lib/brand";
 import { formatLongDate, formatTime, wallTimeToInstant } from "@/lib/format";
 import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
@@ -25,7 +28,7 @@ export const SHOW_SCENARIO_PANEL = process.env.NODE_ENV !== "production" || proc
 /** Shell data (workspace, counts, notifications) is never forced, so it isn't reset when the forced state changes. */
 const isShellQuery = (q: Query) => {
   const [k, sub] = q.queryKey as [string, unknown];
-  return k === "clock" || k === "workspace" || k === "clients" || k === "notifications" || (k === "posts" && sub === "counts");
+  return k === "clock" || k === "workspace" || k === "clients" || k === "me" || k === "notifications" || (k === "posts" && sub === "counts");
 };
 
 const FORCED: { value: ForcedState; label: string }[] = [
@@ -48,6 +51,8 @@ function Panel() {
   const { resolvedTheme, setTheme } = useTheme();
   const ws = useWorkspace();
   const clock = useClock();
+  const me = useMe();
+  const members = useMembers();
   const [persist, setPersistState] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
   useEffect(() => setPersistState(isPersistOn()), []);
@@ -174,6 +179,27 @@ function Panel() {
             <Row label="Dark theme" htmlFor="sc-dark">
               <Switch id="sc-dark" checked={resolvedTheme === "dark"} onCheckedChange={(on) => setTheme(on ? "dark" : "light")} />
             </Row>
+          </Section>
+
+          <Section title="Signed in as">
+            <NativeSelect
+              aria-label="Signed in as"
+              value={me.data?.id ?? ""}
+              onChange={async (e) => {
+                try {
+                  const m = await api.session.signInAs(e.target.value);
+                  await qc.resetQueries();
+                  toast.success(`Signed in as ${m.name} (${roleLabel(m.role)}).`);
+                } catch (err) {
+                  toast.error((err as Error).message);
+                }
+              }}
+            >
+              {(members.data ?? []).filter((m) => !m.invited).map((m) => (
+                <option key={m.id} value={m.id}>{m.name} · {roleLabel(m.role)}</option>
+              ))}
+            </NativeSelect>
+            <p className="mt-1.5 text-xs text-muted-foreground">Try the app as an approver, editor or viewer. The API refuses what their role can&apos;t do.</p>
           </Section>
 
           <Section title="Demo data">
