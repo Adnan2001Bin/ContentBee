@@ -8,7 +8,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
-import type { Captions, ContentItem, PostVersion, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
+import type { Captions, ContentItem, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 import { bestFreeHour, bestGrid, ideaPost } from "./planning";
 
@@ -25,6 +25,8 @@ export type PostDraft = {
   platforms: PlatformId[];
   versions: Partial<Record<PlatformId, PostVersion>>;
   scheduledAt: WallTime;
+  /** Photos picked in the studio (upload or library); [] = back to the AI image. Missing = unchanged. */
+  media?: ProductImage[];
 };
 
 function apply(p: ContentItem, d: PostDraft) {
@@ -36,6 +38,7 @@ function apply(p: ContentItem, d: PostDraft) {
   p.platforms = d.platforms;
   p.versions = d.versions;
   p.scheduledAt = d.scheduledAt;
+  if (d.media) p.media = d.media.length ? d.media : undefined;
   const first = d.versions[d.platforms[0]];
   if (first) p.captions = { ...first.captions };
 }

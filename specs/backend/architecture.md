@@ -43,6 +43,7 @@ contentbee/                      pnpm workspace
 │  │   ├─ markets/              market packs, languages, holidays
 │  │   └─ rules/                quality.ts, automation.ts, campaign-plan.ts, roles.ts, region.ts, format.ts, publish steps
 │  ├─ db/                       Drizzle schema, migrations, repositories, seed, RLS helpers
+│  ├─ media/                    object storage (S3 API), sharp processing, ClamAV, cleanup (server only, B5)
 │  ├─ platforms-server/         REAL adapters (facebook, instagram), HTTP clients, recorded fixtures. Never imported by web.
 │  └─ config/                   typed env (Zod), logger, clock, ids
 ├─ infra/                       docker-compose.*.yml, Caddyfile, backup + deploy scripts

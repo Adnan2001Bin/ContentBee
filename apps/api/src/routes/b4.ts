@@ -35,7 +35,10 @@ export function b4Handlers(d: ServiceDeps): Handlers {
     "products.update": (ctx, { params, body }) => products.update(d, ws(ctx), params.id, body as In<typeof ProductPatchSchema>),
     "products.remove": (ctx, { params }) => products.remove(d, ws(ctx), params.id),
     "products.restore": (ctx, { params }) => products.restore(d, ws(ctx), params.id),
-    "products.analysePhoto": async (_ctx, { body }) => products.analysePhoto((body as In<typeof AnalysePhotoInputSchema>).n),
+    "products.analysePhoto": (ctx, { body }) => {
+      const b = body as In<typeof AnalysePhotoInputSchema>;
+      return products.analysePhoto(d, ws(ctx), b.n, b.mediaId);
+    },
 
     "settings.get": (ctx) => settings.get(d, ws(ctx)),
     "settings.setCountry": (ctx, { body }) => settings.setCountry(d, ws(ctx), (body as In<typeof SetCountryInputSchema>).country),

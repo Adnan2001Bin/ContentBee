@@ -6,6 +6,7 @@ import { buildUrl, createHttpClient } from "../real/client";
 import { modeForArea, parseApiMode, parseRealAreas } from "../real/mode";
 import { api } from "..";
 import { realApi } from "../real";
+import { activeWorkspace } from "../real/workspace-store";
 import { mockApi } from "@/mocks/api";
 
 const approve = defineRoute({
@@ -76,6 +77,46 @@ describe("composeApi", () => {
       expect(Object.keys(realApi[area]!).sort()).toEqual(Object.keys(mockApi[area]).sort());
     }
     expect(composed.posts).toBe(mockApi.posts);
+  });
+
+  it("B4 and B5 areas are real with every mock function", () => {
+    for (const area of ["products", "settings", "notifications", "audit", "regions", "plans", "onboarding", "media"] as const) {
+      expect(Object.keys(realApi[area]!).sort(), area).toEqual(Object.keys(mockApi[area]).sort());
+    }
+  });
+});
+
+describe("real media upload (B5)", () => {
+  it("starts, PUTs the file straight to storage with the signed headers, then completes", async () => {
+    activeWorkspace.set("11111111-1111-4111-8111-111111111111");
+    const asset = { id: "m1", kind: "image", status: "ready", name: "a.jpg", mime: "image/jpeg", bytes: 3, width: 1, height: 1, src: "/v1/media/m1/file?w=w", thumb: "/v1/media/m1/file?w=w&v=thumb", rejectReason: null, createdAt: "2026-04-06T10:00:00.000Z" };
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith("/v1/media/uploads")) return json(200, { media: { ...asset, status: "pending" }, upload: { url: "https://storage.test/put?sig=1", method: "PUT", headers: { "content-type": "image/jpeg" }, expiresAt: "2026-04-06T10:10:00.000Z" } });
+      if (url.startsWith("https://storage.test/")) return new Response(null, { status: 200 });
+      if (url.endsWith("/v1/media/m1/complete")) return json(200, asset);
+      return json(404, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "a.jpg", { type: "image/jpeg" });
+    const out = await realApi.media!.upload(file, "image");
+    expect(out).toMatchObject({ id: "m1", status: "ready" });
+    expect(calls.map((c) => c.url.replace(/^https?:\/\/[^/]*(?=\/v1)/, ""))).toEqual(["/v1/media/uploads", "https://storage.test/put?sig=1", "/v1/media/m1/complete"]);
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ kind: "image", name: "a.jpg", mime: "image/jpeg", bytes: 3 });
+    expect(calls[1].init).toMatchObject({ method: "PUT", headers: { "content-type": "image/jpeg" }, body: file });
+    // the storage PUT never carries our cookies or headers
+    expect(calls[1].init.credentials).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
+  it("checks type and size before uploading, and reports a failed PUT", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    await expect(realApi.media!.upload(new File(["x"], "a.gif", { type: "image/gif" }), "image")).rejects.toThrow(/JPG, PNG or WebP/);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/uploads") ? json(200, { media: { id: "m2", kind: "image", status: "pending", name: "a", mime: "image/png", bytes: 1, width: null, height: null, src: "", thumb: "", rejectReason: null, createdAt: "" }, upload: { url: "https://storage.test/x", method: "PUT", headers: {}, expiresAt: "" } }) : new Response(null, { status: 403 }))));
+    await expect(realApi.media!.upload(new File(["x"], "a.png", { type: "image/png" }), "image")).rejects.toMatchObject({ code: "network" });
+    vi.unstubAllGlobals();
   });
 });
 

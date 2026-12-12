@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   AuditEventSchema, ClientWorkspaceSchema, ClientsOverviewSchema, ExportSchema, FinishOutSchema, IdOutSchema, MemberSchema, NotificationSchema, OnboardingDraftSchema,
   OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
-  SettingsSchema, ToneSampleSchema, WorkspaceSchema,
+  SettingsSchema, ToneSampleSchema, WorkspaceSchema, MediaAssetSchema,
 } from "@contentbee/shared/contract";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
@@ -73,5 +73,26 @@ describe("mock ↔ contract parity (B4 areas)", () => {
     SavedOutSchema.parse(await mockApi.onboarding.saveDraft(draft));
     PlanItemSchema.array().parse(await mockApi.onboarding.firstPlan(draft));
     FinishOutSchema.parse(await mockApi.onboarding.finish(draft));
+  });
+});
+
+describe("mock ↔ contract parity (B5 media)", () => {
+  beforeEach(() => resetDb());
+
+  it("media: upload, list, get, remove; product photos and the brand kit logo", async () => {
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "shirt.jpg", { type: "image/jpeg" });
+    const m = MediaAssetSchema.parse(await mockApi.media.upload(file, "image"));
+    expect(m).toMatchObject({ status: "ready", name: "shirt.jpg", kind: "image" });
+    expect(MediaAssetSchema.array().parse(await mockApi.media.list("image")).map((x) => x.id)).toEqual([m.id]);
+    MediaAssetSchema.parse(await mockApi.media.get(m.id));
+    await expect(mockApi.media.upload(new File(["x"], "a.gif", { type: "image/gif" }), "image")).rejects.toThrow(/JPG, PNG or WebP/);
+
+    const img = { id: m.id, src: m.src, thumb: m.thumb, name: m.name };
+    const p = ProductSchema.parse(await mockApi.products.create({ name: "Shirt", category: "Tops", price: 5, sizes: "", stock: 2, color: "#000000", shape: "box", tags: [], images: [img] }));
+    expect(p.images).toEqual([img]);
+    const ws = WorkspaceSchema.parse(await mockApi.workspace.update({ brand: { ...(await mockApi.workspace.get()).brand, logo: img } }));
+    expect(ws.brand.logo?.id).toBe(m.id);
+    expect(IdOutSchema.parse(await mockApi.media.remove(m.id)).id).toBe(m.id);
+    expect(await mockApi.media.list()).toEqual([]);
   });
 });

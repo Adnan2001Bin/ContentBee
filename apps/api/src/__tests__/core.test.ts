@@ -6,6 +6,7 @@ import { FakeClock } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
 import { defineRoute } from "@contentbee/shared/contract";
 import { buildApp, type App } from "../app";
+import { MemoryObjectStore } from "@contentbee/media";
 import { MemoryEmailSender } from "../email";
 
 const ORIGIN = "http://app.test";
@@ -21,16 +22,16 @@ afterEach(async () => {
 describe("core API wiring", () => {
   it("refuses to start when a contract route has no handler, or a handler has no route", async () => {
     const orphan = defineRoute({ id: "orphan.route", area: "orphan", method: "GET", path: "/v1/orphan", access: "member", out: z.null(), errors: ["not_found"] });
-    await expect(buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), extra: { routes: [orphan], handlers: {} } } })).rejects.toThrow(/without a handler: orphan.route/);
-    await expect(buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), extra: { routes: [], handlers: { "ghost.route": async () => null } } } })).rejects.toThrow(/not in the contract: ghost.route/);
+    await expect(buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), store: new MemoryObjectStore(), extra: { routes: [orphan], handlers: {} } } })).rejects.toThrow(/without a handler: orphan.route/);
+    await expect(buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), store: new MemoryObjectStore(), extra: { routes: [], handlers: { "ghost.route": async () => null } } } })).rejects.toThrow(/not in the contract: ghost.route/);
   });
 
   it("needs an origin and a session secret", async () => {
-    await expect(buildApp({ config: { env: "test", logLevel: "silent" }, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender() } })).rejects.toThrow(/appOrigin/);
+    await expect(buildApp({ config: { env: "test", logLevel: "silent" }, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), store: new MemoryObjectStore() } })).rejects.toThrow(/appOrigin/);
   });
 
   it("CSRF: a change without X-CB-CSRF or from another origin is refused before it runs", async () => {
-    app = await buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender() } });
+    app = await buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), store: new MemoryObjectStore() } });
     const noHeader = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email", headers: { origin: ORIGIN }, payload: {} });
     expect(noHeader.statusCode).toBe(403);
     expect(noHeader.json().error.code).toBe("permission_denied");
@@ -41,7 +42,7 @@ describe("core API wiring", () => {
   });
 
   it("health stays public and unlimited next to the core routes", async () => {
-    app = await buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender() } });
+    app = await buildApp({ config, clock: new FakeClock(), checks: {}, core: { db, email: new MemoryEmailSender(), store: new MemoryObjectStore() } });
     expect((await app.inject("/health")).statusCode).toBe(200);
   });
 });

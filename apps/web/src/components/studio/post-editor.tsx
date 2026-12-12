@@ -35,9 +35,10 @@ import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import type { ContentItem, PostVersion, Product, Workspace } from "@contentbee/shared/types";
+import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
+import { MediaPicker } from "./media-picker";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
 
 const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
@@ -103,6 +104,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
   const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
+  const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
   const [slide, setSlide] = useState(0);
   const [pvFmt, setPvFmt] = useState<PreviewFormat | null>(null);
   const [pvDark, setPvDark] = useState(false);
@@ -135,7 +137,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const grid = analytics.data?.bestTime[plat] ?? analytics.data?.bestTime[enabled[0].id];
   const best = bestHour(grid, date);
   const at = `${date}T${pad(hour)}:00`;
-  const draft = (): PostDraft => ({ title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at });
+  const draft = (): PostDraft => ({ title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at, media });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
 
   const save = useMutation({
@@ -162,7 +164,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   });
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
-    onSuccess: (s) => { setSeed(s); toast("New background made", { description: product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> }); },
+    onSuccess: (s) => { setSeed(s); if (media.length) { setMedia([]); touch(); } toast("New background made", { description: product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -198,7 +200,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const fmts = previewFormats(m);
   const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : p.format === "reel" && fmts.includes("reel") ? "reel" : p.format === "story" && fmts.includes("story") ? "story" : fmts[0];
   const slides = p.format === "carousel" ? 3 : 1;
-  const art = studioArt({ ...p, imageSeed: seed }, products, slide);
+  // An uploaded or picked photo replaces the AI image (on the first slide of a carousel).
+  const slideArt = (i: number) => (i === 0 && media[0]?.src) || studioArt({ ...p, imageSeed: seed }, products, i);
+  const art = slideArt(slide);
   const acct = accounts.data?.find((a) => a.platform === plat);
   const len = captionLength(cap, v.hashtags);
   const max = m.text.maxCaption;
@@ -344,9 +348,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {v.ratio}</span>
           </div>
           <div className="relative overflow-hidden rounded-md bg-sunken" style={{ aspectRatio: v.ratio.replace(":", "/") }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-            <img src={art} alt={product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
-            {product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
+            {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo */}
+            <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
+            {media[0] && slide === 0 ? <Badge className="absolute top-2.5 left-2.5"><Upload aria-hidden />Your photo</Badge> : product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
             {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
           </div>
           {slides > 1 && (
@@ -354,14 +358,15 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               {Array.from({ length: slides }, (_, i) => (
                 <button key={i} type="button" aria-pressed={i === slide} aria-label={`Slide ${i + 1}`} onClick={() => setSlide(i)} className={cn("size-14 overflow-hidden rounded-sm border-2", i === slide ? "border-ink" : "border-transparent opacity-70 hover:opacity-100")}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                  <img src={studioArt({ ...p, imageSeed: seed }, products, i)} alt="" className="size-full object-cover" />
+                  <img src={slideArt(i)} alt="" className="size-full object-cover" />
                 </button>
               ))}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked}><Sparkles aria-hidden />New image</Button>
-            <Button size="sm" variant="quiet" disabled={locked} onClick={() => toast("Your files would open here", { description: "Uploads arrive with the real backend.", icon: <Upload className="size-4" /> })}><Upload aria-hidden />Upload</Button>
+            <MediaPicker disabled={locked} onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
+            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />Use the AI image</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
           </div>
           {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}

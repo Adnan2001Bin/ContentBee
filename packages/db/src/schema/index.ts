@@ -303,6 +303,8 @@ export const mediaAssets = pgTable(
     kind: text().notNull(),
     source: text().notNull(),
     storageKey: text().notNull(),
+    /** The file name the owner uploaded (shown in the library). */
+    name: text().notNull().default(""),
     mime: text().notNull(),
     bytes: bigint({ mode: "number" }).notNull().default(0),
     width: integer(),

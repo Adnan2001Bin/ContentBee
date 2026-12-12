@@ -6,6 +6,7 @@ import { serializerCompiler, validatorCompiler } from "@fastify/type-provider-zo
 import type { Redis } from "ioredis";
 import { loggerOptions, uuidv7, type Clock, type Config } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
+import { noScanner, type ObjectStore, type Scanner } from "@contentbee/media";
 import { routes, type RouteDef } from "@contentbee/shared/contract";
 import { createAuth, type Auth } from "./auth/better-auth";
 import { authRoutes } from "./auth/routes";
@@ -16,6 +17,7 @@ import { registerContract, type Handlers } from "./plugins/contract";
 import { csrfGuard } from "./plugins/csrf";
 import { b3Handlers } from "./routes/b3";
 import { b4Handlers } from "./routes/b4";
+import { b5Handlers } from "./routes/b5";
 import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
@@ -23,6 +25,10 @@ import type { ServiceDeps } from "./services/common";
 export type CoreDeps = {
   db: Db;
   email: EmailSender;
+  /** Object storage for media (S3 API; MemoryObjectStore in tests). */
+  store: ObjectStore;
+  /** Virus scan for videos (ClamAV); off by default. */
+  scanner?: Scanner;
   /** Rate-limit store shared by every API instance. Without it (unit tests) the limits are kept in memory. */
   redis?: Redis;
   /** Extra handlers and routes (tests register a probe route this way). */
@@ -56,7 +62,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   app.addHook("onSend", async (req, reply) => {
     reply.header("x-request-id", req.id);
     reply.header("x-content-type-options", "nosniff");
-    reply.header("cache-control", "no-store");
+    // Media redirects set their own (private, short); everything else is never cached.
+    if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
   });
 
   const startedAt = deps.clock.now().getTime();
@@ -84,11 +91,11 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner };
   const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
   app.auth = auth;
   await authRoutes(app, { auth, appOrigin });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...(core.extra?.handlers ?? {}) };
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
 }

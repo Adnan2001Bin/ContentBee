@@ -7,7 +7,7 @@ import type { BrandColor } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage, guessRegion } from "@contentbee/shared/rules/region-guess";
-import type { Member, OpeningHours, PlanId, Role, Workspace } from "@contentbee/shared/types";
+import type { Member, OpeningHours, PlanId, ProductImage, Role, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 
 type WorkspaceRow = workspacesRepo.WorkspaceRow;
@@ -59,7 +59,8 @@ export function nameFromEmail(email: string): string {
     .trim();
 }
 
-export function toWorkspace(w: WorkspaceRow, modes: Record<string, string>, kit: BrandKitRow | null, now: Date): Workspace {
+/** `logos`: the brand kit's logo files (read by the caller). */
+export function toWorkspace(w: WorkspaceRow, modes: Record<string, string>, kit: BrandKitRow | null, now: Date, logos: { logo?: ProductImage | null; logoDark?: ProductImage | null } = {}): Workspace {
   const region = regionOf(w);
   const openingHours = (w.openingHours ?? []) as OpeningHours[];
   const captions = w.captionLanguages.length ? w.captionLanguages : [guessCaptionLanguage({ locale: region.locale }, region)];
@@ -94,6 +95,8 @@ export function toWorkspace(w: WorkspaceRow, modes: Record<string, string>, kit:
       banned: kit?.banned ?? [],
       hashtags: kit?.hashtags ?? [],
       ctas: kit?.ctas ?? [],
+      ...(logos.logo ? { logo: logos.logo } : {}),
+      ...(logos.logoDark ? { logoDark: logos.logoDark } : {}),
     },
   };
 }

@@ -80,7 +80,7 @@ export function exportAll(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<{ filen
     const w = await workspacesRepo.getCurrent(s);
     const tz = w ? tzOf(w) : "UTC";
     const people = (await membersRepo.views(s)).map((m, i) => toMember(m, tz, i));
-    const products = (await productsRepo.list(s)).map(toProduct);
+    const products = (await productsRepo.list(s)).map((r) => toProduct(r));
     const log = (await auditRepo.list(s, 10_000)).map((a) => toAudit(a, tz));
     await audit(s, ctx, "workspace.exported", "Exported all data");
     return {

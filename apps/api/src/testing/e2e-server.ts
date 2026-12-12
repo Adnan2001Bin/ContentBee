@@ -3,12 +3,14 @@
    - The clock pinned to the demo's "now", like the mock.
    - Emails kept in memory; GET /v1/test/emails?to=…&kind=… returns the last link, so a test can follow an invite or
      reset link. That route exists only in this script.
-   Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL. */
+   - Media in the test RustFS (bucket contentbee-media-e2e, made with CORS for the web origin at start).
+   Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { FakeClock } from "@contentbee/config";
 import { createDb, migrateUp, runSeed } from "@contentbee/db";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { S3ObjectStore } from "@contentbee/media";
 import { buildApp } from "../app";
 import { MemoryEmailSender, type EmailMessage } from "../email";
 
@@ -24,11 +26,20 @@ async function main() {
   await runSeed(db.db, "demo", "test");
 
   const email = new MemoryEmailSender();
+  const store = new S3ObjectStore({
+    endpoint: process.env.E2E_S3_ENDPOINT ?? "http://localhost:9100",
+    region: "us-east-1",
+    bucket: "contentbee-media-e2e",
+    accessKeyId: "devaccess",
+    secretAccessKey: "devsecret-change-me", // the local test store's own password (infra/docker-compose.test.yml)
+    forcePathStyle: true,
+  });
+  await store.ensureBucket([appOrigin]);
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
-    core: { db: db.db, email },
+    core: { db: db.db, email, store },
   });
   app.get("/v1/test/emails", async (req, reply) => {
     const q = req.query as { to?: string; kind?: EmailMessage["kind"] };

@@ -1,7 +1,7 @@
 "use client";
 /* Add / edit a product. New products start from a photo the mock AI reads; prices are never guessed. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ImagePlus, PackageX, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ImagePlus, Loader2, PackageX, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,6 +17,8 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
 import { productError } from "@contentbee/shared/rules/brand-kit";
+import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
+import { MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
 import { postArt, productArt } from "@/lib/product-art";
 import { useMediaQuery } from "@/lib/use-media";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -66,6 +68,29 @@ function ProductForm({
     onError: (e) => toast.error(e.message),
   });
   const { mutate: readPhoto } = read;
+
+  /* photos: each one uploads on its own (real API: straight to storage, then checked and re-encoded) */
+  const photos = d.images ?? [];
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(0);
+  const addPhotos = async (files: FileList | null) => {
+    const list = Array.from(files ?? []).slice(0, Math.max(0, MAX_IMAGES - photos.length - uploading));
+    const bad = list.map((f) => mediaError("image", { type: f.type, size: f.size })).find(Boolean);
+    if (bad) return void toast.error(bad);
+    setUploading((n) => n + list.length);
+    await Promise.all(
+      list.map(async (f) => {
+        try {
+          const m = await api.media.upload(f, "image");
+          setD((x) => ({ ...x, images: [...(x.images ?? []), { id: m.id, src: m.src, thumb: m.thumb, name: m.name }] }));
+        } catch (e) {
+          toast.error(`${f.name}: ${(e as Error).message}`);
+        } finally {
+          setUploading((n) => n - 1);
+        }
+      }),
+    );
+  };
   const started = useRef(false);
   // a new product starts from a photo (once, also under Strict Mode)
   useEffect(() => {
@@ -116,9 +141,23 @@ function ProductForm({
           <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> ContentBee will not promote it. Add stock to use it in posts again.</Alert>
         )}
         <div>
-          <div className="mb-2 text-sm font-semibold">Photos</div>
-          <div className="flex gap-2.5">
-            {img ? (
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-semibold" id={`${id}-photos`}>Photos</span>
+            {photos.length > 1 && <span className="text-xs text-muted-foreground">The first photo is the main one. Click a photo to make it the main one.</span>}
+          </div>
+          <input ref={fileInput} type="file" multiple accept={MEDIA_RULES.image.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="Product photo files" onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
+          <div className="flex flex-wrap gap-2.5" role="group" aria-labelledby={`${id}-photos`}>
+            {photos.length > 0 ? (
+              photos.map((im, i) => (
+                <span key={im.id} className="group relative size-24">
+                  <button type="button" onClick={() => i > 0 && set({ images: [im, ...photos.filter((x) => x.id !== im.id)] })} aria-label={i === 0 ? `Main photo: ${im.name}` : `Make ${im.name} the main photo`} className={cn("size-24 overflow-hidden rounded-md border-2", i === 0 ? "border-ink" : "border-transparent hover:border-line-strong")}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
+                    <img src={im.thumb ?? im.src ?? ""} alt={`Photo of ${d.name || "the product"}`} className="size-full object-cover" />
+                  </button>
+                  <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => set({ images: photos.filter((x) => x.id !== im.id) })} className="absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-surface text-ink-2 shadow-xs hover:text-danger-ink"><X className="size-3.5" aria-hidden /></button>
+                </span>
+              ))
+            ) : img ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                 <img src={img} alt={`Photo of ${d.name || "the product"}`} className="size-24 rounded-md object-cover" />
@@ -132,9 +171,16 @@ function ProductForm({
                 {read.isPending ? <><Sparkles className="size-5 text-ai-ink" aria-hidden /><span className="ob-scan" aria-hidden /><span className="sr-only" role="status">Reading your photo</span></> : <ImagePlus aria-hidden />}
               </span>
             )}
-            <button type="button" onClick={() => (product ? toast("Demo: add more photos", { icon: <ImagePlus className="size-4" /> }) : readPhoto())} className="grid size-24 place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink" aria-label={product ? "Add photos" : "Use another photo"}>
-              <Plus aria-hidden />
-            </button>
+            {uploading > 0 && (
+              <span className="grid size-24 place-items-center rounded-md bg-sunken text-muted-foreground" role="status">
+                <Loader2 className="size-5 animate-spin" aria-hidden /><span className="sr-only">Uploading {uploading} {uploading === 1 ? "photo" : "photos"}</span>
+              </span>
+            )}
+            {photos.length + uploading < MAX_IMAGES && (
+              <button type="button" onClick={() => fileInput.current?.click()} className="grid size-24 place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink" aria-label="Add photos">
+                <Plus aria-hidden />
+              </button>
+            )}
           </div>
           <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />Your product is never changed in AI images. Only the background around it.</p>
         </div>
@@ -261,7 +307,7 @@ function ProductForm({
           </Button>
         )}
         <Button variant="ghost" className={cn(!product && "ml-auto")} onClick={onClose}>Cancel</Button>
-        <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending}>{product ? "Save" : "Add product"}</Button>
+        <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : "Add product"}</Button>
       </SheetFooter>
     </>
   );

@@ -1,0 +1,22 @@
+{
+  "name": "@contentbee/media",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only media: the object store (S3 API: Cloudflare R2, RustFS locally), image processing with sharp, the optional ClamAV scan and cleanup. Used by the API and the worker.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "sharp": "^0.35.6"
+  }
+}

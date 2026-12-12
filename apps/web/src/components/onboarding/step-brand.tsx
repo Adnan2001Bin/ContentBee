@@ -96,7 +96,7 @@ function LogoSection({ onColors }: { onColors: (busy: boolean) => void }) {
   const upload = useMutation({
     mutationFn: async (file: File) => {
       const read = await readLogo(file);
-      const saved = await api.onboarding.uploadLogo(read.logo);
+      const saved = await api.onboarding.uploadLogo(read.logo, file);
       return { logo: saved, colors: read.colors };
     },
     onMutate: (file) => {
@@ -119,8 +119,8 @@ function LogoSection({ onColors }: { onColors: (busy: boolean) => void }) {
   });
 
   const dark = useMutation({
-    mutationFn: async (file: File) => (await readLogo(file)).logo,
-    onSuccess: (l) => set((cur) => (cur.logo ? { logo: { ...cur.logo, darkSrc: l.src } } : {})),
+    mutationFn: async (file: File) => api.onboarding.uploadLogo((await readLogo(file)).logo, file),
+    onSuccess: (l) => set((cur) => (cur.logo ? { logo: { ...cur.logo, darkSrc: l.src, ...(l.mediaId ? { darkMediaId: l.mediaId } : {}) } } : {})),
     onError: (e) => setError(e.message),
   });
 

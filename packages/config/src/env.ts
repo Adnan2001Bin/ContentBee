@@ -23,6 +23,12 @@ const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: bool.default(false),
+  /** The address browsers use for presigned URLs when it differs from S3_ENDPOINT (e.g. the API reaches storage by a Docker name). */
+  S3_PUBLIC_ENDPOINT: z.url().optional(),
+
+  /** ClamAV (clamd) for scanning uploaded videos. Off when unset (images are always re-encoded instead). */
+  CLAMAV_HOST: z.string().min(1).optional(),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
 
   /** Signs session cookies (Better Auth). 32+ characters; required in production. Dev and tests use a fixed dev-only value. */
   AUTH_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
@@ -49,7 +55,9 @@ export type Config = {
     accessKeyId: string;
     secretAccessKey: string;
     forcePathStyle: boolean;
+    publicEndpoint: string;
   };
+  clamav?: { host: string; port: number };
   /** Session-cookie signing secret. */
   authSecret: string;
   /** ISO instant the clock is pinned to, or undefined for the real clock. */
@@ -96,7 +104,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       accessKeyId: e.S3_ACCESS_KEY_ID,
       secretAccessKey: e.S3_SECRET_ACCESS_KEY,
       forcePathStyle: e.S3_FORCE_PATH_STYLE,
+      publicEndpoint: e.S3_PUBLIC_ENDPOINT ?? e.S3_ENDPOINT,
     },
+    ...(e.CLAMAV_HOST ? { clamav: { host: e.CLAMAV_HOST, port: e.CLAMAV_PORT } } : {}),
     authSecret: e.AUTH_SECRET ?? DEV_AUTH_SECRET,
     pinnedClock: e.APP_CLOCK,
   };

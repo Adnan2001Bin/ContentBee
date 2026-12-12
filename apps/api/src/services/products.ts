@@ -1,19 +1,22 @@
 /* The business brain's products (api.md §2.3): list, read, add, change, remove with Undo, and the photo stand-in.
    Prices are in the workspace currency; a price the owner hasn't typed is stored as unknown (null), never guessed. */
-import { productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { mediaRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
 import type { Product } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
+import { readyImages, toImageRef } from "./media";
 
 type Row = productsRepo.ProductRow;
-export type ProductInput = Omit<Product, "id" | "images">;
+/** What the page sends: the product's fields, and its photos as media ids in order (first = main). */
+export type ProductInput = Omit<Product, "id" | "images"> & { images?: string[] };
 
 const GONE = "That product no longer exists.";
 
-export function toProduct(r: Row): Product {
+export function toProduct(r: Row, photos: mediaRepo.MediaRow[] = []): Product {
   return {
+    images: photos.map(toImageRef),
     id: r.id,
     name: r.name,
     category: r.category,
@@ -51,6 +54,13 @@ function check(p: Partial<ProductInput>) {
   if (p.price !== undefined && !(p.price >= 0)) throw new HttpError("invalid", "The price must be 0 or more.", { price: "min" });
 }
 
+/** Products with their photos (one query for all of them). */
+async function withPhotos(s: ScopedTx, rows: Row[]): Promise<Product[]> {
+  const photos = await mediaRepo.productPhotos(s, rows.map((r) => r.id));
+  return rows.map((r) => toProduct(r, photos.get(r.id)));
+}
+const one = async (s: ScopedTx, r: Row) => (await withPhotos(s, [r]))[0];
+
 async function found(s: ScopedTx, id: string): Promise<Row> {
   const r = await productsRepo.get(s, id);
   if (!r) throw new HttpError("not_found", GONE);
@@ -58,19 +68,21 @@ async function found(s: ScopedTx, id: string): Promise<Row> {
 }
 
 export function list(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Product[]> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => (await productsRepo.list(s)).map(toProduct));
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => withPhotos(s, await productsRepo.list(s)));
 }
 
 export function get(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => toProduct(await found(s, id)));
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => one(s, await found(s, id)));
 }
 
 export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ProductInput): Promise<Product> {
   check(input);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const images = input.images ? await readyImages(s, input.images) : [];
     const row = await productsRepo.create(s, { ...(toRow({ priceKnown: true, ...input }) as productsRepo.ProductInput), name: input.name.trim() });
+    await mediaRepo.setProductPhotos(s, row.id, images.map((m) => m.id));
     await audit(s, ctx, "product.created", `Added product “${row.name}”`, { type: "product", id: row.id });
-    return toProduct(row);
+    return one(s, row);
   });
 }
 
@@ -78,9 +90,11 @@ export function update(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, patch: 
   check(patch);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const before = await found(s, id);
-    const row = Object.keys(patch).length ? await productsRepo.update(s, id, toRow(patch)) : before;
+    const { images, ...fields } = patch;
+    if (images) await mediaRepo.setProductPhotos(s, id, (await readyImages(s, images)).map((m) => m.id));
+    const row = Object.keys(fields).length ? await productsRepo.update(s, id, toRow(fields)) : before;
     if (!row) throw new HttpError("not_found", GONE);
-    return toProduct(row);
+    return one(s, row);
   });
 }
 
@@ -97,15 +111,17 @@ export function remove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promis
 export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const live = await productsRepo.get(s, id);
-    if (live) return toProduct(live); // already back (a second Undo click)
+    if (live) return one(s, live); // already back (a second Undo click)
     const row = await productsRepo.restore(s, id);
     if (!row) throw new HttpError("not_found", GONE);
     await audit(s, ctx, "product.restored", `Restored product “${row.name}”`, { type: "product", id });
-    return toProduct(row);
+    return one(s, row);
   });
 }
 
-/** Reads a new product photo (AI stand-in until Phase 4): name, category, sizes, colour and tags. Never a price or stock. */
-export async function analysePhoto(n: number) {
+/** Reads a new product photo (AI stand-in until Phase 4): name, category, sizes, colour and tags. Never a price or stock.
+ *  With a mediaId the photo must be a ready image of this workspace (Phase 4 sends it to the vision model). */
+export async function analysePhoto(deps: ServiceDeps, ctx: WorkspaceCtx, n: number, mediaId?: string) {
+  if (mediaId) await withWorkspace(deps.db, ctx.workspaceId, (s) => readyImages(s, [mediaId]));
   return { ...F.photoSuggestions[n % F.photoSuggestions.length] };
 }

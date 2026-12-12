@@ -36,6 +36,9 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
+    // newest first: B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0002_media_name"]);
+    expect((await c.query("select 1 from information_schema.columns where table_name = 'media_assets' and column_name = 'name'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0001_security"]);
     const forced = await c.query("select count(*) from pg_class where relforcerowsecurity and relnamespace = 'public'::regnamespace");
     expect(Number(forced.rows[0].count)).toBe(0);

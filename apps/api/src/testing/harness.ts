@@ -5,6 +5,7 @@ import type { LightMyRequestResponse } from "fastify";
 import { FakeClock } from "@contentbee/config";
 import { membersRepo, seedPlans, withSystem, withWorkspace, type Db } from "@contentbee/db";
 import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@contentbee/db/testing";
+import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
 import { buildApp, type App, type CoreDeps } from "../app";
 import { MemoryEmailSender } from "../email";
 
@@ -12,9 +13,13 @@ export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
 export const PASSWORD = "correct horse battery";
 
-export type Harness = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; close: () => Promise<void> };
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; close: () => Promise<void> };
 
-export async function makeHarness(opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"] } = {}): Promise<Harness> {
+/** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
+export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner } = {},
+): Promise<Harness<S>> {
+  const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
   await withSystem(db.db, (s) => seedPlans(s));
   const email = new MemoryEmailSender();
@@ -23,13 +28,14 @@ export async function makeHarness(opts: { extra?: CoreDeps["extra"]; redis?: Cor
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET },
     clock,
     checks: {},
-    core: { db: db.db, email, ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },
+    core: { db: db.db, email, store, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },
   });
   return {
     app,
     db,
     email,
     clock,
+    store,
     close: async () => {
       await app.close();
       await db.drop();

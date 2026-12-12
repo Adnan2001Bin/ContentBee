@@ -1,6 +1,7 @@
 import { Redis } from "ioredis";
 import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/config";
 import { createDb } from "@contentbee/db";
+import { S3ObjectStore, scannerFrom } from "@contentbee/media";
 import { buildApp } from "./app";
 import { createChecks } from "./checks";
 import { ConsoleEmailSender } from "./email";
@@ -29,7 +30,12 @@ async function main() {
   // Rate-limit store: fail fast per request instead of queueing when Redis is down (rate limits then skip, see app.ts).
   const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 2000, enableOfflineQueue: false });
   redis.on("error", () => {});
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis } });
+  const store = new S3ObjectStore(config.storage);
+  // Local and staging set-up: make the bucket and let the web origin upload to it. Production's bucket (R2) is set up
+  // once by the owner (infra/README.md), and the API's key there may not manage buckets.
+  if (!config.isProduction) await store.ensureBucket([config.appOrigin]).catch((err) => log.warn({ err }, "could not set up the media bucket"));
+  const scanner = scannerFrom({ clamavHost: config.clamav?.host, clamavPort: config.clamav?.port });
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.

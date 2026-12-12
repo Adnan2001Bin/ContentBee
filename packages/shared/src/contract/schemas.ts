@@ -3,7 +3,8 @@
    Types stay the TypeScript types in ../types; a compile-time check below keeps schema and type in step. */
 import { z } from "zod";
 import { PLATFORM_IDS } from "../platforms/types";
-import type { AuditEvent, ClientWorkspace, Member, Notification, OnboardingDraft, Plan, Product, Workspace } from "../types";
+import { MEDIA_KINDS } from "../rules/media";
+import type { AuditEvent, ClientWorkspace, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, Workspace } from "../types";
 
 export const RoleSchema = z.enum(["owner", "editor", "approver", "viewer"]);
 export const InviteRoleSchema = z.enum(["editor", "approver", "viewer"]);
@@ -12,6 +13,8 @@ export const PlatformIdSchema = z.enum(PLATFORM_IDS);
 /** "YYYY-MM-DDTHH:mm" in the workspace time zone. */
 export const WallTimeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "a wall time like 2026-04-06T20:00");
 const Email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address."));
+/** A product's photos (as in onboarding): a product has at most this many. */
+const MAX_PRODUCT_IMAGES = 8;
 const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "a colour like #C2477A");
 
 export const MemberSchema = z.object({
@@ -50,6 +53,8 @@ export const BrandKitSchema = z.object({
   banned: z.array(z.string()),
   hashtags: z.array(z.string()),
   ctas: z.array(z.string()),
+  logo: z.lazy(() => ImageRefSchema).nullable().optional(),
+  logoDark: z.lazy(() => ImageRefSchema).nullable().optional(),
 });
 
 export const WorkspaceSchema = z.object({
@@ -157,6 +162,35 @@ export type _MemberOk = Assignable<Member, z.infer<typeof MemberSchema>>;
 export type _WorkspaceOk = Assignable<Workspace, z.infer<typeof WorkspaceSchema>>;
 export type _ClientOk = Assignable<ClientWorkspace, z.infer<typeof ClientWorkspaceSchema>>;
 
+/* ---------- media (B5) ---------- */
+export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional() });
+export const MediaKindSchema = z.enum(MEDIA_KINDS);
+export const MediaAssetSchema = z.object({
+  id: z.string(),
+  kind: MediaKindSchema,
+  status: z.enum(["pending", "scanning", "ready", "rejected"]),
+  name: z.string(),
+  mime: z.string(),
+  bytes: z.number().int(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  src: z.string(),
+  thumb: z.string(),
+  rejectReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+export const StartUploadInputSchema = z
+  .object({ kind: MediaKindSchema, name: z.string().trim().min(1).max(200), mime: z.string().max(100), bytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
+  .strict();
+export const StartUploadOutSchema = z.object({
+  media: MediaAssetSchema,
+  /** PUT the file's bytes here with exactly these headers (the Content-Type is part of the signature). */
+  upload: z.object({ url: z.string(), method: z.literal("PUT"), headers: z.record(z.string(), z.string()), expiresAt: z.string() }),
+});
+export const MediaListQuerySchema = z.object({ kind: MediaKindSchema.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).strict();
+/** `w`: the workspace (an <img> can't send X-Workspace). `v=thumb`: the small copy. */
+export const MediaFileQuerySchema = z.object({ w: z.uuid().optional(), v: z.enum(["thumb"]).optional() }).strict();
+
 /* =====================================================================================
    B4: business brain (products), settings, notifications, audit, regions, onboarding, public plans
    ===================================================================================== */
@@ -175,7 +209,7 @@ export const ProductSchema = z.object({
   names: z.record(z.string(), z.string()).optional(),
   promote: z.boolean().optional(),
   description: z.string().optional(),
-  images: z.array(z.string()).optional(),
+  images: z.array(ImageRefSchema).optional(),
   url: z.string().optional(),
   sku: z.string().optional(),
   priceKnown: z.boolean().optional(),
@@ -197,11 +231,13 @@ const ProductFields = z.object({
   url: z.string().max(500),
   sku: z.string().max(80),
   priceKnown: z.boolean(),
+  /** The product's photos as media ids, in order (first = main). Upload them first (media.upload). */
+  images: z.array(z.uuid()).max(MAX_PRODUCT_IMAGES),
 });
-/** A new product. Photos are not sent here: they upload as media (B5). */
-export const ProductInputSchema = ProductFields.partial({ confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true }).strict();
+/** A new product. Photos upload as media first; here they are only ids. */
+export const ProductInputSchema = ProductFields.partial({ confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, images: true }).strict();
 export const ProductPatchSchema = ProductFields.partial().strict();
-export const AnalysePhotoInputSchema = z.object({ n: z.number().int().min(0).max(1000).default(0) }).strict();
+export const AnalysePhotoInputSchema = z.object({ n: z.number().int().min(0).max(1000).default(0), mediaId: z.uuid().optional() }).strict();
 export const PhotoSuggestionSchema = z.object({ name: z.string(), category: z.string(), sizes: z.string(), color: z.string(), shape: z.string(), tags: z.array(z.string()) }).loose();
 
 const Channel = z.enum(["telegram", "email", "inapp"]);
@@ -249,7 +285,10 @@ export const PlansOutSchema = z.object({
 const Captions = z.record(z.string(), z.string());
 const BrandColorSchema = z.object({ hex: z.string(), role: z.enum(["primary", "secondary", "background", "text", "accent"]) }).loose();
 const DraftLogoSchema = z
-  .object({ name: z.string(), type: z.string(), width: z.number(), height: z.number(), bytes: z.number(), src: z.string().nullable(), transparent: z.boolean(), darkSrc: z.string().nullable().optional() })
+  .object({
+    name: z.string(), type: z.string(), width: z.number(), height: z.number(), bytes: z.number(), src: z.string().nullable(), transparent: z.boolean(),
+    darkSrc: z.string().nullable().optional(), mediaId: z.string().optional(), darkMediaId: z.string().optional(),
+  })
   .loose();
 const DraftProductSchema = z
   .object({
@@ -263,7 +302,7 @@ const DraftProductSchema = z
     shape: z.string().nullable(),
     tags: z.array(z.string()),
     confirmed: z.array(z.string()),
-    images: z.array(z.object({ id: z.string(), src: z.string().nullable(), name: z.string() }).loose()),
+    images: z.array(z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional() }).loose()),
     source: z.enum(["ai", "manual"]),
     analyzing: z.boolean().optional(),
     ai: z.object({ type: z.string(), colorName: z.string(), material: z.string().nullable(), fields: z.array(z.string()) }).nullable().optional(),
@@ -351,4 +390,5 @@ export type _ProductOk = Assignable<Product, z.infer<typeof ProductSchema>>;
 export type _NotificationOk = Assignable<Notification, z.infer<typeof NotificationSchema>>;
 export type _AuditOk = Assignable<AuditEvent, z.infer<typeof AuditEventSchema>>;
 export type _PlanOk = Assignable<Plan, z.infer<typeof PlanSchema>>;
+export type _MediaOk = Assignable<MediaAsset, z.infer<typeof MediaAssetSchema>>;
 export type _DraftOk = Assignable<OnboardingDraft, z.infer<typeof OnboardingDraftSchema>>;

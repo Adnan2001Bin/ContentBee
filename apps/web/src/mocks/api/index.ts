@@ -17,6 +17,7 @@ import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import { analyticsExtraApi } from "./analytics";
+import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
 import { addDays } from "@contentbee/shared/rules/region";
@@ -180,7 +181,8 @@ export const mockApi = {
         return { id };
       }),
     /** Reads a new product photo (AI, mock): name, category, sizes, colour and tags. The price is left for the owner. */
-    analysePhoto: (n = 0) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the real API (the demo doesn't read the photo)
+    analysePhoto: (n = 0, _mediaId?: string) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
     /** Puts a removed product back where it was (Undo). */
     restore: (product: Product, index = 0) =>
       write(() => {
@@ -191,6 +193,8 @@ export const mockApi = {
         return product;
       }),
   },
+
+  media: mediaApi,
 
   campaigns: {
     list: () => read("page", () => getDb().campaigns, () => []),
@@ -396,6 +400,7 @@ const NEEDS: Record<string, Action> = {
   "clients.create": "manage",
   "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",
   "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
+  "media.upload": "edit", "media.remove": "edit",
   "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
   "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
   "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit",

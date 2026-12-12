@@ -3,7 +3,8 @@
    Used wherever a product or post picture is shown until real uploads exist (Phase 3). */
 import { mix } from "./brand";
 
-export type ArtProduct = { id: string; color: string; shape: string; tags: string[] };
+/** `images`: the product's own photos; the first one (its small copy) is shown instead of the drawn art. */
+export type ArtProduct = { id: string; color: string; shape: string; tags: string[]; images?: { src: string | null; thumb?: string }[] };
 type ArtPost = { id: string; title: string; productId: string | null };
 
 export const SHAPES: Record<string, string> = {
@@ -55,6 +56,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** A data-URI picture of a product, drawn from its colour and shape. `bg` swaps the background (variants). */
 export function productArt(p: ArtProduct, opts: { bg?: string } = {}): string {
+  const photo = p.images?.find((im) => im.src);
+  if (photo) return photo.thumb ?? photo.src!;
   const key = p.id + p.shape + p.color + (opts.bg ?? "");
   const hit = cache.get(key);
   if (hit) return hit;

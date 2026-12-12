@@ -81,7 +81,7 @@ Manual **Retry** (`publishing.retry`) starts a new attempt on the same job (smal
 **Rate limits:** per platform token buckets in Redis (shared by all workers) sized from the manifest `limits` and the platform's response headers; when the bucket is empty the job is delayed, not failed.
 
 ## 6. Media, metrics, tokens, notifications
-- **media:** `scanning` → (MIME sniff, size, sharp re-encode with `limitInputPixels`, ClamAV for videos when enabled) → derived variants per manifest ratio and thumbnails → `ready` or `rejected` with a reason. The UI shows pending/failed states already (F13 onboarding upload with retry).
+- **media:** *(B5: the same steps run inline in `POST /v1/media/:id/complete` with `@contentbee/media`; images take well under a second. B7 moves them onto this queue, the API then answers `scanning` and the UI polls/SSE.)* `scanning` → (MIME sniff, size, sharp re-encode with `limitInputPixels`, ClamAV for videos when enabled) → derived variants per manifest ratio and thumbnails → `ready` or `rejected` with a reason. The UI shows pending/failed states already (F13 onboarding upload with retry).
 - **metrics:** windows 1 h / 24 h / 7 d, then weekly. Each `adapter.metrics()` call respects the platform bucket. Results insert `post_metrics` (unique per job+window, so repeats are harmless), then roll up (`analytics_rollups`, `best_time_grid`) in the same job. The pinned-clock e2e uses seeded metrics.
 - **tokens:** daily health check; refresh inside the warning window; a failed refresh marks `needs_reconnect` and notifies once (not daily).
 - **notify:** fan-out of one domain event to Telegram, in-app notification, SSE and email, each respecting `member_prefs` and quiet hours; failures in one channel never block another.
@@ -95,3 +95,6 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 - Worker killed at every step: after restart the job completes once, or fails once, never twice.
 - Redis flushed mid-day: the next tick restores the queue; delayed metric jobs are rebuilt.
 - Postgres failover/restart: jobs resume; no lost state.
+
+## Media cleanup (B5)
+`cleanupMedia` (`packages/media/src/cleanup.ts`) runs in the worker on a timer (first after 60 s, then hourly) until B7 moves it to a repeatable BullMQ job. It deletes, object first then row: uploads never completed after 1 day, rejected files after 7 days, removed files after 1 day, unused derived variants after 7 days, and expired public links. Files referenced by a brand kit logo, a video project or a Telegram message are never collected. Unattached ready uploads stay (they are the library).

@@ -15,6 +15,13 @@
       "when": 1797078045080,
       "tag": "0001_security",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797097152556,
+      "tag": "0002_media_name",
+      "breakpoints": true
     }
   ]
 }

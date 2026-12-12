@@ -1,6 +1,6 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
-   notifications, audit, regions, plans, onboarding.
+   notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -9,7 +9,8 @@ import { getDb, commit } from "@/mocks/state";
 import { ApiError } from "@contentbee/shared/contract";
 import type { z } from "zod";
 import type { SessionSchema } from "@contentbee/shared/contract";
-import type { AuditEvent, ClientWorkspace, Member, Notification, OnboardingDraft, PlanItem, Product, Role, Workspace } from "@contentbee/shared/types";
+import type { AuditEvent, BrandKit, ClientWorkspace, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage, Role, Workspace } from "@contentbee/shared/types";
+import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import type { NotifyPrefs, QuietHours } from "@contentbee/shared/rules/notify";
 import type { Starter, ToneSample } from "@contentbee/shared/rules/onboarding-content";
@@ -146,9 +147,17 @@ const members: MockApi["members"] = {
 /** Fields `workspace.update` accepts (the rest of Workspace changes through its own calls). */
 const PATCHABLE = ["name", "category", "color", "city", "about", "audience", "hours", "openingHours", "delivery", "ordersByInbox", "logoOnPosts", "website", "phone", "languages", "features", "brand"] as const;
 
+/** The brand kit's logos go as { id } (the media id); the rest of the kit as it is. */
+const brandBody = (b: Partial<BrandKit>) => {
+  const ref = (l: ProductImage | null | undefined) => (l === undefined ? undefined : l && { id: l.id, src: l.src, name: l.name });
+  return { ...b, ...(b.logo !== undefined ? { logo: ref(b.logo) } : {}), ...(b.logoDark !== undefined ? { logoDark: ref(b.logoDark) } : {}) };
+};
+const workspaceBody = (patch: Record<string, unknown>, keep: (k: string) => boolean) =>
+  Object.fromEntries(Object.entries(patch).filter(([k]) => keep(k)).map(([k, v]) => [k, k === "brand" && v ? brandBody(v as Partial<BrandKit>) : v]));
+
 const workspace: MockApi["workspace"] = {
   get: () => wcall<Workspace>("workspace.get"),
-  update: (patch) => wcall<Workspace>("workspace.update", { body: Object.fromEntries(Object.entries(patch).filter(([k]) => (PATCHABLE as readonly string[]).includes(k))) }),
+  update: (patch) => wcall<Workspace>("workspace.update", { body: workspaceBody(patch, (k) => (PATCHABLE as readonly string[]).includes(k)) }),
   setMode: (platform: PlatformId, mode) => wcall<Workspace>("workspace.setMode", { params: { platform }, body: { mode } }),
   pause: (until) => wcall<Workspace>("workspace.pause", { body: { until } }),
   resume: () => wcall<Workspace>("workspace.resume"),
@@ -174,9 +183,12 @@ const clients: MockApi["clients"] = {
 
 /* ---------- B4 ---------- */
 
-/** Product fields the API takes (photos upload as media in B5; the id is in the path). */
+/** Product fields the API takes (the id is in the path). Photos go as media ids, in order. */
 const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown"] as const;
-const productBody = (p: Partial<Product>) => Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && (PRODUCT_FIELDS as readonly string[]).includes(k)));
+const productBody = (p: Partial<Product>) => ({
+  ...Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && (PRODUCT_FIELDS as readonly string[]).includes(k))),
+  ...(p.images ? { images: p.images.map((im) => im.id) } : {}),
+});
 
 const products: MockApi["products"] = {
   list: () => wcall<Product[]>("products.list"),
@@ -186,12 +198,12 @@ const products: MockApi["products"] = {
   remove: (id) => wcall<{ id: string }>("products.remove", { params: { id } }),
   /** Undo: the server puts it back in its old place (the list is ordered by when it was added). */
   restore: (product) => wcall<Product>("products.restore", { params: { id: product.id } }),
-  analysePhoto: (n = 0) => wcall("products.analysePhoto", { body: { n } }) as ReturnType<MockApi["products"]["analysePhoto"]>,
+  analysePhoto: (n = 0, mediaId?: string) => wcall("products.analysePhoto", { body: { n, ...(mediaId ? { mediaId } : {}) } }) as ReturnType<MockApi["products"]["analysePhoto"]>,
 };
 
 const settings: MockApi["settings"] = {
   get: () => wcall<{ notify: NotifyPrefs; quietHours: QuietHours }>("settings.get"),
-  saveWorkspace: (patch, what) => wcall<Workspace>("workspace.update", { body: { ...Object.fromEntries(Object.entries(patch).filter(([k]) => (PATCHABLE as readonly string[]).includes(k) || k === "region")), what } }),
+  saveWorkspace: (patch, what) => wcall<Workspace>("workspace.update", { body: { ...workspaceBody(patch, (k) => (PATCHABLE as readonly string[]).includes(k) || k === "region"), what } }),
   setCountry: (country) => wcall<Workspace>("settings.setCountry", { body: { country } }),
   setNotify: (key, channel, on) => wcall<NotifyPrefs>("settings.setNotify", { body: { key, channel, on } }),
   setQuietHours: (q) => wcall<QuietHours>("settings.setQuietHours", { body: q }),
@@ -224,7 +236,35 @@ const plans: MockApi["plans"] = {
   list: () => http.call("plans.list") as ReturnType<MockApi["plans"]["list"]>,
 };
 
-const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+/* ---------- B5: media ---------- */
+
+type Started = { media: MediaAsset; upload: { url: string; method: "PUT"; headers: Record<string, string>; expiresAt: string } };
+const UPLOAD_FAILED = "The upload didn't go through. Check your connection and try again.";
+
+/** One file: a presigned PUT straight to storage, then the server checks it (type from the bytes, scan, re-encode). */
+async function uploadFile(file: File, kind: MediaKind): Promise<MediaAsset> {
+  const problem = mediaError(kind, { type: file.type, size: file.size });
+  if (problem) throw new ApiError(problem, "invalid");
+  const s = await wcall<Started>("media.start", { body: { kind, name: file.name || "file", mime: file.type, bytes: file.size } });
+  let res: Response;
+  try {
+    res = await fetch(s.upload.url, { method: s.upload.method, headers: s.upload.headers, body: file });
+  } catch {
+    throw new ApiError(UPLOAD_FAILED, "network");
+  }
+  if (!res.ok) throw new ApiError(UPLOAD_FAILED, "network");
+  return wcall<MediaAsset>("media.complete", { params: { id: s.media.id }, body: {} });
+}
+
+const media: MockApi["media"] = {
+  upload: (file, kind) => uploadFile(file, kind),
+  get: (id) => wcall<MediaAsset>("media.get", { params: { id } }),
+  list: (kind) => wcall<MediaAsset[]>("media.list", { query: { kind } }),
+  remove: (id) => wcall<{ id: string }>("media.remove", { params: { id } }),
+};
+
+const asImage = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name });
+
 type Onboarding = MockApi["onboarding"];
 
 const onboarding: Onboarding = {
@@ -232,11 +272,12 @@ const onboarding: Onboarding = {
   toneSamples: (starterId, country) => wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country } }),
   analysePhotos: (starterId) => wcall("onboarding.analysePhotos", { body: { starterId } }) as ReturnType<Onboarding["analysePhotos"]>,
   recognisePhotos: (starterId, groups, offset) => wcall("onboarding.analysePhotos", { body: { starterId, groups, offset } }) as ReturnType<Onboarding["recognisePhotos"]>,
-  /** Photos and the logo stay in the draft (small copies) until media uploads exist (B5). */
-  uploadPhoto: async (meta) => ({ name: meta.name, uploaded: true }),
-  uploadLogo: async (logo) => {
-    if (logo.bytes > MAX_LOGO_BYTES) throw new ApiError("That file is over 2 MB. Please pick a smaller one.", "invalid");
-    return logo;
+  /** Photos and the logo upload as media; the draft keeps only their ids and addresses. */
+  uploadPhoto: async (file) => asImage(await uploadFile(file, "image")),
+  uploadLogo: async (logo, file) => {
+    if (!file) return logo;
+    const m = await uploadFile(file, "logo");
+    return { ...logo, src: m.src, mediaId: m.id };
   },
   saveDraft: (d: OnboardingDraft) => wcall<{ saved: true }>("onboarding.saveDraft", { body: d }),
   autosave: (d: OnboardingDraft) => wcall<{ saved: true }>("onboarding.saveDraft", { body: d }),
@@ -249,4 +290,4 @@ const onboarding: Onboarding = {
 };
 
 export type { Starter };
-export const realApi: RealApi = { auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding };
+export const realApi: RealApi = { auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media };

@@ -1,5 +1,5 @@
 /* The workspace (api.md §2.2, core): read it, change it (autosave), posting mode per platform, pause and resume. */
-import { withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { mediaRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -9,8 +9,9 @@ import { initialsOf } from "@contentbee/shared/rules/initials";
 import type { BrandKit, OpeningHours, PublishMode, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { HttpError } from "../errors";
-import type { WorkspaceCtx } from "../plugins/contract";
+import { isUuid, type WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
+import { toImageRef } from "./media";
 import { toWorkspace, tzOf } from "./views";
 
 /** The brand kit page keeps a positional colour list; stored colours keep their role (the seed's order for new positions). */
@@ -19,7 +20,22 @@ const ROLE_ORDER: ColorRole[] = ["primary", "secondary", "background", "text", "
 export async function view(s: ScopedTx, now: Date): Promise<Workspace> {
   const w = await workspacesRepo.getCurrent(s);
   if (!w) throw new HttpError("not_found", "That workspace no longer exists.");
-  return toWorkspace(w, await workspacesRepo.modes(s), await workspacesRepo.brandKit(s), now);
+  const kit = await workspacesRepo.brandKit(s);
+  const files = await mediaRepo.getMany(s, [kit?.logoMediaId, kit?.logoDarkMediaId].filter((x): x is string => !!x));
+  const ref = (id?: string | null) => {
+    const m = id ? files.find((f) => f.id === id) : undefined;
+    return m ? toImageRef(m) : null;
+  };
+  return toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) });
+}
+
+/** A logo the brand kit may use: a ready logo or image of this workspace. null clears it. */
+async function logoId(s: ScopedTx, ref: { id: string } | null | undefined): Promise<string | null | undefined> {
+  if (ref === undefined) return undefined;
+  if (ref === null) return null;
+  const m = isUuid(ref.id) ? await mediaRepo.get(s, ref.id) : null;
+  if (!m || m.status !== "ready" || m.parentId || m.kind === "video") throw new HttpError("invalid", "That logo isn't ready yet. Upload it again.", { logo: "not_ready" });
+  return m.id;
 }
 
 export function get(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Workspace> {
@@ -106,6 +122,8 @@ export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, input: Worksp
         ...(b.banned ? { banned: b.banned } : {}),
         ...(b.hashtags ? { hashtags: b.hashtags } : {}),
         ...(b.ctas ? { ctas: b.ctas } : {}),
+        ...(b.logo !== undefined ? { logoMediaId: await logoId(s, b.logo) } : {}),
+        ...(b.logoDark !== undefined ? { logoDarkMediaId: await logoId(s, b.logoDark) } : {}),
       });
     }
 

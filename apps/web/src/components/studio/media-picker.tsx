@@ -1,0 +1,98 @@
+"use client";
+/* Studio media picker: upload a photo or pick one from the workspace's library (uploads and product photos).
+   Uploads go through api.media (real API: straight to storage, then checked and re-encoded on the server). */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ImageIcon, Images, Upload } from "lucide-react";
+import { cn } from "cn";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
+import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
+import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
+
+const LIBRARY = ["media", "library"] as const;
+export const toImageRef = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name });
+
+/** "Upload" and "Library" buttons. `onPick` gets the chosen photo. */
+export function MediaPicker({ onPick, disabled }: { onPick: (img: ProductImage) => void; disabled?: boolean }) {
+  const qc = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const upload = async (file?: File | null) => {
+    if (!file) return;
+    const bad = mediaError("image", { type: file.type, size: file.size });
+    if (bad) return void toast.error(bad);
+    setBusy(true);
+    try {
+      const m = await api.media.upload(file, "image");
+      void qc.invalidateQueries({ queryKey: LIBRARY });
+      onPick(toImageRef(m));
+      toast("Photo added", { description: "It replaces the AI image in this post.", icon: <Check className="size-4" /> });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <input ref={input} type="file" accept={MEDIA_RULES.image.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="Photo to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+      <Button size="sm" variant="quiet" disabled={disabled} loading={busy} onClick={() => input.current?.click()}><Upload aria-hidden />Upload</Button>
+      <Button size="sm" variant="quiet" disabled={disabled} onClick={() => setOpen(true)}><Images aria-hidden />Library</Button>
+      <LibraryDialog open={open} onOpenChange={setOpen} onPick={(img) => { onPick(img); setOpen(false); }} />
+    </>
+  );
+}
+
+function LibraryDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (img: ProductImage) => void }) {
+  const lib = useQuery({ queryKey: LIBRARY, queryFn: () => api.media.list("image"), enabled: open });
+  const products = useQuery({ queryKey: ["media", "product-photos"], queryFn: () => api.products.list(), enabled: open });
+  const [pick, setPick] = useState<ProductImage | null>(null);
+  // Uploaded files first, then product photos that aren't in the list already.
+  const seen = new Set<string>();
+  const items: ProductImage[] = [...(lib.data ?? []).map(toImageRef), ...(products.data ?? []).flatMap((p) => p.images ?? [])].filter((im) => !!im.src && !seen.has(im.id) && !!seen.add(im.id));
+  const loading = lib.isPending || products.isPending;
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setPick(null); }}>
+      <DialogContent className="sm:max-w-[640px]">
+        <DialogHeader>
+          <DialogTitle>Your photos</DialogTitle>
+          <DialogDescription>Photos you uploaded and your product photos.</DialogDescription>
+        </DialogHeader>
+        {loading ? (
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-md" />)}</div>
+        ) : lib.isError ? (
+          <p className="text-sm text-danger-ink" role="alert">{lib.error.message}</p>
+        ) : items.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-md bg-sunken px-4 py-10 text-center">
+            <ImageIcon className="size-6 text-muted-foreground" aria-hidden />
+            <p className="text-sm font-semibold">No photos yet</p>
+            <p className="text-xs text-muted-foreground">Upload a photo, or add photos to your products in the business brain.</p>
+          </div>
+        ) : (
+          <div role="radiogroup" aria-label="Photos" className="grid max-h-[50vh] grid-cols-3 gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-4">
+            {items.map((im) => (
+              <button key={im.id} type="button" role="radio" aria-checked={pick?.id === im.id} aria-label={im.name || "Photo"} onClick={() => setPick(im)} onDoubleClick={() => onPick(im)}
+                className={cn("relative aspect-square overflow-hidden rounded-md border-2", pick?.id === im.id ? "border-brand-600 shadow-glow" : "border-transparent hover:border-line-strong")}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
+                <img src={im.thumb ?? im.src ?? ""} alt="" className="size-full object-cover" loading="lazy" />
+                {pick?.id === im.id && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-brand-600 text-white"><Check className="size-3.5" aria-hidden /></span>}
+              </button>
+            ))}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button disabled={!pick} onClick={() => pick && onPick(pick)}>Use this photo</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

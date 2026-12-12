@@ -1,7 +1,8 @@
 /* Onboarding (api.md §2.3, B4): static content and starters, tone samples, the photo stand-ins, the draft (autosave,
    last write wins), the first week's plan and finishing setup in one transaction. The stand-ins are the same pure
    functions the mock uses (shared/rules/onboarding-content), so the demo and the real app answer alike. */
-import { onboardingRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { mediaRepo, onboardingRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { isUuid } from "../plugins/contract";
 import * as F from "@contentbee/shared/fixtures";
 import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -120,7 +121,14 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     // Colours keep their roles: main, background, text, then the rest (the kit page lists them by position).
     const order: ColorRole[] = ["primary", "background", "text", "secondary", "accent"];
     const colors: BrandColor[] = [...d.palette].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)).slice(0, 6).map((c) => ({ hex: c.hex, role: c.role }));
-    await workspacesRepo.upsertBrandKit(s, { tone: r.brand.tone, ...(colors.length ? { colors } : {}) });
+    // The uploaded logo (and its dark-background version) become the brand kit's logo.
+    const logo = await usable(s, [d.logo?.mediaId, d.logo?.darkMediaId], "logo");
+    await workspacesRepo.upsertBrandKit(s, {
+      tone: r.brand.tone,
+      ...(colors.length ? { colors } : {}),
+      ...(d.logo?.mediaId && logo.has(d.logo.mediaId) ? { logoMediaId: d.logo.mediaId } : {}),
+      ...(d.logo?.darkMediaId && logo.has(d.logo.darkMediaId) ? { logoDarkMediaId: d.logo.darkMediaId } : {}),
+    });
 
     for (const [platform, mode] of Object.entries(r.modes)) {
       const m = registry.list({ includeMock: true, statuses: ["enabled", "beta"] }).find((x) => x.id === platform);
@@ -129,10 +137,11 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
 
     // Products: the ones the owner added, and the example products they kept unless the workspace already has them.
     const have = new Set((await productsRepo.list(s)).map((p) => p.name.toLowerCase()));
-    for (const { key: _key, images: _images, availability, ...p } of r.products) {
+    for (const { key: _key, images, availability, ...p } of r.products) {
       if (have.has(p.name.toLowerCase())) continue;
       have.add(p.name.toLowerCase());
-      await productsRepo.create(s, {
+      const photos = await usable(s, (images ?? []).map((im) => im.id), "image");
+      const made = await productsRepo.create(s, {
         ...p,
         price: p.priceKnown ? p.price : null,
         priceKnown: !!p.priceKnown,
@@ -142,10 +151,20 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
         sku: p.sku ?? "",
         availability,
       });
+      // The original photos stay with the product as references for the image agent (DECISIONS 2026-12-12).
+      await mediaRepo.setProductPhotos(s, made.id, (images ?? []).map((im) => im.id).filter((id) => photos.has(id)));
     }
 
     await onboardingRepo.remove(s);
     await audit(s, ctx, "workspace.onboarded", "Finished setting up the workspace", { type: "workspace", id: ctx.workspaceId });
     return { next: "/app" as const };
   });
+}
+
+/** The uploaded files of this workspace among these ids that are ready to use (example photos and half-finished
+ *  uploads are skipped, so finishing never fails over a photo). */
+async function usable(s: ScopedTx, ids: (string | undefined)[], kind: "image" | "logo"): Promise<Set<string>> {
+  const want = ids.filter((id): id is string => isUuid(id));
+  const rows = await mediaRepo.getMany(s, want);
+  return new Set(rows.filter((m) => m.status === "ready" && !m.parentId && (kind === "logo" ? m.kind === "logo" : m.kind !== "video")).map((m) => m.id));
 }

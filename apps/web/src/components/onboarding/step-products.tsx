@@ -62,7 +62,11 @@ async function readPhoto(file: File): Promise<Photo> {
 let seq = 0;
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${++seq}`;
 
-type TrayItem = { id: string; file: File; status: "uploading" | "done" | "error"; error?: string; retry: boolean; photo?: Photo };
+/** `stored`: the uploaded photo (real API: its media id and address; the demo keeps the small copy instead). */
+type TrayItem = { id: string; file: File; status: "uploading" | "done" | "error"; error?: string; retry: boolean; photo?: Photo; stored?: ProductImage };
+
+/** The photo as the draft keeps it: the stored file's address when there is one, else the small copy read here. */
+const asImage = (stored: ProductImage, photo: Photo): ProductImage => ({ ...stored, src: stored.src ?? photo.src });
 
 /* ---------- step ---------- */
 
@@ -86,8 +90,8 @@ export function StepProducts() {
     setTray((t) => t.map((x) => (x.id === item.id ? { ...x, status: "uploading", error: undefined } : x)));
     try {
       const photo = await readPhoto(item.file);
-      await api.onboarding.uploadPhoto({ name: item.file.name, bytes: item.file.size });
-      setTray((t) => t.map((x) => (x.id === item.id ? { ...x, status: "done", photo } : x)));
+      const stored = await api.onboarding.uploadPhoto(item.file);
+      setTray((t) => t.map((x) => (x.id === item.id ? { ...x, status: "done", photo, stored } : x)));
     } catch (e) {
       setTray((t) => t.map((x) => (x.id === item.id ? { ...x, status: "error", retry: true, error: (e as Error).message } : x)));
     }
@@ -139,7 +143,7 @@ export function StepProducts() {
   const analyseTray = () => {
     const ready = tray.filter((t) => t.status === "done" && t.photo);
     if (!ready.length) return;
-    const toImage = (t: TrayItem): ProductImage => ({ id: t.id, src: t.photo!.src, name: t.file.name });
+    const toImage = (t: TrayItem): ProductImage => asImage(t.stored ?? { id: t.id, src: null, name: t.file.name }, t.photo!);
     const asOne = ready.length > 1 && grouping === "one";
     const groups = asOne ? [ready] : ready.map((t) => [t]);
     const fresh: DraftProduct[] = groups.map((g) => ({ ...manualProduct(uid("pr"), "", g[0].photo!.color ?? "#999999"), source: "ai", analyzing: true, images: g.map(toImage) }));
@@ -185,8 +189,13 @@ export function StepProducts() {
     const room = replace ? 1 : MAX_IMAGES - p.images.length;
     if (room <= 0) return toast.error(`Up to ${MAX_IMAGES} photos per product.`);
     try {
-      const photos = await Promise.all(list.slice(0, room).map(async (f) => ({ id: uid("ph"), name: f.name, ...(await readPhoto(f)) })));
-      const imgs = photos.map((ph) => ({ id: ph.id, src: ph.src, name: ph.name }));
+      const photos = await Promise.all(
+        list.slice(0, room).map(async (f) => {
+          const photo = await readPhoto(f);
+          return { ...photo, image: asImage(await api.onboarding.uploadPhoto(f), photo) };
+        }),
+      );
+      const imgs = photos.map((ph) => ph.image);
       update(p.key, (cur) => ({ images: replace ? cur.images.map((im) => (im.id === replace ? imgs[0] : im)) : [...cur.images, ...imgs] }));
       if (!replace && !p.images.length && !p.ai) {
         update(p.key, { analyzing: true });

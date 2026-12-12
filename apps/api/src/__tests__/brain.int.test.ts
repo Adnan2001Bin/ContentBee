@@ -206,7 +206,7 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
   });
 
   describe("onboarding", () => {
-    it("content and starters; the draft autosaves (last write wins) and may carry small photos over 1 MB", async () => {
+    it("content and starters; the draft autosaves (last write wins); photos are media, so a draft over 1 MB is refused", async () => {
       const me = await signUp(h.app);
       const res0 = await me.agent.get("/v1/onboarding");
       expect(res0.statusCode, res0.body.slice(0, 300)).toBe(200);
@@ -215,11 +215,13 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       expect(first.steps).toEqual(F.onboarding.steps);
       expect(first.starters.map((s) => s.id)).toEqual(F.onboarding.starters.map((s) => s.id));
       expect((await me.agent.put("/v1/onboarding/draft", onboardingDraft({ step: 1 }))).json()).toEqual({ saved: true });
-      const photo = `data:image/jpeg;base64,${"A".repeat(1_500_000)}`;
-      const big = onboardingDraft({ step: 2, name: "Second write", logo: { name: "logo.png", type: "image/png", width: 10, height: 10, bytes: 1_100_000, src: photo, transparent: true } });
-      expect((await me.agent.put("/v1/onboarding/draft", big)).statusCode).toBe(200);
+      const logo = { name: "logo.png", type: "image/png", width: 10, height: 10, bytes: 1000, src: "/v1/media/x/file", transparent: true, mediaId: "x" };
+      expect((await me.agent.put("/v1/onboarding/draft", onboardingDraft({ step: 2, name: "Second write", logo }))).statusCode).toBe(200);
       const again = OnboardingOutSchema.parse((await me.agent.get("/v1/onboarding")).json());
-      expect(again.draft).toMatchObject({ step: 2, name: "Second write", logo: { src: photo } });
+      expect(again.draft).toMatchObject({ step: 2, name: "Second write", logo: { mediaId: "x" } });
+      // B5: photos upload as media, so the draft is back to the 1 MB body limit.
+      const photo = `data:image/jpeg;base64,${"A".repeat(1_500_000)}`;
+      expect((await me.agent.put("/v1/onboarding/draft", onboardingDraft({ logo: { ...logo, src: photo } }))).statusCode).toBe(422); // too large: refused before it is read
       expect((await me.agent.put("/v1/onboarding/draft", { step: 1 })).statusCode).toBe(422);
     });
 

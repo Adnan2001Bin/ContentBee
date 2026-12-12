@@ -37,6 +37,7 @@ const BODY: Record<string, unknown> = {
   "onboarding.saveDraft": DRAFT,
   "onboarding.firstPlan": DRAFT,
   "onboarding.finish": DRAFT,
+  "media.start": { kind: "image", name: "shirt.jpg", mime: "image/jpeg", bytes: 1000 },
 };
 /** GET routes that need a query. */
 const QUERY: Record<string, string> = { "onboarding.toneSamples": "?starter=fashion&country=Spain" };
@@ -63,8 +64,9 @@ describe.skipIf(!run)("role matrix", () => {
   it("public routes answer anyone, signed in or not", async () => {
     expect(open.length).toBeGreaterThan(0);
     for (const r of open) {
-      const res = await new Agent(h.app).call(r.method, r.path);
-      expect(res.statusCode, `${r.id}: ${res.body}`).toBe(200);
+      const res = await new Agent(h.app).call(r.method, r.path.replace(":token", "x".repeat(43)));
+      // A public media link that doesn't exist (or expired) is not_found for everyone alike.
+      expect(res.statusCode, `${r.id}: ${res.body}`).toBe(r.id === "media.publicFile" ? 404 : 200);
     }
   });
 

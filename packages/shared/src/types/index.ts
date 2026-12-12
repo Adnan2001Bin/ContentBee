@@ -21,6 +21,10 @@ export type BrandKit = {
   banned: string[];
   hashtags: string[];
   ctas: string[];
+  /** The uploaded logo and its version for dark backgrounds; missing or null = drawn from the initials. To change it,
+   *  send the uploaded file's ref (its id is the media id) or null. */
+  logo?: ProductImage | null;
+  logoDark?: ProductImage | null;
 };
 
 export type OpeningHours = { label: string; open: string; close: string; isOpen: boolean };
@@ -101,7 +105,7 @@ export type Product = {
   promote?: boolean;
   /** From onboarding: what the owner reviewed, the original photos (references for the image agent), link and code. */
   description?: string;
-  images?: string[];
+  images?: ProductImage[];
   url?: string;
   sku?: string;
   /** false when the owner hasn't typed a price yet: posts don't mention one. */
@@ -188,6 +192,8 @@ export type ContentItem = {
   versions?: Partial<Record<PlatformId, PostVersion>>;
   /** Which AI background the image uses (New image steps through them). */
   imageSeed?: number;
+  /** Photos or videos the owner picked in the studio (upload or library); they replace the AI image. */
+  media?: ProductImage[];
   metrics: PostMetricsSummary | null;
 };
 
@@ -410,10 +416,30 @@ export type OnboardingDraft = {
   telegram: boolean;
   modes: Partial<Record<PlatformId, PublishMode>>;
 };
-/** An uploaded logo. src is a data URL; null means the demo logo (drawn from the initials). */
-export type DraftLogo = { name: string; type: string; width: number; height: number; bytes: number; src: string | null; transparent: boolean; darkSrc?: string | null };
-/** One product photo. src is a small data URL of the owner's photo; null means the example photo (drawn art). */
-export type ProductImage = { id: string; src: string | null; name: string };
+/** An uploaded logo. src is the stored file's address (the demo: a data URL); null means the demo logo (drawn from the initials).
+ *  mediaId / darkMediaId: the uploaded files (real API), saved to the brand kit when onboarding finishes. */
+export type DraftLogo = { name: string; type: string; width: number; height: number; bytes: number; src: string | null; transparent: boolean; darkSrc?: string | null; mediaId?: string; darkMediaId?: string };
+/** One photo of a product or a post. id is the media id (the demo: a local id); src the file's address (the demo: a small
+ *  data URL); null means the example photo (drawn art). thumb is a small copy for lists. */
+export type ProductImage = { id: string; src: string | null; name: string; thumb?: string };
+
+/** An uploaded file (specs/backend/api.md, media). Not usable until `ready`; `rejected` says why in rejectReason. */
+export type MediaAsset = {
+  id: string;
+  kind: "image" | "logo" | "video";
+  status: "pending" | "scanning" | "ready" | "rejected";
+  name: string;
+  mime: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  /** Address to show the file (signed on request; never a public bucket URL). */
+  src: string;
+  thumb: string;
+  rejectReason: string | null;
+  /** ISO instant. */
+  createdAt: string;
+};
 export type DraftProduct = {
   key: string;
   catalogueId?: string;

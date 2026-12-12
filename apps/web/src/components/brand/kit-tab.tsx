@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Settings2, Sparkles, Upload, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/misc";
@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { useProducts } from "@/lib/api/hooks";
 import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { productArt } from "@/lib/product-art";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -59,20 +60,43 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   };
   const canAdd = markets.captionLanguagesFor(ws.markets).filter((l) => !langs.captions.includes(l.code));
 
+  /* logo: uploaded as media (real API: checked and turned into a PNG on the server), then saved to the brand kit */
+  const logoInput = useRef<HTMLInputElement>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const replaceLogo = async (file?: File | null) => {
+    if (!file) return;
+    const bad = mediaError("logo", { type: file.type, size: file.size });
+    if (bad) return void toast.error(bad);
+    setLogoBusy(true);
+    try {
+      const m = await api.media.upload(file, "logo");
+      setBrandPart({ logo: { id: m.id, src: m.src, thumb: m.thumb, name: m.name } });
+      toast("Logo replaced", { icon: <Upload className="size-4" /> });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+  const logoMark = (dark: boolean) => {
+    const l = dark ? (brand.logoDark ?? brand.logo) : brand.logo;
+    const label = `${ws.name} logo on a ${dark ? "dark" : "light"} background`;
+    // eslint-disable-next-line @next/next/no-img-element -- the uploaded logo (signed address)
+    if (l?.src) return <img src={l.src} alt={label} className="max-h-16 max-w-[70%] object-contain" />;
+    return <span className={cn("grid size-16 place-items-center rounded-[18px] font-display text-2xl font-bold text-white", dark && "shadow-[0_0_0_2px_rgb(255_255_255/.15)]")} style={{ background: c[0] }} aria-label={label} role="img">{ws.initials}</span>;
+  };
+
   return (
     <div className="grid gap-4 lg:grid-cols-12">
       <TileCard
         title="Logo"
         className="lg:col-span-4"
-        action={<Button variant="quiet" size="sm" onClick={() => toast("Demo: choose a new logo file", { icon: <Upload className="size-4" /> })}><Upload aria-hidden />Replace</Button>}
+        action={<Button variant="quiet" size="sm" loading={logoBusy} onClick={() => logoInput.current?.click()}><Upload aria-hidden />Replace</Button>}
       >
+        <input ref={logoInput} type="file" accept={MEDIA_RULES.logo.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="New logo file" onChange={(e) => { void replaceLogo(e.target.files?.[0]); e.target.value = ""; }} />
         <div className="grid gap-2.5">
-          <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#FBF9F4]">
-            <span className="grid size-16 place-items-center rounded-[18px] font-display text-2xl font-bold text-white" style={{ background: c[0] }} aria-label={`${ws.name} logo on a light background`} role="img">{ws.initials}</span>
-          </div>
-          <div className="grid aspect-[16/7] place-items-center rounded-md" style={{ background: c[2] ?? "#2B2A33" }}>
-            <span className="grid size-16 place-items-center rounded-[18px] font-display text-2xl font-bold text-white shadow-[0_0_0_2px_rgb(255_255_255/.15)]" style={{ background: c[0] }} aria-label={`${ws.name} logo on a dark background`} role="img">{ws.initials}</span>
-          </div>
+          <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#FBF9F4]">{logoMark(false)}</div>
+          <div className="grid aspect-[16/7] place-items-center rounded-md" style={{ background: c[2] ?? "#2B2A33" }}>{logoMark(true)}</div>
         </div>
         <div className="mt-4 flex flex-col gap-1.5">
           <span className="text-sm font-semibold" id="logo-on-posts">Logo on post images</span>

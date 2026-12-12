@@ -2,10 +2,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { auditRepo, type Db, type ScopedTx } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
+import type { ObjectStore, Scanner } from "@contentbee/media";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
 
-export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string };
+/** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured. */
+export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string; store: ObjectStore; scanner: Scanner };
 
 /** Appends one audit row (security.md §3). `what` is the sentence the audit page shows. */
 export function audit(s: ScopedTx, ctx: Pick<WorkspaceCtx, "member">, action: string, what: string, target?: { type: string; id: string }, via: "web" | "system" = "web") {

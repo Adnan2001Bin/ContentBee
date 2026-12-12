@@ -198,7 +198,7 @@ export function finishFromDraft(
         tags: p.tags,
         confirmedTags: p.confirmed,
         description: p.description.trim(),
-        images: p.images.map((im) => im.src).filter((s): s is string => !!s),
+        images: p.images.filter((im) => !!im.src),
         url: p.url.trim(),
         sku: p.sku.trim(),
         priceKnown: p.price != null,

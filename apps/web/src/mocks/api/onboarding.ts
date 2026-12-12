@@ -9,7 +9,7 @@ import {
 import { markets } from "@contentbee/shared/markets/registry";
 import * as F from "@contentbee/shared/fixtures";
 import { addAudit, commit, getDb, nowWall } from "../state";
-import type { DraftLogo, OnboardingDraft } from "@contentbee/shared/types";
+import type { DraftLogo, OnboardingDraft, ProductImage } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 
 export type { Starter, ToneSample } from "@contentbee/shared/rules/onboarding-content";
@@ -95,6 +95,8 @@ function finish(d: OnboardingDraft) {
   return { next: "/app" as const };
 }
 
+let photoSeq = 0;
+
 export const onboardingApi = {
   /** Steps, tones, starters (with example products), the saved draft if any. */
   get: () => read("page", () => ({ ...getDb().onboarding, starters: starters(), draft: getDb().onboardingDraft }), () => ({ ...getDb().onboarding, starters: starters(), draft: null })),
@@ -102,8 +104,10 @@ export const onboardingApi = {
   toneSamples: (starterId: string, country: string) => read("page", () => toneSamples(starterId, country), () => toneSamples(starterId, country)),
   /** Reads product photos and fills in name, category and tags (AI, mock). Prices are never guessed. */
   analysePhotos: (starterId: string) => authWrite(() => analyseStarterPhotos(starter(starterId)), "We couldn't read the photos right now. Please try again."),
-  /** Uploads one product photo (mock: the small copy stays in the draft). */
-  uploadPhoto: (meta: { name: string; bytes: number }) => authWrite(() => ({ name: meta.name, uploaded: true }), "This photo didn't upload. Check your connection and retry."),
+  /** Uploads one product photo. Returns the photo as the draft keeps it (real API: the media id and its address;
+   *  mock: src null, so the page keeps its own small copy). */
+  uploadPhoto: (file: File): Promise<ProductImage> =>
+    authWrite(() => ({ id: `ph-${Date.now().toString(36)}-${++photoSeq}`, src: null, name: file.name }), "This photo didn't upload. Check your connection and retry."),
   /** Reads uploaded product photos (AI vision, mock): name, category, type, colour, a likely material, a description and tags.
    *  Never a price, stock, size or SKU. The mock picks this business type's example products in turn and uses the photo's real colour. */
   recognisePhotos: (starterId: string, groups: PhotoGroup[], offset: number) =>
@@ -124,8 +128,10 @@ export const onboardingApi = {
     commit();
     return { saved: true };
   },
-  /** Stores an uploaded logo (mock: the file stays in the draft as a data URL). */
-  uploadLogo: (logo: DraftLogo) =>
+  /** Stores an uploaded logo (mock: the file stays in the draft as a data URL; real API: uploaded as media, src and
+   *  mediaId are the stored file). `file` is the picked file. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the real API (the demo keeps the data URL)
+  uploadLogo: (logo: DraftLogo, _file?: File) =>
     authWrite(() => {
       if (logo.bytes > 2 * 1024 * 1024) throw new ApiError("That file is over 2 MB. Please pick a smaller one.", "invalid");
       return logo;

@@ -44,6 +44,11 @@ import {
   SetRoleOutSchema,
   WorkspacePatchSchema,
   WorkspaceSchema,
+  MediaAssetSchema,
+  MediaFileQuerySchema,
+  MediaListQuerySchema,
+  StartUploadInputSchema,
+  StartUploadOutSchema,
 } from "./schemas";
 
 /** Emails sent on someone's behalf (invites, resends): security.md §5. */
@@ -156,21 +161,41 @@ export const publicRoutes = [
   defineRoute({ id: "plans.list", area: "plans", method: "GET", path: "/v1/public/plans", access: "public", out: PlansOutSchema, errors: [] }),
 ] as const;
 
-/** The draft carries small photos and the logo as data URLs until media uploads exist (B5). */
-const DRAFT_BYTES = 12 * 1024 * 1024;
-
 export const onboardingRoutes = [
   defineRoute({ id: "onboarding.get", area: "onboarding", method: "GET", path: "/v1/onboarding", access: "member", out: OnboardingOutSchema, errors: [...U] }),
   defineRoute({ id: "onboarding.toneSamples", area: "onboarding", method: "GET", path: "/v1/onboarding/tone-samples", access: "member", in: ToneSamplesQuerySchema, out: z.array(ToneSampleSchema), errors: [...U, "invalid"] }),
   /** AI stand-in: reads the photos of a business type (no groups) or the uploaded ones (groups). Never a price. */
   defineRoute({ id: "onboarding.analysePhotos", area: "onboarding", method: "POST", path: "/v1/onboarding/analyse-photos", access: "edit", in: AnalysePhotosInputSchema, out: z.array(z.record(z.string(), z.unknown())), errors: [...U, "invalid"] }),
   /** The whole draft, last write wins (autosave and "save and finish later"). */
-  defineRoute({ id: "onboarding.saveDraft", area: "onboarding", method: "PUT", path: "/v1/onboarding/draft", access: "edit", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: SavedOutSchema, errors: [...U, "invalid"] }),
-  defineRoute({ id: "onboarding.firstPlan", area: "onboarding", method: "POST", path: "/v1/onboarding/first-plan", access: "edit", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: z.array(PlanItemSchema), errors: [...U, "invalid"] }),
+  defineRoute({ id: "onboarding.saveDraft", area: "onboarding", method: "PUT", path: "/v1/onboarding/draft", access: "edit", in: OnboardingDraftSchema, out: SavedOutSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "onboarding.firstPlan", area: "onboarding", method: "POST", path: "/v1/onboarding/first-plan", access: "edit", in: OnboardingDraftSchema, out: z.array(PlanItemSchema), errors: [...U, "invalid"] }),
   /** One transaction: workspace fields, region, languages, brand kit, products, posting modes; the workspace becomes active. */
-  defineRoute({ id: "onboarding.finish", area: "onboarding", method: "POST", path: "/v1/onboarding/finish", access: "manage", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: FinishOutSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "onboarding.finish", area: "onboarding", method: "POST", path: "/v1/onboarding/finish", access: "manage", in: OnboardingDraftSchema, out: FinishOutSchema, errors: [...U, "invalid"] }),
 ] as const;
 
 export const b4Routes: readonly RouteDef[] = [...productRoutes, ...settingsRoutes, ...activityRoutes, ...publicRoutes, ...onboardingRoutes];
+
+/* =====================================================================================
+   B5: media. The browser PUTs the bytes straight to storage with a presigned URL; the API never takes file bodies.
+   ===================================================================================== */
+export const mediaRoutes = [
+  /** Step 1: a presigned PUT for one file (type and size checked first; the Content-Type is signed). */
+  defineRoute({
+    id: "media.start", area: "media", method: "POST", path: "/v1/media/uploads", access: "edit", limit: { max: 120, window: "1 hour" },
+    in: StartUploadInputSchema, out: StartUploadOutSchema, errors: [...U, "invalid", "rate_limited"],
+  }),
+  /** Step 2: after the PUT. Reads the type from the bytes, checks the size, scans, re-encodes images; ready or `invalid`. */
+  defineRoute({ id: "media.complete", area: "media", method: "POST", path: "/v1/media/:id/complete", access: "edit", out: MediaAssetSchema, errors: [...U, "not_found", "invalid"] }),
+  defineRoute({ id: "media.get", area: "media", method: "GET", path: "/v1/media/:id", access: "member", out: MediaAssetSchema, errors: [...U, "not_found"] }),
+  /** The studio's library: ready files, newest first. */
+  defineRoute({ id: "media.list", area: "media", method: "GET", path: "/v1/media", access: "member", in: MediaListQuerySchema, out: z.array(MediaAssetSchema), errors: [...U, "invalid"] }),
+  defineRoute({ id: "media.remove", area: "media", method: "DELETE", path: "/v1/media/:id", access: "edit", out: IdOutSchema, errors: [...U, "not_found"] }),
+  /** A stable address for <img>: redirects to a short-lived signed URL. The workspace comes from `?w=`. */
+  defineRoute({ id: "media.file", area: "media", method: "GET", path: "/v1/media/:id/file", access: "member", workspaceFrom: "query", redirect: true, in: MediaFileQuerySchema, out: z.unknown(), errors: [...U, "not_found"] }),
+  /** Temporary public link for platforms that pull media (architecture §15): redirects while it lasts, then not_found. */
+  defineRoute({ id: "media.publicFile", area: "media", method: "GET", path: "/v1/public/media/:token", access: "public", redirect: true, out: z.unknown(), errors: ["not_found"] }),
+] as const;
+
+export const b5Routes: readonly RouteDef[] = [...mediaRoutes];
 
 export { IdOutSchema };

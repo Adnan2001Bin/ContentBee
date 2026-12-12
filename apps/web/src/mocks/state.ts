@@ -2,7 +2,7 @@
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import * as F from "@contentbee/shared/fixtures";
 import type {
-  Analytics, AuditEvent, AutomationRules, Billing, Campaign, ClientWorkspace, ContentItem, Faq, Invoice, Member, Notification,
+  Analytics, AuditEvent, MediaAsset, AutomationRules, Billing, Campaign, ClientWorkspace, ContentItem, Faq, Invoice, Member, Notification,
   OnboardingData, OnboardingDraft, Plan, Product, PublishJob, QualityCheck, ResearchReport, SocialAccount, TelegramMessage, Usage, VideoProject,
   WallTime, WeeklyReport, Workspace,
 } from "@contentbee/shared/types";
@@ -51,12 +51,14 @@ export type MockDb = {
   /** Where each alert goes: event key → channel → on. */
   notifyPrefs?: NotifyPrefs;
   quietHours?: { on: boolean; from: string; to: string };
+  /** Uploaded files (small copies; the demo has no storage). */
+  media?: MediaAsset[];
 };
 
 export type { NotifyChannel, NotifyPrefs } from "@contentbee/shared/rules/notify";
 import type { NotifyPrefs } from "@contentbee/shared/rules/notify";
 /** Everything that belongs to one workspace (the rest of MockDb is shared: clock, clients, billing, plans, onboarding). */
-export const WS_KEYS = ["workspace", "members", "accounts", "products", "campaigns", "posts", "qualityChecks", "jobs", "research", "analytics", "weeklyReport", "telegram", "automation", "video", "videos", "telegramActive", "demoExpired", "notifySoon", "notifications", "audit", "notifyPrefs", "quietHours"] as const;
+export const WS_KEYS = ["workspace", "members", "accounts", "products", "campaigns", "posts", "qualityChecks", "jobs", "research", "analytics", "weeklyReport", "telegram", "automation", "video", "videos", "telegramActive", "demoExpired", "notifySoon", "notifications", "audit", "notifyPrefs", "quietHours", "media"] as const;
 export type WorkspaceData = Pick<MockDb, (typeof WS_KEYS)[number]>;
 
 const VERSION = 1;

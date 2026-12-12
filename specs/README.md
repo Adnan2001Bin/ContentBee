@@ -28,7 +28,7 @@ This folder is the project's memory. Any new session reads it to understand what
 - `docs/`: the visual blueprint (architecture, the old blueprint wireframes, decisions, the one-page review). Open `docs/index.html`.
 - `docs/decisions/blueprint-decisions.md`: the user's exported choices from the blueprint decision boxes (if exported).
 - `design/`: design research output (screenshots, assets, tokens) and page wireframes, created in F1–F2.
-- `apps/web/` (was `web/` until B1): the frontend app, created in F3. `apps/api/` and `apps/worker/` are the backend (B1+). `packages/db/` (B2+): `src/schema` (Drizzle tables), `migrations/` (+ `down/`), `src/scope.ts` (`withWorkspace` / `withSystem`), `src/repos`, `src/seed`, `src/testing` (template databases, builders).
+- `apps/web/` (was `web/` until B1): the frontend app, created in F3. `apps/api/` and `apps/worker/` are the backend (B1+). `packages/db/` (B2+): `src/schema` (Drizzle tables), `migrations/` (+ `down/`), `src/scope.ts` (`withWorkspace` / `withSystem`), `src/repos`, `src/seed`, `src/testing` (template databases, builders). `packages/media/` (B5+, server only): object storage (`store.ts`, S3 API for R2/RustFS + an in-memory store for tests), sharp processing (`process.ts`), ClamAV (`scan.ts`), cleanup (`cleanup.ts`). Pure media rules (types, sizes, sniffing, keys) are in `packages/shared/src/rules/media.ts`.
 
 ## Status words used everywhere
 `todo` · `in progress` · `review` (waiting for the user) · `done` · `blocked`

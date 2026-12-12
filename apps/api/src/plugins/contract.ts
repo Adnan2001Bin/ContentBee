@@ -1,7 +1,7 @@
 /* Registers the route contract (packages/shared/contract): every route gets its schemas, its access rule and the
    request path from architecture.md §4: session → workspace membership → role → Zod validation → service.
    A route in the contract without a handler fails start-up, and so does a handler for a route that is not in it. */
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -26,7 +26,8 @@ export type Ctx = {
 };
 export type WorkspaceCtx = Ctx & { workspaceId: string; member: ActiveMember };
 
-export type HandlerArgs = { body: unknown; query: unknown; params: Record<string, string> };
+/** `reply` is for redirect routes only (they answer with a 302 to a signed URL). */
+export type HandlerArgs = { body: unknown; query: unknown; params: Record<string, string>; reply: FastifyReply };
 export type Handler = (ctx: Ctx, args: HandlerArgs) => Promise<unknown>;
 export type Handlers = Record<string, Handler>;
 
@@ -80,11 +81,14 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
       onRequest: async (req) => {
         req.ctx = await authorize(deps, route, req);
       },
-      handler: async (req) => {
+      handler: async (req, reply) => {
         const params = (req.params ?? {}) as Record<string, string>;
         // Ids are uuids; anything else cannot exist (and must not reach SQL as a bad cast).
         if (params.id !== undefined && !isUuid(params.id)) throw new HttpError("not_found", "That no longer exists.");
-        return handlers[route.id](req.ctx!, { body: req.body, query: req.query, params });
+        const out = await handlers[route.id](req.ctx!, { body: req.body, query: req.query, params, reply });
+        if (!route.redirect) return out;
+        // A short-lived signed URL: the browser may reuse the redirect for a while, never across people (private).
+        return reply.header("cache-control", "private, max-age=600").redirect(String(out), 302);
       },
     });
   }
@@ -96,7 +100,8 @@ async function authorize(deps: ContractDeps, route: RouteDef, req: FastifyReques
   if (!user) throw new HttpError("unauthenticated", "Please log in again.");
 
   const header = req.headers["x-workspace"];
-  const workspaceId = typeof header === "string" ? header : undefined;
+  const fromQuery = route.workspaceFrom === "query" ? (req.query as { w?: unknown } | undefined)?.w : undefined;
+  const workspaceId = typeof header === "string" ? header : typeof fromQuery === "string" ? fromQuery : undefined;
 
   if (route.scope === "account") {
     // Account routes may name a workspace (the session uses it to pick the active one); a wrong one is just ignored.
