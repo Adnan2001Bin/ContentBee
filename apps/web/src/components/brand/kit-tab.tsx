@@ -13,10 +13,11 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TONE_DESC, TONE_ICONS } from "@/components/onboarding/tones";
 import { api } from "@/lib/api";
-import { useProducts } from "@/lib/api/hooks";
+import { useMe, useProducts } from "@/lib/api/hooks";
 import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
+import { can } from "@contentbee/shared/rules/roles";
 import { productArt } from "@/lib/product-art";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -43,7 +44,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   const c = brand.colors;
   const tone = tones.data?.find((t) => t.key.toLowerCase() === brand.tone.toLowerCase()) ?? tones.data?.[0];
 
-  const setBrandPart = (patch: Partial<Workspace["brand"]>) => {
+  const setBrandPart = (patch: Partial<Workspace["brand"]>, opts?: { now?: boolean }) => {
     const next = { ...brand, ...patch };
     if (patch.colors) {
       const err = colorsError(patch.colors);
@@ -51,7 +52,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
       if (err) return;
     }
     setBrand(next);
-    save({ brand: next, ...(patch.colors ? { color: patch.colors[0] } : {}) });
+    save({ brand: next, ...(patch.colors ? { color: patch.colors[0] } : {}) }, opts);
   };
   const setLanguages = (next: Workspace["languages"]) => {
     setLangs(next);
@@ -62,6 +63,8 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
 
   /* logo: uploaded as media (real API: checked and turned into a PNG on the server), then saved to the brand kit */
   const logoInput = useRef<HTMLInputElement>(null);
+  // the logo is part of the workspace settings: only people who manage the workspace can change it (the API agrees)
+  const canManage = can(useMe().data?.role, "manage");
   const [logoBusy, setLogoBusy] = useState(false);
   const replaceLogo = async (file?: File | null) => {
     if (!file) return;
@@ -70,7 +73,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
     setLogoBusy(true);
     try {
       const m = await api.media.upload(file, "logo");
-      setBrandPart({ logo: { id: m.id, src: m.src, thumb: m.thumb, name: m.name } });
+      setBrandPart({ logo: { id: m.id, src: m.src, thumb: m.thumb, name: m.name } }, { now: true }); // a file: save at once, not after the typing delay
       toast("Logo replaced", { icon: <Upload className="size-4" /> });
     } catch (e) {
       toast.error((e as Error).message);
@@ -91,7 +94,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
       <TileCard
         title="Logo"
         className="lg:col-span-4"
-        action={<Button variant="quiet" size="sm" loading={logoBusy} onClick={() => logoInput.current?.click()}><Upload aria-hidden />Replace</Button>}
+        action={<Button variant="quiet" size="sm" loading={logoBusy} disabled={!canManage} title={canManage ? undefined : "Only the owner can change the logo."} onClick={() => logoInput.current?.click()}><Upload aria-hidden />Replace</Button>}
       >
         <input ref={logoInput} type="file" accept={MEDIA_RULES.logo.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="New logo file" onChange={(e) => { void replaceLogo(e.target.files?.[0]); e.target.value = ""; }} />
         <div className="grid gap-2.5">

@@ -18,7 +18,8 @@ import { ProfileTab } from "./profile-tab";
 
 const TABS = ["profile", "kit", "products"] as const;
 type Tab = (typeof TABS)[number];
-export type SaveFn = (patch: Partial<Omit<Workspace, "id">>) => void;
+/** Changes are batched and saved 600 ms after the last one; `now` saves at once (e.g. an uploaded logo). */
+export type SaveFn = (patch: Partial<Omit<Workspace, "id">>, opts?: { now?: boolean }) => void;
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 /** Collects changes and saves them together after a short pause; saves what is left when the page closes. */
@@ -42,11 +43,12 @@ function useWorkspaceSaver() {
     }
   }, [qc]);
   const save = useCallback<SaveFn>(
-    (patch) => {
+    (patch, opts) => {
       pending.current = { ...pending.current, ...patch };
       setState("saving");
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void flush(), 600);
+      if (opts?.now) void flush();
+      else timer.current = window.setTimeout(() => void flush(), 600);
     },
     [flush]
   );
