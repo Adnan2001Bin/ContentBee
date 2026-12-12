@@ -1,6 +1,21 @@
 # Data model (PostgreSQL, Drizzle)
 
-Maps every type in `packages/shared/src/types/index.ts` to tables. Built in **B2**. Related: [architecture.md](architecture.md), [api.md](api.md).
+Maps every type in `packages/shared/src/types/index.ts` to tables. **Built in B2 (2026-12-12)** in `packages/db` (`src/schema/index.ts` is the source; this page is the overview). Related: [architecture.md](architecture.md), [api.md](api.md).
+
+**As built in B2** (where the code differs from or adds to the tables below):
+- Identity tables follow Better Auth's core schema with **text ids** (`users.id`, so `members.user_id` and `workspaces.created_by` are text). `auth_accounts` holds what Better Auth calls `account`.
+- `workspaces`: region columns and `default_language` are null while `status = 'setup'`; a CHECK requires them (and at least one caption language) once active.
+- `members` adds `name` (from the invite; the user's name wins once accepted) and `color`; `members.invited_by` is a composite self-reference. One row per user per workspace (partial unique).
+- One-row-per-thing tables use a composite primary key that starts with `workspace_id` (`member_prefs (workspace_id, member_id)`, `video_projects (workspace_id, post_id)`).
+- Ordered children carry `position` (`post_versions` — position 0 is the "first version" mirrored into `captions` —, `research_findings`, `research_competitors`, `insights`). `research_findings.hidden` stores the owner's toggle.
+- `post_media.platform` is `''` (not null) for "every platform", so it can be part of the primary key.
+- Encrypted values store their nonce: `social_accounts.token_nonce`, `refresh_nonce`; `pending_connections.candidates_nonce` and `key_id`.
+- `telegram_messages` adds `link_post_id`, `link jsonb` and `image_seed` (the stand-in image) next to `image_media_id`. Its post links use `ON DELETE SET NULL (post_id)` (column list, Postgres 15+), so deleting a post keeps the message.
+- `subscriptions` adds `currency` and `payment_method jsonb` (display only, e.g. "Visa ending 4242"); `invoices` adds `number`; `plans` adds `tagline` and `position`.
+- Usage counter keys are `posts`, `ai_images`, `video_credits` (seats are counted from members).
+- Not yet created: `email_outbox` (B11) and `data_requests` (B12).
+- Security layer (migration `0001_security`): FORCE RLS on every scoped table, `cb_app` / `cb_system` get SELECT/INSERT/UPDATE/DELETE (and default privileges for future tables), `cb_app` loses UPDATE/DELETE on `audit_events` and writes on `plans`. Roles are created by `packages/db/src/sql/bootstrap-roles.ts` (`pnpm db:roles`).
+- Code: `withWorkspace(db, id, fn)` = transaction + `SET LOCAL ROLE cb_app` + `app.workspace_id`; `withSystem(db, fn)` = `SET LOCAL ROLE cb_system`. Repositories in `src/repos` take the `ScopedTx`.
 
 ## 1. Conventions
 - Primary keys: `id uuid` (UUIDv7, generated in the app). Names are snake_case; tables are plural.
@@ -121,7 +136,7 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 `Workspace` → workspaces + workspace_platform_modes · `Member` → members + users · `SocialAccount` → social_accounts · `Product` → products + product_media + media_assets · `Campaign` → campaigns + campaign_products · `ResearchReport` → research_* · `ContentItem` / `PostVersion` → posts + post_versions + post_media · `QualityCheck` → quality_runs · `PublishJob` / `PublishAttempt` → publish_jobs / publish_attempts · `Kpi` / `Analytics` → analytics_rollups + best_time_grid + post_metrics · `Insight` → insights · `TelegramMessage` → telegram_messages · `AutomationRules` → automation_rules · `AuditEvent` → audit_events · `Notification` → notifications · `VideoProject` → video_projects · `ClientWorkspace` → workspaces (managed) + counts · `Plan` / `Billing` / `Usage` / `Invoice` → plans / subscriptions / usage_counters / invoices · `OnboardingDraft` → onboarding_drafts · `Faq` → static content in `shared` (not a table).
 
 ## 5. Seed
-`packages/db/seed` loads the demo **Fashion Store** from the same fixtures the mock uses (`mocks/data`, moved to `shared/fixtures` in B1), so the real app looks like the mock. IDs are generated; the clock is pinned in dev/e2e (architecture §4). Seeds: `demo` (full Fashion Store + 3 members + client workspaces), `empty` (new workspace), `minimal` (for fast API tests). All seeds are idempotent and refuse to run against production.
+`packages/db/src/seed` loads the demo **Fashion Store** from the same fixtures the mock uses (`mocks/data`, moved to `shared/fixtures` in B1), so the real app looks like the mock. IDs are deterministic (`seedId(namespace, fixtureId)`, exported as `DEMO.postId("c08")` etc.), so e2e tests can name rows; the clock is pinned in dev/e2e (architecture §4). Commands: `pnpm db:seed demo|minimal|empty`. Seeds: `demo` (full Fashion Store + 3 members + client workspaces), `empty` (new workspace), `minimal` (for fast API tests). All seeds are idempotent and refuse to run against production.
 
 ## 6. Indexes and volume notes
 At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are enough. `post_metrics` and `account_metrics_daily` are the only growing tables (partition by month if they pass ~10 M rows). `audit_events` and `telegram_messages` are pruned by retention policy (security.md §7).

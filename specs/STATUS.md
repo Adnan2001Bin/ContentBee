@@ -1,8 +1,8 @@
 # Status (tracking)
 
 **Current phase:** Phase 3, Backend + Meta
-**Next step:** start **B2 · Database: schema, migrations, seed** (prompt in PROMPTS.md). In parallel the owner works through the owner track (OT): Meta business verification takes weeks, and the payment-provider applications (Paddle and Polar) are new. Known follow-up: mobile Lighthouse performance (fixed in B4).
-**Blockers:** none for B2. CI (GitHub Actions) has not run yet: the workflow is written and every job's commands pass locally, but it needs a push to go green. B11 waits for a payment provider to approve the company; B8 waits for the Meta app.
+**Next step:** start **B3 · Auth, workspaces, members, roles** (prompt in PROMPTS.md). In parallel the owner works through the owner track (OT): Meta business verification takes weeks, and the payment-provider applications (Paddle and Polar) are new. Known follow-up: mobile Lighthouse performance (fixed in B4).
+**Blockers:** none for B3. CI (GitHub Actions) has not run yet: the workflow is written and every job's commands pass locally, but it needs a push to go green. B11 waits for a payment provider to approve the company; B8 waits for the Meta app.
 
 ## Chunks
 | Chunk | Title | Status | Notes |
@@ -24,7 +24,7 @@
 | OT | Owner track (not code): checklist in [owner-track.md](owner-track.md) | todo | Start now; Meta verification and review take weeks. Needed by B8 and B12. |
 | B0 | Backend plan + decisions | done | Approved by the user 2026-12-12. `specs/backend/` (architecture, data-model, api, jobs, security, testing); stack chosen (Fastify + Zod, Postgres + Drizzle, R2, one VPS + Docker Compose); payment provider open (apply to Paddle and Polar; decided before B11). |
 | B1 | Monorepo, shared code, local infra, CI | done (CI not yet run on GitHub) | pnpm workspace (`apps/web`, `apps/api`, `apps/worker`, `packages/shared|config|db|platforms-server`, `infra/`). Pure code moved to `packages/shared` (types, fixtures, platforms, markets, rules) and the empty route contract + `ApiError` added. `packages/config` (typed env, Pino with redaction, Clock/FakeClock, UUIDv7). API: Fastify + Zod with `/health`, `/ready`, one error shape, request ids. Worker boots. Web: real HTTP client skeleton and `NEXT_PUBLIC_API_MODE` / `NEXT_PUBLIC_API_REAL_AREAS` per-area switch. Docker Compose dev + test (Postgres, Redis, RustFS), production Compose + Caddy skeleton, three Dockerfiles (images built and smoke-tested), CI workflow, gitleaks config. |
-| B2 | Database: schema, migrations, seed | todo | |
+| B2 | Database: schema, migrations, seed | done (CI not yet run on GitHub) | `packages/db`: Drizzle schema for 50 tables (43 workspace-scoped with forced RLS + composite workspace FKs, 7 global), migrations `0000_init` + `0001_security` (forced RLS, grants, append-only audit) with down files, three roles (`cb_migrator`, `cb_app`, `cb_system`), `withWorkspace` / `withSystem`, first repositories (workspace, members, products, posts, audit, notifications), seeds `demo` / `minimal` / `empty`, test helpers (template DB per run, a copy per file, builders), schema guard + isolation + constraint tests, `migrate` image + prod Compose one-shot. |
 | B3 | Auth, workspaces, members, roles | todo | |
 | B4 | Core API + first frontend switch | todo | Also fixes the deferred mobile Lighthouse score |
 | B5 | Media storage and processing | todo | |
@@ -39,7 +39,16 @@
 ## Current chunk details
 _(Write here during a chunk: what is done, what is left and the exact next step. Clear it when the chunk is done.)_
 
-_(No chunk in progress. B1 is done; B2 is next.)_
+_(No chunk in progress. B2 is done; B3 is next.)_
+
+B2 notes for later chunks:
+- Run locally: `pnpm infra:up`, then `pnpm db:migrate` and `pnpm db:seed demo` (or `minimal` / `empty`); `pnpm db:migrate:down [n|all]` rolls back. Tests: `pnpm test:infra`, then `TEST_INFRA=1 pnpm test:db`. After changing `packages/db/src/schema`, run `pnpm db:generate` and write the matching `migrations/down/<tag>.sql` (a test fails without it; CI fails if a schema change was not generated).
+- Database work goes through `withWorkspace(db, workspaceId, (s) => repo.fn(s, …))`. Repositories live in `packages/db/src/repos` and take the `ScopedTx` first; they return `null` / `false` for "not found in this workspace" (the service maps that to `not_found`). Cross-workspace queries use `withSystem` and belong in named functions (jobs.md).
+- New tables: add `workspace_id` via `wsId()`, `workspacePolicy()`, a `(workspace_id, …)` index, `unique (workspace_id, id)` if children reference it, and composite FKs (`memberFk`, `postFk`, …). The schema guard test names anything missing. Global tables must be added to `GLOBAL_TABLES`.
+- Better Auth (B3): the tables are `users`, `sessions`, `auth_accounts`, `verifications` with Better Auth's core columns and text ids. Configure `account.modelName = "auth_accounts"` and plural names; check that its CLI generates no diff. Better Auth runs on the `cb_app` login outside `withWorkspace` (these tables have no RLS).
+- Seed ids: `DEMO.workspaceId`, `DEMO.memberId("m1")`, `DEMO.postId("c08")`, `DEMO.productId("p1")` etc. (`packages/db/src/seed/demo.ts`). Demo users have no password yet; B3 adds sign-in for them (e.g. a dev-only password in the seed).
+- The API's `/ready` still uses its own `pg` pool from B1; B3/B4 can switch it to `createDb` from `@contentbee/db`. `Config.databaseSystemUrl` (env `DATABASE_SYSTEM_URL`, default `DATABASE_URL`) is ready for the worker.
+- Stored as instants; demo audit rows use `action = "demo.event"` with `detail.what` (the mock sentence). Telegram `done.at` in jsonb is an ISO instant.
 
 B1 notes for later chunks:
 - Run: `pnpm install`, `cp .env.example .env`, `pnpm infra:up` (Postgres, Redis, RustFS S3; needs Docker Desktop running), `pnpm dev` (web 3000, api 4000, worker). `pnpm check` = lint + typecheck + unit. Real-services tests: `pnpm test:infra` then `TEST_INFRA=1 pnpm test:api`. `pnpm e2e` runs the mock browser suite (needs `pnpm --filter @contentbee/web exec playwright install chromium` once per Playwright version).
@@ -115,7 +124,7 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 ## Tests
 | Suite | Count | Last run | Result |
 |---|---|---|---|
-| Unit/component (Vitest) | 284 + 2 against real services (shared 110, config 16, api 8 + 2 with `TEST_INFRA=1`, worker 1, web 149) | 2026-12-12 | pass |
+| Unit/component (Vitest) | 289 without services (shared 110, config 17, db 4, api 8, worker 1, web 149) + 37 against real services with `TEST_INFRA=1` (db 35: migrations up/down/up and as `cb_migrator`, schema guard, isolation, constraints, repositories, seeds; api 2) | 2026-12-12 | pass |
 | E2E (Playwright, mock API) | 222 (desktop + mobile projects) | 2026-12-12 | 198 pass, 24 skipped (phone-only or desktop-only); on the full run 2 desktop workspace tests timed out under load and pass alone |
 
 ## Session log
@@ -152,3 +161,4 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 | 2026-12-12 | B0 | **User approved B0** (stack, recommendations and the proposed publishing rules). Marked done; next is B1. |
 | 2026-12-12 | B-plan | Wrote the Phase 3 backend roadmap (owner track + B0–B12) in ROADMAP.md, chunk rows here and prompts in PROMPTS.md. |
 | 2026-12-12 | B1 | Moved to a pnpm monorepo (`git mv web apps/web`; the web app passes its unit tests and the e2e suite from the new location). Moved the pure code into `packages/shared` (types, fixtures, platforms, markets, 12 rule files) with an import-rewrite script, plus an empty route contract and `ApiError` with new codes. Added `packages/config` (Zod env that refuses to start and never prints values, Pino redaction, FakeClock, UUIDv7), the Fastify API (`/health`, `/ready`, shared error body, server-made request ids), a booting worker, the web's real HTTP client skeleton and per-area mock/real switch. Docker: dev and test Compose (Postgres, Redis, RustFS), prod Compose + Caddy skeleton, Dockerfiles for api, worker and web (all three built; api and web run). Found MinIO images are no longer published, so local S3 is RustFS (SeaweedFS crashed in a trial). CI workflow and gitleaks config written but not yet run on GitHub. Docs and path map updated. B1 → done. |
+| 2026-12-12 | B2 | Built `packages/db`: Drizzle 0.45 schema (50 tables from data-model.md plus Better Auth's identity tables), generated `0000_init`, hand-written `0001_security` (forced RLS on every scoped table, grants, append-only audit, read-only plans, column-list `SET NULL` for Telegram post links) and down files for both. Roles bootstrap (`cb_migrator`, `cb_app`, `cb_system` with BYPASSRLS), `withWorkspace` / `withSystem`, six repositories, a CLI (`migrate up/down/status`, `roles`, `seed`), seeds `demo` (Fashion Store from the shared fixtures, deterministic ids, idempotent, plus three client workspaces), `minimal`, `empty`. Test helpers (template database migrated once, a copy per test file, builders, `pgFailure`) and 35 real-Postgres tests: migrations up → down → up and as the non-superuser migrator, schema guard (workspace_id, forced RLS + policy, leading index, composite FKs, roles and privileges), isolation for every repository function, constraints, repositories, seeds. `migrate` image + prod Compose one-shot (smoke-tested: 50 tables owned by `cb_migrator`), `DATABASE_SYSTEM_URL` in config, CI runs db tests, checks for ungenerated schema changes and builds the migrate image. B2 → done. |

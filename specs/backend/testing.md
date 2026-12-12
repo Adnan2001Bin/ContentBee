@@ -19,8 +19,8 @@ Extends `specs/frontend/testing.md`. A chunk is done only when its tests pass. R
 
 ## 2. Test infrastructure
 - **Docker Compose test stack** (`infra/docker-compose.test.yml`): Postgres, Redis, RustFS. Locally `pnpm test:infra` starts it; CI uses service containers.
-- **Database per test file:** create from a migrated template (`CREATE DATABASE … TEMPLATE`), run in parallel, drop after. Seeds `minimal` (fast), `demo` (Fashion Store), `empty`.
-- **Builders:** `makeWorkspace()`, `makeMember(role)`, `makePost(status)`, `makeAccount(platform)` produce valid rows; tests never hand-write SQL for setup.
+- **Database per test file:** create from a migrated template (`CREATE DATABASE … TEMPLATE`), run in parallel, drop after. Seeds `minimal` (fast), `demo` (Fashion Store), `empty`. Built in B2: `@contentbee/db/testing` (`createTemplate` in the vitest global setup, `createTestDatabase(inject("dbTemplate"))` per file, `pgFailure()` for constraint assertions). Files named `*.db.test.ts` skip without `TEST_INFRA=1`.
+- **Builders:** `makeWorkspace()`, `makeUser()`, `makeMember(role)`, `makeProduct()`, `makePost(status)`, `makeAccount(platform)` produce valid rows (B2); tests never hand-write SQL for setup.
 - **Clock:** a `FakeClock` injected everywhere; tests advance it (`clock.tick("2h")`). e2e uses the pinned demo clock (`APP_CLOCK`).
 - **Fakes:** `FakeEmailSender`, `FakeObjectStore` (or RustFS), `FakeBillingProvider`, `FakeTelegram` (records calls, can inject updates), the `mock` platform adapter with switches (fail next, slow, auth error, unknown outcome).
 - **Recorded responses:** Meta calls are recorded once from the test accounts (secrets and personal ids scrubbed), stored under `packages/platforms-server/fixtures/`, and replayed with `undici`'s `MockAgent` (check at B8). Re-recording is a manual script.
@@ -37,7 +37,7 @@ Extends `specs/frontend/testing.md`. A chunk is done only when its tests pass. R
 | Chunk | Unit / integration | e2e on the real API |
 |---|---|---|
 | B1 ✓ | web tests pass from `apps/web`; config validation (missing / malformed / pinned clock refused in production); clock, ids and log redaction; route contract and error codes; real HTTP client and mock/real switch; `/health`, `/ready` (fakes, plus real Postgres + Redis + storage with `TEST_INFRA=1`); shared code stays pure (lint rule) | the existing mock e2e suite from `apps/web` |
-| B2 | migrations up/down; seed loads; constraints; isolation suite (§3.1–3.2) | — |
+| B2 ✓ | migrations up → down → up, and as the non-superuser `cb_migrator`; every migration has a down file; schema guard (§3.1); isolation for every repository function and with `app.workspace_id` unset (§3.2); constraints (enums, one owner, email case, prices, one account per platform, live-job and per-account job uniqueness, append-only audit, read-only plans); repositories; seeds load, match the fixtures, re-run without duplicates; seeds refuse production | — |
 | B3 | sign-up/in/out, verification, reset, session expiry, invites, accept, roles, last owner, agency switch, audit rows, rate limits on auth | sign up → onboarding start; settings team; role tests |
 | B4 | brand/products/settings/notifications/audit endpoints, onboarding draft autosave and finish (transaction), regions, plans; mock parity for these areas | business brain, settings, onboarding (twice: mock and real) |
 | B5 | presign, bad type, too big, magic-byte mismatch, decompression bomb, re-encode strips EXIF, expired link, cleanup of unused files | product photo upload, onboarding batch upload, studio media picker |
@@ -62,5 +62,5 @@ Unit + API integration + the area's e2e on the real API pass; the same e2e still
 
 ## 8. How to run (after B1)
 - Everything without services: `pnpm check` (lint + typecheck + unit).
-- Real services: `pnpm test:infra`, then `TEST_INFRA=1 pnpm test:api` (defaults match `infra/docker-compose.test.yml`: Postgres 5433, Redis 6380, S3 9100); `pnpm test:infra:down` wipes it.
+- Real services: `pnpm test:infra`, then `TEST_INFRA=1 pnpm test:db` and `TEST_INFRA=1 pnpm test:api` (defaults match `infra/docker-compose.test.yml`: Postgres 5433, Redis 6380, S3 9100); `pnpm test:infra:down` wipes it.
 - Browser tests on the mock: `pnpm e2e`. The same suite on the real API starts in B3.

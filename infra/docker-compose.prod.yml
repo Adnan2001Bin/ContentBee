@@ -1,6 +1,7 @@
 # Production / staging skeleton (specs/backend/architecture.md §3 and §6). One VPS, one Compose project.
 # Only Caddy publishes ports. Postgres and Redis live on the internal network.
 # Values come from the server's env file (root-owned, mode 0600): docker compose --env-file /etc/contentbee/prod.env -f infra/docker-compose.prod.yml up -d
+# Database passwords (POSTGRES_PASSWORD, DB_MIGRATOR_PASSWORD, DB_APP_PASSWORD, DB_SYSTEM_PASSWORD) go inside URLs: use long random hex.
 # IMAGE_PREFIX / IMAGE_TAG: where CI pushed the images, e.g. ghcr.io/<owner>/contentbee and a tag that passed staging.
 name: contentbee
 
@@ -8,7 +9,9 @@ x-app-env: &app-env
   NODE_ENV: production
   LOG_LEVEL: info
   APP_ORIGIN: https://${APP_DOMAIN:?set APP_DOMAIN}
-  DATABASE_URL: postgres://contentbee:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/contentbee
+  # The app logs in as cb_app (row-level security applies); cb_system is only for named cross-workspace jobs.
+  DATABASE_URL: postgres://cb_app:${DB_APP_PASSWORD:?set DB_APP_PASSWORD}@postgres:5432/contentbee
+  DATABASE_SYSTEM_URL: postgres://cb_system:${DB_SYSTEM_PASSWORD:?set DB_SYSTEM_PASSWORD}@postgres:5432/contentbee
   REDIS_URL: redis://redis:6379
   S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
   S3_REGION: ${S3_REGION:-auto}
@@ -46,7 +49,7 @@ services:
     restart: unless-stopped
     environment: *app-env
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -62,11 +65,26 @@ services:
     restart: unless-stopped
     environment: *app-env
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     networks: [internal]
 
-  # A one-shot `migrate` service (drizzle-kit migrations, run before the api starts) is added in B2.
+  # One-shot: creates/updates the database roles (as the Postgres superuser), then applies migrations as cb_migrator.
+  # api and worker start only after it exits successfully.
+  migrate:
+    image: ${IMAGE_PREFIX:-contentbee}/migrate:${IMAGE_TAG:-latest}
+    build: { context: .., dockerfile: infra/docker/migrate.Dockerfile }
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_ADMIN_URL: postgres://contentbee:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/contentbee
+      DATABASE_MIGRATOR_URL: postgres://cb_migrator:${DB_MIGRATOR_PASSWORD:?set DB_MIGRATOR_PASSWORD}@postgres:5432/contentbee
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?set DB_MIGRATOR_PASSWORD}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD}
+      DB_SYSTEM_PASSWORD: ${DB_SYSTEM_PASSWORD:?set DB_SYSTEM_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
 
   postgres:
     image: postgres:16-alpine

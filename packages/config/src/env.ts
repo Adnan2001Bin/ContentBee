@@ -13,6 +13,8 @@ const EnvSchema = z.object({
   APP_ORIGIN: z.url(),
 
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must start with postgres:// or postgresql://"),
+  /** Login for named cross-workspace queries (cb_system). Defaults to DATABASE_URL (local work: a superuser that can SET ROLE). */
+  DATABASE_SYSTEM_URL: z.string().regex(/^postgres(ql)?:\/\//, "must start with postgres:// or postgresql://").optional(),
   REDIS_URL: z.string().regex(/^rediss?:\/\//, "must start with redis:// or rediss://"),
 
   S3_ENDPOINT: z.url(),
@@ -35,6 +37,7 @@ export type Config = {
   api: { host: string; port: number };
   appOrigin: string;
   databaseUrl: string;
+  databaseSystemUrl: string;
   redisUrl: string;
   storage: {
     endpoint: string;
@@ -73,6 +76,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     api: { host: e.API_HOST, port: e.API_PORT },
     appOrigin: e.APP_ORIGIN,
     databaseUrl: e.DATABASE_URL,
+    databaseSystemUrl: e.DATABASE_SYSTEM_URL ?? e.DATABASE_URL,
     redisUrl: e.REDIS_URL,
     storage: {
       endpoint: e.S3_ENDPOINT,

@@ -3,7 +3,32 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Drizzle schema, migrations, repositories, seed and RLS helpers. Filled in B2.",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit" }
+  "description": "Drizzle schema, migrations, repositories, seeds, RLS helpers and test helpers (specs/backend/data-model.md).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "generate": "drizzle-kit generate",
+    "check": "drizzle-kit check",
+    "migrate": "tsx --env-file-if-exists=../../.env src/cli.ts migrate",
+    "migrate:down": "tsx --env-file-if-exists=../../.env src/cli.ts migrate down",
+    "migrate:status": "tsx --env-file-if-exists=../../.env src/cli.ts migrate status",
+    "roles": "tsx --env-file-if-exists=../../.env src/cli.ts roles",
+    "seed": "tsx --env-file-if-exists=../../.env src/cli.ts seed",
+    "build": "tsup"
+  },
+  "dependencies": {
+    "@contentbee/config": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11"
+  }
 }

@@ -92,6 +92,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 ### B2 · Database: schema, migrations, seed
 - **Do**: tables from `data-model.md` (workspaces, members, brand kit, products and photos, social accounts, campaigns, posts with platform versions and captions per language, media, quality checks, approvals, publish jobs and attempts, results and metrics, research findings, insights, Telegram links and messages, notifications, audit events, automation rules, plans, usage, invoices). Migrations, and a seed that loads the demo "Fashion Store" so the real app looks like the mock. *(B0)* Row-level security with three database roles (`cb_migrator`, `cb_app`, `cb_system`), composite workspace foreign keys, and the schema guard test from `backend/testing.md` §3.
 - **Done when**: migrations run up and down, the seed loads, and repository tests pass, including workspace isolation (one workspace can never read another's rows).
+- **Done 2026-12-12.** Also added: the `migrate` one-shot image for production Compose; `email_outbox` and `data_requests` move to B11 and B12.
 
 ### B3 · Auth, workspaces, members and roles
 - **Do**: sign up, log in, log out, email verification, password reset, sessions (Better Auth, identity only; our own `workspaces` and `members` tables); sign-up creates a `setup` workspace; create a workspace with its region; invites; roles (owner, editor, approver) checked on every endpoint; the agency workspace switch; audit events for sensitive actions. Switch `api.auth`, `api.members`, `api.workspace` (core) to real.

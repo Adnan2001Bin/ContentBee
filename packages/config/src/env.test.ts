@@ -26,6 +26,12 @@ describe("loadConfig", () => {
     expect(c.storage.forcePathStyle).toBe(true);
   });
 
+  it("uses DATABASE_URL for the system role unless DATABASE_SYSTEM_URL is set", () => {
+    expect(loadConfig(valid).databaseSystemUrl).toBe(valid.DATABASE_URL);
+    expect(loadConfig({ ...valid, DATABASE_SYSTEM_URL: "postgres://sys:p@h:5432/db" }).databaseSystemUrl).toBe("postgres://sys:p@h:5432/db");
+    expect(() => loadConfig({ ...valid, DATABASE_SYSTEM_URL: "http://x" })).toThrow(/DATABASE_SYSTEM_URL/);
+  });
+
   it("refuses to start when a required value is missing, naming the variable", () => {
     const rest: Record<string, string> = { ...valid };
     delete rest.DATABASE_URL;

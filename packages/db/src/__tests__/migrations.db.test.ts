@@ -1,0 +1,86 @@
+/* Migrations run up, down and up again on an empty database; every migration has a down file. */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { appliedMigrations, journal, migrateDown, migrateUp, MIGRATIONS_DIR } from "../migrate";
+import { bootstrapRoles } from "../sql/bootstrap-roles";
+import { createEmptyDatabase } from "../testing";
+
+const run = process.env.TEST_INFRA === "1";
+
+describe("migration files", () => {
+  it("every migration in the journal has a down file", () => {
+    for (const e of journal()) expect(existsSync(join(MIGRATIONS_DIR, "down", `${e.tag}.sql`)), e.tag).toBe(true);
+  });
+});
+
+describe.skipIf(!run)("migrations against Postgres", () => {
+  let db: Awaited<ReturnType<typeof createEmptyDatabase>>;
+  let c: pg.Client;
+  const publicTables = async () => Number((await c.query("select count(*) from pg_tables where schemaname = 'public'")).rows[0].count);
+
+  beforeAll(async () => {
+    db = await createEmptyDatabase();
+    c = new pg.Client({ connectionString: db.url });
+    await c.connect();
+  });
+  afterAll(async () => {
+    await c?.end();
+    await db?.drop();
+  });
+
+  it("go up, all the way down, and up again", async () => {
+    await migrateUp(db.url);
+    expect(await appliedMigrations(c)).toEqual(journal().map((e) => e.tag));
+    const tables = await publicTables();
+    expect(tables).toBeGreaterThan(40);
+
+    expect(await migrateDown(db.url, 1)).toEqual(["0001_security"]);
+    const forced = await c.query("select count(*) from pg_class where relforcerowsecurity and relnamespace = 'public'::regnamespace");
+    expect(Number(forced.rows[0].count)).toBe(0);
+
+    expect(await migrateDown(db.url, Infinity)).toEqual(["0000_init"]);
+    expect(await publicTables()).toBe(0);
+    expect(await appliedMigrations(c)).toEqual([]);
+
+    await migrateUp(db.url);
+    expect(await publicTables()).toBe(tables);
+    expect(await appliedMigrations(c)).toEqual(journal().map((e) => e.tag));
+  });
+
+  it("running up again changes nothing", async () => {
+    await migrateUp(db.url);
+    expect(await appliedMigrations(c)).toHaveLength(journal().length);
+  });
+
+  it("run as the non-superuser cb_migrator in production: it owns the tables and is itself filtered by forced RLS", async () => {
+    const fresh = await createEmptyDatabase();
+    try {
+      const admin = new pg.Client({ connectionString: fresh.url });
+      await admin.connect();
+      await bootstrapRoles(admin, { migrator: "test-migrator-password" });
+      await admin.end();
+      const u = new URL(fresh.url);
+      u.username = "cb_migrator";
+      u.password = "test-migrator-password";
+      await migrateUp(u.toString());
+      const m = new pg.Client({ connectionString: u.toString() });
+      await m.connect();
+      try {
+        const owner = await m.query("select tableowner from pg_tables where schemaname = 'public' and tablename = 'posts'");
+        expect(owner.rows[0].tableowner).toBe("cb_migrator");
+        // Owner but not exempt: with FORCE ROW LEVEL SECURITY and no workspace set, it sees no rows.
+        await m.query("insert into plans (id, name) values ('p', 'P')");
+        await expect(
+          m.query("insert into workspaces (id, name, plan_id, status) values ('00000000-0000-4000-8000-000000000001', 'x', 'p', 'setup')"),
+        ).rejects.toThrow(/row-level security/);
+        expect((await m.query("select count(*)::int as n from workspaces")).rows[0].n).toBe(0);
+      } finally {
+        await m.end();
+      }
+    } finally {
+      await fresh.drop();
+    }
+  });
+});

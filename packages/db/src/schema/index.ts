@@ -1,0 +1,1151 @@
+/* ContentBee database schema (specs/backend/data-model.md). Column names are snake_case (Drizzle `casing: "snake_case"`).
+   Rules: every workspace table has workspace_id + the workspace_isolation policy (RLS, forced in migration 0001);
+   a child references its parent with (workspace_id, parent_id) so a row can never point into another workspace;
+   parents declare unique (workspace_id, id). The schema guard test (src/__tests__/schema-guard.test.ts) enforces this. */
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+import { bytea, createdAt, oneOf, tstz, updatedAt, workspacePolicy, workspaceSelfPolicy } from "./helpers";
+
+/* ---------- value lists (CHECK constraints; the code imports the same lists) ---------- */
+export const WORKSPACE_STATUSES = ["setup", "active", "deletion_pending"] as const;
+export const ROLES = ["owner", "editor", "approver", "viewer"] as const;
+export const MEMBER_STATUSES = ["invited", "active", "removed"] as const;
+export const PUBLISH_MODES = ["approval", "autopilot"] as const;
+export const LOGO_ON_POSTS = ["never", "corner", "big"] as const;
+export const TIME_FORMATS = ["24-hour", "12-hour"] as const;
+export const WEEK_STARTS = ["monday", "sunday", "saturday"] as const;
+export const MEDIA_KINDS = ["image", "video", "logo"] as const;
+export const MEDIA_SOURCES = ["upload", "ai", "render", "derived"] as const;
+export const MEDIA_STATUSES = ["pending", "scanning", "ready", "rejected"] as const;
+export const ACCOUNT_STATUSES = ["connected", "needs_reconnect"] as const;
+export const CAMPAIGN_STATUSES = ["draft", "active", "finished"] as const;
+export const RESEARCH_LABELS = ["verified", "estimated", "ai"] as const;
+export const POST_STATUSES = ["idea", "draft", "review", "approved", "scheduled", "publishing", "published", "failed", "reconnect"] as const;
+export const APPROVAL_ACTIONS = ["approve", "unapprove", "reject", "request_changes", "auto_approve"] as const;
+export const APPROVAL_VIA = ["web", "telegram", "autopilot"] as const;
+export const RENDER_STATES = ["idle", "rendering", "done", "failed"] as const;
+export const JOB_STATES = ["queued", "publishing", "published", "failed", "reconnect"] as const;
+export const ERROR_CLASSES = ["transient", "permanent", "auth", "unknown"] as const;
+export const METRIC_WINDOWS = ["1h", "24h", "7d", "weekly"] as const;
+export const ROLLUP_GRAINS = ["day", "week"] as const;
+export const TG_KINDS = ["system", "bot", "preview", "me"] as const;
+export const TG_DIRECTIONS = ["out", "in"] as const;
+export const AUDIT_VIA = ["web", "telegram", "ai", "autopilot", "system"] as const;
+export const SUBSCRIPTION_STATUSES = ["trialing", "active", "past_due", "canceled"] as const;
+export const BILLING_CYCLES = ["month", "year"] as const;
+export const INVOICE_STATUSES = ["paid", "due", "failed"] as const;
+
+/* =====================================================================================
+   Global tables (no workspace_id). Keep this list in sync with GLOBAL_TABLES below.
+   ===================================================================================== */
+
+/** Plan catalogue (seeded). Prices per currency: { "USD": { "month": 19, "year": 190 } }. */
+export const plans = pgTable("plans", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  tagline: text().notNull().default(""),
+  prices: jsonb().notNull().default({}),
+  limits: jsonb().notNull().default({}),
+  features: jsonb().notNull().default([]),
+  popular: boolean().notNull().default(false),
+  position: smallint().notNull().default(0),
+  providerPriceIds: jsonb().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/* Identity: Better Auth's core schema (plural names; `accounts` renamed to auth_accounts, mapped in B3). */
+export const users = pgTable("users", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull().unique(),
+  emailVerified: boolean().notNull().default(false),
+  image: text(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text().primaryKey(),
+    expiresAt: tstz().notNull(),
+    token: text().notNull().unique(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    ipAddress: text(),
+    userAgent: text(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
+
+export const authAccounts = pgTable(
+  "auth_accounts",
+  {
+    id: text().primaryKey(),
+    accountId: text().notNull(),
+    providerId: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: text(),
+    refreshToken: text(),
+    idToken: text(),
+    accessTokenExpiresAt: tstz(),
+    refreshTokenExpiresAt: tstz(),
+    scope: text(),
+    password: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("auth_accounts_user_id_idx").on(t.userId)],
+);
+
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: text().primaryKey(),
+    identifier: text().notNull(),
+    value: text().notNull(),
+    expiresAt: tstz().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+/** Telegram webhook idempotency (kept 7 days). */
+export const telegramUpdates = pgTable("telegram_updates", {
+  updateId: bigint({ mode: "number" }).primaryKey(),
+  receivedAt: createdAt(),
+});
+
+/** Billing webhook idempotency; matched to a workspace in the handler. */
+export const billingEvents = pgTable(
+  "billing_events",
+  {
+    provider: text().notNull(),
+    eventId: text().notNull(),
+    receivedAt: createdAt(),
+    payload: jsonb().notNull(),
+    processedAt: tstz(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.eventId] })],
+);
+
+/* =====================================================================================
+   Workspace and team
+   ===================================================================================== */
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid().primaryKey(),
+    name: text().notNull(),
+    category: text().notNull().default(""),
+    initials: text().notNull().default(""),
+    color: text().notNull().default(""),
+    city: text().notNull().default(""),
+    planId: text()
+      .notNull()
+      .references(() => plans.id),
+    about: text().notNull().default(""),
+    audience: text().notNull().default(""),
+    website: text().notNull().default(""),
+    phone: text().notNull().default(""),
+    openingHours: jsonb().notNull().default([]),
+    delivery: text().array().notNull().default(sql`'{}'::text[]`),
+    ordersByInbox: boolean().notNull().default(false),
+    logoOnPosts: text().notNull().default("corner"),
+    status: text().notNull().default("setup"),
+    deletionAt: tstz(),
+    managedByWorkspaceId: uuid().references((): AnyPgColumn => workspaces.id),
+    createdBy: text().references(() => users.id),
+    // Region: null until onboarding picks it (status 'setup'); required once active.
+    regionMarket: text(),
+    regionCountry: text(),
+    timezone: text(),
+    currency: text(),
+    locale: text(),
+    timeFormat: text(),
+    weekStart: text(),
+    captionLanguages: text().array().notNull().default(sql`'{}'::text[]`),
+    defaultLanguage: text(),
+    languagePerPlatform: jsonb().notNull().default({}),
+    markets: text().array().notNull().default(sql`'{}'::text[]`),
+    featureSwitches: jsonb().notNull().default({}),
+    pausedUntil: tstz(),
+    pausedForever: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    oneOf("workspaces_status_check", t.status, WORKSPACE_STATUSES),
+    oneOf("workspaces_logo_on_posts_check", t.logoOnPosts, LOGO_ON_POSTS),
+    oneOf("workspaces_time_format_check", t.timeFormat, TIME_FORMATS),
+    oneOf("workspaces_week_start_check", t.weekStart, WEEK_STARTS),
+    check(
+      "workspaces_active_has_region",
+      sql`${t.status} = 'setup' or (${t.timezone} is not null and ${t.currency} is not null and ${t.locale} is not null and ${t.defaultLanguage} is not null and cardinality(${t.captionLanguages}) > 0)`,
+    ),
+    check("workspaces_not_own_manager", sql`${t.managedByWorkspaceId} is null or ${t.managedByWorkspaceId} <> ${t.id}`),
+    index("workspaces_managed_by_idx").on(t.managedByWorkspaceId),
+    workspaceSelfPolicy(),
+  ],
+);
+
+const wsId = () =>
+  uuid()
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" });
+
+export const workspacePlatformModes = pgTable(
+  "workspace_platform_modes",
+  {
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    mode: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.platform] }), oneOf("workspace_platform_modes_mode_check", t.mode, PUBLISH_MODES), workspacePolicy()],
+);
+
+export const members = pgTable(
+  "members",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    userId: text().references(() => users.id),
+    email: text().notNull(),
+    /** Name given in the invite; the user's own name wins once they accept. */
+    name: text().notNull().default(""),
+    color: text().notNull().default(""),
+    role: text().notNull(),
+    status: text().notNull().default("invited"),
+    inviteTokenHash: text(),
+    inviteExpiresAt: tstz(),
+    invitedBy: uuid(),
+    acceptedAt: tstz(),
+    lastActiveAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("members_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("members_ws_email_key").on(t.workspaceId, sql`lower(${t.email})`),
+    uniqueIndex("members_one_owner_key").on(t.workspaceId).where(sql`role = 'owner' and status = 'active'`),
+    uniqueIndex("members_ws_user_key").on(t.workspaceId, t.userId).where(sql`user_id is not null`),
+    index("members_user_id_idx").on(t.userId),
+    foreignKey({ name: "members_invited_by_fk", columns: [t.workspaceId, t.invitedBy], foreignColumns: [t.workspaceId, t.id] }),
+    oneOf("members_role_check", t.role, ROLES),
+    oneOf("members_status_check", t.status, MEMBER_STATUSES),
+    workspacePolicy(),
+  ],
+);
+
+/** A (workspace_id, member_id) reference to members. */
+const memberFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [members.workspaceId, members.id] });
+
+export const memberPrefs = pgTable(
+  "member_prefs",
+  {
+    workspaceId: wsId(),
+    memberId: uuid().notNull(),
+    notify: jsonb().notNull().default({}),
+    quietOn: boolean().notNull().default(false),
+    quietFrom: text(),
+    quietTo: text(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.memberId] }), memberFk("member_prefs_member_fk", t.workspaceId, t.memberId).onDelete("cascade"), workspacePolicy()],
+);
+
+export const onboardingDrafts = pgTable(
+  "onboarding_drafts",
+  {
+    workspaceId: wsId().primaryKey(),
+    step: smallint().notNull().default(0),
+    data: jsonb().notNull().default({}),
+    updatedAt: updatedAt(),
+  },
+  () => [workspacePolicy()],
+);
+
+/* =====================================================================================
+   Media, business brain
+   ===================================================================================== */
+
+export const mediaAssets = pgTable(
+  "media_assets",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    kind: text().notNull(),
+    source: text().notNull(),
+    storageKey: text().notNull(),
+    mime: text().notNull(),
+    bytes: bigint({ mode: "number" }).notNull().default(0),
+    width: integer(),
+    height: integer(),
+    durationMs: integer(),
+    sha256: text(),
+    status: text().notNull().default("pending"),
+    rejectReason: text(),
+    parentId: uuid(),
+    purpose: text(),
+    createdBy: uuid(),
+    deletedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("media_assets_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("media_assets_dedupe_key")
+      .on(t.workspaceId, t.sha256, sql`coalesce(${t.purpose}, '')`)
+      .where(sql`parent_id is null and deleted_at is null and sha256 is not null`),
+    index("media_assets_ws_parent_idx").on(t.workspaceId, t.parentId),
+    foreignKey({ name: "media_assets_parent_fk", columns: [t.workspaceId, t.parentId], foreignColumns: [t.workspaceId, t.id] }).onDelete("cascade"),
+    memberFk("media_assets_created_by_fk", t.workspaceId, t.createdBy),
+    oneOf("media_assets_kind_check", t.kind, MEDIA_KINDS),
+    oneOf("media_assets_source_check", t.source, MEDIA_SOURCES),
+    oneOf("media_assets_status_check", t.status, MEDIA_STATUSES),
+    check("media_assets_bytes_check", sql`${t.bytes} >= 0`),
+    workspacePolicy(),
+  ],
+);
+
+const mediaFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [mediaAssets.workspaceId, mediaAssets.id] });
+
+/** Short-lived public links for platforms that pull media (architecture §15). */
+export const mediaLinks = pgTable(
+  "media_links",
+  {
+    tokenHash: text().primaryKey(),
+    workspaceId: wsId(),
+    mediaId: uuid().notNull(),
+    purpose: text().notNull().default(""),
+    expiresAt: tstz().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("media_links_ws_media_idx").on(t.workspaceId, t.mediaId), mediaFk("media_links_media_fk", t.workspaceId, t.mediaId).onDelete("cascade"), workspacePolicy()],
+);
+
+export const brandKits = pgTable(
+  "brand_kits",
+  {
+    workspaceId: wsId().primaryKey(),
+    tone: text().notNull().default(""),
+    /** Ordered BrandColor[] (hex + role). */
+    colors: jsonb().notNull().default([]),
+    banned: text().array().notNull().default(sql`'{}'::text[]`),
+    hashtags: text().array().notNull().default(sql`'{}'::text[]`),
+    ctas: text().array().notNull().default(sql`'{}'::text[]`),
+    logoMediaId: uuid(),
+    logoDarkMediaId: uuid(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [mediaFk("brand_kits_logo_fk", t.workspaceId, t.logoMediaId), mediaFk("brand_kits_logo_dark_fk", t.workspaceId, t.logoDarkMediaId), workspacePolicy()],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    name: text().notNull(),
+    category: text().notNull().default(""),
+    /** In the workspace currency; null until the owner types it (never guessed). */
+    price: numeric({ precision: 14, scale: 2, mode: "number" }),
+    priceKnown: boolean().notNull().default(false),
+    sizes: text().notNull().default(""),
+    stock: integer().notNull().default(0),
+    color: text().notNull().default(""),
+    shape: text().notNull().default(""),
+    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    confirmedTags: text().array().notNull().default(sql`'{}'::text[]`),
+    /** Name per extra caption language. */
+    names: jsonb().notNull().default({}),
+    promote: boolean().notNull().default(true),
+    description: text().notNull().default(""),
+    url: text().notNull().default(""),
+    sku: text().notNull().default(""),
+    availability: text().notNull().default(""),
+    deletedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("products_ws_id_key").on(t.workspaceId, t.id),
+    index("products_ws_list_idx").on(t.workspaceId, t.deletedAt, t.name),
+    check("products_price_check", sql`${t.price} is null or ${t.price} >= 0`),
+    check("products_price_known_check", sql`not ${t.priceKnown} or ${t.price} is not null`),
+    check("products_stock_check", sql`${t.stock} >= 0`),
+    workspacePolicy(),
+  ],
+);
+
+const productFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [products.workspaceId, products.id] });
+
+/** A product's photos in order (first = main). Originals are kept as references for the image agent. */
+export const productMedia = pgTable(
+  "product_media",
+  {
+    workspaceId: wsId(),
+    productId: uuid().notNull(),
+    mediaId: uuid().notNull(),
+    position: smallint().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.productId, t.mediaId] }),
+    productFk("product_media_product_fk", t.workspaceId, t.productId).onDelete("cascade"),
+    mediaFk("product_media_media_fk", t.workspaceId, t.mediaId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   Social accounts
+   ===================================================================================== */
+
+export const socialAccounts = pgTable(
+  "social_accounts",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** A platform id from the registry (never a DB enum: new platforms need no migration). */
+    platform: text().notNull(),
+    externalId: text().notNull(),
+    name: text().notNull(),
+    handle: text().notNull().default(""),
+    accountType: text().notNull().default(""),
+    followers: integer().notNull().default(0),
+    status: text().notNull().default("connected"),
+    tokenCiphertext: bytea(),
+    tokenNonce: bytea(),
+    tokenKeyId: text(),
+    refreshCiphertext: bytea(),
+    refreshNonce: bytea(),
+    tokenExpiresAt: tstz(),
+    scopes: text().array().notNull().default(sql`'{}'::text[]`),
+    lastPostAt: tstz(),
+    lastCheckedAt: tstz(),
+    connectedBy: uuid(),
+    disconnectedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("social_accounts_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("social_accounts_one_per_platform_key").on(t.workspaceId, t.platform).where(sql`disconnected_at is null`),
+    memberFk("social_accounts_connected_by_fk", t.workspaceId, t.connectedBy),
+    oneOf("social_accounts_status_check", t.status, ACCOUNT_STATUSES),
+    workspacePolicy(),
+  ],
+);
+
+export const oauthStates = pgTable(
+  "oauth_states",
+  {
+    stateHash: text().primaryKey(),
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    memberId: uuid().notNull(),
+    redirectTo: text().notNull().default(""),
+    pkceVerifierEnc: bytea(),
+    expiresAt: tstz().notNull(),
+    usedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("oauth_states_ws_expires_idx").on(t.workspaceId, t.expiresAt), memberFk("oauth_states_member_fk", t.workspaceId, t.memberId).onDelete("cascade"), workspacePolicy()],
+);
+
+/** The pickable accounts from an official login, encrypted, until the owner picks one (15 min). */
+export const pendingConnections = pgTable(
+  "pending_connections",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    memberId: uuid().notNull(),
+    stateHash: text().notNull(),
+    candidatesCiphertext: bytea().notNull(),
+    candidatesNonce: bytea().notNull(),
+    keyId: text().notNull(),
+    expiresAt: tstz().notNull(),
+    usedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("pending_connections_ws_id_key").on(t.workspaceId, t.id),
+    memberFk("pending_connections_member_fk", t.workspaceId, t.memberId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   Planning
+   ===================================================================================== */
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    name: text().notNull(),
+    status: text().notNull().default("draft"),
+    startDate: date({ mode: "string" }).notNull(),
+    endDate: date({ mode: "string" }).notNull(),
+    goal: text().notNull().default(""),
+    platforms: text().array().notNull().default(sql`'{}'::text[]`),
+    sequence: text().array().notNull().default(sql`'{}'::text[]`),
+    coverProductId: uuid(),
+    paused: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("campaigns_ws_id_key").on(t.workspaceId, t.id),
+    index("campaigns_ws_start_idx").on(t.workspaceId, t.startDate),
+    productFk("campaigns_cover_product_fk", t.workspaceId, t.coverProductId),
+    oneOf("campaigns_status_check", t.status, CAMPAIGN_STATUSES),
+    check("campaigns_dates_check", sql`${t.endDate} >= ${t.startDate}`),
+    workspacePolicy(),
+  ],
+);
+
+const campaignFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [campaigns.workspaceId, campaigns.id] });
+
+export const campaignProducts = pgTable(
+  "campaign_products",
+  {
+    workspaceId: wsId(),
+    campaignId: uuid().notNull(),
+    productId: uuid().notNull(),
+    position: smallint().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.campaignId, t.productId] }),
+    campaignFk("campaign_products_campaign_fk", t.workspaceId, t.campaignId).onDelete("cascade"),
+    productFk("campaign_products_product_fk", t.workspaceId, t.productId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   Content and approvals
+   ===================================================================================== */
+
+export const posts = pgTable(
+  "posts",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    title: text().notNull().default(""),
+    productId: uuid(),
+    format: text().notNull(),
+    status: text().notNull().default("idea"),
+    scheduledAt: tstz(),
+    score: smallint(),
+    pillar: text().notNull().default(""),
+    campaignId: uuid(),
+    /** Campaign sequence step ("Teaser", "Launch", …). */
+    step: text(),
+    changesRequested: boolean().notNull().default(false),
+    note: text(),
+    failReason: text(),
+    hasVideo: boolean().notNull().default(false),
+    imageSeed: integer(),
+    variantB: jsonb(),
+    /** Optimistic lock (If-Match). */
+    version: integer().notNull().default(1),
+    createdBy: uuid(),
+    deletedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("posts_ws_id_key").on(t.workspaceId, t.id),
+    index("posts_ws_scheduled_idx").on(t.workspaceId, t.scheduledAt),
+    index("posts_ws_status_scheduled_idx").on(t.workspaceId, t.status, t.scheduledAt),
+    index("posts_ws_campaign_idx").on(t.workspaceId, t.campaignId),
+    productFk("posts_product_fk", t.workspaceId, t.productId),
+    campaignFk("posts_campaign_fk", t.workspaceId, t.campaignId),
+    memberFk("posts_created_by_fk", t.workspaceId, t.createdBy),
+    oneOf("posts_status_check", t.status, POST_STATUSES),
+    check("posts_score_check", sql`${t.score} is null or (${t.score} between 0 and 100)`),
+    workspacePolicy(),
+  ],
+);
+
+const postFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [posts.workspaceId, posts.id] });
+
+/** The platforms of a post are its rows here. `position` 0 is the first version (its captions mirror into ContentItem.captions). */
+export const postVersions = pgTable(
+  "post_versions",
+  {
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    platform: text().notNull(),
+    position: smallint().notNull().default(0),
+    captions: jsonb().notNull().default({}),
+    hashtags: text().array().notNull().default(sql`'{}'::text[]`),
+    ratio: text().notNull().default(""),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.postId, t.platform] }), postFk("post_versions_post_fk", t.workspaceId, t.postId).onDelete("cascade"), workspacePolicy()],
+);
+
+/** Media on a post. platform '' = every platform of the post. */
+export const postMedia = pgTable(
+  "post_media",
+  {
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    mediaId: uuid().notNull(),
+    platform: text().notNull().default(""),
+    position: smallint().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.postId, t.mediaId, t.platform] }),
+    postFk("post_media_post_fk", t.workspaceId, t.postId).onDelete("cascade"),
+    mediaFk("post_media_media_fk", t.workspaceId, t.mediaId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+export const qualityRuns = pgTable(
+  "quality_runs",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    ranAt: tstz().notNull().defaultNow(),
+    score: smallint(),
+    checks: jsonb().notNull().default([]),
+    blocking: boolean().notNull().default(false),
+  },
+  (t) => [index("quality_runs_ws_post_idx").on(t.workspaceId, t.postId, t.ranAt.desc()), postFk("quality_runs_post_fk", t.workspaceId, t.postId).onDelete("cascade"), workspacePolicy()],
+);
+
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    memberId: uuid(),
+    action: text().notNull(),
+    reason: text(),
+    via: text().notNull(),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [
+    index("approvals_ws_post_idx").on(t.workspaceId, t.postId, t.at),
+    postFk("approvals_post_fk", t.workspaceId, t.postId).onDelete("cascade"),
+    memberFk("approvals_member_fk", t.workspaceId, t.memberId),
+    oneOf("approvals_action_check", t.action, APPROVAL_ACTIONS),
+    oneOf("approvals_via_check", t.via, APPROVAL_VIA),
+    workspacePolicy(),
+  ],
+);
+
+export const automationRules = pgTable(
+  "automation_rules",
+  {
+    workspaceId: wsId().primaryKey(),
+    /** Format → allowed on Autopilot. */
+    formats: jsonb().notNull().default({}),
+    minScore: smallint().notNull().default(90),
+    alwaysAsk: text().array().notNull().default(sql`'{}'::text[]`),
+    maxPerDay: smallint().notNull().default(3),
+    quietFrom: text(),
+    quietTo: text(),
+    report: text().notNull().default(""),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("automation_rules_min_score_check", sql`${t.minScore} between 0 and 100`), check("automation_rules_max_per_day_check", sql`${t.maxPerDay} >= 0`), workspacePolicy()],
+);
+
+export const videoProjects = pgTable(
+  "video_projects",
+  {
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    title: text().notNull().default(""),
+    lengthSec: smallint().notNull().default(15),
+    ratio: text().notNull().default("9:16"),
+    template: text().notNull().default(""),
+    scenes: jsonb().notNull().default([]),
+    music: jsonb().notNull().default([]),
+    textStyle: text(),
+    subtitles: boolean().notNull().default(false),
+    renderState: text().notNull().default("idle"),
+    renderSteps: jsonb().notNull().default([]),
+    outputMediaId: uuid(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.postId] }),
+    postFk("video_projects_post_fk", t.workspaceId, t.postId).onDelete("cascade"),
+    mediaFk("video_projects_output_fk", t.workspaceId, t.outputMediaId),
+    oneOf("video_projects_render_state_check", t.renderState, RENDER_STATES),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   Research and learning
+   ===================================================================================== */
+
+export const researchReports = pgTable(
+  "research_reports",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    week: smallint().notNull(),
+    region: text().notNull().default(""),
+    top: jsonb().notNull().default({}),
+    mix: jsonb().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique("research_reports_ws_id_key").on(t.workspaceId, t.id), index("research_reports_ws_created_idx").on(t.workspaceId, t.createdAt.desc()), workspacePolicy()],
+);
+
+const reportFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [researchReports.workspaceId, researchReports.id] });
+
+export const researchFindings = pgTable(
+  "research_findings",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    reportId: uuid().notNull(),
+    position: smallint().notNull().default(0),
+    label: text().notNull(),
+    topic: text().notNull(),
+    title: text().notNull(),
+    detail: text().notNull().default(""),
+    source: text().notNull().default(""),
+    confidence: text().notNull().default(""),
+    hidden: boolean().notNull().default(false),
+  },
+  (t) => [
+    index("research_findings_ws_report_idx").on(t.workspaceId, t.reportId, t.position),
+    reportFk("research_findings_report_fk", t.workspaceId, t.reportId).onDelete("cascade"),
+    oneOf("research_findings_label_check", t.label, RESEARCH_LABELS),
+    workspacePolicy(),
+  ],
+);
+
+export const researchCompetitors = pgTable(
+  "research_competitors",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    reportId: uuid().notNull(),
+    position: smallint().notNull().default(0),
+    name: text().notNull(),
+    handle: text().notNull().default(""),
+    postsPerWeek: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
+    formats: text().notNull().default(""),
+    themes: text().notNull().default(""),
+    followers: integer().notNull().default(0),
+    engagementRate: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
+  },
+  (t) => [
+    index("research_competitors_ws_report_idx").on(t.workspaceId, t.reportId, t.position),
+    reportFk("research_competitors_report_fk", t.workspaceId, t.reportId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+/** Findings and idea chips the owner put in the plan: key → the idea post made for it. */
+export const researchPlanItems = pgTable(
+  "research_plan_items",
+  {
+    workspaceId: wsId(),
+    key: text().notNull(),
+    postId: uuid().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.key] }), postFk("research_plan_items_post_fk", t.workspaceId, t.postId).onDelete("cascade"), workspacePolicy()],
+);
+
+export const insights = pgTable(
+  "insights",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    position: smallint().notNull().default(0),
+    label: text().notNull(),
+    title: text().notNull(),
+    evidence: text().notNull().default(""),
+    change: text().notNull().default(""),
+    undone: boolean().notNull().default(false),
+    source: jsonb().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index("insights_ws_created_idx").on(t.workspaceId, t.createdAt.desc()), oneOf("insights_label_check", t.label, RESEARCH_LABELS), workspacePolicy()],
+);
+
+/* =====================================================================================
+   Publishing
+   ===================================================================================== */
+
+export const publishJobs = pgTable(
+  "publish_jobs",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    postId: uuid().notNull(),
+    platform: text().notNull(),
+    socialAccountId: uuid(),
+    postVersionHash: text().notNull().default(""),
+    idempotencyKey: text().notNull(),
+    state: text().notNull().default("queued"),
+    step: smallint().notNull().default(0),
+    checkpoint: jsonb().notNull().default({}),
+    runAt: tstz(),
+    claimedBy: text(),
+    claimExpiresAt: tstz(),
+    outcomeUnknown: boolean().notNull().default(false),
+    externalId: text(),
+    externalUrl: text(),
+    note: text(),
+    firstResults: text(),
+    startedAt: tstz(),
+    finishedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("publish_jobs_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("publish_jobs_idempotency_key").on(t.idempotencyKey),
+    index("publish_jobs_ws_state_run_idx").on(t.workspaceId, t.state, t.runAt),
+    index("publish_jobs_state_run_idx").on(t.state, t.runAt),
+    index("publish_jobs_ws_post_idx").on(t.workspaceId, t.postId),
+    // One publishing job per account at a time; one live job per post and platform.
+    uniqueIndex("publish_jobs_one_per_account_key").on(t.socialAccountId).where(sql`state = 'publishing'`),
+    uniqueIndex("publish_jobs_one_live_per_post_key").on(t.postId, t.platform).where(sql`state in ('queued', 'publishing')`),
+    postFk("publish_jobs_post_fk", t.workspaceId, t.postId).onDelete("cascade"),
+    foreignKey({ name: "publish_jobs_account_fk", columns: [t.workspaceId, t.socialAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id] }),
+    oneOf("publish_jobs_state_check", t.state, JOB_STATES),
+    check("publish_jobs_step_check", sql`${t.step} between 0 and 6`),
+    workspacePolicy(),
+  ],
+);
+
+const jobFk = (name: string, ws: AnyPgColumn, col: AnyPgColumn) =>
+  foreignKey({ name, columns: [ws, col], foreignColumns: [publishJobs.workspaceId, publishJobs.id] });
+
+export const publishAttempts = pgTable(
+  "publish_attempts",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    jobId: uuid().notNull(),
+    n: smallint().notNull(),
+    at: tstz().notNull().defaultNow(),
+    step: smallint().notNull().default(0),
+    result: text().notNull().default(""),
+    errorClass: text(),
+    errorCode: text(),
+    errorDetail: text(),
+  },
+  (t) => [
+    uniqueIndex("publish_attempts_ws_job_n_key").on(t.workspaceId, t.jobId, t.n),
+    jobFk("publish_attempts_job_fk", t.workspaceId, t.jobId).onDelete("cascade"),
+    oneOf("publish_attempts_error_class_check", t.errorClass, ERROR_CLASSES),
+    workspacePolicy(),
+  ],
+);
+
+export const postMetrics = pgTable(
+  "post_metrics",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    jobId: uuid().notNull(),
+    takenAt: tstz().notNull(),
+    window: text().notNull(),
+    reach: integer().notNull().default(0),
+    likes: integer().notNull().default(0),
+    comments: integer().notNull().default(0),
+    saves: integer().notNull().default(0),
+    shares: integer().notNull().default(0),
+    clicks: integer().notNull().default(0),
+    engagementRate: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
+    raw: jsonb().notNull().default({}),
+  },
+  (t) => [
+    uniqueIndex("post_metrics_ws_job_window_key").on(t.workspaceId, t.jobId, t.window),
+    jobFk("post_metrics_job_fk", t.workspaceId, t.jobId).onDelete("cascade"),
+    oneOf("post_metrics_window_check", t.window, METRIC_WINDOWS),
+    workspacePolicy(),
+  ],
+);
+
+export const accountMetricsDaily = pgTable(
+  "account_metrics_daily",
+  {
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    day: date({ mode: "string" }).notNull(),
+    followers: integer().notNull().default(0),
+    reach: integer().notNull().default(0),
+    engagement: integer().notNull().default(0),
+    linkClicks: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.day] }), workspacePolicy()],
+);
+
+export const analyticsRollups = pgTable(
+  "analytics_rollups",
+  {
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    grain: text().notNull(),
+    periodStart: date({ mode: "string" }).notNull(),
+    reach: integer().notNull().default(0),
+    engagementRate: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
+    linkClicks: integer().notNull().default(0),
+    followersGained: integer().notNull().default(0),
+    postsPublished: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.grain, t.periodStart] }), oneOf("analytics_rollups_grain_check", t.grain, ROLLUP_GRAINS), workspacePolicy()],
+);
+
+/** 7 × 24 scores per platform; dow 0 = Monday. */
+export const bestTimeGrid = pgTable(
+  "best_time_grid",
+  {
+    workspaceId: wsId(),
+    platform: text().notNull(),
+    dow: smallint().notNull(),
+    hour: smallint().notNull(),
+    score: smallint().notNull(),
+    computedAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.platform, t.dow, t.hour] }),
+    check("best_time_grid_range_check", sql`${t.dow} between 0 and 6 and ${t.hour} between 0 and 23 and ${t.score} between 0 and 100`),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   Telegram
+   ===================================================================================== */
+
+export const telegramLinkCodes = pgTable(
+  "telegram_link_codes",
+  {
+    codeHash: text().primaryKey(),
+    workspaceId: wsId(),
+    memberId: uuid().notNull(),
+    expiresAt: tstz().notNull(),
+    usedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("telegram_link_codes_ws_member_idx").on(t.workspaceId, t.memberId), memberFk("telegram_link_codes_member_fk", t.workspaceId, t.memberId).onDelete("cascade"), workspacePolicy()],
+);
+
+export const telegramLinks = pgTable(
+  "telegram_links",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    memberId: uuid().notNull(),
+    tgUserId: bigint({ mode: "number" }).notNull(),
+    tgChatId: bigint({ mode: "number" }).notNull(),
+    verifiedAt: tstz().notNull().defaultNow(),
+    revokedAt: tstz(),
+  },
+  (t) => [
+    uniqueIndex("telegram_links_ws_member_active_key").on(t.workspaceId, t.memberId).where(sql`revoked_at is null`),
+    index("telegram_links_tg_user_idx").on(t.tgUserId),
+    memberFk("telegram_links_member_fk", t.workspaceId, t.memberId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+export const telegramMessages = pgTable(
+  "telegram_messages",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    memberId: uuid(),
+    chatId: bigint({ mode: "number" }),
+    direction: text().notNull().default("out"),
+    kind: text().notNull(),
+    text: text().notNull().default(""),
+    postId: uuid(),
+    linkPostId: uuid(),
+    link: jsonb(),
+    buttons: jsonb(),
+    done: jsonb(),
+    undo: jsonb(),
+    imageSeed: integer(),
+    imageMediaId: uuid(),
+    tgMessageId: bigint({ mode: "number" }),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [
+    index("telegram_messages_ws_at_idx").on(t.workspaceId, t.at),
+    memberFk("telegram_messages_member_fk", t.workspaceId, t.memberId),
+    postFk("telegram_messages_post_fk", t.workspaceId, t.postId).onDelete("set null"),
+    postFk("telegram_messages_link_post_fk", t.workspaceId, t.linkPostId).onDelete("set null"),
+    mediaFk("telegram_messages_image_fk", t.workspaceId, t.imageMediaId),
+    oneOf("telegram_messages_kind_check", t.kind, TG_KINDS),
+    oneOf("telegram_messages_direction_check", t.direction, TG_DIRECTIONS),
+    workspacePolicy(),
+  ],
+);
+
+/* =====================================================================================
+   System: notifications, audit, billing, usage
+   ===================================================================================== */
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** null = for every member. */
+    memberId: uuid(),
+    kind: text().notNull(),
+    text: text().notNull(),
+    link: text(),
+    readAt: tstz(),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [index("notifications_ws_at_idx").on(t.workspaceId, t.at.desc()), memberFk("notifications_member_fk", t.workspaceId, t.memberId).onDelete("cascade"), workspacePolicy()],
+);
+
+/** Append-only: cb_app has INSERT and SELECT only (migration 0001). */
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    at: tstz().notNull().defaultNow(),
+    actorMemberId: uuid(),
+    actorLabel: text().notNull(),
+    via: text().notNull(),
+    action: text().notNull(),
+    targetType: text(),
+    targetId: text(),
+    detail: jsonb().notNull().default({}),
+  },
+  (t) => [index("audit_events_ws_at_idx").on(t.workspaceId, t.at.desc()), memberFk("audit_events_actor_fk", t.workspaceId, t.actorMemberId), oneOf("audit_events_via_check", t.via, AUDIT_VIA), workspacePolicy()],
+);
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    workspaceId: wsId().primaryKey(),
+    planId: text()
+      .notNull()
+      .references(() => plans.id),
+    status: text().notNull().default("trialing"),
+    cycle: text().notNull().default("month"),
+    currency: text().notNull(),
+    trialEndsOn: date({ mode: "string" }),
+    currentPeriodEnd: tstz(),
+    cancelAt: tstz(),
+    billingEmail: text(),
+    /** What the billing page shows (e.g. "Visa ending 4242"); never card numbers. */
+    paymentMethod: jsonb(),
+    provider: text(),
+    providerCustomerId: text(),
+    providerSubscriptionId: text(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [oneOf("subscriptions_status_check", t.status, SUBSCRIPTION_STATUSES), oneOf("subscriptions_cycle_check", t.cycle, BILLING_CYCLES), workspacePolicy()],
+);
+
+export const usageCounters = pgTable(
+  "usage_counters",
+  {
+    workspaceId: wsId(),
+    key: text().notNull(),
+    periodStart: date({ mode: "string" }).notNull(),
+    used: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.key, t.periodStart] }), check("usage_counters_used_check", sql`${t.used} >= 0`), workspacePolicy()],
+);
+
+/** One row per counted thing; unique ref so a retry never counts twice. */
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    key: text().notNull(),
+    amount: integer().notNull().default(1),
+    ref: text().notNull(),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("usage_events_ws_key_ref_key").on(t.workspaceId, t.key, t.ref), workspacePolicy()],
+);
+
+export const videoCreditLedger = pgTable(
+  "video_credit_ledger",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    delta: integer().notNull(),
+    reason: text().notNull(),
+    ref: text(),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [index("video_credit_ledger_ws_at_idx").on(t.workspaceId, t.at), workspacePolicy()],
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    number: text().notNull(),
+    providerInvoiceId: text(),
+    date: date({ mode: "string" }).notNull(),
+    amount: numeric({ precision: 14, scale: 2, mode: "number" }).notNull(),
+    currency: text().notNull(),
+    status: text().notNull(),
+    url: text(),
+  },
+  (t) => [
+    index("invoices_ws_date_idx").on(t.workspaceId, t.date.desc()),
+    uniqueIndex("invoices_ws_number_key").on(t.workspaceId, t.number),
+    oneOf("invoices_status_check", t.status, INVOICE_STATUSES),
+    workspacePolicy(),
+  ],
+);
+
+/** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events"] as const;
