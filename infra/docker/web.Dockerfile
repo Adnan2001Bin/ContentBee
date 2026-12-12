@@ -10,7 +10,8 @@ ARG NEXT_PUBLIC_API_MODE=mock
 ARG NEXT_PUBLIC_API_REAL_AREAS=
 ARG NEXT_PUBLIC_DEMO=
 ENV NEXT_PUBLIC_API_MODE=$NEXT_PUBLIC_API_MODE NEXT_PUBLIC_API_REAL_AREAS=$NEXT_PUBLIC_API_REAL_AREAS NEXT_PUBLIC_DEMO=$NEXT_PUBLIC_DEMO
-RUN pnpm --filter @contentbee/web build
+# public/ may be empty (git does not keep empty folders), but the runtime stage copies it.
+RUN mkdir -p apps/web/public && pnpm --filter @contentbee/web build
 
 FROM node:22-alpine
 ENV NODE_ENV=production

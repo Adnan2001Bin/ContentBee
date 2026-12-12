@@ -150,6 +150,8 @@ test.describe("onboarding", () => {
     await page.getByRole("textbox", { name: "Search or add a category" }).fill("accessories");
     await page.getByRole("button", { name: /Add new category/ }).click();
     await expect(main(page).getByRole("button", { name: /^Category of Cotton Printed Scarf/ })).toHaveAccessibleName("Category of Cotton Printed Scarf: Accessories");
+    // the first picker has finished closing (its exit animation keeps it in the page for a moment on slow machines)
+    await expect(page.getByRole("textbox", { name: "Search or add a category" })).toHaveCount(0);
     await main(page).getByRole("button", { name: /^Category of Floral Maxi Dress/ }).click();
     await page.getByRole("textbox", { name: "Search or add a category" }).fill("acc");
     await expect(page.getByRole("option", { name: "Accessories" })).toBeVisible();
