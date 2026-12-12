@@ -1,0 +1,9 @@
+{
+  "name": "@contentbee/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Drizzle schema, migrations, repositories, seed and RLS helpers. Filled in B2.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" }
+}

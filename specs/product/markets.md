@@ -56,7 +56,7 @@ type MarketPack = {
 | India | `in` | later | Hindi captions, INR, UPI, festival calendar |
 | Gulf (Arabic) | `gulf` | later | Arabic captions, right-to-left layout, AED/SAR, regional holidays |
 
-Holiday calendars live in `web/src/markets/holidays.ts`: each calendar is a list of rules (a fixed date or the nth weekday of a month, with an optional list of countries). `holidaysBetween(region, from, to)` returns the dated holidays; the country comes from the region locale.
+Holiday calendars live in `packages/shared/src/markets/holidays.ts`: each calendar is a list of rules (a fixed date or the nth weekday of a month, with an optional list of countries). `holidaysBetween(region, from, to)` returns the dated holidays; the country comes from the region locale.
 
 Adding a pack means adding data and fonts, plus a payment-provider adapter if needed. No page or agent code changes, because they only read the region, the registry and the pack.
 

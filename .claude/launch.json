@@ -4,8 +4,14 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "web", "dev", "--port", "3100"],
+      "runtimeArgs": ["--dir", "apps/web", "dev", "--port", "3100"],
       "port": 3100
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "apps/api", "dev"],
+      "port": 4000
     }
   ]
 }

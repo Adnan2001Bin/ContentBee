@@ -1,0 +1,463 @@
+"use client";
+/* Post editor (wireframe 10): one content item with a version per platform. Words (caption per caption language,
+   AI rewrites, hashtags) → Media → live preview, then "Ready to go": the quality gate and the schedule.
+   Limits come from each platform's manifest; prices and times from the workspace region. */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft, Check, Clapperboard, CloudCheck, Languages, Lock, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
+  Smartphone, Sparkles, SunMoon, Undo2, Upload,
+} from "lucide-react";
+import { cn } from "cn";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import { PlatformIcon } from "@/components/platform/platform-icon";
+import { StatusBadge } from "@/components/post/status-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Alert, Chip } from "@/components/ui/misc";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScoreRing } from "@/components/ui/score-ring";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/components/ui/states";
+import { api, type PostDraft } from "@/lib/api";
+import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { bestHour } from "@contentbee/shared/rules/campaign-plan";
+import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
+import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
+import type { RegionFmt } from "@contentbee/shared/rules/region";
+import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { languages } from "@contentbee/shared/markets/languages";
+import type { LanguageCode } from "@contentbee/shared/markets/types";
+import type { ContentItem, PostVersion, Product, Workspace } from "@contentbee/shared/types";
+import { registry } from "@contentbee/shared/platforms/registry";
+import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
+import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
+
+const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
+const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed">, products: ArtProduct[], slide = 0): string {
+  const prod = p.productId ? products.find((x) => x.id === p.productId) : undefined;
+  const seed = ((p.imageSeed ?? 0) + slide) % BGS.length;
+  if (prod) return seed ? productArt(prod, { bg: BGS[seed] }) : productArt(prod);
+  return postArt(p, products);
+}
+
+export function PostEditor({ postId }: { postId: string }) {
+  const post = useQuery({ queryKey: ["posts", "one", postId], queryFn: () => api.posts.get(postId), retry: false });
+  const ws = useWorkspace();
+  const products = useProducts();
+  const fmt = useRegionFmt();
+  if (post.isError) {
+    return (
+      <Card pad="lg" className="mx-auto mt-10 max-w-xl">
+        <ErrorState title="We couldn't open this post" body="Your last saved version is safe. Try again." onRetry={() => void post.refetch()} />
+        <div className="flex justify-center"><Button variant="quiet" asChild><Link href="/app/calendar"><ArrowLeft aria-hidden />Back to calendar</Link></Button></div>
+      </Card>
+    );
+  }
+  if (!post.data || !ws.data || !products.data || !fmt) return <EditorSkeleton />;
+  return <Editor key={`${post.data.id}:${post.data.status}`} p={post.data} ws={ws.data} products={products.data} fmt={fmt} />;
+}
+
+function EditorSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading the post" className="flex flex-col gap-4">
+      <Skeleton className="h-10 w-2/3" />
+      <Skeleton className="h-10 w-80" />
+      <div className="grid gap-4 xl:grid-cols-[1.15fr_1fr_.9fr]"><Skeleton className="h-96" /><Skeleton className="h-96" /><Skeleton className="h-96" /></div>
+    </div>
+  );
+}
+
+type Versions = Partial<Record<PlatformId, PostVersion>>;
+
+function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; products: Product[]; fmt: RegionFmt }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const accounts = useAccounts();
+  const campaigns = useCampaigns();
+  const analytics = useAnalytics();
+  const enabled = registry.enabled();
+  const soon = registry.list().filter((m) => m.status !== "enabled");
+  const product = p.productId ? products.find((x) => x.id === p.productId) ?? null : null;
+  const camp = campaigns.data?.find((c) => c.id === p.campaignId);
+  const locked = p.status === "published" || p.status === "publishing";
+  const defLang = ws.languages.default;
+
+  const [title, setTitle] = useState(p.title);
+  const [included, setIncluded] = useState<PlatformId[]>(p.platforms);
+  const [versions, setVersions] = useState<Versions>(() => Object.fromEntries(enabled.map((m) => [m.id, versionFor(p, m, ws.brand.hashtags)])));
+  const [plat, setPlat] = useState<PlatformId>(p.platforms[0] ?? enabled[0].id);
+  const [langs, setLangs] = useState<LanguageCode[]>(() => [...new Set([...ws.languages.captions, ...(Object.keys(p.captions) as LanguageCode[]).filter((l) => p.captions[l])])]);
+  const [lang, setLang] = useState<LanguageCode>(defLang);
+  const [date, setDate] = useState(p.scheduledAt.slice(0, 10));
+  const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
+  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string } | null>(null);
+  const [seed, setSeed] = useState(p.imageSeed ?? 0);
+  const [slide, setSlide] = useState(0);
+  const [pvFmt, setPvFmt] = useState<PreviewFormat | null>(null);
+  const [pvDark, setPvDark] = useState(false);
+  const [mView, setMView] = useState<"edit" | "preview">("edit");
+  const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const gateRef = useRef<HTMLElement>(null);
+
+  const m = registry.manifest(plat);
+  const v = versions[plat]!;
+  const cap = v.captions[lang] ?? "";
+  const money = product ? fmt.money(product.price) : null;
+  const touch = () => { setDirty(true); setSavedAt(null); };
+  const setV = (pid: PlatformId, fn: (x: PostVersion) => PostVersion) => { setVersions((all) => ({ ...all, [pid]: fn(all[pid]!) })); touch(); };
+  const setCap = (text: string, l = lang, pid = plat) => setV(pid, (x) => ({ ...x, captions: { ...x.captions, [l]: text } }));
+
+  const gate = included.map((pid) => {
+    const mm = registry.manifest(pid);
+    const vv = versions[pid]!;
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
+    return { pid, checks, score: qualityScore(checks) };
+  });
+  const curGate = gate.find((g) => g.pid === plat) ?? gate[0];
+  const curFails = curGate?.checks.filter((c) => c.status === "fail").length ?? 0;
+  const curWarns = curGate?.checks.filter((c) => c.status === "warn").length ?? 0;
+  const score = gate.length ? Math.min(...gate.map((g) => g.score)) : 0;
+  const fails = gate.reduce((n, g) => n + g.checks.filter((c) => c.status === "fail").length, 0);
+  const warns = gate.reduce((n, g) => n + g.checks.filter((c) => c.status === "warn").length, 0);
+
+  const grid = analytics.data?.bestTime[plat] ?? analytics.data?.bestTime[enabled[0].id];
+  const best = bestHour(grid, date);
+  const at = `${date}T${pad(hour)}:00`;
+  const draft = (): PostDraft => ({ title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
+
+  const save = useMutation({
+    mutationFn: () => api.posts.save(p.id, draft()),
+    onSuccess: () => { setDirty(false); setSavedAt(fmt.nowWall); refresh(); toast("Saved", { icon: <CloudCheck className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const send = useMutation({
+    mutationFn: () => api.posts.submit(p.id, draft()),
+    onSuccess: () => {
+      setDirty(false);
+      refresh();
+      toast("Sent for approval", { description: "It's in your approvals inbox and on Telegram.", icon: <Send className="size-4" />, action: { label: "See approvals", onClick: () => router.push("/app/approvals") } });
+    },
+    onError: (e) => { toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  });
+  const ai = useMutation({
+    mutationFn: (kind: RewriteKind) => api.posts.rewrite({ text: cap, kind, productId: p.productId, source: versions[plat]!.captions[defLang] }),
+    onSuccess: (text, kind) => {
+      setUndo({ text: cap, lang, plat, label: REWRITES.find((r) => r.kind === kind)!.label });
+      setCap(text);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const newImage = useMutation({
+    mutationFn: () => api.posts.newImage(p.id),
+    onSuccess: (s) => { setSeed(s); toast("New background made", { description: product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const fix = (f: Fix) => {
+    const pid = curGate.pid;
+    const vv = versions[pid]!;
+    if (f === "price" && money) setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, replacePrices(t ?? "", ws.region, money)])) as PostVersion["captions"] }));
+    if (f === "addprice") setV(pid, (x) => ({ ...x, captions: { ...x.captions, [defLang]: rewrite(x.captions[defLang] ?? "", "price", { price: money, region: ws.region }) } }));
+    if (f === "banned") {
+      setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => { const h = bannedHit(t ?? "", ws.brand.banned); return [l, h ? removeBanned(t ?? "", h.text) : t]; })) as PostVersion["captions"] }));
+    }
+    if (f === "tags") {
+      const advised = registry.manifest(pid).text.hashtagsAdvised ?? 3;
+      const pool = [...ws.brand.hashtags, ...(product?.tags ?? []).map((t) => `#${t.replace(/[^\p{L}\p{N}]/gu, "")}`)];
+      const next = [...vv.hashtags];
+      for (const t of pool) if (next.length < advised && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
+      setV(pid, (x) => ({ ...x, hashtags: next }));
+    }
+    if (f === "trim") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, rewrite(t ?? "", "shorter", { price: money, region: ws.region })])) as PostVersion["captions"] }));
+    if (f === "ratio") setV(pid, (x) => ({ ...x, ratio: defaultRatio(registry.manifest(pid)) }));
+    toast("Fixed", { icon: <Check className="size-4" /> });
+  };
+
+  const toggleIncluded = (pid: PlatformId) => {
+    if (included.includes(pid)) {
+      if (included.length === 1) return;
+      setIncluded(included.filter((x) => x !== pid));
+      toast(`Removed from ${registry.manifest(pid).name}`, { action: { label: "Undo", onClick: () => setIncluded((cur) => [...cur, pid]) } });
+    } else setIncluded([...included, pid].sort((a, b) => registry.manifest(a).order - registry.manifest(b).order));
+    touch();
+  };
+
+  const fmts = previewFormats(m);
+  const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : p.format === "reel" && fmts.includes("reel") ? "reel" : p.format === "story" && fmts.includes("story") ? "story" : fmts[0];
+  const slides = p.format === "carousel" ? 3 : 1;
+  const art = studioArt({ ...p, imageSeed: seed }, products, slide);
+  const acct = accounts.data?.find((a) => a.platform === plat);
+  const len = captionLength(cap, v.hashtags);
+  const max = m.text.maxCaption;
+  const L = languages.get(lang);
+  const onPlatform = included.includes(plat);
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 md:pb-0">
+      {/* header */}
+      <div className="flex flex-wrap items-start gap-3">
+        <Button variant="ghost" size="icon" asChild><Link href={`/app/calendar?date=${p.scheduledAt.slice(0, 10)}`} aria-label="Back to calendar"><ArrowLeft aria-hidden /></Link></Button>
+        <div className="min-w-0 flex-1 sm:flex-[1_1_min(24rem,calc(100%-3.25rem))]">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={p.status} changesRequested={p.changesRequested} />
+            {camp && <Badge tone="brand" className="max-w-full"><Megaphone aria-hidden /><span className="truncate">{camp.name}{p.step ? ` · ${p.step}` : ""}</span></Badge>}
+            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {fmt.when(at)}</span>
+          </div>
+          <h1 className="sr-only">Edit post: {title}</h1>
+          <input
+            value={title}
+            disabled={locked}
+            onChange={(e) => { setTitle(e.target.value); touch(); }}
+            aria-label="Post name"
+            className="mt-1 w-full truncate rounded-sm bg-transparent font-heading text-[26px] leading-tight font-semibold tracking-tight outline-none hover:bg-sunken focus:bg-sunken focus-visible:shadow-glow max-md:text-[22px]"
+          />
+        </div>
+        <span className="hidden items-center gap-1.5 self-center text-xs text-muted-foreground lg:flex" aria-live="polite">
+          <CloudCheck className="size-4" aria-hidden />{dirty ? "Unsaved changes" : savedAt ? "All changes saved" : "Saved"}
+        </span>
+        <div className="flex items-center gap-2 self-center" aria-label={`Quality ${score} out of 100`}>
+          <ScoreRing score={score} size="sm" />
+          <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className="text-muted-foreground">{fails ? `${fails} to fix` : warns ? `${warns} tip${warns > 1 ? "s" : ""}` : "All good"}</span></span>
+        </div>
+        <div className="flex gap-2 self-center max-md:hidden">
+          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked}><Save aria-hidden />Save</Button>
+          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
+        </div>
+      </div>
+
+      {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
+      {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
+
+      {/* platform versions */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line">
+        <div role="tablist" aria-label="Platform versions" className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
+          {enabled.map((x) => {
+            const inc = included.includes(x.id);
+            return (
+              <button
+                key={x.id}
+                role="tab"
+                type="button"
+                aria-selected={x.id === plat}
+                onClick={() => setPlat(x.id)}
+                className={cn("flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold whitespace-nowrap transition-colors", x.id === plat ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink")}
+              >
+                <PlatformIcon id={x.id} />{x.name}
+                {inc ? <><span className="size-1.5 rounded-full bg-ok" aria-hidden /><span className="sr-only">(included)</span></> : <span className="text-xs font-medium text-brand-text">+ Add</span>}
+              </button>
+            );
+          })}
+        </div>
+        {soon.length > 0 && (
+          <span className="flex items-center gap-1.5 pb-2 text-xs text-muted-foreground max-sm:hidden">
+            <span className="flex -space-x-1">{soon.slice(0, 4).map((x) => <PlatformIcon key={x.id} id={x.id} size="sm" />)}</span>{soon.length} more coming soon
+          </span>
+        )}
+      </div>
+
+      {!onPlatform && (
+        <Alert tone="brand" icon={<Plus />} action={<Button size="sm" variant="ink" onClick={() => toggleIncluded(plat)} disabled={locked}>Add {m.name}</Button>}>
+          This post isn&apos;t on {m.name} yet. Add it and the AI keeps a {m.name} version with its own limits.
+        </Alert>
+      )}
+
+      <div className="md:hidden">
+        <Segmented label="View" value={mView} onChange={setMView} className="w-full" options={[{ value: "edit", label: <><PenLine className="size-4" />Edit</> }, { value: "preview", label: <><Smartphone className="size-4" />Preview</> }]} />
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[1.15fr_1fr_.9fr]">
+        {/* 1 words */}
+        <Card pad="lg" className={cn("flex flex-col gap-4", mView === "preview" && "max-md:hidden")} aria-labelledby="words-h" role="region">
+          <div className="flex items-center justify-between">
+            <h2 id="words-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={1} />Words</h2>
+            <Badge tone="ai"><Sparkles aria-hidden />AI draft</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="tablist" aria-label="Caption language" className="flex flex-wrap gap-1">
+              {langs.map((l) => {
+                const lg = languages.get(l);
+                return (
+                  <button key={l} type="button" role="tab" aria-selected={l === lang} lang={l} onClick={() => setLang(l)}
+                    className={cn("h-8 rounded-full px-3 text-[13px] font-semibold", l === lang ? "bg-ink text-paper" : "bg-sunken text-ink-2 hover:text-ink")}>
+                    {lg.native}{l === defLang && <span className="ml-1 text-[11px] font-medium opacity-70">default</span>}
+                    {l !== defLang && !(v.captions[l] ?? "").trim() && <span className="ml-1 text-[11px] font-medium opacity-70">empty</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <AddLanguage have={langs} onAdd={(l) => { setLangs([...langs, l]); setLang(l); touch(); }} disabled={locked} />
+          </div>
+          <div className="relative">
+            <textarea
+              value={cap}
+              lang={lang}
+              dir={L.rtl ? "rtl" : "auto"}
+              disabled={locked || ai.isPending}
+              onChange={(e) => setCap(e.target.value)}
+              aria-label="Caption"
+              aria-describedby="cap-count"
+              rows={6}
+              placeholder={lang === defLang ? "Write the caption, or let the AI write it." : `No ${L.name} caption yet. Use Translate to fill it from ${languages.get(defLang).name}.`}
+              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", len > max && "border-danger")}
+            />
+            {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Sparkles aria-hidden />Rewriting…</Badge>}
+            <span id="cap-count" className={cn("absolute right-3 bottom-3 text-xs tabular-nums", len > max ? "font-semibold text-danger-ink" : len > max * 0.9 ? "text-warn-ink" : "text-muted-foreground")}>
+              {fmt.number(len)} / {fmt.number(max)}<span className="sr-only"> characters for {m.name}, hashtags included</span>
+            </span>
+          </div>
+          <div>
+            <div className="mb-1.5 text-sm font-semibold">Rewrite with AI</div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rewrite with AI">
+              {REWRITES.filter((r) => r.kind !== "translate" || lang !== defLang).filter((r) => r.kind !== "price" || (money && !findPrices(cap, ws.region).length)).map((r) => (
+                <Chip key={r.kind} tone="ai" disabled={locked || ai.isPending || (r.kind !== "translate" && !cap.trim())} onClick={() => ai.mutate(r.kind)}>
+                  {r.kind === "translate" ? <Languages aria-hidden /> : <Sparkles aria-hidden />}{r.kind === "translate" ? `Translate from ${languages.get(defLang).native}` : r.label}
+                </Chip>
+              ))}
+            </div>
+            {undo && undo.plat === plat && undo.lang === lang && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status">
+                <Sparkles className="size-3.5 text-ai" aria-hidden />AI rewrote it ({undo.label.toLowerCase()}).
+                <Button size="sm" variant="quiet" onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
+              </div>
+            )}
+          </div>
+          <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked} />
+        </Card>
+
+        {/* 2 media */}
+        <Card pad="lg" className={cn("flex flex-col gap-3", mView === "preview" && "max-md:hidden")} aria-labelledby="media-h" role="region">
+          <div className="flex items-center justify-between">
+            <h2 id="media-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={2} />Media</h2>
+            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {v.ratio}</span>
+          </div>
+          <div className="relative overflow-hidden rounded-md bg-sunken" style={{ aspectRatio: v.ratio.replace(":", "/") }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
+            <img src={art} alt={product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
+            {product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
+            {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
+          </div>
+          {slides > 1 && (
+            <div className="flex gap-2" role="group" aria-label="Slides">
+              {Array.from({ length: slides }, (_, i) => (
+                <button key={i} type="button" aria-pressed={i === slide} aria-label={`Slide ${i + 1}`} onClick={() => setSlide(i)} className={cn("size-14 overflow-hidden rounded-sm border-2", i === slide ? "border-ink" : "border-transparent opacity-70 hover:opacity-100")}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
+                  <img src={studioArt({ ...p, imageSeed: seed }, products, i)} alt="" className="size-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked}><Sparkles aria-hidden />New image</Button>
+            <Button size="sm" variant="quiet" disabled={locked} onClick={() => toast("Your files would open here", { description: "Uploads arrive with the real backend.", icon: <Upload className="size-4" /> })}><Upload aria-hidden />Upload</Button>
+            <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
+          </div>
+          {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}
+        </Card>
+
+        {/* 3 preview */}
+        <Card pad="md" className={cn("flex flex-col gap-3 md:col-span-2 xl:col-span-1", mView === "edit" && "max-md:hidden")} aria-labelledby="pv-h" role="region">
+          <div className="flex items-center justify-between">
+            <h2 id="pv-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={3} />Preview</h2>
+            <Button size="icon-sm" variant="quiet" aria-label={pvDark ? "Preview in light mode" : "Preview in dark mode"} aria-pressed={pvDark} onClick={() => setPvDark(!pvDark)}><SunMoon aria-hidden /></Button>
+          </div>
+          {fmts.length > 1 && <Segmented label="Preview format" size="sm" value={pf} onChange={setPvFmt} className="w-full" options={fmts.map((f) => ({ value: f, label: PREVIEW_LABEL[f] }))} />}
+          <PhonePreview m={m} format={pf} image={p.format === "text" ? null : art} caption={cap} hashtags={v.hashtags} lang={lang}
+            account={acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name} logo={ws} time={fmt.time(at)} dark={pvDark} />
+        </Card>
+      </div>
+
+      {/* ready to go */}
+      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-[19px] font-semibold"><Rocket className="size-5" aria-hidden />Ready to go</h2>
+        <span className="text-sm text-muted-foreground">Checked for {included.map((x) => registry.manifest(x).name).join(" + ")}</span>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Card pad="lg" ref={gateRef as never} role="region" aria-labelledby="gate-h" className="scroll-mt-24">
+          <div className="mb-2 flex flex-wrap items-center gap-3">
+            <ScoreRing score={curGate?.score ?? score} />
+            <div className="min-w-0 flex-1">
+              <h3 id="gate-h" className="font-semibold">Quality check</h3>
+              <p className="text-sm text-muted-foreground">{curFails ? `${curFails === 1 ? "1 thing" : `${curFails} things`} to fix before it can be sent` : curWarns ? "Ready to send. A few tips could help it do better." : "Ready to send"}</p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => toast(fails ? `Still ${fails} to fix` : "All checks passed", { icon: <RefreshCw className="size-4" /> })}><RefreshCw aria-hidden />Check again</Button>
+          </div>
+          {included.length > 1 && (
+            <Segmented label="Checks for" size="sm" value={curGate.pid} onChange={setPlat} className="mb-1" options={gate.map((g) => {
+              const n = g.checks.filter((c) => c.status === "fail").length;
+              return { value: g.pid, label: <><PlatformIcon id={g.pid} size="sm" />{registry.manifest(g.pid).name}{n ? <span className="ml-1 rounded-full bg-danger px-1.5 text-[10px] text-white">{n}</span> : null}</> };
+            })} />
+          )}
+          {curGate && <GateList checks={curGate.checks} onFix={fix} disabled={locked} />}
+        </Card>
+        <Card pad="lg" role="region" aria-labelledby="when-h">
+          <div className="mb-3 flex items-baseline justify-between gap-2">
+            <h3 id="when-h" className="font-semibold">When to post</h3>
+            <span className="text-xs text-muted-foreground">{fmt.tzName()}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1 text-sm font-medium">Day
+              <Input type="date" value={date} min={fmt.today} disabled={locked} onChange={(e) => { if (e.target.value) { setDate(e.target.value); touch(); } }} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">Time
+              <NativeSelect value={String(hour)} disabled={locked} onChange={(e) => { setHour(Number(e.target.value)); touch(); }}>
+                {HOURS.map((h) => <option key={h} value={h} disabled={`${date}T${pad(h)}:59` < fmt.nowWall}>{fmt.time(`${date}T${pad(h)}:00`)}{h === best ? " · best" : ""}</option>)}
+              </NativeSelect>
+            </label>
+          </div>
+          <Alert tone="brand" icon={<Sparkles />} className="mt-3"
+            action={hour !== best && !locked ? <Button size="sm" variant="ink" onClick={() => { setHour(best); touch(); }}>Use {fmt.time(`${date}T${pad(best)}:00`)}</Button> : undefined}>
+            {hour === best ? `${fmt.time(at)} is the best time on ${fmt.weekday(date, "long")}s for ${m.name}.` : `Your followers are most active around ${fmt.time(`${date}T${pad(best)}:00`)} on ${fmt.weekday(date, "long")}s.`}
+          </Alert>
+        </Card>
+      </div>
+
+      {/* phone action bar (in a portal: the page container animates, which would pin it to the page) */}
+      <BodyPortal><div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:hidden">
+        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked}><Save aria-hidden />Save</Button>
+        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
+      </div></BodyPortal>
+    </div>
+  );
+}
+
+function BodyPortal({ children }: { children: ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- document.body only exists after mount
+  useEffect(() => setEl(document.body), []);
+  return el ? createPortal(children, el) : null;
+}
+
+function Num({ n }: { n: number }) {
+  return <span className="grid size-6 place-items-center rounded-full bg-ink text-xs text-paper" aria-hidden>{n}</span>;
+}
+
+function AddLanguage({ have, onAdd, disabled }: { have: LanguageCode[]; onAdd: (l: LanguageCode) => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const more = languages.captionLanguages().filter((l) => !have.includes(l.code));
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild><Button size="sm" variant="quiet" disabled={disabled}><Plus aria-hidden />Add language</Button></PopoverTrigger>
+      <PopoverContent align="end" className="w-60 p-1.5">
+        <div className="px-2.5 py-1.5 text-xs text-muted-foreground">Add a caption language</div>
+        {more.length ? more.map((l) => (
+          <button key={l.code} type="button" className="flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-sm hover:bg-sunken" onClick={() => { onAdd(l.code); setOpen(false); }}>
+            <span lang={l.code}>{l.native}</span><span className="text-xs text-muted-foreground">{l.name}</span>
+          </button>
+        )) : <div className="px-2.5 pb-2 text-xs text-muted-foreground">Every caption language is already added.</div>}
+      </PopoverContent>
+    </Popover>
+  );
+}

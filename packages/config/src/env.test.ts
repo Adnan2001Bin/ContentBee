@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./env";
+
+const valid = {
+  APP_ORIGIN: "http://localhost:3100",
+  DATABASE_URL: "postgres://u:p@localhost:5432/db",
+  REDIS_URL: "redis://localhost:6379",
+  S3_ENDPOINT: "http://localhost:9000",
+  S3_BUCKET: "media",
+  S3_ACCESS_KEY_ID: "key",
+  S3_SECRET_ACCESS_KEY: "super-secret-value",
+};
+
+describe("loadConfig", () => {
+  it("reads a valid environment and applies defaults", () => {
+    const c = loadConfig(valid);
+    expect(c.env).toBe("development");
+    expect(c.api).toEqual({ host: "0.0.0.0", port: 4000 });
+    expect(c.storage.forcePathStyle).toBe(false);
+    expect(c.pinnedClock).toBeUndefined();
+  });
+
+  it("converts types (port number, boolean flag)", () => {
+    const c = loadConfig({ ...valid, API_PORT: "8080", S3_FORCE_PATH_STYLE: "true" });
+    expect(c.api.port).toBe(8080);
+    expect(c.storage.forcePathStyle).toBe(true);
+  });
+
+  it("refuses to start when a required value is missing, naming the variable", () => {
+    const rest: Record<string, string> = { ...valid };
+    delete rest.DATABASE_URL;
+    expect(() => loadConfig(rest)).toThrow(ConfigError);
+    expect(() => loadConfig(rest)).toThrow(/DATABASE_URL/);
+  });
+
+  it("treats an empty string as not set", () => {
+    expect(() => loadConfig({ ...valid, REDIS_URL: "" })).toThrow(/REDIS_URL/);
+  });
+
+  it("never prints a secret value in the error", () => {
+    try {
+      loadConfig({ ...valid, S3_SECRET_ACCESS_KEY: "super-secret-value", API_PORT: "not-a-port" });
+      expect.unreachable();
+    } catch (e) {
+      expect(String((e as Error).message)).not.toContain("super-secret-value");
+      expect(String((e as Error).message)).toContain("API_PORT");
+    }
+  });
+
+  it("rejects a malformed database url", () => {
+    expect(() => loadConfig({ ...valid, DATABASE_URL: "mysql://x" })).toThrow(/DATABASE_URL/);
+  });
+
+  it("allows a pinned clock outside production and refuses it in production", () => {
+    const pinned = "2026-04-06T10:00:00-05:00";
+    expect(loadConfig({ ...valid, APP_CLOCK: pinned }).pinnedClock).toBe(pinned);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", APP_CLOCK: pinned })).toThrow(/pinned clock/);
+    expect(loadConfig({ ...valid, NODE_ENV: "production" }).isProduction).toBe(true);
+  });
+
+  it("rejects a bad pinned clock value", () => {
+    expect(() => loadConfig({ ...valid, APP_CLOCK: "yesterday" })).toThrow(/APP_CLOCK/);
+  });
+});

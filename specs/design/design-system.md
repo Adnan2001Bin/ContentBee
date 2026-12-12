@@ -252,11 +252,11 @@ FAQ accordion, dawn CTA band, footer.
 ---
 
 ## 9. In code (F3)
-- All tokens live in `web/src/app/globals.css` (Tailwind v4, CSS-first). Raw tokens are CSS variables on `:root` and `.dark`; `@theme inline` maps them to Tailwind names, so components use classes like `bg-brand`, `text-brand-on`, `bg-surface`, `border-line`, `text-ink-2`, `bg-ok-tint text-ok-ink`, `rounded-lg`, `shadow-md`, `ease-spring`.
+- All tokens live in `apps/web/src/app/globals.css` (Tailwind v4, CSS-first). Raw tokens are CSS variables on `:root` and `.dark`; `@theme inline` maps them to Tailwind names, so components use classes like `bg-brand`, `text-brand-on`, `bg-surface`, `border-line`, `text-ink-2`, `bg-ok-tint text-ok-ink`, `rounded-lg`, `shadow-md`, `ease-spring`.
 - The design-system "muted" text colour is the CSS variable `--muted-text` (Tailwind `text-muted-foreground`), because shadcn uses `--muted` for a background.
 - shadcn variables (`--primary`, `--background`, `--ring`, ...) point at the tokens, so generated components follow the theme.
 - Type styles are utilities: `type-display-xl`, `type-display-l`, `type-h2`, `type-h3`, `type-page-title`, `type-section-title`, `type-card-title`, `type-lead`, `type-body`, `type-small`, `type-micro`, `type-eyebrow`, `type-kpi`; plus `skel` (honey shimmer), `publishing-stripe` and `hex-clip`.
 - Breakpoints: `sm` 640, `md` 761 (sidebar appears; phone bottom bar below), `lg` 1100 (full sidebar; icons only below), `xl` 1280, `2xl` 1440.
-- The brand scale is computed in `web/src/lib/brand.ts` (same rules and guard rails as §1.1). A small inline script in `<head>` applies a saved brand colour before the first paint; the scenario panel and later Settings change it with `applyBrand()`.
+- The brand scale is computed in `apps/web/src/lib/brand.ts` (same rules and guard rails as §1.1). A small inline script in `<head>` applies a saved brand colour before the first paint; the scenario panel and later Settings change it with `applyBrand()`.
 - Fonts: `next/font/google` loads Bricolage Grotesque (`--font-bricolage`) and Inter (`--font-inter`); market packs append script fonts to the stacks.
 - Dark mode: `next-themes` sets the `.dark` class on `<html>`.

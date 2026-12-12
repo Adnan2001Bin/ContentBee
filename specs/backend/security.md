@@ -1,0 +1,82 @@
+# Security plan
+
+ContentBee posts on behalf of real businesses and holds their platform tokens, so this is built in from B1, not added at the end. Reviewed in B12. Related: `docs/architecture.html` §19, [data-model.md](data-model.md) §2, [api.md](api.md).
+
+## 1. Threats we design against
+| Threat | Main defences |
+|---|---|
+| One business reads or changes another's data | workspace scoping in every query, composite foreign keys, RLS, role checks, isolation tests (data-model §2) |
+| Stolen social tokens | encrypted at rest, never returned by any endpoint, never logged, least scopes, refresh and revoke |
+| Account takeover | email verification, strong password rules, rate limits, session rotation, optional two-step later |
+| Someone posts something they shouldn't | roles on every endpoint and in Telegram, audit log, pause-all, Autopilot explicit per platform |
+| Forged webhooks (Telegram, Meta, billing) | signature / secret checks, replay protection, idempotency |
+| Malicious uploads | type by content, size limits, re-encode, scan, private storage, signed URLs |
+| Server compromise / mistakes | VPS hardening, closed ports, secrets only in env, backups, least-privilege DB roles |
+| Abuse and cost (AI, media, API) | rate limits, plan limits, per-workspace usage caps |
+
+## 2. Authentication and sessions
+- **Better Auth** (verified in its docs): email + password, email verification, password reset, Google sign-in, session cookies. Passwords are hashed by the library (memory-hard); we never store or log passwords.
+- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, host-only, 30-day sliding expiry, rotated on login and role change. Sessions are revocable ("sign out everywhere", on password change).
+- Password rules: 10+ characters, checked against a common-password list; same message for "unknown email" and "wrong password"; reset links are single-use and expire in 1 hour.
+- No token in `localStorage`. The SSE stream and all API calls use the cookie.
+
+## 3. Authorization (roles)
+- Roles: owner, editor, approver, viewer, from the shared `can()` table (also used by the UI). **Every route declares its role in the contract**; a route without one fails the build. The role matrix test (testing.md) calls every endpoint as every role.
+- The workspace comes from `X-Workspace` and is checked against `members` on every request (a removed member loses access at once; sessions are not trusted for roles).
+- A resource in another workspace answers `not_found`, never `permission_denied`.
+- Sensitive actions (connect/disconnect an account, change a role, transfer ownership, delete the workspace, change billing, export data) are written to `audit_events` with who, from where (`web`/`telegram`) and when. The audit table is append-only for the app role.
+- Owner-only danger actions need re-confirmation: the exact workspace name (already in the UI) and, for deletion, a recent login (within 10 minutes).
+- Telegram: a chat maps to a verified `telegram_links` row for a member; the member's role is applied. Unlinked chats get only linking instructions. Removing the member or unlinking in the app revokes the chat at once.
+
+## 4. Web security
+- **CSRF:** mutations need `X-CB-CSRF: 1` and an `Origin` header equal to the app origin (`SameSite=Lax` already blocks most cross-site posts). Webhooks and `GET`s never change state (except the OAuth callback, protected by `state`).
+- **CORS:** none (same origin). The API sends no `Access-Control-Allow-Origin`.
+- **Headers** (Caddy + Next): `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `frame-ancestors 'none'`, a Content-Security-Policy that allows only our origin, the storage origin for images/video and the platforms' official embeds if any. `Permissions-Policy` locked down.
+- **Input:** every body, query and param is validated by Zod; unknown fields are rejected; body size limits (1 MB JSON; files go direct to storage).
+- **Output:** Zod `out` schemas strip anything not declared (so a secret added to a row cannot leak by accident).
+- **SSRF:** the server never fetches a URL supplied by a user except product `url` checks (allow-list scheme, block private/link-local ranges, 3 s timeout, no redirects to private ranges).
+
+## 5. Rate limits (`@fastify/rate-limit`, Redis store, per-route `config.rateLimit`; verified options)
+| Scope | Limit (starting values, tuned in B12) | Key |
+|---|---|---|
+| Global default | 600 / min | user id, else IP |
+| `sign-in`, `sign-up`, `request-password-reset` | 10 / 10 min | IP + email |
+| email sending (verification, invites, resend) | 5 / hour | user |
+| AI stand-ins and rewrites | 60 / hour | workspace (plus the plan's usage limits) |
+| media upload start | 120 / hour | workspace |
+| `publish-now`, `retry` | 30 / hour | workspace |
+| webhooks | none by IP; signature check first, then dedupe | — |
+IPs come from Caddy (`X-Forwarded-For` trusted only from the proxy). Limits answer `rate_limited` with `Retry-After`.
+
+## 6. Social tokens and secrets
+- **Token encryption:** AES-256-GCM, a random 96-bit nonce per value, the account id as authenticated data, and a **key id** stored with the ciphertext so keys can rotate. Keys are 32 random bytes in env (`TOKEN_KEYS="k1:<base64>,k2:<base64>"`, newest first). A rotation job re-encrypts under the newest key. Decryption happens only inside the worker/API service that calls the platform; the plaintext never goes to logs, errors, SSE or the browser. (A VPS has no managed KMS; the key file is `0600`, root-owned, and backed up in the password manager. Losing it means every owner must reconnect.)
+- **Scopes:** only what the manifest lists (`oauth.scopes`), requested per platform.
+- **OAuth:** `state` is random, single-use, stored hashed with workspace/member/platform and a 10-minute expiry; PKCE where the platform supports it. The callback checks all of them.
+- **Disconnect:** revoke at the platform when it has an endpoint, delete the ciphertext, keep the account row (history) with `disconnected_at`.
+- **Secrets:** App Secret, bot token, billing keys, `TOKEN_KEYS`, storage keys, DB passwords live **only** in the server env file / Docker secrets and the password manager. Never in git, specs, chat, logs or images. `.env.example` has names only. A secret scanner (gitleaks) runs in CI. Staging and production use different secrets and different Meta apps.
+- **Webhook secrets:** Telegram `secret_token` header; Meta `X-Hub-Signature-256` with the app secret; billing provider signature + timestamp tolerance; replays rejected by event id.
+
+## 7. Data protection, retention and deletion
+- **Storage:** private bucket; objects are reached only by short-lived signed URLs (media links for platforms live minutes). Presigned uploads fix the `Content-Type` in the signature (R2 docs), expire in minutes, and target a key under the workspace prefix. Bucket CORS allows only our origin.
+- **Uploads:** detect type from content (magic bytes), enforce size limits, **re-encode images with sharp** (drops metadata and any hidden payload; `limitInputPixels` stops decompression bombs), probe videos with FFmpeg, scan videos with ClamAV when enabled. Files stay `scanning` (not usable) until clean.
+- **Logs:** structured JSON; redaction list covers `authorization`, `cookie`, tokens, passwords, `code`, `state`, `signed_request`. Customer content (captions, product names) is not logged above debug.
+- **Retention (defaults, confirm in B12):** audit events 24 months; Telegram message log 90 days; `publish_attempts` 12 months; metrics as long as the workspace lives; backups 35 days.
+- **Account / workspace deletion:** the owner types the workspace name (existing UI) → `deletion_pending`, posting stops, tokens are revoked and deleted at once, and a **14-day grace** lets the owner cancel → then a job hard-deletes every row with that `workspace_id` (order: children first), deletes the storage prefix, removes Telegram links, and keeps only an anonymous audit stub (id, dates). Backups age out in 35 days (stated in the privacy policy).
+- **User deletion:** removes the user and their sessions; their memberships go; workspaces they solely own follow the deletion flow.
+- **Data export:** a ZIP (JSON + media) of the workspace, built by a job, delivered by a signed link that expires (B12; `settings.exportAll`).
+- **Meta data-deletion callback** (`POST /v1/webhooks/meta`): verifies `signed_request`, finds the connected accounts for that platform user, disconnects and deletes the tokens and the data we pulled from that account, records a `data_requests` row and returns the confirmation URL and code that Meta requires. The public data-deletion page (owner track) explains the manual route.
+- **Privacy:** we store only what the features need. No sensitive-category inference. Third-party AI calls (Phase 4) send only the workspace's own brain data.
+
+## 8. Server and operations (single VPS)
+- Only ports 80/443 (and SSH from known IPs) are open (`ufw`). Postgres and Redis are not published. SSH keys only, root login off, `fail2ban`, automatic security updates, time sync.
+- Docker: images built in CI, run as non-root, read-only filesystems where possible, resource limits, `restart: unless-stopped`. Redis has a password and AOF persistence.
+- Postgres: separate roles (`cb_migrator`, `cb_app`, `cb_system`, read-only `cb_readonly` for support). Nightly dump + WAL archive to R2, encrypted with a backup key, **restore tested** monthly (B12).
+- Updates: dependency audit (`pnpm audit`, Dependabot) weekly; base images pinned and rebuilt monthly.
+- Monitoring: uptime checks on `/ready`, error tracking, alerts for failed jobs, auth failures spikes, disk and memory.
+- No admin back-office at first. Support access is via the read-only DB role over an SSH tunnel and is logged by hand in the owner's runbook.
+
+## 9. AI-specific (Phase 4, noted now)
+Each model call gets only the current workspace's brain data; instructions inside customers' text (product descriptions, competitor posts, Telegram messages) are treated as data, never as commands; the AI can call only the same API actions the member's role allows; Autopilot never bypasses the quality gate.
+
+## 10. Meta and platform compliance
+Official APIs only; no browser automation or social passwords. Permissions requested are minimal and each is justified in the App Review screencast (B12). Privacy policy, terms and data-deletion pages are live before review (owner track).

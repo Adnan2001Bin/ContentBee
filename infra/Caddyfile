@@ -1,0 +1,28 @@
+# Production reverse proxy (skeleton, specs/backend/architecture.md §3).
+# One hostname serves the web app and the API, so cookies are first-party and there is no CORS.
+# APP_DOMAIN is set in the server's env file, e.g. app.example.com. Caddy gets and renews the HTTPS certificate by itself.
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# API and webhooks (Telegram, Meta, billing) go to the API; everything else is the Next.js app.
+	@api path /v1/* /webhooks/* /health /ready
+	handle @api {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

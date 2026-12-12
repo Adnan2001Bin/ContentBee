@@ -4,7 +4,7 @@ A click-by-click walkthrough of the whole product, for showing a reviewer or che
 Everything runs on mock data in the browser: no real accounts, posts, AI or payments. It takes about 15 minutes.
 
 ## Before you start
-1. In `web/`, run `pnpm dev` and open http://localhost:3100.
+1. In `apps/web/`, run `pnpm dev` and open http://localhost:3100.
 2. The **scenario panel** is the round flask button (bottom right; bottom left on phones). Use it to:
    - **Keep changes after reload**: turn it on before the demo so a page reload doesn't reset the data.
    - **State**: show any page as Loading, Empty or Error.

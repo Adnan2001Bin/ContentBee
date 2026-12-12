@@ -14,7 +14,7 @@
 Versions installed in F3: Next.js 16.5 (Turbopack), React 19.3, TypeScript 5, Tailwind CSS 4.3 (CSS-first `@theme`, no `tailwind.config`), shadcn 4.24 (style `radix-nova`, `radix-ui` package), lucide-react 1.89 (no brand icons: platform icons are SVG paths in each manifest), TanStack Query 5, Zustand, Motion 15, React Hook Form 7 + Zod, Recharts, next-themes, sonner; Vitest 5 + jsdom + Testing Library, Playwright 1.65 + @axe-core/playwright. Node 26, pnpm 11.
 Before adding a library, check its current docs (Context7) for the current setup steps and versions.
 
-Scripts (in `web/`): `pnpm dev` (port 3000; the e2e tests and `.claude/launch.json` use 3100), `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), `pnpm e2e` (Playwright, desktop 1440 + Pixel 7).
+Scripts (in `apps/web/`): `pnpm dev` (port 3000; the e2e tests and `.claude/launch.json` use 3100), `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), `pnpm e2e` (Playwright, desktop 1440 + Pixel 7).
 
 ## Folder layout
 ```
@@ -52,3 +52,6 @@ web/
 - Every page has loading, empty and error states (the mock layer can force each one).
 - Desktop first, with tablet and mobile layouts. Light and dark theme only if the design system defines both.
 - Accessibility: keyboard navigation, focus states, labels, and colour contrast at AA.
+
+## After B1 (monorepo)
+The app now lives in `apps/web/` and imports the pure code from `@contentbee/shared` (see the path map in `specs/README.md`). Run it from the repo root with `pnpm dev:web` (port 3000) or from `apps/web/` with `pnpm dev`; `pnpm e2e` still starts it on 3100. The old `@/lib/quality`-style imports for moved code are now `@contentbee/shared/rules/quality`, and so on.

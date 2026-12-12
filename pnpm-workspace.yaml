@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies allowed to run install scripts (pnpm blocks the rest).
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  esbuild: true

@@ -1,0 +1,9 @@
+{
+  "name": "@contentbee/platforms-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "REAL platform adapters (Facebook, Instagram) and their HTTP clients. Server only: never imported by the web app. Filled in B8.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" }
+}

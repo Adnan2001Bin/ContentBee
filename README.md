@@ -8,7 +8,7 @@ An AI social media marketing assistant for small businesses (Bangladesh first). 
 | `docs/` | Visual blueprint. Open `docs/index.html` (architecture, blueprint wireframes, decisions). `docs/review.html` is a one-page overview for reviewers. |
 | `specs/` | Plan and tracking: [STATUS](specs/STATUS.md) (what is done and what is next), [ROADMAP](specs/ROADMAP.md), [DECISIONS](specs/DECISIONS.md), [PROMPTS](specs/PROMPTS.md) (a starting prompt for each work session) |
 | `design/` | Design research (references, screenshots, notes) and wireframes |
-| `web/` | Frontend app (created in chunk F3) |
+| `apps/web/` | Frontend app (created in chunk F3) |
 | `CLAUDE.md` | Rules every Claude session follows |
 
 ## How work is done
@@ -17,6 +17,17 @@ Work goes chunk by chunk, one new Claude session per chunk. Start a session and 
 Run the F1 prompt from specs/PROMPTS.md
 ```
 (change F1 to the chunk shown as next in `specs/STATUS.md`). The session updates `specs/STATUS.md` when it finishes.
+
+## Run it locally
+```
+pnpm install
+cp .env.example .env          # local development values
+pnpm infra:up                 # Postgres, Redis, S3 storage (needs Docker)
+pnpm dev                      # web on 3000, api on 4000, worker
+pnpm check                    # lint + typecheck + unit tests
+pnpm e2e                      # browser tests (mock API)
+```
+The web app alone (mock data, no Docker needed): `pnpm dev:web`. API health: http://localhost:4000/health and /ready.
 
 ## Editing the blueprint
 Edit the sources in `docs/_src/`, then run `python build.py` inside `docs/`.

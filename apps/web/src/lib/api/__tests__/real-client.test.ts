@@ -1,0 +1,143 @@
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { ApiError, defineRoute } from "@contentbee/shared/contract";
+import { composeApi } from "../compose";
+import { buildUrl, createHttpClient } from "../real/client";
+import { modeForArea, parseApiMode, parseRealAreas } from "../real/mode";
+import { api } from "..";
+import { mockApi } from "@/mocks/api";
+
+const approve = defineRoute({
+  id: "posts.approve",
+  area: "posts",
+  method: "POST",
+  path: "/v1/posts/:id/approve",
+  access: "approve",
+  in: z.object({ via: z.string().optional() }),
+  out: z.object({ id: z.string(), status: z.string() }),
+  errors: ["conflict", "not_found"],
+});
+const list = defineRoute({ id: "posts.list", area: "posts", method: "GET", path: "/v1/posts", access: "member", out: z.array(z.object({ id: z.string() })), errors: ["invalid"] });
+const table = [approve, list];
+const routes = (id: string) => table.find((r) => r.id === id);
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+describe("API mode", () => {
+  it("defaults to mock, and a typo never switches to real", () => {
+    expect(parseApiMode(undefined)).toBe("mock");
+    expect(parseApiMode("realy")).toBe("mock");
+    expect(parseApiMode(" REAL ")).toBe("real");
+  });
+
+  it("reads the per-area override list", () => {
+    expect(parseRealAreas(" auth, workspace ,,")).toEqual(["auth", "workspace"]);
+    expect(parseRealAreas(undefined)).toEqual([]);
+  });
+
+  it("is mock unless the mode is real or the area is listed", () => {
+    expect(modeForArea("posts", {})).toBe("mock");
+    expect(modeForArea("posts", { mode: "real" })).toBe("real");
+    expect(modeForArea("auth", { realAreas: "auth,workspace" })).toBe("real");
+    expect(modeForArea("posts", { realAreas: "auth,workspace" })).toBe("mock");
+  });
+});
+
+describe("composeApi", () => {
+  const mock = { auth: { login: () => "mock" }, posts: { list: () => "mock" } };
+
+  it("uses the mock everywhere by default and keeps the same objects", () => {
+    const out = composeApi(mock, {}, {});
+    expect(out.auth).toBe(mock.auth);
+    expect(out.posts).toBe(mock.posts);
+  });
+
+  it("swaps only the listed areas for their real implementation", () => {
+    const real = { auth: { login: () => "real" } };
+    const out = composeApi(mock, real, { realAreas: "auth" });
+    expect(out.auth.login()).toBe("real");
+    expect(out.posts.list()).toBe("mock");
+  });
+
+  it("fails at start-up when an area is real but not implemented", () => {
+    expect(() => composeApi(mock, {}, { realAreas: "auth" })).toThrow(/auth.*no real implementation/);
+    expect(() => composeApi(mock, {}, { mode: "real" })).toThrow(/no real implementation/);
+  });
+
+  it("the app's api is the mock, area for area, in this build", () => {
+    for (const area of Object.keys(mockApi)) expect(api[area as keyof typeof api]).toBe(mockApi[area as keyof typeof mockApi]);
+  });
+});
+
+describe("real HTTP client", () => {
+  it("builds urls with encoded path parameters and a query string", () => {
+    expect(buildUrl("", approve, { params: { id: "a/b c" } })).toBe("/v1/posts/a%2Fb%20c/approve");
+    expect(buildUrl("http://x:4000/", list, { query: { status: "review", empty: undefined, n: 2 } })).toBe("http://x:4000/v1/posts?status=review&n=2");
+    expect(() => buildUrl("", approve)).toThrow(/Missing path parameter/);
+  });
+
+  it("sends the workspace and cookies, posts JSON and parses the answer", async () => {
+    const f = vi.fn(async () => json(200, { id: "p1", status: "approved" }));
+    const client = createHttpClient({ baseUrl: "", workspaceId: () => "ws-1", fetch: f as unknown as typeof fetch, routes });
+    const out = await client.call("posts.approve", { params: { id: "p1" }, body: { via: "web" } });
+    expect(out).toEqual({ id: "p1", status: "approved" });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/v1/posts/p1/approve");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(init.headers).toMatchObject({ "x-workspace": "ws-1", "content-type": "application/json" });
+    expect(init.body).toBe('{"via":"web"}');
+  });
+
+  it("turns an error body into an ApiError with the same code and message", async () => {
+    const client = createHttpClient({
+      baseUrl: "",
+      workspaceId: () => undefined,
+      fetch: (async () => json(409, { error: { code: "conflict", message: "Someone changed this post." } })) as unknown as typeof fetch,
+      routes,
+    });
+    await expect(client.call("posts.approve", { params: { id: "p1" } })).rejects.toMatchObject({ name: "ApiError", code: "conflict", message: "Someone changed this post." });
+  });
+
+  it("keeps field errors for forms", async () => {
+    const client = createHttpClient({
+      baseUrl: "",
+      workspaceId: () => undefined,
+      fetch: (async () => json(422, { error: { code: "invalid", message: "Some values are not valid.", fields: { name: "Required" } } })) as unknown as typeof fetch,
+      routes,
+    });
+    const err = (await client.call("posts.list").catch((e: unknown) => e)) as ApiError;
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.fields).toEqual({ name: "Required" });
+  });
+
+  it("calls onUnauthenticated on a 401", async () => {
+    const onUnauthenticated = vi.fn();
+    const client = createHttpClient({
+      baseUrl: "",
+      workspaceId: () => undefined,
+      onUnauthenticated,
+      fetch: (async () => json(401, { error: { code: "unauthenticated", message: "Log in again." } })) as unknown as typeof fetch,
+      routes,
+    });
+    await expect(client.call("posts.list")).rejects.toMatchObject({ code: "unauthenticated" });
+    expect(onUnauthenticated).toHaveBeenCalledOnce();
+  });
+
+  it("maps a status with no body to a code, and a dead network to 'network'", async () => {
+    const noBody = createHttpClient({ baseUrl: "", workspaceId: () => undefined, fetch: (async () => new Response("oops", { status: 429 })) as unknown as typeof fetch, routes });
+    await expect(noBody.call("posts.list")).rejects.toMatchObject({ code: "rate_limited" });
+    const down = createHttpClient({ baseUrl: "", workspaceId: () => undefined, fetch: (async () => { throw new TypeError("failed"); }) as unknown as typeof fetch, routes });
+    await expect(down.call("posts.list")).rejects.toMatchObject({ code: "network" });
+  });
+
+  it("refuses a response that does not match the contract", async () => {
+    const client = createHttpClient({ baseUrl: "", workspaceId: () => undefined, fetch: (async () => json(200, [{ id: 5 }])) as unknown as typeof fetch, routes });
+    await expect(client.call("posts.list")).rejects.toThrow();
+  });
+
+  it("refuses an unknown route id", async () => {
+    const client = createHttpClient({ baseUrl: "", workspaceId: () => undefined, routes });
+    await expect(client.call("nope.nothing")).rejects.toThrow(/Unknown route/);
+  });
+});

@@ -67,9 +67,9 @@ interface PlatformAdapter {
 - UI rule: connect buttons, format pickers, preview frames, calendar filters and analytics tabs are all generated from `registry.list()`. A `coming_soon` platform shows a disabled card with a "Coming soon" label.
 
 ## Frontend phase (now)
-- `web/src/platforms/` holds one folder per platform, containing only `manifest.ts`, plus the `mock` adapter that simulates connect, publish and status, including failures.
+- `packages/shared/src/platforms/` holds one folder per platform, containing only `manifest.ts`, plus the `mock` adapter that simulates connect, publish and status, including failures.
 - Facebook and Instagram are `enabled` (limits checked in Meta's docs on 2026-12-09), and the other 6 are `coming_soon` with first-sketch values (`docsCheckedOn: ""`); check them in the official docs before a platform moves to `beta`.
-- The contract suite is `web/src/platforms/__tests__/contract.test.ts`. It runs for every manifest, including `mock`, and checks the manifest shape, a media spec for every media format listed, validation, OAuth state and refused permission, idempotent publish, clear failures and retry, and metrics.
+- The contract suite is `packages/shared/src/platforms/__tests__/contract.test.ts`. It runs for every manifest, including `mock`, and checks the manifest shape, a media spec for every media format listed, validation, OAuth state and refused permission, idempotent publish, clear failures and retry, and metrics.
 
 ## Adding a platform (checklist)
 1. Create the developer app and request permissions on the platform.

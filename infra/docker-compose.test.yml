@@ -1,0 +1,55 @@
+# Test infrastructure (specs/backend/testing.md §2): the same services on other ports, with no saved data.
+# Start: pnpm test:infra      Stop and wipe: pnpm test:infra:down
+# Test env: DATABASE_URL=postgres://contentbee:contentbee@localhost:5433/contentbee  REDIS_URL=redis://localhost:6380  S3_ENDPOINT=http://localhost:9100  S3_BUCKET=contentbee-media-test
+name: contentbee-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: contentbee
+      POSTGRES_PASSWORD: contentbee
+      POSTGRES_DB: contentbee
+    ports: ["127.0.0.1:5433:5432"]
+    tmpfs: ["/var/lib/postgresql/data"]
+    # Tests do not need durability: faster.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contentbee -d contentbee"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  s3:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: devaccess
+      RUSTFS_SECRET_KEY: devsecret-change-me
+    ports: ["127.0.0.1:9100:9000"]
+    volumes: ["/data"] # an anonymous volume: wiped by `down -v` (tmpfs is root-only and RustFS runs as a normal user)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  s3-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      s3: { condition: service_healthy }
+    environment:
+      AWS_ACCESS_KEY_ID: devaccess
+      AWS_SECRET_ACCESS_KEY: devsecret-change-me
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c", "aws --endpoint-url http://s3:9000 s3 mb s3://contentbee-media-test"]
+    restart: "no"

@@ -1,7 +1,7 @@
 # Mock data
 
 The goal is that the user can click through every feature and **see how it works** without a backend.
-All mock data lives in `web/src/mocks/`. Components get data only through `web/src/lib/api`, never by importing fixtures.
+All mock data lives in `apps/web/src/mocks/`. Components get data only through `apps/web/src/lib/api`, never by importing fixtures.
 
 ## Demo scenario
 - **Workspace**: "Fashion Store", a women's clothing boutique in Austin. Region: United States, USD, America/Chicago, en-US, caption languages English (default) + Spanish, market pack Global. Plan: Growth. Mode: Approval (Instagram), Autopilot (Facebook text posts).
@@ -34,8 +34,8 @@ All mock data lives in `web/src/mocks/`. Components get data only through `web/s
 - **Registries**: `languages` (caption/interface flags), `markets` (market packs), `workspace.region`, `billing` (see `../product/markets.md`).
 - **Telegram messages** reference post IDs and button definitions, so a tap in the simulator changes that post's state.
 
-## Model (TypeScript types in `web/src/mocks/types.ts`, kept close to `docs/architecture.html` §18 Data model)
-The fixtures in `web/src/mocks/data/` were generated once (F3) from the approved wireframe data `design/wireframes/assets/mock.js`, then typed. Times are stored as workspace wall times (`"2026-04-06T20:00"` in the workspace time zone); the demo clock starts at `DEMO_NOW` = Mon 6 Apr 2026, 10:00 America/Chicago. Plan and FAQ text keep `{enabledPlatforms}` / `{comingSoonPlatforms}` tokens that the mock API fills from the platform registry.
+## Model (TypeScript types in `packages/shared/src/types/index.ts`, kept close to `docs/architecture.html` §18 Data model)
+The fixtures in `packages/shared/src/fixtures/` were generated once (F3) from the approved wireframe data `design/wireframes/assets/mock.js`, then typed. Times are stored as workspace wall times (`"2026-04-06T20:00"` in the workspace time zone); the demo clock starts at `DEMO_NOW` = Mon 6 Apr 2026, 10:00 America/Chicago. Plan and FAQ text keep `{enabledPlatforms}` / `{comingSoonPlatforms}` tokens that the mock API fills from the platform registry.
 Workspace · Member · BrandKit · Product · SocialAccount · Campaign · PlanSlot · ContentItem · PlatformVersion · MediaAsset · QualityCheck · Approval · PublishJob · PostResult · Metric · ResearchFinding · Insight · TelegramMessage
 Added in F1: Competitor · SeasonalEvent · BestTimeGrid · AuditEvent · Notification · VideoProject · VideoScene · MusicTrack · AutomationRules · Plan (billing) · Invoice · Usage
 
@@ -44,6 +44,6 @@ Added in F1: Competitor · SeasonalEvent · BestTimeGrid · AuditEvent · Notifi
 - Realistic delays (300–1200 ms) so loading states are visible.
 - State is kept in memory with an optional localStorage persist, plus a "Reset demo data" button.
 - Errors are `ApiError`s with a plain-words message and a code (`network`, `not_found`, `invalid`, `permission_denied`, `conflict`).
-- **Scenario controls** (`web/src/components/dev/scenario-panel.tsx`, a floating button; shown in development and when `NEXT_PUBLIC_DEMO=1`): advance time to the next publish, fail the next publish, fail the next video render, expire a platform login (one button per enabled platform from the registry), slow video processing, force loading / empty / error for the current page, fake delay on/off, brand colour presets + custom colour (with the guard-rail warnings), dark theme, keep changes after reload, reset.
+- **Scenario controls** (`apps/web/src/components/dev/scenario-panel.tsx`, a floating button; shown in development and when `NEXT_PUBLIC_DEMO=1`): advance time to the next publish, fail the next publish, fail the next video render, expire a platform login (one button per enabled platform from the registry), slow video processing, force loading / empty / error for the current page, fake delay on/off, brand colour presets + custom colour (with the guard-rail warnings), dark theme, keep changes after reload, reset.
 - Forced states apply to page data only: shell data (workspace, clients, post counts, notifications, clock) always loads, so the frame keeps working. A forced state clears when you go to another page. "Loading" never resolves, "empty" returns an empty list or report, and "error" throws.
 - The platform `mock` adapter (see `../platforms/plugin-contract.md`) drives connect, publish and status.

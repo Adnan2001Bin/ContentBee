@@ -18,7 +18,8 @@ publishes through official platform APIs, and learns from the results.
 
 ## Rules
 - Work one roadmap chunk at a time. Don't start the next chunk without the user.
-- The current phase is **frontend with mock data**. No real backend, no real platform API calls, no real AI calls yet.
+- The current phase is **Phase 3: backend + Meta** (frontend with mock data is finished). Build the real backend chunk by chunk (B1–B12); an area of `lib/api` switches from the mock to the real API only in the chunk that says so, with the same function names, and the mock keeps working for the demo and tests. Still no real AI calls (stand-ins behind interfaces until Phase 4).
+- The repo is a pnpm monorepo: `apps/web`, `apps/api`, `apps/worker`, `packages/shared` (pure code, no I/O), `packages/config`, `packages/db`, `packages/platforms-server`, `infra/`. Path map: `specs/README.md`.
 - ContentBee is international. Never hard-code a country, currency, language, time zone or holiday in UI or business logic.
   Read them from the workspace region, the language registry and market packs (see `specs/product/markets.md`).
   Local markets (e.g. Bangladesh) are added later as market packs.

@@ -1,0 +1,127 @@
+# Data model (PostgreSQL, Drizzle)
+
+Maps every type in `packages/shared/src/types/index.ts` to tables. Built in **B2**. Related: [architecture.md](architecture.md), [api.md](api.md).
+
+## 1. Conventions
+- Primary keys: `id uuid` (UUIDv7, generated in the app). Names are snake_case; tables are plural.
+- Every row has `created_at timestamptz not null default now()`; mutable rows also `updated_at`. Soft delete (`deleted_at`) only where the UI has **Undo** (products, posts) and for the workspace deletion grace period.
+- Times are `timestamptz`. The API converts to workspace wall time (architecture §4). Dates without time (campaign start/end) are `date`.
+- Money: `numeric(14,2)` plus a currency code. Never `float`. The workspace currency is `workspaces.currency`.
+- Enums are `text` with a `CHECK` (easier to extend with migrations than Postgres enum types). Platform ids are `text` validated against the registry in code, **not** a DB enum (new platforms must not need a migration).
+- Per-language text is `jsonb` `{ "en": "…", "es": "…" }` (`Captions`). Lists of simple strings are `text[]`.
+
+## 2. Workspace scoping (the isolation rule)
+1. **Every table except the identity tables and global catalogues has `workspace_id uuid not null references workspaces(id)`**, and every index that serves a request starts with `workspace_id`.
+2. **Composite foreign keys.** A child row references its parent with `(workspace_id, parent_id)`, so a row can never point at another workspace's parent. Parents therefore declare `unique (workspace_id, id)`. Example: `post_versions (workspace_id, post_id) → posts (workspace_id, id)`.
+3. **Row-level security as a second lock.** All tables with `workspace_id` have `ENABLE` and `FORCE ROW LEVEL SECURITY` and one policy: `workspace_id = current_setting('app.workspace_id', true)::uuid` (`using` and `with check`). The API wraps every request's database work in a transaction that runs `SET LOCAL app.workspace_id = '<id>'` (a helper in `packages/db`; repositories only accept a `ScopedTx`). If it is unset, zero rows match.
+4. **Three database roles.** `cb_migrator` (owns tables, runs migrations), `cb_app` (API and worker request/job code: RLS applies, no `BYPASSRLS`, no DDL), `cb_system` (`BYPASSRLS`, used only by named cross-workspace queries such as "find due posts", token health and metric scheduling; each lives in `packages/db/system/` and returns ids that are then processed under `cb_app` with the right workspace).
+5. **Tests enforce it** (testing.md §3): a test enumerates `information_schema` and fails if a new table has no `workspace_id`, no RLS, or an unscoped index, unless it is on the explicit allow-list.
+
+## 3. Tables
+
+### 3.1 Identity (owned by Better Auth; names mapped via config; generated with its CLI)
+| Table | Notes |
+|---|---|
+| `users` | `id, email (unique, lowercased), name, email_verified, image, created_at`. Global (no workspace). |
+| `sessions` | token hash, expiry, ip, user agent. Global. |
+| `auth_accounts` | credential (password hash, argon2/scrypt per Better Auth) and social (Google) links. Global. |
+| `verifications` | email verification and password-reset tokens (hashed, expiring). Global. |
+
+### 3.2 Workspace and team
+| Table | Columns (key ones) | Mock type |
+|---|---|---|
+| `workspaces` | `id, name, category, initials, color, city, plan_id, about, audience, website, phone, opening_hours jsonb, delivery text[], orders_by_inbox, logo_on_posts, status ('setup'\|'active'\|'deletion_pending'), deletion_at, managed_by_workspace_id (agency) null, created_by, region_market, region_country, timezone, currency, locale, time_format, week_start, caption_languages text[], default_language, language_per_platform jsonb, markets text[], feature_switches jsonb, paused_until timestamptz null, paused_forever bool` | `Workspace`, `WorkspaceRegion`, `WorkspaceLanguages` |
+| `workspace_platform_modes` | `(workspace_id, platform) pk, mode ('approval'\|'autopilot')` | `Workspace.modes` |
+| `members` | `id, workspace_id, user_id null (until the invite is accepted), email, role ('owner'\|'editor'\|'approver'\|'viewer'), status ('invited'\|'active'\|'removed'), invite_token_hash, invite_expires_at, invited_by, accepted_at, last_active_at`; `unique (workspace_id, lower(email))`; exactly one active `owner` per workspace (partial unique index) | `Member` |
+| `member_prefs` | `member_id pk, notify jsonb (key → {email,telegram,app}), quiet_on, quiet_from, quiet_to` | `settings.get` |
+| `onboarding_drafts` | `workspace_id pk, step, data jsonb (OnboardingDraft), updated_at` | `OnboardingDraft` |
+
+A **sign-up** creates the user and an empty workspace in status `setup` (the onboarding draft needs somewhere to live); `onboarding.finish` writes the answers into the workspace and sets `active`. An **agency** is a workspace on the agency plan; its client workspaces point at it with `managed_by_workspace_id` and the owner is a member of each.
+
+### 3.3 Business brain and media
+| Table | Columns | Mock type |
+|---|---|---|
+| `brand_kits` | `workspace_id pk, tone, colors jsonb (ordered BrandColor[] with roles), banned text[], hashtags text[], ctas text[], logo_media_id null, logo_dark_media_id null` | `BrandKit`, onboarding palette/logo |
+| `products` | `id, workspace_id, name, category, price numeric null, price_known bool, sizes, stock int, color, shape, tags text[], confirmed_tags text[], names jsonb, promote bool default true, description, url, sku, availability, deleted_at` ; index `(workspace_id, deleted_at, name)` | `Product` |
+| `product_media` | `(workspace_id, product_id, media_id), position` (first = main; originals kept as references for the image agent) | `Product.images` |
+| `media_assets` | `id, workspace_id, kind ('image'\|'video'\|'logo'), source ('upload'\|'ai'\|'render'\|'derived'), storage_key, mime, bytes, width, height, duration_ms, sha256, status ('pending'\|'scanning'\|'ready'\|'rejected'), reject_reason, parent_id null (derived from), purpose (e.g. 'thumb','instagram_4x5'), created_by, deleted_at` ; unique `(workspace_id, sha256, purpose)` where `parent_id is null` for duplicate detection | `ProductImage`, `DraftLogo`, studio media |
+| `media_links` | `token_hash pk, workspace_id, media_id, expires_at, purpose` — the short-lived public links for platforms that pull media | architecture §15 |
+
+### 3.4 Social accounts
+| Table | Columns | Mock type |
+|---|---|---|
+| `social_accounts` | `id, workspace_id, platform, external_id, name, handle, account_type, followers, status ('connected'\|'needs_reconnect'), token_ciphertext bytea, token_nonce, token_key_id, refresh_ciphertext null, token_expires_at timestamptz, scopes text[], last_post_at, last_checked_at, connected_by, disconnected_at`; partial unique `(workspace_id, platform) where disconnected_at is null` (one account per platform per workspace for now) | `SocialAccount` (`health` = derived: `needs_reconnect`, or `expiring` when `token_expires_at` is under the manifest warning window) |
+| `oauth_states` | `state_hash pk, workspace_id, platform, member_id, redirect_to, pkce_verifier_enc null, expires_at (10 min), used_at` | connect flow |
+| `pending_connections` | `id, workspace_id, platform, member_id, state_hash, candidates_ciphertext (the pickable accounts with their tokens, encrypted), expires_at (15 min), used_at` | `completeConnect` → `add` |
+
+### 3.5 Planning
+| Table | Columns | Mock type |
+|---|---|---|
+| `campaigns` | `id, workspace_id, name, status, start_date, end_date, goal, platforms text[], sequence text[], cover_product_id, paused` | `Campaign` (`slots`, `published`, `reach`, `clicks` are **derived** by query) |
+| `campaign_products` | `(workspace_id, campaign_id, product_id), position` | `Campaign.productIds` |
+| `research_reports` | `id, workspace_id, week, region, updated_at, top jsonb, mix jsonb` ; latest per workspace | `ResearchReport` |
+| `research_findings` | `id, report_id, workspace_id, label, topic, title, detail, source, confidence` | `ResearchFinding` |
+| `research_competitors` | `id, report_id, workspace_id, name, handle, posts_per_week, formats, themes, followers, engagement_rate` | `Competitor` |
+| `research_plan_items` | `(workspace_id, key) pk, post_id` — what the owner put in the plan | `ResearchReport.inPlan` |
+| `insights` | `id, workspace_id, label, title, evidence, change, undone, source jsonb, created_at` | `Insight` |
+
+Seasonal events are **not stored**: they come from the market pack's holiday rules (`shared/markets/holidays.ts`) at read time.
+
+### 3.6 Content and approvals
+| Table | Columns | Mock type |
+|---|---|---|
+| `posts` | `id, workspace_id, title, product_id null, format, status ('idea'\|'draft'\|'review'\|'approved'\|'scheduled'\|'publishing'\|'published'\|'failed'\|'reconnect'), scheduled_at timestamptz, score int null, pillar, campaign_id null, step, changes_requested bool, note, fail_reason, has_video, image_seed, variant_b jsonb null, version int (optimistic lock), created_by, deleted_at`; indexes `(workspace_id, scheduled_at)`, `(workspace_id, status, scheduled_at)`, `(workspace_id, campaign_id)` | `ContentItem` |
+| `post_versions` | `(workspace_id, post_id, platform) pk, captions jsonb, hashtags text[], ratio` — the platforms of a post are the rows here | `ContentItem.versions`, `platforms`, `captions` (mirror of the first version, built by the API) |
+| `post_media` | `(workspace_id, post_id, media_id), platform null (all), position` | studio media |
+| `quality_runs` | `id, workspace_id, post_id, ran_at, score, checks jsonb (QualityCheck[]), blocking bool` ; latest per post is read | `qualityChecks`, `issues` |
+| `approvals` | `id, workspace_id, post_id, member_id null, action ('approve'\|'unapprove'\|'reject'\|'request_changes'\|'auto_approve'), reason, via ('web'\|'telegram'\|'autopilot'), at` | approvals, Undo |
+| `automation_rules` | `workspace_id pk, formats jsonb, min_score, always_ask text[], max_per_day, quiet_from, quiet_to, report` (`projected` is computed with `projectWeek`) | `AutomationRules` |
+| `video_projects` | `post_id pk (+workspace_id), template, scenes jsonb, music jsonb, text_style, subtitles, render_state ('idle'\|'rendering'\|'done'\|'failed'), render_steps jsonb, output_media_id null` | `VideoProject` |
+
+### 3.7 Publishing
+| Table | Columns | Mock type |
+|---|---|---|
+| `publish_jobs` | `id, workspace_id, post_id, platform, social_account_id, post_version_hash, idempotency_key (unique), state ('queued'\|'publishing'\|'published'\|'failed'\|'reconnect'), step 0–6, checkpoint jsonb (container id, upload session, external ref), run_at, claimed_by, claim_expires_at, outcome_unknown bool, external_id, external_url, note, first_results, started_at, finished_at`; indexes `(workspace_id, state, run_at)`, `(state, run_at)` for the scheduler (system role); partial unique `(social_account_id) where state='publishing'`; partial unique `(post_id, platform) where state in ('queued','publishing')` | `PublishJob` |
+| `publish_attempts` | `id, workspace_id, job_id, n, at, step, result, error_class ('transient'\|'permanent'\|'auth'\|'unknown'), error_code, error_detail` | `PublishAttempt` |
+
+### 3.8 Learning
+| Table | Columns | Mock type |
+|---|---|---|
+| `post_metrics` | `id, workspace_id, job_id, taken_at, window ('1h'\|'24h'\|'7d'\|'weekly'), reach, likes, comments, saves, shares, clicks, engagement_rate, raw jsonb`; `unique (job_id, window)` | `PostMetricsSummary` |
+| `account_metrics_daily` | `(workspace_id, platform, day) pk, followers, reach, engagement, link_clicks` | analytics |
+| `analytics_rollups` | `(workspace_id, platform, grain ('day'\|'week'), period_start) pk, reach, engagement_rate, link_clicks, followers_gained, posts_published` | `Analytics` KPIs, series |
+| `best_time_grid` | `(workspace_id, platform, dow, hour) pk, score 0–100, computed_at` | `bestTime` (7 × 24) |
+
+### 3.9 Telegram
+| Table | Columns | Mock type |
+|---|---|---|
+| `telegram_link_codes` | `code_hash pk, workspace_id, member_id, expires_at, used_at` | `linkCode` |
+| `telegram_links` | `id, workspace_id, member_id, tg_user_id, tg_chat_id, verified_at, revoked_at`; unique `(workspace_id, member_id)` active; index `(tg_user_id)` (a Telegram user can belong to several workspaces; the chat shows a workspace choice) | `Member.telegramLinked` |
+| `telegram_messages` | `id, workspace_id, member_id, chat_id, direction ('out'\|'in'), kind, text, post_id null, buttons jsonb, done jsonb, undo jsonb, image_media_id null, tg_message_id, at` | `TelegramMessage` |
+| `telegram_updates` | `update_id pk, received_at` — webhook idempotency (kept 7 days) | — |
+
+### 3.10 System, billing, usage
+| Table | Columns | Mock type |
+|---|---|---|
+| `notifications` | `id, workspace_id, member_id null (all), kind, text, link, read_at, at` | `Notification` |
+| `audit_events` | `id, workspace_id, at, actor_member_id null, actor_label, via ('web'\|'telegram'\|'ai'\|'autopilot'\|'system'), action, target_type, target_id, detail jsonb`; **append-only** (`cb_app` has INSERT and SELECT only); index `(workspace_id, at desc)` | `AuditEvent` |
+| `plans` | `id, name, prices jsonb (currency → month/year), limits jsonb (posts, images, video, workspaces, seats), features jsonb, popular, provider_price_ids jsonb` — global catalogue, seeded | `Plan` |
+| `subscriptions` | `workspace_id pk, plan_id, status ('trialing'\|'active'\|'past_due'\|'canceled'), cycle, trial_ends_on, current_period_end, cancel_at, billing_email, provider, provider_customer_id, provider_subscription_id` | `Billing`, `trialEndsOn` |
+| `usage_counters` | `(workspace_id, key, period_start) pk, used` ; `usage_events (id, workspace_id, key, amount, ref, at)` with `unique (workspace_id, key, ref)` so a retry never counts twice | `Usage` |
+| `video_credit_ledger` | `id, workspace_id, delta, reason, ref, at` | `addVideoCredits` |
+| `invoices` | `id, workspace_id, provider_invoice_id, date, amount, currency, status, url` | `Invoice` |
+| `billing_events` | `(provider, event_id) pk, received_at, payload jsonb, processed_at` — webhook idempotency | — |
+| `email_outbox` | `id, workspace_id null, to, template, data jsonb, status, attempts, send_after, sent_at` (B11) | — |
+| `data_requests` | `id, workspace_id, kind ('export'\|'deletion'\|'meta_deletion'), status, requested_by, due_at, completed_at, result_media_id` (B12) | `settings.exportAll`, `deleteWorkspace` |
+
+### 3.11 Global (no workspace_id)
+`users`, `sessions`, `auth_accounts`, `verifications`, `plans`, `billing_events` (matched to a workspace in the handler), `telegram_updates`. The isolation test keeps this list explicit.
+
+## 4. Mock type → table, at a glance
+`Workspace` → workspaces + workspace_platform_modes · `Member` → members + users · `SocialAccount` → social_accounts · `Product` → products + product_media + media_assets · `Campaign` → campaigns + campaign_products · `ResearchReport` → research_* · `ContentItem` / `PostVersion` → posts + post_versions + post_media · `QualityCheck` → quality_runs · `PublishJob` / `PublishAttempt` → publish_jobs / publish_attempts · `Kpi` / `Analytics` → analytics_rollups + best_time_grid + post_metrics · `Insight` → insights · `TelegramMessage` → telegram_messages · `AutomationRules` → automation_rules · `AuditEvent` → audit_events · `Notification` → notifications · `VideoProject` → video_projects · `ClientWorkspace` → workspaces (managed) + counts · `Plan` / `Billing` / `Usage` / `Invoice` → plans / subscriptions / usage_counters / invoices · `OnboardingDraft` → onboarding_drafts · `Faq` → static content in `shared` (not a table).
+
+## 5. Seed
+`packages/db/seed` loads the demo **Fashion Store** from the same fixtures the mock uses (`mocks/data`, moved to `shared/fixtures` in B1), so the real app looks like the mock. IDs are generated; the clock is pinned in dev/e2e (architecture §4). Seeds: `demo` (full Fashion Store + 3 members + client workspaces), `empty` (new workspace), `minimal` (for fast API tests). All seeds are idempotent and refuse to run against production.
+
+## 6. Indexes and volume notes
+At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are enough. `post_metrics` and `account_metrics_daily` are the only growing tables (partition by month if they pass ~10 M rows). `audit_events` and `telegram_messages` are pruned by retention policy (security.md §7).

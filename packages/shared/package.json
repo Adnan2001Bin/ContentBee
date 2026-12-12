@@ -1,0 +1,20 @@
+{
+  "name": "@contentbee/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure code shared by the web app, the API and the worker: types, platform manifests and registry, markets, rules, fixtures, route contract. No I/O.",
+  "exports": {
+    "./types": "./src/types/index.ts",
+    "./fixtures": "./src/fixtures/index.ts",
+    "./contract": "./src/contract/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

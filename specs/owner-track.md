@@ -1,0 +1,71 @@
+# Owner track: the owner's (non-code) tasks for Phase 3
+
+Tick each box when it is done, and note the date. Some steps take days or weeks, so start them early.
+**Secrets** (App Secret, bot token, API keys) never go into chat, specs or git. Keep them in a password manager. They go into the app's `.env` file later.
+
+## 1. Company and documents (needed for everything else)
+- [ ] Company legally registered (trade licence or incorporation certificate) in the company's exact legal name
+- [ ] Business bank account in the company name
+- [ ] Official address and phone number that match the documents
+- [ ] Scans (PDF) of the registration document and a utility bill or bank statement showing the name and address
+
+## 2. Domain and business email
+- [ ] Buy the domain (e.g. contentbee.<tld>) from a registrar
+- [ ] Business email on the domain (e.g. admin@, support@), with a provider such as Google Workspace or Zoho Mail
+- [ ] Access to the domain's DNS settings (needed to verify the domain with Meta)
+
+## 3. Public pages on the domain (Meta requires them)
+- [ ] Simple website: home and contact
+- [ ] Privacy policy page (what data ContentBee collects from Facebook/Instagram, why, how long it is kept, how to delete it)
+- [ ] Terms of service page
+- [ ] Data deletion instructions page (how a user asks for their data to be deleted)
+- [ ] Ask Claude to draft these texts, then have them checked by a lawyer if possible
+
+## 4. Meta Business Portfolio (Business Manager)
+- [ ] Turn on two-factor login on your personal Facebook account
+- [ ] Create a business portfolio at business.facebook.com with the company's exact legal name
+- [ ] Add and verify the domain (Brand safety → Domains → add the DNS TXT record)
+- [ ] Add a second admin you trust (so the business isn't locked to one person)
+
+## 5. Meta business verification (takes days to weeks)
+- [ ] Security Center → Start verification
+- [ ] Enter the legal name, address, phone and website exactly as in the documents
+- [ ] Upload the documents from step 1
+- [ ] Confirm by email on the domain, by phone or by DNS
+- [ ] Verified ✓ (date: ______)
+
+## 6. Meta developer app
+- [ ] Register as a developer at developers.facebook.com (using the same Facebook account)
+- [ ] Create an app (type: Business) and connect it to the business portfolio
+- [ ] Add the products: Facebook Login for Business and Instagram (the Instagram API with Facebook Login)
+- [ ] Fill in the app settings: privacy policy URL, terms URL, data deletion URL, app icon, category, contact email
+- [ ] Save the App ID and App Secret in a password manager (never in chat or git)
+- [ ] Add the developer as an app role (Developer/Tester) when backend work starts
+
+## 7. Test accounts for development
+- [ ] A test Facebook Page that you are admin of (not a real customer's Page)
+- [ ] An Instagram account switched to Professional (Business or Creator) and linked to that Page
+- [ ] A few test posts' worth of photos and a short vertical video
+
+## 8. Telegram bot
+- [ ] In Telegram, open @BotFather → `/newbot` → a name ("ContentBee") and a username ending in `bot`
+- [ ] Save the bot token in the password manager
+- [ ] In BotFather, set the description, about text and profile picture (`/setdescription`, `/setabouttext`, `/setuserpic`)
+- [ ] Optionally a second bot for testing (e.g. `contentbee_test_bot`)
+
+## 9. Payment provider (B0 result: apply to both)
+Your company is in Bangladesh. Stripe does not accept Bangladesh-registered businesses, so apply to **both** of these and tell Claude which one approves you first (B11 builds for that one):
+- [ ] **Paddle** (paddle.com): apply for a seller account. Official pages: Bangladesh is not on the unsupported list, payouts are USD (not BDT) by wire transfer or Payoneer, monthly, 100 USD minimum, fee 5% + 50c per transaction. Ask support whether a Bangladeshi business passes verification.
+- [ ] **Polar** (polar.sh): lists Bangladesh for payouts through Stripe Connect Express. Check its payouts page for fees and payout currencies, and whether your business type is accepted.
+- [ ] A **Payoneer** account (needed for Paddle payouts; check it is open to you)
+- [ ] Turn on sandbox/test mode keys for B11 (Paddle's sandbox is a separate account at sandbox-vendors.paddle.com)
+- [ ] Note the date and outcome of each application: ______
+
+## 10. Hosting and services (B0 choices; needed from B1 on)
+- [ ] A **VPS provider** account (a 4 vCPU / 8 GB class server for production, a smaller one for staging) in a region close to your customers; add your SSH key
+- [ ] A **Cloudflare** account: DNS for the domain, proxy/caching, and **R2** object storage (create two buckets later: staging and production)
+- [ ] A **GitHub** repository with Actions and the container registry (GHCR) turned on
+- [ ] An **email-sending service** for app emails (candidates: Resend, Postmark, Amazon SES; B11 picks, check it can verify your domain with SPF/DKIM/DMARC)
+- [ ] An **error-tracking** account (Sentry or a self-hosted alternative) and an **uptime monitor**
+- [ ] A **password manager** vault entry for each secret (the app will generate the token-encryption keys in B8; they must be backed up here, losing them means every customer must reconnect)
+- [ ] A Google OAuth client for "Continue with Google" (later, B3)

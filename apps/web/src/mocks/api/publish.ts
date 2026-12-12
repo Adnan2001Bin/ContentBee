@@ -1,0 +1,111 @@
+/* Mock accounts + publishing-queue API additions (F10): the "after the token ends" demo switch, coming-soon
+   sign-up, starting a live publish, and retries (also with a smaller image). */
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { publishVersion } from "../publishing";
+import { addAudit, addNotification, getDb, nowWall, me } from "../state";
+import type { PublishJob } from "@contentbee/shared/types";
+import { ApiError, read, write } from "./core";
+
+const findPost = (id: string) => {
+  const p = getDb().posts.find((x) => x.id === id);
+  if (!p) throw new ApiError("That post no longer exists.", "not_found");
+  return p;
+};
+
+/** Upcoming posts that use this platform from `from` on (they need the connection). */
+export function postsNeeding(platform: PlatformId, from: string) {
+  return getDb().posts.filter((p) => p.platforms.includes(platform) && ["scheduled", "approved", "reconnect"].includes(p.status) && p.scheduledAt >= from);
+}
+
+/** A fresh login for a platform puts its on-hold posts back on schedule. */
+export function restoreOnHold(platform: PlatformId) {
+  const db = getDb();
+  const back: string[] = [];
+  for (const p of db.posts) if (p.status === "reconnect" && p.platforms.includes(platform)) {
+    p.status = "scheduled";
+    p.failReason = undefined;
+    back.push(p.title);
+  }
+  for (const j of db.jobs) if (j.platform === platform && j.state === "reconnect") { j.state = "queued"; j.step = 0; }
+  return back;
+}
+
+export const accountsExtraApi = {
+  /** Demo switch: "Today" or after an expiring token has ended. */
+  demo: () =>
+    read("shell", () => {
+      const db = getDb();
+      const ids = db.demoExpired ?? [];
+      const acc = db.accounts.find((a) => a.health === "expiring" || ids.includes(a.id));
+      return { after: ids.length > 0, endsAt: acc?.tokenExpiresAt ?? null };
+    }, () => ({ after: false, endsAt: null })),
+  setDemo: (after: boolean) =>
+    write(() => {
+      const db = getDb();
+      if (after) {
+        const ids = db.accounts.filter((a) => a.health === "expiring").map((a) => a.id);
+        for (const a of db.accounts) if (ids.includes(a.id)) a.health = "needs_reconnect";
+        db.demoExpired = ids;
+      } else {
+        for (const a of db.accounts) if (db.demoExpired?.includes(a.id) && a.health === "needs_reconnect") a.health = "expiring";
+        db.demoExpired = [];
+      }
+      return { after };
+    }),
+  /** "Notify me" for platforms that are coming soon. */
+  notifySoon: () =>
+    write(() => {
+      const db = getDb();
+      db.notifySoon = true;
+      addAudit(me().name, "web", "Asked to hear when more platforms arrive");
+      return true;
+    }),
+  notifySoonOn: () => read("shell", () => !!getDb().notifySoon, () => false),
+};
+
+export const publishExtraApi = {
+  /** Publish now: the post goes live and each platform job starts at step 0 (the page runs the steps). */
+  start: (postId: string) =>
+    write(() => {
+      const db = getDb();
+      const p = findPost(postId);
+      if (!["scheduled", "approved"].includes(p.status)) throw new ApiError("Only scheduled or approved posts can publish now.", "conflict");
+      if (db.workspace.pausedUntil) throw new ApiError("Posting is paused. Resume posting first.", "conflict");
+      p.status = "publishing";
+      for (const platform of p.platforms) {
+        const id = `job-${p.id}-${platform}`;
+        let j = db.jobs.find((x) => x.id === id);
+        if (!j) { j = { id, postId: p.id, platform, state: "queued", step: 0, attempts: [] }; db.jobs.unshift(j); }
+        Object.assign(j, { state: "publishing", step: 0, startedAt: nowWall(), note: "Checking the account" } satisfies Partial<PublishJob>);
+      }
+      addAudit(me().name, "web", `Started publishing “${p.title}” now`);
+      return p;
+    }),
+  /** Try a failed job again (optionally with a smaller image first). */
+  retry: (jobId: string, opts: { smallerImage?: boolean } = {}) =>
+    write(async () => {
+      const db = getDb();
+      const job = db.jobs.find((j) => j.id === jobId);
+      if (!job) throw new ApiError("That publish job no longer exists.", "not_found");
+      const post = findPost(job.postId);
+      if (post.status === "published") throw new ApiError("It's already published.", "conflict");
+      const name = registry.manifest(job.platform).name;
+      if (opts.smallerImage) addAudit("ContentBee AI", "ai", `Made the image for “${post.title}” smaller (1080 px) for ${name}`);
+      const res = await publishVersion(post, job.platform);
+      const all = db.jobs.filter((j) => j.postId === post.id);
+      if (all.every((j) => j.state === "published")) {
+        post.status = "published";
+        post.failReason = undefined;
+        addNotification("published", `“${post.title}” published on ${name}`);
+      } else if (res.state === "failed") {
+        post.status = "failed";
+        post.failReason = res.attempts.at(-1)?.result;
+      } else if (res.state === "reconnect") {
+        post.status = "reconnect";
+        post.failReason = res.attempts.at(-1)?.result;
+      }
+      addAudit(me().name, "web", `Retried “${post.title}” on ${name}: ${res.state}`);
+      return res;
+    }),
+};

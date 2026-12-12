@@ -1,0 +1,66 @@
+# Backend testing
+
+Extends `specs/frontend/testing.md`. A chunk is done only when its tests pass. Related: [architecture.md](architecture.md), [api.md](api.md), [jobs.md](jobs.md), [security.md](security.md).
+
+## 1. Layers
+| Layer | Tool | What it covers | Runs |
+|---|---|---|---|
+| Unit | Vitest | pure code in `packages/shared` (quality gate, Autopilot, campaign planner, region/time, holidays, registries), services with fakes, crypto, parsers | every commit, seconds |
+| Repository / DB | Vitest + real Postgres (a container; one template database cloned per test file) | migrations, constraints, RLS, queries, seed | every commit |
+| API integration | Vitest + `fastify.inject` against the real app, real Postgres + Redis | every endpoint: success, validation, roles, errors, idempotency | every commit |
+| Worker / engine | Vitest + real Redis + fake platform + controllable `Clock` | scheduler, publish job steps, retries, crash recovery, caps | every commit |
+| Plug-in contract | the shared contract suite, run against `mock`, and against `facebook`/`instagram` with **recorded** HTTP responses | manifest shape, validate, publish idempotency, errors, metrics | every commit |
+| Contract parity | route contract (`packages/shared/contract`) | the **mock** output and the **real** output both parse with the same Zod `out` schema | every commit |
+| e2e (real API) | Playwright against the full Compose stack (web + api + worker + Postgres + Redis + RustFS) with a seeded DB and a pinned clock | the same user flows as the mock e2e, plus Telegram and publishing | CI on PR; full run nightly |
+| e2e (mock) | the existing Playwright suite | demo and fast UI checks | CI |
+| Live (`@live`) | Playwright/Vitest with real credentials | Meta test Page + test Instagram account; Telegram test bot; billing sandbox | manual / nightly, never on PRs |
+| Security | Vitest + a few scripted checks | role matrix, isolation, rate limits, webhooks, secrets scan, dependency audit | every commit |
+| Load (B12) | k6 | publishing queue with N due posts, API under load | before launch |
+
+## 2. Test infrastructure
+- **Docker Compose test stack** (`infra/docker-compose.test.yml`): Postgres, Redis, RustFS. Locally `pnpm test:infra` starts it; CI uses service containers.
+- **Database per test file:** create from a migrated template (`CREATE DATABASE … TEMPLATE`), run in parallel, drop after. Seeds `minimal` (fast), `demo` (Fashion Store), `empty`.
+- **Builders:** `makeWorkspace()`, `makeMember(role)`, `makePost(status)`, `makeAccount(platform)` produce valid rows; tests never hand-write SQL for setup.
+- **Clock:** a `FakeClock` injected everywhere; tests advance it (`clock.tick("2h")`). e2e uses the pinned demo clock (`APP_CLOCK`).
+- **Fakes:** `FakeEmailSender`, `FakeObjectStore` (or RustFS), `FakeBillingProvider`, `FakeTelegram` (records calls, can inject updates), the `mock` platform adapter with switches (fail next, slow, auth error, unknown outcome).
+- **Recorded responses:** Meta calls are recorded once from the test accounts (secrets and personal ids scrubbed), stored under `packages/platforms-server/fixtures/`, and replayed with `undici`'s `MockAgent` (check at B8). Re-recording is a manual script.
+- **Real-API e2e reset:** truncate + reseed between spec files (a few hundred ms with the `demo` seed); each spec file owns its workspace so files can run in parallel.
+
+## 3. Isolation and role tests (run in B2, B3 and forever after)
+1. **Schema guard:** every table must have `workspace_id`, RLS enabled and forced, a `workspace_id`-leading index, and composite FKs to its parent; the global-table allow-list is explicit.
+2. **Cross-workspace read/write:** for each repository function, create two workspaces, call it as workspace A with a B id and assert `not_found` / zero rows / no change. Also assert that with `app.workspace_id` **unset** nothing is returned.
+3. **Role matrix (generated from the contract):** for every endpoint × owner/editor/approver/viewer/unauthenticated/non-member, assert allowed or `permission_denied`/`unauthenticated`/`not_found` exactly as the contract says. A new endpoint without a role fails the build.
+4. **Editor can't approve** (and approver can't edit, viewer can't write), on web and on Telegram.
+5. **Secrets never leak:** serialize every response of the demo flow and assert no token field, no ciphertext, no `password` appears; logs captured in tests are scanned for the same.
+
+## 4. Per-area test lists (what each B chunk adds)
+| Chunk | Unit / integration | e2e on the real API |
+|---|---|---|
+| B1 ✓ | web tests pass from `apps/web`; config validation (missing / malformed / pinned clock refused in production); clock, ids and log redaction; route contract and error codes; real HTTP client and mock/real switch; `/health`, `/ready` (fakes, plus real Postgres + Redis + storage with `TEST_INFRA=1`); shared code stays pure (lint rule) | the existing mock e2e suite from `apps/web` |
+| B2 | migrations up/down; seed loads; constraints; isolation suite (§3.1–3.2) | — |
+| B3 | sign-up/in/out, verification, reset, session expiry, invites, accept, roles, last owner, agency switch, audit rows, rate limits on auth | sign up → onboarding start; settings team; role tests |
+| B4 | brand/products/settings/notifications/audit endpoints, onboarding draft autosave and finish (transaction), regions, plans; mock parity for these areas | business brain, settings, onboarding (twice: mock and real) |
+| B5 | presign, bad type, too big, magic-byte mismatch, decompression bomb, re-encode strips EXIF, expired link, cleanup of unused files | product photo upload, onboarding batch upload, studio media picker |
+| B6 | post state machine (every allowed and refused transition), quality gate on submit, approve/bulk/undo/reject, reschedule rules, campaigns (create/propose/fill/duplicate/pause), research plan items, Autopilot decisions with the shared function, `If-Match` conflicts | calendar, campaigns, studio, approvals, automation |
+| B7 | scheduler tick (paused, quiet hours, caps, grace window), claim/lease, per-account serial, all four error classes, backoff timings, manual retry, on hold → reconnect, **crash at each step → no double post**, Redis flush, SSE events | queue: publish now, fail → retry, smaller image, on hold → reconnect |
+| B8 | OAuth state (wrong, reused, expired, other workspace), pending connection, token encryption round trip + rotation, refresh, `findExisting`, Facebook and Instagram formats, container flow, `content_publishing_limit`, data-deletion callback signature | `@live`: publish each format on the test Page/account and read metrics |
+| B9 | webhook secret, update dedupe (repeated button taps), linking by code (expired, reused), role checks, typed instructions, reports, unlinked chat | `@live`: approve/reject/edit with the real test bot, visible in the app |
+| B10 | metric windows, rollups for 7/30/90, best-time grid, insights evidence, CSV, PDF | analytics (seeded metrics); `@live` numbers from the test account |
+| B11 | plan/usage limits enforced, webhook signature + replay, success/failure/cancel, invoices, credits, email outbox (no double send) | billing in the provider's sandbox |
+| B12 | backup restore test, security headers, load, deletion and export flows | full-journey e2e on staging |
+
+## 5. Parity of mock and real
+- Scenario tests are written once against `api` and run with `API_MODE=mock` and `API_MODE=real`. A spec that only makes sense in mock (scenario panel forced states) is tagged `@mock-only`; one that needs real infrastructure (Telegram bot, live Meta) is tagged `@live` or `@real-only`.
+- Forced loading/empty/error come from the scenario panel in mock; in real mode they are produced by test hooks (`X-Test-Force` header, enabled only when `NODE_ENV=test`) so the same page states can still be tested.
+- The parity test parses fixtures and real responses with the same Zod schemas, so a field added to one and not the other fails fast.
+
+## 6. CI pipeline (GitHub Actions)
+`install (pnpm cache)` → `lint` + `typecheck` + `gitleaks` + `pnpm audit` → `unit` (shared) → `db + api + worker` (service containers) → `build images` → `e2e (mock)` and `e2e (real stack)` in parallel → on `main`: push images, deploy to staging, run the smoke + journey suite against staging. Required checks for merging. Nightly: full e2e, `@live` tests with staging secrets, dependency audit, container scan.
+
+## 7. Definition of done for a B chunk
+Unit + API integration + the area's e2e on the real API pass; the same e2e still passes with the mock; the isolation and role suites are green; `STATUS.md` has the counts; migrations run up and down.
+
+## 8. How to run (after B1)
+- Everything without services: `pnpm check` (lint + typecheck + unit).
+- Real services: `pnpm test:infra`, then `TEST_INFRA=1 pnpm test:api` (defaults match `infra/docker-compose.test.yml`: Postgres 5433, Redis 6380, S3 9100); `pnpm test:infra:down` wipes it.
+- Browser tests on the mock: `pnpm e2e`. The same suite on the real API starts in B3.

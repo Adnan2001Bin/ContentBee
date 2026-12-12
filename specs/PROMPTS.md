@@ -153,6 +153,56 @@ Update specs/STATUS.md (F13 → done, Phase 2 complete) and the session log.
 
 ---
 
+## B0 · Backend plan + decisions
+```
+We are starting chunk B0 · Backend plan + decisions for ContentBee. The frontend with mock data is finished (F3–F13).
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (Phase 3 and B0), specs/DECISIONS.md, specs/platforms/plugin-contract.md,
+specs/product/markets.md, docs/architecture.html (§5 system, §14–§19), web/src/mocks/types.ts, web/src/mocks/api/index.ts and web/src/lib/api/index.ts.
+
+Don't write app code in this chunk. Plan the backend:
+1. Recommend and explain the stack for each pending tech-* decision (backend framework, database + ORM, queue, object storage,
+   hosting, auth library, API style, payment provider). Prefer TypeScript so the pure code in web/src/lib (quality gate, Autopilot,
+   campaign rules, registries, markets) can be shared. Check current docs (Context7 / web) for every library and provider you
+   recommend, and check that the payment provider supports a company registered in our country (ask me which country).
+   Show me the options with a recommendation and let me choose.
+2. Write specs/backend/: architecture.md, data-model.md (a table per mock type, keys, indexes, workspace scoping),
+   api.md (an endpoint for every mock API function, with roles and ApiError codes), jobs.md (queues, schedules, retries, idempotency),
+   security.md (token encryption, roles, rate limits, data deletion, secrets) and testing.md (unit, API integration, contract, e2e on the real API).
+3. Plan how lib/api switches from the mock to the real API one area at a time, keeping the mock for the demo and tests.
+4. Refine chunks B1–B12 in ROADMAP.md if needed, and list the owner-track tasks I must start now (Meta business verification etc.).
+Record the decisions in specs/DECISIONS.md, update specs/STATUS.md (B0 → review) and the session log. STOP for my approval.
+```
+
+## B1 – B12 · Backend chunks (one prompt; change the chunk line)
+```
+We are starting chunk <B1 · Monorepo, shared code, local infra, CI> for ContentBee.
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (this chunk), specs/DECISIONS.md and the specs/backend/ files this chunk needs
+(architecture, data-model, api, jobs, security, testing). Check current docs (Context7) before using any library.
+
+Build exactly what ROADMAP.md lists for this chunk:
+- every query scoped to the workspace, roles checked on every endpoint, secrets only in env
+- no hard-coded platform, country, currency or language (registries and market packs only)
+- when an area moves to the real API, keep the same lib/api function names and keep the mock working for the demo
+Write the tests for this chunk (unit, API integration against a test database, and the matching e2e tests on the real API).
+Run everything, fix what fails, commit, then update specs/STATUS.md (chunk → done, test counts, next step), the session log,
+the specs/backend files you changed, and DECISIONS.md for any new decision.
+```
+Chunk lines to use:
+- `B1 · Monorepo, shared code, local infra, CI`
+- `B2 · Database: schema, migrations, seed`
+- `B3 · Auth, workspaces, members, roles`
+- `B4 · Core API + first frontend switch`
+- `B5 · Media storage and processing`
+- `B6 · Posts, planning, campaigns, approvals, automation`
+- `B7 · Job queue, scheduler, publishing engine (mock platform)`
+- `B8 · Facebook + Instagram plug-ins`
+- `B9 · Telegram bot`
+- `B10 · Analytics ingestion and reports`
+- `B11 · Billing, usage, email`
+- `B12 · Production readiness + Meta App Review`
+
+---
+
 ## Continue (any chunk, any time)
 ```
 Continue ContentBee. Read CLAUDE.md and specs/STATUS.md, then the specs for the current chunk listed in specs/ROADMAP.md.

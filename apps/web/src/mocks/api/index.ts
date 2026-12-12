@@ -1,0 +1,402 @@
+/* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
+   forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { registry } from "@contentbee/shared/platforms/registry";
+import { languages } from "@contentbee/shared/markets/languages";
+import { PermissionDeniedError } from "@contentbee/shared/platforms/mock/adapter";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { publishPostNow, toConnected } from "../publishing";
+import { addAudit, getDb, nextId, nowWall, me } from "../state";
+import type {
+  AutomationRules, ContentItem, Faq, Plan, PostStatus, Product, PublishMode, SocialAccount, WallTime, Workspace,
+} from "@contentbee/shared/types";
+
+import { ApiError, authWrite, instant, read, write } from "./core";
+import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
+import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
+import { studioPostApi, studioVideoApi } from "./studio";
+import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
+import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
+import { analyticsExtraApi } from "./analytics";
+import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
+import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
+import { addDays } from "@contentbee/shared/rules/region";
+import * as F from "@contentbee/shared/fixtures";
+
+export { ApiError };
+
+/** Fills registry placeholders in fixture text: platform names from the platform registry, caption languages from the language registry. */
+const fillPlatforms = (s: string) => {
+  const caption = languages.captionLanguages().map((l) => l.name);
+  return s
+    .replace("{enabledPlatforms}", registry.enabled().map((p) => p.name).join(" and "))
+    .replace("{comingSoonPlatforms}", registry.comingSoon().slice(0, 3).map((p) => p.name).join(", "))
+    .replace("{captionLanguageCount}", String(caption.length))
+    .replace("{captionLanguages}", new Intl.ListFormat("en", { type: "conjunction" }).format(caption));
+};
+
+const findPost = (id: string): ContentItem => {
+  const p = getDb().posts.find((x) => x.id === id);
+  if (!p) throw new ApiError("That post no longer exists.", "not_found");
+  return p;
+};
+
+export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
+export type { CampaignInput } from "./planning";
+export type { Period, PeriodResults } from "./analytics";
+export type { PostDraft, VideoPatch } from "./studio";
+export type ProductInput = Omit<Product, "id">;
+
+export const mockApi = {
+  clock: {
+    /** Current demo time (ISO instant) and its workspace wall time. */
+    now: () => read("shell", () => ({ iso: new Date(getDb().nowMs).toISOString(), wall: nowWall() }), () => ({ iso: new Date(getDb().nowMs).toISOString(), wall: nowWall() })),
+  },
+
+  workspace: {
+    get: () => read("shell", () => getDb().workspace, () => getDb().workspace),
+    update: (patch: Partial<Omit<Workspace, "id">>) =>
+      write(() => {
+        Object.assign(getDb().workspace, patch);
+        return getDb().workspace;
+      }),
+    setMode: (platform: PlatformId, mode: PublishMode) =>
+      write(() => {
+        getDb().workspace.modes[platform] = mode;
+        addAudit(me().name, "web", `Set ${registry.manifest(platform).name} to ${mode === "autopilot" ? "Autopilot" : "Approval"}`);
+        return getDb().workspace;
+      }),
+    pause: (until: WallTime | "forever") =>
+      write(() => {
+        getDb().workspace.pausedUntil = until;
+        addAudit(me().name, "web", "Paused all posting");
+        return getDb().workspace;
+      }),
+    resume: () =>
+      write(() => {
+        getDb().workspace.pausedUntil = null;
+        addAudit(me().name, "web", "Resumed posting");
+        return getDb().workspace;
+      }),
+  },
+
+  members: {
+    list: () => read("page", () => getDb().members, () => getDb().members.slice(0, 1)),
+    ...membersExtraApi,
+  },
+
+  clients: clientsExtraApi,
+  session: sessionApi,
+  settings: settingsApi,
+
+  accounts: {
+    list: () => read("page", () => getDb().accounts, () => []),
+    /** Starts the official login for a platform. */
+    connect: (platform: PlatformId) =>
+      write(async () => {
+        const m = registry.manifest(platform);
+        if (m.status !== "enabled" && m.status !== "beta") throw new ApiError(`${m.name} is coming soon.`, "invalid");
+        return oauthAdapter(platform).connect(getDb().workspace.id);
+      }),
+    /** Finishes the login: the platform sends back a code; returns the accounts the owner can pick. */
+    completeConnect: (platform: PlatformId, state: string, code = "ok") =>
+      write(async () => {
+        try {
+          return (await oauthAdapter(platform).handleCallback(code, state)) as OAuthAccount[];
+        } catch (e) {
+          if (e instanceof PermissionDeniedError) throw new ApiError(`You didn't allow ContentBee to post on ${registry.manifest(platform).name}. Nothing was connected.`, "permission_denied");
+          throw new ApiError(e instanceof Error ? e.message : "The login didn't finish.", "invalid");
+        }
+      }),
+    /** Saves the account the owner picked. */
+    add: (account: Omit<SocialAccount, "id" | "health" | "lastPostAt">) =>
+      write(() => {
+        const db = getDb();
+        db.accounts = db.accounts.filter((a) => a.platform !== account.platform);
+        // the platform returns an instant; accounts keep workspace wall times
+        const exp = account.tokenExpiresAt.length > 16 ? instantToWallTime(new Date(account.tokenExpiresAt), db.workspace.region.timezone) : account.tokenExpiresAt;
+        const acc: SocialAccount = { ...account, tokenExpiresAt: exp, id: `acc-${account.platform}`, health: "connected", lastPostAt: null };
+        db.accounts.push(acc);
+        db.demoExpired = (db.demoExpired ?? []).filter((x) => x !== acc.id);
+        const back = restoreOnHold(account.platform);
+        addAudit(me().name, "web", `Connected ${registry.manifest(account.platform).name}: ${account.name}`);
+        return { ...acc, back };
+      }),
+    disconnect: (id: string) =>
+      write(async () => {
+        const db = getDb();
+        const acc = db.accounts.find((a) => a.id === id);
+        if (!acc) throw new ApiError("That account is already disconnected.", "not_found");
+        await registry.get(acc.platform).disconnect(toConnected(acc));
+        db.accounts = db.accounts.filter((a) => a.id !== id);
+        addAudit(me().name, "web", `Disconnected ${registry.manifest(acc.platform).name}`);
+        return { id };
+      }),
+    /** Refreshes access for an expiring or expired account; waiting posts go back to scheduled. */
+    reconnect: (id: string) =>
+      write(async () => {
+        const db = getDb();
+        const acc = db.accounts.find((a) => a.id === id);
+        if (!acc) throw new ApiError("That account isn't connected.", "not_found");
+        const t = await registry.get(acc.platform).refresh(toConnected(acc));
+        acc.health = "connected";
+        if (t.expiresAt) acc.tokenExpiresAt = instantToWallTime(new Date(t.expiresAt), db.workspace.region.timezone);
+        db.demoExpired = (db.demoExpired ?? []).filter((x) => x !== acc.id);
+        restoreOnHold(acc.platform);
+        addAudit(me().name, "web", `Reconnected ${registry.manifest(acc.platform).name}`);
+        return acc;
+      }),
+    ...accountsExtraApi,
+  },
+
+  products: {
+    list: () => read("page", () => getDb().products, () => []),
+    get: (id: string) =>
+      read("page", () => {
+        const p = getDb().products.find((x) => x.id === id);
+        if (!p) throw new ApiError("That product no longer exists.", "not_found");
+        return p;
+      }, () => {
+        throw new ApiError("That product no longer exists.", "not_found");
+      }),
+    create: (input: ProductInput) =>
+      write(() => {
+        if (!input.name.trim()) throw new ApiError("Give the product a name.", "invalid");
+        if (!(input.price >= 0)) throw new ApiError("The price must be 0 or more.", "invalid");
+        const p: Product = { ...input, id: nextId("p") };
+        getDb().products.unshift(p);
+        addAudit(me().name, "web", `Added product “${p.name}”`);
+        return p;
+      }),
+    update: (id: string, patch: Partial<ProductInput>) =>
+      write(() => {
+        const p = getDb().products.find((x) => x.id === id);
+        if (!p) throw new ApiError("That product no longer exists.", "not_found");
+        if (patch.name != null && !patch.name.trim()) throw new ApiError("Give the product a name.", "invalid");
+        if (patch.price != null && !(patch.price >= 0)) throw new ApiError("The price must be 0 or more.", "invalid");
+        Object.assign(p, patch);
+        return p;
+      }),
+    remove: (id: string) =>
+      write(() => {
+        const db = getDb();
+        const p = db.products.find((x) => x.id === id);
+        if (!p) throw new ApiError("That product no longer exists.", "not_found");
+        db.products = db.products.filter((x) => x.id !== id);
+        addAudit(me().name, "web", `Removed product “${p.name}”`);
+        return { id };
+      }),
+    /** Reads a new product photo (AI, mock): name, category, sizes, colour and tags. The price is left for the owner. */
+    analysePhoto: (n = 0) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
+    /** Puts a removed product back where it was (Undo). */
+    restore: (product: Product, index = 0) =>
+      write(() => {
+        const db = getDb();
+        if (db.products.some((x) => x.id === product.id)) return product;
+        db.products.splice(Math.min(index, db.products.length), 0, structuredClone(product));
+        addAudit(me().name, "web", `Restored product “${product.name}”`);
+        return product;
+      }),
+  },
+
+  campaigns: {
+    list: () => read("page", () => getDb().campaigns, () => []),
+    get: (id: string) =>
+      read("page", () => {
+        const c = getDb().campaigns.find((x) => x.id === id);
+        if (!c) throw new ApiError("That campaign no longer exists.", "not_found");
+        return c;
+      }, () => {
+        throw new ApiError("That campaign no longer exists.", "not_found");
+      }),
+    ...campaignPlanApi,
+  },
+
+  posts: {
+    list: (filter: PostFilter = {}) =>
+      read("page", () =>
+        getDb()
+          .posts.filter((p) => !filter.status || filter.status.includes(p.status))
+          .filter((p) => !filter.platform || p.platforms.includes(filter.platform))
+          .filter((p) => !filter.campaignId || p.campaignId === filter.campaignId)
+          .filter((p) => !filter.from || p.scheduledAt >= filter.from)
+          .filter((p) => !filter.to || p.scheduledAt < filter.to)
+          .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)), () => []),
+    get: (id: string) => read("page", () => findPost(id), () => findPost(id)),
+    /** Counts for the app shell (sidebar and bottom bar badges). */
+    counts: () =>
+      read("shell", () => {
+        const ps = getDb().posts;
+        return {
+          waiting: ps.filter((p) => p.status === "review").length,
+          failed: ps.filter((p) => p.status === "failed" || p.status === "reconnect").length,
+          publishing: ps.filter((p) => p.status === "publishing").length,
+        };
+      }, () => ({ waiting: 0, failed: 0, publishing: 0 })),
+    qualityChecks: (id: string) => read("page", () => getDb().qualityChecks[id] ?? [], () => []),
+    approve: (id: string, via: "web" | "telegram" = "web") =>
+      write(() => {
+        const p = findPost(id);
+        if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
+        if (p.issues?.length) throw new ApiError("Fix the problems the checks found before approving.", "invalid");
+        p.status = "scheduled";
+        p.changesRequested = false;
+        addAudit(me().name, via, `Approved “${p.title}”`);
+        return p;
+      }),
+    reject: (id: string, reason: string, via: "web" | "telegram" = "web") =>
+      write(() => {
+        const p = findPost(id);
+        if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
+        p.status = "draft";
+        p.changesRequested = true;
+        addAudit(me().name, via, `Sent back “${p.title}”${reason ? `: ${reason}` : ""}`);
+        return p;
+      }),
+    ...postPlanApi,
+    ...studioPostApi,
+    ...approvalsApi,
+  },
+
+  publishing: {
+    jobs: () => read("page", () => getDb().jobs, () => []),
+    /** Publish a post now (all its platforms). */
+    publishNow: (postId: string) => write(async () => ({ status: await publishPostNow(postId) })),
+    ...publishExtraApi,
+  },
+
+  research: researchApi,
+
+  analytics: {
+    get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, engagement: {}, insights: [], markers: [] })),
+    weeklyReport: () => read("page", () => getDb().weeklyReport, () => ({ ...getDb().weeklyReport, lines: [] })),
+    ...analyticsExtraApi,
+  },
+
+  telegram: telegramApi,
+
+  automation: {
+    get: () => read("page", () => getDb().automation, () => getDb().automation),
+    update: (patch: Partial<AutomationRules>) =>
+      write(() => {
+        Object.assign(getDb().automation, patch);
+        addAudit(me().name, "web", "Changed the Autopilot rules");
+        return getDb().automation;
+      }),
+    ...automationExtraApi,
+  },
+
+  video: studioVideoApi,
+
+  billing: {
+    get: () =>
+      read("page", () => {
+        const db = getDb();
+        const plans: Plan[] = db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) }));
+        return { billing: billingView(), plans, usage: db.usage, invoices: db.invoices, currentPlan: db.workspace.plan, trialEndsOn: null as string | null, workspaces: db.clients.length };
+      }, () => {
+        const db = getDb();
+        return { billing: { ...billingView(), method: null }, plans: db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) })), usage: [], invoices: [], currentPlan: db.workspace.plan, trialEndsOn: addDays(nowWall().slice(0, 10), 9) as string | null, workspaces: 1 };
+      }),
+    ...billingExtraApi,
+  },
+
+  notifications: {
+    list: () => read("shell", () => getDb().notifications, () => []),
+    markAllRead: () =>
+      write(() => {
+        getDb().notifications.forEach((n) => (n.read = true));
+        return getDb().notifications;
+      }),
+  },
+
+  audit: {
+    list: () => read("page", () => getDb().audit, () => []),
+  },
+
+  onboarding: onboardingApi,
+
+  /** Mock region service: the countries a business can choose (the workspace region first). */
+  regions: {
+    list: () => read("shell", () => [getDb().workspace.region, ...F.regionOptions.filter((r) => r.country !== getDb().workspace.region.country)], () => F.regionOptions),
+  },
+
+  /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */
+  auth: {
+    logIn: (input: { email: string; password: string }) =>
+      authWrite(() => {
+        if (input.password.toLowerCase() === "wrong") throw new ApiError("That email and password don't match.", "invalid");
+        const m = getDb().members.find((x) => x.email.toLowerCase() === input.email.toLowerCase()) ?? me();
+        return { name: m.name, next: "/app" as const };
+      }),
+    signUp: (input: { name: string; email: string; password: string }) =>
+      authWrite(() => {
+        if (getDb().members.some((m) => m.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError("There's already an account with this email.", "conflict");
+        return { name: input.name.trim() || input.email.split("@")[0], next: "/onboarding" as const };
+      }),
+    /** Email a login (or password reset) link. */
+    sendLink: (email: string) => authWrite(() => ({ sentTo: email })),
+    /** Official Google sign-in (mock). */
+    google: (mode: "login" | "signup") => authWrite(() => ({ name: me().name, next: mode === "signup" ? ("/onboarding" as const) : ("/app" as const) })),
+  },
+
+  faq: {
+    list: () => read("page", () => getDb().faq.map((f): Faq => ({ q: f.q, a: fillPlatforms(f.a) })), () => []),
+  },
+
+  marketing: {
+    /** Demo data for the landing / sign-up illustrations. Public static content: no network delay
+        (the real product serves it with the page). Forced Loading / Error / Empty still apply. */
+    showcase: async () => {
+      const a = mockApi;
+      const [clock, workspace, members, products, posts, accounts, research, analytics, video, automation] = await instant(() =>
+        Promise.all([a.clock.now(), a.workspace.get(), a.members.list(), a.products.list(), a.posts.list(), a.accounts.list(), a.research.get(), a.analytics.get(), a.video.get(), a.automation.get()]),
+      );
+      // The post the illustrations follow: the next one waiting for approval, with a product picture.
+      const hero = posts.find((p) => p.status === "review" && p.productId && p.score) ?? posts.find((p) => p.productId) ?? posts[0];
+      const checks = hero ? await instant(() => a.posts.qualityChecks(hero.id)) : [];
+      return { clock, workspace, members, products, posts, accounts, research, analytics, video, automation, hero, checks };
+    },
+  },
+};
+
+export type MockApi = typeof mockApi;
+
+/** The billing record with its derived fields filled in. */
+function billingView() {
+  const db = getDb();
+  const last = db.invoices[0]?.date ?? nowWall().slice(0, 10);
+  const [y, m, d] = last.split("-").map(Number);
+  const renews = `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const site = db.workspace.website.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return { ...db.billing, cycle: db.billing.cycle ?? "month", renewsOn: db.billing.renewsOn ?? renews, email: db.billing.email ?? `billing@${site || "example.com"}`, cancelAt: db.billing.cancelAt ?? null };
+}
+
+/* Roles: writes that need a role. The mock API refuses them for members whose role can't (lib/roles.ts). */
+const NEEDS: Record<string, Action> = {
+  "workspace.update": "manage", "workspace.setMode": "publish", "workspace.pause": "publish", "workspace.resume": "publish",
+  "members.invite": "manage", "members.resend": "manage", "members.setRole": "manage", "members.remove": "manage", "members.transferOwnership": "manage",
+  "settings.saveWorkspace": "manage", "settings.setCountry": "manage", "settings.exportAll": "manage", "settings.disconnectAll": "manage", "settings.deleteWorkspace": "manage",
+  "clients.create": "manage",
+  "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",
+  "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
+  "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
+  "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
+  "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit",
+  "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish",
+  "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
+  "analytics.undoInsight": "edit",
+  "automation.update": "publish", "automation.resetRules": "publish",
+  "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.setTextStyle": "edit",
+  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.addVideoCredits": "manage", "billing.setEmail": "manage",
+};
+for (const [key, action] of Object.entries(NEEDS)) {
+  const [ns, name] = key.split(".");
+  const group = (mockApi as unknown as Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>>)[ns];
+  const fn = group?.[name];
+  if (!fn) throw new Error(`Unknown API method in the role table: ${key}`);
+  group[name] = (...args: unknown[]) => {
+    const role = me().role;
+    return can(role, action) ? fn(...args) : Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
+  };
+}

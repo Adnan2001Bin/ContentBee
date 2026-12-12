@@ -7,7 +7,7 @@ Progress is tracked in [STATUS.md](STATUS.md), and the starting prompts are in [
 Phase 0  Blueprint            ✓ done
 Phase 1  Design               ✓ done (F1 + F2 approved 2026-12-09)
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
-Phase 3  Backend + Meta       (planned after Phase 2 review)
+Phase 3  Backend + Meta       B0 plan → B1–B12 (see below)
 Phase 4  AI agents            (planned after Phase 3)
 Phase 5  More platforms       one plug-in at a time
 ```
@@ -58,8 +58,81 @@ For **F4–F12**:
 - Full-journey e2e test, an accessibility pass, a responsive pass and a performance check (Lighthouse). Also write `specs/frontend/demo-script.md`, a click-by-click walkthrough the user can follow or show to a reviewer.
 - **Done when**: all tests pass and the user has walked through the demo.
 
-## Phase 3: Backend + Meta (to be detailed after Phase 2)
-Rough order: decide the remaining `tech-*` decisions → backend foundation (auth, workspaces, DB, storage, queue) → replace the mock API with the real API page by page → Meta developer app, business verification and app review → Facebook and Instagram plug-ins (OAuth, publish, status, metrics) → Telegram bot.
+## Phase 3: Backend + Meta
+
+**Goal:** replace the mock API with a real backend, one area at a time, without changing the pages. When Phase 3 ends, a real business can sign up, connect a real Facebook Page and Instagram account, approve posts in the app or on Telegram, and have them published and measured. AI stays on the same stand-ins the frontend uses (`lib/studio.ts`), behind provider interfaces, until Phase 4.
+
+**How the switch works:** `web/src/lib/api` keeps the same function names. Each area moves from the mock to HTTP behind a setting (`NEXT_PUBLIC_API_MODE=mock|real`, per area while migrating). The mock stays for the demo, the scenario panel and fast tests. The same scenario tests run against both.
+
+**Rules for every B chunk:** the workspace scopes every query; no hard-coded platform, country, currency or language (registries and market packs only); secrets only in env; each chunk ships with unit, API integration and e2e tests against the real API.
+
+```
+Owner track (not code, start NOW: reviews take weeks)
+  company documents · domain + business email · privacy / terms / data-deletion pages
+  Meta developer account + Business Manager · business verification · Telegram bot (BotFather) · payment provider account
+
+B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth + workspaces
+   ─► B4 core API + frontend switch ─► B5 media ─► B6 posts / planning / approvals
+   ─► B7 jobs + publishing engine ─► B8 Facebook + Instagram ─► B9 Telegram bot
+   ─► B10 analytics ─► B11 billing + email ─► B12 production + Meta App Review
+```
+
+### B0 · Backend plan + decisions (no code)
+- **Read**: `docs/architecture.html` §5, §14–§19, `specs/platforms/plugin-contract.md`, `specs/product/markets.md`, `web/src/mocks/types.ts`, `web/src/mocks/api/index.ts`, `web/src/lib/api/index.ts`, `specs/DECISIONS.md`
+- **Do**: settle the pending `tech-*` decisions (backend framework, database + ORM, queue, storage, hosting, auth library, API style, payment provider; check that the payment provider supports the company's country). Map every mock API function to an endpoint, and every mock type to a table. Plan security (token encryption, roles, rate limits, data deletion), environments (local, staging, production) and how the frontend switches area by area.
+- **Deliver**: `specs/backend/architecture.md` (stack, services, folder layout, environments), `specs/backend/data-model.md` (tables, keys, indexes, workspace scoping), `specs/backend/api.md` (endpoint per mock function, errors matching `ApiError` codes, auth and roles per endpoint), `specs/backend/jobs.md` (queues, schedules, retries, idempotency), `specs/backend/security.md`, `specs/backend/testing.md`; decisions in `DECISIONS.md`; refine B1–B12 below if needed.
+- **Done when**: the user approves the plan and decisions.
+
+> **Refined in B0 (2026-12-12), approved the same day.** Stack: Fastify + Zod, Postgres + Drizzle, BullMQ, Better Auth, R2/RustFS, one VPS with Docker Compose; payment provider open. Details in `specs/backend/`. Changes to the chunks below are marked *(B0)*.
+
+### B1 · Monorepo, shared code and local infrastructure
+- **Do**: move to a pnpm workspace (`apps/web`, `apps/api`, `apps/worker`, `packages/shared`, *(B0)* `packages/db`, `packages/platforms-server`, `packages/config`). Move the pure, reusable code into `packages/shared`: types, platform manifests and registry, markets and languages, region formatters, the quality gate (`lib/quality.ts`), Autopilot (`lib/automation.ts`), campaign planning rules, the publish step model and the demo fixtures. Add Docker Compose for Postgres, Redis and MinIO, typed env config, structured logging, `/health` and `/ready`, CI (lint, typecheck, gitleaks, unit, e2e), *(B0)* the empty **route contract** (`shared/contract`) and the real HTTP client skeleton with `NEXT_PUBLIC_API_MODE` / `NEXT_PUBLIC_API_REAL_AREAS`, and a production Compose + Caddy skeleton that serves web and api on one origin.
+- **Done when**: the web app still passes all its tests from the new location, the API answers `/health`, and CI is green.
+
+### B2 · Database: schema, migrations, seed
+- **Do**: tables from `data-model.md` (workspaces, members, brand kit, products and photos, social accounts, campaigns, posts with platform versions and captions per language, media, quality checks, approvals, publish jobs and attempts, results and metrics, research findings, insights, Telegram links and messages, notifications, audit events, automation rules, plans, usage, invoices). Migrations, and a seed that loads the demo "Fashion Store" so the real app looks like the mock. *(B0)* Row-level security with three database roles (`cb_migrator`, `cb_app`, `cb_system`), composite workspace foreign keys, and the schema guard test from `backend/testing.md` §3.
+- **Done when**: migrations run up and down, the seed loads, and repository tests pass, including workspace isolation (one workspace can never read another's rows).
+
+### B3 · Auth, workspaces, members and roles
+- **Do**: sign up, log in, log out, email verification, password reset, sessions (Better Auth, identity only; our own `workspaces` and `members` tables); sign-up creates a `setup` workspace; create a workspace with its region; invites; roles (owner, editor, approver) checked on every endpoint; the agency workspace switch; audit events for sensitive actions. Switch `api.auth`, `api.members`, `api.workspace` (core) to real.
+- **Done when**: the onboarding and settings e2e tests pass against the real API, and the role tests prove that an editor can't approve.
+
+### B4 · Core API + first frontend switch
+- **Do**: endpoints for workspace and business brain (profile, brand kit, products), regions, markets, languages, settings, notifications, audit log, onboarding draft (autosave). Switch those areas of `lib/api` to real. Server-render the pages that benefit (landing, home) to fix the mobile Lighthouse score deferred from F13 *(B0)* (the VPS serves Next.js behind Caddy compression and Cloudflare caching; B4 measures it). Add the public `plans.list` for the pricing page.
+- **Done when**: the business brain, settings and onboarding e2e tests pass on the real API, and the mock still passes the same tests.
+
+### B5 · Media storage and processing
+- **Do**: direct uploads to object storage (R2 in production, RustFS locally) with signed URLs that fix the `Content-Type`; type (by content), size and malware checks (sharp re-encode for images, ClamAV for videos when enabled); image resizing and conversion per platform manifest; thumbnails; several photos per product (originals kept as references for the image agent); temporary public links for platforms that pull media; cleanup of unused files.
+- **Done when**: product photo upload, the onboarding batch upload and the studio media picker work on the real API, and tests cover bad types, size limits and expired links.
+
+### B6 · Posts, planning, campaigns, approvals and automation
+- **Do**: the post lifecycle as one state machine (idea → draft → review → approved → scheduled → publishing → published / failed / on hold) with allowed transitions; platform versions; the shared quality gate on send; approve, bulk approve, undo, reject with reasons; calendar moves (no past, not published); campaigns (create, propose, fill slots, duplicate, pause) with the rule-based planner; research and AI ideas served by the current stand-ins; Autopilot rules using the shared `autopilotDecision`.
+- **Done when**: the calendar, campaigns, studio, approvals and automation e2e tests pass on the real API.
+
+### B7 · Job queue, scheduler and publishing engine (mock platform)
+- **Do**: the worker app with queues for publishing, media, metrics and token health; the scheduler (workspace time zone, quiet hours, daily caps); one job per platform version with an idempotency key; the six steps from architecture §15 with step tracking, retries with backoff, rate limits, on hold when a login ends, release on reconnect; live updates to the queue page (server-sent events). Publishes through the **mock** plug-in, so the whole engine is proven before real platforms. *(B0)* Adds the lease + reaper (crash recovery), the four error classes, the 2-hour grace window and the optional `findExisting` adapter method (see `backend/jobs.md`).
+- **Done when**: the queue e2e tests (publish now, fail → retry, smaller image, on hold → reconnect) pass on the real API, and engine tests prove there are no double posts after a crash or retry.
+
+### B8 · Facebook + Instagram plug-ins (Meta Graph API)
+- **Needs**: the Meta app from the owner track (test mode is enough to build; App Review comes in B12).
+- **Do**: the OAuth connect and callback with `state` checks; the Page and Instagram account picker; encrypted tokens; refresh and daily health checks; a manifest checked against current Meta docs (`docsCheckedOn`); validate, prepare media, publish and status for Facebook (text, photo, carousel, video/reel) and Instagram (image, carousel, reel, using the container flow and `content_publishing_limit`); metrics; the data-deletion callback. Swap the connect dialog in `useConnectFlow` for the real redirect. *(B0)* Meta OAuth needs a public HTTPS URL: use staging or a tunnel. `accounts.add` takes `pendingId + externalId` (tokens never reach the browser).
+- **Done when**: the shared plug-in contract suite passes for `facebook` and `instagram` with recorded responses, and a live test on a test Page and a test Instagram account publishes each format and reads its metrics.
+
+### B9 · Telegram bot
+- **Do**: bot webhook with a secret, linking by code, per-member chat links, notifications (waiting for approval, published, failed, login ending), preview messages with Approve / Reject / Edit / Another image / Change time buttons that call the same API as the app, typed instructions (rule-based now, AI in Phase 4), daily and weekly reports, role checks.
+- **Done when**: a real test bot approves, rejects and edits a post that the app then shows, and the tests cover unlinked chats, wrong roles and repeated button taps.
+
+### B10 · Analytics ingestion and reports
+- **Do**: metric collection jobs at 1 h, 24 h and 7 days after publishing, then weekly; aggregates for 7, 30 and 90 days; the best-time grid per platform; insights stored with evidence (stand-in rules until Phase 4); CSV export from the server; a PDF weekly report.
+- **Done when**: the analytics e2e tests pass on the real API with seeded metrics, and the live Meta test account's numbers show up.
+
+### B11 · Billing, usage and email
+- **Do**: *(B0)* a `BillingProvider` interface, implemented first for the provider that approves the company (Paddle or Polar: you apply to both, see `backend/architecture.md` §7) (plans, trial, change plan, cancel, invoices, payment method through its hosted pages, webhooks), usage and video credits with limits enforced on the server, email notifications (invites, verification, failures, weekly report) using the notification settings.
+- **Done when**: the billing e2e tests pass in the provider's test mode, and webhook tests cover payment success, failure and cancellation.
+
+### B12 · Production readiness + Meta App Review
+- **Do**: staging and production deployments *(B0)* (two VPSs with Docker Compose, hardening, deploy with rollback; Postgres and Redis stay on the VPS at first), backups to R2 and a restore test, error tracking and uptime alerts, rate limiting, security headers, a secrets review, a dependency audit, data export and account deletion, a load test of the publishing queue, mobile Lighthouse. Then record the Meta App Review screencast and submit the permissions (business verification must already be done).
+- **Done when**: staging passes the full journey e2e, a security review is done, App Review is submitted, and after approval production is switched on for real customers.
 
 ## Phase 4: AI agents (to be detailed later)
 Business brain → research agent → strategy/calendar → text engine → image engine → video engine → quality gate → learning loop.

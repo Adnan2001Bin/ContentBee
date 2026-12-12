@@ -46,3 +46,8 @@ design/wireframes/_shots/
 
 # Temporary single-file review copy of the wireframes (rebuild: python design/_tools/build-review.py; delete after review)
 design/review/
+
+# Monorepo
+.pnpm-store/
+*.tsbuildinfo
+infra/.env

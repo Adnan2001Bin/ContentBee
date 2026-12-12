@@ -1,0 +1,143 @@
+"use client";
+/* Business brain (pages.md #6, wireframe 06): Profile, Brand kit, Products. Profile and kit save as you type. */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, CloudOff, LoaderCircle, Palette, RotateCw, Shirt, Store, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/layout/app-shell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api } from "@/lib/api";
+import { qk, useProducts, useWorkspace } from "@/lib/api/hooks";
+import type { Workspace } from "@contentbee/shared/types";
+import { KitTab } from "./kit-tab";
+import { ProductsTab } from "./products-tab";
+import { ProfileTab } from "./profile-tab";
+
+const TABS = ["profile", "kit", "products"] as const;
+type Tab = (typeof TABS)[number];
+export type SaveFn = (patch: Partial<Omit<Workspace, "id">>) => void;
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+/** Collects changes and saves them together after a short pause; saves what is left when the page closes. */
+function useWorkspaceSaver() {
+  const qc = useQueryClient();
+  const pending = useRef<Partial<Workspace>>({});
+  const timer = useRef<number | undefined>(undefined);
+  const [state, setState] = useState<SaveState>("idle");
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const patch = pending.current;
+    pending.current = {};
+    if (!Object.keys(patch).length) return;
+    try {
+      const ws = await api.workspace.update(patch);
+      qc.setQueryData(qk.workspace, ws);
+      setState("saved");
+    } catch (e) {
+      setState("error");
+      toast.error(e instanceof Error ? e.message : "We couldn't save that change.");
+    }
+  }, [qc]);
+  const save = useCallback<SaveFn>(
+    (patch) => {
+      pending.current = { ...pending.current, ...patch };
+      setState("saving");
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), 600);
+    },
+    [flush]
+  );
+  useEffect(() => () => void flush(), [flush]);
+  return { save, state, retry: flush };
+}
+
+export function BrandPage() {
+  const ws = useWorkspace();
+  const products = useProducts();
+  // starters give the business types (same list as onboarding)
+  const types = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
+  const { save, state, retry } = useWorkspaceSaver();
+  const [tab, setTabState] = useState<Tab>("profile");
+  // the tab lives in the URL (?tab=kit) so links can open it
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as Tab;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the URL once after hydration
+    if (TABS.includes(t)) setTabState(t);
+  }, []);
+  const setTab = (t: string) => {
+    setTabState(t as Tab);
+    const u = new URL(window.location.href);
+    if (t === "profile") u.searchParams.delete("tab");
+    else u.searchParams.set("tab", t);
+    window.history.replaceState(null, "", u);
+  };
+
+  return (
+    <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+      <div className="type-eyebrow mb-1">Business brain</div>
+      <PageHeader
+        title={ws.data ? `Everything ContentBee knows about ${ws.data.name}` : "Business brain"}
+        sub="The AI reads this before writing any post."
+        actions={<SaveStatus state={state} onRetry={() => void retry()} />}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="gap-6">
+        <TabsList className="sticky top-(--topbar-h) z-20 bg-[color-mix(in_srgb,var(--paper)_90%,transparent)] backdrop-blur-[12px]">
+          <TabsTrigger value="profile"><Store aria-hidden />Profile</TabsTrigger>
+          <TabsTrigger value="kit"><Palette aria-hidden />Brand kit</TabsTrigger>
+          <TabsTrigger value="products">
+            <Shirt aria-hidden />
+            Products
+            {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
+          </TabsTrigger>
+        </TabsList>
+        {(["profile", "kit", "products"] as const).map((t) => (
+          <TabsContent key={t} value={t} className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
+            {ws.isError ? (
+              <LoadError onRetry={() => void ws.refetch()} />
+            ) : !ws.data ? (
+              <div className="grid gap-4 lg:grid-cols-12" aria-busy="true"><Skeleton className="h-80 lg:col-span-7" /><Skeleton className="h-80 lg:col-span-5" /></div>
+            ) : t === "profile" ? (
+              <ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} />
+            ) : t === "kit" ? (
+              <KitTab key={ws.data.id} ws={ws.data} save={save} />
+            ) : (
+              <ProductsTab ws={ws.data} />
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
+  );
+}
+
+function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
+  if (state === "saving")
+    return <span className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" aria-hidden />Saving…</span>;
+  if (state === "error")
+    return (
+      <span className="flex items-center gap-2 text-sm text-danger-ink" role="alert">
+        <TriangleAlert className="size-4" aria-hidden />Not saved
+        <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
+      </span>
+    );
+  return (
+    <span className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status">
+      <CheckCircle2 className="size-4 text-ok" aria-hidden />
+      {state === "saved" ? "Saved just now" : "All changes saved"}
+    </span>
+  );
+}
+
+export function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center" role="alert">
+      <span className="grid size-12 place-items-center rounded-[14px] bg-sunken text-muted-foreground"><CloudOff aria-hidden /></span>
+      <h2 className="type-section-title">We couldn&apos;t load your business brain</h2>
+      <p className="max-w-[440px] text-sm text-muted-foreground">Nothing is lost. Your posts keep using the last saved version until this loads again.</p>
+      <Button variant="ink" className="mt-2" onClick={onRetry}><RotateCw aria-hidden />Try again</Button>
+    </Card>
+  );
+}

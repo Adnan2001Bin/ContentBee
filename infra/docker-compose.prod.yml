@@ -1,0 +1,107 @@
+# Production / staging skeleton (specs/backend/architecture.md §3 and §6). One VPS, one Compose project.
+# Only Caddy publishes ports. Postgres and Redis live on the internal network.
+# Values come from the server's env file (root-owned, mode 0600): docker compose --env-file /etc/contentbee/prod.env -f infra/docker-compose.prod.yml up -d
+# IMAGE_PREFIX / IMAGE_TAG: where CI pushed the images, e.g. ghcr.io/<owner>/contentbee and a tag that passed staging.
+name: contentbee
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: info
+  APP_ORIGIN: https://${APP_DOMAIN:?set APP_DOMAIN}
+  DATABASE_URL: postgres://contentbee:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/contentbee
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
+  S3_REGION: ${S3_REGION:-auto}
+  S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, api]
+    networks: [edge, internal]
+
+  web:
+    image: ${IMAGE_PREFIX:-contentbee}/web:${IMAGE_TAG:-latest}
+    build: { context: .., dockerfile: infra/docker/web.Dockerfile }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    networks: [internal]
+
+  api:
+    image: ${IMAGE_PREFIX:-contentbee}/api:${IMAGE_TAG:-latest}
+    build: { context: .., dockerfile: infra/docker/api.Dockerfile }
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks: [internal]
+
+  worker:
+    image: ${IMAGE_PREFIX:-contentbee}/worker:${IMAGE_TAG:-latest}
+    build: { context: .., dockerfile: infra/docker/worker.Dockerfile }
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [internal]
+
+  # A one-shot `migrate` service (drizzle-kit migrations, run before the api starts) is added in B2.
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: contentbee
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: contentbee
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contentbee -d contentbee"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+networks:
+  edge: {}
+  # No outside access from this network except through the containers that need it (api and worker call Meta, Telegram, R2).
+  internal: {}
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:

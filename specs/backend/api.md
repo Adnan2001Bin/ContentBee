@@ -1,0 +1,213 @@
+# API (REST, `/v1`)
+
+One endpoint for every function in the mock API (`apps/web/src/mocks/api`). The web client keeps the same `api.<area>.<function>` names; the real client turns each call into the HTTP request below. Related: [architecture.md](architecture.md) §5 and §8, [security.md](security.md).
+
+## 1. Conventions
+- **Base:** `/v1`, JSON, UTF-8. Same origin as the web app (architecture §3). Cookie session (`HttpOnly`, `Secure`, `SameSite=Lax`).
+- **Workspace:** every authenticated request except the account/workspace-list ones carries `X-Workspace: <workspace id>`. The server checks the user is an active member. Never in the body.
+- **Mutations** require the header `X-CB-CSRF: 1` plus an `Origin` that matches the app (security.md §4). **Idempotency:** `Idempotency-Key: <uuid>` is accepted on `POST`s that create things or cost money (`posts.create`, `publishing.publishNow`, `billing.*`, `products.create`, `video.render`); the same key returns the first result for 24 h.
+- **Times** are workspace wall time strings (`"2026-04-06T20:00"`), dates `"2026-04-06"`; instants (token expiry from a platform) are ISO strings with `Z`, as in the mock.
+- **Lists** return arrays (as the mock does). Posts take filters in the query string; no pagination until a list can pass ~500 rows (posts and audit then get `?cursor=`/`limit`).
+- **Concurrency:** posts have `version`; updates send `If-Match: <version>`; a stale one returns `conflict`.
+- **Roles** use the shared `can(role, action)` table: `any` (every active member, including viewer), `edit` (owner, editor), `approve` (owner, approver), `publish` (owner), `manage` (owner). "Autopilot" and system jobs write as `via: autopilot|system`, not as a member.
+- **Errors** (one shape, mapped to the mock's `ApiError`):
+```json
+{ "error": { "code": "invalid", "message": "Give the product a name.", "fields": { "name": "required" } } }
+```
+| `code` | HTTP | Meaning |
+|---|---|---|
+| `invalid` | 400 / 422 | Validation failed, or a rule refused (quality checks, past date). `fields` optional. |
+| `unauthenticated` | 401 | No or expired session. *(new)* |
+| `permission_denied` | 403 | Role can't, or not a member of the workspace. Message text comes from `forbiddenText`. |
+| `not_found` | 404 | Missing, **or in another workspace** (never reveal that it exists). |
+| `conflict` | 409 | Wrong state (post not in review), stale `If-Match`, duplicate email. |
+| `plan_limit` | 402 | Usage or plan limit reached. *(new)* |
+| `rate_limited` | 429 | `Retry-After` header set. *(new)* |
+| `network` | 5xx / no response | Client-side: also used for timeouts. The server's 5xx body is `{ "error": { "code": "network", "message": "We couldn't reach ContentBee…" } }`. |
+Messages are the plain-language sentences the mock already uses.
+
+## 2. Endpoint map
+
+Legend — **Chunk** is where the area switches from mock to real. **Mock-only** functions stay in the mock (scenario panel / demo) and have no endpoint.
+
+### 2.1 Auth and session (B3)
+| Mock call | Endpoint | Role | Errors / notes |
+|---|---|---|---|
+| `auth.logIn({email,password})` | `POST /v1/auth/sign-in/email` (Better Auth) | public | `invalid` wrong login (same message for unknown email); `rate_limited` |
+| `auth.signUp({name,email,password})` | `POST /v1/auth/sign-up/email` | public | `conflict` email exists (only after verification mail is sent, to avoid account enumeration: B3 decides the exact wording); creates a `setup` workspace + owner member |
+| `auth.sendLink(email)` | `POST /v1/auth/request-password-reset` / magic link | public | Always answers "sent" |
+| `auth.google(mode)` | `GET /v1/auth/sign-in/social?provider=google` | public | Redirect flow; needs a Google OAuth client (owner track, later) |
+| *(new)* log out | `POST /v1/auth/sign-out` | any | |
+| *(new)* verify email / reset password | `GET /v1/auth/verify-email`, `POST /v1/auth/reset-password` | public | Email sent in B3 with a console sender, real sender in B11 |
+| `session.me()` | `GET /v1/session` → `{ member, user, workspaces[] }` | any | `unauthenticated` |
+| `session.signInAs(id)` | — | **mock-only** | demo role switcher |
+| `clients.switchTo(id)` | none: the client sets `X-Workspace`; `GET /v1/session` lists workspaces | any | the agency switcher is client-side + membership check |
+
+### 2.2 Workspace, team, settings (B3 core, B4 rest)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `clock.now()` | `GET /v1/clock` | any | server time in the workspace zone |
+| `workspace.get()` | `GET /v1/workspace` | any | |
+| `workspace.update(patch)` | `PATCH /v1/workspace` | manage | autosave: partial patch, empty name refused; audit |
+| `workspace.setMode(platform, mode)` | `PUT /v1/workspace/modes/:platform` | publish | platform must be enabled in the registry |
+| `workspace.pause(until)` / `resume()` | `POST /v1/workspace/pause` `{until}` / `DELETE /v1/workspace/pause` | publish | `until` = wall time or `"forever"` |
+| `members.list()` | `GET /v1/members` | any | |
+| `members.invite({email,role,telegram})` | `POST /v1/members/invites` | manage | `conflict` already a member; plan seat limit → `plan_limit`; sends email (B11) |
+| `members.resend(id)` | `POST /v1/members/:id/resend` | manage | |
+| `members.setRole(id, role)` | `PATCH /v1/members/:id` | manage | never to/from `owner` here |
+| `members.remove(id)` | `DELETE /v1/members/:id` | manage | can't remove the last owner |
+| `members.transferOwnership(id)` | `POST /v1/members/:id/transfer-ownership` | manage | one transaction; audit |
+| `members.setTelegram(id, linked)` | `DELETE /v1/members/:id/telegram` (unlink); linking is by code (2.9) | manage or self | |
+| *(new)* accept invite | `POST /v1/invites/accept` `{token}` | authenticated | |
+| `settings.get()` | `GET /v1/settings` → `{notify, quietHours}` of the current member | any | |
+| `settings.saveWorkspace(patch, what)` | `PATCH /v1/workspace` (same as update; `what` goes to the audit text) | manage | |
+| `settings.setCountry(country)` | `PUT /v1/workspace/region` | manage | recomputes timezone/currency/locale from the market pack; posts keep their instants |
+| `settings.setNotify(key, channel, on)` | `PUT /v1/settings/notify` | any (own) | |
+| `settings.setQuietHours(q)` | `PUT /v1/settings/quiet-hours` | any (own) | |
+| `settings.exportAll()` | `POST /v1/data-requests` `{kind:"export"}` → `202`; `GET /v1/data-requests/:id` | manage | job builds a ZIP in storage, emails a link (B12) |
+| `settings.disconnectAll()` | `POST /v1/accounts/disconnect-all` | manage | |
+| `settings.deleteWorkspace(confirmName)` | `POST /v1/data-requests` `{kind:"deletion", confirmName}` | manage | `invalid` if the name differs; 14-day grace, then hard delete (security.md §7) |
+| `audit.list()` | `GET /v1/audit?limit&cursor` | any | |
+| `notifications.list()` / `markAllRead()` | `GET /v1/notifications` / `POST /v1/notifications/read-all` | any | |
+| `clients.list()` / `overview()` | `GET /v1/clients` / `GET /v1/clients/overview` | any | workspaces the user belongs to that are managed by the current agency workspace |
+| `clients.create(input)` | `POST /v1/clients` | manage | `plan_limit` when over the workspace limit; creates workspace + invites the client approver |
+| `regions.list()` | `GET /v1/regions` | public | from market packs; cacheable |
+| `faq.list()` | `GET /v1/public/faq` | public | static content, `Cache-Control` |
+| `marketing.showcase()` | `GET /v1/public/showcase` (or a static JSON file) | public | static demo content for the landing page |
+| *(new)* public plans | `GET /v1/public/plans` | public | the pricing page; `billing.get` stays for signed-in |
+
+### 2.3 Business brain, products, media (B4 brain, B5 media)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `products.list()` / `get(id)` | `GET /v1/products` / `GET /v1/products/:id` | any | `deleted_at is null` |
+| `products.create(input)` | `POST /v1/products` | edit | name required; price ≥ 0 or unknown |
+| `products.update(id, patch)` | `PATCH /v1/products/:id` | edit | |
+| `products.remove(id)` | `DELETE /v1/products/:id` | edit | soft delete (Undo) |
+| `products.restore(product, index)` | `POST /v1/products/:id/restore` | edit | |
+| `products.analysePhoto(n)` | `POST /v1/products/analyse-photo` `{mediaId}` | edit | AI stand-in until Phase 4; **never returns price, stock, sizes or SKU** |
+| *(new)* brand kit | `GET/PUT /v1/brand-kit` | any / edit | the kit is part of `workspace.get()` in the mock; the real client merges the two |
+| *(new)* media | `POST /v1/media/uploads` → signed PUT URL + `mediaId`; `POST /v1/media/:id/complete`; `GET /v1/media/:id` (signed GET redirect); `DELETE /v1/media/:id` | edit | size, type (magic bytes), scan, re-encode; `invalid` for bad type or too big |
+| `onboarding.uploadPhoto({name,bytes})` / `uploadLogo(logo)` | the media endpoints above | edit | |
+| `onboarding.get()` | `GET /v1/onboarding` → `{steps,tones,pages,telegramCode,who,ages,starters,draft}` | any | starters and tones are static content in `shared` |
+| `onboarding.toneSamples(starterId, country)` | `GET /v1/onboarding/tone-samples?starter&country` | any | |
+| `onboarding.analysePhotos(starterId)` / `recognisePhotos(...)` | `POST /v1/onboarding/analyse-photos` | edit | stand-in |
+| `onboarding.saveDraft(d)` / `autosave(d)` | `PUT /v1/onboarding/draft` | edit | whole draft, last write wins; debounced by the client |
+| `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | rule-based planner (B6) |
+| `onboarding.finish(d)` | `POST /v1/onboarding/finish` | manage | one transaction: workspace fields, brand kit, products, accounts, modes, first plan; sets `active` |
+
+### 2.4 Planning (B6)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `campaigns.list()` / `get(id)` | `GET /v1/campaigns` / `GET /v1/campaigns/:id` | any | derived counts |
+| `campaigns.propose(input)` | `POST /v1/campaigns/propose` | edit | pure planner (`campaign-plan.ts`), nothing saved |
+| `campaigns.create(input, proposals?)` | `POST /v1/campaigns` | edit | creates the campaign + idea posts in one transaction |
+| `campaigns.update(id, patch)` | `PATCH /v1/campaigns/:id` | edit | `paused` holds the campaign's posts |
+| `campaigns.duplicate(id)` | `POST /v1/campaigns/:id/duplicate` | edit | |
+| `campaigns.fillSlots(id)` | `POST /v1/campaigns/:id/fill-slots` | edit | |
+| `research.get()` | `GET /v1/research` | any | events from holiday rules |
+| `research.run()` | `POST /v1/research/run` → `202` + job, result by SSE | edit | stand-in now, agent in Phase 4 |
+| `research.toggleFinding(id)` / `toggleIdea(idea)` / `addTopIdeas()` | `POST /v1/research/plan-items` `{key}` (toggle) / `…/top-ideas` | edit | creates/removes the idea post |
+| `posts.list(filter)` | `GET /v1/posts?status&platform&campaignId&from&to` | any | |
+| `posts.get(id)` | `GET /v1/posts/:id` | any | |
+| `posts.counts()` | `GET /v1/posts/counts` | any | sidebar badges |
+| `posts.reschedule(id, at)` | `POST /v1/posts/:id/reschedule` | edit | `invalid` for the past or a published/publishing post |
+| `posts.remove(id)` / `restore(post, index)` | `DELETE /v1/posts/:id` / `POST /v1/posts/:id/restore` | edit | soft delete (Undo); not published/publishing |
+| `posts.generateWeek(date)` | `POST /v1/posts/generate-week` `{date}` | edit | idea posts from the planner; usage counted |
+
+### 2.5 Studio (B6)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `posts.create({start,brief,productId,date})` | `POST /v1/posts` | edit | `Idempotency-Key` |
+| `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language |
+| `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the checks; else `review` (or Autopilot decision → `approved`/`scheduled`) |
+| `posts.rewrite({text,kind,productId,source})` | `POST /v1/posts/rewrite` | edit | stand-in (`lib/studio.ts`); AI in Phase 4 |
+| `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | stand-in picks the next background; usage counted |
+| `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
+| `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |
+| `video.make(postId, template)` | `POST /v1/posts/:id/video/make` | edit | |
+| `video.update(postId, patch)` / `setTextStyle` | `PATCH /v1/posts/:id/video` | edit | |
+| `video.render(postId)` | `POST /v1/posts/:id/video/render` → `202`, progress by SSE | edit | `plan_limit` when out of video credits |
+| `video.use(postId)` | `POST /v1/posts/:id/video/use` | edit | |
+
+### 2.6 Approvals and automation (B6)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `posts.approve(id, via)` | `POST /v1/posts/:id/approve` | approve | `conflict` if not in `review`; `invalid` if the post has issues |
+| `posts.reject(id, reason, via)` | `POST /v1/posts/:id/reject` | approve | |
+| `posts.approveMany(ids)` | `POST /v1/posts/approve-many` → `{approved:[], skipped:[{id,reason}]}` | approve | skips posts with issues, never fails the batch |
+| `posts.unapprove(id)` | `POST /v1/posts/:id/unapprove` | approve | only while still `scheduled` and not yet picked up |
+| `automation.get()` | `GET /v1/automation` | any | `projected` computed server-side with `projectWeek` |
+| `automation.update(patch)` | `PATCH /v1/automation` | publish | |
+| `automation.resetRules()` | `POST /v1/automation/reset` | publish | |
+
+### 2.7 Accounts and publishing (B8 accounts, B7 queue)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `accounts.list()` | `GET /v1/accounts` | any | no tokens, ever |
+| `accounts.connect(platform)` | `POST /v1/accounts/connect` `{platform}` → `{redirectUrl,state}` | manage | `invalid` for a coming-soon platform |
+| *(callback)* | `GET /v1/oauth/:platform/callback?code&state` | platform redirect | verifies `state` (single use, 10 min, same workspace and member), exchanges the code, stores a `pending_connections` row, redirects to the web page |
+| `accounts.completeConnect(platform, state, code)` | `POST /v1/accounts/connect/complete` `{platform,state}` → pickable accounts (no tokens) | manage | `permission_denied` when the owner refused access |
+| `accounts.add(account)` | `POST /v1/accounts` `{platform, pendingId, externalId}` | manage | stores encrypted tokens; puts on-hold posts back on schedule and returns them (`back`) |
+| `accounts.disconnect(id)` | `DELETE /v1/accounts/:id` | manage | revokes at the platform where possible; cancels queued jobs for it (on hold) |
+| `accounts.reconnect(id)` | `POST /v1/accounts/:id/refresh` (token refresh) or the connect flow when the platform needs a new login | manage | restores on-hold posts |
+| `accounts.notifySoon()` / `notifySoonOn()` | `PUT/GET /v1/accounts/notify-soon` | any | interest list for coming-soon platforms |
+| `accounts.demo()` / `setDemo(after)` | — | **mock-only** | "after the token ends" demo switch |
+| `publishing.jobs()` | `GET /v1/publishing/jobs` | any | with attempts |
+| `publishing.publishNow(postId)` | `POST /v1/posts/:id/publish-now` | publish | `Idempotency-Key`; enqueues one job per platform version; returns immediately with the jobs |
+| `publishing.start(postId)` | merged into `publish-now` (the page shows steps from SSE) | publish | |
+| `publishing.retry(jobId, {smallerImage})` | `POST /v1/publishing/jobs/:id/retry` | publish | `conflict` unless `failed`; a new attempt on the same job |
+
+### 2.8 Analytics (B10)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `analytics.get()` / `period(7\|30\|90)` | `GET /v1/analytics?period=30&platform=` | any | from rollups |
+| `analytics.firstWeek()` | `GET /v1/analytics/first-week` | any | |
+| `analytics.weeklyReport()` | `GET /v1/analytics/weekly-report` | any | |
+| `analytics.undoInsight(i, undone)` | `PUT /v1/insights/:id/undone` `{undone}` | edit | changes the plan inputs |
+| *(export)* CSV | `GET /v1/analytics/export.csv?period` | any | server-generated (the mock's CSV is client-side); PDF weekly report added in B10 |
+
+### 2.9 Telegram (B9)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `telegram.linkCode()` | `POST /v1/telegram/link-code` | any (own) | one-time code, 10 min; the user sends `/start <code>` to the bot |
+| `telegram.messages()` | `GET /v1/telegram/messages` | any (own) | the log of what the bot sent/received; in real mode the page shows link status + log, not the simulator |
+| `telegram.press(messageId, index)` | **bot webhook** `POST /v1/webhooks/telegram` (callback_query) | the linked member's role | calls the same services as the web routes (`approve`, `reject`, …); repeated taps are idempotent via `telegram_updates` |
+| `telegram.reply(text)` | **bot webhook** (message) | same | rule-based parser now, AI in Phase 4 |
+| `telegram.trigger(kind)` / `reset()` | — | **mock-only** (demo buttons) | in real mode "Send me a test message" = `POST /v1/telegram/test` |
+| `members.setTelegram` | see 2.2 | | |
+
+### 2.10 Billing (B11)
+| Mock call | Endpoint | Role | Notes |
+|---|---|---|---|
+| `billing.get()` | `GET /v1/billing` | any | plan, usage, invoices, trial |
+| `billing.changePlan(plan, cycle)` | `POST /v1/billing/checkout` → hosted-checkout URL (new) or provider change | manage | state only changes after the provider **webhook** confirms |
+| `billing.cancel(undo)` | `POST /v1/billing/cancel` / `DELETE /v1/billing/cancel` | manage | cancels at period end; undo resumes |
+| `billing.addVideoCredits()` | `POST /v1/billing/video-credits` | manage | provider one-time charge |
+| `billing.setEmail(email)` | `PUT /v1/billing/email` | manage | |
+| *(portal)* payment method | `POST /v1/billing/portal` → URL | manage | hosted by the provider; we never see card numbers |
+| *(webhook)* | `POST /v1/webhooks/billing/:provider` | provider signature | idempotent via `billing_events` |
+
+### 2.11 Realtime and system
+| Endpoint | Role | Notes |
+|---|---|---|
+| `GET /v1/events` (SSE) | any | `Last-Event-ID` resume; events listed in architecture §4 |
+| `GET /health`, `GET /ready` | public | for Caddy, uptime monitor, deploy checks |
+| `POST /v1/webhooks/meta` | Meta signature | deauthorize and data-deletion callback → `data_requests` |
+| `POST /v1/webhooks/telegram` | Telegram secret token | see 2.9 |
+
+## 3. Role summary (what a test must prove)
+| Role | Can |
+|---|---|
+| owner | everything |
+| editor | read everything; create/edit content, products, campaigns, research, video |
+| approver | read everything; approve, reject, bulk approve, unapprove |
+| viewer | read only |
+| *Telegram* | the same as the member's role; an unlinked chat can do nothing but receive the link instructions |
+
+## 4. Gaps found while mapping (fix in the chunk named)
+1. `accounts.add` takes the whole account in the mock; real takes `pendingId + externalId` (tokens never reach the browser). The client wrapper keeps the old signature for the page (B8).
+2. `billing.get` returns plans for the public pricing page; add `plans.list` (public) (B4).
+3. Telegram is a simulator in the mock; in real mode the page becomes link status + message log + test message (B9). The simulator stays for the demo.
+4. `analytics` CSV is client-built today; it moves to the server in B10.
+5. `workspace.get()` bundles the brand kit; the real client composes two calls or the server includes it (B4 decides, no page change).
+6. Studio `posts.save` + `submit` must be one-version-checked (`If-Match`); otherwise two tabs can overwrite each other (B6).

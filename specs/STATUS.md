@@ -1,8 +1,8 @@
 # Status (tracking)
 
-**Current phase:** Phase 2, Frontend with mock data
-**Next step:** The frontend with mock data is finished (F3–F13). Next is Phase 3 (real backend) when the user says go. Known follow-up: mobile Lighthouse performance (LCP ~4 s, TBT 0.5–2.8 s on simulated slow phones) waits for server rendering and a real API (see DECISIONS).
-**Blockers:** none
+**Current phase:** Phase 3, Backend + Meta
+**Next step:** start **B2 · Database: schema, migrations, seed** (prompt in PROMPTS.md). In parallel the owner works through the owner track (OT): Meta business verification takes weeks, and the payment-provider applications (Paddle and Polar) are new. Known follow-up: mobile Lighthouse performance (fixed in B4).
+**Blockers:** none for B2. CI (GitHub Actions) has not run yet: the workflow is written and every job's commands pass locally, but it needs a push to go green. B11 waits for a payment provider to approve the company; B8 waits for the Meta app.
 
 ## Chunks
 | Chunk | Title | Status | Notes |
@@ -21,11 +21,35 @@
 | F11 | Analytics & learning | done | Period (7 / 30 / 90 days) and platform filters for the whole page, KPIs with change and sparkline, reach / engagement line chart (platform colours from the registry, campaign markers, direct end labels, crosshair tooltip, arrow keys, table view), What the AI learned with a Why? drawer and Undo / Bring it back, top posts, best-time heatmap in the region's week order with best slots, CSV export, first-week empty state. 212 unit + 152 e2e tests (150 pass, 2 phone-only skips) e2e tests. |
 | F12 | Settings, billing, agency | done | Settings (workspace, team and roles with invites and undo, Telegram, region and languages, notifications, audit log, danger zone that asks for the exact name), billing (trial, current plan, change plan, cancel and keep, payment method, usage, video credits, invoices), agency clients page and new client workspace; the workspace switcher changes the data; an editor cannot approve and sees settings read-only. |
 | F13 | QA + demo | done | Full-journey e2e (sign up → onboarding → plan → approve → publish → analytics), responsive + axe sweep of 22 pages at 1440/768/390, layout-shift fixes, instant landing showcase, 15-minute demo script (`frontend/demo-script.md`). Onboarding redesigned after user review: Bangla captions, tile grids (step 1), brand editor (step 2), products upload and review (step 3). 237 unit + 222 e2e tests (198 pass, 24 skipped). |
+| OT | Owner track (not code): checklist in [owner-track.md](owner-track.md) | todo | Start now; Meta verification and review take weeks. Needed by B8 and B12. |
+| B0 | Backend plan + decisions | done | Approved by the user 2026-12-12. `specs/backend/` (architecture, data-model, api, jobs, security, testing); stack chosen (Fastify + Zod, Postgres + Drizzle, R2, one VPS + Docker Compose); payment provider open (apply to Paddle and Polar; decided before B11). |
+| B1 | Monorepo, shared code, local infra, CI | done (CI not yet run on GitHub) | pnpm workspace (`apps/web`, `apps/api`, `apps/worker`, `packages/shared|config|db|platforms-server`, `infra/`). Pure code moved to `packages/shared` (types, fixtures, platforms, markets, rules) and the empty route contract + `ApiError` added. `packages/config` (typed env, Pino with redaction, Clock/FakeClock, UUIDv7). API: Fastify + Zod with `/health`, `/ready`, one error shape, request ids. Worker boots. Web: real HTTP client skeleton and `NEXT_PUBLIC_API_MODE` / `NEXT_PUBLIC_API_REAL_AREAS` per-area switch. Docker Compose dev + test (Postgres, Redis, RustFS), production Compose + Caddy skeleton, three Dockerfiles (images built and smoke-tested), CI workflow, gitleaks config. |
+| B2 | Database: schema, migrations, seed | todo | |
+| B3 | Auth, workspaces, members, roles | todo | |
+| B4 | Core API + first frontend switch | todo | Also fixes the deferred mobile Lighthouse score |
+| B5 | Media storage and processing | todo | |
+| B6 | Posts, planning, campaigns, approvals, automation | todo | |
+| B7 | Job queue, scheduler, publishing engine (mock platform) | todo | |
+| B8 | Facebook + Instagram plug-ins | todo | Needs the Meta app (owner track) |
+| B9 | Telegram bot | todo | |
+| B10 | Analytics ingestion and reports | todo | |
+| B11 | Billing, usage, email | todo | |
+| B12 | Production readiness + Meta App Review | todo | Needs business verification done |
 
 ## Current chunk details
 _(Write here during a chunk: what is done, what is left and the exact next step. Clear it when the chunk is done.)_
 
-_(No chunk in progress.)_
+_(No chunk in progress. B1 is done; B2 is next.)_
+
+B1 notes for later chunks:
+- Run: `pnpm install`, `cp .env.example .env`, `pnpm infra:up` (Postgres, Redis, RustFS S3; needs Docker Desktop running), `pnpm dev` (web 3000, api 4000, worker). `pnpm check` = lint + typecheck + unit. Real-services tests: `pnpm test:infra` then `TEST_INFRA=1 pnpm test:api`. `pnpm e2e` runs the mock browser suite (needs `pnpm --filter @contentbee/web exec playwright install chromium` once per Playwright version).
+- Code map after the move is in `specs/README.md` (old path → new path). Moved code is imported as `@contentbee/shared/rules/quality`, `@contentbee/shared/types`, `@contentbee/shared/fixtures`, `@contentbee/shared/platforms/registry`.
+- B2 starts in `packages/db` (empty). `infra/docker-compose.prod.yml` has a comment where the `migrate` one-shot goes. The API's `/ready` already checks Postgres; B2 can reuse `createChecks`' pool idea but should build the real pool in `packages/db`.
+- B3 adds the first routes to `packages/shared/src/contract` (`routes` is empty) and the first real area in `apps/web/src/lib/api/real/index.ts`; `createHttpClient` is ready to call them. `composeApi` throws at start-up if an area is set to real with no implementation.
+- Local storage is RustFS, not MinIO (MinIO images are gone). B5 must re-check presigned `Content-Type` signing against it.
+- The mobile e2e project and two desktop workspace tests (`account.spec.ts` "switching to a client…" and "a new client workspace…") can time out when the machine is busy (Next dev server compiling while other work runs); both pass when run alone.
+
+Still open for the owner: apply to Paddle and Polar and say which approves first (needed before B11); B6 is the biggest chunk and may need two sessions (use Continue).
 
 F11 notes for later chunks:
 - Analytics code is in `web/src/components/analytics/` (`analytics-page.tsx`, `charts.tsx` with `LineChart`, `Heatmap`, `TableView`). Charts are plain SVG (no chart library); series colours are the manifests' `color`, checked with the dataviz palette validator in light and dark.
@@ -91,8 +115,8 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 ## Tests
 | Suite | Count | Last run | Result |
 |---|---|---|---|
-| Unit/component (Vitest) | 237 (20 files) | 2026-12-12 | pass |
-| E2E (Playwright) | 222 (desktop + mobile projects) | 2026-12-12 | 198 pass, 24 skipped (phone-only or desktop-only) |
+| Unit/component (Vitest) | 284 + 2 against real services (shared 110, config 16, api 8 + 2 with `TEST_INFRA=1`, worker 1, web 149) | 2026-12-12 | pass |
+| E2E (Playwright, mock API) | 222 (desktop + mobile projects) | 2026-12-12 | 198 pass, 24 skipped (phone-only or desktop-only); on the full run 2 desktop workspace tests timed out under load and pass alone |
 
 ## Session log
 | Date | Chunk | Summary |
@@ -124,3 +148,7 @@ F1 notes for later chunks: the capture tool is in `design/_tools/` (git-ignored;
 | 2026-12-12 | F12 | Built settings (workspace, team and roles, Telegram, region and languages, notifications, audit log, danger zone), billing (trial, plan changes, cancel and keep, usage, video credits, invoices) and the agency clients page with new client workspaces; the workspace switcher changes the data; roles restrict actions. Tests: 9 e2e × 2 plus unit tests. F12 → done. |
 | 2026-12-12 | F13 | QA: full-journey e2e, responsive and axe sweep (22 pages × 3 widths), fixed phone overflow, avatar contrast, brand-tab aria, layout shift on landing and home; landing showcase now loads instantly. Wrote the demo script. Lighthouse mobile performance deferred to Phase 3. |
 | 2026-12-12 | F13 | User review of onboarding: Bangla is a caption language everywhere (English only by default, no "soon" languages); step 1 sections are balanced tile grids; step 2 is a brand editor (logo upload with light/dark previews and logo toggle, colour roles with an edit popover, logo colour suggestions, live post preview); step 3 is upload-and-review (batch upload with progress and retry, one or several products per batch, AI suggestions that never include price/stock/sizes/SKU, searchable categories, tag chips, more details, duplicate/delete, region currency, optional step). The draft autosaves, so a refresh keeps everything. F13 → done; frontend finished. |
+| 2026-12-12 | B0 | The user asked for the F1 prompt; F1 was already done, so we did B0 instead. Researched the stack in current docs (Fastify + Zod type provider, Drizzle migrations and RLS, BullMQ ids/dedupe/schedulers, Better Auth + Fastify, R2 presigned URLs, sharp, rate-limit) and the payment options for a Bangladesh company (Stripe unavailable; Paddle and Polar compared; Lemon Squeezy reported shutting down). The user chose Fastify + Zod REST, Postgres + Drizzle + R2, one VPS with Docker Compose, and to decide the payment provider after applying to both. Wrote `specs/backend/` (architecture, data-model, api, jobs, security, testing), refined ROADMAP B1–B12, DECISIONS, owner-track and the specs index. B0 → review. No app code written. |
+| 2026-12-12 | B0 | **User approved B0** (stack, recommendations and the proposed publishing rules). Marked done; next is B1. |
+| 2026-12-12 | B-plan | Wrote the Phase 3 backend roadmap (owner track + B0–B12) in ROADMAP.md, chunk rows here and prompts in PROMPTS.md. |
+| 2026-12-12 | B1 | Moved to a pnpm monorepo (`git mv web apps/web`; the web app passes its unit tests and the e2e suite from the new location). Moved the pure code into `packages/shared` (types, fixtures, platforms, markets, 12 rule files) with an import-rewrite script, plus an empty route contract and `ApiError` with new codes. Added `packages/config` (Zod env that refuses to start and never prints values, Pino redaction, FakeClock, UUIDv7), the Fastify API (`/health`, `/ready`, shared error body, server-made request ids), a booting worker, the web's real HTTP client skeleton and per-area mock/real switch. Docker: dev and test Compose (Postgres, Redis, RustFS), prod Compose + Caddy skeleton, Dockerfiles for api, worker and web (all three built; api and web run). Found MinIO images are no longer published, so local S3 is RustFS (SeaweedFS crashed in a trial). CI workflow and gitleaks config written but not yet run on GitHub. Docs and path map updated. B1 → done. |

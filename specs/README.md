@@ -6,6 +6,7 @@ This folder is the project's memory. Any new session reads it to understand what
 |---|---|---|
 | [STATUS.md](STATUS.md) | **Tracking**: status of every chunk, next step, session log | End of every session |
 | [ROADMAP.md](ROADMAP.md) | **Plan**: phases and chunks, each with goal, deliverables and acceptance criteria | Scope changes |
+| [owner-track.md](owner-track.md) | The owner's non-code checklist for Phase 3 (company, domain, Meta, Telegram, payments) | A step is done |
 | [DECISIONS.md](DECISIONS.md) | Decisions made in chat, with dates and reasons | A new decision is made |
 | [PROMPTS.md](PROMPTS.md) | Copy-paste starting prompt for each chunk's new session | A chunk is added or changed |
 | [product/overview.md](product/overview.md) | What ContentBee does, in one page | Product scope changes |
@@ -15,13 +16,31 @@ This folder is the project's memory. Any new session reads it to understand what
 | [frontend/stack-and-structure.md](frontend/stack-and-structure.md) | Frontend tech stack and folder layout | Chunk F3, or a stack change |
 | [frontend/pages.md](frontend/pages.md) | Every page and route, with its sections and features | A page is added or changed |
 | [frontend/mock-data.md](frontend/mock-data.md) | Mock data model, demo scenario and mock API layer | Data shapes change |
+| [backend/architecture.md](backend/architecture.md) | Backend stack, repository layout, topology, environments, how lib/api switches to real | Each B chunk |
+| [backend/data-model.md](backend/data-model.md) | Tables for every mock type, workspace isolation (composite keys + RLS) | B2 and any schema change |
+| [backend/api.md](backend/api.md) | An endpoint for every mock API function, roles and error codes | B3–B11 |
+| [backend/jobs.md](backend/jobs.md) | Queues, scheduler, publish steps, retries, idempotency, crash recovery | B7–B10 |
+| [backend/security.md](backend/security.md) | Auth, roles, token encryption, rate limits, deletion, server hardening | Every B chunk |
+| [backend/testing.md](backend/testing.md) | Unit, DB, API, contract, e2e on the real API, live tests | Every B chunk |
 | [frontend/testing.md](frontend/testing.md) | Test strategy and what each chunk must test | Test approach changes |
 
 ## Other places
 - `docs/`: the visual blueprint (architecture, the old blueprint wireframes, decisions, the one-page review). Open `docs/index.html`.
 - `docs/decisions/blueprint-decisions.md`: the user's exported choices from the blueprint decision boxes (if exported).
 - `design/`: design research output (screenshots, assets, tokens) and page wireframes, created in F1–F2.
-- `web/`: the frontend app, created in F3.
+- `apps/web/` (was `web/` until B1): the frontend app, created in F3. `apps/api/` and `apps/worker/` are the backend (B1+).
 
 ## Status words used everywhere
 `todo` · `in progress` · `review` (waiting for the user) · `done` · `blocked`
+
+## Where code lives after B1 (old path → new path)
+Chunks F3–F13 and their notes in STATUS.md use the old paths. After the B1 monorepo move:
+| Old | New |
+|---|---|
+| `web/` | `apps/web/` |
+| `web/src/mocks/types.ts` | `packages/shared/src/types/index.ts` (import `@contentbee/shared/types`) |
+| `web/src/mocks/data/` | `packages/shared/src/fixtures/` (`@contentbee/shared/fixtures`) |
+| `web/src/platforms/`, `web/src/markets/` | `packages/shared/src/platforms/`, `packages/shared/src/markets/` |
+| `web/src/lib/{quality,automation,campaign-plan,region,format,roles,kpi,brand-kit,brand-colors,product-ai,studio,onboarding}.ts` | `packages/shared/src/rules/` (`@contentbee/shared/rules/<name>`) |
+| `web/src/mocks/api/`, `web/src/lib/api/`, components, pages, e2e | stay in `apps/web/` |
+The mock API stays in the web app and imports `@contentbee/shared`. Imports use the package name, not `@/lib/...`, for moved code.
