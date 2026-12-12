@@ -418,14 +418,15 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">Time
               <NativeSelect value={String(hour)} disabled={locked} onChange={(e) => { setHour(Number(e.target.value)); touch(); }}>
-                {HOURS.map((h) => <option key={h} value={h} disabled={`${date}T${pad(h)}:59` < fmt.nowWall}>{fmt.time(`${date}T${pad(h)}:00`)}{h === best ? " · best" : ""}</option>)}
+                {HOURS.map((h) => <option key={h} value={h} disabled={`${date}T${pad(h)}:59` < fmt.nowWall}>{fmt.time(`${date}T${pad(h)}:00`)}{grid && h === best ? " · best" : ""}</option>)}
               </NativeSelect>
             </label>
           </div>
-          <Alert tone="brand" icon={<Sparkles />} className="mt-3"
+          {/* only once the audience data is here: before that, "best" is a guess that would change under the person's click */}
+          {grid && <Alert tone="brand" icon={<Sparkles />} className="mt-3"
             action={hour !== best && !locked ? <Button size="sm" variant="ink" onClick={() => { setHour(best); touch(); }}>Use {fmt.time(`${date}T${pad(best)}:00`)}</Button> : undefined}>
             {hour === best ? `${fmt.time(at)} is the best time on ${fmt.weekday(date, "long")}s for ${m.name}.` : `Your followers are most active around ${fmt.time(`${date}T${pad(best)}:00`)} on ${fmt.weekday(date, "long")}s.`}
-          </Alert>
+          </Alert>}
         </Card>
       </div>
 
