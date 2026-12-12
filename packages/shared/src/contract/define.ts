@@ -27,6 +27,8 @@ export type RouteDef<
   external?: "better-auth";
   /** A stricter rate limit than the global one, counted per signed-in user (security.md §5), e.g. emails sent. */
   limit?: { max: number; window: "1 minute" | "10 minutes" | "1 hour" };
+  /** A larger body than the default 1 MB (bytes), e.g. the onboarding draft that still carries small photos until B5. */
+  bodyLimit?: number;
   /** Body (POST/PUT/PATCH) or query (GET/DELETE) schema. */
   in?: In;
   out: Out;

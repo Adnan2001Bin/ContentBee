@@ -20,7 +20,7 @@ import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hoo
 import { languages } from "@contentbee/shared/markets/languages";
 import type { AuditEvent, TelegramMessage } from "@contentbee/shared/types";
 
-const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" } };
+const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "ContentBee" } };
 
 export function TelegramPage() {
   const qc = useQueryClient();

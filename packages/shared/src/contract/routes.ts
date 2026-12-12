@@ -5,6 +5,31 @@ import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
   AcceptInviteInputSchema,
+  AnalysePhotoInputSchema,
+  AnalysePhotosInputSchema,
+  AuditEventSchema,
+  AuditQuerySchema,
+  DeleteWorkspaceInputSchema,
+  DeleteWorkspaceOutSchema,
+  ExportSchema,
+  FinishOutSchema,
+  NotificationSchema,
+  OnboardingDraftSchema,
+  OnboardingOutSchema,
+  PhotoSuggestionSchema,
+  PlanItemSchema,
+  PlansOutSchema,
+  ProductInputSchema,
+  ProductPatchSchema,
+  ProductSchema,
+  QuietHoursSchema,
+  RegionSchema,
+  SavedOutSchema,
+  SetCountryInputSchema,
+  SetNotifyInputSchema,
+  SettingsSchema,
+  ToneSampleSchema,
+  ToneSamplesQuerySchema,
   ClientCreateInputSchema,
   ClientWorkspaceSchema,
   ClientsOverviewSchema,
@@ -91,5 +116,61 @@ export const clientRoutes = [
 ] as const;
 
 export const b3Routes: readonly RouteDef[] = [...authRoutes, ...sessionRoutes, ...memberRoutes, ...workspaceRoutes, ...clientRoutes];
+
+/* =====================================================================================
+   B4: business brain, settings, notifications, audit, regions, onboarding, public plans
+   ===================================================================================== */
+const U = ["unauthenticated", "permission_denied"] as const;
+
+export const productRoutes = [
+  defineRoute({ id: "products.list", area: "products", method: "GET", path: "/v1/products", access: "member", out: z.array(ProductSchema), errors: [...U] }),
+  defineRoute({ id: "products.get", area: "products", method: "GET", path: "/v1/products/:id", access: "member", out: ProductSchema, errors: [...U, "not_found"] }),
+  defineRoute({ id: "products.create", area: "products", method: "POST", path: "/v1/products", access: "edit", in: ProductInputSchema, out: ProductSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "products.update", area: "products", method: "PATCH", path: "/v1/products/:id", access: "edit", in: ProductPatchSchema, out: ProductSchema, errors: [...U, "not_found", "invalid"] }),
+  defineRoute({ id: "products.remove", area: "products", method: "DELETE", path: "/v1/products/:id", access: "edit", out: IdOutSchema, errors: [...U, "not_found"] }),
+  defineRoute({ id: "products.restore", area: "products", method: "POST", path: "/v1/products/:id/restore", access: "edit", out: ProductSchema, errors: [...U, "not_found"] }),
+  /** AI stand-in until Phase 4: never returns a price or stock. */
+  defineRoute({ id: "products.analysePhoto", area: "products", method: "POST", path: "/v1/products/analyse-photo", access: "edit", in: AnalysePhotoInputSchema, out: PhotoSuggestionSchema, errors: [...U, "invalid"] }),
+] as const;
+
+export const settingsRoutes = [
+  defineRoute({ id: "settings.get", area: "settings", method: "GET", path: "/v1/settings", access: "member", out: SettingsSchema, errors: [...U] }),
+  /** The country: currency, time zone and formats follow it (market packs). Posts keep their instants. */
+  defineRoute({ id: "settings.setCountry", area: "settings", method: "PUT", path: "/v1/workspace/region", access: "manage", in: SetCountryInputSchema, out: WorkspaceSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "settings.setNotify", area: "settings", method: "PUT", path: "/v1/settings/notify", access: "member", in: SetNotifyInputSchema, out: SettingsSchema.shape.notify, errors: [...U, "invalid"] }),
+  defineRoute({ id: "settings.setQuietHours", area: "settings", method: "PUT", path: "/v1/settings/quiet-hours", access: "member", in: QuietHoursSchema, out: QuietHoursSchema, errors: [...U, "invalid"] }),
+  /** Everything in this workspace as one JSON file (B12 replaces it with an emailed ZIP built by a job). */
+  defineRoute({ id: "settings.exportAll", area: "settings", method: "POST", path: "/v1/settings/export", access: "manage", out: ExportSchema, errors: [...U] }),
+  /** Marks the workspace for deletion (14-day grace); its members lose access at once. B12 adds the hard delete. */
+  defineRoute({ id: "settings.deleteWorkspace", area: "settings", method: "POST", path: "/v1/settings/delete-workspace", access: "manage", in: DeleteWorkspaceInputSchema, out: DeleteWorkspaceOutSchema, errors: [...U, "invalid", "conflict"] }),
+] as const;
+
+export const activityRoutes = [
+  defineRoute({ id: "notifications.list", area: "notifications", method: "GET", path: "/v1/notifications", access: "member", out: z.array(NotificationSchema), errors: [...U] }),
+  defineRoute({ id: "notifications.markAllRead", area: "notifications", method: "POST", path: "/v1/notifications/read-all", access: "member", out: z.array(NotificationSchema), errors: [...U] }),
+  defineRoute({ id: "audit.list", area: "audit", method: "GET", path: "/v1/audit", access: "member", in: AuditQuerySchema, out: z.array(AuditEventSchema), errors: [...U, "invalid"] }),
+] as const;
+
+export const publicRoutes = [
+  defineRoute({ id: "regions.list", area: "regions", method: "GET", path: "/v1/regions", access: "public", out: z.array(RegionSchema), errors: [] }),
+  defineRoute({ id: "plans.list", area: "plans", method: "GET", path: "/v1/public/plans", access: "public", out: PlansOutSchema, errors: [] }),
+] as const;
+
+/** The draft carries small photos and the logo as data URLs until media uploads exist (B5). */
+const DRAFT_BYTES = 12 * 1024 * 1024;
+
+export const onboardingRoutes = [
+  defineRoute({ id: "onboarding.get", area: "onboarding", method: "GET", path: "/v1/onboarding", access: "member", out: OnboardingOutSchema, errors: [...U] }),
+  defineRoute({ id: "onboarding.toneSamples", area: "onboarding", method: "GET", path: "/v1/onboarding/tone-samples", access: "member", in: ToneSamplesQuerySchema, out: z.array(ToneSampleSchema), errors: [...U, "invalid"] }),
+  /** AI stand-in: reads the photos of a business type (no groups) or the uploaded ones (groups). Never a price. */
+  defineRoute({ id: "onboarding.analysePhotos", area: "onboarding", method: "POST", path: "/v1/onboarding/analyse-photos", access: "edit", in: AnalysePhotosInputSchema, out: z.array(z.record(z.string(), z.unknown())), errors: [...U, "invalid"] }),
+  /** The whole draft, last write wins (autosave and "save and finish later"). */
+  defineRoute({ id: "onboarding.saveDraft", area: "onboarding", method: "PUT", path: "/v1/onboarding/draft", access: "edit", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: SavedOutSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "onboarding.firstPlan", area: "onboarding", method: "POST", path: "/v1/onboarding/first-plan", access: "edit", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: z.array(PlanItemSchema), errors: [...U, "invalid"] }),
+  /** One transaction: workspace fields, region, languages, brand kit, products, posting modes; the workspace becomes active. */
+  defineRoute({ id: "onboarding.finish", area: "onboarding", method: "POST", path: "/v1/onboarding/finish", access: "manage", bodyLimit: DRAFT_BYTES, in: OnboardingDraftSchema, out: FinishOutSchema, errors: [...U, "invalid"] }),
+] as const;
+
+export const b4Routes: readonly RouteDef[] = [...productRoutes, ...settingsRoutes, ...activityRoutes, ...publicRoutes, ...onboardingRoutes];
 
 export { IdOutSchema };

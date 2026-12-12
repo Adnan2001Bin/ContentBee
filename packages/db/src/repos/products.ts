@@ -1,5 +1,5 @@
 /* Products (business brain). Delete is soft so the UI can Undo. */
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { products } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -10,9 +10,10 @@ export type ProductPatch = Partial<ProductInput>;
 
 const mine = (s: ScopedTx, id: string) => and(eq(products.workspaceId, s.workspaceId), eq(products.id, id));
 
+/** Newest first (the business brain shows what was added last at the top; a restored product returns to its place). */
 export function list(s: ScopedTx, opts: { includeDeleted?: boolean } = {}): Promise<ProductRow[]> {
   const where = opts.includeDeleted ? eq(products.workspaceId, s.workspaceId) : and(eq(products.workspaceId, s.workspaceId), isNull(products.deletedAt));
-  return s.tx.select().from(products).where(where).orderBy(asc(products.createdAt), asc(products.id));
+  return s.tx.select().from(products).where(where).orderBy(desc(products.createdAt), desc(products.id));
 }
 
 export async function get(s: ScopedTx, id: string): Promise<ProductRow | null> {

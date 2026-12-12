@@ -1,7 +1,7 @@
 /* Members of the current workspace. "Removed" members keep their row (history, audit) but are invisible here. */
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
-import { members, telegramLinks, users } from "../schema";
+import { members, telegramLinks, users, workspaces } from "../schema";
 import type { ScopedTx } from "../scope";
 
 export type MemberRow = typeof members.$inferSelect;
@@ -42,12 +42,14 @@ export async function view(s: ScopedTx, id: string): Promise<MemberView | null> 
 }
 
 /** The active member for a signed-in user in this workspace (the role check on every request). */
+/** The user's active member row, unless the workspace is being deleted (its members lose access at once). */
 export async function activeForUser(s: ScopedTx, userId: string): Promise<MemberRow | null> {
   const [row] = await s.tx
-    .select()
+    .select({ m: members })
     .from(members)
-    .where(and(eq(members.workspaceId, s.workspaceId), eq(members.userId, userId), eq(members.status, "active")));
-  return row ?? null;
+    .innerJoin(workspaces, eq(workspaces.id, members.workspaceId))
+    .where(and(eq(members.workspaceId, s.workspaceId), eq(members.userId, userId), eq(members.status, "active"), ne(workspaces.status, "deletion_pending")));
+  return row?.m ?? null;
 }
 
 /** Any member row with this email that is not removed (case-insensitive). */

@@ -2,7 +2,7 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, eq, ne } from "drizzle-orm";
-import { members, workspaces } from "../schema";
+import { members, plans, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -27,4 +27,11 @@ export async function inviteByTokenHash(s: SystemTx, tokenHash: string): Promise
     .innerJoin(workspaces, eq(workspaces.id, members.workspaceId))
     .where(and(eq(members.inviteTokenHash, tokenHash), eq(members.status, "invited"), ne(workspaces.status, "deletion_pending")));
   return row ?? null;
+}
+
+export type PlanRow = typeof plans.$inferSelect;
+
+/** The plan catalogue (global, public): the pricing page. */
+export function planCatalogue(s: SystemTx): Promise<PlanRow[]> {
+  return s.tx.select().from(plans).orderBy(asc(plans.position), asc(plans.id));
 }

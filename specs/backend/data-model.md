@@ -14,6 +14,7 @@ Maps every type in `packages/shared/src/types/index.ts` to tables. **Built in B2
 - `subscriptions` adds `currency` and `payment_method jsonb` (display only, e.g. "Visa ending 4242"); `invoices` adds `number`; `plans` adds `tagline` and `position`.
 - Usage counter keys are `posts`, `ai_images`, `video_credits` (seats are counted from members).
 - Not yet created: `email_outbox` (B11) and `data_requests` (B12).
+- **B4:** products list newest-added first (`created_at desc`; the demo seed staggers `created_at` to keep the fixture order); a new `setup` workspace has an empty `onboarding_drafts` row (`{}` = no draft yet); `member_prefs` is created on a member's first change (defaults from `shared/rules/notify.ts`); `deletion_pending` workspaces are invisible to membership checks (B4 sets it, B12 deletes).
 - Security layer (migration `0001_security`): FORCE RLS on every scoped table, `cb_app` / `cb_system` get SELECT/INSERT/UPDATE/DELETE (and default privileges for future tables), `cb_app` loses UPDATE/DELETE on `audit_events` and writes on `plans`. Roles are created by `packages/db/src/sql/bootstrap-roles.ts` (`pnpm db:roles`).
 - Code: `withWorkspace(db, id, fn)` = transaction + `SET LOCAL ROLE cb_app` + `app.workspace_id`; `withSystem(db, fn)` = `SET LOCAL ROLE cb_system`. Repositories in `src/repos` take the `ScopedTx`.
 

@@ -7,7 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
 const WEB = 3200;
 const API = 4100;
 const baseURL = `http://localhost:${WEB}`;
-export const REAL_AREAS = "auth,session,members,workspace,clients";
+export const REAL_AREAS = "auth,session,members,workspace,clients,products,settings,notifications,audit,regions,plans,onboarding";
 
 export default defineConfig({
   testDir: "./e2e-real",

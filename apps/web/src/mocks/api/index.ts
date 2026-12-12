@@ -2,7 +2,6 @@
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { registry } from "@contentbee/shared/platforms/registry";
-import { languages } from "@contentbee/shared/markets/languages";
 import { PermissionDeniedError } from "@contentbee/shared/platforms/mock/adapter";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { publishPostNow, toConnected } from "../publishing";
@@ -23,18 +22,11 @@ import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles"
 import { addDays } from "@contentbee/shared/rules/region";
 import { passwordProblem } from "@contentbee/shared/rules/password";
 import * as F from "@contentbee/shared/fixtures";
+import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 
 export { ApiError };
 
-/** Fills registry placeholders in fixture text: platform names from the platform registry, caption languages from the language registry. */
-const fillPlatforms = (s: string) => {
-  const caption = languages.captionLanguages().map((l) => l.name);
-  return s
-    .replace("{enabledPlatforms}", registry.enabled().map((p) => p.name).join(" and "))
-    .replace("{comingSoonPlatforms}", registry.comingSoon().slice(0, 3).map((p) => p.name).join(", "))
-    .replace("{captionLanguageCount}", String(caption.length))
-    .replace("{captionLanguages}", new Intl.ListFormat("en", { type: "conjunction" }).format(caption));
-};
+const fillPlatforms = fillRegistryText;
 
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
@@ -352,6 +344,12 @@ export const mockApi = {
     google: (mode: "login" | "signup") => authWrite(() => ({ name: me().name, next: mode === "signup" ? ("/onboarding" as const) : ("/app" as const) })),
   },
 
+  /** The public pricing page: plans and the billing currency (no sign-in). */
+  plans: {
+    list: () =>
+      read("page", () => publicPlans(), () => ({ ...publicPlans(), plans: [] as Plan[] })),
+  },
+
   faq: {
     list: () => read("page", () => getDb().faq.map((f): Faq => ({ q: f.q, a: fillPlatforms(f.a) })), () => []),
   },
@@ -373,6 +371,12 @@ export const mockApi = {
 };
 
 export type MockApi = typeof mockApi;
+
+function publicPlans() {
+  const db = getDb();
+  const { currency, locale, taxNote, localNote } = db.billing;
+  return { plans: db.plans.map((p): Plan => ({ ...p, features: p.features.map(fillPlatforms) })), billing: { currency, locale, taxNote, localNote } };
+}
 
 /** The billing record with its derived fields filled in. */
 function billingView() {

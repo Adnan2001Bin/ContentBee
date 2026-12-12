@@ -2,7 +2,7 @@
    Switching is client-side (the web app sends another X-Workspace); the API checks membership on every request. */
 import { membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
-import { regionOptions } from "@contentbee/shared/fixtures";
+import { markets } from "@contentbee/shared/markets/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage } from "@contentbee/shared/rules/region-guess";
@@ -60,7 +60,7 @@ export type ClientInput = { name: string; color: string; category: string; count
 
 /** A client workspace managed by the current one. The caller becomes its owner; an approver can be invited at once. */
 export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ClientInput): Promise<Workspace> {
-  const region = regionOptions.find((r) => r.country === input.country);
+  const region = markets.regionFor(input.country);
   if (!region) throw new HttpError("invalid", "That country isn't available yet.", { country: "unknown" });
 
   const mine = await withSystem(deps.db, (s) => systemRepo.membershipsForUser(s, ctx.user.id));

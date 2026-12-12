@@ -18,7 +18,7 @@ import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
 import { PreviewBubble } from "./landing-hero";
-import { useBilling } from "./plans";
+import { usePlans } from "./plans";
 import { ArtPlaceholder, fmt, isShowcaseEmpty, useShowcase, type Showcase } from "./showcase";
 import { LanguageMenu, ThemeToggle } from "./site-shell";
 
@@ -47,7 +47,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
 
   // Demo convenience only: on the real API nobody is signed in here, so there is no team to read.
   const members = useQuery({ queryKey: ["marketing", "members"], queryFn: api.members.list, enabled: initialMode === "login" && modeForArea("members", readApiModeEnv()) === "mock" });
-  const billing = useBilling();
+  const billing = usePlans();
   const planId = params.get("plan");
   const plan = billing.data?.plans.find((p) => p.id === planId);
   const platforms = registry.enabled().map((p) => p.name).join(" and ");

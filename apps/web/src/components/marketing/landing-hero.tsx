@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Chip } from "@/components/ui/misc";
 import { ScoreRing } from "@/components/ui/score-ring";
-import { wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { formatDateRange, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { ArtPlaceholder, WeekGrid, WinBar, artFor, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
 import { SIGNUP_HREF } from "./site-shell";
@@ -115,10 +115,7 @@ function StagePieces({ d }: { d: Showcase }) {
   const planned = week.reduce((n, day) => n + day.posts.length, 0);
   const waiting = week[0].posts.filter((p) => p.status === "review").length;
   const r = d.workspace.region;
-  const range = new Intl.DateTimeFormat(r.locale, { day: "numeric", month: "long", timeZone: r.timezone }).formatRange(
-    wallTimeToInstant(`${week[0].date}T12:00`, r.timezone),
-    wallTimeToInstant(`${week[6].date}T12:00`, r.timezone)
-  );
+  const range = formatDateRange(wallTimeToInstant(`${week[0].date}T12:00`, r.timezone), wallTimeToInstant(`${week[6].date}T12:00`, r.timezone), r);
   const published = [...d.posts].reverse().find((p) => p.status === "published");
   const account = d.accounts.find((a) => a.platform === plat.id);
   const handle = (account?.handle ?? d.workspace.name).replace(/^@/, "");

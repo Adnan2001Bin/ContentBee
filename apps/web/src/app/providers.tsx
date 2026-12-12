@@ -2,10 +2,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
-import { ScenarioPanel } from "@/components/dev/scenario-panel";
+import dynamic from "next/dynamic";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBrand } from "@/stores/brand";
+
+/* The demo's scenario panel holds the mock state: loaded after the page, so it never weighs on the first load. */
+const ScenarioPanel = dynamic(() => import("@/components/dev/scenario-panel").then((m) => m.ScenarioPanel), { ssr: false });
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(

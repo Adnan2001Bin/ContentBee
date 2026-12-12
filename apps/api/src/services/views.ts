@@ -1,7 +1,7 @@
 /* Database rows → the shapes the web app already reads from the mock (Member, Workspace, ClientWorkspace).
    Times leave as workspace wall times (architecture.md §4). */
 import type { membersRepo, workspacesRepo } from "@contentbee/db";
-import { regionOptions } from "@contentbee/shared/fixtures";
+import { markets } from "@contentbee/shared/markets/registry";
 import { hoursText } from "@contentbee/shared/rules/brand-kit";
 import type { BrandColor } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
@@ -20,7 +20,7 @@ export const AVATAR_COLORS = ["#C2477A", "#2F7FE0", "#0F9B8E", "#7C5CFA", "#E36B
 /** The workspace's region; a workspace still in setup without one gets the same guess sign-up would make. */
 export function regionOf(w: WorkspaceRow): WorkspaceRegion {
   if (w.timezone && w.currency && w.locale) {
-    const fallback = guessRegion({ timezone: w.timezone, locale: w.locale }, regionOptions);
+    const fallback = guessRegion({ timezone: w.timezone, locale: w.locale }, markets.regions());
     return {
       market: (w.regionMarket ?? fallback.market) as WorkspaceRegion["market"],
       country: w.regionCountry ?? fallback.country,
@@ -31,7 +31,7 @@ export function regionOf(w: WorkspaceRow): WorkspaceRegion {
       weekStart: (w.weekStart ?? fallback.weekStart) as WorkspaceRegion["weekStart"],
     };
   }
-  return guessRegion({}, regionOptions);
+  return guessRegion({}, markets.regions());
 }
 
 export const tzOf = (w: WorkspaceRow) => regionOf(w).timezone;

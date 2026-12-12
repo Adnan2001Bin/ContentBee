@@ -71,6 +71,7 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
       method: route.method,
       url: toFastifyPath(route.path),
       schema,
+      ...(route.bodyLimit ? { bodyLimit: route.bodyLimit } : {}),
       // Counted per person in a workspace (the rate-limit hook runs after onRequest has found them; plans cap the workspaces).
       ...(route.limit
         ? { config: { rateLimit: { max: route.limit.max, timeWindow: route.limit.window, keyGenerator: (req: FastifyRequest) => `${route.id}:${req.ctx?.user.id ?? req.ip}:${req.ctx?.workspaceId ?? ""}` } } }

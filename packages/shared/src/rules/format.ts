@@ -73,13 +73,23 @@ export function dayKey(instant: Date | number, timezone: string): string {
 /* ---------- dates and times ---------- */
 const hour12 = (r: RegionLike) => r.timeFormat === "12-hour";
 
+/* Runtimes with different ICU versions put different spaces in dates and times (a thin or narrow no-break space in
+   one, a plain space in another). A page rendered on the server must read the same in the browser, so the date and
+   time formatters always return plain spaces. */
+const plainSpaces = (s: string) => s.replace(/[\u2009\u202f]/g, " ");
+
 export function formatTime(instant: Date | number, r: RegionLike): string {
-  return new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, hour: "2-digit", minute: "2-digit", hour12: hour12(r) }).format(instant);
+  return plainSpaces(new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, hour: "2-digit", minute: "2-digit", hour12: hour12(r) }).format(instant));
 }
 
 /** "Mon, Apr 6" (order follows the locale). */
 export function formatDate(instant: Date | number, r: RegionLike, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }): string {
-  return new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, ...opts }).format(instant);
+  return plainSpaces(new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, ...opts }).format(instant));
+}
+
+/** "April 6 – 12" or "6–12 April" (shape follows the locale). */
+export function formatDateRange(from: Date | number, to: Date | number, r: RegionLike, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" }): string {
+  return plainSpaces(new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, ...opts }).formatRange(from, to));
 }
 
 /** "Monday, April 6". */

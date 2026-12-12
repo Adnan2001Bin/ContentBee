@@ -3,7 +3,7 @@
    workspace; composite foreign keys refuse cross-workspace references even when RLS is bypassed. */
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { auditRepo, membersRepo, notificationsRepo, postsRepo, productsRepo, systemRepo, workspacesRepo } from "../repos";
+import { auditRepo, membersRepo, notificationsRepo, onboardingRepo, postsRepo, prefsRepo, productsRepo, systemRepo, workspacesRepo } from "../repos";
 import * as schema from "../schema";
 import { GLOBAL_TABLES } from "../schema";
 import { withSystem, withWorkspace } from "../scope";
@@ -123,6 +123,25 @@ describe.skipIf(!run)("workspace isolation", () => {
     expect(await asA((s) => notificationsRepo.markAllRead(s, new Date()))).toBe(1);
     const bUnread = await withWorkspace(db.db, B.ws, (s) => notificationsRepo.list(s));
     expect(bUnread[0].readAt).toBeNull();
+  });
+
+  it("B4: member prefs and the onboarding draft stay in the scoped workspace; a member's notifications too", async () => {
+    await asA((s) => prefsRepo.upsert(s, A.member, { quietOn: true, quietFrom: "22:00", quietTo: "06:00" }));
+    // B's member id used from A: RLS + the composite key refuse it (no row can point at another workspace's member).
+    await expect(asA((s) => prefsRepo.upsert(s, B.member, { quietOn: true }))).rejects.toThrow();
+    expect(await withWorkspace(db.db, B.ws, (s) => prefsRepo.get(s, B.member))).toBeNull();
+    expect(await asA((s) => prefsRepo.get(s, B.member))).toBeNull();
+    await asA((s) => onboardingRepo.save(s, 3, { starterId: "fashion", name: "A draft" }));
+    expect((await asA((s) => onboardingRepo.get(s)))?.step).toBe(3);
+    expect(((await withWorkspace(db.db, B.ws, (s) => onboardingRepo.get(s)))?.data as { name?: string } | undefined)?.name).not.toBe("A draft");
+    await asA((s) => onboardingRepo.remove(s));
+    expect(await asA((s) => onboardingRepo.get(s))).toBeNull();
+    expect((await asA((s) => notificationsRepo.list(s, 50, B.member))).map((n) => n.text)).toEqual(["A note"]);
+  });
+
+  it("systemRepo.planCatalogue reads the global plans only", async () => {
+    const plans = await withSystem(db.db, (s) => systemRepo.planCatalogue(s));
+    expect(plans.length).toBeGreaterThan(0);
   });
 
   it("with app.workspace_id unset, cb_app sees zero rows in every scoped table", async () => {

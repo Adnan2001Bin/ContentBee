@@ -5,8 +5,6 @@ import { EDITOR, OWNER, lastEmail, logIn, uniqueEmail } from "./helpers";
 
 const section = (page: Page, name: string) => page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name });
 
-/* The workspace fields on the settings page save through the settings area, which switches to the real API in B4
-   (ROADMAP); B3 covers the team. */
 test("owner: change a role with undo, invite a teammate who joins from the link", async ({ page, browser }) => {
   await logIn(page, OWNER);
   await page.goto("/app/settings");
@@ -82,4 +80,34 @@ test("switching to a client workspace and back", async ({ page }) => {
   await page.getByRole("button", { name: /^Workspace: / }).click();
   await list.getByRole("listitem").getByRole("button").filter({ hasText: home }).click();
   await expect(page.getByRole("button", { name: `Workspace: ${home}. Switch workspace` })).toBeVisible();
+});
+
+test("owner: region follows the country, alerts and the audit log (B4)", async ({ page }) => {
+  await logIn(page, OWNER);
+  await page.goto("/app/settings?tab=region");
+  const country = page.getByLabel("Country");
+  const before = await country.inputValue();
+  await country.selectOption("Germany");
+  await expect(page.getByText("Region set to Germany · EUR")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Preview" })).toContainText("€");
+  await page.reload();
+  await expect(page.getByLabel("Country")).toHaveValue("Germany");
+
+  await section(page, "Notifications").click();
+  const sw = page.getByRole("switch", { name: "A post failed: Email" });
+  await expect(sw).toBeChecked();
+  await sw.click();
+  await expect(sw).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "A post failed: Email" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "A post failed: Email" }).click();
+  await expect(page.getByRole("switch", { name: "A post failed: Email" })).toBeChecked();
+
+  await section(page, "Audit log").click();
+  await expect(page.getByRole("table", { name: "Audit log" })).toContainText("Set the region to Germany · EUR");
+
+  // put the region back
+  await section(page, "Region & languages").click();
+  await page.getByLabel("Country").selectOption(before);
+  await expect(page.getByText(`Region set to ${before}`)).toBeVisible();
 });

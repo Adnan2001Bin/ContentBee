@@ -7,13 +7,15 @@ import { z } from "zod";
 import { makeMember } from "@contentbee/db/testing";
 import { defineRoute, rolesFor, routes, type RouteDef } from "@contentbee/shared/contract";
 import { can } from "@contentbee/shared/rules/roles";
-import { Agent, makeHarness, signUp, teamWorkspace, uniqueEmail, type Harness, type Role } from "../testing/harness";
+import { Agent, makeHarness, onboardingDraft, signUp, teamWorkspace, uniqueEmail, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
 const ROLES: Role[] = ["owner", "editor", "approver", "viewer"];
 
 /** Same rule as posts.approve will have in B6; registered only in this test. */
 const probe = defineRoute({ id: "probe.approve", area: "probe", method: "POST", path: "/v1/probe/:id/approve", access: "approve", out: z.object({ ok: z.literal(true) }), errors: ["permission_denied"] });
+
+const DRAFT = onboardingDraft();
 
 /** A body that passes validation for each route (so an allowed role is never stopped before the role check matters). */
 const BODY: Record<string, unknown> = {
@@ -24,7 +26,20 @@ const BODY: Record<string, unknown> = {
   "workspace.setMode": { mode: "approval" },
   "workspace.pause": { until: "forever" },
   "clients.create": { name: "New Client", color: "#2F7FE0", category: "food", country: "United Kingdom" },
+  "products.create": { name: "Mug", category: "Home", price: 5, sizes: "", stock: 3, color: "#000000", shape: "box", tags: [] },
+  "products.update": { name: "Mug" },
+  "products.analysePhoto": { n: 0 },
+  "settings.setCountry": { country: "United Kingdom" },
+  "settings.setNotify": { key: "published", channel: "email", on: true },
+  "settings.setQuietHours": { on: true, from: "22:00", to: "07:00" },
+  "settings.deleteWorkspace": { confirmName: "not the name" },
+  "onboarding.analysePhotos": { starterId: "fashion" },
+  "onboarding.saveDraft": DRAFT,
+  "onboarding.firstPlan": DRAFT,
+  "onboarding.finish": DRAFT,
 };
+/** GET routes that need a query. */
+const QUERY: Record<string, string> = { "onboarding.toneSamples": "?starter=fashion&country=Spain" };
 
 describe.skipIf(!run)("role matrix", () => {
   let h: Harness;
@@ -42,7 +57,16 @@ describe.skipIf(!run)("role matrix", () => {
   });
   afterAll(async () => h?.close());
 
-  const table = routes.filter((r) => !r.external);
+  const table = routes.filter((r) => !r.external && r.access !== "public");
+  const open = routes.filter((r) => !r.external && r.access === "public");
+
+  it("public routes answer anyone, signed in or not", async () => {
+    expect(open.length).toBeGreaterThan(0);
+    for (const r of open) {
+      const res = await new Agent(h.app).call(r.method, r.path);
+      expect(res.statusCode, `${r.id}: ${res.body}`).toBe(200);
+    }
+  });
 
   async function call(route: RouteDef, who: Role | "outsider" | "nobody") {
     // A fresh team per call: some routes change roles or remove people.
@@ -54,7 +78,7 @@ describe.skipIf(!run)("role matrix", () => {
     // Unlinking Telegram is "your own, or the owner's call": each role calls it on themself here.
     const self = who === "owner" || who === "editor" || who === "approver" || who === "viewer" ? t.members[who] : target.id;
     const id = route.id === "members.setTelegram" ? self : target.id;
-    const path = route.path.replace(":id", id).replace(":platform", "facebook");
+    const path = route.path.replace(":id", id).replace(":platform", "facebook") + (QUERY[route.id] ?? "");
     const body = route.id === "members.invite" ? { ...(BODY[route.id] as object), email: uniqueEmail("inv") } : BODY[route.id];
     const hasBody = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
     return a.call(route.method, path, hasBody ? (body ?? {}) : undefined);

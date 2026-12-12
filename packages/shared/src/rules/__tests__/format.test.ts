@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCompact, formatMoney, formatNumber, formatPercent, formatTime, formatWhen, instantToWallTime, wallTimeToInstant } from "../format";
+import { formatCompact, formatDateRange, formatMoney, formatNumber, formatPercent, formatTime, formatWhen, instantToWallTime, wallTimeToInstant } from "../format";
 
 const us = { locale: "en-US", timezone: "America/Chicago", timeFormat: "12-hour" as const, currency: "USD" };
 const de = { locale: "de-DE", timezone: "Europe/Berlin", timeFormat: "24-hour" as const, currency: "EUR" };
@@ -41,5 +41,16 @@ describe("region-aware formatters", () => {
     expect(formatWhen(wallTimeToInstant("2026-04-07T13:00", r.timezone), now, r)).toBe("Tomorrow 13:00");
     expect(formatWhen(wallTimeToInstant("2026-04-05T09:00", r.timezone), now, r)).toBe("Yesterday 09:00");
     expect(formatWhen(wallTimeToInstant("2026-04-09T19:00", r.timezone), now, r)).toBe("Thu, Apr 9 · 19:00");
+  });
+});
+
+describe("dates read the same on the server and in the browser", () => {
+  it("date ranges and times use plain spaces, whatever the runtime's ICU", () => {
+    const from = wallTimeToInstant("2026-04-06T12:00", us.timezone);
+    const to = wallTimeToInstant("2026-04-12T12:00", us.timezone);
+    expect(formatDateRange(from, to, us)).toBe("April 6 – 12");
+    expect(formatDateRange(from, to, de)).toMatch(/^6\.\s?[–-]\s?12\. April$/);
+    expect(formatTime(from, us)).toBe("12:00 PM");
+    for (const s of [formatDateRange(from, to, us), formatTime(from, us), formatTime(from, bd)]) expect(s).not.toMatch(/[\u2009\u202f]/);
   });
 });

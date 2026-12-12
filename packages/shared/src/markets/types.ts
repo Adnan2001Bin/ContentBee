@@ -56,4 +56,6 @@ export type MarketPack = {
   rules?: string[];
   /** What the pack adds, in plain words (for Settings → Region & languages). */
   includes: string[];
+  /** The countries a business can pick when this pack is on ("Where do you sell?"): currency, time zone and formats follow. */
+  regions: Omit<WorkspaceRegion, "market">[];
 };

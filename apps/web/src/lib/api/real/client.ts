@@ -51,9 +51,12 @@ export function createHttpClient(opts: HttpClientOptions) {
       // Every change carries the CSRF header (security.md §4); the browser adds the Origin.
       if (route.method !== "GET") headers["x-cb-csrf"] = "1";
       let body: string | undefined;
-      if (args.body !== undefined && route.method !== "GET") {
+      const sendsBody = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
+      // A body route always gets a JSON body ({} when there is nothing to send): an empty body through a proxy can
+      // arrive with a JSON content type and be refused as unreadable.
+      if (sendsBody || (args.body !== undefined && route.method !== "GET")) {
         headers["content-type"] = "application/json";
-        body = JSON.stringify(args.body);
+        body = JSON.stringify(args.body ?? {});
       }
 
       let res: Response;

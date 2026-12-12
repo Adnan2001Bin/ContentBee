@@ -4,26 +4,21 @@ import { addDays } from "@contentbee/shared/rules/region";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import * as F from "@contentbee/shared/fixtures";
+import { DEFAULT_QUIET, defaultNotify } from "@contentbee/shared/rules/notify";
 import { toConnected } from "../publishing";
 import { addAudit, getDb, me, nextId, nowWall, type NotifyChannel, type NotifyPrefs } from "../state";
 import type { ClientWorkspace, Member, PlanId, Role, Workspace } from "@contentbee/shared/types";
 import { dropWorkspace, initialsOf, liveClients, seedClient, switchWorkspace } from "../workspaces";
 import { ApiError, read, write } from "./core";
 
-export const NOTIFY_EVENTS: { group: string; items: { key: string; label: string; def: [boolean, boolean, boolean] }[] }[] = [
-  { group: "Approvals", items: [{ key: "approval_waiting", label: "A post needs my approval", def: [true, false, true] }, { key: "changes_requested", label: "Changes were requested on a post", def: [true, false, true] }, { key: "others_decided", label: "Someone else approved or rejected", def: [false, false, true] }] },
-  { group: "Publishing", items: [{ key: "published", label: "A post was published", def: [true, false, true] }, { key: "publish_failed", label: "A post failed", def: [true, true, true] }, { key: "reconnect", label: "An account needs reconnecting", def: [true, true, true] }] },
-  { group: "Learning", items: [{ key: "weekly_report", label: "Weekly report", def: [true, true, false] }, { key: "learned", label: "The AI learned something new", def: [false, false, true] }, { key: "daily_summary", label: "Daily summary", def: [true, false, false] }] },
-  { group: "Team", items: [{ key: "joined_left", label: "Someone joined or left", def: [false, true, true] }, { key: "role_changed", label: "A role was changed", def: [false, true, true] }] },
-];
-export const CHANNELS: NotifyChannel[] = ["telegram", "email", "inapp"];
+export { NOTIFY_EVENTS, NOTIFY_CHANNELS as CHANNELS } from "@contentbee/shared/rules/notify";
 
 function prefs(): NotifyPrefs {
   const db = getDb();
-  if (!db.notifyPrefs) db.notifyPrefs = Object.fromEntries(NOTIFY_EVENTS.flatMap((g) => g.items).map((e) => [e.key, { telegram: e.def[0], email: e.def[1], inapp: e.def[2] }]));
+  if (!db.notifyPrefs) db.notifyPrefs = defaultNotify();
   return db.notifyPrefs;
 }
-const quiet = () => (getDb().quietHours ??= { on: true, from: "23:00", to: "08:00" });
+const quiet = () => (getDb().quietHours ??= { ...DEFAULT_QUIET });
 
 const findMember = (id: string): Member => {
   const m = getDb().members.find((x) => x.id === id);

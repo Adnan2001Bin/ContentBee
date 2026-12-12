@@ -126,3 +126,12 @@ export function tokenFrom(link: string | undefined, param: string): string {
   if (!m) throw new Error(`no ${param} in ${link}`);
   return m[1];
 }
+
+/** A complete onboarding draft (the onboarding routes refuse anything less). */
+export function onboardingDraft(over: Record<string, unknown> = {}) {
+  return {
+    step: 6, starterId: "fashion", name: "Test Shop", city: "Leeds", country: "United Kingdom", captions: ["en"], special: [], who: "Everyone",
+    ages: [], buyers: [], palette: [{ hex: "#C2477A", role: "primary" }], suggested: [], logoAuto: false, tone: "Friendly", products: [], accounts: {}, telegram: false, modes: {},
+    ...over,
+  };
+}

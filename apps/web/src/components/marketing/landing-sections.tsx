@@ -14,12 +14,13 @@ import { QueryState } from "@/components/ui/query-state";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
-import { api } from "@/lib/api";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PublishMode } from "@contentbee/shared/types";
 import { PreviewBubble } from "./landing-hero";
 import { PeriodToggle, PlanGrid, type Period } from "./plans";
+import { automationKey, faqKey } from "./keys";
+import { loadAutomation, loadFaq } from "./public-data";
 import { ArtPlaceholder, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
 import { LOGIN_HREF, SIGNUP_HREF, SectionHead } from "./site-shell";
 
@@ -168,7 +169,7 @@ export function ApproveSection() {
   const [mode, setMode] = useState<PublishMode>("approval");
   const [perPlatform, setPerPlatform] = useState<Record<string, PublishMode>>({});
   const enabled = registry.enabled();
-  const auto = useQuery({ queryKey: ["marketing", "automation"], queryFn: api.automation.get });
+  const auto = useQuery({ queryKey: automationKey, queryFn: loadAutomation, staleTime: Infinity });
 
   const setAll = (m: PublishMode) => {
     setMode(m);
@@ -392,7 +393,7 @@ export function PricingTeaser() {
 
 /* ---------- FAQ ---------- */
 export function FaqSection() {
-  const q = useQuery({ queryKey: ["marketing", "faq"], queryFn: api.faq.list });
+  const q = useQuery({ queryKey: faqKey, queryFn: loadFaq, staleTime: Infinity });
   return (
     <section className="mk-sec tight" id="faq" aria-labelledby="faq-title">
       <div className="mk-wrap grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] xl:gap-16">

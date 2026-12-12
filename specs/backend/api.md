@@ -61,21 +61,21 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `members.setTelegram(id, linked)` | `DELETE /v1/members/:id/telegram` (unlink); linking is by code (2.9) | manage or self | real client: linking from here answers `invalid` (use the Telegram page) |
 | *(new)* accept invite | `POST /v1/invites/accept` `{token}` → `{workspaceId}` | account | `not_found` unknown, used or expired (7 days); `conflict` the invite is for another email |
 | `settings.get()` | `GET /v1/settings` → `{notify, quietHours}` of the current member | any | |
-| `settings.saveWorkspace(patch, what)` | `PATCH /v1/workspace` (same as update; `what` goes to the audit text) | manage | |
+| `settings.saveWorkspace(patch, what)` | `PATCH /v1/workspace` (same as update; `what` goes to the audit text) | manage | B4: also takes `region` (time zone, currency, locale, time format, week start; checked with `Intl`); country and market are ignored here |
 | `settings.setCountry(country)` | `PUT /v1/workspace/region` | manage | recomputes timezone/currency/locale from the market pack; posts keep their instants |
 | `settings.setNotify(key, channel, on)` | `PUT /v1/settings/notify` | any (own) | |
 | `settings.setQuietHours(q)` | `PUT /v1/settings/quiet-hours` | any (own) | |
-| `settings.exportAll()` | `POST /v1/data-requests` `{kind:"export"}` → `202`; `GET /v1/data-requests/:id` | manage | job builds a ZIP in storage, emails a link (B12) |
-| `settings.disconnectAll()` | `POST /v1/accounts/disconnect-all` | manage | |
-| `settings.deleteWorkspace(confirmName)` | `POST /v1/data-requests` `{kind:"deletion", confirmName}` | manage | `invalid` if the name differs; 14-day grace, then hard delete (security.md §7) |
-| `audit.list()` | `GET /v1/audit?limit&cursor` | any | |
-| `notifications.list()` / `markAllRead()` | `GET /v1/notifications` / `POST /v1/notifications/read-all` | any | |
+| `settings.exportAll()` | B4: `POST /v1/settings/export` → `{filename, data}` (workspace, team, products, audit) · B12: `POST /v1/data-requests` `{kind:"export"}` → `202`; `GET /v1/data-requests/:id` | manage | B12: a job builds a ZIP in storage, emails a link |
+| `settings.disconnectAll()` | `POST /v1/accounts/disconnect-all` | manage | B8 (until then the real client calls the mock, like the accounts page) |
+| `settings.deleteWorkspace(confirmName)` | B4: `POST /v1/settings/delete-workspace` `{confirmName}` → `{deleted, now, nowId}` · B12: also a `data_requests` row | manage | `invalid` if the name differs; `conflict` for the person's only workspace; status `deletion_pending`, `deletion_at` = +14 days, members lose access at once; hard delete in B12 (security.md §7) |
+| `audit.list()` | `GET /v1/audit?limit` (B4; `cursor` when it passes ~500 rows) | any | `via` may be `system` |
+| `notifications.list()` / `markAllRead()` | `GET /v1/notifications` / `POST /v1/notifications/read-all` | any | the workspace's (member null) and the caller's own |
 | `clients.list()` / `overview()` | `GET /v1/clients` (account: every workspace the person belongs to, for the switcher) / `GET /v1/clients/overview` (the agency and the clients it manages, with the plan's workspace limit) | any | waiting / failed counts; health `danger` with posts on hold, `warn` with failed posts |
 | `clients.create(input)` | `POST /v1/clients` | manage | `plan_limit` when the agency (its own workspace + managed clients) is at the plan's limit; region from the country; the caller becomes owner; optional approver invite; audit in both workspaces |
-| `regions.list()` | `GET /v1/regions` | public | from market packs; cacheable |
+| `regions.list()` | `GET /v1/regions` | public | `markets.regions()` (enabled packs); cacheable |
 | `faq.list()` | `GET /v1/public/faq` | public | static content, `Cache-Control` |
 | `marketing.showcase()` | `GET /v1/public/showcase` (or a static JSON file) | public | static demo content for the landing page |
-| *(new)* public plans | `GET /v1/public/plans` | public | the pricing page; `billing.get` stays for signed-in |
+| `plans.list()` *(new, B4)* | `GET /v1/public/plans` → `{plans, billing:{currency,locale,taxNote,localNote}}` | public | the pricing page and sign-up; `billing.get` stays for signed-in |
 
 ### 2.3 Business brain, products, media (B4 brain, B5 media)
 | Mock call | Endpoint | Role | Notes |
@@ -84,17 +84,17 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `products.create(input)` | `POST /v1/products` | edit | name required; price ≥ 0 or unknown |
 | `products.update(id, patch)` | `PATCH /v1/products/:id` | edit | |
 | `products.remove(id)` | `DELETE /v1/products/:id` | edit | soft delete (Undo) |
-| `products.restore(product, index)` | `POST /v1/products/:id/restore` | edit | |
-| `products.analysePhoto(n)` | `POST /v1/products/analyse-photo` `{mediaId}` | edit | AI stand-in until Phase 4; **never returns price, stock, sizes or SKU** |
+| `products.restore(product, index)` | `POST /v1/products/:id/restore` | edit | back in its old place (list = newest added first); a second call is harmless |
+| `products.analysePhoto(n)` | `POST /v1/products/analyse-photo` `{n}` (B5/Phase 4: `{mediaId}`) | edit | AI stand-in until Phase 4; **never returns price or stock** (the stand-in suggests sizes like the mock) |
 | *(new)* brand kit | `GET/PUT /v1/brand-kit` | any / edit | the kit is part of `workspace.get()` in the mock; the real client merges the two |
 | *(new)* media | `POST /v1/media/uploads` → signed PUT URL + `mediaId`; `POST /v1/media/:id/complete`; `GET /v1/media/:id` (signed GET redirect); `DELETE /v1/media/:id` | edit | size, type (magic bytes), scan, re-encode; `invalid` for bad type or too big |
-| `onboarding.uploadPhoto({name,bytes})` / `uploadLogo(logo)` | the media endpoints above | edit | |
+| `onboarding.uploadPhoto({name,bytes})` / `uploadLogo(logo)` | the media endpoints above (B5) | edit | B4: no network; the small copy stays in the draft (draft routes accept 12 MB) |
 | `onboarding.get()` | `GET /v1/onboarding` → `{steps,tones,pages,telegramCode,who,ages,starters,draft}` | any | starters and tones are static content in `shared` |
 | `onboarding.toneSamples(starterId, country)` | `GET /v1/onboarding/tone-samples?starter&country` | any | |
-| `onboarding.analysePhotos(starterId)` / `recognisePhotos(...)` | `POST /v1/onboarding/analyse-photos` | edit | stand-in |
+| `onboarding.analysePhotos(starterId)` / `recognisePhotos(...)` | `POST /v1/onboarding/analyse-photos` `{starterId, groups?, offset}` | edit | stand-in (`shared/rules/onboarding-content.ts`); never a price |
 | `onboarding.saveDraft(d)` / `autosave(d)` | `PUT /v1/onboarding/draft` | edit | whole draft, last write wins; debounced by the client |
-| `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | rule-based planner (B6) |
-| `onboarding.finish(d)` | `POST /v1/onboarding/finish` | manage | one transaction: workspace fields, brand kit, products, accounts, modes, first plan; sets `active` |
+| `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | B4: the shared rule-based stand-in (the workspace's own week if it has one); B6 makes real posts |
+| `onboarding.finish(d)` | `POST /v1/onboarding/finish` | manage | one transaction: workspace fields, region, languages, brand kit, products (also the kept example products), modes; deletes the draft; sets `active`. Accounts (B8), Telegram (B9), logo file (B5) and first-plan posts (B6) join later |
 
 ### 2.4 Planning (B6)
 | Mock call | Endpoint | Role | Notes |
@@ -210,8 +210,8 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 
 ## 4. Gaps found while mapping (fix in the chunk named)
 1. `accounts.add` takes the whole account in the mock; real takes `pendingId + externalId` (tokens never reach the browser). The client wrapper keeps the old signature for the page (B8).
-2. `billing.get` returns plans for the public pricing page; add `plans.list` (public) (B4).
+2. ~~`billing.get` returns plans for the public pricing page; add `plans.list` (public) (B4).~~ Done in B4.
 3. Telegram is a simulator in the mock; in real mode the page becomes link status + message log + test message (B9). The simulator stays for the demo.
 4. `analytics` CSV is client-built today; it moves to the server in B10.
-5. `workspace.get()` bundles the brand kit; the real client composes two calls or the server includes it (B4 decides, no page change).
+5. ~~`workspace.get()` bundles the brand kit~~: the server includes it (B3/B4); `PATCH /v1/workspace` `brand` saves it, so no separate brand-kit route was needed.
 6. Studio `posts.save` + `submit` must be one-version-checked (`If-Match`); otherwise two tabs can overwrite each other (B6).

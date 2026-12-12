@@ -1,5 +1,5 @@
 import { languages } from "./languages";
-import type { Language, MarketId, MarketPack } from "./types";
+import type { Language, MarketId, MarketPack, WorkspaceRegion } from "./types";
 
 /* Market packs are plug-ins, like platforms. Global is the default; local packs are added when there are clients there. */
 const PACKS: MarketPack[] = [
@@ -14,6 +14,15 @@ const PACKS: MarketPack[] = [
     calendar: "international",
     researchSources: ["Google Trends (workspace region)", "Public competitor profiles"],
     includes: ["Captions in 7 languages", "Any currency for your products", "International holiday calendar", "Card payments"],
+    regions: [
+      { country: "United States", timezone: "America/Chicago", currency: "USD", locale: "en-US", timeFormat: "24-hour", weekStart: "monday" },
+      { country: "United Kingdom", timezone: "Europe/London", currency: "GBP", locale: "en-GB", timeFormat: "24-hour", weekStart: "monday" },
+      { country: "Canada", timezone: "America/Toronto", currency: "CAD", locale: "en-CA", timeFormat: "12-hour", weekStart: "sunday" },
+      { country: "Australia", timezone: "Australia/Sydney", currency: "AUD", locale: "en-AU", timeFormat: "12-hour", weekStart: "monday" },
+      { country: "Germany", timezone: "Europe/Berlin", currency: "EUR", locale: "de-DE", timeFormat: "24-hour", weekStart: "monday" },
+      { country: "Spain", timezone: "Europe/Madrid", currency: "EUR", locale: "es-ES", timeFormat: "24-hour", weekStart: "monday" },
+      { country: "Mexico", timezone: "America/Mexico_City", currency: "MXN", locale: "es-MX", timeFormat: "12-hour", weekStart: "sunday" },
+    ],
   },
   {
     id: "bd",
@@ -27,6 +36,7 @@ const PACKS: MarketPack[] = [
     researchSources: [],
     formats: { digits: "native" },
     includes: ["Bangla captions and interface", "BDT prices", "Local wallets", "Local holidays and research sources"],
+    regions: [],
   },
   {
     id: "in",
@@ -38,6 +48,7 @@ const PACKS: MarketPack[] = [
     calendar: "in",
     researchSources: [],
     includes: ["Hindi captions", "INR prices", "UPI payments", "Festival calendar"],
+    regions: [],
   },
   {
     id: "gulf",
@@ -50,6 +61,7 @@ const PACKS: MarketPack[] = [
     calendar: "gulf",
     researchSources: [],
     includes: ["Arabic captions, right-to-left layout", "AED / SAR prices", "Regional holidays"],
+    regions: [],
   },
 ];
 
@@ -67,6 +79,14 @@ export const markets = {
   },
   default(): MarketPack {
     return PACKS.find((p) => p.default) ?? PACKS[0];
+  },
+  /** The countries a business can choose, from every enabled pack (the region service, api.md §2.2 regions.list). */
+  regions(): WorkspaceRegion[] {
+    return markets.enabled().flatMap((p) => p.regions.map((r) => ({ market: p.id, ...r })));
+  },
+  /** The region for a country, or null if no enabled pack offers it. */
+  regionFor(country: string): WorkspaceRegion | null {
+    return markets.regions().find((r) => r.country === country) ?? null;
   },
   /** Caption languages a workspace may choose: those of its enabled packs that the AI supports. */
   captionLanguagesFor(ids: MarketId[]): Language[] {

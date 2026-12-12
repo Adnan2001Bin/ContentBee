@@ -277,7 +277,7 @@ export type AutomationRules = {
   projected: { auto: number; ask: number; total: number };
 };
 
-export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot"; what: string };
+export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot" | "system"; what: string };
 
 export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published";
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };

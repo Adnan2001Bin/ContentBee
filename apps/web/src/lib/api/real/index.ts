@@ -1,14 +1,18 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
-   mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients.
+   mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
+   notifications, audit, regions, plans, onboarding.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
-import type { mockApi } from "@/mocks/api";
+import { mockApi } from "@/mocks/api";
 import { getDb, commit } from "@/mocks/state";
 import { ApiError } from "@contentbee/shared/contract";
 import type { z } from "zod";
 import type { SessionSchema } from "@contentbee/shared/contract";
-import type { ClientWorkspace, Member, Role, Workspace } from "@contentbee/shared/types";
+import type { AuditEvent, ClientWorkspace, Member, Notification, OnboardingDraft, PlanItem, Product, Role, Workspace } from "@contentbee/shared/types";
+import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
+import type { NotifyPrefs, QuietHours } from "@contentbee/shared/rules/notify";
+import type { Starter, ToneSample } from "@contentbee/shared/rules/onboarding-content";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { createHttpClient, type CallArgs } from "./client";
 import { activeWorkspace } from "./workspace-store";
@@ -168,4 +172,81 @@ const clients: MockApi["clients"] = {
   },
 };
 
-export const realApi: RealApi = { auth, session, members, workspace, clients };
+/* ---------- B4 ---------- */
+
+/** Product fields the API takes (photos upload as media in B5; the id is in the path). */
+const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown"] as const;
+const productBody = (p: Partial<Product>) => Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && (PRODUCT_FIELDS as readonly string[]).includes(k)));
+
+const products: MockApi["products"] = {
+  list: () => wcall<Product[]>("products.list"),
+  get: (id) => wcall<Product>("products.get", { params: { id } }),
+  create: (input) => wcall<Product>("products.create", { body: productBody(input) }),
+  update: (id, patch) => wcall<Product>("products.update", { params: { id }, body: productBody(patch) }),
+  remove: (id) => wcall<{ id: string }>("products.remove", { params: { id } }),
+  /** Undo: the server puts it back in its old place (the list is ordered by when it was added). */
+  restore: (product) => wcall<Product>("products.restore", { params: { id: product.id } }),
+  analysePhoto: (n = 0) => wcall("products.analysePhoto", { body: { n } }) as ReturnType<MockApi["products"]["analysePhoto"]>,
+};
+
+const settings: MockApi["settings"] = {
+  get: () => wcall<{ notify: NotifyPrefs; quietHours: QuietHours }>("settings.get"),
+  saveWorkspace: (patch, what) => wcall<Workspace>("workspace.update", { body: { ...Object.fromEntries(Object.entries(patch).filter(([k]) => (PATCHABLE as readonly string[]).includes(k) || k === "region")), what } }),
+  setCountry: (country) => wcall<Workspace>("settings.setCountry", { body: { country } }),
+  setNotify: (key, channel, on) => wcall<NotifyPrefs>("settings.setNotify", { body: { key, channel, on } }),
+  setQuietHours: (q) => wcall<QuietHours>("settings.setQuietHours", { body: q }),
+  exportAll: () => wcall<{ filename: string; data: Record<string, unknown> }>("settings.exportAll", { body: {} }) as ReturnType<MockApi["settings"]["exportAll"]>,
+  /** Social accounts are still the mock until B8 (official logins), so disconnecting them is too. */
+  disconnectAll: () => mockApi.settings.disconnectAll(),
+  deleteWorkspace: async (confirmName) => {
+    const r = await wcall<{ deleted: string; now: string; nowId: string }>("settings.deleteWorkspace", { body: { confirmName } });
+    activeWorkspace.set(r.nowId);
+    await loadSession(true);
+    return { deleted: r.deleted, now: r.now };
+  },
+};
+
+const notifications: MockApi["notifications"] = {
+  list: () => wcall<Notification[]>("notifications.list"),
+  markAllRead: () => wcall<Notification[]>("notifications.markAllRead", { body: {} }),
+};
+
+const audit: MockApi["audit"] = {
+  list: () => wcall<AuditEvent[]>("audit.list"),
+};
+
+/** Public: no workspace needed. */
+const regions: MockApi["regions"] = {
+  list: () => http.call<WorkspaceRegion[]>("regions.list"),
+};
+
+const plans: MockApi["plans"] = {
+  list: () => http.call("plans.list") as ReturnType<MockApi["plans"]["list"]>,
+};
+
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+type Onboarding = MockApi["onboarding"];
+
+const onboarding: Onboarding = {
+  get: () => wcall("onboarding.get") as ReturnType<Onboarding["get"]>,
+  toneSamples: (starterId, country) => wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country } }),
+  analysePhotos: (starterId) => wcall("onboarding.analysePhotos", { body: { starterId } }) as ReturnType<Onboarding["analysePhotos"]>,
+  recognisePhotos: (starterId, groups, offset) => wcall("onboarding.analysePhotos", { body: { starterId, groups, offset } }) as ReturnType<Onboarding["recognisePhotos"]>,
+  /** Photos and the logo stay in the draft (small copies) until media uploads exist (B5). */
+  uploadPhoto: async (meta) => ({ name: meta.name, uploaded: true }),
+  uploadLogo: async (logo) => {
+    if (logo.bytes > MAX_LOGO_BYTES) throw new ApiError("That file is over 2 MB. Please pick a smaller one.", "invalid");
+    return logo;
+  },
+  saveDraft: (d: OnboardingDraft) => wcall<{ saved: true }>("onboarding.saveDraft", { body: d }),
+  autosave: (d: OnboardingDraft) => wcall<{ saved: true }>("onboarding.saveDraft", { body: d }),
+  firstPlan: (d) => wcall<PlanItem[]>("onboarding.firstPlan", { body: d }),
+  finish: async (d) => {
+    const r = await wcall<{ next: "/app" }>("onboarding.finish", { body: d });
+    await loadSession(true); // the workspace is active now
+    return r;
+  },
+};
+
+export type { Starter };
+export const realApi: RealApi = { auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding };

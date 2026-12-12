@@ -1,7 +1,13 @@
-/* The mock and the real API answer in the same shape: what the mock returns for the B3 areas parses with the shared
+/* The mock and the real API answer in the same shape: what the mock returns for the B3 and B4 areas parses with the shared
    contract schemas the server validates against (api.md §2). */
 import { beforeEach, describe, expect, it } from "vitest";
-import { ClientWorkspaceSchema, ClientsOverviewSchema, MemberSchema, SetRoleOutSchema, WorkspaceSchema } from "@contentbee/shared/contract";
+import {
+  AuditEventSchema, ClientWorkspaceSchema, ClientsOverviewSchema, ExportSchema, FinishOutSchema, IdOutSchema, MemberSchema, NotificationSchema, OnboardingDraftSchema,
+  OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
+  SettingsSchema, ToneSampleSchema, WorkspaceSchema,
+} from "@contentbee/shared/contract";
+import { defaultNotify } from "@contentbee/shared/rules/notify";
+import type { OnboardingDraft } from "@contentbee/shared/types";
 import { mockApi } from "@/mocks/api";
 import { resetDb } from "@/mocks/state";
 
@@ -26,5 +32,46 @@ describe("mock ↔ contract parity (B3 areas)", () => {
   it("clients", async () => {
     ClientWorkspaceSchema.array().parse(await mockApi.clients.list());
     expect(ClientsOverviewSchema.parse(await mockApi.clients.overview()).limit).toBeGreaterThan(0);
+  });
+});
+
+describe("mock ↔ contract parity (B4 areas)", () => {
+  beforeEach(() => resetDb());
+
+  it("products", async () => {
+    const list = ProductSchema.array().parse(await mockApi.products.list());
+    ProductSchema.parse(await mockApi.products.get(list[0].id));
+    const p = ProductSchema.parse(await mockApi.products.create({ name: "Mug", category: "Home", price: 5, sizes: "", stock: 2, color: "#000000", shape: "box", tags: [] }));
+    ProductSchema.parse(await mockApi.products.update(p.id, { price: 6 }));
+    expect(IdOutSchema.parse(await mockApi.products.remove(p.id)).id).toBe(p.id);
+    ProductSchema.parse(await mockApi.products.restore(p, 0));
+    PhotoSuggestionSchema.parse(await mockApi.products.analysePhoto(0));
+  });
+
+  it("settings, notifications, audit, regions, plans", async () => {
+    const s = SettingsSchema.parse(await mockApi.settings.get());
+    expect(Object.keys(s.notify).sort()).toEqual(Object.keys(defaultNotify()).sort());
+    SettingsSchema.shape.notify.parse(await mockApi.settings.setNotify("published", "email", true));
+    QuietHoursSchema.parse(await mockApi.settings.setQuietHours({ on: false, from: "22:00", to: "07:00" }));
+    WorkspaceSchema.parse(await mockApi.settings.setCountry("Spain"));
+    WorkspaceSchema.parse(await mockApi.settings.saveWorkspace({ city: "Madrid" }, "the city"));
+    ExportSchema.parse(await mockApi.settings.exportAll());
+    NotificationSchema.array().parse(await mockApi.notifications.list());
+    NotificationSchema.array().parse(await mockApi.notifications.markAllRead());
+    AuditEventSchema.array().parse(await mockApi.audit.list());
+    RegionSchema.array().parse(await mockApi.regions.list());
+    PlansOutSchema.parse(await mockApi.plans.list());
+  });
+
+  it("onboarding", async () => {
+    const o = OnboardingOutSchema.parse(await mockApi.onboarding.get());
+    ToneSampleSchema.array().parse(await mockApi.onboarding.toneSamples(o.starters[0].id, "Spain"));
+    const draft = OnboardingDraftSchema.parse({
+      step: 6, starterId: o.starters[0].id, name: "Shop", city: "Leeds", country: "United Kingdom", captions: ["en"], special: [], who: "Everyone", ages: [], buyers: [],
+      palette: [{ hex: "#C2477A", role: "primary" }], suggested: [], logoAuto: false, tone: "Friendly", products: [], accounts: {}, telegram: false, modes: {},
+    }) as OnboardingDraft;
+    SavedOutSchema.parse(await mockApi.onboarding.saveDraft(draft));
+    PlanItemSchema.array().parse(await mockApi.onboarding.firstPlan(draft));
+    FinishOutSchema.parse(await mockApi.onboarding.finish(draft));
   });
 });

@@ -15,6 +15,7 @@ import { errorHandler, HttpError, notFoundHandler } from "./errors";
 import { registerContract, type Handlers } from "./plugins/contract";
 import { csrfGuard } from "./plugins/csrf";
 import { b3Handlers } from "./routes/b3";
+import { b4Handlers } from "./routes/b4";
 import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
@@ -88,6 +89,6 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   app.auth = auth;
   await authRoutes(app, { auth, appOrigin });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...(core.extra?.handlers ?? {}) };
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
 }

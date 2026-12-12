@@ -2,7 +2,9 @@
 export * as auditRepo from "./audit";
 export * as membersRepo from "./members";
 export * as notificationsRepo from "./notifications";
+export * as onboardingRepo from "./onboarding";
 export * as postsRepo from "./posts";
+export * as prefsRepo from "./prefs";
 export * as productsRepo from "./products";
 export * as systemRepo from "./system";
 export * as usersRepo from "./users";

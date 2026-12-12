@@ -7,6 +7,7 @@ import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-color
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { initialsOf } from "@contentbee/shared/rules/initials";
 import type { BrandKit, OpeningHours, PublishMode, Workspace } from "@contentbee/shared/types";
+import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -27,11 +28,40 @@ export function get(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Workspace> {
 
 export type WorkspacePatch = Partial<
   Pick<Workspace, "name" | "category" | "color" | "city" | "about" | "audience" | "hours" | "openingHours" | "delivery" | "ordersByInbox" | "logoOnPosts" | "website" | "phone" | "languages" | "features">
-> & { brand?: Partial<BrandKit> };
+> & { brand?: Partial<BrandKit>; region?: Partial<Omit<WorkspaceRegion, "market">> & { market?: string }; what?: string };
 
-const LABEL: Record<string, string> = { openingHours: "opening hours", ordersByInbox: "orders by message", logoOnPosts: "logo on posts", brand: "brand kit", languages: "languages", features: "platforms shown" };
+/** Time zone, currency and locale must be ones the runtime knows (Intl), or dates and prices can't be shown. */
+function checkRegion(r: Partial<Omit<WorkspaceRegion, "market">>) {
+  const bad = (field: string, msg: string) => new HttpError("invalid", msg, { [field]: "unknown" });
+  if (r.timezone !== undefined) {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: r.timezone });
+    } catch {
+      throw bad("timezone", "That time zone isn't known.");
+    }
+  }
+  if (r.currency !== undefined) {
+    if (!/^[A-Z]{3}$/.test(r.currency)) throw bad("currency", "That currency isn't known.");
+    try {
+      new Intl.NumberFormat("en", { style: "currency", currency: r.currency });
+    } catch {
+      throw bad("currency", "That currency isn't known.");
+    }
+  }
+  if (r.locale !== undefined) {
+    try {
+      if (Intl.getCanonicalLocales(r.locale).length !== 1) throw new Error("x");
+    } catch {
+      throw bad("locale", "That number and date format isn't known.");
+    }
+  }
+}
 
-export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, patch: WorkspacePatch): Promise<Workspace> {
+const LABEL: Record<string, string> = { openingHours: "opening hours", ordersByInbox: "orders by message", logoOnPosts: "logo on posts", brand: "brand kit", languages: "languages", features: "platforms shown", region: "region" };
+
+export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, input: WorkspacePatch): Promise<Workspace> {
+  const { what, ...patch } = input;
+  if (patch.region) checkRegion(patch.region);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const row: workspacesRepo.WorkspacePatch = {};
     if (patch.name !== undefined) {
@@ -55,6 +85,15 @@ export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, patch: Worksp
       row.languagePerPlatform = patch.languages.perPlatform ?? {};
     }
     if (patch.features) row.featureSwitches = patch.features;
+    // The country (and market) change only through settings.setCountry, which brings the country's defaults.
+    if (patch.region) {
+      const r = patch.region;
+      if (r.timezone !== undefined) row.timezone = r.timezone;
+      if (r.currency !== undefined) row.currency = r.currency;
+      if (r.locale !== undefined) row.locale = r.locale;
+      if (r.timeFormat !== undefined) row.timeFormat = r.timeFormat;
+      if (r.weekStart !== undefined) row.weekStart = r.weekStart;
+    }
     if (Object.keys(row).length) await workspacesRepo.update(s, row);
 
     if (patch.brand) {
@@ -71,7 +110,9 @@ export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, patch: Worksp
     }
 
     const changed = Object.keys(patch).filter((k) => k !== "hours");
-    if (changed.length) await audit(s, ctx, "workspace.updated", `Changed ${changed.map((k) => LABEL[k] ?? k).join(", ")}`, { type: "workspace", id: ctx.workspaceId });
+    // `what` is the page's own words for the change (settings), else the fields' names.
+    const text = what?.trim() || changed.map((k) => LABEL[k] ?? k).join(", ");
+    if (changed.length) await audit(s, ctx, "workspace.updated", `Changed ${text}`, { type: "workspace", id: ctx.workspaceId });
     return view(s, deps.clock.now());
   });
 }

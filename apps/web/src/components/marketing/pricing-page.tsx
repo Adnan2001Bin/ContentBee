@@ -1,6 +1,6 @@
 "use client";
 /* Pricing page: plan cards, the comparison table, billing questions and a CTA (wireframe 02).
-   Plans, prices and the billing currency come from api.billing; platform names from the registry. */
+   Plans, prices and the billing currency come from api.plans (public); platform names from the registry. */
 import { ArrowRight, BadgeCheck, Check, Gift, MessageCircle, Minus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -13,9 +13,9 @@ import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { Billing, Plan } from "@contentbee/shared/types";
+import type { Plan } from "@contentbee/shared/types";
 import { FaqList } from "./landing-sections";
-import { planMoney, useBilling, type Period } from "./plans";
+import { planMoney, usePlans, type Period, type PlanPricing } from "./plans";
 import { SIGNUP_HREF, SectionHead } from "./site-shell";
 
 const BILLING_FAQ = [
@@ -28,7 +28,7 @@ const listFormat = (items: string[]) => new Intl.ListFormat("en", { style: "long
 
 export function PricingPage() {
   const [period, setPeriod] = useState<Period>("month");
-  const q = useBilling();
+  const q = usePlans();
   const platforms = listFormat(registry.enabled().map((p) => p.name));
 
   return (
@@ -156,7 +156,7 @@ function EmptyPlans() {
   );
 }
 
-function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Billing; period: Period; delay: number }) {
+function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: PlanPricing; period: Period; delay: number }) {
   const price = period === "month" ? plan.month : plan.year;
   const money = (n: number) => planMoney(n, billing);
   return (
@@ -218,7 +218,7 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Bi
 }
 
 /** Comparison table. A feature row is ticked from the first plan that lists it and for every plan above it. */
-function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: Billing; period: Period }) {
+function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: PlanPricing; period: Period }) {
   const enabled = registry.enabled();
   const firstIndex = new Map<string, number>();
   plans.forEach((p, i) => p.features.filter((f) => !f.startsWith("Everything in")).forEach((f) => !firstIndex.has(f) && firstIndex.set(f, i)));

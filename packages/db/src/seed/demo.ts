@@ -119,8 +119,10 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
 
   /* ---- products ---- */
   await tx.insert(t.products).values(
-    F.products.map((p) => ({
+    F.products.map((p, i) => ({
       id: DEMO.productId(p.id),
+      // Newest first in the list keeps the fixture order: the first fixture product is the newest.
+      createdAt: new Date(at("2025-11-06T09:00").getTime() + (F.products.length - i) * 60_000),
       workspaceId: ws,
       name: p.name,
       category: p.category,

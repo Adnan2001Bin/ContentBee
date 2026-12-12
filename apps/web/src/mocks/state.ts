@@ -53,8 +53,8 @@ export type MockDb = {
   quietHours?: { on: boolean; from: string; to: string };
 };
 
-export type NotifyChannel = "telegram" | "email" | "inapp";
-export type NotifyPrefs = Record<string, Record<NotifyChannel, boolean>>;
+export type { NotifyChannel, NotifyPrefs } from "@contentbee/shared/rules/notify";
+import type { NotifyPrefs } from "@contentbee/shared/rules/notify";
 /** Everything that belongs to one workspace (the rest of MockDb is shared: clock, clients, billing, plans, onboarding). */
 export const WS_KEYS = ["workspace", "members", "accounts", "products", "campaigns", "posts", "qualityChecks", "jobs", "research", "analytics", "weeklyReport", "telegram", "automation", "video", "videos", "telegramActive", "demoExpired", "notifySoon", "notifications", "audit", "notifyPrefs", "quietHours"] as const;
 export type WorkspaceData = Pick<MockDb, (typeof WS_KEYS)[number]>;

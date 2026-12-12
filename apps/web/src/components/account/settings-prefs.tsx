@@ -193,7 +193,7 @@ export function RegionTab({ ws }: { ws: Workspace }) {
 }
 
 const WHERE: { id: AuditEvent["via"] | ""; label: string; tone?: "info" | "ai" }[] = [
-  { id: "", label: "All" }, { id: "web", label: "Web" }, { id: "telegram", label: "Telegram", tone: "info" }, { id: "ai", label: "AI", tone: "ai" }, { id: "autopilot", label: "Autopilot", tone: "ai" },
+  { id: "", label: "All" }, { id: "web", label: "Web" }, { id: "telegram", label: "Telegram", tone: "info" }, { id: "ai", label: "AI", tone: "ai" }, { id: "autopilot", label: "Autopilot", tone: "ai" }, { id: "system", label: "ContentBee" },
 ];
 
 export function AuditTab({ members }: { members: Member[] }) {

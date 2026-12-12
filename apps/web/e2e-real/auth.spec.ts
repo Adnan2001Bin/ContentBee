@@ -28,7 +28,7 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   expect(session.workspace.status).toBe("setup");
   expect(session.member.role).toBe("owner");
 
-  // Onboarding (its own area switches to the real API in B4).
+  // Onboarding runs on the real API (B4): the draft autosaves on the server and finish writes the workspace.
   await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
   await page.getByLabel("Business name").fill("Park Plants");
   await next(page).click();
@@ -53,6 +53,12 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   await expect(page.getByRole("heading", { level: 1, name: "Your first week is ready" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("link", { name: "Go to my dashboard" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), Lena$/ })).toBeVisible();
+
+  // Finishing made the workspace active with the answers and the example products the owner kept.
+  const after = await (await page.request.get("/v1/session")).json();
+  expect(after.workspace).toMatchObject({ status: "active", name: "Park Plants" });
+  const products = await (await page.request.get("/v1/products", { headers: { "x-workspace": after.workspace.id } })).json();
+  expect(products.length).toBeGreaterThan(0);
 });
 
 test("a taken email is refused on sign-up", async ({ page }) => {

@@ -1,0 +1,111 @@
+/* The business brain's products (api.md §2.3): list, read, add, change, remove with Undo, and the photo stand-in.
+   Prices are in the workspace currency; a price the owner hasn't typed is stored as unknown (null), never guessed. */
+import { productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import * as F from "@contentbee/shared/fixtures";
+import type { Product } from "@contentbee/shared/types";
+import { HttpError } from "../errors";
+import type { WorkspaceCtx } from "../plugins/contract";
+import { audit, type ServiceDeps } from "./common";
+
+type Row = productsRepo.ProductRow;
+export type ProductInput = Omit<Product, "id" | "images">;
+
+const GONE = "That product no longer exists.";
+
+export function toProduct(r: Row): Product {
+  return {
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    price: r.price ?? 0,
+    sizes: r.sizes,
+    stock: r.stock,
+    color: r.color,
+    shape: r.shape,
+    tags: r.tags,
+    confirmedTags: r.confirmedTags,
+    names: r.names as Product["names"],
+    promote: r.promote,
+    description: r.description,
+    url: r.url,
+    sku: r.sku,
+    priceKnown: r.priceKnown,
+  };
+}
+
+/** Page fields → row fields (stored as given, like the mock). A price that was never typed is stored as unknown (null). */
+function toRow(p: Partial<ProductInput>): productsRepo.ProductPatch {
+  const row: productsRepo.ProductPatch = {};
+  for (const k of ["category", "sizes", "stock", "color", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku"] as const) {
+    if (p[k] !== undefined) (row as Record<string, unknown>)[k] = typeof p[k] === "string" ? (p[k] as string).trim() : p[k];
+  }
+  if (p.name !== undefined) row.name = p.name.trim();
+  if (p.priceKnown !== undefined) row.priceKnown = p.priceKnown;
+  if (p.price !== undefined) row.price = p.priceKnown === false && p.price === 0 ? null : p.price;
+  if (p.stock !== undefined) row.availability = p.stock === 0 ? "out" : "";
+  return row;
+}
+
+function check(p: Partial<ProductInput>) {
+  if (p.name !== undefined && !p.name.trim()) throw new HttpError("invalid", "Give the product a name.", { name: "required" });
+  if (p.price !== undefined && !(p.price >= 0)) throw new HttpError("invalid", "The price must be 0 or more.", { price: "min" });
+}
+
+async function found(s: ScopedTx, id: string): Promise<Row> {
+  const r = await productsRepo.get(s, id);
+  if (!r) throw new HttpError("not_found", GONE);
+  return r;
+}
+
+export function list(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Product[]> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => (await productsRepo.list(s)).map(toProduct));
+}
+
+export function get(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => toProduct(await found(s, id)));
+}
+
+export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ProductInput): Promise<Product> {
+  check(input);
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const row = await productsRepo.create(s, { ...(toRow({ priceKnown: true, ...input }) as productsRepo.ProductInput), name: input.name.trim() });
+    await audit(s, ctx, "product.created", `Added product “${row.name}”`, { type: "product", id: row.id });
+    return toProduct(row);
+  });
+}
+
+export function update(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, patch: Partial<ProductInput>): Promise<Product> {
+  check(patch);
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const before = await found(s, id);
+    const row = Object.keys(patch).length ? await productsRepo.update(s, id, toRow(patch)) : before;
+    if (!row) throw new HttpError("not_found", GONE);
+    return toProduct(row);
+  });
+}
+
+export function remove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<{ id: string }> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const p = await found(s, id);
+    await productsRepo.softDelete(s, id, deps.clock.now());
+    await audit(s, ctx, "product.removed", `Removed product “${p.name}”`, { type: "product", id });
+    return { id };
+  });
+}
+
+/** Undo of a remove: the product comes back in its old place (the list is ordered by when it was added). */
+export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const live = await productsRepo.get(s, id);
+    if (live) return toProduct(live); // already back (a second Undo click)
+    const row = await productsRepo.restore(s, id);
+    if (!row) throw new HttpError("not_found", GONE);
+    await audit(s, ctx, "product.restored", `Restored product “${row.name}”`, { type: "product", id });
+    return toProduct(row);
+  });
+}
+
+/** Reads a new product photo (AI stand-in until Phase 4): name, category, sizes, colour and tags. Never a price or stock. */
+export async function analysePhoto(n: number) {
+  return { ...F.photoSuggestions[n % F.photoSuggestions.length] };
+}

@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "cn";
-import { api } from "@/lib/api";
 import { formatMoney, formatTime, formatWeekday, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { postArt, productArt } from "@/lib/product-art";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -14,14 +13,16 @@ import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { POST_STATUS_META } from "@/components/post/status-badge";
 import { PlatformStack } from "@/components/platform/platform-icon";
 
-/** Public static content: arrives without a network wait (see `api.marketing.showcase`). */
-export const loadShowcase = () => api.marketing.showcase();
+import { loadShowcase } from "./public-data";
+export { loadShowcase };
 
 export type Showcase = Awaited<ReturnType<typeof loadShowcase>>;
 
-export const showcaseKey = ["marketing", "showcase"] as const;
+import { showcaseKey } from "./keys";
+export { showcaseKey };
 export function useShowcase() {
-  return useQuery({ queryKey: showcaseKey, queryFn: loadShowcase });
+  // Static content: the landing page sends it in the HTML (built once), so it never needs a refetch.
+  return useQuery({ queryKey: showcaseKey, queryFn: loadShowcase, staleTime: Infinity });
 }
 
 export const isShowcaseEmpty = (d: Showcase) => d.posts.length === 0 || d.products.length === 0 || !d.hero;

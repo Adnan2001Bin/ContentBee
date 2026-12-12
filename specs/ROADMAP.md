@@ -102,6 +102,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 ### B4 · Core API + first frontend switch
 - **Do**: endpoints for workspace and business brain (profile, brand kit, products), regions, markets, languages, settings, notifications, audit log, onboarding draft (autosave). Switch those areas of `lib/api` to real. Server-render the pages that benefit (landing, home) to fix the mobile Lighthouse score deferred from F13 *(B0)* (the VPS serves Next.js behind Caddy compression and Cloudflare caching; B4 measures it). Add the public `plans.list` for the pricing page.
 - **Done when**: the business brain, settings and onboarding e2e tests pass on the real API, and the mock still passes the same tests.
+- **Done 2026-12-12.** Seven areas real; `plans.list` added; landing server-rendered and measured in Brave: mobile Lighthouse stays ~68 because hydrating the large client-rendered landing blocks the main thread. Follow-up: make the landing's static illustrations server components (see DECISIONS).
 
 ### B5 · Media storage and processing
 - **Do**: direct uploads to object storage (R2 in production, RustFS locally) with signed URLs that fix the `Content-Type`; type (by content), size and malware checks (sharp re-encode for images, ClamAV for videos when enabled); image resizing and conversion per platform manifest; thumbnails; several photos per product (originals kept as references for the image agent); temporary public links for platforms that pull media; cleanup of unused files.

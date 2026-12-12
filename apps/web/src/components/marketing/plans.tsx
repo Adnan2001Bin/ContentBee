@@ -1,6 +1,6 @@
 "use client";
 /* Plan cards and the Monthly/Yearly switch, shared by the landing pricing teaser and the pricing page.
-   Prices come from api.billing (ContentBee's own billing currency), never from a hard-coded symbol. */
+   Prices come from api.plans (public; ContentBee's own billing currency), never from a hard-coded symbol. */
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import Link from "next/link";
@@ -11,17 +11,22 @@ import { Card } from "@/components/ui/card";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
-import { api } from "@/lib/api";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import type { Billing, Plan } from "@contentbee/shared/types";
 import { SIGNUP_HREF } from "./site-shell";
+import { plansKey } from "./keys";
+import { loadPlans } from "./public-data";
+export { plansKey };
 
 export type Period = "month" | "year";
 
-export const billingKey = ["marketing", "billing"] as const;
-export const useBilling = () => useQuery({ queryKey: billingKey, queryFn: api.billing.get });
+/** What the public pricing needs to show prices: ContentBee's billing currency and its notes. */
+export type PlanPricing = Pick<Billing, "currency" | "locale" | "taxNote" | "localNote">;
 
-export const planMoney = (n: number, b: Billing) => formatMoney(n, { currency: b.currency, locale: b.locale });
+/** The public plan catalogue (no sign-in needed). */
+export const usePlans = () => useQuery({ queryKey: plansKey, queryFn: loadPlans, staleTime: Infinity });
+
+export const planMoney = (n: number, b: Pick<Billing, "currency" | "locale">) => formatMoney(n, { currency: b.currency, locale: b.locale });
 
 export function PeriodToggle({ period, onChange }: { period: Period; onChange: (p: Period) => void }) {
   return (
@@ -40,7 +45,7 @@ export function PeriodToggle({ period, onChange }: { period: Period; onChange: (
   );
 }
 
-export function PlanCard({ plan, billing, period, features = "summary", current }: { plan: Plan; billing: Billing; period: Period; features?: "summary" | "full"; current?: boolean }) {
+export function PlanCard({ plan, billing, period, features = "summary", current }: { plan: Plan; billing: Pick<Billing, "currency" | "locale">; period: Period; features?: "summary" | "full"; current?: boolean }) {
   const price = period === "month" ? plan.month : plan.year;
   const lines =
     features === "full"
@@ -84,7 +89,7 @@ export function PlanCard({ plan, billing, period, features = "summary", current 
 }
 
 export function PlanGrid({ period, features }: { period: Period; features?: "summary" | "full" }) {
-  const q = useBilling();
+  const q = usePlans();
   return (
     <QueryState
       query={q}

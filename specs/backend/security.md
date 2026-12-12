@@ -35,7 +35,7 @@ ContentBee posts on behalf of real businesses and holds their platform tokens, s
 - **CSRF:** mutations need `X-CB-CSRF: 1` and an `Origin` header equal to the app origin (`SameSite=Lax` already blocks most cross-site posts). Webhooks and `GET`s never change state (except the OAuth callback, protected by `state`).
 - **CORS:** none (same origin). The API sends no `Access-Control-Allow-Origin`.
 - **Headers** (Caddy + Next): `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `frame-ancestors 'none'`, a Content-Security-Policy that allows only our origin, the storage origin for images/video and the platforms' official embeds if any. `Permissions-Policy` locked down.
-- **Input:** every body, query and param is validated by Zod; unknown fields are rejected; body size limits (1 MB JSON; files go direct to storage).
+- **Input:** every body, query and param is validated by Zod; unknown fields are rejected; body size limits (1 MB JSON; files go direct to storage). Exception until B5: the onboarding draft routes accept 12 MB (small photos and the logo ride in the draft as data URLs); B5 moves them to media uploads and the limit back to 1 MB.
 - **Output:** Zod `out` schemas strip anything not declared (so a secret added to a row cannot leak by accident).
 - **SSRF:** the server never fetches a URL supplied by a user except product `url` checks (allow-list scheme, block private/link-local ranges, 3 s timeout, no redirects to private ranges).
 
