@@ -33,6 +33,7 @@ import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { photoOf } from "@contentbee/shared/rules/posts";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from "@contentbee/shared/types";
@@ -124,7 +125,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
     return { pid, checks, score: qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];

@@ -26,6 +26,15 @@ describe("quality gate", () => {
   const fb = registry.manifest("facebook");
   const base = { captions: { en: "New tunic 🌿 $54. Tap the link in bio!" }, hashtags: ["#a", "#b", "#c", "#d", "#e"], ratio: "4:5", product: { price: 54 }, region: US, banned: ["best in town", "guaranteed"], tone: "Friendly" };
 
+  it("the uploaded photo's real shape must fit the platform", () => {
+    const tall = { width: 2731, height: 4096 }; // a 2:3 phone portrait
+    const shape = (c: ReturnType<typeof qualityChecks>) => c.find((x) => x.label.startsWith("Your photo fits"));
+    expect(shape(qualityChecks({ ...base, manifest: ig, photo: tall }))).toMatchObject({ status: "fail" });
+    expect(shape(qualityChecks({ ...base, manifest: ig, photo: { width: 1080, height: 1350 } }))).toBeUndefined();
+    expect(shape(qualityChecks({ ...base, manifest: ig, photo: { width: 1200, height: 1000 } }))).toBeUndefined(); // inside 4:5–1.91:1
+    expect(shape(qualityChecks({ ...base, manifest: ig }))).toBeUndefined(); // size unknown: the planned ratio decides
+  });
+
   it("caption limit comes from the platform manifest", () => {
     const long = "x".repeat(ig.text.maxCaption);
     const igChecks = qualityChecks({ ...base, manifest: ig, captions: { en: long } });

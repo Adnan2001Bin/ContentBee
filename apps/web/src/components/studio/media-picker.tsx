@@ -14,7 +14,7 @@ import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 
 const LIBRARY = ["media", "library"] as const;
-export const toImageRef = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name });
+export const toImageRef = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(m.width && m.height ? { width: m.width, height: m.height } : {}) });
 
 /** "Upload" and "Library" buttons. `onPick` gets the chosen photo. */
 export function MediaPicker({ onPick, disabled }: { onPick: (img: ProductImage) => void; disabled?: boolean }) {

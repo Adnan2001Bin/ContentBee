@@ -261,16 +261,22 @@ export function studioStart(
   return { title, at, productId: product?.id ?? null, pillar: product ? "Product" : "Engagement", captions };
 }
 
+/** The first photo's pixels, when the upload recorded them. */
+export const photoOf = (media?: { width?: number; height?: number }[]) => {
+  const m = media?.[0];
+  return m?.width && m.height ? { width: m.width, height: m.height } : null;
+};
+
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions">,
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media">,
   ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand"> },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }

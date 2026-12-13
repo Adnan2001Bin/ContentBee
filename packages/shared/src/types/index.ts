@@ -422,8 +422,9 @@ export type OnboardingDraft = {
  *  mediaId / darkMediaId: the uploaded files (real API), saved to the brand kit when onboarding finishes. */
 export type DraftLogo = { name: string; type: string; width: number; height: number; bytes: number; src: string | null; transparent: boolean; darkSrc?: string | null; mediaId?: string; darkMediaId?: string };
 /** One photo of a product or a post. id is the media id (the demo: a local id); src the file's address (the demo: a small
- *  data URL); null means the example photo (drawn art). thumb is a small copy for lists. */
-export type ProductImage = { id: string; src: string | null; name: string; thumb?: string };
+ *  data URL); null means the example photo (drawn art). thumb is a small copy for lists. width/height: the uploaded
+ *  file's pixels when known (the quality gate checks its shape against each platform). */
+export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number };
 
 /** An uploaded file (specs/backend/api.md, media). Not usable until `ready`; `rejected` says why in rejectReason. */
 export type MediaAsset = {

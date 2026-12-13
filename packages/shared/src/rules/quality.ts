@@ -50,11 +50,26 @@ export type GateInput = {
   captions: Record<string, string>;
   hashtags: string[];
   ratio: string;
+  /** The uploaded photo's pixels, when known: its real shape must fit the platform too. */
+  photo?: { width: number; height: number } | null;
   product: { price: number } | null;
   region: { currency: string; locale: string };
   banned: string[];
   tone: string;
 };
+
+const ratioValue = (r: string) => {
+  const [a, b] = r.split(":").map(Number);
+  return b ? a / b : NaN;
+};
+
+/** Whether a width/height shape is inside the range of the listed ratios (e.g. anything from 4:5 to 1.91:1). */
+export function shapeFits(width: number, height: number, ratios: string[]): boolean {
+  const vals = ratios.map(ratioValue).filter((v) => !Number.isNaN(v));
+  if (!vals.length || !width || !height) return true;
+  const v = width / height;
+  return v >= Math.min(...vals) - 0.01 && v <= Math.max(...vals) + 0.01;
+}
 
 export function qualityChecks(i: GateInput): GateCheck[] {
   const out: GateCheck[] = [];
@@ -72,7 +87,10 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     out.push({ label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" });
   }
   const ratios = i.manifest.media.image?.ratios ?? [];
-  out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
+  const ph = i.photo;
+  if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
+    out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
+  else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
     : { label: `Image ratio fits ${i.manifest.name}`, status: "fail", note: `${i.manifest.name} takes ${ratios.join(", ")}`, fix: "ratio", fixLabel: `Use ${ratios[0]}` });
   const max = i.manifest.text.maxCaption;
   const longest = Math.max(0, ...Object.values(i.captions).map((c) => captionLength(c, i.hashtags)));
