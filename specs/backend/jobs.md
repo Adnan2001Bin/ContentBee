@@ -103,6 +103,7 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 - Steps 3 and 4 are no-ops for adapters that publish in one call (the mock); B8 fills them for container uploads.
 - The demo's seeded mid-publish jobs (post c07) carry an expired lease (`claimed_by = 'seed'`): with a worker running, the reaper hands them back and they finish.
 - Clocks: the product clock (`Clock`, pinned in e2e) for post times, attempts and notifications; the real clock for leases.
+- Settling a post (published / failed / on hold from its jobs) locks the post row first, so two jobs finishing at the same moment can't each see the other still running. The SSE response sends `Cache-Control: no-store, no-transform` so compressing proxies pass events through at once.
 
 ## 8. Operational limits to test (B7, B12)
 - 200 due posts in one tick: all enqueued, caps respected, no duplicate jobs.

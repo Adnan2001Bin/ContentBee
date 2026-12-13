@@ -79,6 +79,25 @@ describe.skipIf(!run)("publishing engine (B7)", () => {
     expect(await jobs(ws.id, p.id)).toHaveLength(2);
   });
 
+  it("a post's jobs finishing at the same moment still settle the post (published, failed or on hold)", async () => {
+    for (let round = 0; round < 5; round++) {
+      const { ws, t } = await world();
+      const p = await post(ws.id);
+      await tick(t.e);
+      const refs = t.next().map((x) => x.ref);
+      expect(refs).toHaveLength(2);
+      expect(await Promise.all(refs.map((r) => runPublishJob(t.e, r)))).toEqual(["published", "published"]);
+      expect((await postRow(ws.id, p.id))!.status).toBe("published");
+    }
+    const { ws, t } = await world();
+    const p = await post(ws.id);
+    mockControls.failNext.push("instagram:permanent");
+    await tick(t.e);
+    await Promise.all(t.next().map((x) => runPublishJob(t.e, x.ref)));
+    mockControls.reset();
+    expect((await postRow(ws.id, p.id))!.status).toBe("failed");
+  });
+
   it("skips future posts, paused workspaces, paused campaigns and posts that already have a live job", async () => {
     const { ws, t } = await world();
     await post(ws.id, { scheduledAt: later(60_000) });

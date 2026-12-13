@@ -166,6 +166,8 @@ async function setPostStatus(s: ScopedTx, post: Pick<postsRepo.PostRow, "id" | "
 /** Sets a publishing post's status from its jobs once none is live: published (all), on hold (a login ended) or failed. */
 export async function settlePost(e: Engine, h: Here, postId: string, out: Outbox) {
   const s = h.s;
+  // One settle at a time per post: the second of two jobs finishing together waits here, then sees the first's result.
+  await postsRepo.lock(s, postId);
   const post = await postsRepo.get(s, postId);
   if (!post || post.status !== "publishing") return;
   const latest = await publishingRepo.latestPerPlatform(s, post.id);

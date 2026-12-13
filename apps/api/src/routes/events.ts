@@ -26,7 +26,8 @@ export async function eventRoutes(app: FastifyInstance, deps: { db: Db; auth: Au
     const res = reply.raw;
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-store",
+      // no-transform: proxies and compression (the Next dev proxy, Caddy) must pass each event through at once
+      "cache-control": "no-store, no-transform",
       connection: "keep-alive",
       "x-accel-buffering": "no", // proxies must not buffer the stream
       "x-content-type-options": "nosniff",

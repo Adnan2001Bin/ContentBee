@@ -44,6 +44,12 @@ export async function list(s: ScopedTx, f: ListFilter = {}): Promise<PostWithVer
   return withVersions(s, rows);
 }
 
+/** Locks the post row until the transaction ends. The publishing engine takes it before reading a post's jobs to settle
+ *  its status, so two jobs finishing at once can't each see the other still running (and leave the post publishing). */
+export async function lock(s: ScopedTx, id: string): Promise<void> {
+  await s.tx.select({ id: posts.id }).from(posts).where(and(eq(posts.workspaceId, s.workspaceId), eq(posts.id, id))).for("update");
+}
+
 export async function get(s: ScopedTx, id: string): Promise<PostWithVersions | null> {
   const rows = await s.tx.select().from(posts).where(and(mine(s, id), isNull(posts.deletedAt)));
   const [one] = await withVersions(s, rows);
