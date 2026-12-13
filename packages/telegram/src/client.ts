@@ -1,0 +1,161 @@
+/* The Telegram Bot API (https://core.telegram.org/bots/api), only the calls ContentBee uses. The token never leaves
+   this file's requests (the logger redacts URLs with it, see config/logger.ts). `FakeTelegram` records every call for
+   tests and the e2e server. */
+
+/** One inline keyboard button: a callback (a tap the webhook receives) or a link. */
+export type InlineButton = { text: string; callback_data: string } | { text: string; url: string };
+
+export type Photo = { bytes: Buffer; mime: string; name: string };
+
+export type SendInput = {
+  chatId: number;
+  text: string;
+  /** Rows of buttons. */
+  buttons?: InlineButton[][];
+  /** Delivered without a sound (quiet hours). */
+  silent?: boolean;
+  /** Sent as a photo with `text` as its caption (Telegram allows 1,024 characters there). */
+  photo?: Photo;
+};
+
+export interface BotClient {
+  send(m: SendInput): Promise<{ messageId: number }>;
+  /** Removes the buttons under a message (after a tap). */
+  clearButtons(chatId: number, messageId: number): Promise<void>;
+  /** The small toast Telegram shows after a tap (it must be answered, or the button keeps spinning). */
+  answer(callbackQueryId: string, text?: string): Promise<void>;
+  setWebhook(url: string, secret: string): Promise<void>;
+}
+
+/** An error the Bot API returned. `blocked`: the person blocked the bot or deleted the chat (403). */
+export class TelegramError extends Error {
+  constructor(
+    readonly code: number,
+    readonly description: string,
+    readonly retryAfter?: number,
+  ) {
+    super(`Telegram ${code}: ${description}`);
+    this.name = "TelegramError";
+  }
+  get blocked() {
+    return this.code === 403;
+  }
+  /** "message is not modified" and "message to edit not found" are harmless when clearing buttons. */
+  get harmless() {
+    return this.code === 400 && /not modified|not found|can't be edited/i.test(this.description);
+  }
+}
+
+const CAPTION_MAX = 1024;
+const TEXT_MAX = 4096;
+const cut = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1)}…`);
+
+type Fetch = typeof fetch;
+
+export class HttpBotClient implements BotClient {
+  private readonly base: string;
+  constructor(
+    token: string,
+    private readonly opts: { fetch?: Fetch; apiBase?: string; sleep?: (ms: number) => Promise<void> } = {},
+  ) {
+    this.base = `${opts.apiBase ?? "https://api.telegram.org"}/bot${token}`;
+  }
+
+  /** One call; a 429 is retried once after `retry_after` (up to 5 s; longer waits fail and the caller logs it). */
+  private async call<T>(method: string, body: Record<string, unknown> | FormData, retried = false): Promise<T> {
+    const f = this.opts.fetch ?? fetch;
+    const res = await f(`${this.base}/${method}`, body instanceof FormData ? { method: "POST", body } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const json = (await res.json().catch(() => ({ ok: false, error_code: res.status, description: res.statusText }))) as {
+      ok: boolean;
+      result?: T;
+      error_code?: number;
+      description?: string;
+      parameters?: { retry_after?: number };
+    };
+    if (json.ok) return json.result as T;
+    const err = new TelegramError(json.error_code ?? res.status, json.description ?? "error", json.parameters?.retry_after);
+    if (err.code === 429 && !retried && (err.retryAfter ?? 0) <= 5) {
+      await (this.opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))((err.retryAfter ?? 1) * 1000);
+      return this.call(method, body, true);
+    }
+    throw err;
+  }
+
+  async send(m: SendInput) {
+    const markup = m.buttons?.length ? { inline_keyboard: m.buttons } : undefined;
+    if (m.photo) {
+      const form = new FormData();
+      form.set("chat_id", String(m.chatId));
+      form.set("caption", cut(m.text, CAPTION_MAX));
+      if (markup) form.set("reply_markup", JSON.stringify(markup));
+      if (m.silent) form.set("disable_notification", "true");
+      form.set("photo", new Blob([new Uint8Array(m.photo.bytes)], { type: m.photo.mime }), m.photo.name);
+      const r = await this.call<{ message_id: number }>("sendPhoto", form);
+      return { messageId: r.message_id };
+    }
+    const r = await this.call<{ message_id: number }>("sendMessage", {
+      chat_id: m.chatId,
+      text: cut(m.text, TEXT_MAX),
+      link_preview_options: { is_disabled: true },
+      ...(markup ? { reply_markup: markup } : {}),
+      ...(m.silent ? { disable_notification: true } : {}),
+    });
+    return { messageId: r.message_id };
+  }
+
+  async clearButtons(chatId: number, messageId: number) {
+    try {
+      await this.call("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+    } catch (e) {
+      if (!(e instanceof TelegramError && e.harmless)) throw e;
+    }
+  }
+
+  async answer(callbackQueryId: string, text?: string) {
+    await this.call("answerCallbackQuery", { callback_query_id: callbackQueryId, ...(text ? { text: cut(text, 200) } : {}) });
+  }
+
+  async setWebhook(url: string, secret: string) {
+    await this.call("setWebhook", { url, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false });
+  }
+}
+
+/** Records what the bot did. `failNext(code)` makes the next send fail (403 = blocked). */
+export class FakeTelegram implements BotClient {
+  readonly sent: (SendInput & { messageId: number })[] = [];
+  readonly cleared: { chatId: number; messageId: number }[] = [];
+  readonly answers: { id: string; text?: string }[] = [];
+  readonly webhooks: { url: string; secret: string }[] = [];
+  private next = 1000;
+  private failures: number[] = [];
+
+  failNext(code: number) {
+    this.failures.push(code);
+  }
+
+  async send(m: SendInput) {
+    const code = this.failures.shift();
+    if (code) throw new TelegramError(code, code === 403 ? "Forbidden: bot was blocked by the user" : "Bad Request");
+    const messageId = this.next++;
+    this.sent.push({ ...m, messageId });
+    return { messageId };
+  }
+  async clearButtons(chatId: number, messageId: number) {
+    this.cleared.push({ chatId, messageId });
+  }
+  async answer(id: string, text?: string) {
+    this.answers.push({ id, ...(text ? { text } : {}) });
+  }
+  async setWebhook(url: string, secret: string) {
+    this.webhooks.push({ url, secret });
+  }
+  /** Messages sent to one chat (newest last). */
+  to(chatId: number) {
+    return this.sent.filter((m) => m.chatId === chatId);
+  }
+  clear() {
+    this.sent.length = 0;
+    this.cleared.length = 0;
+    this.answers.length = 0;
+  }
+}

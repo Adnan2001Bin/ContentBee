@@ -6,7 +6,7 @@ import { hoursText } from "@contentbee/shared/rules/brand-kit";
 import type { BrandColor } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf } from "@contentbee/shared/rules/initials";
-import { guessCaptionLanguage, guessRegion } from "@contentbee/shared/rules/region-guess";
+import { guessCaptionLanguage, regionOfStored } from "@contentbee/shared/rules/region-guess";
 import type { Member, OpeningHours, PlanId, ProductImage, Role, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 
@@ -19,19 +19,7 @@ export const AVATAR_COLORS = ["#C2477A", "#2F7FE0", "#0F9B8E", "#7C5CFA", "#E36B
 
 /** The workspace's region; a workspace still in setup without one gets the same guess sign-up would make. */
 export function regionOf(w: WorkspaceRow): WorkspaceRegion {
-  if (w.timezone && w.currency && w.locale) {
-    const fallback = guessRegion({ timezone: w.timezone, locale: w.locale }, markets.regions());
-    return {
-      market: (w.regionMarket ?? fallback.market) as WorkspaceRegion["market"],
-      country: w.regionCountry ?? fallback.country,
-      timezone: w.timezone,
-      currency: w.currency,
-      locale: w.locale,
-      timeFormat: (w.timeFormat ?? fallback.timeFormat) as WorkspaceRegion["timeFormat"],
-      weekStart: (w.weekStart ?? fallback.weekStart) as WorkspaceRegion["weekStart"],
-    };
-  }
-  return guessRegion({}, markets.regions());
+  return regionOfStored(w, markets.regions());
 }
 
 export const tzOf = (w: WorkspaceRow) => regionOf(w).timezone;

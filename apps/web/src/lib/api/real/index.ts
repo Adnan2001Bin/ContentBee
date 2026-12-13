@@ -1,7 +1,7 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
-   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing.
+   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -13,7 +13,7 @@ import type { z } from "zod";
 import type { SessionSchema } from "@contentbee/shared/contract";
 import type {
   AuditEvent, AutomationRules, BrandKit, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage,
-  PublishJob, QualityCheck, ResearchReport, Role, SocialAccount, VideoProject, Workspace,
+  PublishJob, QualityCheck, ResearchReport, Role, SocialAccount, TelegramMessage, VideoProject, Workspace,
 } from "@contentbee/shared/types";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
@@ -429,6 +429,23 @@ const accounts: Accounts = {
   notifySoonOn: () => mockApi.accounts.notifySoonOn(),
 };
 
+type Telegram = MockApi["telegram"];
+type LinkCode = Awaited<ReturnType<Telegram["linkCode"]>>;
+const inTelegram = () => Promise.reject(new ApiError("Do that in Telegram: tap the buttons or type to the bot there.", "invalid"));
+
+/** B9: the real bot. Linking, the chat log and a test message; the buttons and typing happen in Telegram itself. */
+const telegram: Telegram = {
+  simulator: false,
+  messages: () => wcall<TelegramMessage[]>("telegram.messages"),
+  linkCode: () => wcall<LinkCode>("telegram.linkCode"),
+  status: () => wcall<{ linked: boolean; bot: string | null }>("telegram.status"),
+  test: () => wcall<{ sent: boolean }>("telegram.test"),
+  press: inTelegram,
+  reply: inTelegram,
+  trigger: inTelegram,
+  reset: inTelegram,
+};
+
 type PublishNowOut = { post: ContentItem; jobs: PublishJob[] };
 type Publishing = MockApi["publishing"];
 
@@ -463,5 +480,5 @@ const publishing: Publishing = {
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram,
 };

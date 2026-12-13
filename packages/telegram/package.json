@@ -1,0 +1,21 @@
+{
+  "name": "@contentbee/telegram",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only Telegram bot (B9, specs/backend/api.md §2.9): the Bot API client (and a fake for tests), message texts and keyboards, the notifier that tells linked members about posts waiting, published or failed and logins ending, and the daily and weekly reports. The webhook that answers taps and typed messages lives in the API (it calls the API's services).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
+    "@contentbee/engine": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}

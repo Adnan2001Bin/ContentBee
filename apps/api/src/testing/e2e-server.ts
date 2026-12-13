@@ -8,6 +8,9 @@
      live events in memory), with short retry waits and a visible pause between steps. Token health is off (the demo's
      login ends stay as they are). POST /v1/test/platform/fail-next {platform, class} makes the mock platform's next
      publish there fail; it exists only in this script.
+   - Telegram (B9): a fake Bot API in memory with the bot @ContentBeeE2eBot; tests post updates to the real webhook
+     (/v1/webhooks/telegram with the secret below) and read what the bot sent with GET /v1/test/telegram/sent?chat=…
+     (only in this script).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
@@ -18,6 +21,7 @@ import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { S3ObjectStore } from "@contentbee/media";
+import { Bot, FakeTelegram } from "@contentbee/telegram";
 import { buildApp } from "../app";
 import { MemoryEmailSender, type EmailMessage } from "../email";
 
@@ -44,7 +48,10 @@ async function main() {
   await store.ensureBucket([appOrigin]);
   const connection = new Redis(process.env.E2E_REDIS_URL ?? "redis://localhost:6380", { maxRetriesPerRequest: null });
   const bull = { connection, prefix: `cb-e2e-${process.pid}` };
+  const tg = new FakeTelegram();
+  const bot = new Bot({ db: db.db, clock, client: tg, appOrigin, files: store });
   const publishing = engine({
+    notifier: bot,
     db: db.db,
     clock,
     adapters: createAdapters({ now: () => clock.now().getTime() }),
@@ -58,13 +65,14 @@ async function main() {
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: publishing },
+    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789" } },
   });
   app.post("/v1/test/platform/fail-next", async (req) => {
     const b = req.body as { platform: string; class?: string };
     mockControls.failNext.push(b.class ? `${b.platform}:${b.class}` : b.platform);
     return { ok: true };
   });
+  app.get("/v1/test/telegram/sent", async (req) => tg.to(Number((req.query as { chat?: string }).chat)));
   app.get("/v1/test/emails", async (req, reply) => {
     const q = req.query as { to?: string; kind?: EmailMessage["kind"] };
     const mail = q.to && q.kind ? email.last(q.to, q.kind) : undefined;

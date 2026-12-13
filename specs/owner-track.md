@@ -69,6 +69,7 @@ Steps 1–6 below are for going Live with real customers. Start step 5 early any
 - [ ] Save the bot token in the password manager
 - [ ] In BotFather, set the description, about text and profile picture (`/setdescription`, `/setabouttext`, `/setuserpic`)
 - [ ] Optionally a second bot for testing (e.g. `contentbee_test_bot`)
+- [ ] For B9's live check: put `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` and a random `TELEGRAM_WEBHOOK_SECRET` (24+ letters, digits, `_` or `-`) in `.env` (never in chat or git). Claude then runs the API behind an https tunnel and registers the webhook with `pnpm --filter @contentbee/api telegram:webhook <https origin>`
 
 ## 9. Payment provider (B0 result: apply to both)
 Your company is in Bangladesh. Stripe does not accept Bangladesh-registered businesses, so apply to **both** of these and tell Claude which one approves you first (B11 builds for that one):

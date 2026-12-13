@@ -17,6 +17,8 @@ export const REDACT_PATHS = [
   "*.apiKey",
   "*.secret",
   "*.clientSecret",
+  "*.webhookSecret",
+  "*.botToken",
   "*.encryptedToken",
   "*.ciphertext",
   "password",

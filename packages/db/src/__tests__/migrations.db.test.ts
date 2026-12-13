@@ -36,7 +36,10 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0005_telegram_bot"]);
+    expect((await c.query("select 1 from information_schema.columns where table_name = 'telegram_links' and column_name = 'reports_sent'")).rowCount).toBe(0);
+    expect((await c.query("select 1 from pg_indexes where indexname = 'telegram_messages_chat_at_idx'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0004_meta_accounts"]);
     expect((await c.query("select 1 from information_schema.tables where table_name = 'platform_data_requests'")).rowCount).toBe(0);
     expect((await c.query("select 1 from information_schema.columns where table_name = 'social_accounts' and column_name = 'platform_user_id'")).rowCount).toBe(0);

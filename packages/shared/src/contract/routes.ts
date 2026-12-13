@@ -13,6 +13,9 @@ import {
   OAuthCandidateSchema,
   PublishJobSchema,
   PublishNowOutSchema,
+  TelegramLinkCodeSchema,
+  TelegramMessageSchema,
+  TelegramStatusSchema,
   RetryInputSchema,
   SocialAccountSchema,
   AnalysePhotoInputSchema,
@@ -350,3 +353,18 @@ export const publishingRoutes = [
 ] as const;
 
 export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes];
+
+/* B9: Telegram. Each person links their own chat (a one-time code sent to the bot); the chat log and the test message
+   are the caller's own. Taps and typed messages arrive at the bot webhook (POST /v1/webhooks/telegram, outside this
+   table: Telegram signs it with the secret token, not a session). */
+export const telegramRoutes = [
+  defineRoute({ id: "telegram.status", area: "telegram", method: "GET", path: "/v1/telegram/status", access: "member", out: TelegramStatusSchema, errors: [...U] }),
+  /** A new one-time code (10 minutes; older unused ones of the caller stop working). `invalid` when the bot isn't set up. */
+  defineRoute({ id: "telegram.linkCode", area: "telegram", method: "POST", path: "/v1/telegram/link-code", access: "member", out: TelegramLinkCodeSchema, errors: [...U, "invalid", "rate_limited"], limit: { max: 10, window: "10 minutes" } }),
+  /** What the bot sent the caller and what they answered, oldest first (the last 200). Empty when not linked. */
+  defineRoute({ id: "telegram.messages", area: "telegram", method: "GET", path: "/v1/telegram/messages", access: "member", out: z.array(TelegramMessageSchema), errors: [...U] }),
+  /** "Send me a test message": the bot greets the caller's chat. `invalid` when not linked. */
+  defineRoute({ id: "telegram.test", area: "telegram", method: "POST", path: "/v1/telegram/test", access: "member", out: z.object({ sent: z.boolean() }), errors: [...U, "invalid", "rate_limited"], limit: { max: 5, window: "10 minutes" } }),
+] as const;
+
+export const b9Routes: readonly RouteDef[] = [...telegramRoutes];

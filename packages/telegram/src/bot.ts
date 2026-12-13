@@ -1,0 +1,212 @@
+/* The bot's outgoing side (B9): who gets a message, writing it to the chat log, and sending it. Messages are stored
+   first (inside the workspace's transaction), then sent after it commits; a failed send never undoes the change that
+   caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
+   "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
+   the worker (reports). */
+import { notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import type { Clock } from "@contentbee/config";
+import type { Notice, Notifier } from "@contentbee/engine";
+import { markets } from "@contentbee/shared/markets/registry";
+import { registry } from "@contentbee/shared/platforms/registry";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { mergeNotify } from "@contentbee/shared/rules/notify";
+import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
+import { regionOfStored } from "@contentbee/shared/rules/region-guess";
+import { can } from "@contentbee/shared/rules/roles";
+import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
+import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
+import { TelegramError, type BotClient, type Photo } from "./client";
+import { keyboard, textWithLink } from "./render";
+
+export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
+
+/** Reads stored files (the object store) so a post's photo can go with its preview. */
+export type Files = { get(key: string): Promise<Buffer | null> };
+
+export type BotDeps = {
+  db: Db;
+  clock: Clock;
+  client: BotClient;
+  /** Links in messages point here ("Open in app"). */
+  appOrigin: string;
+  files?: Files;
+  log?: Log;
+};
+
+const quiet: Log = { info: () => {}, warn: () => {}, error: () => {} };
+
+/** A linked chat: the member, their role and chat. */
+export type Chat = { linkId: string; memberId: string; role: string; chatId: number };
+
+/** A stored message waiting to be sent after the transaction commits. */
+export type Outgoing = { workspaceId: string; id: string; chat: Chat; text: string; buttons: TelegramButton[] | null; link: { href: string; label: string } | null; silent: boolean; photo?: Photo };
+
+/** The workspace's formatter and the post facts a message needs. */
+export type Place = { s: ScopedTx; fmt: RegionFmt; nowWall: WallTime; tz: string; defaultLanguage: string; captionLanguages: string[]; name: string };
+
+export async function place(s: ScopedTx, clock: Clock): Promise<Place> {
+  const w = await workspacesRepo.getCurrent(s);
+  if (!w) throw new Error("telegram: the workspace is gone");
+  const region = regionOfStored(w, markets.regions());
+  const nowWall = instantToWallTime(clock.now(), region.timezone);
+  const captions = w.captionLanguages.length ? w.captionLanguages : ["en"];
+  return {
+    s,
+    fmt: regionFmt(region, nowWall),
+    nowWall,
+    tz: region.timezone,
+    defaultLanguage: w.defaultLanguage && captions.includes(w.defaultLanguage) ? w.defaultLanguage : captions[0],
+    captionLanguages: captions,
+    name: w.name,
+  };
+}
+
+export const platformNames = (ids: string[]) => ids.map((p) => (registry.has(p) ? registry.manifest(p).name : p)).join(" and ");
+
+/** "HH:mm" inside [from, to) on a 24-hour clock, across midnight when from > to. */
+export function inQuietHours(hhmm: string, q: { on: boolean; from: string; to: string }): boolean {
+  if (!q.on || q.from === q.to) return false;
+  return q.from < q.to ? hhmm >= q.from && hhmm < q.to : hhmm >= q.from || hhmm < q.to;
+}
+
+export class Bot implements Notifier {
+  readonly log: Log;
+  constructor(readonly d: BotDeps) {
+    this.log = d.log ?? quiet;
+  }
+
+  /* ---------- writing to the chat log (inside a workspace transaction) ---------- */
+
+  /** Stores one bot message for a chat and returns it for sending. Silent in the member's quiet hours. */
+  async say(
+    p: Place,
+    chat: Chat,
+    m: { kind?: "bot" | "preview" | "system"; text: string; postId?: string | null; linkPostId?: string | null; buttons?: TelegramButton[] | null; link?: { href: string; label: string } | null; undo?: Record<string, string> | null; imageSeed?: number | null; imageMediaId?: string | null; send?: string; photo?: Photo },
+  ): Promise<Outgoing> {
+    const row = await telegramRepo.addMessage(p.s, {
+      memberId: chat.memberId,
+      chatId: chat.chatId,
+      direction: "out",
+      kind: m.kind ?? "bot",
+      text: m.text,
+      postId: m.postId ?? null,
+      linkPostId: m.linkPostId ?? null,
+      link: m.link ?? null,
+      buttons: m.buttons ?? null,
+      undo: m.undo ?? null,
+      imageSeed: m.imageSeed ?? null,
+      imageMediaId: m.imageMediaId ?? null,
+      at: this.d.clock.now(),
+    });
+    const prefs = await prefsRepo.get(p.s, chat.memberId);
+    const silent = !!prefs && inQuietHours(p.nowWall.slice(11, 16), { on: prefs.quietOn, from: prefs.quietFrom ?? "23:00", to: prefs.quietTo ?? "08:00" });
+    return { workspaceId: p.s.workspaceId, id: row.id, chat, text: m.send ?? m.text, buttons: m.buttons ?? null, link: m.link ?? null, silent, ...(m.photo ? { photo: m.photo } : {}) };
+  }
+
+  /** Stores a message the person sent (the web log shows both sides). */
+  async heard(p: Place, chat: Chat, text: string, postId: string | null = null) {
+    await telegramRepo.addMessage(p.s, { memberId: chat.memberId, chatId: chat.chatId, direction: "in", kind: "me", text: text.slice(0, 4000), postId, at: this.d.clock.now() });
+  }
+
+  /* ---------- sending (after the commit) ---------- */
+
+  /** Sends stored messages in order. A blocked chat is unlinked; other failures are logged (the log keeps the row). */
+  async deliver(out: Outgoing[]): Promise<void> {
+    for (const o of out) {
+      try {
+        const sent = await this.d.client.send({ chatId: o.chat.chatId, text: textWithLink(o.text, o.link, this.d.appOrigin), buttons: keyboard(o.id, o.buttons, o.chat.role, o.link, this.d.appOrigin), silent: o.silent, ...(o.photo ? { photo: o.photo } : {}) });
+        await withWorkspace(this.d.db, o.workspaceId, (s) => telegramRepo.setTgMessageId(s, o.id, sent.messageId));
+      } catch (err) {
+        if (err instanceof TelegramError && err.blocked) await this.chatGone(o.workspaceId, o.chat).catch((e) => this.log.error({ err: e }, "telegram: could not unlink a blocked chat"));
+        else this.log.warn({ err, workspaceId: o.workspaceId }, "telegram: message not sent");
+      }
+    }
+  }
+
+  private async chatGone(workspaceId: string, chat: Chat) {
+    await withWorkspace(this.d.db, workspaceId, async (s) => {
+      if (!(await telegramRepo.revoke(s, chat.linkId, this.d.clock.now()))) return;
+      await notificationsRepo.add(s, { kind: "telegram_stopped", memberId: chat.memberId, text: "Telegram stopped: the bot was blocked or the chat was deleted. Link it again on the Telegram page.", link: "/app/telegram", at: this.d.clock.now() });
+    });
+  }
+
+  /* ---------- who gets what ---------- */
+
+  /** Linked chats of active members whose alert `key` is on for Telegram (and, with `access`, whose role allows it). */
+  async chatsFor(s: ScopedTx, key: string, access?: "approve" | "edit" | "publish"): Promise<Chat[]> {
+    const links = await telegramRepo.activeLinks(s);
+    const out: Chat[] = [];
+    for (const l of links) {
+      if (access && !can(l.role as Role, access)) continue;
+      const prefs = await prefsRepo.get(s, l.memberId);
+      if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0])[key]?.telegram) continue;
+      out.push({ linkId: l.id, memberId: l.memberId, role: l.role, chatId: l.tgChatId });
+    }
+    return out;
+  }
+
+  /** The post's first image, sent with its preview. */
+  async photoOf(s: ScopedTx, postId: string): Promise<{ photo?: Photo; mediaId?: string }> {
+    if (!this.d.files) return {};
+    const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
+    const img = media.find((m) => m.kind !== "video" && m.status === "ready");
+    if (!img) return {};
+    const bytes = await this.d.files.get(img.storageKey).catch(() => null);
+    return bytes ? { photo: { bytes, mime: img.mime, name: img.name || "post.jpg" }, mediaId: img.id } : { mediaId: img.id };
+  }
+
+  /** A post's preview for one chat: title, caption and the line with platforms, time and quality. */
+  async preview(p: Place, chat: Chat, postId: string, line?: string, imageSeed?: number | null): Promise<Outgoing | null> {
+    const post = await postsRepo.get(p.s, postId);
+    if (!post) return null;
+    const when = post.scheduledAt ? p.fmt.when(instantToWallTime(post.scheduledAt, p.tz)) : "no time yet";
+    const platforms = post.versions.map((v) => v.platform);
+    const text = line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`;
+    const caption = ((post.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
+    const { photo, mediaId } = await this.photoOf(p.s, postId);
+    return this.say(p, chat, { kind: "preview", text, postId, buttons: APPROVE_BUTTONS, imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}`.trim(), ...(photo ? { photo } : {}) });
+  }
+
+  /* ---------- notices (Notifier) ---------- */
+
+  async notify(workspaceId: string, n: Notice): Promise<void> {
+    const out = await withWorkspace(this.d.db, workspaceId, async (s): Promise<Outgoing[]> => {
+      const p = await place(s, this.d.clock);
+      const res: Outgoing[] = [];
+      if (n.kind === "approval_waiting") {
+        const post = await postsRepo.get(s, n.postId);
+        if (!post || post.status !== "review") return [];
+        for (const c of await this.chatsFor(s, "approval_waiting", "approve")) {
+          const o = await this.preview(p, c, n.postId);
+          if (o) res.push(o);
+        }
+      }
+      if (n.kind === "published") {
+        const post = await postsRepo.get(s, n.postId);
+        if (!post) return [];
+        const names = platformNames(post.versions.map((v) => v.platform));
+        for (const c of await this.chatsFor(s, "published")) {
+          res.push(await this.say(p, c, { text: `✅ Published on ${names}: “${post.title}”.`, linkPostId: post.id, link: { href: "/app/queue?tab=published", label: "See it in the queue" } }));
+        }
+      }
+      if (n.kind === "publish_failed") {
+        const post = await postsRepo.get(s, n.postId);
+        if (!post) return [];
+        const names = platformNames(post.versions.map((v) => v.platform));
+        const buttons: TelegramButton[] = [{ label: "🔁 Retry now", action: "retry" }, { label: "✏️ Edit", action: "edit" }];
+        for (const c of await this.chatsFor(s, "publish_failed")) {
+          res.push(await this.say(p, c, { text: `⚠️ “${post.title}” didn't post on ${names}. ${post.failReason ?? ""}`.trim(), postId: post.id, buttons, link: { href: "/app/queue?tab=failed", label: "Open the queue" } }));
+        }
+      }
+      if (n.kind === "reconnect") {
+        const name = platformNames([n.platform]);
+        const text = n.daysLeft
+          ? `🔑 Your ${name} login ends in ${n.daysLeft} day${n.daysLeft === 1 ? "" : "s"}. Reconnect it so posts keep going out. It opens the official login page; we never see your password.`
+          : `🔑 ${name} needs a new login. Posts for it wait until you reconnect. It opens the official login page; we never see your password.`;
+        for (const c of await this.chatsFor(s, "reconnect")) res.push(await this.say(p, c, { text, link: { href: "/app/accounts", label: "Reconnect" } }));
+      }
+      return res;
+    });
+    await this.deliver(out);
+  }
+}

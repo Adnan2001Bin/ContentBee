@@ -1015,6 +1015,8 @@ export const telegramLinks = pgTable(
     tgChatId: bigint({ mode: "number" }).notNull(),
     verifiedAt: tstz().notNull().defaultNow(),
     revokedAt: tstz(),
+    /** The last report sent to this chat, per kind: `{daily: "2026-12-13", weekly: "2026-12-07"}` (B9, sent once). */
+    reportsSent: jsonb().notNull().default({}),
   },
   (t) => [
     uniqueIndex("telegram_links_ws_member_active_key").on(t.workspaceId, t.memberId).where(sql`revoked_at is null`),
@@ -1047,6 +1049,7 @@ export const telegramMessages = pgTable(
   },
   (t) => [
     index("telegram_messages_ws_at_idx").on(t.workspaceId, t.at),
+    index("telegram_messages_chat_at_idx").on(t.chatId, t.at),
     memberFk("telegram_messages_member_fk", t.workspaceId, t.memberId),
     postFk("telegram_messages_post_fk", t.workspaceId, t.postId).onDelete("set null"),
     postFk("telegram_messages_link_post_fk", t.workspaceId, t.linkPostId).onDelete("set null"),

@@ -1,0 +1,432 @@
+/* B9 on the real API with a fake Bot API: the webhook secret, update dedupe, linking by code (expired, reused, wrong,
+   too many tries), unlinked chats, notices by role and alert setting, every button through the same services as the
+   app (approve, reject with a reason, edit + typed change + undo, new image, change time, retry), repeated and
+   simultaneous taps, roles on Telegram, unlinking in the app, a blocked bot, the chat log, the test message, and the
+   daily and weekly reports. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { auditRepo, notificationsRepo, prefsRepo, schema, withWorkspace } from "@contentbee/db";
+import { makeAccount, makePost } from "@contentbee/db/testing";
+import { ContentItemSchema, TelegramLinkCodeSchema, TelegramMessageSchema, TelegramStatusSchema } from "@contentbee/shared/contract";
+import { reportsTick, type InlineButton } from "@contentbee/telegram";
+import { eq } from "drizzle-orm";
+import { resetLinkTries } from "../telegram/handle";
+import { Agent, makeHarness, signUp, teamWorkspace, TG_BOT, TG_SECRET, type Harness, type Role } from "../testing/harness";
+
+const run = process.env.TEST_INFRA === "1";
+const TOMORROW = "2026-04-07T18:00";
+const draft = (over: Record<string, unknown> = {}) => ({ title: "Spring hello", platforms: ["facebook", "instagram"], versions: {}, scheduledAt: TOMORROW, ...over });
+
+describe.skipIf(!run)("Telegram bot (B9)", () => {
+  let h: Harness;
+  let people: Record<Role, Awaited<ReturnType<typeof signUp>>>;
+  let updateId = 1;
+  let tgUser = 7000;
+  beforeAll(async () => {
+    h = await makeHarness({ telegram: true });
+    people = { owner: await signUp(h.app, { name: "Olive Owner" }), editor: await signUp(h.app, { name: "Ed Editor" }), approver: await signUp(h.app, { name: "Ann Approver" }), viewer: await signUp(h.app, { name: "Vic Viewer" }) };
+  });
+  afterAll(async () => h?.close());
+
+  const team = async () => {
+    const t = await teamWorkspace(h.db.db, people, { planId: "growth", timezone: "UTC" });
+    const as = (role: Role) => {
+      const a = new Agent(h.app);
+      a.cookies = new Map(people[role].agent.cookies);
+      a.workspace = t.ws.id;
+      return a;
+    };
+    // each role gets its own Telegram user and private chat in this workspace
+    const base = (tgUser += 10);
+    const chat = { owner: base + 1, editor: base + 2, approver: base + 3, viewer: base + 4 } as Record<Role, number>;
+    return { ...t, as, chat };
+  };
+  type Team = Awaited<ReturnType<typeof team>>;
+
+  const webhook = (body: unknown, secret: string | null = TG_SECRET) =>
+    h.app.inject({ method: "POST", url: "/v1/webhooks/telegram", headers: secret ? { "x-telegram-bot-api-secret-token": secret } : {}, payload: body as object });
+  const say = (chatId: number, text: string, from = chatId) => webhook({ update_id: updateId++, message: { message_id: updateId, chat: { id: chatId, type: "private" }, from: { id: from, first_name: "T" }, text } });
+  const audits = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => auditRepo.list(s))).map((e) => ({ what: (e.detail as { what: string }).what, via: e.via }));
+  const lastText = (chatId: number) => h.tg.to(chatId).at(-1)?.text ?? "";
+
+  async function link(t: Team, role: Role) {
+    const c = await t.as(role).post("/v1/telegram/link-code");
+    expect(c.statusCode, c.body).toBe(200);
+    const code = TelegramLinkCodeSchema.parse(c.json());
+    expect(code.bot).toBe(TG_BOT);
+    expect(code.url).toBe(`https://t.me/${TG_BOT}?start=${code.code}`);
+    expect((await say(t.chat[role], `/start ${code.code}`)).statusCode).toBe(200);
+    expect(lastText(t.chat[role]) + h.tg.to(t.chat[role]).map((m) => m.text).join("\n")).toMatch(/Linked to/);
+    return code.code;
+  }
+
+  /** The button with this label in the newest message to the chat that has it; taps it as `from`. */
+  async function tap(chatId: number, label: string | RegExp, from = chatId) {
+    const msgs = [...h.tg.to(chatId)].reverse();
+    for (const m of msgs) {
+      const b = (m.buttons ?? []).flat().find((x): x is Extract<InlineButton, { callback_data: string }> => "callback_data" in x && (typeof label === "string" ? x.text === label : label.test(x.text)));
+      if (b) return tapData(chatId, m.messageId, b.callback_data, from);
+    }
+    throw new Error(`no button ${label} in chat ${chatId}`);
+  }
+  const answers: string[] = [];
+  async function tapData(chatId: number, messageId: number, data: string, from = chatId) {
+    const id = `cb${updateId}`;
+    const res = await webhook({ update_id: updateId++, callback_query: { id, from: { id: from }, message: { message_id: messageId, chat: { id: chatId, type: "private" } }, data } });
+    expect(res.statusCode).toBe(200);
+    const a = h.tg.answers.find((x) => x.id === id)?.text ?? "";
+    answers.push(a);
+    return a;
+  }
+  /** Runs the worker's queue for this workspace only (other tests share the database). */
+  const work = async (ws: string) => {
+    const mine = h.engine.queue.published.filter((p) => p.ref.workspaceId === ws);
+    h.engine.queue.published.length = 0;
+    h.engine.queue.published.push(...mine);
+    return h.engine.runAll(20, ws);
+  };
+  const buttonsOf = (chatId: number) => (h.tg.to(chatId).at(-1)?.buttons ?? []).flat().map((b) => b.text);
+
+  async function reviewPost(t: Team, caption = "Fresh linen for warm days.") {
+    const a = t.as("editor");
+    const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
+    const versions = { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: caption }, hashtags: [], ratio: "4:5" } };
+    expect((await a.put(`/v1/posts/${made.id}`, draft({ versions }))).statusCode).toBe(200);
+    const sent = await a.post(`/v1/posts/${made.id}/submit`, draft({ versions }));
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.json().status).toBe("review");
+    return ContentItemSchema.parse(sent.json());
+  }
+  const post = async (t: Team, id: string) => ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${id}`)).json());
+
+  describe("the webhook", () => {
+    it("refuses a missing or wrong secret and answers each update id once", async () => {
+      expect((await webhook({ update_id: 1 }, null)).statusCode).toBe(403);
+      expect((await webhook({ update_id: 1 }, "x".repeat(40))).statusCode).toBe(403);
+      const u = { update_id: 900001, message: { message_id: 1, chat: { id: 5555, type: "private" }, from: { id: 5555 }, text: "hello" } };
+      expect((await webhook(u)).json()).toEqual({ ok: true });
+      expect((await webhook(u)).json()).toEqual({ ok: true, duplicate: true });
+      expect(h.tg.to(5555)).toHaveLength(1); // the second delivery did nothing
+    });
+
+    it("an unlinked chat only gets the linking instructions; a group gets told to use a private chat", async () => {
+      await say(5601, "approve everything");
+      expect(lastText(5601)).toMatch(/send me the code/);
+      await say(5601, "/start");
+      expect(lastText(5601)).toMatch(/send me the code/);
+      await webhook({ update_id: updateId++, message: { message_id: 2, chat: { id: -100, type: "group" }, from: { id: 5601 }, text: "hi" } });
+      expect(lastText(-100)).toMatch(/private chat/);
+    });
+
+    it("without a bot configured, linking and the webhook answer that Telegram is off", async () => {
+      const off = await makeHarness();
+      try {
+        const p = await signUp(off.app);
+        expect((await p.agent.post("/v1/telegram/link-code")).statusCode).toBe(422);
+        expect(TelegramStatusSchema.parse((await p.agent.get("/v1/telegram/status")).json())).toEqual({ linked: false, bot: null });
+        expect((await off.app.inject({ method: "POST", url: "/v1/webhooks/telegram", headers: { "x-telegram-bot-api-secret-token": TG_SECRET }, payload: { update_id: 1 } })).statusCode).toBe(404);
+      } finally {
+        await off.close();
+      }
+    });
+  });
+
+  describe("linking by code", () => {
+    it("links the member's chat once; a used, expired or wrong code fails; the app shows it linked", async () => {
+      resetLinkTries();
+      const t = await team();
+      expect(TelegramStatusSchema.parse((await t.as("approver").get("/v1/telegram/status")).json())).toEqual({ linked: false, bot: TG_BOT });
+      expect((await t.as("approver").get("/v1/telegram/messages")).json()).toEqual([]);
+      const code = await link(t, "approver");
+      expect(TelegramStatusSchema.parse((await t.as("approver").get("/v1/telegram/status")).json()).linked).toBe(true);
+      const members = (await t.as("owner").get("/v1/members")).json() as { id: string; telegramLinked: boolean }[];
+      expect(members.find((m) => m.id === t.members.approver)?.telegramLinked).toBe(true);
+      expect(await audits(t.ws.id)).toContainEqual({ what: "Linked Telegram", via: "telegram" });
+
+      // the same code again (another chat) does nothing
+      await say(t.chat.viewer, code);
+      expect(lastText(t.chat.viewer)).toMatch(/didn't work/);
+      // an expired one
+      const late = TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json());
+      h.clock.tick(11 * 60_000);
+      await say(t.chat.viewer, late.code.toLowerCase().replace("-", " "));
+      expect(lastText(t.chat.viewer)).toMatch(/didn't work/);
+      h.clock.tick(-11 * 60_000);
+      // a new code replaces the older unused one
+      const first = TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json());
+      const second = TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json());
+      await say(t.chat.viewer, first.code);
+      expect(lastText(t.chat.viewer)).toMatch(/didn't work/);
+      await say(t.chat.viewer, `/start ${second.code}`);
+      expect(lastText(t.chat.viewer)).toMatch(/Linked to .* \(Viewer\)/);
+      // only the hash is stored
+      const rows = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.telegramLinkCodes));
+      expect(JSON.stringify(rows)).not.toContain(second.code);
+    });
+
+    it("stops a chat after 5 wrong codes in 10 minutes", async () => {
+      resetLinkTries();
+      for (let i = 0; i < 6; i++) await say(5701, "BEE-ZZZZZZ");
+      expect(lastText(5701)).toMatch(/Too many codes/);
+    });
+
+    it("linking shows the posts already waiting to someone who approves", async () => {
+      resetLinkTries();
+      const t = await team();
+      const p = await reviewPost(t);
+      await link(t, "owner");
+      const preview = h.tg.to(t.chat.owner).find((m) => m.text.includes(p.title));
+      expect(preview?.text).toMatch(/Quality \d+\/100/);
+      expect(buttonsOf(t.chat.owner)).toEqual(["✅ Approve", "✏️ Edit", "❌ Reject", "🖼 New image", "🕒 Change time"]);
+    });
+  });
+
+  describe("notices and buttons", () => {
+    it("a post sent for approval goes to linked people who approve (by alert setting), never to editors or viewers", async () => {
+      resetLinkTries();
+      const t = await team();
+      for (const r of ["owner", "editor", "approver", "viewer"] as Role[]) await link(t, r);
+      await t.as("owner").put("/v1/settings/notify", { key: "approval_waiting", channel: "telegram", on: false });
+      h.tg.clear();
+      const p = await reviewPost(t);
+      expect(h.tg.to(t.chat.approver).map((m) => m.text).join()).toContain(p.title);
+      expect(buttonsOf(t.chat.approver)).toEqual(["✅ Approve", "❌ Reject"]); // an approver can't edit
+      expect(h.tg.to(t.chat.owner)).toHaveLength(0); // turned off
+      expect(h.tg.to(t.chat.editor)).toHaveLength(0);
+      expect(h.tg.to(t.chat.viewer)).toHaveLength(0);
+    });
+
+    it("✅ Approve approves the post in the app (audit via Telegram); a second tap is told it was already answered", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      await link(t, "owner");
+      const p = await reviewPost(t);
+      expect(await tap(t.chat.approver, "✅ Approve")).toBe("✅ Approved by you");
+      expect((await post(t, p.id)).status).toBe("scheduled");
+      expect(lastText(t.chat.approver)).toMatch(/will publish .* on Facebook and Instagram/);
+      expect(await audits(t.ws.id)).toContainEqual({ what: `Approved “${p.title}”`, via: "telegram" });
+      const approvals = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.approvals).where(eq(schema.approvals.postId, p.id)));
+      expect(approvals).toMatchObject([{ action: "approve", via: "telegram", memberId: t.members.approver }]);
+      // the same button again, and the owner's copy of the preview (closed for them)
+      expect(await tap(t.chat.approver, "✅ Approve")).toBe("That was already answered.");
+      expect(await tap(t.chat.owner, "✅ Approve")).toBe("That was already answered.");
+      expect(h.tg.cleared.some((c) => c.chatId === t.chat.owner)).toBe(true);
+      // the web log shows it
+      const log = (await t.as("approver").get("/v1/telegram/messages")).json().map((m: unknown) => TelegramMessageSchema.parse(m));
+      expect(log.find((m: { kind: string; postId?: string }) => m.kind === "preview" && m.postId === p.id)?.done).toMatchObject({ tone: "ok", text: "✅ Approved by you" });
+    });
+
+    it("taps at the same moment approve once", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      const p = await reviewPost(t);
+      const m = h.tg.to(t.chat.approver).find((x) => x.text.includes(p.title))!;
+      const data = (m.buttons![0][0] as { callback_data: string }).callback_data;
+      const both = await Promise.all([tapData(t.chat.approver, m.messageId, data), tapData(t.chat.approver, m.messageId, data)]);
+      expect(both.sort()).toEqual(["That was already answered.", "✅ Approved by you"]);
+      const approvals = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.approvals).where(eq(schema.approvals.postId, p.id)));
+      expect(approvals).toHaveLength(1);
+    });
+
+    it("approved in the app first: the Telegram button says so", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      const p = await reviewPost(t);
+      await t.as("owner").post(`/v1/posts/${p.id}/approve`, {});
+      expect(await tap(t.chat.approver, "✅ Approve")).toMatch(/isn't waiting|not waiting|can't/i);
+    });
+
+    it("❌ Reject asks why, then sends the post back with the reason", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      const p = await reviewPost(t);
+      await tap(t.chat.approver, "❌ Reject");
+      expect(lastText(t.chat.approver)).toMatch(/What was wrong/);
+      await tap(t.chat.approver, "• Tone");
+      expect(await post(t, p.id)).toMatchObject({ status: "draft", changesRequested: true, note: "Tone" });
+      expect(await audits(t.ws.id)).toContainEqual({ what: `Sent back “${p.title}”: Tone`, via: "telegram" });
+    });
+
+    it("roles hold on Telegram: a forged Edit tap from an approver, typed changes from an approver, a viewer's tap", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      await link(t, "owner");
+      const p = await reviewPost(t);
+      // the approver's keyboard has no Edit, so forge the tap with the owner preview's Edit index on the approver's message
+      const m = h.tg.to(t.chat.approver).find((x) => x.text.includes(p.title))!;
+      const approveData = (m.buttons![0][0] as { callback_data: string }).callback_data;
+      const editData = approveData.replace(/:\d+$/, ":1");
+      expect(await tapData(t.chat.approver, m.messageId, editData)).toMatch(/As approver you can't do that/);
+      await say(t.chat.approver, "make it shorter");
+      expect(lastText(t.chat.approver)).toMatch(/can approve or reject, but not change posts/);
+      expect((await post(t, p.id)).captions.en).toBe("Fresh linen for warm days.");
+      // someone else's message from another chat: refused
+      const ownerMsg = h.tg.to(t.chat.owner).find((x) => x.text.includes(p.title))!;
+      expect(await tapData(t.chat.approver, ownerMsg.messageId, (ownerMsg.buttons![0][0] as { callback_data: string }).callback_data)).toBe("That button no longer works.");
+      // the owner can do everything
+      expect(await tap(t.chat.owner, "✅ Approve")).toBe("✅ Approved by you");
+    });
+
+    it("✏️ Edit + a typed change saves a new caption; ↩️ Undo puts it back; a typed time moves the post", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      const p = await reviewPost(t, "Fresh linen for warm days. Soft, light and made to last all summer long.");
+      await tap(t.chat.owner, "✏️ Edit");
+      expect(lastText(t.chat.owner)).toMatch(/Tell me what to change/);
+      await say(t.chat.owner, "make it shorter");
+      const changed = await post(t, p.id);
+      expect(changed.captions.en).not.toBe(p.captions.en);
+      expect(changed.status).toBe("review");
+      expect(lastText(t.chat.owner)).toMatch(/shorter version/);
+      expect(buttonsOf(t.chat.owner)).toEqual(["✅ Approve", "↩️ Undo", "✏️ Edit again"]);
+      await tap(t.chat.owner, "↩️ Undo");
+      expect((await post(t, p.id)).captions.en).toBe(p.captions.en);
+
+      await say(t.chat.owner, "post it at 9 pm instead");
+      expect((await post(t, p.id)).scheduledAt).toBe("2026-04-07T21:00");
+      expect(lastText(t.chat.owner)).toMatch(/Moved/);
+      await tap(t.chat.owner, /^↩️ Keep/);
+      expect((await post(t, p.id)).scheduledAt).toBe(TOMORROW);
+
+      // a language the workspace doesn't write in
+      await say(t.chat.owner, "write it in Spanish");
+      expect(lastText(t.chat.owner)).toMatch(/isn't one of your caption languages/);
+      const asked = (await audits(t.ws.id)).filter((a) => a.via === "telegram" && a.what.startsWith("Asked for a change"));
+      expect(asked.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("🕒 Change time offers times ahead and moves the post; 🖼 New image sends a new preview", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      const p = await reviewPost(t);
+      await tap(t.chat.owner, "🕒 Change time");
+      const options = buttonsOf(t.chat.owner);
+      expect(options.length).toBeGreaterThan(0);
+      expect(options[0]).toMatch(/^⭐ .*\(best\)$/);
+      await tap(t.chat.owner, options[0]);
+      expect((await post(t, p.id)).scheduledAt).not.toBe(TOMORROW);
+      // the preview was answered by "Change time": a new post for the image
+      expect(await tap(t.chat.owner, "🖼 New image")).toBe("That was already answered.");
+      const q = await reviewPost(t);
+      await tap(t.chat.owner, "🖼 New image");
+      expect(lastText(t.chat.owner)).toMatch(/New image · same product/);
+      expect((await post(t, q.id)).imageSeed).toBe(1);
+      expect(buttonsOf(t.chat.owner)[0]).toBe("✅ Approve"); // the new preview can be approved
+    });
+
+    it("published and failed posts are announced by the engine; 🔁 Retry needs the owner", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      await link(t, "editor");
+      await makeAccount(h.db.db, t.ws.id, "facebook", { status: "connected", tokenExpiresAt: new Date("2026-06-01T00:00:00Z") });
+      const p = await makePost(h.db.db, t.ws.id, "scheduled", { platforms: ["facebook"], scheduledAt: new Date("2026-04-07T18:00:00Z") });
+      h.tg.clear();
+      const now = await t.as("owner").post(`/v1/posts/${p.id}/publish-now`, {}, { headers: { "idempotency-key": `tg-${p.id}` } });
+      expect(now.statusCode, now.body).toBe(200);
+      await work(t.ws.id);
+      expect(lastText(t.chat.owner).startsWith(`✅ Published on Facebook: “${p.title}”.`)).toBe(true);
+      expect(lastText(t.chat.editor).startsWith(`✅ Published on Facebook: “${p.title}”.`)).toBe(true);
+
+      // a failed post: the editor may edit it, only the owner may retry
+      const failed = await makePost(h.db.db, t.ws.id, "failed", { platforms: ["facebook"], failReason: "The platform said no." });
+      h.tg.clear();
+      await h.bot!.notify(t.ws.id, { kind: "publish_failed", postId: failed.id });
+      expect(lastText(t.chat.owner)).toMatch(/didn't post on Facebook\. The platform said no\./);
+      expect(buttonsOf(t.chat.owner)).toEqual(["🔁 Retry now", "✏️ Edit"]);
+      expect(buttonsOf(t.chat.editor)).toEqual(["✏️ Edit"]);
+      const m = h.tg.to(t.chat.editor).at(-1)!;
+      const edit = (m.buttons![0][0] as { callback_data: string }).callback_data;
+      expect(await tapData(t.chat.editor, m.messageId, edit.replace(/:\d+$/, ":0"))).toMatch(/As editor you can't do that/);
+      expect(await tap(t.chat.owner, "🔁 Retry now")).toMatch(/Nothing failed on this post any more/); // no failed job behind this one
+
+      // a login ending in 7 days and an ended one
+      h.tg.clear();
+      await h.bot!.notify(t.ws.id, { kind: "reconnect", platform: "instagram", daysLeft: 7 });
+      await h.bot!.notify(t.ws.id, { kind: "reconnect", platform: "instagram" });
+      expect(h.tg.to(t.chat.owner).map((x) => x.text)).toEqual([expect.stringMatching(/Instagram login ends in 7 days/), expect.stringMatching(/Instagram needs a new login/)]);
+      // http in tests, so the link is a line in the text, not a button
+      expect(lastText(t.chat.owner)).toContain("Reconnect: http://app.test/app/accounts");
+    });
+
+    it("unlinking in the app ends the chat's powers at once", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      const p = await reviewPost(t);
+      expect((await t.as("approver").del(`/v1/members/${t.members.approver}/telegram`)).statusCode).toBe(200);
+      expect(await tap(t.chat.approver, "✅ Approve")).toMatch(/isn't linked any more/);
+      expect((await post(t, p.id)).status).toBe("review");
+      await say(t.chat.approver, "make it shorter");
+      expect(lastText(t.chat.approver)).toMatch(/send me the code/);
+    });
+
+    it("a removed member's chat can do nothing", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      const p = await reviewPost(t);
+      expect((await t.as("owner").del(`/v1/members/${t.members.approver}`)).statusCode).toBe(200);
+      expect(await tap(t.chat.approver, "✅ Approve")).toMatch(/isn't linked any more/);
+      expect((await post(t, p.id)).status).toBe("review");
+    });
+
+    it("a chat that blocked the bot is unlinked and the member gets an in-app notice", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      h.tg.failNext(403);
+      await reviewPost(t);
+      expect(TelegramStatusSchema.parse((await t.as("approver").get("/v1/telegram/status")).json()).linked).toBe(false);
+      const notes = await withWorkspace(h.db.db, t.ws.id, (s) => notificationsRepo.list(s, 10, t.members.approver));
+      expect(notes[0]).toMatchObject({ kind: "telegram_stopped", memberId: t.members.approver });
+    });
+
+    it("quiet hours send silently", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "approver");
+      await withWorkspace(h.db.db, t.ws.id, (s) => prefsRepo.upsert(s, t.members.approver, { quietOn: true, quietFrom: "14:00", quietTo: "16:00" }));
+      await reviewPost(t);
+      expect(h.tg.to(t.chat.approver).at(-1)?.silent).toBe(true);
+    });
+
+    it("the test message and the chat log", async () => {
+      resetLinkTries();
+      const t = await team();
+      expect((await t.as("editor").post("/v1/telegram/test")).statusCode).toBe(422);
+      await link(t, "editor");
+      expect((await t.as("editor").post("/v1/telegram/test")).json()).toEqual({ sent: true });
+      expect(lastText(t.chat.editor)).toMatch(/This is a test from ContentBee/);
+      await say(t.chat.editor, "hello?");
+      const log = (await t.as("editor").get("/v1/telegram/messages")).json().map((m: unknown) => TelegramMessageSchema.parse(m));
+      expect(log.map((m: { kind: string }) => m.kind)).toEqual(["system", "bot", "me", "bot"]);
+      // another member sees only their own chat
+      expect((await t.as("owner").get("/v1/telegram/messages")).json()).toEqual([]);
+    });
+  });
+
+  describe("reports", () => {
+    it("the daily summary goes once after the report hour; the weekly one on the first day of the week", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.insert(schema.automationRules).values({ workspaceId: t.ws.id, report: "Daily at 15:00 on Telegram" }).onConflictDoUpdate({ target: schema.automationRules.workspaceId, set: { report: "Daily at 15:00 on Telegram" } }));
+      h.tg.clear();
+      // 2026-04-06 is a Monday; the clock is 15:00 UTC
+      const r1 = await reportsTick(h.bot!);
+      expect(r1.daily).toBeGreaterThanOrEqual(1);
+      const mine = h.tg.to(t.chat.owner).map((m) => m.text);
+      expect(mine.find((x) => x.startsWith("🌙 Today in short"))).toMatch(/waiting for you/);
+      expect(mine.find((x) => x.startsWith("📊 Your week"))).toMatch(/people reached/);
+      await reportsTick(h.bot!);
+      expect(h.tg.to(t.chat.owner).filter((m) => m.text.startsWith("🌙"))).toHaveLength(1);
+    });
+  });
+});

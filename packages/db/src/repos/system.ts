@@ -1,8 +1,8 @@
 /* Named cross-workspace queries (cb_system, BYPASSRLS; specs/backend/data-model.md §2.4). Each returns ids or small
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, workspaces } from "../schema";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -177,4 +177,66 @@ export async function finishDataRequest(s: SystemTx, id: string, accounts: numbe
 export async function dataRequestByCode(s: SystemTx, code: string): Promise<PlatformDataRequestRow | null> {
   const [r] = await s.tx.select().from(platformDataRequests).where(eq(platformDataRequests.confirmationCode, code)).limit(1);
   return r ?? null;
+}
+
+/* ---------- (B9) Telegram: the webhook knows only the chat, so it finds the workspace here first ---------- */
+
+export type TelegramLinkHit = { workspaceId: string; workspaceName: string; memberId: string; linkId: string; chatId: number };
+
+/** The active links of one Telegram user (a person can be linked in several workspaces), of active members in live
+ *  workspaces, newest first. */
+export function telegramLinksForUser(s: SystemTx, tgUserId: number): Promise<TelegramLinkHit[]> {
+  return s.tx
+    .select({ workspaceId: telegramLinks.workspaceId, workspaceName: workspaces.name, memberId: telegramLinks.memberId, linkId: telegramLinks.id, chatId: telegramLinks.tgChatId })
+    .from(telegramLinks)
+    .innerJoin(members, and(eq(members.workspaceId, telegramLinks.workspaceId), eq(members.id, telegramLinks.memberId)))
+    .innerJoin(workspaces, eq(workspaces.id, telegramLinks.workspaceId))
+    .where(and(eq(telegramLinks.tgUserId, tgUserId), isNull(telegramLinks.revokedAt), eq(members.status, "active"), ne(workspaces.status, "deletion_pending")))
+    .orderBy(desc(telegramLinks.verifiedAt));
+}
+
+/** The workspace a link code belongs to (the code is single use; the workspace checks the rest). */
+export async function telegramCodeWorkspace(s: SystemTx, codeHash: string): Promise<string | null> {
+  const [row] = await s.tx.select({ workspaceId: telegramLinkCodes.workspaceId }).from(telegramLinkCodes).where(eq(telegramLinkCodes.codeHash, codeHash));
+  return row?.workspaceId ?? null;
+}
+
+/** Which workspace and chat a bot message (a button's message) belongs to. */
+export async function telegramMessageRef(s: SystemTx, id: string): Promise<{ workspaceId: string; chatId: number | null } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [row] = await s.tx.select({ workspaceId: telegramMessages.workspaceId, chatId: telegramMessages.chatId }).from(telegramMessages).where(eq(telegramMessages.id, id));
+  return row ?? null;
+}
+
+/** The newest message about a post in this chat (what a typed instruction is about). */
+export async function telegramLatestPostMessage(s: SystemTx, chatId: number): Promise<{ workspaceId: string; postId: string } | null> {
+  const [row] = await s.tx
+    .select({ workspaceId: telegramMessages.workspaceId, postId: telegramMessages.postId })
+    .from(telegramMessages)
+    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.direction, "out"), isNotNull(telegramMessages.postId)))
+    .orderBy(desc(telegramMessages.at), desc(telegramMessages.id))
+    .limit(1);
+  return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
+}
+
+/** Webhook idempotency: true the first time an update id is seen. */
+export async function recordTelegramUpdate(s: SystemTx, updateId: number): Promise<boolean> {
+  const rows = await s.tx.insert(telegramUpdates).values({ updateId }).onConflictDoNothing().returning({ id: telegramUpdates.updateId });
+  return rows.length > 0;
+}
+
+/** Update ids are kept 7 days (Telegram redelivers for at most a day). */
+export async function pruneTelegramUpdates(s: SystemTx, before: Date): Promise<number> {
+  const rows = await s.tx.delete(telegramUpdates).where(lt(telegramUpdates.receivedAt, before)).returning({ id: telegramUpdates.updateId });
+  return rows.length;
+}
+
+/** Workspaces with at least one linked chat (the reports tick). */
+export async function workspacesWithTelegram(s: SystemTx): Promise<string[]> {
+  const rows = await s.tx
+    .selectDistinct({ workspaceId: telegramLinks.workspaceId })
+    .from(telegramLinks)
+    .innerJoin(workspaces, eq(workspaces.id, telegramLinks.workspaceId))
+    .where(and(isNull(telegramLinks.revokedAt), eq(workspaces.status, "active")));
+  return rows.map((r) => r.workspaceId);
 }

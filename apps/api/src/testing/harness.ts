@@ -9,6 +9,7 @@ import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/m
 import { buildApp, type App, type CoreDeps } from "../app";
 import { MemoryEmailSender } from "../email";
 import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
+import { Bot, FakeTelegram } from "@contentbee/telegram";
 
 export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
@@ -16,11 +17,15 @@ export const PASSWORD = "correct horse battery";
 
 /** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
  *  `engine.runAll()` plays the worker. */
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; close: () => Promise<void> };
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; close: () => Promise<void> };
+
+/** The fake bot's webhook secret and username (B9). */
+export const TG_SECRET = "test-telegram-webhook-secret-0123456789";
+export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">> } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -28,11 +33,15 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const email = new MemoryEmailSender();
   const engine = makeTestEngine(db.db, { now: "2026-04-06T15:00:00Z" });
   const clock = engine.clock;
+  // Telegram (B9): a fake Bot API that records every message; the bot is also the engine's notifier.
+  const tg = new FakeTelegram();
+  const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store }) : null;
+  if (bot) engine.e.notifier = bot;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET } } : {}) },
   });
   return {
     app,
@@ -41,6 +50,8 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     clock,
     store,
     engine,
+    tg,
+    bot,
     close: async () => {
       await app.close();
       await db.drop();

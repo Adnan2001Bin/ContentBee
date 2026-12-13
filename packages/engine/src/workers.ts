@@ -15,6 +15,8 @@ export type Schedules = {
   tokens?: string | false;
   /** Maintenance work (media cleanup) and how often (default hourly). */
   maintenance?: { everyMs?: number; run: () => Promise<unknown> };
+  /** (B9) The Telegram reports tick (default every 15 minutes), on the `notify` queue. */
+  reports?: { everyMs?: number; run: () => Promise<unknown> };
 };
 
 export type RunningWorkers = { queue: BullJobQueue; close: () => Promise<void> };
@@ -36,6 +38,7 @@ export async function startWorkers(e: Engine, bull: { connection: ConnectionOpti
   add(QUEUE.scheduler, async (job) => (job.name === "reaper" ? reap(e) : tick(e)), 1);
   add(QUEUE.tokens, () => tokenHealth(e), 1);
   if (schedules.maintenance) add(QUEUE.maintenance, () => schedules.maintenance!.run(), 1);
+  if (schedules.reports) add(QUEUE.notify, () => schedules.reports!.run(), 1);
 
   const sched = queue.queue(QUEUE.scheduler);
   await sched.upsertJobScheduler("scheduler-tick", { every: schedules.tickMs ?? 30_000 }, { name: "tick", opts: { removeOnComplete: true, removeOnFail: 100 } });
@@ -46,6 +49,10 @@ export async function startWorkers(e: Engine, bull: { connection: ConnectionOpti
   if (schedules.maintenance) {
     await queue.queue(QUEUE.maintenance).upsertJobScheduler("maintenance-media", { every: schedules.maintenance.everyMs ?? 60 * 60_000 }, { name: "media-cleanup", opts: { removeOnComplete: true, removeOnFail: 100 } });
   }
+
+  const reports = queue.queue(QUEUE.notify);
+  if (schedules.reports) await reports.upsertJobScheduler("reports-tick", { every: schedules.reports.everyMs ?? 15 * 60_000 }, { name: "reports", opts: { removeOnComplete: true, removeOnFail: 100 } });
+  else await reports.removeJobScheduler("reports-tick").catch(() => {});
 
   return {
     queue,

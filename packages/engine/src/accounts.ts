@@ -149,6 +149,7 @@ export async function forgetPlatformUser(e: Engine, platforms: string[], platfor
         await holdQueued(e, h, acc.platform, out);
         await notificationsRepo.add(s, { kind: "token_expiring", text: `${nameOf(acc.platform)} access was removed on ${nameOf(acc.platform)}. Connect it again to keep posting there.`, link: "/app/accounts", at: h.now });
         out.events.push({ type: "account.updated", accountId: acc.id }, { type: "notification.created" });
+        out.notices.push({ kind: "reconnect", platform: acc.platform });
       }
       if (kind === "deletion") await accountsRepo.forget(s, ref.accountId, h.now);
       else await accountsRepo.disconnect(s, ref.accountId, h.now);

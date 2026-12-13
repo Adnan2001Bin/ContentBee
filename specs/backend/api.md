@@ -178,11 +178,13 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 ### 2.9 Telegram (B9)
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `telegram.linkCode()` | `POST /v1/telegram/link-code` | any (own) | one-time code, 10 min; the user sends `/start <code>` to the bot |
-| `telegram.messages()` | `GET /v1/telegram/messages` | any (own) | the log of what the bot sent/received; in real mode the page shows link status + log, not the simulator |
-| `telegram.press(messageId, index)` | **bot webhook** `POST /v1/webhooks/telegram` (callback_query) | the linked member's role | calls the same services as the web routes (`approve`, `reject`, …); repeated taps are idempotent via `telegram_updates` |
-| `telegram.reply(text)` | **bot webhook** (message) | same | rule-based parser now, AI in Phase 4 |
-| `telegram.trigger(kind)` / `reset()` | — | **mock-only** (demo buttons) | in real mode "Send me a test message" = `POST /v1/telegram/test` |
+| `telegram.status()` | `GET /v1/telegram/status` → `{linked, bot}` | any (own) | `bot` = the bot's username, `null` when the server has no bot (then linking answers `invalid`) |
+| `telegram.linkCode()` | `POST /v1/telegram/link-code` → `{code, expiresAt, bot, url}` | any (own), 10 per 10 min | `BEE-XXXXXX` (no 0/O/1/I/L), 10 min, single use, only its SHA-256 stored; a new code replaces the member's older unused one; `url` = `https://t.me/<bot>?start=<code>`. The chat sends `/start <code>` or the code itself; 5 wrong codes per Telegram user in 10 min → "Too many codes" |
+| `telegram.messages()` | `GET /v1/telegram/messages` | any (own) | the caller's own chat log (last 200, oldest first); a preview whose post moved on in the app shows that as `done` |
+| `telegram.test()` | `POST /v1/telegram/test` → `{sent}` | any (own), 5 per 10 min | `invalid` when not linked |
+| `telegram.press(messageId, index)` | **bot webhook** `POST /v1/webhooks/telegram` (callback_query) | the linked member's role, read fresh on every tap | `<message uuid>:<button index>` (≤ 64 bytes); the message must belong to that chat; calls the same services as the web routes with `via: "telegram"`; a tap claims the message row (`done` set once), so repeated or simultaneous taps act once ("That was already answered."); other approvers' previews of the same post close |
+| `telegram.reply(text)` | **bot webhook** (message) | same | rule-based parser in `shared/rules/telegram.ts` (time, language, shorter/price/emoji/professional, else added to the caption), applied to the newest post message in that chat; approvers may approve/reject only; AI in Phase 4 |
+| `telegram.trigger(kind)` / `reset()` / `press` / `reply` | — | **mock-only** (demo simulator; `telegram.simulator` is `true` in the mock, `false` in the real client, which answers `invalid` for these) | |
 | `members.setTelegram` | see 2.2 | | |
 
 ### 2.10 Billing (B11)

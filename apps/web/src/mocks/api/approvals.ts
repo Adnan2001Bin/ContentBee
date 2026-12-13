@@ -5,11 +5,12 @@ import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
+import { AFTER_CHANGE_BUTTONS, APPROVE_BUTTONS, appendSentence, changeIntro, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { publishPostNow } from "../publishing";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import * as F from "@contentbee/shared/fixtures";
-import type { Captions, ContentItem, TelegramButton, TelegramMessage, WallTime } from "@contentbee/shared/types";
+import type { ContentItem, TelegramButton, TelegramMessage, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 
 const fmt = () => regionFmt(getDb().workspace.region, nowWall());
@@ -19,7 +20,6 @@ const findPost = (id: string): ContentItem => {
   return p;
 };
 const names = (p: ContentItem) => p.platforms.map((x) => registry.manifest(x).name).join(" and ");
-const pad = (n: number) => String(n).padStart(2, "0");
 
 function approveOne(p: ContentItem, via: "web" | "telegram") {
   if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
@@ -51,12 +51,9 @@ export const approvalsApi = {
     }),
 };
 
-/* ---------- Telegram ---------- */
-const REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
-const APPROVE_BUTTONS: TelegramButton[] = [
-  { label: "✅ Approve", action: "approve" }, { label: "✏️ Edit", action: "edit" }, { label: "❌ Reject", action: "reject" },
-  { label: "🖼 New image", action: "new_image" }, { label: "🕒 Change time", action: "change_time" },
-];
+/* ---------- Telegram (the bot's rules are shared with the real bot: shared/rules/telegram.ts) ---------- */
+/** The demo's bot (the real one comes from the server's TELEGRAM_BOT_USERNAME). */
+export const DEMO_BOT = "ContentBeeBot";
 
 function say(m: Omit<TelegramMessage, "id" | "at">): TelegramMessage {
   const msg = { id: nextId("tg"), at: nowWall(), ...m };
@@ -85,19 +82,29 @@ function setCaption(p: ContentItem, text: string, lang = getDb().workspace.langu
   for (const v of Object.values(p.versions ?? {})) if (v) v.captions = { ...v.captions, [lang]: text };
 }
 
-/** Times offered by "Change time": the best hour today (if still ahead) and tomorrow, plus one more each day. */
-function timeOptions(p: ContentItem): TelegramButton[] {
-  const now = nowWall();
-  const today = now.slice(0, 10);
-  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
-  const opts = [`${today}T20:00`, `${today}T21:30`, `${tomorrow}T13:00`, `${tomorrow}T20:30`];
-  return opts.filter((t) => t > now && t !== p.scheduledAt).slice(0, 4).map((t, i) => ({ label: `${i === 0 ? "⭐ " : ""}${fmt().when(t)}${i === 0 ? " (best)" : ""}`, action: "time" as const, value: t }));
-}
+const timeOptions = (p: ContentItem): TelegramButton[] => tgTimeOptions(nowWall(), p.scheduledAt, (t) => fmt().when(t));
 
 export const telegramApi = {
+  /** The mock plays the bot here (press/reply/trigger/reset); with the real bot those happen in Telegram itself. */
+  simulator: true as boolean,
   /** The chat. Forced "empty" = Telegram not linked yet. */
   messages: () => read("page", () => (me().telegramLinked ? getDb().telegram.map(withState) : []), () => []),
-  linkCode: () => read("shell", () => getDb().onboarding.telegramCode, () => getDb().onboarding.telegramCode),
+  /** A link code like the server's (the demo always shows the same one). */
+  linkCode: () =>
+    read("shell", () => {
+      const code = getDb().onboarding.telegramCode;
+      const expiresAt = new Date(Date.parse(`${nowWall()}:00Z`) + LINK_CODE_MINUTES * 60_000).toISOString().slice(0, 16);
+      return { code, expiresAt, bot: DEMO_BOT, url: `https://t.me/${DEMO_BOT}?start=${code}` };
+    }, () => ({ code: "", expiresAt: nowWall(), bot: DEMO_BOT, url: "" })),
+  /** Whether the current member's Telegram is linked, and the bot. */
+  status: () => read("shell", () => ({ linked: !!me().telegramLinked, bot: DEMO_BOT as string | null }), () => ({ linked: false, bot: DEMO_BOT as string | null })),
+  /** "Send me a test message" (the real page; the demo has its Try it buttons). */
+  test: () =>
+    authWrite(() => {
+      if (!me().telegramLinked) throw new ApiError("Link Telegram first: open the bot and send your code.", "invalid");
+      say({ kind: "bot", text: `👋 Hi ${me().name}! This is a test from ContentBee (${getDb().workspace.name}). Posts that need you will arrive here.` });
+      return { sent: true };
+    }),
 
   /** A tap on an inline button. Returns the new state of the chat. */
   press: (messageId: string, index: number) =>
@@ -118,7 +125,7 @@ export const telegramApi = {
         }
         case "reject":
           markDone(m, "info", "❌ Rejecting… tell me why");
-          say({ kind: "bot", postId: p!.id, text: "What was wrong? Your answer teaches the AI for next time.", buttons: REASONS.map((r) => ({ label: `• ${r}`, action: "reason" as const, value: r })) });
+          say({ kind: "bot", postId: p!.id, text: "What was wrong? Your answer teaches the AI for next time.", buttons: REASON_BUTTONS });
           break;
         case "reason": {
           if (p!.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
@@ -201,43 +208,32 @@ export const telegramApi = {
       const prod = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
       const price = prod ? formatMoney(prod.price, ws.region) : null;
       const base = p.captions[ws.languages.default] ?? "";
-      const t = q.toLowerCase();
-      const time = t.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b/);
-      if (time) {
-        let h = Number(time[1] ?? time[4]);
-        const min = time[2] ?? time[5] ?? "00";
-        if (time[3] === "pm" && h < 12) h += 12;
-        if (time[3] === "am" && h === 12) h = 0;
-        const at = `${p.scheduledAt.slice(0, 10)}T${pad(h)}:${min}`;
-        if (at <= nowWall()) { say({ kind: "bot", text: "That time has already passed today. Pick a later time." }); return db.telegram.map(withState); }
+      const ins = parseInstruction(q, { scheduledAt: p.scheduledAt, nowWall: nowWall(), defaultLanguage: ws.languages.default, captionLanguages: ws.languages.captions });
+      const before = { ...p.captions };
+      if (ins.kind === "past") { say({ kind: "bot", text: "That time has already passed today. Pick a later time." }); return db.telegram.map(withState); }
+      if (ins.kind === "time") {
         const was = p.scheduledAt;
-        p.scheduledAt = at;
-        addAudit(me().name, "telegram", `Moved “${p.title}” to ${fmt().when(at)}`);
-        say({ kind: "bot", postId: p.id, text: `🕒 Moved “${p.title}” to ${fmt().when(at)}.`, buttons: [{ label: `↩️ Keep ${fmt().time(was)}`, action: "time", value: was }] });
+        p.scheduledAt = ins.at;
+        addAudit(me().name, "telegram", `Moved “${p.title}” to ${fmt().when(ins.at)}`);
+        say({ kind: "bot", postId: p.id, text: `🕒 Moved “${p.title}” to ${fmt().when(ins.at)}.`, buttons: [{ label: `↩️ Keep ${fmt().time(was)}`, action: "time", value: was }] });
         return db.telegram.map(withState);
       }
-      const lang = languages.captionLanguages().find((l) => t.includes(l.name.toLowerCase()) || t.includes(l.native.toLowerCase()));
-      const before: Captions = { ...p.captions };
-      let cap: string;
-      let intro: string;
-      if (lang && lang.code !== ws.languages.default) {
-        if (!ws.languages.captions.includes(lang.code)) {
+      if (ins.kind === "translate") {
+        const lang = languages.get(ins.lang);
+        if (!ins.known) {
           say({ kind: "bot", text: `${lang.native} isn't one of your caption languages yet. Add it in the app (Business brain → Brand kit), then I can write it.` });
           return db.telegram.map(withState);
         }
-        cap = p.captions[lang.code] || rewrite(base, "translate", { price, region: ws.region, source: base });
+        const cap = p.captions[lang.code] || rewrite(base, "translate", { price, region: ws.region, source: base });
         setCaption(p, cap, lang.code);
-        say({ kind: "bot", postId: p.id, text: `✏️ Here it is in ${lang.native}:\n“${cap}”`, buttons: [{ label: "✅ Approve", action: "approve" }, { label: "↩️ Undo", action: "undo" }, { label: "✏️ Edit again", action: "edit_again" }], undo: before });
+        say({ kind: "bot", postId: p.id, text: `✏️ Here it is in ${lang.native}:
+“${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
         return db.telegram.map(withState);
       }
-      if (/short/.test(t)) { cap = rewrite(base, "shorter", { price, region: ws.region }); intro = "✏️ Here is a shorter version:"; }
-      else if (/price|cost/.test(t)) { cap = rewrite(base, "price", { price, region: ws.region }); intro = price ? "✏️ Price added and checked against your product list:" : "✏️ This post has no product, so there's no price to add:"; }
-      else if (/emoji/.test(t)) { cap = rewrite(base, "emoji", { price, region: ws.region }); intro = "✏️ A bit more fun:"; }
-      else if (/professional|formal/.test(t)) { cap = rewrite(base, "pro", { price, region: ws.region }); intro = "✏️ A calmer version:"; }
-      else { cap = `${base.replace(/\.\s*$/, "")}. ${q.replace(/^./, (c) => c.toUpperCase())}.`; intro = "✏️ Done. New version:"; }
-      if (/price/.test(t) && /short/.test(t)) cap = rewrite(rewrite(base, "shorter", { price, region: ws.region }), "price", { price, region: ws.region });
+      const cap = ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region: ws.region }), base);
       setCaption(p, cap);
-      say({ kind: "bot", postId: p.id, text: `${intro}\n“${cap}”`, buttons: [{ label: "✅ Approve", action: "approve" }, { label: "↩️ Undo", action: "undo" }, { label: "✏️ Edit again", action: "edit_again" }], undo: before });
+      say({ kind: "bot", postId: p.id, text: `${changeIntro(ins.kind === "append" ? [] : ins.steps, !!price)}
+“${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
       return db.telegram.map(withState);
     }, "Telegram didn't answer. Try again in a moment."),
 

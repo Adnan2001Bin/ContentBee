@@ -38,3 +38,32 @@ export function guessCaptionLanguage(hint: RegionHint, region: WorkspaceRegion):
   if (caption.includes(fromRegion)) return fromRegion;
   return caption[0];
 }
+
+/** The stored region fields of a workspace (its database row). */
+export type StoredRegion = {
+  timezone: string | null;
+  currency: string | null;
+  locale: string | null;
+  regionMarket: string | null;
+  regionCountry: string | null;
+  timeFormat: string | null;
+  weekStart: string | null;
+};
+
+/** The workspace's region from its stored fields; a workspace still in setup without one gets the same guess sign-up
+ *  would make. Used by the API's views and the Telegram bot. */
+export function regionOfStored(w: StoredRegion, options: readonly WorkspaceRegion[]): WorkspaceRegion {
+  if (w.timezone && w.currency && w.locale) {
+    const fallback = guessRegion({ timezone: w.timezone, locale: w.locale }, options);
+    return {
+      market: (w.regionMarket ?? fallback.market) as WorkspaceRegion["market"],
+      country: w.regionCountry ?? fallback.country,
+      timezone: w.timezone,
+      currency: w.currency,
+      locale: w.locale,
+      timeFormat: (w.timeFormat ?? fallback.timeFormat) as WorkspaceRegion["timeFormat"],
+      weekStart: (w.weekStart ?? fallback.weekStart) as WorkspaceRegion["weekStart"],
+    };
+  }
+  return guessRegion({}, options);
+}

@@ -27,7 +27,7 @@ import {
 import type { PostStatus } from "@contentbee/shared/types";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { connectedWithSecret } from "./connected";
-import { here, sleep, SimulatedCrash, type Engine, type Here } from "./deps";
+import { here, sleep, SimulatedCrash, type Engine, type Here, type Notice, type Notifier } from "./deps";
 import type { PublishRef } from "./queue";
 import { rateKeys } from "./rate";
 
@@ -41,12 +41,15 @@ const cp = (j: Pick<JobRow, "checkpoint">) => (j.checkpoint ?? {}) as Checkpoint
 export const holdText = (platform: string) => `${nameOf(platform)} needs reconnecting. Nothing was posted.`;
 
 /** Events and queue hand-offs collected inside a transaction, sent only after it commits. */
-export type Outbox = { events: LiveEvent[]; publish: { ref: PublishRef; delayMs: number }[] };
-export const outbox = (): Outbox => ({ events: [], publish: [] });
+export type Outbox = { events: LiveEvent[]; publish: { ref: PublishRef; delayMs: number }[]; notices: Notice[] };
+export const outbox = (): Outbox => ({ events: [], publish: [], notices: [] });
 
-export async function flush(e: Pick<Engine, "events" | "queue" | "log">, workspaceId: string, out: Outbox) {
+/** After the transaction committed: queue the jobs, publish the live events, hand the notices to the notifier. */
+export async function flush(e: Pick<Engine, "events" | "queue" | "log"> & { notifier?: Notifier | null }, workspaceId: string, out: Outbox) {
   for (const p of out.publish) await e.queue.publish(p.ref, p.delayMs);
   for (const ev of out.events) await e.events.emit(workspaceId, ev).catch((err) => e.log.warn({ err }, "live event not sent"));
+  const notices = out.notices.splice(0);
+  if (e.notifier) for (const n of notices) await e.notifier.notify(workspaceId, n).catch((err) => e.log.warn({ err, notice: n.kind }, "notice not sent"));
   out.events.length = 0;
   out.publish.length = 0;
 }
@@ -135,6 +138,7 @@ export async function startPost(e: Engine, h: Here, post: Post, mode: StartMode,
       await notificationsRepo.add(s, { kind: "publish_failed", text: `“${post.title}” missed its time on ${names(missed)}`, link: "/app/queue?tab=failed", at: h.now });
       await audit(s, `“${post.title}” missed its time on ${names(missed)}`, { type: "post", id: post.id });
       out.events.push({ type: "notification.created" });
+      out.notices.push({ kind: "publish_failed", postId: post.id });
     }
   }
   return res;
@@ -183,6 +187,7 @@ export async function settlePost(e: Engine, h: Here, postId: string, out: Outbox
     await notificationsRepo.add(s, { kind: "published", text: `“${post.title}” published on ${names(platforms)}`, link: "/app/queue?tab=published", at: h.now });
     await audit(s, `Published “${post.title}” on ${names(platforms)}`, { type: "post", id: post.id }, via);
     out.events.push({ type: "notification.created" });
+    out.notices.push({ kind: "published", postId: post.id });
     return;
   }
   const failedOn = platforms.filter((p) => latest.get(p)?.state === (result === "reconnect" ? "reconnect" : "failed"));
@@ -194,6 +199,7 @@ export async function settlePost(e: Engine, h: Here, postId: string, out: Outbox
     await notificationsRepo.add(s, { kind: "publish_failed", text: `“${post.title}” failed on ${names(failedOn)}`, link: "/app/queue?tab=failed", at: h.now });
     await audit(s, `Publishing “${post.title}” failed on ${names(failedOn)}: ${reason}`, { type: "post", id: post.id }, via);
     out.events.push({ type: "notification.created" });
+    out.notices.push({ kind: "publish_failed", postId: post.id });
   } else {
     await audit(s, `Holding “${post.title}”: ${reason}`, { type: "post", id: post.id }, via);
   }
@@ -461,6 +467,7 @@ async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorC
           await accountsRepo.setStatus(s, acc.id, "needs_reconnect", h.now);
           await notificationsRepo.add(s, { kind: "token_expiring", text: `${nameOf(acc.platform)} needs reconnecting. Posts for it are on hold.`, link: "/app/accounts", at: h.now });
           out.events.push({ type: "account.updated", accountId: acc.id }, { type: "notification.created" });
+          out.notices.push({ kind: "reconnect", platform: acc.platform });
         }
       }
       out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "reconnect", step: 0 });

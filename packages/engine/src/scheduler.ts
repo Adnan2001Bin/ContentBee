@@ -104,11 +104,18 @@ export async function tokenHealth(e: Engine): Promise<{ refreshed: number; ended
           r.refreshed++;
           return;
         }
-        if (accountCanPost(acc.status, ends, h.now.getTime())) return; // not ended yet: the page shows "Ends in N days"
+        if (accountCanPost(acc.status, ends, h.now.getTime())) {
+          // Not ended yet: the page shows "Ends in N days"; Telegram is told a week before and on the last day (the
+          // check runs once a day, so each happens once).
+          const daysLeft = ends === null ? null : Math.ceil((ends - h.now.getTime()) / 864e5);
+          if (daysLeft === TOKEN_WARN_DAYS || daysLeft === 1) out.notices.push({ kind: "reconnect", platform: acc.platform, daysLeft });
+          return;
+        }
         await accountsRepo.setStatus(s, acc.id, "needs_reconnect", h.now);
         await notificationsRepo.add(s, { kind: "token_expiring", text: `${registry.has(acc.platform) ? registry.manifest(acc.platform).name : acc.platform} access has ended. Reconnect it so posts can go out.`, link: "/app/accounts", at: h.now });
         await holdQueued(e, h, acc.platform, out);
         out.events.push({ type: "account.updated", accountId: acc.id }, { type: "notification.created" });
+        out.notices.push({ kind: "reconnect", platform: acc.platform });
         r.ended++;
       });
       await flush(e, a.workspaceId, out);

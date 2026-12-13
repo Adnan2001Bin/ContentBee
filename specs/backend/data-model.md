@@ -112,8 +112,8 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 | Table | Columns | Mock type |
 |---|---|---|
 | `telegram_link_codes` | `code_hash pk, workspace_id, member_id, expires_at, used_at` | `linkCode` |
-| `telegram_links` | `id, workspace_id, member_id, tg_user_id, tg_chat_id, verified_at, revoked_at`; unique `(workspace_id, member_id)` active; index `(tg_user_id)` (a Telegram user can belong to several workspaces; the chat shows a workspace choice) | `Member.telegramLinked` |
-| `telegram_messages` | `id, workspace_id, member_id, chat_id, direction ('out'\|'in'), kind, text, post_id null, buttons jsonb, done jsonb, undo jsonb, image_media_id null, tg_message_id, at` | `TelegramMessage` |
+| `telegram_links` | `id, workspace_id, member_id, tg_user_id, tg_chat_id, verified_at, revoked_at, reports_sent jsonb` (B9: `{daily: day, weekly: day}` already sent, so a report goes once); unique `(workspace_id, member_id)` active; index `(tg_user_id)` (a Telegram user can belong to several workspaces; typed changes go to the newest post message in that chat) | `Member.telegramLinked` |
+| `telegram_messages` | `id, workspace_id, member_id, chat_id, direction ('out'\|'in'), kind, text, post_id null, buttons jsonb, done jsonb, undo jsonb, image_media_id null, tg_message_id, at`; index `(chat_id, at)` (B9, migration `0005`) | `TelegramMessage` |
 | `telegram_updates` | `update_id pk, received_at` — webhook idempotency (kept 7 days) | — |
 
 ### 3.10 System, billing, usage

@@ -1,0 +1,113 @@
+/* B9 unit tests: the keyboard by role, callback data, links in text vs buttons, quiet hours, the report hour, and the
+   Bot API client (token in the url only, 429 retried once, 403 = blocked, long texts cut, photos as multipart). */
+import { describe, expect, it, vi } from "vitest";
+import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
+import { HttpBotClient, TelegramError } from "../client";
+import { inQuietHours } from "../bot";
+import { callbackData, keyboard, mayUse, parseCallback, textWithLink } from "../render";
+import { reportTime } from "../reports";
+
+const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+const labels = (rows: ReturnType<typeof keyboard>) => rows.map((r) => r.map((b) => b.text));
+
+describe("keyboard", () => {
+  it("shows each role only the buttons it may use, keeping the stored index", () => {
+    expect(labels(keyboard(ID, APPROVE_BUTTONS, "owner"))).toEqual([["✅ Approve"], ["✏️ Edit", "❌ Reject"], ["🖼 New image", "🕒 Change time"]]);
+    const approver = keyboard(ID, APPROVE_BUTTONS, "approver");
+    expect(labels(approver)).toEqual([["✅ Approve"], ["❌ Reject"]]);
+    expect(approver[1][0]).toEqual({ text: "❌ Reject", callback_data: `${ID}:2` });
+    expect(keyboard(ID, APPROVE_BUTTONS, "viewer")).toEqual([]);
+    expect(labels(keyboard(ID, APPROVE_BUTTONS, "editor"))).toEqual([["✏️ Edit", "🖼 New image"], ["🕒 Change time"]]);
+  });
+
+  it("puts long labels one per row and links as url buttons only on https", () => {
+    const b = [{ label: "⭐ Tomorrow 13:00 (best)", action: "time" as const, value: "x" }, { label: "Tomorrow 20:30", action: "time" as const, value: "y" }];
+    expect(labels(keyboard(ID, b, "editor"))).toEqual([["⭐ Tomorrow 13:00 (best)"], ["Tomorrow 20:30"]]);
+    const link = { href: "/app/accounts", label: "Reconnect" };
+    expect(keyboard(ID, [], "owner", link, "https://app.example").at(-1)).toEqual([{ text: "🔗 Reconnect", url: "https://app.example/app/accounts" }]);
+    expect(keyboard(ID, [], "owner", link, "http://localhost:3000")).toEqual([]);
+    expect(textWithLink("Login ended.", link, "http://localhost:3000")).toBe("Login ended.\n\nReconnect: http://localhost:3000/app/accounts");
+    expect(textWithLink("Login ended.", link, "https://app.example")).toBe("Login ended.");
+  });
+
+  it("callback data fits Telegram's 64 bytes and rejects anything else", () => {
+    const d = callbackData(ID, 12);
+    expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
+    expect(parseCallback(d)).toEqual({ messageId: ID, index: 12 });
+    for (const bad of [undefined, "", "approve", `${ID}:`, `${ID}:123`, `x${ID}:1`, `${ID}:1;drop`]) expect(parseCallback(bad)).toBeNull();
+  });
+
+  it("role checks follow the app's permissions", () => {
+    expect(mayUse("approver", "approve")).toBe(true);
+    expect(mayUse("approver", "edit")).toBe(false);
+    expect(mayUse("editor", "approve")).toBe(false);
+    expect(mayUse("editor", "retry")).toBe(false);
+    expect(mayUse("owner", "retry")).toBe(true);
+    expect(mayUse("viewer", "open")).toBe(true);
+    expect(mayUse("viewer", "reject")).toBe(false);
+  });
+});
+
+describe("quiet hours and reports", () => {
+  it("quiet hours, also across midnight", () => {
+    expect(inQuietHours("23:00", { on: true, from: "22:00", to: "07:00" })).toBe(true);
+    expect(inQuietHours("06:59", { on: true, from: "22:00", to: "07:00" })).toBe(true);
+    expect(inQuietHours("07:00", { on: true, from: "22:00", to: "07:00" })).toBe(false);
+    expect(inQuietHours("13:00", { on: true, from: "12:00", to: "14:00" })).toBe(true);
+    expect(inQuietHours("23:00", { on: false, from: "22:00", to: "07:00" })).toBe(false);
+  });
+
+  it("the report hour comes from the automation rule's text", () => {
+    expect(reportTime("Daily at 9:30 on Telegram")).toBe("09:30");
+    expect(reportTime("Every evening")).toBe("21:00");
+    expect(reportTime(null)).toBe("21:00");
+    expect(reportTime("Off")).toBeNull();
+  });
+});
+
+describe("HttpBotClient", () => {
+  const TOKEN = "123456:test-token-for-unit-tests-only";
+  const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  const fail = (code: number, description: string, retry?: number) => new Response(JSON.stringify({ ok: false, error_code: code, description, parameters: retry ? { retry_after: retry } : undefined }), { status: code });
+
+  it("sends JSON to the method url, cuts long text and maps the message id", async () => {
+    const fetch = vi.fn(async (..._a: unknown[]) => ok({ message_id: 42 }));
+    const c = new HttpBotClient(TOKEN, { fetch: fetch as unknown as typeof globalThis.fetch });
+    expect(await c.send({ chatId: 7, text: "x".repeat(5000), buttons: [[{ text: "A", callback_data: `${ID}:0` }]], silent: true })).toEqual({ messageId: 42 });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`https://api.telegram.org/bot${TOKEN}/sendMessage`);
+    const body = JSON.parse(String(init.body));
+    expect(body.text).toHaveLength(4096);
+    expect(body).toMatchObject({ chat_id: 7, disable_notification: true, reply_markup: { inline_keyboard: [[{ text: "A" }]] } });
+  });
+
+  it("sends a photo as multipart with a caption of at most 1,024 characters", async () => {
+    const fetch = vi.fn(async (..._a: unknown[]) => ok({ message_id: 1 }));
+    const c = new HttpBotClient(TOKEN, { fetch: fetch as unknown as typeof globalThis.fetch });
+    await c.send({ chatId: 7, text: "y".repeat(2000), photo: { bytes: Buffer.from([1, 2, 3]), mime: "image/png", name: "p.png" } });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/sendPhoto$/);
+    const form = init.body as FormData;
+    expect(String(form.get("caption"))).toHaveLength(1024);
+    expect(form.get("photo")).toBeInstanceOf(Blob);
+  });
+
+  it("retries a 429 once after retry_after; a 403 is 'blocked'", async () => {
+    const sleep = vi.fn(async () => {});
+    const fetch = vi.fn().mockResolvedValueOnce(fail(429, "Too Many Requests", 2)).mockResolvedValueOnce(ok({ message_id: 5 }));
+    const c = new HttpBotClient(TOKEN, { fetch, sleep });
+    expect(await c.send({ chatId: 1, text: "hi" })).toEqual({ messageId: 5 });
+    expect(sleep).toHaveBeenCalledWith(2000);
+
+    const blocked = new HttpBotClient(TOKEN, { fetch: vi.fn().mockResolvedValue(fail(403, "Forbidden: bot was blocked by the user")), sleep });
+    const err = await blocked.send({ chatId: 1, text: "hi" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TelegramError);
+    expect((err as TelegramError).blocked).toBe(true);
+    expect((err as Error).message).not.toContain(TOKEN);
+  });
+
+  it("clearing buttons on a message that already has none is fine", async () => {
+    const c = new HttpBotClient(TOKEN, { fetch: vi.fn().mockResolvedValue(fail(400, "Bad Request: message is not modified")) });
+    await expect(c.clearButtons(1, 2)).resolves.toBeUndefined();
+  });
+});

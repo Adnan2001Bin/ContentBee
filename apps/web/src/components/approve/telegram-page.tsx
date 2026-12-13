@@ -1,7 +1,9 @@
 "use client";
-/* Telegram simulator (wireframe 13): what the bot sends, with buttons that work. Pressing a button changes the
-   post in the app (approve, reject with a reason, new image, change time, retry); the log beside the phone shows it.
-   Quick replies use the workspace caption languages. */
+/* Telegram (wireframe 13). With the mock (demo, tests) it is a simulator: what the bot sends, with buttons that work.
+   Pressing a button changes the post in the app (approve, reject with a reason, new image, change time, retry); the log
+   beside the phone shows it. Quick replies use the workspace caption languages.
+   With the real bot (B9) the page links your chat with a one-time code, shows your chat with the bot read-only (the
+   buttons work in Telegram itself) and sends a test message. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BatteryFull, CheckCircle2, ChevronLeft, ExternalLink, FileBarChart, Image as ImageIcon, Link2, Monitor, RotateCcw, SendHorizontal, Signal, Sparkle, Sparkles, Wifi, Workflow, XCircle } from "lucide-react";
 import { cn } from "cn";
@@ -23,9 +25,130 @@ import type { AuditEvent, TelegramMessage } from "@contentbee/shared/types";
 const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "ContentBee" } };
 
 export function TelegramPage() {
+  return api.telegram.simulator ? <TelegramSimulator /> : <TelegramReal />;
+}
+
+function TelegramReal() {
+  const qc = useQueryClient();
+  const status = useQuery({ queryKey: ["telegram", "status"], queryFn: api.telegram.status, refetchInterval: (q) => (q.state.data?.linked === false && q.state.data.bot ? 3000 : false) });
+  const linked = !!status.data?.linked;
+  const code = useQuery({ queryKey: ["telegram", "code"], queryFn: api.telegram.linkCode, enabled: status.data?.linked === false && !!status.data.bot, staleTime: 9 * 60_000, retry: false });
+  const msgs = useQuery({ queryKey: ["telegram"], queryFn: api.telegram.messages, enabled: linked, refetchInterval: 5000 });
+  const audit = useQuery({ queryKey: ["audit"], queryFn: api.audit.list, enabled: linked });
+  const posts = usePosts();
+  const products = useProducts();
+  const ws = useWorkspace();
+  const fmt = useRegionFmt();
+  const scroll = useRef<HTMLDivElement>(null);
+  const test = useMutation({
+    mutationFn: api.telegram.test,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["telegram"] });
+      toast("Sent. Check Telegram.", { icon: <SendHorizontal className="size-4" /> });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const wasLinked = useRef(linked);
+  useEffect(() => {
+    if (linked && !wasLinked.current) toast("Telegram linked", { icon: <SendHorizontal className="size-4" /> });
+    wasLinked.current = linked;
+  }, [linked]);
+  useEffect(() => {
+    const el = scroll.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [msgs.data]);
+  const def = ws.data?.languages.default;
+  const post = (id?: string) => posts.data?.find((p) => p.id === id);
+  const bot = status.data?.bot;
+
+  const head = (
+    <div>
+      <div className="text-xs font-semibold tracking-[.08em] text-brand-text uppercase">Telegram</div>
+      <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Approve from your phone</h1>
+      <p className="mt-1 text-muted-foreground">Posts that need you arrive in Telegram. Tap a button there and the app follows.</p>
+    </div>
+  );
+  const page = (body: React.ReactNode) => <div className="flex flex-col gap-5">{head}{body}</div>;
+  if (status.isError) return page(<Card pad="lg"><ErrorState title="Couldn't load Telegram" body="Your posts wait safely in Approvals." onRetry={() => void status.refetch()} /></Card>);
+  if (!status.data) return page(<Card pad="lg" aria-busy="true"><Skeleton className="h-40 w-full" /></Card>);
+  if (!bot) {
+    return page(
+      <Card pad="lg">
+        <Badge tone="warn" dot>Not set up</Badge>
+        <h2 className="mt-3 text-xl font-semibold">Telegram isn&apos;t set up on this server yet</h2>
+        <p className="mt-2 text-muted-foreground">Approve posts in the app for now. <Link className="font-semibold text-brand-text" href="/app/approvals">Open approvals</Link></p>
+      </Card>,
+    );
+  }
+  if (!linked) {
+    const c = code.data;
+    return page(
+      <Card pad="lg" className="max-w-2xl">
+        <Badge tone="warn" dot>Not linked yet</Badge>
+        <h2 className="mt-3 text-xl font-semibold">Link Telegram to approve from your phone</h2>
+        <ol className="mt-5 flex list-decimal flex-col gap-3 pl-5 text-sm">
+          <li>Open <b>@{bot}</b> in Telegram on your phone.</li>
+          <li>Tap <b>Start</b>, or send this code: <code className="ml-1 rounded-sm bg-sunken px-2 py-1 font-mono font-semibold" data-testid="telegram-code">{c?.code ?? "……"}</code>
+            <Button size="xs" variant="quiet" className="ml-1" disabled={!c} onClick={() => { void navigator.clipboard?.writeText(c?.code ?? "").catch(() => {}); toast("Code copied"); }}>Copy</Button></li>
+        </ol>
+        {code.isError && <p className="mt-3 text-sm text-danger-ink" role="alert">{(code.error as Error).message}</p>}
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          {c?.url && <Button asChild><a href={c.url} target="_blank" rel="noopener noreferrer"><SendHorizontal aria-hidden />Open Telegram</a></Button>}
+          <Button variant="ghost" onClick={() => void code.refetch()} loading={code.isFetching}><RotateCcw aria-hidden />New code</Button>
+        </div>
+        <p className="mt-4 flex items-center gap-2 text-sm text-ink-2" role="status"><span className="live-dot info" aria-hidden />Waiting for your code in Telegram…{c && fmt ? ` It works until ${fmt.time(c.expiresAt)}.` : ""}</p>
+      </Card>,
+    );
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {head}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => test.mutate()} loading={test.isPending}><SendHorizontal aria-hidden />Send me a test message</Button>
+          <Button variant="ink" asChild><Link href="/app/settings?tab=notifications"><Link2 aria-hidden />Telegram alerts</Link></Button>
+        </div>
+      </div>
+      <div className="grid items-start gap-5 lg:grid-cols-[auto_1fr]">
+        <div className="phone mx-auto max-sm:w-full max-sm:max-w-[360px]" role="group" aria-label={`Your chat with @${bot}`}>
+          <div className="screen !h-[640px]">
+            <span className="notch" aria-hidden />
+            <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-6 pb-2.5">
+              <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on" aria-hidden><Sparkle className="size-4" /></span>
+              <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">@{bot}</div><div className="truncate text-[11px] text-muted-foreground">bot · {ws.data?.name ?? ""}</div></div>
+            </div>
+            <div ref={scroll} className="chat-bg min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Messages">
+              {!msgs.data ? (
+                <div className="flex flex-col gap-2 p-3" aria-busy="true"><Skeleton className="h-14 w-3/4" /><Skeleton className="h-40 w-4/5" /></div>
+              ) : (
+                <div className="chat" role="log" aria-label="Chat">
+                  {msgs.data.map((m) => {
+                    const p = post(m.postId);
+                    return <Message key={m.id} m={m} fresh={false} img={p && products.data ? studioArt({ ...p, imageSeed: m.imageSeed ?? p.imageSeed }, products.data) : null} title={p?.title} caption={(def && p?.captions[def]) || ""} time={fmt ? fmt.time(m.at) : ""} disabled onPress={() => toast("Tap the buttons in Telegram.")} />;
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="shrink-0 border-t border-line bg-surface p-3 text-center text-xs text-muted-foreground">Tap the buttons or type to the bot in Telegram.</div>
+          </div>
+        </div>
+        <Card pad="md" role="region" aria-labelledby="real-log-h">
+          <h2 id="real-log-h" className="font-semibold">In the app</h2>
+          <p className="mb-3 text-sm text-muted-foreground">What changed after each tap.</p>
+          <ul className="flex flex-col gap-3" aria-label="Activity">
+            {(audit.data ?? []).slice(0, 8).map((e) => <Event key={e.id} e={e} time={fmt ? fmt.when(e.at) : ""} />)}
+          </ul>
+          <Button variant="quiet" size="sm" className="mt-3" asChild><Link href="/app/approvals">Open approvals<ExternalLink aria-hidden /></Link></Button>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function TelegramSimulator() {
   const qc = useQueryClient();
   const msgs = useQuery({ queryKey: ["telegram"], queryFn: api.telegram.messages });
-  const code = useQuery({ queryKey: ["telegram", "code"], queryFn: api.telegram.linkCode });
+  const code = useQuery({ queryKey: ["telegram", "code"], queryFn: api.telegram.linkCode, select: (c) => c.code });
   const audit = useQuery({ queryKey: ["audit"], queryFn: api.audit.list });
   const ws = useWorkspace();
   const products = useProducts();

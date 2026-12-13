@@ -48,6 +48,13 @@ const EnvSchema = z.object({
    *  testing through a tunnel, where the storage address isn't reachable from the internet. */
   PUBLIC_MEDIA_STREAM: bool.default(false),
 
+  /** (B9) The Telegram bot (from @BotFather). All three or none: without them Telegram is off (the page shows the
+   *  simulator in the demo, and linking says the bot isn't set up). The token and secret are never logged. */
+  TELEGRAM_BOT_TOKEN: z.string().regex(/^\d{5,15}:[\w-]{30,}$/, "must be the token @BotFather gave").optional(),
+  TELEGRAM_BOT_USERNAME: z.string().regex(/^@?[A-Za-z]\w{3,31}bot$/i, "must be the bot's username, ending in bot").optional(),
+  /** Telegram sends it back in X-Telegram-Bot-Api-Secret-Token on every webhook call (1–256 of A–Z a–z 0–9 _ -). */
+  TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[\w-]{24,256}$/, "must be 24–256 letters, digits, _ or -").optional(),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -83,6 +90,8 @@ export type Config = {
   meta: { appId: string; appSecret: string; graphVersion: string; loginConfigId?: string } | null;
   /** Public media links stream the file through the API (local tunnel testing) instead of redirecting to storage. */
   publicMediaStream: boolean;
+  /** (B9) The Telegram bot, or null (Telegram is off). */
+  telegram: { token: string; username: string; webhookSecret: string } | null;
 };
 
 export type TokenKey = { id: string; key: Buffer };
@@ -132,6 +141,10 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (!!e.META_APP_ID !== !!e.META_APP_SECRET) {
     throw new ConfigError(["META_APP_ID and META_APP_SECRET: set both or neither"]);
   }
+  const tg = [e.TELEGRAM_BOT_TOKEN, e.TELEGRAM_BOT_USERNAME, e.TELEGRAM_WEBHOOK_SECRET];
+  if (tg.some(Boolean) && !tg.every(Boolean)) {
+    throw new ConfigError(["TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME and TELEGRAM_WEBHOOK_SECRET: set all three or none"]);
+  }
   if (e.NODE_ENV === "production" && !e.TOKEN_KEYS) {
     throw new ConfigError(["TOKEN_KEYS: required when NODE_ENV=production"]);
   }
@@ -159,5 +172,6 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     pinnedClock: e.APP_CLOCK,
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
+    telegram: e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_BOT_USERNAME && e.TELEGRAM_WEBHOOK_SECRET ? { token: e.TELEGRAM_BOT_TOKEN, username: e.TELEGRAM_BOT_USERNAME.replace(/^@/, ""), webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : null,
   };
 }

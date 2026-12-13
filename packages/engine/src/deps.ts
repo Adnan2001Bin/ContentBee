@@ -18,6 +18,19 @@ export type MediaLinks = {
   url(workspaceId: string, mediaId: string, platform: string, opts: { smaller: boolean }): Promise<string>;
 };
 
+/** What people are told outside the app (B9: Telegram). The engine hands a notice over after its change is committed;
+ *  the notifier decides who gets it (role, alert preferences, quiet hours) and never throws into the engine. */
+export type Notice =
+  | { kind: "approval_waiting"; postId: string }
+  | { kind: "published"; postId: string }
+  | { kind: "publish_failed"; postId: string }
+  /** An account needs a new login: `daysLeft` > 0 = it ends soon, absent = it has ended (or was removed). */
+  | { kind: "reconnect"; platform: string; daysLeft?: number };
+
+export interface Notifier {
+  notify(workspaceId: string, notice: Notice): Promise<void>;
+}
+
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
 const quiet: Log = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -70,14 +83,17 @@ export type EngineDeps = {
   rate?: RateGate;
   /** Public media links for platforms that pull files (default: none, refs go to the adapter without a URL). */
   media?: MediaLinks;
+  /** Messages outside the app (Telegram, B9). Default: none. */
+  notifier?: Notifier;
   log?: Log;
   options?: Partial<EngineOptions>;
   /** Test hook: called at named points of a publish run; throwing here simulates a crash (no clean-up runs). */
   crashAt?: (point: string) => void;
 };
 
-export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log" | "media">> & {
+export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log" | "media" | "notifier">> & {
   log: Log;
+  notifier: Notifier | null;
   o: EngineOptions;
   crashAt: (point: string) => void;
   media: MediaLinks | null;
@@ -93,6 +109,7 @@ export function engine(d: EngineDeps): Engine {
     log: d.log ?? quiet,
     rate: d.rate ?? new MemoryRateGate(() => (d.leaseClock ?? systemClock).now().getTime()),
     media: d.media ?? null,
+    notifier: d.notifier ?? null,
     quotas: new Map(),
     o: { ...DEFAULT_OPTIONS, ...(d.options ?? {}) },
     crashAt: d.crashAt ?? (() => {}),

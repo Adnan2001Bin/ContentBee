@@ -1,0 +1,114 @@
+import { expect, test, type Page } from "@playwright/test";
+import { EDITOR, OWNER, logIn } from "./helpers";
+
+/* B9 on the real API: linking a chat with the code from the Telegram page, then approve, reject with a reason and a
+   typed edit through the bot's buttons (sent to the real webhook, as Telegram would); the app shows each change.
+   The bot API is a fake in the e2e server (apps/api/src/testing/e2e-server.ts); the demo's owner and approver are
+   linked already (chats 100000001 and 100000002). */
+
+const SECRET = "e2e-telegram-webhook-secret-0123456789";
+const OWNER_CHAT = 100000001;
+const APPROVER_CHAT = 100000002;
+let update = 5_000_000;
+
+type Sent = { messageId: number; text: string; buttons?: { text: string; callback_data?: string }[][] };
+
+async function webhook(page: Page, body: object) {
+  const res = await page.request.post("/v1/webhooks/telegram", { headers: { "x-telegram-bot-api-secret-token": SECRET }, data: { update_id: update++, ...body } });
+  expect(res.ok()).toBe(true);
+}
+const say = (page: Page, chat: number, text: string) => webhook(page, { message: { message_id: update, chat: { id: chat, type: "private" }, from: { id: chat }, text } });
+const sent = async (page: Page, chat: number) => (await (await page.request.get(`/v1/test/telegram/sent?chat=${chat}`)).json()) as Sent[];
+
+/** Taps the button with this label in the newest message (to the chat) that has it, and mentions `about`. */
+async function tap(page: Page, chat: number, label: string, about?: string) {
+  const msgs = (await sent(page, chat)).reverse();
+  for (const m of msgs) {
+    if (about && !m.text.includes(about)) continue;
+    const b = m.buttons?.flat().find((x) => x.text === label && x.callback_data);
+    if (b) return webhook(page, { callback_query: { id: `cb${update}`, from: { id: chat }, message: { message_id: m.messageId, chat: { id: chat, type: "private" } }, data: b.callback_data } });
+  }
+  throw new Error(`no "${label}" button in chat ${chat}${about ? ` for "${about}"` : ""}. Last messages: ${JSON.stringify(msgs.slice(0, 3).map((m) => m.text.slice(0, 80)))}`);
+}
+
+/** A new post sent for approval (the studio's own calls), so the test doesn't depend on the demo's waiting posts. */
+async function reviewPost(page: Page, title: string, caption: string) {
+  return page.evaluate(
+    async ([title, caption]) => {
+      const s = await (await fetch("/v1/session", { headers: { "x-cb-csrf": "1" } })).json();
+      const h = { "x-cb-csrf": "1", "x-workspace": s.workspace.id, "content-type": "application/json" };
+      const made = await (await fetch("/v1/posts", { method: "POST", headers: h, body: JSON.stringify({ start: "blank" }) })).json();
+      const ws = await (await fetch("/v1/workspace", { headers: h })).json();
+      const lang = ws.languages.default;
+      const v = { captions: { [lang]: caption }, hashtags: [], ratio: "4:5" };
+      const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt };
+      await fetch(`/v1/posts/${made.id}`, { method: "PUT", headers: h, body: JSON.stringify(draft) });
+      const out = await fetch(`/v1/posts/${made.id}/submit`, { method: "POST", headers: h, body: JSON.stringify(draft) });
+      if (!out.ok) throw new Error(await out.text());
+      return made.id as string;
+    },
+    [title, caption],
+  );
+}
+const postOf = (page: Page, id: string) =>
+  page.evaluate(async (id) => {
+    const s = await (await fetch("/v1/session", { headers: { "x-cb-csrf": "1" } })).json();
+    return (await (await fetch(`/v1/posts/${id}`, { headers: { "x-cb-csrf": "1", "x-workspace": s.workspace.id } })).json()) as { status: string; note?: string; captions: Record<string, string> };
+  }, id);
+
+test("link a chat with the code on the Telegram page, then a test message", async ({ page }) => {
+  await logIn(page, EDITOR);
+  await page.goto("/app/telegram");
+  await expect(page.getByText("Not linked yet")).toBeVisible();
+  await expect(page.getByText("@ContentBeeE2eBot").first()).toBeVisible();
+  const code = page.getByTestId("telegram-code");
+  await expect(code).toHaveText(/^BEE-[A-Z0-9]{6}$/);
+  await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute("href", /^https:\/\/t\.me\/ContentBeeE2eBot\?start=BEE-/);
+  await say(page, 990001, `/start ${await code.textContent()}`);
+  // the page notices by itself
+  await expect(page.getByRole("button", { name: "Send me a test message" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("log", { name: "Chat" })).toContainText("Linked to");
+  await page.getByRole("button", { name: "Send me a test message" }).click();
+  await expect(page.getByRole("log", { name: "Chat" })).toContainText("This is a test from ContentBee");
+  expect((await sent(page, 990001)).at(-1)?.text).toMatch(/This is a test from ContentBee/);
+});
+
+test("approve and reject from Telegram: the app shows both", async ({ page }) => {
+  await logIn(page, OWNER);
+  const a = await reviewPost(page, "Telegram approve check", "Light linen for warm days.");
+  const r = await reviewPost(page, "Telegram reject check", "Linen in three new colours.");
+  await tap(page, APPROVER_CHAT, "✅ Approve", "Telegram approve check");
+  await tap(page, APPROVER_CHAT, "❌ Reject", "Telegram reject check");
+  await tap(page, APPROVER_CHAT, "• Tone");
+  // a second tap on the same button changes nothing
+  await tap(page, APPROVER_CHAT, "✅ Approve", "Telegram approve check");
+  expect((await postOf(page, a)).status).toBe("scheduled");
+  expect(await postOf(page, r)).toMatchObject({ status: "draft", note: "Tone" });
+
+  await page.goto("/app/approvals");
+  await page.getByRole("radio", { name: "Approved" }).click();
+  await expect(page.getByRole("list", { name: "Posts" })).toContainText("Telegram approve check");
+  await page.getByRole("radio", { name: /Changes/ }).click();
+  await expect(page.getByRole("list", { name: "Posts" })).toContainText("Telegram reject check");
+  // the owner's Telegram page lists what changed, by whom and through Telegram
+  await page.goto("/app/telegram");
+  const log = page.getByRole("list", { name: "Activity" });
+  await expect(log).toContainText("Approved “Telegram approve check”");
+  await expect(log).toContainText("via Telegram");
+});
+
+test("edit from Telegram: a typed change saves a new caption the studio shows", async ({ page }) => {
+  await logIn(page, OWNER);
+  const long = "Light linen for warm days. Soft, breathable and made to last all summer long, in five colours.";
+  const id = await reviewPost(page, "Telegram edit check", long);
+  await tap(page, OWNER_CHAT, "✏️ Edit", "Telegram edit check");
+  await say(page, OWNER_CHAT, "make it shorter");
+  const caption = async () => Object.values((await postOf(page, id)).captions)[0];
+  await expect.poll(caption).not.toBe(long);
+  const now = await caption();
+  expect(now.length).toBeLessThan(long.length);
+  await page.goto("/app/telegram");
+  await expect(page.getByRole("log", { name: "Chat" })).toContainText("make it shorter");
+  await page.goto(`/app/studio/${id}`);
+  await expect(page.getByText(now).first()).toBeVisible();
+});

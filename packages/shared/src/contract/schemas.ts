@@ -5,7 +5,7 @@ import { z } from "zod";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { POST_STATUSES } from "../types";
-import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, VideoProject, Workspace } from "../types";
+import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
 
 export const RoleSchema = z.enum(["owner", "editor", "approver", "viewer"]);
 export const InviteRoleSchema = z.enum(["editor", "approver", "viewer"]);
@@ -632,3 +632,26 @@ export const RetryInputSchema = z.object({ smallerImage: z.boolean().optional() 
 
 export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAccountSchema>>;
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
+
+/* ---------- B9 Telegram ---------- */
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open"]);
+export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
+export const TelegramMessageSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["system", "bot", "preview", "me"]),
+  at: WallTimeSchema,
+  text: z.string(),
+  postId: z.string().optional(),
+  linkPostId: z.string().optional(),
+  link: z.object({ href: z.string(), label: z.string() }).optional(),
+  buttons: z.array(TelegramButtonSchema).optional(),
+  done: z.object({ tone: z.enum(["ok", "no", "info"]), text: z.string(), at: WallTimeSchema }).optional(),
+  undo: z.record(z.string(), z.string()).optional(),
+  imageSeed: z.number().int().optional(),
+});
+/** Linking: a one-time code (10 minutes), the bot's username and the link that opens the chat with the code. */
+export const TelegramLinkCodeSchema = z.object({ code: z.string(), expiresAt: WallTimeSchema, bot: z.string(), url: z.string() });
+/** Whether the caller's Telegram is linked, and the bot (null = Telegram isn't set up on this server). */
+export const TelegramStatusSchema = z.object({ linked: z.boolean(), bot: z.string().nullable() });
+
+export type _TelegramMessageOk = Assignable<TelegramMessage, z.infer<typeof TelegramMessageSchema>>;

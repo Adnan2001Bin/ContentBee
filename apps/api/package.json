@@ -8,6 +8,7 @@
     "build": "tsup",
     "start": "node dist/main.js",
     "e2e:server": "tsx src/testing/e2e-server.ts",
+    "telegram:webhook": "tsx --env-file-if-exists=../../.env src/telegram/set-webhook.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -18,6 +19,7 @@
     "@contentbee/media": "workspace:*",
     "@contentbee/platforms-server": "workspace:*",
     "@contentbee/shared": "workspace:*",
+    "@contentbee/telegram": "workspace:*",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/type-provider-zod": "^1.0.4",
     "better-auth": "1.7.30",

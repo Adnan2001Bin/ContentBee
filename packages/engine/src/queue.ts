@@ -4,7 +4,7 @@
    (a retry, a busy account, the reaper), so a re-add never collides with the run that is still finishing. */
 import { Queue, type ConnectionOptions } from "bullmq";
 
-export const QUEUE = { publish: "publish", metrics: "metrics", scheduler: "scheduler", tokens: "tokens", maintenance: "maintenance" } as const;
+export const QUEUE = { publish: "publish", metrics: "metrics", scheduler: "scheduler", tokens: "tokens", maintenance: "maintenance", notify: "notify" } as const;
 
 export type PublishRef = { workspaceId: string; jobId: string; seq: number };
 export type MetricsRef = { workspaceId: string; jobId: string; window: string };

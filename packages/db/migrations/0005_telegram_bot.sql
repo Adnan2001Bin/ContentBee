@@ -1,0 +1,2 @@
+ALTER TABLE "telegram_links" ADD COLUMN "reports_sent" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+CREATE INDEX "telegram_messages_chat_at_idx" ON "telegram_messages" USING btree ("chat_id","at");

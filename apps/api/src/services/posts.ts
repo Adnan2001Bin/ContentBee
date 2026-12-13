@@ -279,6 +279,13 @@ function rulesOf(row: automationRepo.RulesRow | null): Pick<AutomationRules, "fo
 /** Saves (kept even when the gate refuses, like the editor expects), then runs the shared quality gate: a failed check
  *  refuses with the checks; otherwise review, or straight onto the schedule when Autopilot passes it on every platform. */
 export async function submit(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
+  const item = await submitPost(deps, ctx, id, d, expected);
+  // After the commit: people who approve hear about it on Telegram (B9). A failed send never fails the submit.
+  if (item.status === "review" && deps.bot) await deps.bot.notify(ctx.workspaceId, { kind: "approval_waiting", postId: id }).catch(() => {});
+  return item;
+}
+
+async function submitPost(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
   await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const r = await found(s, id);

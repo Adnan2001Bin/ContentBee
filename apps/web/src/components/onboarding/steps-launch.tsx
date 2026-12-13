@@ -109,25 +109,41 @@ function qrSvg(seed: number) {
 export function StepTelegram() {
   const { data, draft: d, set, owner } = useOb();
   const first = owner?.name.split(" ")[0] ?? "";
+  // The real bot (B9): a real one-time code, and the step checks every 2 s until the chat sends it.
+  const sim = api.telegram.simulator;
+  const real = useQuery({ queryKey: ["telegram", "code"], queryFn: api.telegram.linkCode, enabled: !sim, staleTime: 9 * 60_000, retry: false });
+  const status = useQuery({ queryKey: ["telegram", "status"], queryFn: api.telegram.status, enabled: !sim && !d.telegram, refetchInterval: 2000 });
+  const code = sim ? data.telegramCode : (real.data?.code ?? "");
   const link = () => {
+    if (!sim) return void status.refetch().then((r) => (r.data?.linked ? null : toast("Not linked yet. Send the code to the bot, then try again.")));
     set({ telegram: true });
     toast("Telegram linked", { icon: <Send className="size-4" /> });
   };
+  useEffect(() => {
+    if (sim || d.telegram || !status.data?.linked) return;
+    set({ telegram: true });
+    toast("Telegram linked", { icon: <Send className="size-4" /> });
+  }, [sim, d.telegram, status.data?.linked, set]);
   // demo: Telegram answers by itself after a few seconds
   useEffect(() => {
-    if (d.telegram) return;
+    if (!sim || d.telegram) return;
     const t = window.setTimeout(() => {
       set({ telegram: true });
       toast("Telegram linked", { icon: <Send className="size-4" /> });
     }, 5000);
     return () => window.clearTimeout(t);
-  }, [d.telegram, set]);
-  const seed = data.telegramCode.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
+  }, [sim, d.telegram, set]);
+  const seed = code.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
 
   return (
     <>
       <StepHead step={5} name="Telegram" title="Approve posts from your phone" lead="Each post comes to Telegram first. Tap ✅ to approve." />
       <div className="grid items-start gap-7 md:grid-cols-[220px_minmax(0,1fr)]">
+        {!sim ? (
+          <div className="rounded-lg border border-line bg-sunken p-4 text-sm text-ink-2">
+            {real.isError ? (real.error as Error).message : <>Open <b>@{real.data?.bot ?? "…"}</b> in Telegram on your phone, or tap <b>Open Telegram</b>.</>}
+          </div>
+        ) : (
         <div className="flex flex-col items-center gap-3">
           <div className="relative w-[200px] rounded-lg border border-line bg-white p-3.5 shadow-sm md:w-[220px]">
             {/* eslint-disable-next-line @next/next/no-img-element -- generated QR picture (demo) */}
@@ -136,6 +152,7 @@ export function StepTelegram() {
           </div>
           <span className="type-micro text-muted-foreground">Scan with your phone camera</span>
         </div>
+        )}
         <div className="flex flex-col gap-4">
           <ol className="flex flex-col gap-2.5 text-sm">
             {["Scan the code, or tap Open Telegram on this phone.", "Press Start in the ContentBee chat.", "If asked, send this one-time code:"].map((t, i) => (
@@ -146,13 +163,13 @@ export function StepTelegram() {
             ))}
           </ol>
           <div className="flex items-center gap-3 rounded-md border border-line bg-sunken px-3.5 py-3">
-            <b className="font-display text-[26px] leading-none tracking-[.08em]">{data.telegramCode}</b>
+            <b className="font-display text-[26px] leading-none tracking-[.08em]">{code || "……"}</b>
             <span className="type-micro flex-1 text-muted-foreground">Works for 10 minutes</span>
             <Button
               variant="quiet"
               size="sm"
               onClick={() => {
-                void navigator.clipboard?.writeText(data.telegramCode).catch(() => {});
+                void navigator.clipboard?.writeText(code).catch(() => {});
                 toast("Code copied", { icon: <Copy className="size-4" /> });
               }}
             >
@@ -175,7 +192,7 @@ export function StepTelegram() {
             <>
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <Link href="/app/telegram" target="_blank" rel="noopener">
+                  <Link href={sim ? "/app/telegram" : (real.data?.url ?? "/app/telegram")} target="_blank" rel="noopener">
                     <Send aria-hidden />
                     Open Telegram
                   </Link>

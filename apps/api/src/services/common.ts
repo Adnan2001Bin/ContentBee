@@ -4,6 +4,7 @@ import { auditRepo, type Db, type ScopedTx } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
 import type { ObjectStore, Scanner } from "@contentbee/media";
 import type { Engine } from "@contentbee/engine";
+import type { Bot } from "@contentbee/telegram";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
 
@@ -19,6 +20,9 @@ export type ServiceDeps = {
   engine?: Engine;
   /** Public media links send the file itself instead of redirecting to storage (tunnel testing, B8). */
   publicMediaStream?: boolean;
+  /** The Telegram bot (B9), or none when Telegram isn't set up. */
+  bot?: Bot | null;
+  telegram?: { username: string; webhookSecret: string } | null;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

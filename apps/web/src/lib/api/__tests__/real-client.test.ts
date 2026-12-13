@@ -90,6 +90,14 @@ describe("composeApi", () => {
       expect(Object.keys(realApi[area]!).sort(), area).toEqual(Object.keys(mockApi[area]).sort());
     }
   });
+
+  it("B9: telegram is real with every mock function; the simulator's buttons say to use Telegram", async () => {
+    expect(Object.keys(realApi.telegram!).sort()).toEqual(Object.keys(mockApi.telegram).sort());
+    expect(realApi.telegram!.simulator).toBe(false);
+    expect(mockApi.telegram.simulator).toBe(true);
+    await expect(realApi.telegram!.press("x", 0)).rejects.toMatchObject({ code: "invalid" });
+    await expect(realApi.telegram!.reply("hi")).rejects.toMatchObject({ code: "invalid" });
+  });
 });
 
 describe("real media upload (B5)", () => {

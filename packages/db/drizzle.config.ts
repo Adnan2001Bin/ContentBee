@@ -6,7 +6,7 @@ export default defineConfig({
   schema: "./src/schema/index.ts",
   out: "./migrations",
   casing: "snake_case",
-  dbCredentials: { url: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL ?? "postgres://contentbee:contentbee@localhost:5432/contentbee" },
+  dbCredentials: { url: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL ?? "postgres://contentbee:contentbee@localhost:5434/contentbee" },
   strict: true,
   verbose: true,
 });

@@ -1,13 +1,15 @@
 /* The background worker (jobs.md §2–§3): BullMQ workers for publishing (5 at a time, one per account), metrics, the
-   scheduler tick (30 s) and the reaper (60 s), daily token health (03:00 UTC) and hourly media maintenance. Postgres is
+   scheduler tick (30 s) and the reaper (60 s), daily token health (03:00 UTC), hourly maintenance (media cleanup, old
+   Telegram update ids) and, with a Telegram bot configured, the reports tick (15 min) and Telegram notices. Postgres is
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
    again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
 import { Redis } from "ioredis";
 import { createClock, createLogger, type Config } from "@contentbee/config";
-import { createDb } from "@contentbee/db";
+import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
 import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
 import { realAdapters } from "@contentbee/platforms-server";
+import { Bot, HttpBotClient, reportsTick } from "@contentbee/telegram";
 
 export type WorkerHandle = { ready: Promise<void>; stop: () => Promise<void> };
 
@@ -27,6 +29,7 @@ export function startWorker(config: Config): WorkerHandle {
   const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: true }));
   const queue = new BullJobQueue({ connection });
   const rateRedis = new Redis(config.redisUrl, { lazyConnect: true });
+  const bot = config.telegram ? new Bot({ db: app.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log }) : null;
   const e = engine({
     db: app.db,
     systemDb: system.db,
@@ -37,6 +40,7 @@ export function startWorker(config: Config): WorkerHandle {
     tokenKeys: config.tokenKeys,
     rate: new RedisRateGate(rateRedis),
     media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }),
+    ...(bot ? { notifier: bot } : {}),
     log,
   });
   log.info({ realPlatforms: realAdapters(config).map((a) => a.manifest.id) }, "platform adapters");
@@ -46,8 +50,13 @@ export function startWorker(config: Config): WorkerHandle {
     running = await startWorkers(e, { connection }, {
       maintenance: {
         everyMs: MAINTENANCE_EVERY_MS,
-        run: async () => log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done"),
+        run: async () => {
+          log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done");
+          const pruned = await withSystem(system.db, (s) => systemRepo.pruneTelegramUpdates(s, new Date(clock.now().getTime() - 7 * 864e5)));
+          if (pruned) log.info({ pruned }, "old telegram update ids removed");
+        },
       },
+      ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),
     });
     log.info({ now: clock.now().toISOString() }, "worker started");
   })();
