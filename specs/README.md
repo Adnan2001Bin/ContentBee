@@ -7,6 +7,7 @@ This folder is the project's memory. Any new session reads it to understand what
 | [STATUS.md](STATUS.md) | **Tracking**: status of every chunk, next step, session log | End of every session |
 | [ROADMAP.md](ROADMAP.md) | **Plan**: phases and chunks, each with goal, deliverables and acceptance criteria | Scope changes |
 | [owner-track.md](owner-track.md) | The owner's non-code checklist for Phase 3 (company, domain, Meta, Telegram, payments) | A step is done |
+| [platforms/meta-dev-setup.md](platforms/meta-dev-setup.md) | How the Development-mode Meta app, test Page, test Instagram, tokens and the local tunnel test were set up (repeatable steps) | The setup or local test steps change |
 | [DECISIONS.md](DECISIONS.md) | Decisions made in chat, with dates and reasons | A new decision is made |
 | [PROMPTS.md](PROMPTS.md) | Copy-paste starting prompt for each chunk's new session | A chunk is added or changed |
 | [product/overview.md](product/overview.md) | What ContentBee does, in one page | Product scope changes |
