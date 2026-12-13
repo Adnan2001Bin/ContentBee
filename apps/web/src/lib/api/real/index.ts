@@ -359,7 +359,14 @@ const posts: Posts = {
   /** One key per click: a retried request (slow network) can't make a second post. */
   create: async (input) => seen(await wcall<ContentItem>("posts.create", { body: input, headers: { "idempotency-key": newKey() } })),
   rewrite: (input) => wcall<string>("posts.rewrite", { body: input }),
-  newImage: (id) => wcall<number>("posts.newImage", { params: { id }, body: {} }),
+  /** The server saves the new image seed, which counts as one edit: the next save expects that version. If another tab
+   *  wrote in between, the server is further ahead and the save still gets its conflict. */
+  newImage: async (id) => {
+    const seed = await wcall<number>("posts.newImage", { params: { id }, body: {} });
+    const v = postVersions.get(id);
+    if (v !== undefined) postVersions.set(id, v + 1);
+    return seed;
+  },
 };
 
 const campaigns: MockApi["campaigns"] = {

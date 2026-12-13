@@ -27,6 +27,19 @@ test("quality gate on send: refused, fixed, sent and saved", async ({ page }) =>
   await expect(page.getByText("In review").first()).toBeVisible();
 });
 
+test("a new image and then a save is not a conflict", async ({ page }) => {
+  await logIn(page, OWNER);
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["Behind the scenes: packing orders"]}`);
+  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Behind the scenes: packing orders");
+  await page.getByRole("button", { name: "New image" }).click();
+  await expect(page.getByText("New background made")).toBeVisible();
+  await page.getByRole("textbox", { name: "Caption" }).fill("Packing orders this morning.");
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Someone else changed this post/)).toHaveCount(0);
+});
+
 test("video studio: edits are saved, render, use the video", async ({ page }) => {
   await logIn(page, OWNER);
   const ids = await postIds(page);
