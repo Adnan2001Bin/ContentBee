@@ -199,9 +199,31 @@ Chunk lines to use:
 - `B9 · Telegram bot`
 - `B10 · Analytics ingestion and reports`
 - `B11 · Billing, usage, email`
-- `B12 · Production readiness + Meta App Review`
+- `B12 · Production readiness + Meta App Review` (LAST: only after every other chunk, when the launch gate in ROADMAP B12 passes)
 
 ---
+
+## A0 · AI plan + decisions (Phase 4, no code; run after B11)
+```
+We are starting chunk A0 · AI plan + decisions for ContentBee (Phase 4). The backend B1–B11 is done; B12 production is the last chunk
+of the project, so everything in Phase 4 is built and tested locally.
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (Phase 4), specs/DECISIONS.md, specs/README.md, specs/product/overview.md,
+specs/product/markets.md, specs/backend/architecture.md (provider interfaces), docs/architecture.html (the AI sections),
+and the current stand-ins (find where LlmProvider / ImageProvider and the rule-based planner, research and studio stand-ins live).
+
+Don't write app code in this chunk. Plan Phase 4:
+1. Split the agents (business brain, research, strategy/calendar, text, image, video, quality gate, learning loop) into chunks
+   A1, A2, … with Read / Do / Done when, in the order that gives a working result soonest.
+2. Recommend AI providers and models for text, image and video (check current docs and prices with Context7 / web), with
+   cost per post and per workspace per month, and show me the options with a recommendation so I can choose.
+3. Plan prompts and outputs (structured, validated with Zod), cost limits and usage credits per workspace, caching,
+   retries and fallbacks, safety and brand checks, multi-language captions from the language registry, and how the
+   research labels (VERIFIED / ESTIMATED / AI SUGGESTION) stay honest.
+4. Plan testing: fakes for every provider in unit/CI tests, recorded responses, and a small @live suite with real keys run by hand.
+5. List what I must do (API keys, billing limits on the provider accounts). Keys go only in .env, never in chat or git.
+Write specs/ai/ (plan files), update ROADMAP.md Phase 4 with the chunks, add the A1+ prompt here in PROMPTS.md,
+record decisions in specs/DECISIONS.md, update specs/STATUS.md (A0 → review) and the session log. STOP for my approval.
+```
 
 ## Continue (any chunk, any time)
 ```

@@ -7,9 +7,11 @@ Progress is tracked in [STATUS.md](STATUS.md), and the starting prompts are in [
 Phase 0  Blueprint            ✓ done
 Phase 1  Design               ✓ done (F1 + F2 approved 2026-12-09)
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
-Phase 3  Backend + Meta       B0 plan → B1–B12 (see below)
-Phase 4  AI agents            (planned after Phase 3)
-Phase 5  More platforms       one plug-in at a time
+Phase 3  Backend + Meta       B0 plan → B1–B11 (see below); B12 production moves to the very end
+Phase 4  AI agents            A0 plan → A-chunks (after B11, tested locally)
+Phase 5  More platforms       one plug-in at a time (local)
+Phase 6  Market packs         one pack at a time (local)
+LAST     B12 production       only when every test passes (launch gate below)
 ```
 
 ---
@@ -74,7 +76,8 @@ Owner track (not code, start NOW: reviews take weeks)
 B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth + workspaces
    ─► B4 core API + frontend switch ─► B5 media ─► B6 posts / planning / approvals
    ─► B7 jobs + publishing engine ─► B8 Facebook + Instagram ─► B9 Telegram bot
-   ─► B10 analytics ─► B11 billing + email ─► B12 production + Meta App Review
+   ─► B10 analytics ─► B11 billing + email ─► Phase 4 AI agents (local)
+   ─► Phase 5 / Phase 6 (local) ─► launch gate: all tests pass ─► B12 production + Meta App Review (LAST)
 ```
 
 ### B0 · Backend plan + decisions (no code)
@@ -134,10 +137,13 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Done when**: the billing e2e tests pass in the provider's test mode, and webhook tests cover payment success, failure and cancellation.
 
 ### B12 · Production readiness + Meta App Review
+*(Moved to the very end, decided 2026-12-13: B12 is the last chunk of the project. It runs only after every other planned chunk (Phases 3–6, whichever the owner includes before launch) is done and the launch gate passes. Until then everything is built and tested locally, with a tunnel for the Meta OAuth callback and the billing webhooks.)*
+- **Launch gate (must all be true before B12 starts)**: every unit, integration and e2e suite is green in CI on `main`; the `@live` suites pass on the local machine (Meta test Page + Instagram, Telegram test bot, billing sandbox, AI providers); the full-journey e2e passes on the real API; no open known follow-ups marked as blocking in STATUS.md; Meta business verification is done; the owner says go.
 - **Do**: staging and production deployments *(B0)* (two VPSs with Docker Compose, hardening, deploy with rollback; Postgres and Redis stay on the VPS at first), backups to R2 and a restore test, error tracking and uptime alerts, rate limiting, security headers, a secrets review, a dependency audit, data export and account deletion, a load test of the publishing queue, mobile Lighthouse. Then record the Meta App Review screencast and submit the permissions (business verification must already be done).
 - **Done when**: staging passes the full journey e2e, a security review is done, App Review is submitted, and after approval production is switched on for real customers.
 
-## Phase 4: AI agents (to be detailed later)
+## Phase 4: AI agents (to be detailed in A0)
+Starts after B11 and is built and tested locally (B12 production comes last, after every phase). Its first chunk, **A0 · AI plan + decisions (no code)**, splits this phase into chunks, picks the AI providers and models, and sets the cost limits per workspace, replacing the stand-ins behind `LlmProvider` / `ImageProvider`. Order:
 Business brain → research agent → strategy/calendar → text engine → image engine → video engine → quality gate → learning loop.
 
 ## Phase 5: More platforms
