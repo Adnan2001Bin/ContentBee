@@ -30,16 +30,17 @@ describe("loadConfig", () => {
   });
 
   it("reads the Meta app only when both the id and the secret are set, never echoing the secret", () => {
+    const SECRET = "x".repeat(32); // a placeholder, not a real App Secret
     expect(loadConfig(valid).meta).toBeNull();
-    const c = loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: "0123456789abcdef0123456789abcdef" });
-    expect(c.meta).toEqual({ appId: "100000000000000", appSecret: "0123456789abcdef0123456789abcdef", graphVersion: "v27.0" });
-    expect(loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: "0123456789abcdef0123456789abcdef", META_LOGIN_CONFIG_ID: "123456789" }).meta?.loginConfigId).toBe("123456789");
+    const c = loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: SECRET });
+    expect(c.meta).toEqual({ appId: "100000000000000", appSecret: SECRET, graphVersion: "v27.0" });
+    expect(loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: SECRET, META_LOGIN_CONFIG_ID: "123456789" }).meta?.loginConfigId).toBe("123456789");
     expect(() => loadConfig({ ...valid, META_APP_ID: "100000000000000" })).toThrow(/set both or neither/);
     try {
-      loadConfig({ ...valid, META_APP_ID: "not-a-number", META_APP_SECRET: "0123456789abcdef0123456789abcdef" });
+      loadConfig({ ...valid, META_APP_ID: "not-a-number", META_APP_SECRET: SECRET });
     } catch (e) {
       expect((e as Error).message).toMatch(/META_APP_ID/);
-      expect((e as Error).message).not.toContain("0123456789abcdef");
+      expect((e as Error).message).not.toContain(SECRET);
     }
     expect(loadConfig({ ...valid, PUBLIC_MEDIA_STREAM: "true" }).publicMediaStream).toBe(true);
   });
