@@ -1,0 +1,5 @@
+# Test placeholders ("0123456789abcdef…" as a fake Meta App Secret in env.test.ts), replaced in the next commit; not real secrets.
+30b0f8c810cc553d9250aef7598f0c19859ffa00:packages/config/src/env.test.ts:generic-api-key:34
+30b0f8c810cc553d9250aef7598f0c19859ffa00:packages/config/src/env.test.ts:generic-api-key:35
+30b0f8c810cc553d9250aef7598f0c19859ffa00:packages/config/src/env.test.ts:generic-api-key:36
+30b0f8c810cc553d9250aef7598f0c19859ffa00:packages/config/src/env.test.ts:generic-api-key:39
