@@ -33,6 +33,10 @@ const EnvSchema = z.object({
   /** Signs session cookies (Better Auth). 32+ characters; required in production. Dev and tests use a fixed dev-only value. */
   AUTH_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
 
+  /** Keys that encrypt platform tokens (AES-256-GCM): "k2:<base64 32 bytes>,k1:<…>", newest first (security.md §6).
+   *  Required in production; dev and tests use a fixed dev-only key. Never logged. */
+  TOKEN_KEYS: z.string().min(1).optional(),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -60,9 +64,31 @@ export type Config = {
   clamav?: { host: string; port: number };
   /** Session-cookie signing secret. */
   authSecret: string;
+  /** Token encryption keys, newest first (the first one encrypts; any of them decrypts). */
+  tokenKeys: TokenKey[];
   /** ISO instant the clock is pinned to, or undefined for the real clock. */
   pinnedClock?: string;
 };
+
+export type TokenKey = { id: string; key: Buffer };
+
+/** Dev and tests only (never valid in production): tokens stay readable across restarts of a local stack. */
+export const DEV_TOKEN_KEYS = "dev1:ZGV2LW9ubHktdG9rZW4ta2V5LW5vdC1mb3ItcHJvZCE=";
+
+/** "id:base64,id:base64" → keys; each must be 32 bytes and ids unique. Problems name the key id, never the key. */
+export function parseTokenKeys(raw: string): TokenKey[] {
+  const keys = raw.split(",").map((part) => part.trim()).filter(Boolean).map((part) => {
+    const i = part.indexOf(":");
+    const id = i > 0 ? part.slice(0, i) : "";
+    if (!/^[a-z0-9_-]{1,20}$/i.test(id)) throw new ConfigError(["TOKEN_KEYS: each key must look like <id>:<base64 of 32 bytes>"]);
+    const key = Buffer.from(part.slice(i + 1), "base64");
+    if (key.length !== 32) throw new ConfigError([`TOKEN_KEYS: key ${id} must be 32 bytes (base64)`]);
+    return { id, key };
+  });
+  if (!keys.length) throw new ConfigError(["TOKEN_KEYS: no key"]);
+  if (new Set(keys.map((k) => k.id)).size !== keys.length) throw new ConfigError(["TOKEN_KEYS: key ids must be unique"]);
+  return keys;
+}
 
 /** Used only outside production when AUTH_SECRET is not set, so dev sessions survive a restart. Never valid in production. */
 export const DEV_AUTH_SECRET = "dev-only-session-signing-not-for-production";
@@ -88,6 +114,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (e.NODE_ENV === "production" && !e.AUTH_SECRET) {
     throw new ConfigError(["AUTH_SECRET: required when NODE_ENV=production"]);
   }
+  if (e.NODE_ENV === "production" && !e.TOKEN_KEYS) {
+    throw new ConfigError(["TOKEN_KEYS: required when NODE_ENV=production"]);
+  }
   return {
     env: e.NODE_ENV,
     isProduction: e.NODE_ENV === "production",
@@ -108,6 +137,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     },
     ...(e.CLAMAV_HOST ? { clamav: { host: e.CLAMAV_HOST, port: e.CLAMAV_PORT } } : {}),
     authSecret: e.AUTH_SECRET ?? DEV_AUTH_SECRET,
+    tokenKeys: parseTokenKeys(e.TOKEN_KEYS ?? DEV_TOKEN_KEYS),
     pinnedClock: e.APP_CLOCK,
   };
 }

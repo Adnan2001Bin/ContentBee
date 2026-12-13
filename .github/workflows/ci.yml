@@ -88,6 +88,13 @@ jobs:
       - run: pnpm --filter @contentbee/api test
         env:
           TEST_INFRA: "1"
+      # B7: the publishing engine (crash at every step, retries, leases) and the worker's queues on Redis.
+      - run: pnpm --filter @contentbee/engine test
+        env:
+          TEST_INFRA: "1"
+      - run: pnpm --filter @contentbee/worker test
+        env:
+          TEST_INFRA: "1"
 
   # The existing browser tests on the mock API (the demo build).
   e2e-mock:
@@ -124,6 +131,12 @@ jobs:
         ports: ["5433:5432"]
         options: >-
           --health-cmd "pg_isready -U contentbee -d contentbee" --health-interval 5s --health-timeout 3s --health-retries 10
+      # B7: the e2e API runs the publishing worker, whose queues live in Redis.
+      redis:
+        image: redis:7-alpine
+        ports: ["6380:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
       # B5: media uploads go from the browser straight to S3-compatible storage (the e2e API makes its bucket at start).
       s3:
         image: rustfs/rustfs:latest

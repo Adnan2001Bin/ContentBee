@@ -7,4 +7,5 @@ description = "Local development placeholders (never used outside a developer's 
 paths = ['''^\.env\.example$''', '''^infra/docker-compose(\.test)?\.yml$''']
 # Spec prose that names hashing algorithms ("password hash, argon2/scrypt"), not a secret (false positive of generic-api-key).
 regexTarget = "line"
-regexes = ['''password hash, argon2/scrypt per Better Auth''']
+# The development token key (base64 of "dev-only-token-key-not-for-prod!"); production refuses to start without its own TOKEN_KEYS.
+regexes = ['''password hash, argon2/scrypt per Better Auth''', '''DEV_TOKEN_KEYS = "dev1:ZGV2LW9ubHktdG9rZW4ta2V5LW5vdC1mb3ItcHJvZCE="''']

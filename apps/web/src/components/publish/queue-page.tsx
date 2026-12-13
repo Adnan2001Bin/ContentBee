@@ -52,11 +52,12 @@ export function QueuePage() {
 
   const start = useMutation({
     mutationFn: (id: string) => api.publishing.start(id),
-    onSuccess: (p) => { refresh(); go("publishing"); toast(`Publishing “${p.title}” now`, { icon: <Send className="size-4" /> }); },
+    onSuccess: (p) => { markPublishing(qc, p.id); refresh(); go("publishing"); toast(`Publishing “${p.title}” now`, { icon: <Send className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
 
   const all = posts.data ?? [];
+  useServerOutcomes(all, refresh);
   const byPf = (p: ContentItem) => !pf || p.platforms.includes(pf);
   const upcoming = all.filter((p) => ["scheduled", "approved"].includes(p.status)).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   const publishing = all.filter((p) => p.status === "publishing");
@@ -224,11 +225,13 @@ function Published({ p, jobs, fmt }: { p: ContentItem; jobs: PublishJob[]; fmt: 
   );
 }
 
-/** A live post: each platform job runs its steps; when every job is through, the publish is confirmed. */
+/** A live post: each platform job runs its steps; when every job is through, the publish is confirmed. With the mock the
+ *  page runs the steps; with the real API the worker does and this row shows where each job is. */
 function LiveRow({ p, jobs, fmt, products, onDone }: { p: ContentItem; jobs: PublishJob[]; fmt: RegionFmt; products: Product[]; onDone: () => void }) {
+  const server = api.publishing.serverRuns;
   const [tick, setTick] = useState(0);
   const fired = useRef(false);
-  const steps = (j: PublishJob) => Math.min(STEPS, j.step + tick);
+  const steps = (j: PublishJob) => (server ? (j.state === "published" ? STEPS : j.step) : Math.min(STEPS, j.step + tick));
   const ready = jobs.length > 0 && jobs.every((j) => steps(j) >= STEPS);
   const finish = useMutation({
     mutationFn: () => api.publishing.publishNow(p.id),
@@ -239,13 +242,14 @@ function LiveRow({ p, jobs, fmt, products, onDone }: { p: ContentItem; jobs: Pub
     },
   });
   useEffect(() => {
+    if (server) return;
     if (ready) {
       if (!fired.current) { fired.current = true; finish.mutate(); }
       return;
     }
     const t = window.setTimeout(() => setTick((n) => n + 1), 1100);
     return () => window.clearTimeout(t);
-  }, [tick, ready, finish]);
+  }, [tick, ready, finish, server]);
   const NOTES = ["Checking the account", "Preparing the media", "Uploading", "Processing", "Publishing", "Confirming"];
   return (
     <li className="border-b border-line last:border-0">
@@ -254,14 +258,14 @@ function LiveRow({ p, jobs, fmt, products, onDone }: { p: ContentItem; jobs: Pub
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
         <img src={studioArt(p, products)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
         <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground"><PlatformStack ids={p.platforms} />{FORMAT_LABEL[p.format]}{jobs[0]?.startedAt && <span>· started {fmt.time(jobs[0].startedAt)}</span>}</div></div>
-        <Badge tone={ready ? "ok" : "info"} dot className={cn(!ready && "publishing-stripe")}>{ready ? (finish.isSuccess ? "Published" : "Confirming") : "Publishing"}</Badge>
+        <Badge tone={ready ? "ok" : "info"} dot className={cn(!ready && "publishing-stripe")}>{ready ? (finish.isSuccess || server ? "Published" : "Confirming") : "Publishing"}</Badge>
       </div>
       <div className="mx-4 mb-4 flex flex-col gap-3 rounded-md bg-sunken p-3.5">
         {jobs.map((j) => {
           const s = steps(j);
           return (
             <div key={j.id} role="group" aria-label={`${registry.manifest(j.platform).name} progress`}>
-              <div className="flex items-center gap-2 text-sm"><PlatformIcon id={j.platform} /><b>{registry.manifest(j.platform).name}</b><span className="flex-1 truncate text-xs text-muted-foreground" aria-live="polite">{s >= STEPS ? "Done" : j.note && tick === 0 ? j.note : NOTES[s]}</span><span className="text-xs text-muted-foreground tabular-nums">Step {Math.min(STEPS, s + 1)} of {STEPS}</span></div>
+              <div className="flex items-center gap-2 text-sm"><PlatformIcon id={j.platform} /><b>{registry.manifest(j.platform).name}</b><span className="flex-1 truncate text-xs text-muted-foreground" aria-live="polite">{s >= STEPS ? "Done" : j.state === "queued" ? (j.attempts.length ? "Waiting to try again" : "Waiting its turn") : j.note && (server || tick === 0) ? j.note : NOTES[s]}</span><span className="text-xs text-muted-foreground tabular-nums">Step {Math.min(STEPS, s + 1)} of {STEPS}</span></div>
               <PublishTracker step={s} state={s >= STEPS ? "published" : "publishing"} className="mt-2" />
             </div>
           );
@@ -277,11 +281,17 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
   const job = jobs.find((j) => j.state === (recon ? "reconnect" : "failed")) ?? jobs.find((j) => j.state !== "published") ?? jobs[0];
   const pid = job?.platform ?? p.platforms[0];
   const name = registry.manifest(pid).name;
+  const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: (smallerImage: boolean) => api.publishing.retry(job!.id, { smallerImage }),
     onSuccess: (res) => {
+      const queued = res.state === "queued" || res.state === "publishing";
+      if (queued) markPublishing(qc, p.id);
       onDone();
-      if (res.state === "published") toast(`“${p.title}” is live on ${name}`, { icon: <CheckCircle2 className="size-4" /> });
+      if (queued) {
+        retried.add(p.id);
+        toast(`Trying “${p.title}” again on ${name}`, { icon: <RotateCw className="size-4" /> });
+      } else if (res.state === "published") toast(`“${p.title}” is live on ${name}`, { icon: <CheckCircle2 className="size-4" /> });
       else toast.error(`It failed again: ${res.attempts.at(-1)?.result ?? "the platform said no"}`);
     },
     onError: (e) => toast.error(e.message),
@@ -330,6 +340,50 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
       </div>
     </article>
   );
+}
+
+/** The server took the post (publish now or a retry): show it as publishing at once, so the page sees it go from
+ *  publishing to its outcome even when the worker is faster than the next refetch. */
+function markPublishing(qc: ReturnType<typeof useQueryClient>, id: string) {
+  if (!api.publishing.serverRuns) return;
+  qc.setQueriesData({ queryKey: ["posts"] }, (old: unknown) => (Array.isArray(old) ? (old as ContentItem[]).map((x) => (x.id === id ? { ...x, status: "publishing" as const } : x)) : old));
+}
+
+/** Posts retried from a Failed card: when the server's answer comes back failed, the toast says "It failed again". */
+const retried = new Set<string>();
+
+/** Real API: while anything is publishing, refresh every 1.5 s (the event stream usually comes first), and tell the
+ *  owner when a post the worker was publishing comes out published, failed or on hold. The mock tells it itself. */
+function useServerOutcomes(all: ContentItem[], refresh: () => void) {
+  const server = api.publishing.serverRuns;
+  const last = useRef(new Map<string, ContentItem["status"]>());
+  const again = useRef(refresh);
+  useEffect(() => {
+    again.current = refresh;
+  });
+  const busy = all.some((p) => p.status === "publishing");
+  useEffect(() => {
+    if (!server || !busy) return;
+    const t = window.setInterval(() => again.current(), 1500);
+    return () => window.clearInterval(t);
+  }, [server, busy]);
+  useEffect(() => {
+    if (!server) return;
+    const seen = last.current;
+    let changed = false;
+    for (const p of all) {
+      const was = seen.get(p.id);
+      seen.set(p.id, p.status);
+      if (was !== "publishing" || p.status === "publishing") continue;
+      changed = true;
+      const retry = retried.delete(p.id);
+      if (p.status === "published") toast(`“${p.title}” is live on ${names(p.platforms)}`, { icon: <CheckCircle2 className="size-4" /> });
+      else if (p.status === "failed") toast.error(retry ? `It failed again: ${p.failReason ?? "the platform said no"}` : `“${p.title}” didn't publish. See Failed.`);
+      else if (p.status === "reconnect") toast.warning(`“${p.title}” is on hold: ${p.failReason ?? "reconnect the account"}`);
+    }
+    // the jobs (attempts, links) may have been read a moment before the outcome: read them once more
+    if (changed) again.current();
+  }, [server, all]);
 }
 
 function MoveDialog({ p, fmt, onClose, onDone }: { p: ContentItem; fmt: RegionFmt; onClose: () => void; onDone: () => void }) {

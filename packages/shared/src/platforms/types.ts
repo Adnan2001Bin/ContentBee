@@ -56,6 +56,8 @@ export type ConnectedAccount = {
   accountType: AccountType;
   followers: number;
   token: TokenStatus;
+  /** Server only: the tokens the adapter calls the platform with. Stored encrypted, never sent to the browser or logged. */
+  secret?: { access: string; refresh?: string };
 };
 
 export type MediaKind = "image" | "video";
@@ -77,7 +79,22 @@ export type PreparedMedia = { postId: string; items: Array<MediaRef & { url: str
 
 export type PublishResult =
   | { ok: true; publishId: string; url: string; idempotent: boolean }
-  | { ok: false; publishId: string; reason: string; retryable: boolean };
+  | {
+      ok: false;
+      publishId: string;
+      /** A sentence for the owner. */
+      reason: string;
+      retryable: boolean;
+      /** How the engine reacts (specs/backend/jobs.md §5). Missing = transient when retryable, else permanent. */
+      errorClass?: PublishErrorClass;
+      /** The platform's own error code, for the attempt history. */
+      code?: string;
+      /** The platform asked us to wait (Retry-After, rate limit). */
+      retryAfterMs?: number;
+    };
+
+/** transient: try again later · permanent: the content was refused · auth: the login ended · unknown: we don't know if it posted. */
+export type PublishErrorClass = "transient" | "permanent" | "auth" | "unknown";
 
 export type PublishState = "processing" | "published" | "failed";
 
@@ -95,4 +112,7 @@ export interface PlatformAdapter {
   publish(post: PlatformPost, account: ConnectedAccount, jobKey: string): Promise<PublishResult>;
   status(publishId: string): Promise<PublishState>;
   metrics(postRef: string): Promise<PostMetrics>;
+  /** For platforms with no idempotency key: after a crash between "publish called" and "result saved", finds the post we
+   *  already made for this job (null = it was not made, so publishing again is safe). jobs.md §4.3. */
+  findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string): Promise<Extract<PublishResult, { ok: true }> | null>;
 }

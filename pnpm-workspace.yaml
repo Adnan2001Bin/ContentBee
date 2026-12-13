@@ -7,3 +7,5 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   esbuild: true
+  # BullMQ's optional native msgpack speed-up; the pure-JS fallback is fine.
+  msgpackr-extract: false

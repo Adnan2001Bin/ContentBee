@@ -1,7 +1,8 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import type { LiveEvent } from "@contentbee/shared/contract";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { can, type Action } from "@contentbee/shared/rules/roles";
 import { api, type PostFilter } from ".";
@@ -77,4 +78,34 @@ export function useSwitchWorkspace() {
     mutationFn: (id: string) => api.clients.switchTo(id),
     onSuccess: () => qc.resetQueries(),
   });
+}
+
+/** Live updates (real API): the workspace's event stream refreshes what changed. Events carry ids only, so the
+ *  pages refetch through the normal calls (a burst of events makes one refetch). The mock has no stream. */
+export function useLiveUpdates() {
+  const qc = useQueryClient();
+  const ws = useWorkspace().data?.id;
+  useEffect(() => {
+    if (!api.publishing.serverRuns || !ws) return;
+    const due = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const KEYS: Record<LiveEvent["type"], string[]> = {
+      "post.updated": ["posts", "jobs"],
+      "job.updated": ["jobs", "posts"],
+      "account.updated": ["accounts", "posts", "jobs"],
+      "notification.created": ["notifications"],
+    };
+    const stop = api.publishing.live((e) => {
+      for (const k of KEYS[e.type] ?? []) due.add(k);
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        for (const k of due) void qc.invalidateQueries({ queryKey: [k] });
+        due.clear();
+      }, 150);
+    });
+    return () => {
+      stop();
+      if (timer) clearTimeout(timer);
+    };
+  }, [qc, ws]);
 }

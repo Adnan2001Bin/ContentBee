@@ -6,7 +6,7 @@ import {
   OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
   SettingsSchema, ToneSampleSchema, WorkspaceSchema, MediaAssetSchema,
   AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
-  ApproveManyOutSchema,
+  ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
 } from "@contentbee/shared/contract";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
@@ -123,5 +123,28 @@ describe("mock ↔ contract parity (B6 posts, planning, automation)", () => {
     AutomationRulesSchema.parse(await mockApi.automation.get());
     const [post] = await mockApi.posts.list();
     VideoProjectSchema.parse(await mockApi.video.get(post.id));
+  });
+});
+
+describe("mock ↔ contract parity (B7 accounts and publishing)", () => {
+  beforeEach(() => resetDb());
+
+  it("accounts: list, connect, the picks (without the server's pendingId), add, reconnect", async () => {
+    const list = SocialAccountSchema.array().parse(await mockApi.accounts.list());
+    const c = ConnectOutSchema.parse(await mockApi.accounts.connect("instagram"));
+    const picks = await mockApi.accounts.completeConnect("instagram", c.state, "ok");
+    OAuthCandidateSchema.omit({ pendingId: true }).array().parse(picks);
+    const a = picks[0];
+    AddAccountOutSchema.parse(await mockApi.accounts.add({ platform: a.platform, name: a.name, handle: a.handle, accountType: "Business account", followers: a.followers, tokenExpiresAt: a.token.expiresAt ?? "" }));
+    SocialAccountSchema.parse(await mockApi.accounts.reconnect(list[0].id));
+  });
+
+  it("publishing: jobs, start and retry", async () => {
+    const jobs = PublishJobSchema.array().parse(await mockApi.publishing.jobs());
+    const [post] = (await mockApi.posts.list()).filter((p) => p.status === "scheduled");
+    ContentItemSchema.parse(await mockApi.publishing.start(post.id));
+    const failed = jobs.find((j) => j.state === "failed")!;
+    PublishJobSchema.parse(await mockApi.publishing.retry(failed.id));
+    expect(mockApi.publishing.serverRuns).toBe(false);
   });
 });

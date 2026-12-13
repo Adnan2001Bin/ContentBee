@@ -266,6 +266,9 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
         note: j.note ?? null,
         firstResults: j.firstResults ?? null,
         startedAt: j.state === "queued" || j.state === "reconnect" ? null : at(start),
+        // A job the demo shows mid-publish holds a lease that has run out, as if its worker stopped: with a worker
+        // running (real API), the reaper hands it back and it finishes. Without one it stays as the mock shows it.
+        ...(j.state === "publishing" ? { claimedBy: "seed", claimExpiresAt: at(start) } : {}),
         finishedAt: j.state === "published" || j.state === "failed" ? at(start) : null,
       };
     }),

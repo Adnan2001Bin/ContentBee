@@ -22,7 +22,9 @@ Built in **B7** (engine with the mock platform), **B8** (real Meta adapters), **
 | `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper | 1 | 1 |
 | `ai` | (Phase 4) research, plan, copy, image | agents | later | later |
 
-Job ids are deterministic (`pub-<publishJobId>`, `metrics-<jobId>-<window>`); BullMQ ids may not contain `:` and may not be all digits (checked in its docs), so ids use `-`. Adding a job with an existing id is a no-op, which is the queue-level dedupe.
+*(B7 built: `publish`, `metrics`, `tokens`, `maintenance` (media cleanup) and a `scheduler` queue for the tick and the reaper, in `packages/engine` (`startWorkers`). `media` processing stays inline in the API (see DECISIONS 2026-12-13): images take well under a second; the queue is used when videos get the FFmpeg probe/transcode.)*
+
+Job ids are deterministic (`pub-<publishJobId>-<seq>`, `metrics-<jobId>-<window>`; `seq` lives in the job's `checkpoint` and goes up each time the job is handed to the queue again (retry, busy account, reaper), so a new hand-off is never swallowed by an old id); BullMQ ids may not contain `:` and may not be all digits (checked in its docs), so ids use `-`. Adding a job with an existing id is a no-op, which is the queue-level dedupe.
 
 ## 3. Schedules (BullMQ job schedulers, `upsertJobScheduler`, created at worker boot, idempotent)
 | Scheduler | Every | What |
@@ -41,8 +43,11 @@ Runs under `cb_system` and only selects ids; processing then runs per workspace 
 2. Quiet hours: Autopilot posts inside `automation_rules.quiet_*` wait until the window ends. Posts the owner approved by hand ignore quiet hours (the owner chose the time).
 3. Caps: skip (leave `scheduled`) when the account already has `min(maxPerDay, manifest.limits.postsPer24h, live limit)` published in the last 24 h; they go next tick when room opens. The live Instagram `content_publishing_limit` is cached per account for 10 minutes.
 4. For each post/platform: `INSERT publish_jobs (state='queued', idempotency_key = hash(workspace, post, platform, post_version_hash)) ON CONFLICT DO NOTHING`, set the post to `publishing`, then `queue.add('publish', {jobId}, {jobId: 'pub-' + id})`.
-5. **Grace window:** if the post is more than **2 hours** past its time (server was down), it is not published silently; it becomes `failed` with "It missed its time" and the Retry button. *(Proposed; confirm in B7.)*
-6. Account on hold (`needs_reconnect`) → the post is set to `reconnect` and no job is created.
+5. **Grace window:** if the post is more than **2 hours** past its time (server was down), it is not published silently; it becomes `failed` with "It missed its time" and the Retry button. *(Confirmed in B7.)* Waiting that ContentBee chose never counts as late: an Autopilot post timed inside quiet hours counts from the end of them, and a post waiting for room under the platform limit is never "missed" for it.
+6. Account on hold (`needs_reconnect`, disconnected, or access ended) → the post is set to `reconnect` and its job waits in state `reconnect` (no try used). A new login (`accounts.add` / `accounts.reconnect`) puts those posts back to `scheduled`; the next tick reuses the same job.
+7. *(B7)* If one platform of a post must wait (quiet hours, limit), the whole post waits, so its platforms still go out together. `publish now` skips quiet hours and the grace window (the owner asked for now) but not the account checks.
+
+*(B7: the rules are pure functions in `shared/rules/publishing.ts` (`dueAction`, `afterFailure`, `accountHealth`, `postStatusFromJobs`); the tick is `tick()` in `packages/engine/src/scheduler.ts`. Caps as built: the platform's `limits.postsPer24h` counts published **plus queued and publishing** jobs of the account, so one tick with many due posts can't overshoot. Autopilot's own "max a day" is applied when Autopilot approves (B6), not again here. The live Instagram limit comes with B8.)*
 
 ## 4. The publish job (the six steps from architecture §15)
 Steps map to `PUBLISH_STEPS`: 1 Check account · 2 Prepare · 3 Upload · 4 Processing · 5 Publish · 6 Confirm. `publish_jobs.step` (0–6) updates as each completes and an SSE `job.updated` is sent, so the queue page animates the same six steps as the mock.
@@ -71,14 +76,14 @@ Every adapter error is classified into one of four classes (the adapter maps pla
 
 | Class | Examples | Action |
 |---|---|---|
-| `transient` | network, 5xx, "try again", platform processing not ready, rate limit | retry with backoff **30 s → 2 min → 10 min** (max **3 tries**, from architecture §15), honour `Retry-After`; attempts recorded; after the last: `failed` + reason + Telegram "failed + reason" |
+| `transient` | network, 5xx, "try again", platform processing not ready, rate limit | retry with backoff **30 s → 2 min → 10 min** (3 automatic retries, so up to 4 attempts; B7), honour `Retry-After`; attempts recorded; after the last: `failed` + reason + Telegram "failed + reason" |
 | `permanent` | content refused, unsupported ratio/length, text policy | `failed` at once with a human sentence and the fix buttons the queue page already has (Smaller image, Edit); no retries |
 | `auth` | token invalid/expired, permission revoked | job → `reconnect`, post → `reconnect`, account → `needs_reconnect`, notify (Telegram + in-app + email); **no attempt used**; after a new login the on-hold posts return to `scheduled` and the job is recreated |
 | `unknown` | outcome not known (timeout after the create call) | `outcome_unknown` flow (§4.3) |
 
 Manual **Retry** (`publishing.retry`) starts a new attempt on the same job (smallerImage re-runs Prepare with a smaller target). Retrying never creates a second job.
 
-**Rate limits:** per platform token buckets in Redis (shared by all workers) sized from the manifest `limits` and the platform's response headers; when the bucket is empty the job is delayed, not failed.
+**Rate limits:** per platform token buckets in Redis (shared by all workers) sized from the manifest `limits` and the platform's response headers; when the bucket is empty the job is delayed, not failed. *(B7 built: one publishing job per account at a time (DB claim; a busy account delays the job 15 s without using a try), the platform's 24-hour limit at the tick, and `Retry-After` / `retryAfterMs` from the adapter as the retry delay. The header-driven Redis bucket comes with the real adapters in B8: the mock platform has no rate to read.)*
 
 ## 6. Media, metrics, tokens, notifications
 - **media:** *(B5: the same steps run inline in `POST /v1/media/:id/complete` with `@contentbee/media`; images take well under a second. B7 moves them onto this queue, the API then answers `scanning` and the UI polls/SSE.)* `scanning` → (MIME sniff, size, sharp re-encode with `limitInputPixels`, ClamAV for videos when enabled) → derived variants per manifest ratio and thumbnails → `ready` or `rejected` with a reason. The UI shows pending/failed states already (F13 onboarding upload with retry).
@@ -90,6 +95,15 @@ Manual **Retry** (`publishing.retry`) starts a new attempt on the same job (smal
 ## 7. Live updates
 Workers publish to Redis channel `ws:<workspaceId>` after every state change; the API's SSE handler relays them to connected clients (`event: job.updated`, `id`, `data`). The client invalidates its queries; if SSE drops it polls every 10 s.
 
+*(B7 built: `GET /v1/events` (`apps/api/src/routes/events.ts`), session + active membership, workspace from `X-Workspace` or `?w=` (EventSource can't send headers), `retry: 5000`, a heartbeat every 25 s that also re-checks the membership. Events (`shared/contract/events.ts`): `post.updated`, `job.updated {jobId, postId, state, step}`, `account.updated`, `notification.created`; ids only, never content. The engine sends them after the transaction commits (an outbox per call). The web's `useLiveUpdates` (app shell) refetches what changed; the queue page also refreshes every 1.5 s while a post is publishing, so a proxy that buffers the stream only makes it slower.)*
+
+### 4.5 As built in B7
+- `packages/engine` (server-only, shared by the worker and the API): `runPublishJob` (claim with a 2-minute lease on the real clock, heartbeat, the six steps with `crashAt` test hooks), `startPost`, `retryJob`, `releaseOnHold`, `holdQueued`, `tick`, `requeue` (queued jobs handed over again), `reap`, `tokenHealth`, `collectMetrics`, the connect flow (`startConnect`, `completeConnect`, `addAccount`, `disconnectAccount`, `refreshAccount`), `seal/open` token encryption, `MemoryJobQueue`/`BullJobQueue`, `MemoryEventBus`/`RedisEventBus`, `startWorkers`.
+- Step 5 commits `publishCalledAt` before calling the adapter. A thrown call (no answer) is class `unknown`: `outcome_unknown` is set and the next run calls `findExisting` first and adopts what it finds. Without `findExisting` the adapter must be idempotent on the job key (the mock is).
+- Steps 3 and 4 are no-ops for adapters that publish in one call (the mock); B8 fills them for container uploads.
+- The demo's seeded mid-publish jobs (post c07) carry an expired lease (`claimed_by = 'seed'`): with a worker running, the reaper hands them back and they finish.
+- Clocks: the product clock (`Clock`, pinned in e2e) for post times, attempts and notifications; the real clock for leases.
+
 ## 8. Operational limits to test (B7, B12)
 - 200 due posts in one tick: all enqueued, caps respected, no duplicate jobs.
 - Worker killed at every step: after restart the job completes once, or fails once, never twice.
@@ -97,4 +111,4 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 - Postgres failover/restart: jobs resume; no lost state.
 
 ## Media cleanup (B5)
-`cleanupMedia` (`packages/media/src/cleanup.ts`) runs in the worker on a timer (first after 60 s, then hourly) until B7 moves it to a repeatable BullMQ job. It deletes, object first then row: uploads never completed after 1 day, rejected files after 7 days, removed files after 1 day, unused derived variants after 7 days, and expired public links. Files referenced by a brand kit logo, a video project or a Telegram message are never collected. Unattached ready uploads stay (they are the library).
+`cleanupMedia` (`packages/media/src/cleanup.ts`) runs hourly as the `maintenance` queue's job scheduler (B7; it was a worker timer in B5). It deletes, object first then row: uploads never completed after 1 day, rejected files after 7 days, removed files after 1 day, unused derived variants after 7 days, and expired public links. Files referenced by a brand kit logo, a video project or a Telegram message are never collected. Unattached ready uploads stay (they are the library).

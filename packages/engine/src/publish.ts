@@ -1,0 +1,507 @@
+/* The publish job (jobs.md §4–§5): one job per platform version, six steps with the state saved after each, a lease
+   the worker keeps extending, a checkpoint written and committed just before the call that creates the public post, and
+   the four error classes. Nothing here can post twice: a live job per (post, platform) is unique in the database, the
+   adapter gets the job's idempotency key, and after a crash between "publish called" and "result saved" the next run
+   asks the platform (`findExisting`) before it publishes again. */
+import { accountsRepo, auditRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
+import type { LiveEvent } from "@contentbee/shared/contract";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { AccountType, ConnectedAccount, PlatformId, PlatformPost, PublishErrorClass, PublishResult } from "@contentbee/shared/platforms/types";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { nextStatus } from "@contentbee/shared/rules/posts";
+import {
+  accountCanPost,
+  afterFailure,
+  captionFor,
+  dueAction,
+  errorClassOf,
+  jobKeyFor,
+  mediaRefOf,
+  METRIC_WINDOWS,
+  MISSED_TEXT,
+  postStatusFromJobs,
+  standInMedia,
+  STEP_NOTES,
+} from "@contentbee/shared/rules/publishing";
+import type { PostStatus } from "@contentbee/shared/types";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { accountAad, open } from "./crypto";
+import { here, sleep, SimulatedCrash, type Engine, type Here } from "./deps";
+import type { PublishRef } from "./queue";
+
+type JobRow = publishingRepo.JobRow;
+type Checkpoint = publishingRepo.Checkpoint;
+type Post = postsRepo.PostWithVersions;
+
+const nameOf = (platform: string) => (registry.has(platform) ? registry.manifest(platform).name : platform);
+const names = (ids: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(ids.map(nameOf));
+const cp = (j: Pick<JobRow, "checkpoint">) => (j.checkpoint ?? {}) as Checkpoint;
+export const holdText = (platform: string) => `${nameOf(platform)} needs reconnecting. Nothing was posted.`;
+
+/** Events and queue hand-offs collected inside a transaction, sent only after it commits. */
+export type Outbox = { events: LiveEvent[]; publish: { ref: PublishRef; delayMs: number }[] };
+export const outbox = (): Outbox => ({ events: [], publish: [] });
+
+export async function flush(e: Pick<Engine, "events" | "queue" | "log">, workspaceId: string, out: Outbox) {
+  for (const p of out.publish) await e.queue.publish(p.ref, p.delayMs);
+  for (const ev of out.events) await e.events.emit(workspaceId, ev).catch((err) => e.log.warn({ err }, "live event not sent"));
+  out.events.length = 0;
+  out.publish.length = 0;
+}
+
+function audit(s: ScopedTx, what: string, target: { type: string; id: string }, via: "system" | "autopilot" = "system") {
+  return auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via, action: "publishing", targetType: target.type, targetId: target.id, detail: { what } });
+}
+
+/* =====================================================================================
+   Starting a post (the tick, publish now) and retrying a job
+   ===================================================================================== */
+
+type StartMode = { manual: true } | { manual: false; autopilot: boolean; quiet: { from: string | null; to: string | null } | null };
+
+export type StartResult = { started: number; held: number; missed: number; waiting: boolean };
+
+/** Hands a post's platform versions to the queue (or puts them on hold, or fails them when they missed their time).
+ *  Platforms already published are left alone; a failed or on-hold job is reused (a post never gets a second job for a
+ *  platform). The tick leaves the whole post for later when any platform must wait (quiet hours, a cap). */
+export async function startPost(e: Engine, h: Here, post: Post, mode: StartMode, out: Outbox): Promise<StartResult> {
+  const s = h.s;
+  const latest = await publishingRepo.latestPerPlatform(s, post.id);
+  type Plan = { platform: string; job: JobRow | undefined; accountId: string | null; action: "publish" | "hold" | "missed" };
+  const plans: Plan[] = [];
+  for (const v of post.versions) {
+    const job = latest.get(v.platform);
+    if (job && ["published", "queued", "publishing"].includes(job.state)) continue;
+    const account = await accountsRepo.forPlatform(s, v.platform);
+    const ok = !!account && accountCanPost(account.status, account.tokenExpiresAt?.getTime() ?? null, h.now.getTime());
+    let action: Plan["action"];
+    if (mode.manual) action = ok ? "publish" : "hold";
+    else {
+      const manifest = registry.has(v.platform) ? registry.manifest(v.platform) : null;
+      const d = dueAction({
+        nowMs: h.now.getTime(),
+        scheduledMs: post.scheduledAt?.getTime() ?? h.now.getTime(),
+        nowWall: h.nowWall,
+        scheduledWall: post.scheduledAt ? instantToWallTime(post.scheduledAt, h.tz) : h.nowWall,
+        autopilot: mode.autopilot,
+        quiet: mode.quiet,
+        accountOk: ok,
+        usedLast24h: account ? await publishingRepo.usedSince(s, account.id, new Date(h.now.getTime() - 864e5)) : 0,
+        platformLimit: manifest?.limits.postsPer24h,
+      });
+      if (d.kind === "wait") return { started: 0, held: 0, missed: 0, waiting: true };
+      action = d.kind;
+    }
+    plans.push({ platform: v.platform, job, accountId: account?.id ?? null, action });
+  }
+
+  const res: StartResult = { started: 0, held: 0, missed: 0, waiting: false };
+  for (const p of plans) {
+    const state = p.action === "publish" ? "queued" : p.action === "hold" ? "reconnect" : "failed";
+    const note = p.action === "hold" ? holdText(p.platform) : p.action === "missed" ? MISSED_TEXT : null;
+    let row: JobRow | null;
+    if (p.job) {
+      const c = cp(p.job);
+      row = await publishingRepo.update(
+        s,
+        p.job.id,
+        { state, step: 0, socialAccountId: p.accountId, runAt: h.now, note, outcomeUnknown: false, claimedBy: null, claimExpiresAt: null, finishedAt: state === "failed" ? h.now : null, checkpoint: { seq: (c.seq ?? 1) + 1, tries: 0 } },
+        ["failed", "reconnect"],
+      );
+    } else {
+      row = await publishingRepo.insert(s, { postId: post.id, platform: p.platform, socialAccountId: p.accountId, idempotencyKey: jobKeyFor(post.id, p.platform, post.version), postVersionHash: String(post.version), runAt: h.now });
+      if (row && state !== "queued") row = await publishingRepo.update(s, row.id, { state, note, finishedAt: state === "failed" ? h.now : null });
+    }
+    if (!row) continue; // another writer got there first (the database refused a second live job)
+    if (p.action === "missed") await publishingRepo.addAttempt(s, row.id, { at: h.now, step: 0, result: MISSED_TEXT, errorClass: "permanent", errorCode: "missed" });
+    if (p.action === "publish") {
+      res.started++;
+      out.publish.push({ ref: { workspaceId: s.workspaceId, jobId: row.id, seq: cp(row).seq ?? 1 }, delayMs: 0 });
+    } else if (p.action === "hold") res.held++;
+    else res.missed++;
+    out.events.push({ type: "job.updated", jobId: row.id, postId: post.id, state: row.state, step: row.step });
+  }
+
+  if (res.started) await setPostStatus(s, post, "publishStart", null, out);
+  else if (res.held) {
+    const platform = plans.find((p) => p.action === "hold")!.platform;
+    if (await setPostStatus(s, post, "hold", holdText(platform), out)) await audit(s, `Holding “${post.title}”: ${holdText(platform)}`, { type: "post", id: post.id });
+  } else if (res.missed) {
+    await setPostStatus(s, post, "publishStart", null, out);
+    if (await setPostStatus(s, { ...post, status: "publishing" }, "publishFail", MISSED_TEXT, out)) {
+      const missed = plans.filter((p) => p.action === "missed").map((p) => p.platform);
+      await notificationsRepo.add(s, { kind: "publish_failed", text: `“${post.title}” missed its time on ${names(missed)}`, link: "/app/queue?tab=failed", at: h.now });
+      await audit(s, `“${post.title}” missed its time on ${names(missed)}`, { type: "post", id: post.id });
+      out.events.push({ type: "notification.created" });
+    }
+  }
+  return res;
+}
+
+/** A new attempt on a failed job (publishing.retry): the same job, a new cycle of automatic tries. */
+export async function retryJob(e: Engine, h: Here, job: JobRow, smallerImage: boolean, out: Outbox): Promise<JobRow> {
+  const c = cp(job);
+  const row = await publishingRepo.update(
+    h.s,
+    job.id,
+    { state: "queued", step: 0, runAt: h.now, note: smallerImage ? "Retrying with a smaller image" : "Retrying", outcomeUnknown: false, claimedBy: null, claimExpiresAt: null, finishedAt: null, checkpoint: { seq: (c.seq ?? 1) + 1, tries: 0, smallerImage } },
+    ["failed"],
+  );
+  if (!row) throw new Error("retryJob: the job is not failed");
+  const post = await postsRepo.get(h.s, job.postId);
+  if (post) await setPostStatus(h.s, post, "publishStart", null, out);
+  out.publish.push({ ref: { workspaceId: h.s.workspaceId, jobId: row.id, seq: cp(row).seq ?? 1 }, delayMs: 0 });
+  out.events.push({ type: "job.updated", jobId: row.id, postId: row.postId, state: row.state, step: 0 });
+  return row;
+}
+
+async function setPostStatus(s: ScopedTx, post: Pick<postsRepo.PostRow, "id" | "status">, event: "publishStart" | "publishOk" | "publishFail" | "hold", failReason: string | null, out: Outbox) {
+  const to = nextStatus(post.status as PostStatus, event);
+  if (!to || to === post.status) return false;
+  await postsRepo.update(s, post.id, { status: to, failReason: event === "publishOk" || event === "publishStart" ? null : failReason });
+  out.events.push({ type: "post.updated", postId: post.id });
+  return true;
+}
+
+/** Sets a publishing post's status from its jobs once none is live: published (all), on hold (a login ended) or failed. */
+export async function settlePost(e: Engine, h: Here, postId: string, out: Outbox) {
+  const s = h.s;
+  const post = await postsRepo.get(s, postId);
+  if (!post || post.status !== "publishing") return;
+  const latest = await publishingRepo.latestPerPlatform(s, post.id);
+  const platforms = post.versions.map((v) => v.platform);
+  const result = postStatusFromJobs(platforms.map((p) => (latest.get(p)?.state ?? "queued") as Parameters<typeof postStatusFromJobs>[0][number]));
+  if (!result) return;
+  const via = (await approvedBy(s, post.id)) === "autopilot" ? "autopilot" : "system";
+
+  if (result === "published") {
+    if (!(await setPostStatus(s, post, "publishOk", null, out))) return;
+    await notificationsRepo.add(s, { kind: "published", text: `“${post.title}” published on ${names(platforms)}`, link: "/app/queue?tab=published", at: h.now });
+    await audit(s, `Published “${post.title}” on ${names(platforms)}`, { type: "post", id: post.id }, via);
+    out.events.push({ type: "notification.created" });
+    return;
+  }
+  const failedOn = platforms.filter((p) => latest.get(p)?.state === (result === "reconnect" ? "reconnect" : "failed"));
+  const job = latest.get(failedOn[0]);
+  const atts = job ? (await publishingRepo.getWithAttempts(s, job.id))?.attempts ?? [] : [];
+  const reason = result === "reconnect" ? holdText(failedOn[0]) : atts.at(-1)?.result ?? job?.note ?? "It didn't publish.";
+  if (!(await setPostStatus(s, post, result === "reconnect" ? "hold" : "publishFail", reason, out))) return;
+  if (result === "failed") {
+    await notificationsRepo.add(s, { kind: "publish_failed", text: `“${post.title}” failed on ${names(failedOn)}`, link: "/app/queue?tab=failed", at: h.now });
+    await audit(s, `Publishing “${post.title}” failed on ${names(failedOn)}: ${reason}`, { type: "post", id: post.id }, via);
+    out.events.push({ type: "notification.created" });
+  } else {
+    await audit(s, `Holding “${post.title}”: ${reason}`, { type: "post", id: post.id }, via);
+  }
+}
+
+/** Who approved a post last: "autopilot", "web", "telegram" (null = never approved). */
+export async function approvedBy(s: ScopedTx, postId: string): Promise<string | null> {
+  const [row] = await s.tx
+    .select({ via: schema.approvals.via })
+    .from(schema.approvals)
+    .where(and(eq(schema.approvals.workspaceId, s.workspaceId), eq(schema.approvals.postId, postId), inArray(schema.approvals.action, ["approve", "auto_approve"])))
+    .orderBy(desc(schema.approvals.at))
+    .limit(1);
+  return row?.via ?? null;
+}
+
+/* =====================================================================================
+   Running one job
+   ===================================================================================== */
+
+export type RunResult = "published" | "failed" | "retry" | "held" | "busy" | "skipped";
+
+class LostLease extends Error {}
+const isUniqueViolation = (err: unknown) => {
+  const x = err as { code?: string; cause?: { code?: string } };
+  return x?.code === "23505" || x?.cause?.code === "23505";
+};
+
+/** The platform version as the adapter gets it. */
+export async function platformPost(h: Here, post: Post, platform: string, smaller: boolean): Promise<PlatformPost> {
+  const v = post.versions.find((x) => x.platform === platform) ?? post.versions[0];
+  const lang = h.languages.perPlatform[platform] ?? h.languages.default;
+  const files = ((await postsRepo.media(h.s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+  return {
+    id: post.id,
+    platform: platform as PlatformId,
+    format: post.format as PlatformPost["format"],
+    caption: captionFor((v?.captions ?? {}) as Record<string, string>, v?.hashtags ?? [], lang),
+    media: files.length ? files.map((f) => mediaRefOf(f, smaller)) : standInMedia(post.format as PlatformPost["format"]),
+  };
+}
+
+function connected(e: Engine, a: accountsRepo.AccountView, now: Date, secret: string | null): ConnectedAccount {
+  const ends = a.tokenExpiresAt?.getTime() ?? null;
+  return {
+    id: a.id,
+    platform: a.platform as PlatformId,
+    name: a.name,
+    handle: a.handle,
+    accountType: (registry.has(a.platform) ? registry.manifest(a.platform).accountTypes[0] : "page") as AccountType,
+    followers: a.followers,
+    token: { state: accountCanPost(a.status, ends, now.getTime()) ? "ok" : "expired", expiresAt: a.tokenExpiresAt?.toISOString() ?? null },
+    ...(secret ? { secret: { access: secret } } : {}),
+  };
+}
+
+/** Runs one publish job to its end (published, failed, on hold) or to its next retry. Called by the BullMQ worker. */
+export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResult> {
+  const leaseUntil = () => new Date(e.leaseClock.now().getTime() + e.o.leaseMs);
+  const out = outbox();
+  const ws = ref.workspaceId;
+
+  /* --- claim (§4.1) --- */
+  let start: { job: JobRow; post: Post; account: accountsRepo.AccountView; tz: string; languages: Here["languages"] } | "skip" | "held";
+  try {
+    start = await withWorkspace(e.db, ws, async (s) => {
+      const h = await here(s, e);
+      const job = await publishingRepo.get(s, ref.jobId);
+      if (!job || job.state !== "queued") return "skip" as const;
+      const post = await postsRepo.get(s, job.postId);
+      if (!post) {
+        await publishingRepo.update(s, job.id, { state: "failed", note: "The post was deleted, so it wasn't published.", finishedAt: h.now }, ["queued"]);
+        return "skip" as const;
+      }
+      const account = await accountsRepo.forPlatform(s, job.platform);
+      if (!account) {
+        await publishingRepo.update(s, job.id, { state: "reconnect", step: 0, note: holdText(job.platform) }, ["queued"]);
+        await settlePost(e, h, post.id, out);
+        out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "reconnect", step: 0 });
+        return "held" as const;
+      }
+      const row = await publishingRepo.claim(s, job.id, e.o.workerId, leaseUntil(), h.now, account.id);
+      if (!row) return "skip" as const;
+      await publishingRepo.update(s, job.id, { note: STEP_NOTES[0] });
+      out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "publishing", step: 0 });
+      return { job: { ...row, note: STEP_NOTES[0] }, post, account, tz: h.tz, languages: h.languages };
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // The account is busy with another job (one publishing job per account): later, without using a try.
+    const next = await withWorkspace(e.db, ws, async (s) => {
+      const job = await publishingRepo.get(s, ref.jobId);
+      if (!job || job.state !== "queued") return null;
+      const seq = (cp(job).seq ?? 1) + 1;
+      await publishingRepo.update(s, job.id, { checkpoint: { ...cp(job), seq } }, ["queued"]);
+      return seq;
+    });
+    if (next) await e.queue.publish({ ...ref, seq: next }, e.o.busyDelayMs);
+    return "busy";
+  }
+  await flush(e, ws, out);
+  if (start === "skip") return "skipped";
+  if (start === "held") return "held";
+
+  const { post, account } = start;
+  let job = start.job;
+  const c: Checkpoint = { ...cp(job) };
+  const adapter = e.adapters.get(job.platform);
+  const key = job.idempotencyKey;
+
+  // The lease is kept alive while a step waits on the platform.
+  const beat = setInterval(() => {
+    void withWorkspace(e.db, ws, (s) => publishingRepo.extendLease(s, job.id, e.o.workerId, leaseUntil())).catch(() => {});
+  }, Math.max(1_000, Math.floor(e.o.leaseMs / 4)));
+
+  /** Saves a finished step (and the lease); stops the run if the job is no longer ours. */
+  const progress = async (step: number, patch: publishingRepo.JobPatch = {}) => {
+    await sleep(e.o.stepDelayMs);
+    const note = step < STEP_NOTES.length ? STEP_NOTES[step] : null;
+    const row = await withWorkspace(e.db, ws, async (s) => {
+      const r = await publishingRepo.update(s, job.id, { step, note, claimExpiresAt: leaseUntil(), checkpoint: c, ...patch }, ["publishing"]);
+      return r && r.claimedBy === e.o.workerId ? r : null;
+    });
+    if (!row) throw new LostLease();
+    job = row;
+    await e.events.emit(ws, { type: "job.updated", jobId: job.id, postId: job.postId, state: "publishing", step }).catch(() => {});
+    e.crashAt(`step${step}`);
+  };
+
+  try {
+    e.crashAt("claimed");
+    const now = () => e.clock.now();
+
+    /* 1 · Check account */
+    if (!accountCanPost(account.status, account.tokenExpiresAt?.getTime() ?? null, now().getTime())) return await failRun(e, job, c, "auth", holdText(job.platform), "token_expired", 0);
+    const sealed = await withWorkspace(e.db, ws, (s) => accountsRepo.secrets(s, account.id));
+    const secret = sealed?.access ? open(e.tokenKeys, sealed.access, accountAad(ws, account.platform, account.externalId)) : null;
+    const acct = connected(e, account, now(), secret);
+    await progress(1);
+
+    /* 2 · Prepare */
+    const h = { s: null as unknown as ScopedTx, tz: start.tz, now: now(), nowWall: "", languages: start.languages };
+    const pp = await withWorkspace(e.db, ws, (s) => platformPost({ ...h, s }, post, job.platform, !!c.smallerImage));
+    const v = adapter.validate(pp);
+    if (!v.ok) {
+      const first = v.issues.find((i) => i.severity === "error");
+      return await failRun(e, job, c, "permanent", v.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" "), first?.code ?? "invalid", 1);
+    }
+    try {
+      await adapter.prepareMedia(pp);
+    } catch (err) {
+      return await failRun(e, job, c, "transient", `${nameOf(job.platform)} couldn't take the media yet. Nothing was posted.`, "prepare_failed", 1, 0, err);
+    }
+    await progress(2);
+
+    /* 3 · Upload and 4 · Processing: adapters that publish in one call (the mock) have nothing to do here. B8 adds the
+       container upload and its processing poll for platforms that need them (their ids go into the checkpoint). */
+    await progress(3);
+    await progress(4);
+
+    /* 5 · Publish */
+    let result: PublishResult | null = null;
+    if (job.externalId) {
+      result = { ok: true, publishId: job.externalId, url: job.externalUrl ?? "", idempotent: true };
+    } else if (c.publishCalledAt && adapter.findExisting) {
+      // We called publish before and don't know what happened: look first (jobs.md §4.3).
+      result = await adapter.findExisting(pp, acct, key);
+    }
+    if (!result) {
+      c.publishCalledAt = now().toISOString();
+      await withWorkspace(e.db, ws, (s) => publishingRepo.update(s, job.id, { checkpoint: c }, ["publishing"]));
+      e.crashAt("beforePublish");
+      try {
+        result = await adapter.publish(pp, acct, key);
+      } catch (err) {
+        return await failRun(e, job, c, "unknown", `${nameOf(job.platform)} didn't answer, so we don't know yet if it posted. We'll check before trying again.`, "no_answer", 4, 0, err);
+      }
+      e.crashAt("afterPublishCall");
+    }
+    if (!result.ok) {
+      delete c.publishCalledAt; // the platform said no: nothing was posted
+      return await failRun(e, job, c, errorClassOf(result), result.reason, result.code ?? null, 4, result.retryAfterMs ?? 0);
+    }
+    c.publishId = result.publishId;
+    await progress(5, { externalId: result.publishId, externalUrl: result.url || null, outcomeUnknown: false });
+
+    /* 6 · Confirm: the response said it posted; wait while the platform still processes it. */
+    const since = now().getTime();
+    for (;;) {
+      const st = await adapter.status(result.publishId).catch(() => "published" as const);
+      if (st !== "processing") break;
+      if (e.leaseClock.now().getTime() - since > e.o.processingLimitMs) return await failRun(e, job, c, "transient", `${nameOf(job.platform)} is taking too long to finish the post.`, "processing_timeout", 5);
+      await sleep(e.o.processingPollMs);
+    }
+    return await finish(e, job, c);
+  } catch (err) {
+    if (err instanceof LostLease) return "skipped";
+    if (err instanceof SimulatedCrash) throw err;
+    throw err; // a bug or the database: the lease runs out and the reaper picks the job up (§4.4)
+  } finally {
+    clearInterval(beat);
+  }
+}
+
+async function finish(e: Engine, job: JobRow, c: Checkpoint): Promise<RunResult> {
+  const ws = job.workspaceId;
+  const out = outbox();
+  const ok = await withWorkspace(e.db, ws, async (s) => {
+    const h = await here(s, e);
+    const row = await publishingRepo.update(s, job.id, { state: "published", step: 6, note: null, finishedAt: h.now, claimedBy: null, claimExpiresAt: null, checkpoint: c }, ["publishing"]);
+    if (!row) return false;
+    await publishingRepo.addAttempt(s, job.id, { at: h.now, step: 6, result: "Published" });
+    if (row.socialAccountId) await accountsRepo.touchLastPost(s, row.socialAccountId, h.now);
+    out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "published", step: 6 });
+    await settlePost(e, h, job.postId, out);
+    return true;
+  });
+  await flush(e, ws, out);
+  if (!ok) return "skipped";
+  for (const w of METRIC_WINDOWS) await e.queue.metrics({ workspaceId: ws, jobId: job.id, window: w.window }, w.afterMs);
+  e.log.info({ jobId: job.id, platform: job.platform }, "published");
+  return "published";
+}
+
+/** jobs.md §5: what a failed step does to the job, the post and the account. */
+async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorClass, reason: string, code: string | null, step: number, retryAfterMs = 0, err?: unknown): Promise<RunResult> {
+  const ws = job.workspaceId;
+  const out = outbox();
+  if (err) e.log.warn({ err, jobId: job.id, platform: job.platform, cls }, "publish step failed");
+  const result = await withWorkspace(e.db, ws, async (s): Promise<RunResult> => {
+    const h = await here(s, e);
+    const cur = await publishingRepo.get(s, job.id);
+    if (!cur || cur.state !== "publishing" || cur.claimedBy !== e.o.workerId) return "skipped";
+    const base = { claimedBy: null, claimExpiresAt: null };
+
+    if (cls === "auth") {
+      // On hold: no try used; the account needs a new login (§5).
+      await publishingRepo.update(s, job.id, { ...base, state: "reconnect", step: 0, note: reason, checkpoint: { ...c, tries: 0 } });
+      if (cur.socialAccountId) {
+        const acc = await accountsRepo.get(s, cur.socialAccountId);
+        if (acc && acc.status !== "needs_reconnect") {
+          await accountsRepo.setStatus(s, acc.id, "needs_reconnect", h.now);
+          await notificationsRepo.add(s, { kind: "token_expiring", text: `${nameOf(acc.platform)} needs reconnecting. Posts for it are on hold.`, link: "/app/accounts", at: h.now });
+          out.events.push({ type: "account.updated", accountId: acc.id }, { type: "notification.created" });
+        }
+      }
+      out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "reconnect", step: 0 });
+      await settlePost(e, h, job.postId, out);
+      return "held";
+    }
+
+    const tries = (c.tries ?? 0) + 1;
+    const plan = afterFailure(cls, tries, retryAfterMs, e.o.retryDelaysMs);
+    await publishingRepo.addAttempt(s, job.id, { at: h.now, step, result: reason, errorClass: cls, errorCode: code, errorDetail: err instanceof Error ? err.message.slice(0, 500) : null });
+
+    if (plan.action === "retry" || plan.action === "check") {
+      const seq = (c.seq ?? 1) + 1;
+      const secs = Math.round(plan.delayMs / 1000);
+      await publishingRepo.update(s, job.id, {
+        ...base,
+        state: "queued",
+        step: 0,
+        runAt: new Date(h.now.getTime() + plan.delayMs),
+        outcomeUnknown: plan.action === "check",
+        note: `Trying again in ${secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`}`,
+        checkpoint: { ...c, tries, seq },
+      });
+      out.publish.push({ ref: { workspaceId: ws, jobId: job.id, seq }, delayMs: plan.delayMs });
+      out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "queued", step: 0 });
+      return "retry";
+    }
+    await publishingRepo.update(s, job.id, { ...base, state: "failed", step, note: reason, finishedAt: h.now, checkpoint: { ...c, tries } });
+    out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "failed", step });
+    await settlePost(e, h, job.postId, out);
+    return "failed";
+  });
+  await flush(e, ws, out);
+  return result;
+}
+
+/* =====================================================================================
+   Holding and releasing (logins)
+   ===================================================================================== */
+
+/** A new login for a platform: its on-hold posts go back on the schedule (their jobs restart when they are due).
+ *  Returns their titles (the connect dialog lists them). */
+export async function releaseOnHold(h: Here, platform: string, out: Outbox): Promise<string[]> {
+  const held = await accountsRepo.upcomingOn(h.s, platform, ["reconnect"]);
+  const back: string[] = [];
+  for (const p of held) {
+    const to = nextStatus(p.status as PostStatus, "release");
+    if (!to) continue;
+    await postsRepo.update(h.s, p.id, { status: to, failReason: null });
+    out.events.push({ type: "post.updated", postId: p.id });
+    back.push(p.title);
+  }
+  return back;
+}
+
+/** A login ended or was removed: jobs that haven't started for that platform wait on hold. */
+export async function holdQueued(e: Engine, h: Here, platform: string, out: Outbox): Promise<number> {
+  let n = 0;
+  const jobs = await h.s.tx
+    .select()
+    .from(schema.publishJobs)
+    .where(and(eq(schema.publishJobs.workspaceId, h.s.workspaceId), eq(schema.publishJobs.platform, platform), eq(schema.publishJobs.state, "queued")));
+  for (const j of jobs) {
+    const row = await publishingRepo.update(h.s, j.id, { state: "reconnect", step: 0, note: holdText(platform) }, ["queued"]);
+    if (!row) continue;
+    n++;
+    out.events.push({ type: "job.updated", jobId: j.id, postId: j.postId, state: "reconnect", step: 0 });
+    await settlePost(e, h, j.postId, out);
+  }
+  return n;
+}

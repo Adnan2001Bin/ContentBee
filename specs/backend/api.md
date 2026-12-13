@@ -66,7 +66,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `settings.setNotify(key, channel, on)` | `PUT /v1/settings/notify` | any (own) | |
 | `settings.setQuietHours(q)` | `PUT /v1/settings/quiet-hours` | any (own) | |
 | `settings.exportAll()` | B4: `POST /v1/settings/export` → `{filename, data}` (workspace, team, products, audit) · B12: `POST /v1/data-requests` `{kind:"export"}` → `202`; `GET /v1/data-requests/:id` | manage | B12: a job builds a ZIP in storage, emails a link |
-| `settings.disconnectAll()` | `POST /v1/accounts/disconnect-all` | manage | B8 (until then the real client calls the mock, like the accounts page) |
+| `settings.disconnectAll()` | (B7) the real client disconnects each account with `DELETE /v1/accounts/:id` | manage | `held` = upcoming posts that now wait for a login |
 | `settings.deleteWorkspace(confirmName)` | B4: `POST /v1/settings/delete-workspace` `{confirmName}` → `{deleted, now, nowId}` · B12: also a `data_requests` row | manage | `invalid` if the name differs; `conflict` for the person's only workspace; status `deletion_pending`, `deletion_at` = +14 days, members lose access at once; hard delete in B12 (security.md §7) |
 | `audit.list()` | `GET /v1/audit?limit` (B4; `cursor` when it passes ~500 rows) | any | `via` may be `system` |
 | `notifications.list()` / `markAllRead()` | `GET /v1/notifications` / `POST /v1/notifications/read-all` | any | the workspace's (member null) and the caller's own |
@@ -148,7 +148,8 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `automation.update(patch)` | `PATCH /v1/automation` | publish | |
 | `automation.resetRules()` | `POST /v1/automation/reset` | publish | |
 
-### 2.7 Accounts and publishing (B8 accounts, B7 queue)
+### 2.7 Accounts and publishing (B7; B8 swaps in the real Meta adapters)
+*(B7: both areas are real. The connect flow runs on the server through each platform's adapter (the mock platform until B8): `connect` stores a hashed login `state` for 15 minutes; `completeConnect` checks it (once, this workspace), exchanges the code and keeps the tokens encrypted in a pending connection, answering the pickable accounts with a `pendingId` and no tokens; `add` takes `{platform, pendingId, externalId}`. Audit: `Connected <Platform>: <name>`, `Disconnected …`, `Reconnected …`, `Started publishing “…” now`, `Retried “…” on …`, `Made the image … smaller`.)*
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
 | `accounts.list()` | `GET /v1/accounts` | any | no tokens, ever |
@@ -161,9 +162,9 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `accounts.notifySoon()` / `notifySoonOn()` | `PUT/GET /v1/accounts/notify-soon` | any | interest list for coming-soon platforms |
 | `accounts.demo()` / `setDemo(after)` | — | **mock-only** | "after the token ends" demo switch |
 | `publishing.jobs()` | `GET /v1/publishing/jobs` | any | with attempts |
-| `publishing.publishNow(postId)` | `POST /v1/posts/:id/publish-now` | publish | `Idempotency-Key`; enqueues one job per platform version; returns immediately with the jobs |
+| `publishing.publishNow(postId)` | `POST /v1/posts/:id/publish-now` → `{post, jobs}` | publish | `Idempotency-Key`; enqueues one job per platform version; returns immediately with the jobs. `conflict` unless scheduled/approved, or "Posting is paused. Resume posting first." With a key, a repeat while the post is publishing answers the same post and jobs |
 | `publishing.start(postId)` | merged into `publish-now` (the page shows steps from SSE) | publish | |
-| `publishing.retry(jobId, {smallerImage})` | `POST /v1/publishing/jobs/:id/retry` | publish | `conflict` unless `failed`; a new attempt on the same job |
+| `publishing.retry(jobId, {smallerImage})` | `POST /v1/publishing/jobs/:id/retry` → the job (`queued`) | publish | `conflict` unless `failed` ("It's already published.", "Reconnect <Platform> first.", "It's already being published."); a new cycle of tries on the same job; the outcome arrives by SSE |
 
 ### 2.8 Analytics (B10)
 | Mock call | Endpoint | Role | Notes |
@@ -198,7 +199,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 ### 2.11 Realtime and system
 | Endpoint | Role | Notes |
 |---|---|---|
-| `GET /v1/events` (SSE) | any | `Last-Event-ID` resume; events listed in architecture §4 |
+| `GET /v1/events` (SSE) | any | workspace from `X-Workspace` or `?w=`; events carry ids only (jobs.md §7); on reconnect the page refetches (no replay) |
 | `GET /health`, `GET /ready` | public | for Caddy, uptime monitor, deploy checks |
 | `POST /v1/webhooks/meta` | Meta signature | deauthorize and data-deletion callback → `data_requests` |
 | `POST /v1/webhooks/telegram` | Telegram secret token | see 2.9 |
@@ -216,7 +217,7 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 | *Telegram* | the same as the member's role; an unlinked chat can do nothing but receive the link instructions |
 
 ## 4. Gaps found while mapping (fix in the chunk named)
-1. `accounts.add` takes the whole account in the mock; real takes `pendingId + externalId` (tokens never reach the browser). The client wrapper keeps the old signature for the page (B8).
+1. ~~`accounts.add` takes the whole account in the mock; real takes `pendingId + externalId`~~ done in B7: the page passes the pick's `id` and `pendingId` with the rest; the mock ignores them.
 2. ~~`billing.get` returns plans for the public pricing page; add `plans.list` (public) (B4).~~ Done in B4.
 3. Telegram is a simulator in the mock; in real mode the page becomes link status + message log + test message (B9). The simulator stays for the demo.
 4. `analytics` CSV is client-built today; it moves to the server in B10.

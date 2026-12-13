@@ -56,7 +56,7 @@ export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
   });
   const save = useMutation({
     mutationFn: (a: OAuthAccount) =>
-      api.accounts.add({ platform: a.platform, name: a.name, handle: a.handle, accountType: registry.manifest(a.platform).accountLabel, followers: a.followers, tokenExpiresAt: a.token.expiresAt ?? "" }),
+      api.accounts.add({ platform: a.platform, name: a.name, handle: a.handle, accountType: registry.manifest(a.platform).accountLabel, followers: a.followers, tokenExpiresAt: a.token.expiresAt ?? "", externalId: a.id, pendingId: a.pendingId }),
     onSuccess: (res, a) => {
       onSaved?.(a);
       setOa((o) => (o ? { ...o, stage: "done", saved: a, back: res.back } : o));

@@ -14,6 +14,7 @@
   "dependencies": {
     "@contentbee/config": "workspace:*",
     "@contentbee/db": "workspace:*",
+    "@contentbee/engine": "workspace:*",
     "@contentbee/media": "workspace:*",
     "@contentbee/shared": "workspace:*",
     "@fastify/rate-limit": "11.3.0",

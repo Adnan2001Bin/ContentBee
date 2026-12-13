@@ -1,10 +1,11 @@
-import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PublishResult, PublishState, TokenStatus } from "../types";
+import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PublishErrorClass, PublishResult, PublishState, TokenStatus } from "../types";
 import { validateAgainstManifest } from "../validate";
 
 /* The mock adapter simulates connect, publish and status for any manifest, including failures.
    The scenario panel (src/mocks/scenario.ts) flips these switches; tests can too. */
 export const mockControls = {
-  /** Platforms whose next publish fails ("*" = any platform). Each failure uses up one entry. */
+  /** Platforms whose next publish fails ("*" = any platform). Each failure uses up one entry. An entry may name the
+   *  error class after a colon ("instagram:permanent", "*:auth"); the default is transient (jobs.md §5). */
   failNext: [] as string[],
   /** How long a publish stays "processing" (ms of real time). */
   processingMs: 0,
@@ -22,6 +23,14 @@ export class PermissionDeniedError extends Error {
     this.name = "PermissionDeniedError";
   }
 }
+
+/** The sentence a simulated failure shows, per error class. */
+const MOCK_REASONS: Record<PublishErrorClass, (name: string) => string> = {
+  transient: (name) => `${name} took too long to process the post. Nothing was posted.`,
+  permanent: (name) => `${name} refused the image: it is larger than it allows. Nothing was posted.`,
+  auth: (name) => `${name} access has ended. Reconnect ${name} and try again.`,
+  unknown: (name) => `${name} didn't answer in time, so we don't know yet if it posted.`,
+};
 
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const DAY = 864e5;
@@ -50,6 +59,7 @@ export function createMockAdapter(manifest: PlatformManifest, opts: MockAdapterO
       accountType: manifest.accountTypes[0],
       followers: 1200,
       token: { state: "ok", expiresAt: new Date(now() + 60 * DAY).toISOString() },
+      secret: { access: `mock-access-${manifest.id}-${++seq}` },
     },
   ];
 
@@ -84,7 +94,7 @@ export function createMockAdapter(manifest: PlatformManifest, opts: MockAdapterO
       const publishId = `${manifest.id}-pub-${hash(jobKey).toString(36)}`;
 
       if (account.token.state === "expired") {
-        return { ok: false, publishId, reason: `${manifest.name} access has ended. Reconnect ${manifest.name} and try again.`, retryable: false };
+        return { ok: false, publishId, reason: `${manifest.name} access has ended. Reconnect ${manifest.name} and try again.`, retryable: false, errorClass: "auth", code: "token_expired" };
       }
       const v = validateAgainstManifest(manifest, post);
       if (!v.ok) {
@@ -93,22 +103,29 @@ export function createMockAdapter(manifest: PlatformManifest, opts: MockAdapterO
           publishId,
           reason: v.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" "),
           retryable: false,
+          errorClass: "permanent",
+          code: v.issues.find((i) => i.severity === "error")?.code,
         };
         results.set(jobKey, res);
         return res;
       }
-      const failIdx = mockControls.failNext.findIndex((p) => p === manifest.id || p === "*");
+      const failIdx = mockControls.failNext.findIndex((p) => { const id = p.split(":")[0]; return id === manifest.id || id === "*"; });
       if (failIdx >= 0) {
+        const cls = (mockControls.failNext[failIdx].split(":")[1] || "transient") as PublishErrorClass;
         mockControls.failNext.splice(failIdx, 1);
         failed.add(publishId);
         // Not cached: a retry with the same job key tries again.
-        return { ok: false, publishId, reason: `${manifest.name} took too long to process the post. Nothing was posted.`, retryable: true };
+        return { ok: false, publishId, retryable: cls === "transient", errorClass: cls, code: `mock_${cls}`, reason: MOCK_REASONS[cls](manifest.name) };
       }
       failed.delete(publishId);
       const res: PublishResult = { ok: true, publishId, url: `https://${manifest.id}.mock.example/p/${publishId}`, idempotent: false };
       publishedAt.set(publishId, now());
       results.set(jobKey, res);
       return res;
+    },
+    async findExisting(_post, _account, jobKey) {
+      const prev = results.get(jobKey);
+      return prev?.ok ? { ...prev, idempotent: true } : null;
     },
     async status(publishId): Promise<PublishState> {
       const at = publishedAt.get(publishId);

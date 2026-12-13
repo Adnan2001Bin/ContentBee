@@ -3,11 +3,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { auditRepo, type Db, type ScopedTx } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
 import type { ObjectStore, Scanner } from "@contentbee/media";
+import type { Engine } from "@contentbee/engine";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
 
-/** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured. */
-export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string; store: ObjectStore; scanner: Scanner };
+/** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured; engine: the publishing
+ *  engine (B7: accounts, publish now, retry; its queue and events go to the worker and the SSE stream). */
+export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string; store: ObjectStore; scanner: Scanner; engine?: Engine };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";
 

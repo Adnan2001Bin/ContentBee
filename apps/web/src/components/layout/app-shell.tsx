@@ -2,7 +2,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Eye } from "lucide-react";
-import { useMe } from "@/lib/api/hooks";
+import { useLiveUpdates, useMe } from "@/lib/api/hooks";
 import { ROLES } from "@contentbee/shared/rules/roles";
 import { useScenario } from "@/mocks/scenario";
 import { BottomNav, MoreSheet } from "./mobile-nav";
@@ -14,6 +14,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [more, setMore] = useState(false);
   const pathname = usePathname();
   const setForced = useScenario((s) => s.setForced);
+  useLiveUpdates();
 
   // A forced page state (scenario panel) is for one page: going to another page clears it.
   useEffect(() => {

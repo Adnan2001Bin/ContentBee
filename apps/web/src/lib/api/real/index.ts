@@ -1,18 +1,19 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
-   B6: clock, posts, campaigns, research, automation, video.
+   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
 import { mockApi, type PostDraft, type PostFilter } from "@/mocks/api";
 import { getDb, commit } from "@/mocks/state";
-import { ApiError } from "@contentbee/shared/contract";
+import { ApiError, EVENTS_PATH, LIVE_EVENT_TYPES, type LiveEvent } from "@contentbee/shared/contract";
+import type { OAuthAccount } from "@/mocks/api/onboarding";
 import type { z } from "zod";
 import type { SessionSchema } from "@contentbee/shared/contract";
 import type {
   AuditEvent, AutomationRules, BrandKit, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage,
-  QualityCheck, ResearchReport, Role, VideoProject, Workspace,
+  PublishJob, QualityCheck, ResearchReport, Role, SocialAccount, VideoProject, Workspace,
 } from "@contentbee/shared/types";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
@@ -213,8 +214,16 @@ const settings: MockApi["settings"] = {
   setNotify: (key, channel, on) => wcall<NotifyPrefs>("settings.setNotify", { body: { key, channel, on } }),
   setQuietHours: (q) => wcall<QuietHours>("settings.setQuietHours", { body: q }),
   exportAll: () => wcall<{ filename: string; data: Record<string, unknown> }>("settings.exportAll", { body: {} }) as ReturnType<MockApi["settings"]["exportAll"]>,
-  /** Social accounts are still the mock until B8 (official logins), so disconnecting them is too. */
-  disconnectAll: () => mockApi.settings.disconnectAll(),
+  /** Disconnects every account through the real accounts area (each one is revoked at its platform). `held` counts the
+   *  upcoming posts that now wait for a login (they go on hold when their time comes). */
+  disconnectAll: async () => {
+    const list = await accounts.list();
+    if (!list.length) throw new ApiError("No accounts are connected.", "invalid");
+    for (const a of list) await accounts.disconnect(a.id);
+    const gone = new Set(list.map((a) => a.platform));
+    const upcoming = await posts.list({ status: ["scheduled", "approved"] });
+    return { accounts: list.length, held: upcoming.filter((p) => p.platforms.some((x) => gone.has(x))).length };
+  },
   deleteWorkspace: async (confirmName) => {
     const r = await wcall<{ deleted: string; now: string; nowId: string }>("settings.deleteWorkspace", { body: { confirmName } });
     activeWorkspace.set(r.nowId);
@@ -392,8 +401,60 @@ const video: MockApi["video"] = {
   setTextStyle: (postId, s) => wcall<VideoProject>("video.update", { params: { id: postId }, body: { textStyle: s } }),
 };
 
+/* ---------- B7: connected accounts and the publishing queue ---------- */
+
+type Accounts = MockApi["accounts"];
+const accounts: Accounts = {
+  list: () => wcall<SocialAccount[]>("accounts.list"),
+  connect: (platform) => wcall<{ redirectUrl: string; state: string }>("accounts.connect", { body: { platform } }),
+  /** The server finishes the official login and keeps its tokens; the picks come back with `pendingId`. */
+  completeConnect: (platform, state, code = "ok") => wcall<OAuthAccount[]>("accounts.completeConnect", { body: { platform, state, code } }),
+  add: (a) => {
+    if (!a.pendingId || !a.externalId) throw new ApiError("Log in on the platform again, then choose the account.", "invalid");
+    return wcall<SocialAccount & { back: string[] }>("accounts.add", { body: { platform: a.platform, pendingId: a.pendingId, externalId: a.externalId } });
+  },
+  disconnect: (id) => wcall<{ id: string }>("accounts.disconnect", { params: { id } }),
+  reconnect: (id) => wcall<SocialAccount>("accounts.reconnect", { params: { id }, body: {} }),
+  // The demo switch and the coming-soon list are demo features; they stay on the mock.
+  demo: () => mockApi.accounts.demo(),
+  setDemo: (after) => mockApi.accounts.setDemo(after),
+  notifySoon: () => mockApi.accounts.notifySoon(),
+  notifySoonOn: () => mockApi.accounts.notifySoonOn(),
+};
+
+type PublishNowOut = { post: ContentItem; jobs: PublishJob[] };
+type Publishing = MockApi["publishing"];
+
+/** The workspace's live events (GET /v1/events, server-sent). EventSource reconnects by itself; the page also polls
+ *  while something is publishing, so a lost stream only makes updates slower. */
+function live(onEvent: (e: LiveEvent) => void): () => void {
+  const ws = activeWorkspace.get();
+  if (typeof window === "undefined" || typeof EventSource === "undefined" || !ws) return () => {};
+  const src = new EventSource(`${process.env.NEXT_PUBLIC_API_URL ?? ""}${EVENTS_PATH}?w=${encodeURIComponent(ws)}`, { withCredentials: true });
+  const handler = (m: MessageEvent<string>) => {
+    try {
+      onEvent(JSON.parse(m.data) as LiveEvent);
+    } catch {
+      /* not an event of ours */
+    }
+  };
+  for (const t of LIVE_EVENT_TYPES) src.addEventListener(t, handler as EventListener);
+  return () => src.close();
+}
+
+const publishing: Publishing = {
+  serverRuns: true,
+  live,
+  jobs: () => wcall<PublishJob[]>("publishing.jobs"),
+  /** One key per click: a repeated request answers with the same jobs instead of a conflict. */
+  start: async (postId) => seen((await wcall<PublishNowOut>("publishing.publishNow", { params: { id: postId }, body: {}, headers: { "idempotency-key": newKey() } })).post),
+  publishNow: async (postId) => ({ status: (await wcall<PublishNowOut>("publishing.publishNow", { params: { id: postId }, body: {}, headers: { "idempotency-key": newKey() } })).post.status }),
+  /** The server queues the retry and answers at once (state "queued"); the outcome arrives as a live update. */
+  retry: (jobId, opts = {}) => wcall<PublishJob>("publishing.retry", { params: { id: jobId }, body: opts.smallerImage ? { smallerImage: true } : {} }),
+};
+
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video,
+  clock, posts, campaigns, research, automation, video, accounts, publishing,
 };

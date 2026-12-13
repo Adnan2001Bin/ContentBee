@@ -16,6 +16,7 @@ import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
+import type { LiveEvent } from "@contentbee/shared/contract";
 import { analyticsExtraApi } from "./analytics";
 import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
@@ -102,14 +103,14 @@ export const mockApi = {
           throw new ApiError(e instanceof Error ? e.message : "The login didn't finish.", "invalid");
         }
       }),
-    /** Saves the account the owner picked. */
-    add: (account: Omit<SocialAccount, "id" | "health" | "lastPostAt">) =>
+    /** Saves the account the owner picked. `externalId` and `pendingId` name it on the real API (the mock ignores them). */
+    add: (account: Omit<SocialAccount, "id" | "health" | "lastPostAt"> & { externalId?: string; pendingId?: string }) =>
       write(() => {
         const db = getDb();
         db.accounts = db.accounts.filter((a) => a.platform !== account.platform);
         // the platform returns an instant; accounts keep workspace wall times
         const exp = account.tokenExpiresAt.length > 16 ? instantToWallTime(new Date(account.tokenExpiresAt), db.workspace.region.timezone) : account.tokenExpiresAt;
-        const acc: SocialAccount = { ...account, tokenExpiresAt: exp, id: `acc-${account.platform}`, health: "connected", lastPostAt: null };
+        const acc: SocialAccount = { platform: account.platform, name: account.name, handle: account.handle, accountType: account.accountType, followers: account.followers, tokenExpiresAt: exp, id: `acc-${account.platform}`, health: "connected", lastPostAt: null };
         db.accounts.push(acc);
         db.demoExpired = (db.demoExpired ?? []).filter((x) => x !== acc.id);
         const back = restoreOnHold(account.platform);
@@ -256,6 +257,13 @@ export const mockApi = {
   },
 
   publishing: {
+    /** false: the page runs the six steps itself (the mock). The real API runs them on the server and streams them. */
+    serverRuns: false as boolean,
+    /** Live updates (the real API's event stream); the mock has none. Returns the function that stops listening. */
+    live: (onEvent: (e: LiveEvent) => void): (() => void) => {
+      void onEvent;
+      return () => {};
+    },
     jobs: () => read("page", () => getDb().jobs, () => []),
     /** Publish a post now (all its platforms). */
     publishNow: (postId: string) => write(async () => ({ status: await publishPostNow(postId) })),

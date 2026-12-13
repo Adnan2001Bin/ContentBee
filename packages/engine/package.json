@@ -1,0 +1,23 @@
+{
+  "name": "@contentbee/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only publishing engine (B7, specs/backend/jobs.md): the server's platform adapters, token encryption, the publish job's six steps, the scheduler tick, the reaper, token health, metric windows, live events and the BullMQ queues. Used by the API (publish now, retry, accounts) and the worker.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1"
+  }
+}

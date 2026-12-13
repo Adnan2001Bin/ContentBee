@@ -4,8 +4,15 @@
    - Emails kept in memory; GET /v1/test/emails?to=…&kind=… returns the last link, so a test can follow an invite or
      reset link. That route exists only in this script.
    - Media in the test RustFS (bucket contentbee-media-e2e, made with CORS for the web origin at start).
+   - The publishing engine runs in this process (the worker's BullMQ queues on the test Redis, under a prefix of its own;
+     live events in memory), with short retry waits and a visible pause between steps. Token health is off (the demo's
+     login ends stay as they are). POST /v1/test/platform/fail-next {platform, class} makes the mock platform's next
+     publish there fail; it exists only in this script.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
+import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
+import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
+import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { createDb, migrateUp, runSeed } from "@contentbee/db";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
@@ -35,11 +42,28 @@ async function main() {
     forcePathStyle: true,
   });
   await store.ensureBucket([appOrigin]);
+  const connection = new Redis(process.env.E2E_REDIS_URL ?? "redis://localhost:6380", { maxRetriesPerRequest: null });
+  const bull = { connection, prefix: `cb-e2e-${process.pid}` };
+  const publishing = engine({
+    db: db.db,
+    clock,
+    adapters: createAdapters({ now: () => clock.now().getTime() }),
+    events: new MemoryEventBus(),
+    queue: new BullJobQueue(bull),
+    tokenKeys: [{ id: "e2e", key: Buffer.alloc(32, 7) }],
+    options: { retryDelaysMs: [1_000, 2_000, 3_000], stepDelayMs: 350, busyDelayMs: 1_000 },
+  });
+  const workers = await startWorkers(publishing, bull, { tickMs: 2_000, reaperMs: 5_000, tokens: false });
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
-    core: { db: db.db, email, store },
+    core: { db: db.db, email, store, engine: publishing },
+  });
+  app.post("/v1/test/platform/fail-next", async (req) => {
+    const b = req.body as { platform: string; class?: string };
+    mockControls.failNext.push(b.class ? `${b.platform}:${b.class}` : b.platform);
+    return { ok: true };
   });
   app.get("/v1/test/emails", async (req, reply) => {
     const q = req.query as { to?: string; kind?: EmailMessage["kind"] };
@@ -52,6 +76,11 @@ async function main() {
     if (stopping) return;
     stopping = true;
     await app.close().catch(() => {});
+    await workers.close().catch(() => {});
+    // this run's queues go with it
+    const keys = await connection.keys(`${bull.prefix}:*`).catch(() => [] as string[]);
+    if (keys.length) await connection.del(...keys).catch(() => {});
+    connection.disconnect();
     await db.close().catch(() => {});
     await database.drop().catch(() => {});
     process.exit(0);

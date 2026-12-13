@@ -1,8 +1,8 @@
 /* Named cross-workspace queries (cb_system, BYPASSRLS; specs/backend/data-model.md §2.4). Each returns ids or small
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
-import { and, asc, eq, gt, lt, ne, sql } from "drizzle-orm";
-import { mediaAssets, mediaLinks, members, plans, workspaces } from "../schema";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { campaigns, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -90,4 +90,65 @@ export async function deleteMedia(s: SystemTx, rows: { workspaceId: string; id: 
 export async function deleteExpiredLinks(s: SystemTx, now: Date): Promise<number> {
   const out = await s.tx.delete(mediaLinks).where(lt(mediaLinks.expiresAt, now)).returning({ t: mediaLinks.tokenHash });
   return out.length;
+}
+
+/* ---------- publishing (B7, jobs.md §3) ---------- */
+
+export type DuePost = { workspaceId: string; postId: string };
+
+/** The tick (jobs.md §3.1): approved or scheduled posts whose time has come, in active workspaces that are not paused,
+ *  outside paused campaigns, with no live job yet. Ids only; each is then handled inside its workspace. */
+export function duePosts(s: SystemTx, now: Date, limit = 500): Promise<DuePost[]> {
+  return s.tx
+    .select({ workspaceId: posts.workspaceId, postId: posts.id })
+    .from(posts)
+    .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
+    .leftJoin(campaigns, and(eq(campaigns.workspaceId, posts.workspaceId), eq(campaigns.id, posts.campaignId)))
+    .where(
+      and(
+        inArray(posts.status, ["approved", "scheduled"]),
+        lte(posts.scheduledAt, now),
+        isNull(posts.deletedAt),
+        eq(workspaces.status, "active"),
+        eq(workspaces.pausedForever, false),
+        or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
+        or(isNull(campaigns.id), eq(campaigns.paused, false)),
+        sql`not exists (select 1 from ${publishJobs} j where j.workspace_id = ${posts.workspaceId} and j.post_id = ${posts.id} and j.state in ('queued', 'publishing'))`,
+      ),
+    )
+    .orderBy(asc(posts.scheduledAt), asc(posts.id))
+    .limit(limit);
+}
+
+export type JobRef = { workspaceId: string; jobId: string };
+
+/** The reaper (jobs.md §4.4): publishing jobs whose worker stopped extending the lease. A job without a lease at all
+ *  was never claimed by a worker (seed data) and is left alone. */
+export function expiredLeases(s: SystemTx, now: Date, limit = 200): Promise<JobRef[]> {
+  return s.tx
+    .select({ workspaceId: publishJobs.workspaceId, jobId: publishJobs.id })
+    .from(publishJobs)
+    .where(and(eq(publishJobs.state, "publishing"), isNotNull(publishJobs.claimExpiresAt), lt(publishJobs.claimExpiresAt, now)))
+    .limit(limit);
+}
+
+/** Queued jobs, so the tick can hand them to the queue again after Redis lost them (jobs.md §1.1). */
+export function queuedJobs(s: SystemTx, limit = 500): Promise<(JobRef & { runAt: Date | null; seq: number })[]> {
+  return s.tx
+    .select({ workspaceId: publishJobs.workspaceId, jobId: publishJobs.id, runAt: publishJobs.runAt, seq: sql<number>`coalesce((${publishJobs.checkpoint}->>'seq')::int, 1)` })
+    .from(publishJobs)
+    .where(eq(publishJobs.state, "queued"))
+    .orderBy(asc(publishJobs.runAt))
+    .limit(limit);
+}
+
+export type AccountRef = { workspaceId: string; accountId: string };
+
+/** Token health (jobs.md §6): connected accounts whose access ends before `before` (refresh them, or mark them). */
+export function accountsEndingBefore(s: SystemTx, before: Date, limit = 500): Promise<AccountRef[]> {
+  return s.tx
+    .select({ workspaceId: socialAccounts.workspaceId, accountId: socialAccounts.id })
+    .from(socialAccounts)
+    .where(and(isNull(socialAccounts.disconnectedAt), eq(socialAccounts.status, "connected"), isNotNull(socialAccounts.tokenExpiresAt), lt(socialAccounts.tokenExpiresAt, before)))
+    .limit(limit);
 }

@@ -18,6 +18,9 @@ x-app-env: &app-env
   S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+  # Social-account tokens are encrypted with these (AES-256-GCM): "id:base64-32-bytes", newest first; keep older keys
+  # listed until every token was re-encrypted (specs/backend/security.md §6).
+  TOKEN_KEYS: ${TOKEN_KEYS:?set TOKEN_KEYS}
 
 services:
   caddy:
@@ -63,6 +66,8 @@ services:
     image: ${IMAGE_PREFIX:-contentbee}/worker:${IMAGE_TAG:-latest}
     build: { context: .., dockerfile: infra/docker/worker.Dockerfile }
     restart: unless-stopped
+    # running publish jobs get up to 90 s to finish on a stop (the lease and the reaper cover the rest)
+    stop_grace_period: 100s
     environment: *app-env
     depends_on:
       migrate: { condition: service_completed_successfully }

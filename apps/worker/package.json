@@ -13,6 +13,8 @@
   "dependencies": {
     "@contentbee/config": "workspace:*",
     "@contentbee/db": "workspace:*",
-    "@contentbee/media": "workspace:*"
+    "@contentbee/engine": "workspace:*",
+    "@contentbee/media": "workspace:*",
+    "ioredis": "^6.1.1"
   }
 }

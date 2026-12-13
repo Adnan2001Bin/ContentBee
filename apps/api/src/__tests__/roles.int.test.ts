@@ -46,6 +46,10 @@ const BODY: Record<string, unknown> = {
   "automation.update": { minScore: 80 },
   "video.make": { template: F.video.templates[0].key },
   "video.update": { subtitles: true },
+  "accounts.connect": { platform: "facebook" },
+  "accounts.completeConnect": { platform: "facebook", state: "s".repeat(20), code: "ok" },
+  "accounts.add": { platform: "facebook", pendingId: "0190f0f0-0000-7000-8000-000000000000", externalId: "x" },
+  "publishing.retry": {},
 };
 /** GET routes that need a query. */
 const QUERY: Record<string, string> = { "onboarding.toneSamples": "?starter=fashion&country=Spain" };

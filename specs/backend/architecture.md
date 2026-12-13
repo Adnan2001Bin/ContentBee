@@ -44,6 +44,7 @@ contentbee/                      pnpm workspace
 │  │   └─ rules/                quality.ts, automation.ts, campaign-plan.ts, roles.ts, region.ts, format.ts, publish steps
 │  ├─ db/                       Drizzle schema, migrations, repositories, seed, RLS helpers
 │  ├─ media/                    object storage (S3 API), sharp processing, ClamAV, cleanup (server only, B5)
+│  ├─ engine/                   publishing engine (server only, B7): tick, publish job, leases + reaper, retries, connect flow, token encryption, queues (BullMQ), live events (Redis pub/sub); used by worker and API
 │  ├─ platforms-server/         REAL adapters (facebook, instagram), HTTP clients, recorded fixtures. Never imported by web.
 │  └─ config/                   typed env (Zod), logger, clock, ids
 ├─ infra/                       docker-compose.*.yml, Caddyfile, backup + deploy scripts
@@ -132,6 +133,7 @@ Company country: **Bangladesh**. Findings (checked 2026-12-12; the Paddle facts 
 7. **Same origin (B3):** the browser calls `/v1/*` on the web origin. Production: Caddy routes `/v1` to the API. Development and e2e: Next.js rewrites `/v1/*` to `API_PROXY_URL` (`NEXT_PUBLIC_API_URL` stays empty). So the session cookie is first-party and no CORS is needed. Every mutation sends `X-CB-CSRF: 1`.
 8. **Active workspace (B3):** the real client keeps the workspace id in `localStorage` (`cb:workspace`, an id, not a secret) and sends it as `X-Workspace`; with none it asks `GET /v1/session` first. Switching checks the new one with `GET /v1/workspace` before keeping it. A 401 clears it and sends `/app` pages to `/login?next=…`.
 9. **Mixed mode (until the last area switches):** real `session.me` tells the mock who is signed in (by email), so mock areas apply the same role. Areas not switched yet keep mock data (e.g. in B3 the settings page's workspace fields still save to the mock; they switch in B4).
+10. **Server-run work (B7):** `api.publishing.serverRuns` is `false` in the mock (the queue page runs the six steps itself) and `true` in the real client (the worker runs them; the page shows the job's step and note and toasts the outcome). `api.publishing.live(onEvent)` is the event stream (`EventSource` on `/v1/events?w=<workspace>`; a no-op in the mock); `useLiveUpdates()` in the app shell turns events into query refetches.
 
 ## 9. Open items for approval
 See the end of the B0 summary in `../STATUS.md`. In short: approve the stack above, tell me which payment provider you want first once you have applied, and start the owner-track items for hosting, Cloudflare, email and error tracking.

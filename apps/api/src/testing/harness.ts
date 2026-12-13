@@ -8,12 +8,15 @@ import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@con
 import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
 import { buildApp, type App, type CoreDeps } from "../app";
 import { MemoryEmailSender } from "../email";
+import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
 
 export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
 export const PASSWORD = "correct horse battery";
 
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; close: () => Promise<void> };
+/** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
+ *  `engine.runAll()` plays the worker. */
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; close: () => Promise<void> };
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
@@ -23,12 +26,13 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const db = await createTestDatabase(inject("dbTemplate"));
   await withSystem(db.db, (s) => seedPlans(s));
   const email = new MemoryEmailSender();
-  const clock = new FakeClock("2026-04-06T15:00:00Z");
+  const engine = makeTestEngine(db.db, { now: "2026-04-06T15:00:00Z" });
+  const clock = engine.clock;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET },
     clock,
     checks: {},
-    core: { db: db.db, email, store, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },
   });
   return {
     app,
@@ -36,6 +40,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     email,
     clock,
     store,
+    engine,
     close: async () => {
       await app.close();
       await db.drop();

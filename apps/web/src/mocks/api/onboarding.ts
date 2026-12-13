@@ -13,7 +13,9 @@ import type { DraftLogo, OnboardingDraft, ProductImage } from "@contentbee/share
 import { ApiError, authWrite, read, write } from "./core";
 
 export type { Starter, ToneSample } from "@contentbee/shared/rules/onboarding-content";
-export type OAuthAccount = ConnectedAccount & { note?: string };
+/** An account the owner can pick after the login. `pendingId` (real API) names the saved login on the server; the
+ *  mock keeps no saved login. */
+export type OAuthAccount = ConnectedAccount & { note?: string; pendingId?: string };
 
 const starters = () => resolveStarters(getDb().onboarding);
 const starter = (id: string) => {

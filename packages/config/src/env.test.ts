@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "./env";
+import { ConfigError, loadConfig, parseTokenKeys } from "./env";
 
+const PROD_KEYS = `k1:${Buffer.alloc(32, 7).toString("base64")}`;
 const valid = {
   APP_ORIGIN: "http://localhost:3100",
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
@@ -63,14 +64,14 @@ describe("loadConfig", () => {
     const pinned = "2026-04-06T10:00:00-05:00";
     expect(loadConfig({ ...valid, APP_CLOCK: pinned }).pinnedClock).toBe(pinned);
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, APP_CLOCK: pinned })).toThrow(/pinned clock/);
-    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET }).isProduction).toBe(true);
+    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS }).isProduction).toBe(true);
   });
 
   it("AUTH_SECRET: a fixed dev-only value outside production, required (32+ characters) in production", () => {
     expect(loadConfig(valid).authSecret).toMatch(/^dev-only-/);
     expect(() => loadConfig({ ...valid, NODE_ENV: "production" })).toThrow(/AUTH_SECRET: required/);
     expect(() => loadConfig({ ...valid, AUTH_SECRET: "too-short" })).toThrow(/AUTH_SECRET/);
-    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET }).authSecret).toBe(SECRET);
+    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS }).authSecret).toBe(SECRET);
   });
 
   it("never puts a secret value in the error message", () => {
@@ -83,5 +84,26 @@ describe("loadConfig", () => {
 
   it("rejects a bad pinned clock value", () => {
     expect(() => loadConfig({ ...valid, APP_CLOCK: "yesterday" })).toThrow(/APP_CLOCK/);
+  });
+});
+
+describe("TOKEN_KEYS (B7)", () => {
+  const base = { APP_ORIGIN: "http://localhost:3100", DATABASE_URL: "postgres://u:p@h/db", REDIS_URL: "redis://h:6379", S3_ENDPOINT: "http://s3", S3_BUCKET: "b", S3_ACCESS_KEY_ID: "a", S3_SECRET_ACCESS_KEY: "s" };
+  const key = (fill: number) => Buffer.alloc(32, fill).toString("base64");
+  it("uses a dev key outside production and requires keys in production", () => {
+    expect(loadConfig(base).tokenKeys[0].id).toBe("dev1");
+    expect(() => loadConfig({ ...base, NODE_ENV: "production", AUTH_SECRET: "x".repeat(40) })).toThrow(/TOKEN_KEYS: required/);
+  });
+  it("parses keys newest first and refuses bad ones without printing them", () => {
+    const keys = parseTokenKeys(`k2:${key(2)}, k1:${key(1)}`);
+    expect(keys.map((k) => k.id)).toEqual(["k2", "k1"]);
+    expect(keys[0].key.length).toBe(32);
+    expect(() => parseTokenKeys("k1:c2hvcnQ=")).toThrow(/k1 must be 32 bytes/);
+    expect(() => parseTokenKeys(`k1:${key(1)},k1:${key(2)}`)).toThrow(/unique/);
+    try {
+      parseTokenKeys("k1:c2hvcnQ=");
+    } catch (e) {
+      expect((e as Error).message).not.toContain("c2hvcnQ");
+    }
   });
 });

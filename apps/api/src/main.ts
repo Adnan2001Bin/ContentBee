@@ -2,6 +2,7 @@ import { Redis } from "ioredis";
 import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/config";
 import { createDb } from "@contentbee/db";
 import { S3ObjectStore, scannerFrom } from "@contentbee/media";
+import { BullJobQueue, createAdapters, engine, RedisEventBus } from "@contentbee/engine";
 import { buildApp } from "./app";
 import { createChecks } from "./checks";
 import { ConsoleEmailSender } from "./email";
@@ -35,7 +36,12 @@ async function main() {
   // once by the owner (infra/README.md), and the API's key there may not manage buckets.
   if (!config.isProduction) await store.ensureBucket([config.appOrigin]).catch((err) => log.warn({ err }, "could not set up the media bucket"));
   const scanner = scannerFrom({ clamavHost: config.clamav?.host, clamavPort: config.clamav?.port });
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner } });
+  // The publishing engine: the API starts work (publish now, retry, connect) and the worker runs it (queue in Redis);
+  // the worker's live events reach browsers through this API's SSE stream (Redis pub/sub).
+  const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: false }));
+  const queue = new BullJobQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
+  const publishing = engine({ db: database.db, clock, adapters: createAdapters({ now: () => clock.now().getTime() }), events, queue, tokenKeys: config.tokenKeys, log });
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.
@@ -47,7 +53,7 @@ async function main() {
     try {
       await app.close();
       await close();
-      await Promise.allSettled([database.close(), redis.quit()]);
+      await Promise.allSettled([database.close(), redis.quit(), queue.close(), events.close()]);
       process.exit(0);
     } catch (err) {
       app.log.error({ err }, "error while shutting down");

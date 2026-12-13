@@ -5,7 +5,7 @@ import { z } from "zod";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { POST_STATUSES } from "../types";
-import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, ResearchReport, VideoProject, Workspace } from "../types";
+import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, VideoProject, Workspace } from "../types";
 
 export const RoleSchema = z.enum(["owner", "editor", "approver", "viewer"]);
 export const InviteRoleSchema = z.enum(["editor", "approver", "viewer"]);
@@ -583,3 +583,52 @@ export type _CampaignOk = Assignable<Campaign, z.infer<typeof CampaignSchema>>;
 export type _ResearchOk = Assignable<ResearchReport, z.infer<typeof ResearchReportSchema>>;
 export type _AutomationOk = Assignable<AutomationRules, z.infer<typeof AutomationRulesSchema>>;
 export type _VideoOk = Assignable<VideoProject, z.infer<typeof VideoProjectSchema>>;
+
+/* ---------- B7: accounts and publishing ---------- */
+export const AccountHealthSchema = z.enum(["connected", "expiring", "needs_reconnect"]);
+/** A connected account as every page sees it: never a token. */
+export const SocialAccountSchema = z.object({
+  id: z.string(),
+  platform: PlatformIdSchema,
+  name: z.string(),
+  handle: z.string(),
+  accountType: z.string(),
+  followers: z.number().int(),
+  health: AccountHealthSchema,
+  tokenExpiresAt: WallTimeSchema,
+  lastPostAt: WallTimeSchema.nullable(),
+});
+export const ConnectInputSchema = z.object({ platform: PlatformIdSchema }).strict();
+export const ConnectOutSchema = z.object({ redirectUrl: z.string(), state: z.string() });
+export const CompleteConnectInputSchema = z.object({ platform: PlatformIdSchema, state: z.string().min(8).max(300), code: z.string().min(1).max(2000) }).strict();
+/** An account the owner can pick after the official login. `pendingId` names the saved login (its tokens stay on the server). */
+export const OAuthCandidateSchema = z.object({
+  id: z.string(),
+  platform: PlatformIdSchema,
+  name: z.string(),
+  handle: z.string(),
+  accountType: z.string(),
+  followers: z.number().int(),
+  token: z.object({ state: z.enum(["ok", "expiring", "expired"]), expiresAt: z.string().nullable() }),
+  pendingId: z.string(),
+});
+export const AddAccountInputSchema = z.object({ platform: PlatformIdSchema, pendingId: z.uuid(), externalId: z.string().min(1).max(200) }).strict();
+export const AddAccountOutSchema = SocialAccountSchema.extend({ back: z.array(z.string()) });
+
+export const PublishJobSchema = z.object({
+  id: z.string(),
+  postId: z.string(),
+  platform: PlatformIdSchema,
+  state: z.enum(["queued", "publishing", "published", "failed", "reconnect"]),
+  step: z.number().int().min(0).max(6),
+  startedAt: WallTimeSchema.optional(),
+  note: z.string().optional(),
+  attempts: z.array(z.object({ n: z.number().int(), at: WallTimeSchema, result: z.string() })),
+  url: z.string().optional(),
+  firstResults: z.string().optional(),
+});
+export const PublishNowOutSchema = z.object({ post: ContentItemSchema, jobs: z.array(PublishJobSchema) });
+export const RetryInputSchema = z.object({ smallerImage: z.boolean().optional() }).strict();
+
+export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAccountSchema>>;
+export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;

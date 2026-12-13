@@ -58,8 +58,11 @@ interface PlatformAdapter {
   publish(post, account, jobKey): Promise<PublishResult>;            // idempotent: the same jobKey never posts twice
   status(publishId): Promise<"processing" | "published" | "failed">;
   metrics(postRef): Promise<PostMetrics>;
+  findExisting?(post, account, jobKey): Promise<PublishResult | null>; // (B7) platforms without an idempotency key
 }
 ```
+
+*(B7)* A failed `PublishResult` carries `errorClass` (`transient | permanent | auth | unknown`), an optional `code` (e.g. `token_expired`, `media_size`) and `retryAfterMs`; the engine decides retries from the class (`shared/rules/publishing.ts` `afterFailure`), never from the platform's words. A `publish` call that throws (no answer) is treated as `unknown`: the engine marks the job `outcome_unknown` and calls `findExisting(post, account, jobKey)` before trying again; an adapter whose platform has no idempotency key must implement it (Facebook, B8). `ConnectedAccount.secret` (`{access, refresh?}`) exists only on the server: `handleCallback` returns it, the engine encrypts it, and the browser never sees it. The mock adapter follows all of this: `mockControls.failNext` takes `"<platform>"` or `"<platform>:<class>"`.
 
 ## Registry
 - `registry.list({ statuses?, includeMock?, switches? })` returns the manifests in display order, filtered by status and the workspace's feature switches (`false` hides a platform; `true` shows a `beta` one). `registry.enabled()` and `registry.comingSoon()` are shortcuts.

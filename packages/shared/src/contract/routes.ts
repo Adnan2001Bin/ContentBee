@@ -5,6 +5,16 @@ import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
   AcceptInviteInputSchema,
+  AddAccountInputSchema,
+  AddAccountOutSchema,
+  CompleteConnectInputSchema,
+  ConnectInputSchema,
+  ConnectOutSchema,
+  OAuthCandidateSchema,
+  PublishJobSchema,
+  PublishNowOutSchema,
+  RetryInputSchema,
+  SocialAccountSchema,
   AnalysePhotoInputSchema,
   AnalysePhotosInputSchema,
   AuditEventSchema,
@@ -313,3 +323,30 @@ export const videoRoutes = [
 ] as const;
 
 export const b6Routes: readonly RouteDef[] = [...clockRoutes, ...postRoutes, ...campaignRoutes, ...researchRoutes, ...automationRoutes, ...videoRoutes];
+
+/* ---------- B7: connected accounts (through the mock platform until B8 adds Meta) and the publishing queue ---------- */
+export const accountRoutes = [
+  /** No tokens, ever. Health is derived from the status and when access ends. */
+  defineRoute({ id: "accounts.list", area: "accounts", method: "GET", path: "/v1/accounts", access: "member", out: z.array(SocialAccountSchema), errors: [...U] }),
+  /** Starts the official login: where to send the owner, and the state that must come back. */
+  defineRoute({ id: "accounts.connect", area: "accounts", method: "POST", path: "/v1/accounts/connect", access: "manage", in: ConnectInputSchema, out: ConnectOutSchema, errors: [...U, "invalid"], limit: { max: 30, window: "10 minutes" } }),
+  /** The platform sent the owner back: the accounts they can pick (their tokens are kept encrypted on the server). */
+  defineRoute({ id: "accounts.completeConnect", area: "accounts", method: "POST", path: "/v1/accounts/connect/complete", access: "manage", in: CompleteConnectInputSchema, out: z.array(OAuthCandidateSchema), errors: [...U, "invalid", "permission_denied"] }),
+  /** Saves the picked account; on-hold posts for its platform go back on the schedule (`back` = their titles). */
+  defineRoute({ id: "accounts.add", area: "accounts", method: "POST", path: "/v1/accounts", access: "manage", in: AddAccountInputSchema, out: AddAccountOutSchema, errors: [...U, "invalid", "not_found"] }),
+  /** Revokes at the platform where it can; its upcoming posts go on hold. */
+  defineRoute({ id: "accounts.disconnect", area: "accounts", method: "DELETE", path: "/v1/accounts/:id", access: "manage", out: IdOutSchema, errors: [...U, "not_found"] }),
+  /** Refreshes access without a new login (when the platform allows it); on-hold posts go back on the schedule. */
+  defineRoute({ id: "accounts.reconnect", area: "accounts", method: "POST", path: "/v1/accounts/:id/refresh", access: "manage", out: SocialAccountSchema, errors: [...U, "not_found", "invalid"] }),
+] as const;
+
+export const publishingRoutes = [
+  /** Every publish job with its attempts, newest first. */
+  defineRoute({ id: "publishing.jobs", area: "publishing", method: "GET", path: "/v1/publishing/jobs", access: "member", out: z.array(PublishJobSchema), errors: [...U] }),
+  /** Publish now: one job per platform version, queued at once; the steps arrive by SSE. Accepts Idempotency-Key. */
+  defineRoute({ id: "publishing.publishNow", area: "publishing", method: "POST", path: "/v1/posts/:id/publish-now", access: "publish", out: PublishNowOutSchema, errors: [...POST_GONE, "conflict"] }),
+  /** A new attempt on the same failed job (never a second job). */
+  defineRoute({ id: "publishing.retry", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/retry", access: "publish", in: RetryInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict"] }),
+] as const;
+
+export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes];
