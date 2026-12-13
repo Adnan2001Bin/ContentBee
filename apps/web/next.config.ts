@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // The real-API e2e runs its own dev server next to the usual one; a separate build folder keeps them apart.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // Local testing through a tunnel (Meta needs a public HTTPS address): the dev server serves its assets to these hosts too.
+  ...(process.env.ALLOWED_DEV_ORIGINS ? { allowedDevOrigins: process.env.ALLOWED_DEV_ORIGINS.split(",").map((s) => s.trim()) } : {}),
   // Development and e2e: the API answers on the same origin under /v1, like Caddy does in production (no CORS, first-party cookies).
   async rewrites() {
     const api = process.env.API_PROXY_URL;

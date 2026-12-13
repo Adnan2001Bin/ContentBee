@@ -102,7 +102,7 @@ Internet ─► Cloudflare (DNS, proxy, static cache)  [optional but recommended
 
 | Env | Where | Data | Notes |
 |---|---|---|---|
-| local | Docker Compose (Postgres, Redis, RustFS (S3), optional ClamAV) + `pnpm dev` | seed "Fashion Store" | Meta OAuth needs a public HTTPS URL: run a tunnel (e.g. Cloudflare Tunnel or ngrok) to the web app, set `APP_ORIGIN` to it, list `<APP_ORIGIN>/app/oauth/facebook` and `/instagram` as Valid OAuth Redirect URIs, and set `PUBLIC_MEDIA_STREAM=true` so Meta can fetch media through the API (B8). |
+| local | Docker Compose (Postgres, Redis, RustFS (S3), optional ClamAV) + `pnpm dev` | seed "Fashion Store" | Meta login works on `http://localhost` in Development mode (no redirect URI needed). Photo and video posts need a public HTTPS URL because Meta fetches media: run a tunnel to the web app (`cloudflared tunnel --url http://localhost:3100`), start the API and worker with `APP_ORIGIN=<tunnel URL>` and `PUBLIC_MEDIA_STREAM=true`, start the web app with `ALLOWED_DEV_ORIGINS=<tunnel host>` (Next blocks dev assets for other hosts), list `<APP_ORIGIN>/app/oauth/facebook` and `/instagram` as Valid OAuth Redirect URIs, and use the app through the tunnel URL (B8). |
 | ci | GitHub Actions service containers | per-test databases | lint, typecheck, unit, API integration, e2e on the real API |
 | staging | small VPS, Compose | seed + test accounts | Meta app in test mode, billing provider sandbox, Telegram test bot, pinned clock allowed |
 | production | VPS, Compose | real | no pinned clock, no scenario panel (`NEXT_PUBLIC_DEMO` unset) |
