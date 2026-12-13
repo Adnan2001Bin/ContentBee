@@ -1,0 +1,14 @@
+{
+  "data": {
+    "app_id": "100000000000000",
+    "type": "PAGE",
+    "application": "ContentBee",
+    "data_access_expires_at": 1797000000,
+    "expires_at": 0,
+    "is_valid": true,
+    "issued_at": 1765600000,
+    "profile_id": "200000000000001",
+    "scopes": ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights", "instagram_basic", "instagram_content_publish", "instagram_manage_insights", "public_profile"],
+    "user_id": "10000000000000001"
+  }
+}

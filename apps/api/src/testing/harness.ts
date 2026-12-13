@@ -2,7 +2,7 @@
    and an Agent that behaves like the browser (session cookie, Origin, the CSRF header, X-Workspace). */
 import { inject } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
-import { FakeClock } from "@contentbee/config";
+import { FakeClock, type Config } from "@contentbee/config";
 import { membersRepo, seedPlans, withSystem, withWorkspace, type Db } from "@contentbee/db";
 import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
@@ -20,7 +20,7 @@ export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestD
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">> } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -29,7 +29,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const engine = makeTestEngine(db.db, { now: "2026-04-06T15:00:00Z" });
   const clock = engine.clock;
   const app = await buildApp({
-    config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET },
+    config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
     core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}) },

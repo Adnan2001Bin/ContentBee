@@ -6,7 +6,7 @@ import { manifest as mockManifest } from "@contentbee/shared/platforms/mock/mani
 import { validateAgainstManifest } from "@contentbee/shared/platforms/validate";
 import type { PlatformAdapter, PlatformManifest, PublishResult } from "@contentbee/shared/platforms/types";
 import { createAdapters, type Adapters } from "./adapters";
-import { engine, SimulatedCrash, type Engine, type EngineOptions } from "./deps";
+import { engine, SimulatedCrash, type Engine, type EngineOptions, type MediaLinks } from "./deps";
 import { MemoryEventBus } from "./events";
 import { runPublishJob, type RunResult } from "./publish";
 import { MemoryJobQueue } from "./queue";
@@ -27,7 +27,7 @@ export type TestEngine = {
   runAll: (max?: number, workspaceId?: string) => Promise<RunResult[]>;
 };
 
-export function makeTestEngine(db: Db, opts: { now?: string; options?: Partial<EngineOptions> } = {}): TestEngine {
+export function makeTestEngine(db: Db, opts: { now?: string; options?: Partial<EngineOptions>; media?: MediaLinks } = {}): TestEngine {
   const clock = new FakeClock(opts.now ?? "2026-04-06T15:00:00Z");
   const leaseClock = new FakeClock(opts.now ?? "2026-04-06T15:00:00Z");
   const queue = new MemoryJobQueue();
@@ -42,6 +42,7 @@ export function makeTestEngine(db: Db, opts: { now?: string; options?: Partial<E
     events,
     queue,
     tokenKeys: TEST_KEYS,
+    ...(opts.media ? { media: opts.media } : {}),
     options: { workerId: "test-worker", processingPollMs: 0, ...opts.options },
     crashAt: (point) => {
       if (crash && point === crash) {

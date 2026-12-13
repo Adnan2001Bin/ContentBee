@@ -29,6 +29,21 @@ describe("loadConfig", () => {
     expect(c.storage.forcePathStyle).toBe(true);
   });
 
+  it("reads the Meta app only when both the id and the secret are set, never echoing the secret", () => {
+    expect(loadConfig(valid).meta).toBeNull();
+    const c = loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: "0123456789abcdef0123456789abcdef" });
+    expect(c.meta).toEqual({ appId: "100000000000000", appSecret: "0123456789abcdef0123456789abcdef", graphVersion: "v27.0" });
+    expect(loadConfig({ ...valid, META_APP_ID: "100000000000000", META_APP_SECRET: "0123456789abcdef0123456789abcdef", META_LOGIN_CONFIG_ID: "123456789" }).meta?.loginConfigId).toBe("123456789");
+    expect(() => loadConfig({ ...valid, META_APP_ID: "100000000000000" })).toThrow(/set both or neither/);
+    try {
+      loadConfig({ ...valid, META_APP_ID: "not-a-number", META_APP_SECRET: "0123456789abcdef0123456789abcdef" });
+    } catch (e) {
+      expect((e as Error).message).toMatch(/META_APP_ID/);
+      expect((e as Error).message).not.toContain("0123456789abcdef");
+    }
+    expect(loadConfig({ ...valid, PUBLIC_MEDIA_STREAM: "true" }).publicMediaStream).toBe(true);
+  });
+
   it("uses DATABASE_URL for the system role unless DATABASE_SYSTEM_URL is set", () => {
     expect(loadConfig(valid).databaseSystemUrl).toBe(valid.DATABASE_URL);
     expect(loadConfig({ ...valid, DATABASE_SYSTEM_URL: "postgres://sys:p@h:5432/db" }).databaseSystemUrl).toBe("postgres://sys:p@h:5432/db");

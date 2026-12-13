@@ -9,7 +9,17 @@ import type { WorkspaceCtx } from "../plugins/contract";
 
 /** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured; engine: the publishing
  *  engine (B7: accounts, publish now, retry; its queue and events go to the worker and the SSE stream). */
-export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string; store: ObjectStore; scanner: Scanner; engine?: Engine };
+export type ServiceDeps = {
+  db: Db;
+  clock: Clock;
+  email: EmailSender;
+  appOrigin: string;
+  store: ObjectStore;
+  scanner: Scanner;
+  engine?: Engine;
+  /** Public media links send the file itself instead of redirecting to storage (tunnel testing, B8). */
+  publicMediaStream?: boolean;
+};
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";
 

@@ -113,3 +113,12 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 
 ## Media cleanup (B5)
 `cleanupMedia` (`packages/media/src/cleanup.ts`) runs hourly as the `maintenance` queue's job scheduler (B7; it was a worker timer in B5). It deletes, object first then row: uploads never completed after 1 day, rejected files after 7 days, removed files after 1 day, unused derived variants after 7 days, and expired public links. Files referenced by a brand kit logo, a video project or a Telegram message are never collected. Unattached ready uploads stay (they are the library).
+
+### 4.6 As built in B8
+- Step 1 also waits (result `waiting`, job back in the queue with a delay, **no try used**) when the account's or the app's rate gate is closed (`engine/src/rate.ts`: `RedisRateGate` in the worker, keys `<platform>:acct:<id>` and `<platform>:app`, wait from Meta's `X-Business-Use-Case-Usage` / `X-App-Usage` headers or 5 minutes) or when the adapter's live `quota()` is used up (cached 10 minutes, re-checked every 30 minutes).
+- Step 2 sets each media item's public URL (`media/links.ts`: a 30-minute public link to the platform's own copy, 1080 px when retrying with a smaller image) before `prepareMedia`.
+- Step 3 calls `adapter.upload` and saves `{ref, parts}` in `checkpoint.upload` (not when `publishCalledAt` is already set); step 4 polls `uploadStatus` every `processingPollMs` until ready (failed → permanent, expired → transient, both drop the saved upload). A crash at any step reuses the saved container, so Instagram makes it once.
+- Step 5 passes `{prepared, upload, calledAt}` to `publish` and `findExisting` (Facebook searches the Page's recent posts for the job key in the caption footprint/time; Instagram checks the container's `status_code` = `PUBLISHED`, then the media or stories edge).
+- A failed result with a rate-limit code closes the gate and waits instead of using a try; `upload_expired` drops the checkpoint upload and retries.
+- `forgetPlatformUser(engine, platforms, platformUserId, kind)` serves Meta's deauthorize and data-deletion callbacks (disconnect every account that login connected in every workspace, hold queued jobs, notify; deletion also wipes tokens, profile, `post_metrics`, `first_results` and that platform's daily account metrics).
+- Real adapters come from `realAdapters(config)` (`@contentbee/platforms-server`) in the API and worker; without `META_APP_ID`/`META_APP_SECRET` the mock stands in for every platform (dev, demo, e2e).

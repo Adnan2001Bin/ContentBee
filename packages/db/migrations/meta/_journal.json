@@ -29,6 +29,13 @@
       "when": 1797131651343,
       "tag": "0003_posts_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797154713465,
+      "tag": "0004_meta_accounts",
+      "breakpoints": true
     }
   ]
 }

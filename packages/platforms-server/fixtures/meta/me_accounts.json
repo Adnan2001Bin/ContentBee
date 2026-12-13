@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "id": "200000000000001",
+      "name": "Fashion Store Test Page",
+      "access_token": "PAGE-TOKEN-1",
+      "category": "Clothing store",
+      "tasks": ["ADVERTISE", "ANALYZE", "CREATE_CONTENT", "MESSAGING", "MODERATE", "MANAGE"],
+      "followers_count": 1840,
+      "fan_count": 1790,
+      "username": "fashionstoretest",
+      "instagram_business_account": { "id": "17841400000000001", "username": "fashionstore.test", "name": "Fashion Store", "followers_count": 2310 }
+    },
+    {
+      "id": "200000000000002",
+      "name": "Second Test Page",
+      "access_token": "PAGE-TOKEN-2",
+      "category": "Local business",
+      "tasks": ["ANALYZE", "CREATE_CONTENT", "MODERATE"],
+      "followers_count": 120
+    },
+    {
+      "id": "200000000000003",
+      "name": "Page I Only Analyse",
+      "access_token": "PAGE-TOKEN-3",
+      "category": "Brand",
+      "tasks": ["ANALYZE"],
+      "followers_count": 50
+    }
+  ],
+  "paging": { "cursors": { "before": "QVFIUjBlZAZDZD", "after": "QVFIUmZAvVmdZD" } }
+}

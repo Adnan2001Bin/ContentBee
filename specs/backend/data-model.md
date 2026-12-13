@@ -128,10 +128,10 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 | `invoices` | `id, workspace_id, provider_invoice_id, date, amount, currency, status, url` | `Invoice` |
 | `billing_events` | `(provider, event_id) pk, received_at, payload jsonb, processed_at` — webhook idempotency | — |
 | `email_outbox` | `id, workspace_id null, to, template, data jsonb, status, attempts, send_after, sent_at` (B11) | — |
-| `data_requests` | `id, workspace_id, kind ('export'\|'deletion'\|'meta_deletion'), status, requested_by, due_at, completed_at, result_media_id` (B12) | `settings.exportAll`, `deleteWorkspace` |
+| `data_requests` | `id, workspace_id, kind ('export'\|'deletion'), status, requested_by, due_at, completed_at, result_media_id` (B12) | `settings.exportAll`, `deleteWorkspace` |
 
 ### 3.11 Global (no workspace_id)
-`users`, `sessions`, `auth_accounts`, `verifications`, `plans`, `billing_events` (matched to a workspace in the handler), `telegram_updates`. The isolation test keeps this list explicit.
+`users`, `sessions`, `auth_accounts`, `verifications`, `plans`, `billing_events` (matched to a workspace in the handler), `telegram_updates`, `platform_data_requests` (B8: a platform's data-deletion / deauthorize request: `id, platform, kind ('deletion'|'deauthorize'), platform_user_hash, confirmation_code unique, status ('received'|'done'), accounts, received_at, completed_at`; one request can touch several workspaces). The isolation test keeps this list explicit.
 
 ## 4. Mock type → table, at a glance
 `Workspace` → workspaces + workspace_platform_modes · `Member` → members + users · `SocialAccount` → social_accounts · `Product` → products + product_media + media_assets · `Campaign` → campaigns + campaign_products · `ResearchReport` → research_* · `ContentItem` / `PostVersion` → posts + post_versions + post_media · `QualityCheck` → quality_runs · `PublishJob` / `PublishAttempt` → publish_jobs / publish_attempts · `Kpi` / `Analytics` → analytics_rollups + best_time_grid + post_metrics · `Insight` → insights · `TelegramMessage` → telegram_messages · `AutomationRules` → automation_rules · `AuditEvent` → audit_events · `Notification` → notifications · `VideoProject` → video_projects · `ClientWorkspace` → workspaces (managed) + counts · `Plan` / `Billing` / `Usage` / `Invoice` → plans / subscriptions / usage_counters / invoices · `OnboardingDraft` → onboarding_drafts · `Faq` → static content in `shared` (not a table).
@@ -141,3 +141,5 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 
 ## 6. Indexes and volume notes
 At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are enough. `post_metrics` and `account_metrics_daily` are the only growing tables (partition by month if they pass ~10 M rows). `audit_events` and `telegram_messages` are pruned by retention policy (security.md §7).
+
+*(B8, migration `0004_meta_accounts`)* `social_accounts.platform_user_id` (the platform user who connected the account; index on `(platform, platform_user_id)` where not null) lets a data-deletion request find every account across workspaces; it is cleared when the account is forgotten and never sent to the browser.

@@ -6,11 +6,12 @@
 import { accountsRepo, auditRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { AccountType, ConnectedAccount, PlatformId, PlatformPost, PublishErrorClass, PublishResult } from "@contentbee/shared/platforms/types";
+import type { ConnectedAccount, PlatformId, PlatformPost, PreparedMedia, PublishErrorClass, PublishResult, UploadRef } from "@contentbee/shared/platforms/types";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { nextStatus } from "@contentbee/shared/rules/posts";
 import {
   accountCanPost,
+  RATE_LIMITED,
   afterFailure,
   captionFor,
   dueAction,
@@ -25,9 +26,10 @@ import {
 } from "@contentbee/shared/rules/publishing";
 import type { PostStatus } from "@contentbee/shared/types";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { accountAad, open } from "./crypto";
+import { connectedWithSecret } from "./connected";
 import { here, sleep, SimulatedCrash, type Engine, type Here } from "./deps";
 import type { PublishRef } from "./queue";
+import { rateKeys } from "./rate";
 
 type JobRow = publishingRepo.JobRow;
 type Checkpoint = publishingRepo.Checkpoint;
@@ -212,7 +214,7 @@ export async function approvedBy(s: ScopedTx, postId: string): Promise<string | 
    Running one job
    ===================================================================================== */
 
-export type RunResult = "published" | "failed" | "retry" | "held" | "busy" | "skipped";
+export type RunResult = "published" | "failed" | "retry" | "held" | "busy" | "waiting" | "skipped";
 
 class LostLease extends Error {}
 const isUniqueViolation = (err: unknown) => {
@@ -230,21 +232,7 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
     platform: platform as PlatformId,
     format: post.format as PlatformPost["format"],
     caption: captionFor((v?.captions ?? {}) as Record<string, string>, v?.hashtags ?? [], lang),
-    media: files.length ? files.map((f) => mediaRefOf(f, smaller)) : standInMedia(post.format as PlatformPost["format"]),
-  };
-}
-
-function connected(e: Engine, a: accountsRepo.AccountView, now: Date, secret: string | null): ConnectedAccount {
-  const ends = a.tokenExpiresAt?.getTime() ?? null;
-  return {
-    id: a.id,
-    platform: a.platform as PlatformId,
-    name: a.name,
-    handle: a.handle,
-    accountType: (registry.has(a.platform) ? registry.manifest(a.platform).accountTypes[0] : "page") as AccountType,
-    followers: a.followers,
-    token: { state: accountCanPost(a.status, ends, now.getTime()) ? "ok" : "expired", expiresAt: a.tokenExpiresAt?.toISOString() ?? null },
-    ...(secret ? { secret: { access: secret } } : {}),
+    media: files.length ? files.map((f) => ({ ...mediaRefOf(f, smaller), mediaId: f.id })) : standInMedia(post.format as PlatformPost["format"]),
   };
 }
 
@@ -325,14 +313,16 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
     e.crashAt("claimed");
     const now = () => e.clock.now();
 
-    /* 1 · Check account */
+    /* 1 · Check account (the login, the platform's rate gate and its own posting allowance) */
     if (!accountCanPost(account.status, account.tokenExpiresAt?.getTime() ?? null, now().getTime())) return await failRun(e, job, c, "auth", holdText(job.platform), "token_expired", 0);
-    const sealed = await withWorkspace(e.db, ws, (s) => accountsRepo.secrets(s, account.id));
-    const secret = sealed?.access ? open(e.tokenKeys, sealed.access, accountAad(ws, account.platform, account.externalId)) : null;
-    const acct = connected(e, account, now(), secret);
+    const acct = await withWorkspace(e.db, ws, (s) => connectedWithSecret(e, s, account, now()));
+    const gate = Math.max(...(await Promise.all(rateKeys(job.platform, account.id).map((k) => e.rate.waitMs(k)))));
+    if (gate > 0) return await waitRun(e, job, c, gate, `Waiting for ${nameOf(job.platform)}'s rate limit`);
+    const quota = await quotaOf(e, adapter, account.id, acct);
+    if (quota && quota.used >= quota.limit) return await waitRun(e, job, c, e.o.quotaWaitMs, `${nameOf(job.platform)}'s daily posting limit is used up. Waiting for room`);
     await progress(1);
 
-    /* 2 · Prepare */
+    /* 2 · Prepare: check against the manifest, then hand the files over as short-lived public links */
     const h = { s: null as unknown as ScopedTx, tz: start.tz, now: now(), nowWall: "", languages: start.languages };
     const pp = await withWorkspace(e.db, ws, (s) => platformPost({ ...h, s }, post, job.platform, !!c.smallerImage));
     const v = adapter.validate(pp);
@@ -340,32 +330,59 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
       const first = v.issues.find((i) => i.severity === "error");
       return await failRun(e, job, c, "permanent", v.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" "), first?.code ?? "invalid", 1);
     }
+    let prepared: PreparedMedia;
     try {
-      await adapter.prepareMedia(pp);
+      if (e.media) for (const m of pp.media) if (m.mediaId) m.url = await e.media.url(ws, m.mediaId, job.platform, { smaller: !!c.smallerImage });
+      prepared = await adapter.prepareMedia(pp);
     } catch (err) {
       return await failRun(e, job, c, "transient", `${nameOf(job.platform)} couldn't take the media yet. Nothing was posted.`, "prepare_failed", 1, 0, err);
     }
     await progress(2);
 
-    /* 3 · Upload and 4 · Processing: adapters that publish in one call (the mock) have nothing to do here. B8 adds the
-       container upload and its processing poll for platforms that need them (their ids go into the checkpoint). */
+    /* 3 · Upload: platforms that take the media first (a container, unpublished photos) get it now; what they return is
+       saved at once, so a run after a crash reuses it instead of uploading again. One-call platforms skip this. */
+    if (adapter.upload && !c.upload && !c.publishCalledAt) {
+      const up = await adapter.upload(pp, prepared, acct, key).catch((err: unknown) => ({ ok: false as const, err }));
+      if (!up.ok) {
+        if ("err" in up) return await failRun(e, job, c, "transient", `${nameOf(job.platform)} didn't take the media. Nothing was posted.`, "upload_failed", 2, 0, up.err);
+        return await failRun(e, job, c, errorClassOf(up), up.reason, up.code ?? null, 2, up.retryAfterMs ?? 0);
+      }
+      c.upload = up.upload;
+    }
     await progress(3);
+
+    /* 4 · Processing: wait until the platform says the upload is ready (a reel can take minutes). */
+    if (adapter.uploadStatus && c.upload && !c.publishCalledAt) {
+      const since = e.leaseClock.now().getTime();
+      for (;;) {
+        const st = await adapter.uploadStatus(c.upload, acct).catch(() => ({ state: "processing" as const }));
+        if (st.state === "ready") break;
+        if (st.state === "failed" || st.state === "expired") {
+          delete c.upload; // the next try uploads again
+          const cls = st.state === "expired" ? "transient" : "permanent";
+          return await failRun(e, job, c, cls, st.reason, st.code ?? (st.state === "expired" ? "upload_expired" : "upload_failed"), 3);
+        }
+        if (e.leaseClock.now().getTime() - since > e.o.processingLimitMs) return await failRun(e, job, c, "transient", `${nameOf(job.platform)} is taking too long to process the media. Nothing was posted.`, "processing_timeout", 3);
+        await sleep(e.o.processingPollMs);
+      }
+    }
     await progress(4);
 
     /* 5 · Publish */
+    const ctx = { prepared, ...(c.upload ? { upload: c.upload as UploadRef } : {}) };
     let result: PublishResult | null = null;
     if (job.externalId) {
       result = { ok: true, publishId: job.externalId, url: job.externalUrl ?? "", idempotent: true };
     } else if (c.publishCalledAt && adapter.findExisting) {
       // We called publish before and don't know what happened: look first (jobs.md §4.3).
-      result = await adapter.findExisting(pp, acct, key);
+      result = await adapter.findExisting(pp, acct, key, { ...ctx, calledAt: c.publishCalledAt });
     }
     if (!result) {
       c.publishCalledAt = now().toISOString();
       await withWorkspace(e.db, ws, (s) => publishingRepo.update(s, job.id, { checkpoint: c }, ["publishing"]));
       e.crashAt("beforePublish");
       try {
-        result = await adapter.publish(pp, acct, key);
+        result = await adapter.publish(pp, acct, key, ctx);
       } catch (err) {
         return await failRun(e, job, c, "unknown", `${nameOf(job.platform)} didn't answer, so we don't know yet if it posted. We'll check before trying again.`, "no_answer", 4, 0, err);
       }
@@ -373,6 +390,7 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
     }
     if (!result.ok) {
       delete c.publishCalledAt; // the platform said no: nothing was posted
+      if (result.code === "upload_expired") delete c.upload;
       return await failRun(e, job, c, errorClassOf(result), result.reason, result.code ?? null, 4, result.retryAfterMs ?? 0);
     }
     c.publishId = result.publishId;
@@ -381,7 +399,7 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
     /* 6 · Confirm: the response said it posted; wait while the platform still processes it. */
     const since = now().getTime();
     for (;;) {
-      const st = await adapter.status(result.publishId).catch(() => "published" as const);
+      const st = await adapter.status(result.publishId, acct).catch(() => "published" as const);
       if (st !== "processing") break;
       if (e.leaseClock.now().getTime() - since > e.o.processingLimitMs) return await failRun(e, job, c, "transient", `${nameOf(job.platform)} is taking too long to finish the post.`, "processing_timeout", 5);
       await sleep(e.o.processingPollMs);
@@ -421,6 +439,13 @@ async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorC
   const ws = job.workspaceId;
   const out = outbox();
   if (err) e.log.warn({ err, jobId: job.id, platform: job.platform, cls }, "publish step failed");
+  if (code === RATE_LIMITED.account || code === RATE_LIMITED.app) {
+    // The platform asked us to slow down: close the gate (this account, or the whole app) and wait without using a try.
+    const ms = retryAfterMs > 0 ? retryAfterMs : RATE_LIMITED.defaultWaitMs;
+    const [acctKey, appKey] = rateKeys(job.platform, job.socialAccountId ?? "none");
+    await e.rate.close(code === RATE_LIMITED.app ? appKey : acctKey, ms);
+    return waitRun(e, job, c, ms, `Waiting for ${nameOf(job.platform)}'s rate limit`);
+  }
   const result = await withWorkspace(e.db, ws, async (s): Promise<RunResult> => {
     const h = await here(s, e);
     const cur = await publishingRepo.get(s, job.id);
@@ -470,6 +495,44 @@ async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorC
   });
   await flush(e, ws, out);
   return result;
+}
+
+/** Puts a claimed job back in the queue for later without using a try (rate gate, the platform's own allowance). */
+async function waitRun(e: Engine, job: JobRow, c: Checkpoint, delayMs: number, note: string): Promise<RunResult> {
+  const ws = job.workspaceId;
+  const out = outbox();
+  const r = await withWorkspace(e.db, ws, async (s): Promise<RunResult> => {
+    const h = await here(s, e);
+    const cur = await publishingRepo.get(s, job.id);
+    if (!cur || cur.state !== "publishing" || cur.claimedBy !== e.o.workerId) return "skipped";
+    const seq = (c.seq ?? 1) + 1;
+    const row = await publishingRepo.update(
+      s,
+      job.id,
+      { state: "queued", step: 0, claimedBy: null, claimExpiresAt: null, runAt: new Date(h.now.getTime() + delayMs), note, checkpoint: { ...c, seq } },
+      ["publishing"],
+    );
+    if (!row) return "skipped";
+    out.publish.push({ ref: { workspaceId: ws, jobId: job.id, seq }, delayMs });
+    out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "queued", step: 0 });
+    return "waiting";
+  });
+  await flush(e, ws, out);
+  return r;
+}
+
+/** The platform's live allowance for an account, read at most every `quotaCacheMs` (jobs.md §3.1). A failed read
+ *  never blocks posting: the platform still refuses past its limit, and that error retries. */
+async function quotaOf(e: Engine, adapter: { quota?: (a: ConnectedAccount) => Promise<{ used: number; limit: number } | null> }, accountId: string, acct: ConnectedAccount) {
+  if (!adapter.quota) return null;
+  const at = e.leaseClock.now().getTime();
+  const hit = e.quotas.get(accountId);
+  if (hit && at - hit.at < e.o.quotaCacheMs) return hit;
+  const q = await adapter.quota(acct).catch(() => null);
+  if (!q) return null;
+  const v = { at, used: q.used, limit: q.limit };
+  e.quotas.set(accountId, v);
+  return v;
 }
 
 /* =====================================================================================

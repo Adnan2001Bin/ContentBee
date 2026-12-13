@@ -24,6 +24,10 @@ export const METRIC_WINDOWS = [
 /** What each of the six steps says while it runs (the queue page shows it). */
 export const STEP_NOTES = ["Checking the account", "Preparing the media", "Uploading", "Processing", "Publishing", "Confirming"] as const;
 
+/** (B8) The codes an adapter answers when the platform asks us to slow down: for one account, or for the whole app.
+ *  The engine waits (no try used) for `retryAfterMs`, else for the default. */
+export const RATE_LIMITED = { account: "rate_limited", app: "app_rate_limited", defaultWaitMs: 5 * 60_000 } as const;
+
 export const MISSED_TEXT = "It missed its time while ContentBee was offline. Nothing was posted.";
 export const STOPPED_TEXT = "Stopped. We will not retry by ourselves.";
 

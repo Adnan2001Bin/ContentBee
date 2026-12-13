@@ -1,0 +1,1 @@
+{ "error": { "message": "Application request limit reached", "type": "OAuthException", "code": 9, "error_subcode": 2207042, "error_user_title": "Reached publishing limit", "error_user_msg": "You reached maximum number of posts that is allowed to be published by Content Publishing API.", "fbtrace_id": "AbCdEfGh128" } }

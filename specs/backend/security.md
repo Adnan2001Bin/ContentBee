@@ -69,7 +69,7 @@ IPs come from Caddy (`X-Forwarded-For` trusted only from the proxy; `trustProxy`
 - **Account / workspace deletion:** the owner types the workspace name (existing UI) → `deletion_pending`, posting stops, tokens are revoked and deleted at once, and a **14-day grace** lets the owner cancel → then a job hard-deletes every row with that `workspace_id` (order: children first), deletes the storage prefix, removes Telegram links, and keeps only an anonymous audit stub (id, dates). Backups age out in 35 days (stated in the privacy policy).
 - **User deletion:** removes the user and their sessions; their memberships go; workspaces they solely own follow the deletion flow.
 - **Data export:** a ZIP (JSON + media) of the workspace, built by a job, delivered by a signed link that expires (B12; `settings.exportAll`).
-- **Meta data-deletion callback** (`POST /v1/webhooks/meta`): verifies `signed_request`, finds the connected accounts for that platform user, disconnects and deletes the tokens and the data we pulled from that account, records a `data_requests` row and returns the confirmation URL and code that Meta requires. The public data-deletion page (owner track) explains the manual route.
+- **Meta data-deletion callback** (B8 as built: `POST /v1/webhooks/meta/data-deletion`, plus `/deauthorize`; see api.md "B8 additions"; the request row is the global `platform_data_requests` table with a hash of the Meta user id, never the id itself): verifies `signed_request`, finds the connected accounts for that platform user, disconnects and deletes the tokens and the data we pulled from that account, records a `data_requests` row and returns the confirmation URL and code that Meta requires. The public data-deletion page (owner track) explains the manual route.
 - **Privacy:** we store only what the features need. No sensitive-category inference. Third-party AI calls (Phase 4) send only the workspace's own brain data.
 
 ## 8. Server and operations (single VPS)
@@ -85,3 +85,9 @@ Each model call gets only the current workspace's brain data; instructions insid
 
 ## 10. Meta and platform compliance
 Official APIs only; no browser automation or social passwords. Permissions requested are minimal and each is justified in the App Review screencast (B12). Privacy policy, terms and data-deletion pages are live before review (owner track).
+
+### B8 as built (Meta)
+- Every Graph call with a token sends `appsecret_proof` (HMAC-SHA256 of the token with the app secret). The app secret lives only in `META_APP_SECRET` (env); `META_APP_ID` and `META_APP_SECRET` are both set or neither.
+- Login: `state` is 32 random bytes, stored hashed, used once (consumed before the code exchange, so a refused login can't be replayed); the code is exchanged on the server, the long-lived user token is swapped for Page tokens, and every token is sealed with AES-256-GCM before it is stored. The browser only ever sees account names and ids. Granted permissions are checked after the login; a refusal is `permission_denied`.
+- Disconnecting Facebook does not revoke the app's permissions at Meta: one Meta login serves both the Page and the Instagram account, so revoking would cut both. The tokens are deleted on our side; the owner can remove the app in Meta's settings.
+- **Still open (B11):** connecting accounts does not yet require a verified email. Onboarding connects before the first email can arrive (real email comes in B11), so the check lands with B11 together with the onboarding change.

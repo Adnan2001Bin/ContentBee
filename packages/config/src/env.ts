@@ -37,6 +37,17 @@ const EnvSchema = z.object({
    *  Required in production; dev and tests use a fixed dev-only key. Never logged. */
   TOKEN_KEYS: z.string().min(1).optional(),
 
+  /** (B8) The Meta app (Facebook + Instagram). Both or neither: without them the mock platform stands in for Meta.
+   *  The secret is never logged. */
+  META_APP_ID: z.string().regex(/^\d{5,20}$/, "must be the numeric App ID").optional(),
+  META_APP_SECRET: z.string().min(16, "must be the App Secret").optional(),
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/, "must look like v27.0").default("v27.0"),
+  /** A Facebook Login for Business configuration id (optional; Meta then takes the permissions from it). */
+  META_LOGIN_CONFIG_ID: z.string().regex(/^\d{5,30}$/, "must be the numeric configuration id").optional(),
+  /** Serve public media links (files platforms pull) through the API instead of redirecting to storage. For local
+   *  testing through a tunnel, where the storage address isn't reachable from the internet. */
+  PUBLIC_MEDIA_STREAM: bool.default(false),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -68,6 +79,10 @@ export type Config = {
   tokenKeys: TokenKey[];
   /** ISO instant the clock is pinned to, or undefined for the real clock. */
   pinnedClock?: string;
+  /** (B8) The Meta app, or null (the mock platform stands in for Facebook and Instagram). */
+  meta: { appId: string; appSecret: string; graphVersion: string; loginConfigId?: string } | null;
+  /** Public media links stream the file through the API (local tunnel testing) instead of redirecting to storage. */
+  publicMediaStream: boolean;
 };
 
 export type TokenKey = { id: string; key: Buffer };
@@ -114,6 +129,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (e.NODE_ENV === "production" && !e.AUTH_SECRET) {
     throw new ConfigError(["AUTH_SECRET: required when NODE_ENV=production"]);
   }
+  if (!!e.META_APP_ID !== !!e.META_APP_SECRET) {
+    throw new ConfigError(["META_APP_ID and META_APP_SECRET: set both or neither"]);
+  }
   if (e.NODE_ENV === "production" && !e.TOKEN_KEYS) {
     throw new ConfigError(["TOKEN_KEYS: required when NODE_ENV=production"]);
   }
@@ -139,5 +157,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     authSecret: e.AUTH_SECRET ?? DEV_AUTH_SECRET,
     tokenKeys: parseTokenKeys(e.TOKEN_KEYS ?? DEV_TOKEN_KEYS),
     pinnedClock: e.APP_CLOCK,
+    meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
+    publicMediaStream: e.PUBLIC_MEDIA_STREAM,
   };
 }

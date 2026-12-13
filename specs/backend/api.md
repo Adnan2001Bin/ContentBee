@@ -154,8 +154,8 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 |---|---|---|---|
 | `accounts.list()` | `GET /v1/accounts` | any | no tokens, ever |
 | `accounts.connect(platform)` | `POST /v1/accounts/connect` `{platform}` → `{redirectUrl,state}` | manage | `invalid` for a coming-soon platform |
-| *(callback)* | `GET /v1/oauth/:platform/callback?code&state` | platform redirect | verifies `state` (single use, 10 min, same workspace and member), exchanges the code, stores a `pending_connections` row, redirects to the web page |
-| `accounts.completeConnect(platform, state, code)` | `POST /v1/accounts/connect/complete` `{platform,state}` → pickable accounts (no tokens) | manage | `permission_denied` when the owner refused access |
+| *(callback)* | web page `/app/oauth/<platform>?code&state` (B8: Meta redirects to the web app, not the API) | platform redirect | the page hands `code`/`state` to the connect flow that started the login in this tab (sessionStorage, 15 min), which calls `completeConnect`; a return this tab didn't start connects nothing |
+| `accounts.completeConnect(platform, state, code)` | `POST /v1/accounts/connect/complete` `{platform,state,code}` → pickable accounts (no tokens) | manage | `permission_denied` when the owner refused access (code `denied`). B8: the `state` is used up in its own transaction first, and the code exchange runs outside any DB transaction; a used state is `invalid` |
 | `accounts.add(account)` | `POST /v1/accounts` `{platform, pendingId, externalId}` | manage | stores encrypted tokens; puts on-hold posts back on schedule and returns them (`back`) |
 | `accounts.disconnect(id)` | `DELETE /v1/accounts/:id` | manage | revokes at the platform where possible; cancels queued jobs for it (on hold) |
 | `accounts.reconnect(id)` | `POST /v1/accounts/:id/refresh` (token refresh) or the connect flow when the platform needs a new login | manage | restores on-hold posts |
@@ -223,3 +223,11 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 4. `analytics` CSV is client-built today; it moves to the server in B10.
 5. ~~`workspace.get()` bundles the brand kit~~: the server includes it (B3/B4); `PATCH /v1/workspace` `brand` saves it, so no separate brand-kit route was needed.
 6. ~~Studio `posts.save` + `submit` must be one-version-checked (`If-Match`)~~ done in B6 (a missing `If-Match` = last write wins, like the mock).
+
+### B8 additions: Meta callbacks (no session, no CSRF, signed by Meta)
+| Endpoint | Who | Notes |
+|---|---|---|
+| `POST /v1/webhooks/meta/data-deletion` (form `signed_request`) | Meta | HMAC-SHA256 with the app secret, else `403`. Records a `platform_data_requests` row, disconnects and wipes every account that Meta user connected (all workspaces), answers `{url: <APP_ORIGIN>/data-deletion?code=…, confirmation_code}` (18 hex). Processed inline (a few rows). |
+| `POST /v1/webhooks/meta/deauthorize` (form `signed_request`) | Meta | same check; disconnects those accounts (profile kept); `{ok:true}` |
+| `GET /v1/public/data-deletion/:code` | public | `{code, status: received\|done, receivedAt, completedAt}`, no account details; `404` for an unknown code. The web page is `/data-deletion?code=…` |
+Without a Meta app configured, both webhooks answer `404`. `GET /v1/public/media/:token` streams the file itself when `PUBLIC_MEDIA_STREAM=true` (local tunnel testing, where Meta can't reach the storage) and redirects to a presigned URL otherwise.

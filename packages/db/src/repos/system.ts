@@ -2,7 +2,7 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { campaigns, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, workspaces } from "../schema";
+import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -151,4 +151,30 @@ export function accountsEndingBefore(s: SystemTx, before: Date, limit = 500): Pr
     .from(socialAccounts)
     .where(and(isNull(socialAccounts.disconnectedAt), eq(socialAccounts.status, "connected"), isNotNull(socialAccounts.tokenExpiresAt), lt(socialAccounts.tokenExpiresAt, before)))
     .limit(limit);
+}
+
+/* ---------- (B8) platform data-deletion and deauthorize requests ---------- */
+
+/** Every account (connected or not) that one platform login connected, in any workspace. */
+export function accountsByPlatformUser(s: SystemTx, platforms: string[], platformUserId: string): Promise<AccountRef[]> {
+  if (!platforms.length) return Promise.resolve([]);
+  return s.tx
+    .select({ workspaceId: socialAccounts.workspaceId, accountId: socialAccounts.id })
+    .from(socialAccounts)
+    .where(and(inArray(socialAccounts.platform, platforms), eq(socialAccounts.platformUserId, platformUserId)));
+}
+
+export type PlatformDataRequestRow = typeof platformDataRequests.$inferSelect;
+
+export async function addDataRequest(s: SystemTx, row: { id: string; platform: string; kind: "deletion" | "deauthorize"; platformUserHash: string; confirmationCode: string }): Promise<void> {
+  await s.tx.insert(platformDataRequests).values(row);
+}
+
+export async function finishDataRequest(s: SystemTx, id: string, accounts: number, at: Date): Promise<void> {
+  await s.tx.update(platformDataRequests).set({ status: "done", accounts, completedAt: at }).where(eq(platformDataRequests.id, id));
+}
+
+export async function dataRequestByCode(s: SystemTx, code: string): Promise<PlatformDataRequestRow | null> {
+  const [r] = await s.tx.select().from(platformDataRequests).where(eq(platformDataRequests.confirmationCode, code)).limit(1);
+  return r ?? null;
 }

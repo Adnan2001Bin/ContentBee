@@ -1,7 +1,11 @@
 import type { PlatformManifest } from "../types";
 
-/* First release (Instagram API with Facebook Login). Values checked against Meta's developer docs on 2026-12-09.
-   Not stated in the docs (kept as the common understanding): links in captions are not clickable; a carousel needs at least 2 items. */
+/* First release (Instagram API with Facebook Login, Graph v27.0). Values checked against Meta's developer docs on
+   2026-12-09 and again for B8 on 2026-12-13. Meta's own pages disagree on two values, so the safe one is used:
+   the daily limit (50 or 100: plan 50, the live content_publishing_limit decides) and the carousel size (the guide
+   says up to 20, its error 2207028 says 2 to 10: plan 10). Images: JPEG only, up to 8 MB, 4:5 to 1.91:1.
+   Not stated in the docs (kept as the common understanding): links in captions are not clickable.
+   `instagram_manage_insights` is needed for media insights (reach, saves). */
 export const manifest: PlatformManifest = {
   id: "instagram",
   name: "Instagram",
@@ -17,7 +21,7 @@ export const manifest: PlatformManifest = {
   text: { maxCaption: 2200, maxHashtags: 30, hashtagsAdvised: 5, linksClickable: false, textOnlyPosts: false },
   media: {
     image: { ratios: ["4:5", "1:1", "1.91:1"], maxMB: 8, types: ["jpeg"] },
-    carousel: { min: 2, max: 20 },
+    carousel: { min: 2, max: 10 },
     video: { ratios: ["9:16"], minSec: 3, maxSec: 900, maxMB: 300 },
   },
   limits: {
@@ -25,14 +29,16 @@ export const manifest: PlatformManifest = {
     notes:
       "Meta's pages say 50 or 100 API posts per 24 hours; plan for 50 and read the live number from content_publishing_limit. Stories: video 3–60 s, 100 MB. Up to 400 media containers a day.",
   },
-  oauth: { scopes: ["instagram_basic", "instagram_content_publish", "pages_read_engagement", "pages_show_list"], reviewRequired: true },
+  oauth: { scopes: ["instagram_basic", "instagram_content_publish", "instagram_manage_insights", "pages_read_engagement", "pages_show_list"], reviewRequired: true },
   cost: { model: "free", note: "No per-call fee. Needs App Review (Advanced Access) and Business Verification." },
   apiGaps: ["Shopping tags", "Filters", "Story stickers (link, poll, location)", "Music from Instagram's library"],
-  docsCheckedOn: "2026-12-09",
+  docsCheckedOn: "2026-12-13",
   docs: [
     "https://developers.facebook.com/docs/instagram-platform/content-publishing",
     "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
     "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit",
     "https://developers.facebook.com/docs/instagram-platform/overview",
+    "https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights",
+    "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes",
   ],
 };

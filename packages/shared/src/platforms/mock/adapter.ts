@@ -1,5 +1,8 @@
 import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PublishErrorClass, PublishResult, PublishState, TokenStatus } from "../types";
+import { OAUTH_DENIED_CODE, PermissionDeniedError, SIMULATED_LOGIN_HOST } from "../errors";
 import { validateAgainstManifest } from "../validate";
+
+export { PermissionDeniedError };
 
 /* The mock adapter simulates connect, publish and status for any manifest, including failures.
    The scenario panel (src/mocks/scenario.ts) flips these switches; tests can too. */
@@ -10,19 +13,12 @@ export const mockControls = {
   /** How long a publish stays "processing" (ms of real time). */
   processingMs: 0,
   /** OAuth code that simulates the owner refusing access. */
-  deniedCode: "denied",
+  deniedCode: OAUTH_DENIED_CODE,
   reset() {
     this.failNext = [];
     this.processingMs = 0;
   },
 };
-
-export class PermissionDeniedError extends Error {
-  constructor(platform: string) {
-    super(`${platform}: access was not allowed.`);
-    this.name = "PermissionDeniedError";
-  }
-}
 
 /** The sentence a simulated failure shows, per error class. */
 const MOCK_REASONS: Record<PublishErrorClass, (name: string) => string> = {
@@ -68,7 +64,7 @@ export function createMockAdapter(manifest: PlatformManifest, opts: MockAdapterO
     async connect(workspaceId) {
       const state = `${manifest.id}-${workspaceId}-${++seq}`;
       pending.add(state);
-      return { redirectUrl: `https://oauth.mock.example/${manifest.id}/authorize?state=${encodeURIComponent(state)}`, state };
+      return { redirectUrl: `https://${SIMULATED_LOGIN_HOST}/${manifest.id}/authorize?state=${encodeURIComponent(state)}`, state };
     },
     async handleCallback(code, state) {
       if (!pending.has(state)) throw new Error("This login link has expired. Please try connecting again.");

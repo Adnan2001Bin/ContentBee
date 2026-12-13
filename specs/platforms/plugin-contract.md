@@ -6,8 +6,8 @@ The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plu
 ## Status per platform
 | Platform | id | Status | Notes |
 |---|---|---|---|
-| Facebook Pages | `facebook` | **first release** | Meta Graph API. Needs Page admin. Development mode (own accounts) needs no review; app review and business verification are needed to go Live. |
-| Instagram | `instagram` | **first release** | Meta Graph API. Needs a Business or Creator account. Meta's pages say 50 or 100 API posts / 24h: the manifest plans for 50 and the backend reads `content_publishing_limit`. |
+| Facebook Pages | `facebook` | **first release** (adapter built B8) | Meta Graph API v27.0 (`packages/platforms-server/src/meta/facebook.ts`). Needs Page admin. Development mode (own accounts) needs no review; app review and business verification are needed to go Live. |
+| Instagram | `instagram` | **first release** (adapter built B8) | Meta Graph API v27.0 container flow (`meta/instagram.ts`). Needs a Business or Creator account. Meta's pages say 50 or 100 API posts / 24h: the manifest plans for 50 and the engine reads the live `content_publishing_limit` (`quota()`). Carousel max 10 (Meta's pages say 10 and 20; 10 is safe). |
 | TikTok | `tiktok` | later | Needs the Content Posting API audit (before that, posts are private only). |
 | YouTube | `youtube` | later | Data API, daily quota. |
 | LinkedIn | `linkedin` | later | Needs Community Management API approval. |
@@ -58,9 +58,15 @@ interface PlatformAdapter {
   publish(post, account, jobKey): Promise<PublishResult>;            // idempotent: the same jobKey never posts twice
   status(publishId): Promise<"processing" | "published" | "failed">;
   metrics(postRef): Promise<PostMetrics>;
-  findExisting?(post, account, jobKey): Promise<PublishResult | null>; // (B7) platforms without an idempotency key
+  findExisting?(post, account, jobKey, ctx?): Promise<PublishResult | null>; // (B7) platforms without an idempotency key
+  // (B8) optional, for platforms that upload first and publish later (Instagram containers, Facebook Reels):
+  upload?(post, prepared, account, jobKey): Promise<UploadResult>;   // → { ok, upload: { ref, parts? } }; the engine saves it in the checkpoint
+  uploadStatus?(upload, account): Promise<UploadState>;              // processing | ready | failed | expired
+  quota?(account): Promise<Quota | null>;                            // live posting allowance { used, limit }
 }
 ```
+*(B8)* `publish(post, account, jobKey, ctx)` gets `ctx.prepared`, `ctx.upload` and `ctx.calledAt`; `status`, `metrics` and `refresh` get the stored account (with its decrypted `secret`). `ConnectedAccount.ownerId` is the platform user who logged in (kept as `social_accounts.platform_user_id` for data-deletion requests, never sent to the browser). A failed result with code `rate_limited` / `app_rate_limited` closes the engine's rate gate instead of using a try; `upload_expired` makes the engine upload again. Shared errors and the simulated-login host live in `shared/platforms/errors.ts`.
+*(B8)* **Contract suite:** `shared/platforms/testing/contract-suite.ts` (`pluginContract`) runs for every registry manifest with the mock adapter, and in `platforms-server` for Facebook and Instagram over the recorded-response Graph fake (`@contentbee/platforms-server/testing`: `fakeMeta()`, `fakeAccount()`). A new platform adds its adapter to that suite.
 
 *(B7)* A failed `PublishResult` carries `errorClass` (`transient | permanent | auth | unknown`), an optional `code` (e.g. `token_expired`, `media_size`) and `retryAfterMs`; the engine decides retries from the class (`shared/rules/publishing.ts` `afterFailure`), never from the platform's words. A `publish` call that throws (no answer) is treated as `unknown`: the engine marks the job `outcome_unknown` and calls `findExisting(post, account, jobKey)` before trying again; an adapter whose platform has no idempotency key must implement it (Facebook, B8). `ConnectedAccount.secret` (`{access, refresh?}`) exists only on the server: `handleCallback` returns it, the engine encrypts it, and the browser never sees it. The mock adapter follows all of this: `mockControls.failNext` takes `"<platform>"` or `"<platform>:<class>"`.
 

@@ -7,14 +7,13 @@
       upright, bombs refused) and get a thumbnail. Then `ready`, or `rejected` with the reason shown to the owner.
    B5 runs step 2 in the request (images take well under a second); B7 moves it to the worker's `media` queue with
    the same functions. */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { uuidv7 } from "@contentbee/config";
 import { mediaRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { MediaRejected, imageVariant, processImage, type Encoded } from "@contentbee/media";
-import { registry } from "@contentbee/shared/platforms/registry";
+import { MediaGone, MediaRejected, platformVariant, processImage, publicLink, type Encoded } from "@contentbee/media";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import {
-  EXT, MB, MEDIA_RULES, PUBLIC_LINK_MINUTES, READ_URL_SECONDS, UPLOAD_URL_SECONDS, closestRatio, contentError, mediaError, sniffMime, storageKeys, type MediaKind,
+  EXT, MEDIA_RULES, PUBLIC_LINK_MINUTES, READ_URL_SECONDS, UPLOAD_URL_SECONDS, contentError, mediaError, sniffMime, storageKeys, type MediaKind,
 } from "@contentbee/shared/rules/media";
 import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -194,42 +193,31 @@ export async function readyImages(s: ScopedTx, ids: string[]): Promise<Row[]> {
 
 /** A public link a platform can pull the file from while it lasts (architecture §15). Only the token's hash is stored. */
 export async function createPublicLink(deps: ServiceDeps, workspaceId: string, mediaId: string, purpose = "publish", minutes = PUBLIC_LINK_MINUTES) {
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(deps.clock.now().getTime() + minutes * 60_000);
-  await withWorkspace(deps.db, workspaceId, async (s) => {
-    const r = await found(s, mediaId);
-    if (r.status !== "ready") throw new HttpError("not_found", "This file isn't ready.");
-    await mediaRepo.createLink(s, { tokenHash: sha256(Buffer.from(token)), mediaId, purpose, expiresAt });
-  });
-  return { url: `${deps.appOrigin}/v1/public/media/${token}`, expiresAt };
+  return publicLink(linkDeps(deps), workspaceId, mediaId, purpose, minutes).catch(asHttp);
 }
 
-/** Follows a public link: a signed storage URL while it lasts, then not_found. */
-export async function publicFile(deps: ServiceDeps, token: string): Promise<string> {
+const linkDeps = (deps: ServiceDeps) => ({ db: deps.db, store: deps.store, clock: deps.clock, appOrigin: deps.appOrigin });
+const asHttp = (err: unknown): never => {
+  if (err instanceof MediaGone) throw new HttpError("not_found", err.message);
+  if (err instanceof MediaRejected) throw new HttpError("invalid", err.message);
+  throw err;
+};
+
+/** Follows a public link: a signed storage URL while it lasts, then not_found. With `publicMediaStream` (a tunnel
+ *  to a local stack, whose storage the platform can't reach) the file itself is sent. */
+export async function publicFile(deps: ServiceDeps, token: string): Promise<string | { body: Buffer; mime: string }> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) throw new HttpError("not_found", "This link has expired.");
   const hit = await withSystem(deps.db, (s) => systemRepo.mediaLinkByTokenHash(s, sha256(Buffer.from(token)), deps.clock.now()));
   if (!hit) throw new HttpError("not_found", "This link has expired.");
+  if (deps.publicMediaStream) {
+    const body = await deps.store.get(hit.storageKey);
+    if (!body) throw new HttpError("not_found", "This link has expired.");
+    return { body, mime: hit.mime };
+  }
   return deps.store.presignGet(hit.storageKey, { expiresIn: 5 * 60 });
 }
 
 /** A copy of an image for one platform (ratio, type and size from its manifest), made once and kept as a derived file. */
 export async function variantFor(deps: ServiceDeps, workspaceId: string, mediaId: string, platform: PlatformId): Promise<MediaAsset> {
-  const rule = registry.manifest(platform).media.image;
-  if (!rule) throw new HttpError("invalid", `${registry.manifest(platform).name} doesn't take images.`);
-  const src = await withWorkspace(deps.db, workspaceId, (s) => found(s, mediaId));
-  if (src.status !== "ready" || src.kind === "video" || !src.width || !src.height) throw new HttpError("invalid", "This file isn't a ready image.");
-  const ratio = closestRatio(src.width, src.height, rule.ratios);
-  const purpose = `${platform}_${ratio.replace(/[:.]/g, "x")}`;
-  const have = await withWorkspace(deps.db, workspaceId, (s) => mediaRepo.derived(s, mediaId, purpose));
-  if (have) return toAsset(have);
-  const body = await deps.store.get(src.storageKey);
-  if (!body) throw new HttpError("not_found", GONE);
-  const out = await imageVariant(body, { ratio, types: rule.types, maxBytes: rule.maxMB * MB });
-  const id = uuidv7();
-  const key = storageKeys.media(workspaceId, id, EXT[out.mime]);
-  await deps.store.put(key, out.body, out.mime);
-  const row = await withWorkspace(deps.db, workspaceId, (s) =>
-    mediaRepo.create(s, { id, kind: src.kind, source: "derived", parentId: mediaId, purpose, storageKey: key, name: src.name, ...dims(out), status: "ready", createdBy: src.createdBy }),
-  );
-  return toAsset(row);
+  return toAsset(await platformVariant(linkDeps(deps), workspaceId, mediaId, platform).catch(asHttp));
 }

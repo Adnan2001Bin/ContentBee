@@ -4,7 +4,7 @@
 import { accountsRepo, publishingRepo, postsRepo, withWorkspace } from "@contentbee/db";
 import {
   addAccount,
-  completeConnect,
+  completeConnectIn,
   disconnectAccount,
   EngineError,
   flush,
@@ -61,8 +61,13 @@ export function connect(d: ServiceDeps, ctx: WorkspaceCtx, platform: PlatformId)
   return inWorkspace(d, ctx, async (s) => startConnect(eng(d), await engineHere(s, eng(d)), platform, ctx.member.id));
 }
 
-export function complete(d: ServiceDeps, ctx: WorkspaceCtx, platform: PlatformId, state: string, code: string) {
-  return inWorkspace(d, ctx, async (s) => completeConnect(eng(d), await engineHere(s, eng(d)), platform, state, code));
+export async function complete(d: ServiceDeps, ctx: WorkspaceCtx, platform: PlatformId, state: string, code: string) {
+  try {
+    return await completeConnectIn(eng(d), ctx.workspaceId, platform, state, code);
+  } catch (err) {
+    if (err instanceof EngineError) throw new HttpError(err.code, err.message);
+    throw err;
+  }
 }
 
 export function add(d: ServiceDeps, ctx: WorkspaceCtx, input: { platform: PlatformId; pendingId: string; externalId: string }): Promise<SocialAccount & { back: string[] }> {

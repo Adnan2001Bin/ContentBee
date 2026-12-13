@@ -20,8 +20,10 @@ export type Checkpoint = {
   smallerImage?: boolean;
   /** Set and committed just before the call that creates the public post (jobs.md §4.2 step 5). */
   publishCalledAt?: string;
-  /** The platform's own id for an upload or container (reused after a crash). */
+  /** The platform's own id for the published post. */
   publishId?: string;
+  /** (B8) What Upload left on the platform (a container, unpublished photos), reused after a crash. */
+  upload?: { ref: string; parts?: string[] };
   /** When Processing started (it gives up after a limit). */
   processingSince?: string;
 };

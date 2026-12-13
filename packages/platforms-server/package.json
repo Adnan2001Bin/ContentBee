@@ -3,7 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "REAL platform adapters (Facebook, Instagram) and their HTTP clients. Server only: never imported by the web app. Filled in B8.",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit" }
+  "description": "REAL platform adapters (Facebook Pages, Instagram through Meta's Graph API) and their HTTP client. Server only: never imported by the web app. B8.",
+  "exports": { ".": "./src/index.ts", "./testing": "./src/testing/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "live": "vitest run --config vitest.live.config.ts"
+  },
+  "dependencies": {
+    "@contentbee/shared": "workspace:*"
+  }
 }

@@ -3,8 +3,8 @@
    work itself runs inside each workspace (cb_app). */
 import { accountsRepo, automationRepo, notificationsRepo, postsRepo, publishingRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { AccountType, PlatformId } from "@contentbee/shared/platforms/types";
 import { accountCanPost, TOKEN_WARN_DAYS } from "@contentbee/shared/rules/publishing";
+import { connectedWithSecret } from "./connected";
 import { here, type Engine } from "./deps";
 import { approvedBy, flush, holdQueued, outbox, releaseOnHold, startPost, type StartResult } from "./publish";
 import type { MetricsRef } from "./queue";
@@ -95,7 +95,7 @@ export async function tokenHealth(e: Engine): Promise<{ refreshed: number; ended
         const adapter = e.adapters.get(acc.platform);
         const ends = acc.tokenExpiresAt?.getTime() ?? null;
         const t = await adapter
-          .refresh({ id: acc.id, platform: acc.platform as PlatformId, name: acc.name, handle: acc.handle, accountType: (registry.has(acc.platform) ? registry.manifest(acc.platform).accountTypes[0] : "page") as AccountType, followers: acc.followers, token: { state: "expiring", expiresAt: acc.tokenExpiresAt?.toISOString() ?? null } })
+          .refresh({ ...(await connectedWithSecret(e, s, acc, h.now)), token: { state: "expiring", expiresAt: acc.tokenExpiresAt?.toISOString() ?? null } })
           .catch(() => null);
         if (t && t.state === "ok") {
           await accountsRepo.refreshed(s, acc.id, t.expiresAt ? new Date(t.expiresAt) : null, h.now);
@@ -126,7 +126,8 @@ export async function collectMetrics(e: Engine, ref: MetricsRef): Promise<boolea
     const h = await here(s, e);
     const job = await publishingRepo.get(s, ref.jobId);
     if (!job || job.state !== "published" || !job.externalId) return false;
-    const m = await e.adapters.get(job.platform).metrics(job.externalId);
+    const acc = job.socialAccountId ? await accountsRepo.get(s, job.socialAccountId) : null;
+    const m = await e.adapters.get(job.platform).metrics(job.externalId, acc ? await connectedWithSecret(e, s, acc, h.now) : undefined);
     const added = await publishingRepo.addMetrics(s, { jobId: job.id, window: ref.window, takenAt: h.now, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: 0, raw: m });
     if (added && ref.window === "24h") {
       const w = await workspacesRepo.getCurrent(s);

@@ -16,6 +16,7 @@
     "@contentbee/db": "workspace:*",
     "@contentbee/engine": "workspace:*",
     "@contentbee/media": "workspace:*",
+    "@contentbee/platforms-server": "workspace:*",
     "@contentbee/shared": "workspace:*",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/type-provider-zod": "^1.0.4",

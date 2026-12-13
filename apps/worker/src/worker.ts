@@ -5,8 +5,9 @@
 import { Redis } from "ioredis";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb } from "@contentbee/db";
-import { BullJobQueue, createAdapters, engine, RedisEventBus, startWorkers, type RunningWorkers } from "@contentbee/engine";
-import { cleanupMedia, S3ObjectStore } from "@contentbee/media";
+import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
+import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
+import { realAdapters } from "@contentbee/platforms-server";
 
 export type WorkerHandle = { ready: Promise<void>; stop: () => Promise<void> };
 
@@ -25,16 +26,20 @@ export function startWorker(config: Config): WorkerHandle {
   const connection = new Redis(config.redisUrl, { maxRetriesPerRequest: null, lazyConnect: true });
   const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: true }));
   const queue = new BullJobQueue({ connection });
+  const rateRedis = new Redis(config.redisUrl, { lazyConnect: true });
   const e = engine({
     db: app.db,
     systemDb: system.db,
     clock,
-    adapters: createAdapters({ now: () => clock.now().getTime() }),
+    adapters: createAdapters({ now: () => clock.now().getTime(), real: realAdapters(config) }),
     events,
     queue,
     tokenKeys: config.tokenKeys,
+    rate: new RedisRateGate(rateRedis),
+    media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }),
     log,
   });
+  log.info({ realPlatforms: realAdapters(config).map((a) => a.manifest.id) }, "platform adapters");
 
   let running: RunningWorkers | null = null;
   const ready = (async () => {
@@ -56,6 +61,7 @@ export function startWorker(config: Config): WorkerHandle {
       await Promise.race([r?.close() ?? Promise.resolve(), new Promise((res) => setTimeout(res, STOP_GRACE_MS))]);
       await Promise.allSettled([events.close(), app.close(), system.close()]);
       connection.disconnect();
+      rateRedis.disconnect();
       log.info("worker stopped");
     },
   };

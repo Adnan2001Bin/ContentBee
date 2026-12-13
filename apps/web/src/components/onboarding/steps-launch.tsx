@@ -29,6 +29,9 @@ export function StepConnect() {
   const enabled = registry.enabled();
   const flow = useConnectFlow({
     owner,
+    // A real platform's login leaves the page: keep the answers so far, and come back to this step.
+    beforeLeave: () => api.onboarding.saveDraft({ ...d, step: 4 }),
+    returnTo: () => "/onboarding?step=4",
     onSaved: (a) => set((cur) => ({ accounts: { ...cur.accounts, [a.platform]: { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, note: a.note } } })),
     doneFooter: (pid, close, open) => {
       const left = enabled.find((p) => !d.accounts[p.id] && p.id !== pid);

@@ -58,10 +58,23 @@ export type ConnectedAccount = {
   token: TokenStatus;
   /** Server only: the tokens the adapter calls the platform with. Stored encrypted, never sent to the browser or logged. */
   secret?: { access: string; refresh?: string };
+  /** (B8) The platform's id for the person who logged in (app-scoped). Kept so a platform's data-deletion or
+   *  deauthorize callback can find every account that login connected. Never shown. */
+  ownerId?: string;
 };
 
 export type MediaKind = "image" | "video";
-export type MediaRef = { kind: MediaKind; ratio: string; sizeMB: number; type: string; durationSec?: number };
+export type MediaRef = {
+  kind: MediaKind;
+  ratio: string;
+  sizeMB: number;
+  type: string;
+  durationSec?: number;
+  /** (B8) Server only: the stored file this ref is for. */
+  mediaId?: string;
+  /** (B8) Server only: a short-lived public link the platform can pull the file from (set by the engine in Prepare). */
+  url?: string;
+};
 
 /** One platform version of a content item. */
 export type PlatformPost = {
@@ -76,6 +89,24 @@ export type ValidationIssue = { code: string; message: string; severity: "error"
 export type ValidationResult = { ok: boolean; issues: ValidationIssue[] };
 
 export type PreparedMedia = { postId: string; items: Array<MediaRef & { url: string }> };
+
+/** (B8) What Upload left on the platform (a media container, unpublished photos, a video upload session). The engine
+ *  saves it in the job's checkpoint at once and hands it back after a crash, so the same upload is reused. */
+export type UploadRef = { ref: string; parts?: string[] };
+export type UploadResult = { ok: true; upload: UploadRef } | Extract<PublishResult, { ok: false }>;
+/** The platform's view of an upload: still processing, ready to publish, failed, or gone (a new upload is needed). */
+export type UploadState = { state: "processing" | "ready" } | { state: "failed" | "expired"; reason: string; code?: string };
+
+/** (B8) What the engine passes to publish and findExisting. */
+export type PublishContext = {
+  prepared?: PreparedMedia;
+  upload?: UploadRef;
+  /** When the earlier publish call was made (findExisting looks around this time). */
+  calledAt?: string;
+};
+
+/** (B8) A platform's own posting allowance (e.g. a daily publishing limit read live). */
+export type Quota = { used: number; limit: number };
 
 export type PublishResult =
   | { ok: true; publishId: string; url: string; idempotent: boolean }
@@ -108,11 +139,18 @@ export interface PlatformAdapter {
   disconnect(account: ConnectedAccount): Promise<void>;
   validate(post: PlatformPost): ValidationResult;
   prepareMedia(post: PlatformPost): Promise<PreparedMedia>;
-  /** Idempotent: the same jobKey never publishes twice. */
-  publish(post: PlatformPost, account: ConnectedAccount, jobKey: string): Promise<PublishResult>;
-  status(publishId: string): Promise<PublishState>;
-  metrics(postRef: string): Promise<PostMetrics>;
+  /** (B8) Step 3 for platforms that take media before the post (containers, unpublished photos, upload sessions).
+   *  Adapters that publish in one call leave it out. */
+  upload?(post: PlatformPost, prepared: PreparedMedia, account: ConnectedAccount, jobKey: string): Promise<UploadResult>;
+  /** (B8) Step 4: is the upload ready to publish? */
+  uploadStatus?(upload: UploadRef, account: ConnectedAccount): Promise<UploadState>;
+  /** Idempotent: the same jobKey never publishes twice (or, for platforms without a key, `findExisting` covers it). */
+  publish(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<PublishResult>;
+  status(publishId: string, account?: ConnectedAccount): Promise<PublishState>;
+  metrics(postRef: string, account?: ConnectedAccount): Promise<PostMetrics>;
   /** For platforms with no idempotency key: after a crash between "publish called" and "result saved", finds the post we
    *  already made for this job (null = it was not made, so publishing again is safe). jobs.md §4.3. */
-  findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string): Promise<Extract<PublishResult, { ok: true }> | null>;
+  findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<Extract<PublishResult, { ok: true }> | null>;
+  /** (B8) The platform's live posting allowance for this account (null = it has none to read). */
+  quota?(account: ConnectedAccount): Promise<Quota | null>;
 }

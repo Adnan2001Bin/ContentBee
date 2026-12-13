@@ -6,6 +6,7 @@ export * from "./deps";
 export * from "./events";
 export * from "./publish";
 export * from "./queue";
+export * from "./rate";
 export * from "./scheduler";
 export * from "./views";
 export * from "./workers";

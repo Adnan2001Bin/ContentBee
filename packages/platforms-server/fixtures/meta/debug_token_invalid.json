@@ -1,0 +1,12 @@
+{
+  "data": {
+    "app_id": "100000000000000",
+    "type": "PAGE",
+    "application": "ContentBee",
+    "expires_at": 0,
+    "is_valid": false,
+    "error": { "code": 190, "message": "The session has been invalidated because the user changed their password.", "subcode": 460 },
+    "scopes": [],
+    "user_id": "10000000000000001"
+  }
+}

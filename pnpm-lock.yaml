@@ -47,6 +47,9 @@ importers:
       '@contentbee/media':
         specifier: workspace:*
         version: link:../../packages/media
+      '@contentbee/platforms-server':
+        specifier: workspace:*
+        version: link:../../packages/platforms-server
       '@contentbee/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -211,6 +214,9 @@ importers:
       '@contentbee/media':
         specifier: workspace:*
         version: link:../../packages/media
+      '@contentbee/platforms-server':
+        specifier: workspace:*
+        version: link:../../packages/platforms-server
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
@@ -269,6 +275,10 @@ importers:
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
+    devDependencies:
+      '@contentbee/platforms-server':
+        specifier: workspace:*
+        version: link:../platforms-server
 
   packages/media:
     dependencies:
@@ -291,7 +301,11 @@ importers:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@24.19.5)
 
-  packages/platforms-server: {}
+  packages/platforms-server:
+    dependencies:
+      '@contentbee/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/shared:
     dependencies:

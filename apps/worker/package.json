@@ -15,6 +15,7 @@
     "@contentbee/db": "workspace:*",
     "@contentbee/engine": "workspace:*",
     "@contentbee/media": "workspace:*",
+    "@contentbee/platforms-server": "workspace:*",
     "ioredis": "^6.1.1"
   }
 }

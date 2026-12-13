@@ -1,10 +1,13 @@
 "use client";
-/* The official-login connect flow (mock OAuth), shared by onboarding and Connected accounts:
-   hand-off → Allow access on the platform's page → pick the Page/account → done (or "Nothing was connected"). */
+/* The official-login connect flow, shared by onboarding and Connected accounts:
+   hand-off → log in and allow access on the platform's own page → pick the Page/account → done (or "Nothing was
+   connected"). A real platform (B8) means leaving for its login page: the flow notes what it started, the return page
+   (/app/oauth/<platform>) brings the answer back here, and the flow continues at the picker. The simulated login (the
+   mock platform: demo, tests, a server without a Meta app) shows its "Allow" step inside the dialog instead. */
 import { useMutation } from "@tanstack/react-query";
 import { Check, Lock, ShieldOff, X } from "lucide-react";
 import { cn } from "cn";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Button } from "@/components/ui/button";
@@ -12,15 +15,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Logo } from "@/components/ui/misc";
 import { ErrorState } from "@/components/ui/states";
 import { api, ApiError, type OAuthAccount } from "@/lib/api";
+import { isSimulatedLogin } from "@contentbee/shared/platforms/errors";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { savePendingLogin, takeLoginResult } from "./oauth-return";
 import type { PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
 
 /** The account type hangs off another one (e.g. a professional account linked to a Page), from the manifest. */
 const isLinkedType = (m: PlatformManifest) => m.accountTypes[0] !== "page";
-type OAStage = "go" | "allow" | "pick" | "done" | "denied";
+type OAStage = "go" | "allow" | "back" | "pick" | "done" | "denied";
 type Flow = { pid: PlatformId; stage: OAStage; state?: string; accounts: OAuthAccount[]; pick: number; saved?: OAuthAccount; back?: string[]; reconnect: boolean };
 
-export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
+export function useConnectFlow(opts: {
   owner?: { name: string } | null;
   /** After the account is saved (update caches or drafts here). */
   onSaved?: (a: OAuthAccount) => void;
@@ -28,17 +33,37 @@ export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
   doneBody?: (a: OAuthAccount, reconnect: boolean, back: string[]) => ReactNode;
   /** Footer for the done step; gets close() and open(next platform). Default: one Done button. */
   doneFooter?: (pid: PlatformId, close: () => void, open: (pid: PlatformId) => void) => ReactNode;
+  /** Before leaving for a real platform's login page (e.g. save the onboarding draft). */
+  beforeLeave?: () => Promise<unknown>;
+  /** Where the platform's login comes back to (default: this page). */
+  returnTo?: () => string;
 }) {
+  const { owner, onSaved, doneBody, doneFooter } = opts;
   const [oa, setOa] = useState<Flow | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const latest = useRef(opts);
+  useLayoutEffect(() => {
+    latest.current = opts;
+  });
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const start = useMutation({
     mutationFn: (a: { pid: PlatformId; reconnect: boolean }) => api.accounts.connect(a.pid),
     onMutate: ({ pid, reconnect }) => setOa({ pid, stage: "go", accounts: [], pick: 0, reconnect }),
-    onSuccess: (res, { pid }) => {
+    onSuccess: async (res, { pid, reconnect }) => {
       setOa((o) => (o && o.pid === pid ? { ...o, state: res.state } : o));
-      // the platform's own login window opens after a short hand-off
+      if (!isSimulatedLogin(res.redirectUrl)) {
+        // A real platform: save what must survive the trip, then leave for its own login page.
+        try {
+          await latest.current.beforeLeave?.();
+        } catch {
+          /* the login matters more than the draft; the page autosaves again */
+        }
+        savePendingLogin({ pid, state: res.state, reconnect, returnTo: latest.current.returnTo?.() ?? `${window.location.pathname}${window.location.search}` });
+        timer.current = window.setTimeout(() => window.location.assign(res.redirectUrl), 700);
+        return;
+      }
+      // the simulated login window opens after a short hand-off
       timer.current = window.setTimeout(() => setOa((o) => (o && o.pid === pid && o.stage === "go" ? { ...o, stage: "allow" } : o)), 1300);
     },
     onError: (e) => {
@@ -47,7 +72,7 @@ export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
     },
   });
   const finish = useMutation({
-    mutationFn: ({ pid, state, code }: { pid: PlatformId; state: string; code: "ok" | "denied" }) => api.accounts.completeConnect(pid, state, code),
+    mutationFn: ({ pid, state, code }: { pid: PlatformId; state: string; code: string }) => api.accounts.completeConnect(pid, state, code),
     onSuccess: (accounts) => setOa((o) => (o ? { ...o, stage: "pick", accounts: accounts as OAuthAccount[], pick: 0 } : o)),
     onError: (e) => {
       if (!(e instanceof ApiError && e.code === "permission_denied")) toast.error(e.message);
@@ -64,10 +89,23 @@ export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
     onError: (e) => toast.error(e.message),
   });
 
+  // Back from a real platform's login page: continue where the flow left off.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current) return;
+    resumed.current = true;
+    const r = takeLoginResult();
+    if (!r) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time resume after the platform's redirect
+    setOa({ pid: r.pid, stage: "back", state: r.state, accounts: [], pick: 0, reconnect: r.reconnect });
+    finish.mutate({ pid: r.pid, state: r.state, code: r.code });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on mount
+  }, []);
+
   const open = (pid: PlatformId, reconnect = false) => start.mutate({ pid, reconnect });
   const close = () => setOa(null);
   const m = oa ? registry.manifest(oa.pid) : null;
-  const guideAt = oa ? ({ go: 0, allow: 1, denied: 1, pick: 2, done: -1 } as const)[oa.stage] : -1;
+  const guideAt = oa ? ({ go: 0, allow: 1, back: 2, denied: 1, pick: 2, done: -1 } as const)[oa.stage] : -1;
 
   const dialog = (
     <Dialog open={!!oa} onOpenChange={(o) => !o && close()}>
@@ -98,6 +136,12 @@ export function useConnectFlow({ owner, onSaved, doneBody, doneFooter }: {
                 </div>
                 <p className="type-lead" role="status">Opening {m.name} so you can log in there…</p>
                 <p className="mt-2 text-sm text-muted-foreground">You log in on {m.name}&apos;s own page. ContentBee never sees your password.</p>
+              </div>
+            )}
+            {oa.stage === "back" && (
+              <div className="py-4 text-center" role="status">
+                <p className="type-lead">Getting your {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} from {m.name}…</p>
+                <p className="mt-2 text-sm text-muted-foreground">You logged in on {m.name}&apos;s own page. ContentBee never saw your password.</p>
               </div>
             )}
             {oa.stage === "allow" && (

@@ -87,6 +87,11 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
         if (params.id !== undefined && !isUuid(params.id)) throw new HttpError("not_found", "That no longer exists.");
         const out = await handlers[route.id](req.ctx!, { body: req.body, query: req.query, params, reply });
         if (!route.redirect) return out;
+        // A redirect route may answer with the file itself (public media links streamed for a tunnel).
+        if (out && typeof out === "object" && "body" in out && Buffer.isBuffer((out as { body: unknown }).body)) {
+          const f = out as { body: Buffer; mime: string };
+          return reply.header("cache-control", "private, max-age=600").header("x-content-type-options", "nosniff").type(f.mime).send(f.body);
+        }
         // A short-lived signed URL: the browser may reuse the redirect for a while, never across people (private).
         return reply.header("cache-control", "private, max-age=600").redirect(String(out), 302);
       },

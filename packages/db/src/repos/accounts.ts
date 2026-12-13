@@ -1,14 +1,14 @@
 /* Connected social accounts, OAuth states and pending connections (B7; data-model.md §3.4). Tokens are stored only as
    ciphertext (the caller encrypts); nothing here returns them except `secrets`, which only the engine and the account
    service call when they talk to the platform. */
-import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
-import { oauthStates, pendingConnections, posts, postVersions, socialAccounts } from "../schema";
+import { accountMetricsDaily, oauthStates, pendingConnections, postMetrics, posts, postVersions, publishJobs, socialAccounts } from "../schema";
 import type { ScopedTx } from "../scope";
 
 export type AccountRow = typeof socialAccounts.$inferSelect;
-/** An account without its token columns (what pages and logs may see). */
-export type AccountView = Omit<AccountRow, "tokenCiphertext" | "tokenNonce" | "refreshCiphertext" | "refreshNonce">;
+/** An account without its token columns and the platform user id (what pages and logs may see). */
+export type AccountView = Omit<AccountRow, "tokenCiphertext" | "tokenNonce" | "refreshCiphertext" | "refreshNonce" | "platformUserId">;
 export type SealedToken = { ciphertext: Buffer; nonce: Buffer; keyId: string };
 
 const view = {
@@ -73,6 +73,8 @@ export type AccountUpsert = {
   tokenExpiresAt: Date | null;
   scopes: string[];
   connectedBy: string | null;
+  /** The platform's id for the person who logged in (data-deletion callbacks). */
+  platformUserId?: string | null;
   access: SealedToken | null;
   refresh: SealedToken | null;
 };
@@ -87,7 +89,7 @@ export async function upsert(s: ScopedTx, a: AccountUpsert, now: Date): Promise<
     refreshCiphertext: a.refresh?.ciphertext ?? null,
     refreshNonce: a.refresh?.nonce ?? null,
   };
-  const fields = { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, tokenExpiresAt: a.tokenExpiresAt, scopes: a.scopes, status: "connected", lastCheckedAt: now, ...tokens };
+  const fields = { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, tokenExpiresAt: a.tokenExpiresAt, scopes: a.scopes, status: "connected", lastCheckedAt: now, platformUserId: a.platformUserId ?? null, ...tokens };
   const current = await forPlatform(s, a.platform);
   if (current && current.externalId === a.externalId) {
     await s.tx.update(socialAccounts).set({ ...fields, updatedAt: now }).where(and(eq(socialAccounts.workspaceId, s.workspaceId), eq(socialAccounts.id, current.id)));
@@ -107,6 +109,36 @@ export async function disconnect(s: ScopedTx, id: string, now: Date): Promise<bo
     .where(and(live(s), eq(socialAccounts.id, id)))
     .returning({ id: socialAccounts.id });
   return rows.length > 0;
+}
+
+/** (B8) A platform data-deletion request: the account is disconnected, its tokens and the profile we copied are wiped,
+ *  and the numbers we pulled from the platform for it are deleted. Posts and their texts are the workspace's own and
+ *  stay. Returns false when there was nothing of it left. */
+export async function forget(s: ScopedTx, id: string, now: Date): Promise<boolean> {
+  const rows = await s.tx
+    .update(socialAccounts)
+    .set({
+      disconnectedAt: sql`coalesce(${socialAccounts.disconnectedAt}, ${now})`,
+      tokenCiphertext: null,
+      tokenNonce: null,
+      tokenKeyId: null,
+      refreshCiphertext: null,
+      refreshNonce: null,
+      tokenExpiresAt: null,
+      name: "Removed account",
+      handle: "",
+      followers: 0,
+      platformUserId: null,
+      updatedAt: now,
+    })
+    .where(and(eq(socialAccounts.workspaceId, s.workspaceId), eq(socialAccounts.id, id)))
+    .returning({ platform: socialAccounts.platform });
+  if (!rows.length) return false;
+  const jobs = s.tx.select({ id: publishJobs.id }).from(publishJobs).where(and(eq(publishJobs.workspaceId, s.workspaceId), eq(publishJobs.socialAccountId, id)));
+  await s.tx.delete(postMetrics).where(and(eq(postMetrics.workspaceId, s.workspaceId), inArray(postMetrics.jobId, jobs)));
+  await s.tx.update(publishJobs).set({ firstResults: null }).where(and(eq(publishJobs.workspaceId, s.workspaceId), eq(publishJobs.socialAccountId, id)));
+  await s.tx.delete(accountMetricsDaily).where(and(eq(accountMetricsDaily.workspaceId, s.workspaceId), eq(accountMetricsDaily.platform, rows[0].platform)));
+  return true;
 }
 
 export async function setStatus(s: ScopedTx, id: string, status: "connected" | "needs_reconnect", now: Date): Promise<void> {

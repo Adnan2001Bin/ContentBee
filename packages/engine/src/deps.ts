@@ -8,6 +8,15 @@ import type { WallTime } from "@contentbee/shared/types";
 import type { Adapters } from "./adapters";
 import type { EventBus } from "./events";
 import type { JobQueue } from "./queue";
+import { MemoryRateGate, type RateGate } from "./rate";
+
+/** Public links to stored files for platforms that pull media (B8). The API and the worker build it from the media
+ *  store; tests leave it out (the mock platform needs no files). */
+export type MediaLinks = {
+  /** A short-lived public URL for one file, as the platform should get it (its manifest's ratio and type; `smaller`
+   *  = the Retry "Smaller image" copy). */
+  url(workspaceId: string, mediaId: string, platform: string, opts: { smaller: boolean }): Promise<string>;
+};
 
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
 const quiet: Log = { info: () => {}, warn: () => {}, error: () => {} };
@@ -17,6 +26,10 @@ export type EngineOptions = {
   retryDelaysMs: readonly number[];
   /** How long a claim lasts without being extended. */
   leaseMs: number;
+  /** How long a job waits when the platform's own posting allowance (quota) is used up, and how long a read quota is
+   *  trusted (jobs.md §3.1: 10 minutes). */
+  quotaWaitMs: number;
+  quotaCacheMs: number;
   /** A pause between the six steps so people can watch them (demo and e2e; 0 in production). */
   stepDelayMs: number;
   /** How often to ask the platform while it processes, and when to give up. */
@@ -35,6 +48,8 @@ export const DEFAULT_OPTIONS: EngineOptions = {
   processingPollMs: 5_000,
   processingLimitMs: 20 * 60_000,
   busyDelayMs: 15_000,
+  quotaWaitMs: 30 * 60_000,
+  quotaCacheMs: 10 * 60_000,
   workerId: `worker-${process.pid}`,
 };
 
@@ -51,13 +66,24 @@ export type EngineDeps = {
   events: EventBus;
   queue: JobQueue;
   tokenKeys: TokenKey[];
+  /** The platform rate gate (default: in memory; the worker passes the Redis one). */
+  rate?: RateGate;
+  /** Public media links for platforms that pull files (default: none, refs go to the adapter without a URL). */
+  media?: MediaLinks;
   log?: Log;
   options?: Partial<EngineOptions>;
   /** Test hook: called at named points of a publish run; throwing here simulates a crash (no clean-up runs). */
   crashAt?: (point: string) => void;
 };
 
-export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log">> & { log: Log; o: EngineOptions; crashAt: (point: string) => void };
+export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log" | "media">> & {
+  log: Log;
+  o: EngineOptions;
+  crashAt: (point: string) => void;
+  media: MediaLinks | null;
+  /** Live quotas read from platforms, per account, for `quotaCacheMs`. */
+  quotas: Map<string, { at: number; used: number; limit: number }>;
+};
 
 export function engine(d: EngineDeps): Engine {
   return {
@@ -65,6 +91,9 @@ export function engine(d: EngineDeps): Engine {
     systemDb: d.systemDb ?? d.db,
     leaseClock: d.leaseClock ?? systemClock,
     log: d.log ?? quiet,
+    rate: d.rate ?? new MemoryRateGate(() => (d.leaseClock ?? systemClock).now().getTime()),
+    media: d.media ?? null,
+    quotas: new Map(),
     o: { ...DEFAULT_OPTIONS, ...(d.options ?? {}) },
     crashAt: d.crashAt ?? (() => {}),
   };

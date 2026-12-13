@@ -3,6 +3,7 @@ import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/
 import { createDb } from "@contentbee/db";
 import { S3ObjectStore, scannerFrom } from "@contentbee/media";
 import { BullJobQueue, createAdapters, engine, RedisEventBus } from "@contentbee/engine";
+import { realAdapters } from "@contentbee/platforms-server";
 import { buildApp } from "./app";
 import { createChecks } from "./checks";
 import { ConsoleEmailSender } from "./email";
@@ -40,7 +41,7 @@ async function main() {
   // the worker's live events reach browsers through this API's SSE stream (Redis pub/sub).
   const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: false }));
   const queue = new BullJobQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
-  const publishing = engine({ db: database.db, clock, adapters: createAdapters({ now: () => clock.now().getTime() }), events, queue, tokenKeys: config.tokenKeys, log });
+  const publishing = engine({ db: database.db, clock, adapters: createAdapters({ now: () => clock.now().getTime(), real: realAdapters(config) }), events, queue, tokenKeys: config.tokenKeys, log });
   const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 

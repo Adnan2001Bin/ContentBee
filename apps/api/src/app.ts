@@ -22,6 +22,7 @@ import { b5Handlers } from "./routes/b5";
 import { b6Handlers } from "./routes/b6";
 import { b7Handlers } from "./routes/b7";
 import { eventRoutes } from "./routes/events";
+import { metaWebhookRoutes } from "./routes/meta-webhooks";
 import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
@@ -43,7 +44,7 @@ export type CoreDeps = {
 };
 
 export type AppDeps = {
-  config: Pick<Config, "env" | "logLevel"> & Partial<Pick<Config, "appOrigin" | "authSecret">>;
+  config: Pick<Config, "env" | "logLevel"> & Partial<Pick<Config, "appOrigin" | "authSecret" | "meta" | "publicMediaStream">>;
   clock: Clock;
   checks: Checks;
   core?: CoreDeps;
@@ -98,7 +99,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream };
   const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
   app.auth = auth;
   await authRoutes(app, { auth, appOrigin });
@@ -106,4 +107,5 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...(core.extra?.handlers ?? {}) };
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
+  await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });
 }

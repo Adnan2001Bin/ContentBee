@@ -102,7 +102,7 @@ Internet ─► Cloudflare (DNS, proxy, static cache)  [optional but recommended
 
 | Env | Where | Data | Notes |
 |---|---|---|---|
-| local | Docker Compose (Postgres, Redis, RustFS (S3), optional ClamAV) + `pnpm dev` | seed "Fashion Store" | Meta OAuth needs a public HTTPS URL: use a tunnel (check at B8) or staging. |
+| local | Docker Compose (Postgres, Redis, RustFS (S3), optional ClamAV) + `pnpm dev` | seed "Fashion Store" | Meta OAuth needs a public HTTPS URL: run a tunnel (e.g. Cloudflare Tunnel or ngrok) to the web app, set `APP_ORIGIN` to it, list `<APP_ORIGIN>/app/oauth/facebook` and `/instagram` as Valid OAuth Redirect URIs, and set `PUBLIC_MEDIA_STREAM=true` so Meta can fetch media through the API (B8). |
 | ci | GitHub Actions service containers | per-test databases | lint, typecheck, unit, API integration, e2e on the real API |
 | staging | small VPS, Compose | seed + test accounts | Meta app in test mode, billing provider sandbox, Telegram test bot, pinned clock allowed |
 | production | VPS, Compose | real | no pinned clock, no scenario panel (`NEXT_PUBLIC_DEMO` unset) |

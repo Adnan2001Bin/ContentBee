@@ -153,6 +153,28 @@ export const billingEvents = pgTable(
   (t) => [primaryKey({ columns: [t.provider, t.eventId] })],
 );
 
+/** (B8) Data-deletion and deauthorize requests from a platform (security.md §7). Not workspace-scoped: one login can
+ *  have connected accounts in several workspaces. Only a hash of the platform user id is kept. */
+export const platformDataRequests = pgTable(
+  "platform_data_requests",
+  {
+    id: uuid().primaryKey(),
+    platform: text().notNull(),
+    kind: text().notNull(),
+    platformUserHash: text().notNull(),
+    confirmationCode: text().notNull(),
+    status: text().notNull().default("received"),
+    accounts: integer().notNull().default(0),
+    receivedAt: createdAt(),
+    completedAt: tstz(),
+  },
+  (t) => [
+    uniqueIndex("platform_data_requests_code_key").on(t.confirmationCode),
+    oneOf("platform_data_requests_kind_check", t.kind, ["deletion", "deauthorize"]),
+    oneOf("platform_data_requests_status_check", t.status, ["received", "done"]),
+  ],
+);
+
 /* =====================================================================================
    Workspace and team
    ===================================================================================== */
@@ -453,12 +475,16 @@ export const socialAccounts = pgTable(
     lastPostAt: tstz(),
     lastCheckedAt: tstz(),
     connectedBy: uuid(),
+    /** (B8) The platform's app-scoped id of the person who logged in: data-deletion and deauthorize callbacks find
+     *  their accounts by it. */
+    platformUserId: text(),
     disconnectedAt: tstz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique("social_accounts_ws_id_key").on(t.workspaceId, t.id),
+    index("social_accounts_platform_user_idx").on(t.platform, t.platformUserId).where(sql`platform_user_id is not null`),
     uniqueIndex("social_accounts_one_per_platform_key").on(t.workspaceId, t.platform).where(sql`disconnected_at is null`),
     memberFk("social_accounts_connected_by_fk", t.workspaceId, t.connectedBy),
     oneOf("social_accounts_status_check", t.status, ACCOUNT_STATUSES),
@@ -1153,4 +1179,4 @@ export const invoices = pgTable(
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests"] as const;
