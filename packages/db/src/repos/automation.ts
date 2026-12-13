@@ -1,5 +1,5 @@
 /* Autopilot rules (one row per workspace), the video project of a post, and the best-time grids used for planning. */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { automationRules, bestTimeGrid, videoProjects } from "../schema";
 import type { ScopedTx } from "../scope";
 
@@ -11,6 +11,13 @@ export type VideoPatch = Partial<Omit<typeof videoProjects.$inferInsert, "worksp
 export async function rules(s: ScopedTx): Promise<RulesRow | null> {
   const [r] = await s.tx.select().from(automationRules).where(eq(automationRules.workspaceId, s.workspaceId));
   return r ?? null;
+}
+
+/** Holds the workspace's rules until the transaction ends, so two changes that read, merge and write the rules can't
+ *  overwrite each other (a quick topic + score change from the page lost the topic). An advisory lock, because the
+ *  row may not exist yet (no row = the recommended rules). */
+export async function lockRules(s: ScopedTx): Promise<void> {
+  await s.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"automation_rules:" + s.workspaceId}, 0))`);
 }
 
 export async function upsertRules(s: ScopedTx, patch: RulesPatch): Promise<RulesRow> {

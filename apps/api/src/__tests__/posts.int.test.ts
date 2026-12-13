@@ -241,6 +241,21 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       expect(reset).toMatchObject({ minScore: 90, maxPerDay: 3 });
     });
 
+    it("Autopilot rules: changes sent at the same moment all stick (none overwrites another)", async () => {
+      const t = await team();
+      const owner = t.as("owner");
+      const before = AutomationRulesSchema.parse((await owner.get("/v1/automation")).json());
+      const res = await Promise.all([
+        owner.patch("/v1/automation", { maxPerDay: before.maxPerDay + 1 }),
+        owner.patch("/v1/automation", { alwaysAsk: [...before.alwaysAsk, "Charity events"] }),
+        owner.patch("/v1/automation", { minScore: before.minScore - 1 }),
+      ]);
+      expect(res.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+      const after = AutomationRulesSchema.parse((await owner.get("/v1/automation")).json());
+      expect(after).toMatchObject({ maxPerDay: before.maxPerDay + 1, minScore: before.minScore - 1 });
+      expect(after.alwaysAsk).toContain("Charity events");
+    });
+
     it("a post of another workspace is not found", async () => {
       const t1 = await team();
       const t2 = await team();

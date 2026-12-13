@@ -63,6 +63,7 @@ export type RulesPatch = Partial<Pick<AutomationRules, "formats" | "minScore" | 
 
 export function updateRules(deps: ServiceDeps, ctx: WorkspaceCtx, patch: RulesPatch): Promise<AutomationRules> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    await automationRepo.lockRules(s); // concurrent changes merge one after the other
     const h = await here(s, deps);
     const current = await rulesView(h);
     await automationRepo.upsertRules(s, {
@@ -81,6 +82,7 @@ export function updateRules(deps: ServiceDeps, ctx: WorkspaceCtx, patch: RulesPa
 
 export function resetRules(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<AutomationRules> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    await automationRepo.lockRules(s);
     const h = await here(s, deps);
     const r = structuredClone(RECOMMENDED_RULES);
     await automationRepo.upsertRules(s, { formats: r.formats, minScore: r.minScore, alwaysAsk: r.alwaysAsk, maxPerDay: r.maxPerDay });

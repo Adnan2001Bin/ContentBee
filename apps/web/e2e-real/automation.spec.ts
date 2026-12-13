@@ -14,15 +14,16 @@ test("Autopilot rules are saved and reset", async ({ page }) => {
   await page.getByRole("textbox", { name: "Add a topic" }).fill("Charity events");
   await page.getByRole("textbox", { name: "Add a topic" }).press("Enter");
   const slider = page.getByRole("slider", { name: "Minimum quality score" });
+  const score = String(Number(await slider.inputValue()) - 1); // read, not assumed: a retry starts from what the last try saved
   await slider.focus();
   await slider.press("ArrowLeft");
-  await expect(slider).toHaveValue("89");
+  await expect(slider).toHaveValue(score);
   await expect(page.getByRole("button", { name: "Remove Charity events" })).toBeVisible();
 
   await expect(async () => {
     await page.reload();
     await expect(out).toHaveText(String(before + 1), { timeout: 2000 });
-    await expect(page.getByRole("slider", { name: "Minimum quality score" })).toHaveValue("89", { timeout: 2000 });
+    await expect(page.getByRole("slider", { name: "Minimum quality score" })).toHaveValue(score, { timeout: 2000 });
   }).toPass({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Remove Charity events" })).toBeVisible();
 
