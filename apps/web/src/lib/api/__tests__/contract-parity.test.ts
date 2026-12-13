@@ -5,6 +5,8 @@ import {
   AuditEventSchema, ClientWorkspaceSchema, ClientsOverviewSchema, ExportSchema, FinishOutSchema, IdOutSchema, MemberSchema, NotificationSchema, OnboardingDraftSchema,
   OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
   SettingsSchema, ToneSampleSchema, WorkspaceSchema, MediaAssetSchema,
+  AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
+  ApproveManyOutSchema,
 } from "@contentbee/shared/contract";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
@@ -94,5 +96,32 @@ describe("mock ↔ contract parity (B5 media)", () => {
     expect(ws.brand.logo?.id).toBe(m.id);
     expect(IdOutSchema.parse(await mockApi.media.remove(m.id)).id).toBe(m.id);
     expect(await mockApi.media.list()).toEqual([]);
+  });
+});
+
+describe("mock ↔ contract parity (B6 posts, planning, automation)", () => {
+  beforeEach(() => resetDb());
+
+  it("posts: list, counts, quality, approve, reject, bulk, reschedule, create, save", async () => {
+    ClockSchema.parse(await mockApi.clock.now());
+    const posts = ContentItemSchema.array().parse(await mockApi.posts.list());
+    PostCountsSchema.parse(await mockApi.posts.counts());
+    const review = posts.filter((p) => p.status === "review");
+    QualityCheckSchema.array().parse(await mockApi.posts.qualityChecks(review[0].id));
+    ApproveManyOutSchema.parse(await mockApi.posts.approveMany(review.map((p) => p.id)));
+    const made = ContentItemSchema.parse(await mockApi.posts.create({ start: "blank" }));
+    ContentItemSchema.parse(await mockApi.posts.save(made.id, { title: "Hello", platforms: made.platforms, versions: {}, scheduledAt: made.scheduledAt }));
+    ContentItemSchema.array().parse(await mockApi.posts.generateWeek(made.scheduledAt.slice(0, 10)));
+  });
+
+  it("campaigns, research, automation and video", async () => {
+    const camps = CampaignSchema.array().parse(await mockApi.campaigns.list());
+    const input = { type: "Sale" as const, name: "Parity", goal: "", start: camps[0].start > "2026-04-06" ? camps[0].start : "2026-04-10", end: "2026-04-16", productIds: camps[0].productIds, platforms: camps[0].platforms };
+    const plan = ProposedPostSchema.array().parse(await mockApi.campaigns.propose(input));
+    CampaignSchema.parse(await mockApi.campaigns.create(input, plan));
+    ResearchReportSchema.parse(await mockApi.research.get());
+    AutomationRulesSchema.parse(await mockApi.automation.get());
+    const [post] = await mockApi.posts.list();
+    VideoProjectSchema.parse(await mockApi.video.get(post.id));
   });
 });

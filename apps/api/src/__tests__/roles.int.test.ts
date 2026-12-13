@@ -1,19 +1,16 @@
 /* The role matrix (specs/backend/testing.md §3.3), generated from the route contract: every endpoint × owner, editor,
    approver, viewer, a non-member and nobody signed in. Allowed roles never get 401/403; refused ones get exactly
    permission_denied; nobody gets unauthenticated. A new route joins the matrix by being in the contract.
-   Also "an editor can't approve", proven on a probe route with the real `approve` rule (the posts area switches in B6). */
+   Also "an editor can't approve", on the real posts.approve route (B6). */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
 import { makeMember } from "@contentbee/db/testing";
-import { defineRoute, rolesFor, routes, type RouteDef } from "@contentbee/shared/contract";
+import { rolesFor, routes, type RouteDef } from "@contentbee/shared/contract";
+import * as F from "@contentbee/shared/fixtures";
 import { can } from "@contentbee/shared/rules/roles";
 import { Agent, makeHarness, onboardingDraft, signUp, teamWorkspace, uniqueEmail, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
 const ROLES: Role[] = ["owner", "editor", "approver", "viewer"];
-
-/** Same rule as posts.approve will have in B6; registered only in this test. */
-const probe = defineRoute({ id: "probe.approve", area: "probe", method: "POST", path: "/v1/probe/:id/approve", access: "approve", out: z.object({ ok: z.literal(true) }), errors: ["permission_denied"] });
 
 const DRAFT = onboardingDraft();
 
@@ -38,6 +35,17 @@ const BODY: Record<string, unknown> = {
   "onboarding.firstPlan": DRAFT,
   "onboarding.finish": DRAFT,
   "media.start": { kind: "image", name: "shirt.jpg", mime: "image/jpeg", bytes: 1000 },
+  "posts.create": { start: "blank" },
+  "posts.approveMany": { ids: ["0190f0f0-0000-7000-8000-000000000000"] },
+  "posts.reschedule": { at: "2026-04-09T12:00" },
+  "posts.generateWeek": { date: "2026-04-13" },
+  "posts.rewrite": { text: "Hello", kind: "shorter", productId: null },
+  "campaigns.propose": { type: "Sale", name: "Spring", goal: "", start: "2026-04-10", end: "2026-04-12", productIds: [], platforms: ["facebook"] },
+  "campaigns.update": { paused: true },
+  "research.toggleIdea": { idea: "not in the research" },
+  "automation.update": { minScore: 80 },
+  "video.make": { template: F.video.templates[0].key },
+  "video.update": { subtitles: true },
 };
 /** GET routes that need a query. */
 const QUERY: Record<string, string> = { "onboarding.toneSamples": "?starter=fashion&country=Spain" };
@@ -47,7 +55,7 @@ describe.skipIf(!run)("role matrix", () => {
   let people: Record<Role | "outsider", Awaited<ReturnType<typeof signUp>>>;
 
   beforeAll(async () => {
-    h = await makeHarness({ extra: { routes: [probe], handlers: { "probe.approve": async () => ({ ok: true as const }) } } });
+    h = await makeHarness();
     people = {
       owner: await signUp(h.app),
       editor: await signUp(h.app),
@@ -127,8 +135,9 @@ describe.skipIf(!run)("role matrix", () => {
     for (const role of ROLES) {
       const ok = can(role, "approve");
       it(`${role} ${ok ? "can" : "can't"} approve`, async () => {
-        const res = await call(probe, role);
-        expect(res.statusCode).toBe(ok ? 200 : 403);
+        // the post doesn't exist: an approver hears not_found, an editor never gets that far
+        const res = await call(routes.find((r) => r.id === "posts.approve")!, role);
+        expect(res.statusCode).toBe(ok ? 404 : 403);
         if (!ok) expect(res.json().error.message).toMatch(/can't approve or reject posts/);
       });
     }

@@ -1,0 +1,261 @@
+/* Planning (api.md §2.4): campaigns with the rule-based planner, "generate next week", and research with its plan items.
+   The planner and the research are the shared stand-ins (shared/rules/campaign-plan.ts, posts.ts) until the Phase 4 agents. */
+import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
+import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, inStock, planWeek, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
+import { addDays, weekDates } from "@contentbee/shared/rules/region";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import type { Campaign, ContentItem, ResearchReport, SequenceStep } from "@contentbee/shared/types";
+import { HttpError } from "../errors";
+import type { WorkspaceCtx } from "../plugins/contract";
+import { audit, type ServiceDeps } from "./common";
+import { createIdeas, enabledIds, here, one, planningGrid, slots, toWall, type Here } from "./posts";
+
+const CAMPAIGN_GONE = "That campaign no longer exists.";
+
+/* ---------- campaigns ---------- */
+
+function toCampaign(r: campaignsRepo.CampaignWithProducts, stats?: campaignsRepo.CampaignStats): Campaign {
+  return {
+    id: r.id,
+    name: r.name,
+    status: r.status as Campaign["status"],
+    start: r.startDate,
+    end: r.endDate,
+    goal: r.goal,
+    platforms: r.platforms as PlatformId[],
+    productIds: r.productIds,
+    slots: Math.max(r.sequence.length, stats?.posts ?? 0),
+    published: stats?.published ?? 0,
+    reach: stats?.reach ?? 0,
+    clicks: stats?.clicks ?? 0,
+    coverProductId: r.coverProductId ?? r.productIds[0] ?? "",
+    sequence: r.sequence as SequenceStep[],
+    ...(r.paused ? { paused: true } : {}),
+  };
+}
+
+async function campaignView(h: Here, id: string): Promise<Campaign> {
+  const c = await campaignsRepo.get(h.s, id);
+  if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
+  return toCampaign(c, (await campaignsRepo.stats(h.s)).get(id));
+}
+
+export function listCampaigns(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Campaign[]> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const stats = await campaignsRepo.stats(s);
+    return (await campaignsRepo.list(s)).map((c) => toCampaign(c, stats.get(c.id)));
+  });
+}
+
+export function getCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Campaign> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => campaignView(await here(s, deps), id));
+}
+
+async function checkCampaign(h: Here, input: CampaignInput) {
+  const problem = campaignProblem(input, h.nowWall.slice(0, 10), enabledIds());
+  if (problem) throw new HttpError("invalid", problem);
+  const products = await productsRepo.list(h.s);
+  if (input.productIds.some((id) => !products.some((p) => p.id === id))) throw new HttpError("invalid", "One of these products no longer exists.", { productIds: "unknown" });
+  return products;
+}
+
+/** The planner's proposal for a new campaign (nothing saved). */
+export function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput): Promise<ProposedPost[]> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const products = await checkCampaign(h, input);
+    return proposeSequence({ ...input, products: inStock(input.productIds, products) }, await planningGrid(s));
+  });
+}
+
+/** The campaign as a draft with one idea post per slot, in one transaction. */
+export function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput & { proposals?: ProposedPost[] }): Promise<Campaign> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const products = await checkCampaign(h, input);
+    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products) }, await planningGrid(s));
+    if (plan.some((p) => p.productId && !products.some((x) => x.id === p.productId))) throw new HttpError("invalid", "One of these products no longer exists.", { proposals: "unknown" });
+    if (plan.some((p) => p.date < h.nowWall.slice(0, 10))) throw new HttpError("invalid", "The campaign can't start in the past.", { proposals: "past" });
+    const c = await campaignsRepo.create(
+      s,
+      { name: input.name.trim(), status: "draft", startDate: input.start, endDate: input.end, goal: input.goal, platforms: input.platforms, sequence: plan.map((p) => p.step), coverProductId: input.productIds[0] },
+      input.productIds,
+    );
+    await createIdeas(h, campaignIdeas(input, c.id, plan), ctx.member.id);
+    await audit(s, ctx, "campaign.created", `Created campaign “${c.name}” with ${plan.length} posts`, { type: "campaign", id: c.id });
+    return campaignView(h, c.id);
+  });
+}
+
+export type CampaignPatch = Partial<Pick<Campaign, "name" | "goal" | "start" | "end" | "paused">>;
+
+/** Edits a campaign. `paused` keeps its posts but none go out (the scheduler skips them, B7). */
+export function updateCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, patch: CampaignPatch): Promise<Campaign> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const c = await campaignsRepo.get(s, id);
+    if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
+    if (patch.name !== undefined && !patch.name.trim()) throw new HttpError("invalid", "Give the campaign a name.", { name: "required" });
+    if ((patch.end ?? c.endDate) < (patch.start ?? c.startDate)) throw new HttpError("invalid", "The end date must be on or after the start date.", { end: "before_start" });
+    await campaignsRepo.update(s, id, {
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.goal !== undefined ? { goal: patch.goal } : {}),
+      ...(patch.start !== undefined ? { startDate: patch.start } : {}),
+      ...(patch.end !== undefined ? { endDate: patch.end } : {}),
+      ...(patch.paused !== undefined ? { paused: patch.paused } : {}),
+    });
+    const name = patch.name?.trim() || c.name;
+    await audit(s, ctx, "campaign.updated", patch.paused !== undefined ? `${patch.paused ? "Paused" : "Resumed"} campaign “${name}”` : `Edited campaign “${name}”`, { type: "campaign", id });
+    return campaignView(h, id);
+  });
+}
+
+/** A draft copy with the same products and sequence (no posts), from a week ahead if the original has started. */
+export function duplicateCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Campaign> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const c = await campaignsRepo.get(s, id);
+    if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
+    const dates = duplicateDates({ start: c.startDate, end: c.endDate }, h.nowWall.slice(0, 10));
+    const copy = await campaignsRepo.create(
+      s,
+      { name: `${c.name} (copy)`, status: "draft", startDate: dates.start, endDate: dates.end, goal: c.goal, platforms: c.platforms, sequence: c.sequence, coverProductId: c.coverProductId },
+      c.productIds,
+    );
+    await audit(s, ctx, "campaign.duplicated", `Duplicated campaign “${c.name}”`, { type: "campaign", id: copy.id });
+    return campaignView(h, copy.id);
+  });
+}
+
+/** "Fill empty slots with AI": an idea post for every slot without one. Answers how many were added. */
+export function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const c = await campaignsRepo.get(s, id);
+    if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
+    const posts = await postsRepo.list(s, { campaignId: id });
+    const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, stock: p.stock }));
+    const ideas = fillSlotIdeas(
+      { id, name: c.name, start: c.startDate, end: c.endDate, sequence: c.sequence as SequenceStep[], platforms: c.platforms as PlatformId[], productIds: c.productIds },
+      posts.map((p) => ({ step: p.step as SequenceStep | null })),
+      products,
+      h.nowWall.slice(0, 10),
+      await planningGrid(s),
+    );
+    await createIdeas(h, ideas, ctx.member.id);
+    await audit(s, {}, "campaign.filled", `Drafted ${ideas.length} posts for “${c.name}”`, { type: "campaign", id }, "ai");
+    return ideas.length;
+  });
+}
+
+/* ---------- the week planner ---------- */
+
+/** "Generate next week": idea posts at the best free hours of the week holding `date`. */
+export function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<ContentItem[]> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, stock: p.stock, promote: p.promote }));
+    const specs = planWeek({ date, weekStart: h.ws.region.weekStart, now: h.nowWall, posts: await slots(h), products, grid: await planningGrid(s) });
+    const made = await createIdeas(h, specs, ctx.member.id);
+    await audit(s, {}, "posts.planned", `Planned ${made.length} posts for the week of ${weekDates(date, h.ws.region.weekStart)[0]}`, undefined, "ai");
+    return Promise.all(made.map((r) => one(h, r)));
+  });
+}
+
+/* ---------- research ---------- */
+
+/** Seasonal events link to a campaign whose name holds the event's name (e.g. Mother's Day → "Mother's Day Gift Edit"). */
+const norm = (t: string) => t.toLowerCase().replace(/[’']/g, "'");
+
+async function report(h: Here): Promise<ResearchReport> {
+  const r = await researchRepo.latest(h.s);
+  const inPlan = await researchRepo.planItems(h.s);
+  const campaigns = await campaignsRepo.list(h.s);
+  const today = h.nowWall.slice(0, 10);
+  const base: ResearchReport = r
+    ? {
+        week: r.week,
+        updatedAt: toWall(h, r.updatedAt),
+        region: r.region,
+        top: r.top as ResearchReport["top"],
+        findings: r.findings
+          .filter((f) => !f.hidden)
+          .map((f) => ({ id: f.id, label: f.label as "verified", topic: f.topic as "Trends", title: f.title, detail: f.detail, source: f.source, confidence: f.confidence as "High" })),
+        competitors: r.competitors.map((c) => ({ name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate })),
+        events: [],
+        mix: r.mix as ResearchReport["mix"],
+      }
+    : { week: 0, updatedAt: h.nowWall, region: h.ws.region.country, top: { label: "ai", title: "", ideas: [], source: "" }, findings: [], competitors: [], events: [], mix: [] };
+  const withLinks = withEvents(base, h.ws.region, today);
+  const events = withLinks.events.map((e) => {
+    const c = campaigns.find((x) => norm(x.name).includes(norm(e.name)) && x.endDate >= today && x.startDate <= addDays(e.date, 1));
+    return c ? { ...e, campaignId: c.id } : e;
+  });
+  return { ...withLinks, events, inPlan };
+}
+
+export function research(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<ResearchReport> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => report(await here(s, deps)));
+}
+
+/** Runs this week's research again (stand-in: last week's findings, marked as run now). */
+export function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<ResearchReport> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await researchRepo.latest(s);
+    if (r) await researchRepo.touch(s, r.id, h.now);
+    await audit(s, {}, "research.ran", "Ran this week's research again", undefined, "ai");
+    return report(h);
+  });
+}
+
+/** Adds (or takes back) the idea post for a finding or an idea chip. Answers whether it is in the plan now. */
+async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string): Promise<boolean> {
+  const plan = await researchRepo.planItems(h.s);
+  const existing = plan[key];
+  if (existing) {
+    const p = await postsRepo.get(h.s, existing);
+    if (p?.status === "idea") await postsRepo.softDelete(h.s, existing, h.now);
+    await researchRepo.removePlanItem(h.s, key);
+    await audit(h.s, ctx, "research.unplanned", `Removed “${title}” from the plan`);
+    return false;
+  }
+  const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
+  const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research" }], ctx.member.id);
+  await researchRepo.addPlanItem(h.s, key, post.id);
+  await audit(h.s, ctx, "research.planned", `Added “${title}” to the plan`, { type: "post", id: post.id });
+  return true;
+}
+
+export function toggleFinding(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<boolean> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const f = (await researchRepo.latest(s))?.findings.find((x) => x.id === id && !x.hidden);
+    if (!f) throw new HttpError("not_found", "That finding no longer exists.");
+    return togglePlan(h, ctx, id, f.title);
+  });
+}
+
+export function toggleIdea(deps: ServiceDeps, ctx: WorkspaceCtx, idea: string): Promise<boolean> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
+    if (!top?.ideas.includes(idea)) throw new HttpError("not_found", "That idea is no longer in this week's research.");
+    return togglePlan(h, ctx, `idea:${idea}`, idea);
+  });
+}
+
+/** "Add the posts to the plan": every idea of the top opportunity not in the plan yet. Answers how many were added. */
+export function addTopIdeas(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<number> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
+    const plan = await researchRepo.planItems(s);
+    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`]);
+    for (const i of todo) await togglePlan(h, ctx, `idea:${i}`, i);
+    return todo.length;
+  });
+}
+
+

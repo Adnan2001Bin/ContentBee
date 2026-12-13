@@ -17,6 +17,7 @@ import type { OnboardingDraft, PlanItem } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
+import { createIdeas, here, toWall } from "./posts";
 import { regionOf } from "./views";
 import { view } from "./workspace";
 
@@ -89,8 +90,8 @@ export function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDra
   });
 }
 
-/** Writes the answers into the workspace and makes it active, in one transaction. Social accounts (B8), the Telegram
- *  link (B9) and the logo file (B5) are not part of it yet; the draft is deleted. */
+/** Writes the answers into the workspace and makes it active, in one transaction, with the first week as idea posts (B6).
+ *  Social accounts (B8) and the Telegram link (B9) are not part of it yet; the draft is deleted. */
 export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ next: "/app" }> {
   starter(d.starterId);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -154,6 +155,29 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
       // The original photos stay with the product as references for the image agent (DECISIONS 2026-12-12).
       await mediaRepo.setProductPhotos(s, made.id, (images ?? []).map((im) => im.id).filter((id) => photos.has(id)));
     }
+
+    // The first week becomes real idea posts (a workspace that already has its own week keeps it).
+    const h = await here(s, deps);
+    const today = h.nowWall.slice(0, 10);
+    const live = await postsRepo.list(s);
+    const prods = await productsRepo.list(s);
+    const plan = firstPlanFor(d, starter(d.starterId), today, {
+      posts: live.filter((p) => p.scheduledAt && p.versions.length).map((p) => ({ id: p.id, title: p.title, platforms: p.versions.map((v) => v.platform as PlatformId), format: p.format as Format, scheduledAt: toWall(h, p.scheduledAt!), productId: p.productId })),
+      products: prods.map((p) => ({ id: p.id, name: p.name, color: p.color, shape: p.shape })),
+    });
+    const fresh = plan.filter((i) => !live.some((p) => p.id === i.id) && i.scheduledAt >= h.nowWall);
+    await createIdeas(
+      h,
+      fresh.map((i) => ({
+        title: i.title,
+        at: i.scheduledAt,
+        productId: (i.product && prods.find((p) => p.name === i.product!.name)?.id) ?? null,
+        format: i.format as Format,
+        platforms: i.platforms,
+        pillar: "Product",
+      })),
+      ctx.member.id,
+    );
 
     await onboardingRepo.remove(s);
     await audit(s, ctx, "workspace.onboarded", "Finished setting up the workspace", { type: "workspace", id: ctx.workspaceId });

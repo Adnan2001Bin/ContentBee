@@ -11,6 +11,8 @@ export type CallArgs = {
   body?: unknown;
   /** Use this workspace instead of the active one (switching checks the new one before it becomes active). */
   workspace?: string;
+  /** Extra request headers (`If-Match`, `Idempotency-Key`). */
+  headers?: Record<string, string>;
 };
 
 export type HttpClientOptions = {
@@ -45,7 +47,7 @@ export function createHttpClient(opts: HttpClientOptions) {
       const route = find(id);
       if (!route) throw new Error(`Unknown route "${id}". Add it to shared/contract before calling it.`);
 
-      const headers: Record<string, string> = { accept: "application/json" };
+      const headers: Record<string, string> = { ...(args.headers ?? {}), accept: "application/json" };
       const ws = args.workspace ?? opts.workspaceId();
       if (ws) headers["x-workspace"] = ws;
       // Every change carries the CSRF header (security.md §4); the browser adds the Origin.

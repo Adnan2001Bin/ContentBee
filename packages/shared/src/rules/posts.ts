@@ -1,0 +1,284 @@
+/* The post lifecycle as one state machine (roadmap B6), and the pure planning helpers the mock API and the real API
+   share: idea posts, the best free hour, "generate next week", campaign slot filling, studio starts and the quality
+   gate for every platform of a post. No I/O and no fixtures: callers pass the workspace, products and posts. */
+import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
+import type { Campaign, Captions, ContentItem, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
+import type { WorkspaceRegion } from "../markets/types";
+import { holidaysBetween } from "../markets/holidays";
+import { bestHour, daysBetween, mondayIndex, proposeSequence, type CampaignType, type ProposedPost } from "./campaign-plan";
+import { formatMoney } from "./format";
+import { qualityChecks, qualityScore, type GateCheck } from "./quality";
+import { addDays, weekDates } from "./region";
+import { versionFor } from "./studio";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/* =====================================================================================
+   The state machine
+   ===================================================================================== */
+
+/** Something that happens to a post. Publishing events belong to the engine (B7); they are here so the whole
+ *  lifecycle lives in one table. */
+export type PostEvent =
+  | "save" // the studio saves (an idea becomes a draft)
+  | "submit" // sent for approval (passed the quality gate)
+  | "autoApprove" // Autopilot passed it on submit
+  | "approve"
+  | "reject" // sent back with a reason
+  | "unapprove" // Undo of an approval, before publishing starts
+  | "reschedule"
+  | "remove"
+  | "publishStart"
+  | "publishOk"
+  | "publishFail"
+  | "hold" // the login ended (on hold until reconnect)
+  | "release"; // reconnected or retried: back on the schedule
+
+/** Posts that went out (or are going out) can't change. */
+export const LOCKED_STATUSES: readonly PostStatus[] = ["publishing", "published"];
+
+const EDITABLE: PostStatus[] = ["idea", "draft", "review", "approved", "scheduled", "failed", "reconnect"];
+
+/** from → event → to. `same` keeps the status. Anything not listed is refused. */
+const TABLE: Record<PostEvent, Partial<Record<PostStatus, PostStatus | "same">>> = {
+  save: { idea: "draft", draft: "same", review: "same", approved: "same", scheduled: "same", failed: "same", reconnect: "same" },
+  submit: Object.fromEntries(EDITABLE.map((s) => [s, "review"])),
+  autoApprove: Object.fromEntries(EDITABLE.map((s) => [s, "scheduled"])),
+  approve: { review: "scheduled" },
+  reject: { review: "draft" },
+  unapprove: { approved: "review", scheduled: "review" },
+  reschedule: Object.fromEntries(EDITABLE.map((s) => [s, "same"])),
+  remove: Object.fromEntries(EDITABLE.map((s) => [s, "same"])),
+  publishStart: { approved: "publishing", scheduled: "publishing", failed: "publishing", reconnect: "publishing" },
+  publishOk: { publishing: "published" },
+  publishFail: { publishing: "failed" },
+  hold: { approved: "reconnect", scheduled: "reconnect", publishing: "reconnect", failed: "reconnect" },
+  release: { reconnect: "scheduled", failed: "scheduled" },
+};
+
+/** The status after an event, or null when the post can't take it from where it is. */
+export function nextStatus(from: PostStatus, event: PostEvent): PostStatus | null {
+  const to = TABLE[event][from];
+  if (!to) return null;
+  return to === "same" ? from : to;
+}
+
+export const canTake = (from: PostStatus, event: PostEvent) => nextStatus(from, event) !== null;
+
+/** Every allowed (from, event, to), for tests and docs. */
+export function transitions(): { from: PostStatus; event: PostEvent; to: PostStatus }[] {
+  const out: { from: PostStatus; event: PostEvent; to: PostStatus }[] = [];
+  for (const [event, row] of Object.entries(TABLE) as [PostEvent, Partial<Record<PostStatus, PostStatus | "same">>][]) {
+    for (const [from, to] of Object.entries(row) as [PostStatus, PostStatus | "same"][]) out.push({ from, event, to: to === "same" ? from : to });
+  }
+  return out;
+}
+
+/** The sentence a refused event shows (the same words as the mock). */
+export function refusal(from: PostStatus, event: PostEvent): string {
+  if (event === "approve" || event === "reject") return "This post isn't waiting for approval any more.";
+  if (event === "unapprove") return "It's already publishing, so it can't go back.";
+  if (event === "reschedule") return "This post has already gone out, so it can't move.";
+  if (event === "remove") return "This post has already gone out, so it can't be deleted.";
+  if (LOCKED_STATUSES.includes(from)) return "This post is already out, so it can't be changed.";
+  return "This post can't do that right now.";
+}
+
+/* =====================================================================================
+   Planning helpers
+   ===================================================================================== */
+
+/** The best hour of a day (08–22) that has no post yet. */
+export function bestFreeHour(grid: number[][] | undefined, date: string, taken: number[]): number {
+  const row = grid?.[mondayIndex(date)] ?? [];
+  const hours = Array.from({ length: 15 }, (_, i) => i + 8).filter((h) => !taken.includes(h));
+  return hours.sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0))[0] ?? 20;
+}
+
+/** One best-time grid for planning from the per-platform grids: the mean of every platform's grid ([Mon..Sun][0..23]). */
+export function combinedGrid(grids: Partial<Record<PlatformId, number[][]>>): number[][] | undefined {
+  const all = Object.values(grids).filter((g): g is number[][] => !!g?.length);
+  if (!all.length) return undefined;
+  if (all.length === 1) return all[0];
+  return Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => all.reduce((s, g) => s + (g[d]?.[h] ?? 0), 0) / all.length));
+}
+
+export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null };
+
+/** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
+export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
+  return {
+    title: p.title,
+    productId: p.productId,
+    platforms: p.platforms?.length ? p.platforms : enabledPlatforms,
+    format: p.format,
+    status: "idea",
+    scheduledAt: p.at,
+    score: null,
+    pillar: p.pillar ?? "Product",
+    campaignId: p.campaignId ?? null,
+    step: p.step ?? null,
+    changesRequested: false,
+    captions: Object.fromEntries(captionLanguages.map((l) => [l, ""])) as Captions,
+    metrics: null,
+  };
+}
+
+type Slotted = Pick<ContentItem, "scheduledAt">;
+const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.scheduledAt.startsWith(date)).map((p) => Number(p.scheduledAt.slice(11, 13)));
+
+/** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
+export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][] }): IdeaSpec[] {
+  const days = weekDates(i.date, i.weekStart);
+  const stock = i.products.filter((p) => p.stock > 0 && p.promote !== false);
+  const pillars = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"];
+  const formats: Format[] = ["carousel", "reel", "image", "story", "reel", "carousel", "image"];
+  const made: IdeaSpec[] = [];
+  days.forEach((d, idx) => {
+    const taken = i.posts.filter((p) => p.scheduledAt.startsWith(d));
+    if (taken.length >= 2) return;
+    const at = `${d}T${pad(bestFreeHour(i.grid, d, hoursOn(taken, d)))}:00`;
+    if (at < i.now) return;
+    const product = stock.length ? stock[(idx + made.length) % stock.length] : null;
+    const pillar = pillars[idx % pillars.length];
+    const title = product ? (pillar === "Styling" ? `3 ways to wear the ${product.name}` : `${product.name}: ${pillar.toLowerCase()} post`) : `${pillar} post`;
+    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar });
+  });
+  return made;
+}
+
+/** The next free best-time slot from tomorrow, so research ideas land in the coming days. */
+export function researchSlot(now: WallTime, offset: number, grid?: number[][]): WallTime {
+  const date = addDays(now, 1 + offset);
+  return `${date}T${pad(bestHour(grid, date))}:00`;
+}
+
+/** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. */
+export function withEvents(r: ResearchReport, region: Pick<WorkspaceRegion, "market" | "locale">, today: string): ResearchReport {
+  const links = new Map(r.events.map((e) => [e.name, e]));
+  const events = holidaysBetween(region, today, addDays(today, 60)).map((h) => ({
+    name: h.name,
+    date: h.date,
+    tone: h.tone,
+    idea: links.get(h.name)?.idea ?? h.idea,
+    campaignId: links.get(h.name)?.campaignId,
+  }));
+  return { ...r, events };
+}
+
+/* ---------- campaigns ---------- */
+export type CampaignInput = {
+  type: CampaignType;
+  name: string;
+  goal: string;
+  start: string;
+  end: string;
+  productIds: string[];
+  platforms: PlatformId[];
+  notes?: string;
+};
+
+/** What's wrong with a new campaign, or null. */
+export function campaignProblem(input: CampaignInput, today: string, enabled: PlatformId[]): string | null {
+  if (!input.name.trim()) return "Give the campaign a name.";
+  if (!input.start || !input.end || input.end < input.start) return "The end date must be on or after the start date.";
+  if (input.start < today) return "The campaign can't start in the past.";
+  if (!input.productIds.length) return "Pick at least one product.";
+  if (!input.platforms.length) return "Pick at least one platform.";
+  if (input.platforms.some((p) => !enabled.includes(p))) return "One of these platforms isn't available yet.";
+  return null;
+}
+
+/** The campaign's products that are in stock, in the owner's order. */
+export const inStock = (ids: string[], products: Pick<Product, "id" | "name" | "stock">[]) =>
+  ids.map((id) => products.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p && p.stock > 0).map((p) => ({ id: p.id, name: p.name }));
+
+/** The idea posts of a new campaign (the owner may have removed or reordered proposals). */
+export function campaignIdeas(input: CampaignInput, campaignId: string, plan: ProposedPost[]): IdeaSpec[] {
+  return plan.map((p) => ({ title: p.title, at: `${p.date}T${pad(p.hour)}:00`, productId: p.productId, format: p.format, platforms: input.platforms, campaignId, step: p.step, pillar: "Campaign" }));
+}
+
+/** "Fill empty slots with AI": an idea for every sequence slot that has no post yet. */
+export function fillSlotIdeas(
+  c: Pick<Campaign, "id" | "name" | "start" | "end" | "sequence" | "platforms" | "productIds">,
+  posts: Pick<ContentItem, "step">[],
+  products: Pick<Product, "id" | "name" | "stock">[],
+  today: string,
+  grid?: number[][],
+): IdeaSpec[] {
+  const plan = proposeSequence({ type: "Something else", name: c.name, start: c.start, end: c.end, products: inStock(c.productIds, products) }, grid);
+  const used = new Map<string, number>();
+  posts.forEach((p) => p.step && used.set(p.step, (used.get(p.step) ?? 0) + 1));
+  const made: IdeaSpec[] = [];
+  c.sequence.forEach((step, i) => {
+    const left = used.get(step) ?? 0;
+    if (left > 0) return void used.set(step, left - 1);
+    const span = daysBetween(c.start, c.end);
+    let date = addDays(c.start, c.sequence.length === 1 ? 0 : Math.round((i * (span - 1)) / (c.sequence.length - 1)));
+    if (date <= today) date = addDays(today, 1 + made.length);
+    const product = plan[i % plan.length]?.productId ?? null;
+    const name = products.find((p) => p.id === product)?.name ?? c.name;
+    made.push({
+      title: step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`,
+      at: `${date}T${pad(bestHour(grid, date))}:00`,
+      productId: product,
+      format: step === "Showcase" ? "carousel" : "story",
+      platforms: c.platforms,
+      campaignId: c.id,
+      step,
+      pillar: "Campaign",
+    });
+  });
+  return made;
+}
+
+/** A copy's dates: the same length, from the original start if it is still ahead, else a week from today. */
+export function duplicateDates(c: Pick<Campaign, "start" | "end">, today: string): { start: string; end: string } {
+  const len = daysBetween(c.start, c.end);
+  const start = c.start > today ? c.start : addDays(today, 7);
+  return { start, end: addDays(start, len - 1) };
+}
+
+/* ---------- studio ---------- */
+export type StudioStart = { start: "ai" | "product" | "blank"; brief?: string; productId?: string; date?: string };
+
+/** A new post from the studio's start screen: its title, time and first caption. Throws the page's sentence when the input is incomplete. */
+export function studioStart(
+  input: StudioStart,
+  ctx: { product: Pick<Product, "id" | "name" | "sizes" | "price"> | undefined; workspace: Pick<Workspace, "region" | "brand" | "languages">; now: WallTime; posts: Slotted[]; grid?: number[][] },
+): { title: string; at: WallTime; productId: string | null; pillar: string; captions: Captions } | { problem: string } {
+  const { product, workspace: ws } = ctx;
+  if (input.start === "product" && !product) return { problem: "Pick a product." };
+  if (input.start === "ai" && !input.brief?.trim()) return { problem: "Say in a few words what the post is about." };
+  const date = input.date && input.date > ctx.now.slice(0, 10) ? input.date : addDays(ctx.now, 1);
+  const at = `${date}T${pad(bestFreeHour(ctx.grid, date, hoursOn(ctx.posts, date)))}:00`;
+  const title = input.start === "product" ? product!.name : input.start === "ai" ? input.brief!.trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 60) : "New post";
+  const money = product ? formatMoney(product.price, ws.region) : null;
+  const cta = ws.brand.ctas[0] ?? "";
+  const text =
+    input.start === "product" ? `${product!.name} ✨ Sizes ${product!.sizes}. ${money}. ${cta}` : input.start === "ai" ? `${title} ✨ ${cta}`.trim() : "";
+  const captions = Object.fromEntries(ws.languages.captions.map((l) => [l, l === ws.languages.default ? text : ""])) as Captions;
+  return { title, at, productId: product?.id ?? null, pillar: product ? "Product" : "Engagement", captions };
+}
+
+/** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
+export function gateFor(
+  p: Pick<ContentItem, "platforms" | "captions" | "versions">,
+  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand"> },
+): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
+  const ws = ctx.workspace;
+  return p.platforms.map((id) => {
+    const m = ctx.manifest(id);
+    const v = versionFor(p, m, ws.brand.hashtags);
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
+    return { platform: id, checks, score: qualityScore(checks) };
+  });
+}
+
+/** Why a submit is refused (failed checks or no caption), or null. `names` turns a platform id into its name. */
+export function submitProblem(gate: { platform: PlatformId; checks: GateCheck[] }[], captions: Captions, name: (id: PlatformId) => string): string | null {
+  const fails = gate.flatMap((g) => g.checks.filter((c) => c.status === "fail").map((c) => `${name(g.platform)}: ${c.label}`));
+  if (fails.length) return `Fix ${fails.length === 1 ? "1 problem" : `${fails.length} problems`} first: ${fails.join("; ")}.`;
+  if (!Object.values(captions).some((c) => c?.trim())) return "Write a caption first.";
+  return null;
+}

@@ -111,37 +111,38 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `campaigns.update(id, patch)` | `PATCH /v1/campaigns/:id` | edit | `paused` holds the campaign's posts |
 | `campaigns.duplicate(id)` | `POST /v1/campaigns/:id/duplicate` | edit | |
 | `campaigns.fillSlots(id)` | `POST /v1/campaigns/:id/fill-slots` | edit | |
-| `research.get()` | `GET /v1/research` | any | events from holiday rules |
-| `research.run()` | `POST /v1/research/run` → `202` + job, result by SSE | edit | stand-in now, agent in Phase 4 |
-| `research.toggleFinding(id)` / `toggleIdea(idea)` / `addTopIdeas()` | `POST /v1/research/plan-items` `{key}` (toggle) / `…/top-ideas` | edit | creates/removes the idea post |
-| `posts.list(filter)` | `GET /v1/posts?status&platform&campaignId&from&to` | any | |
+| `research.get()` | `GET /v1/research` | any | events from the market pack's holiday rules, linked to a campaign whose name holds the event's name |
+| `research.run()` | `POST /v1/research/run` | edit | B6: synchronous stand-in (marks the latest report as run now); Phase 4 makes it `202` + job, result by SSE |
+| `research.toggleFinding(id)` / `toggleIdea(idea)` / `addTopIdeas()` | `POST /v1/research/findings/:id/plan` / `POST /v1/research/ideas/plan` `{idea}` / `POST /v1/research/top-ideas` | edit | toggle → `boolean` (in plan now); creates the idea post or removes it if still an idea; top-ideas → how many were added |
+| `posts.list(filter)` | `GET /v1/posts?status&platform&campaignId&from&to` | any | `status` is a comma list; `from`/`to` a day or a wall time (from inclusive, to exclusive) |
 | `posts.get(id)` | `GET /v1/posts/:id` | any | |
 | `posts.counts()` | `GET /v1/posts/counts` | any | sidebar badges |
-| `posts.reschedule(id, at)` | `POST /v1/posts/:id/reschedule` | edit | `invalid` for the past or a published/publishing post |
-| `posts.remove(id)` / `restore(post, index)` | `DELETE /v1/posts/:id` / `POST /v1/posts/:id/restore` | edit | soft delete (Undo); not published/publishing |
+| `posts.reschedule(id, at)` | `POST /v1/posts/:id/reschedule` | edit | `invalid` for the past; `conflict` for a published/publishing post (the state machine) |
+| `posts.remove(id)` / `restore(post, index)` | `DELETE /v1/posts/:id` → `{post,index}` / `POST /v1/posts/:id/restore` | edit | soft delete (Undo, a second Undo is harmless); `conflict` for published/publishing |
 | `posts.generateWeek(date)` | `POST /v1/posts/generate-week` `{date}` | edit | idea posts from the planner; usage counted |
 
 ### 2.5 Studio (B6)
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `posts.create({start,brief,productId,date})` | `POST /v1/posts` | edit | `Idempotency-Key` |
-| `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language |
-| `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the checks; else `review` (or Autopilot decision → `approved`/`scheduled`) |
+| `posts.create({start,brief,productId,date})` | `POST /v1/posts` | edit | `Idempotency-Key` header (stored in `posts.idempotency_key`; the same key returns the first post) |
+| `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language, `media` as ready media ids; `ContentItem.version` is the counter the web client sends back |
+| `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the page's sentence and `fields.version` (the draft is saved even so, so the tab keeps editing without a stale `If-Match`); else `review`, or `scheduled` when every platform is on Autopilot and `autopilotDecision` passes within the daily cap |
 | `posts.rewrite({text,kind,productId,source})` | `POST /v1/posts/rewrite` | edit | stand-in (`lib/studio.ts`); AI in Phase 4 |
 | `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | stand-in picks the next background; usage counted |
 | `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
 | `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |
 | `video.make(postId, template)` | `POST /v1/posts/:id/video/make` | edit | |
 | `video.update(postId, patch)` / `setTextStyle` | `PATCH /v1/posts/:id/video` | edit | |
-| `video.render(postId)` | `POST /v1/posts/:id/video/render` → `202`, progress by SSE | edit | `plan_limit` when out of video credits |
-| `video.use(postId)` | `POST /v1/posts/:id/video/use` | edit | |
+| `video.render(postId)` | `POST /v1/posts/:id/video/render` | edit | B6: synchronous stand-in (done at once); Phase 4 → `202`, progress by SSE; `plan_limit` when out of video credits (B11) |
+| `video.use(postId)` | `POST /v1/posts/:id/video/use` | edit | the post becomes a reel on the platforms whose manifest takes reels |
+| `clock.now()` | `GET /v1/clock` | any | `{iso, wall}`: server time and its wall time in the workspace zone (pinned in dev/e2e) |
 
 ### 2.6 Approvals and automation (B6)
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `posts.approve(id, via)` | `POST /v1/posts/:id/approve` | approve | `conflict` if not in `review`; `invalid` if the post has issues |
-| `posts.reject(id, reason, via)` | `POST /v1/posts/:id/reject` | approve | |
-| `posts.approveMany(ids)` | `POST /v1/posts/approve-many` → `{approved:[], skipped:[{id,reason}]}` | approve | skips posts with issues, never fails the batch |
+| `posts.approve(id, via)` | `POST /v1/posts/:id/approve` | approve | `conflict` if not in `review`; `invalid` if the latest quality run failed; → `scheduled` |
+| `posts.reject(id, reason, via)` | `POST /v1/posts/:id/reject` | approve | → `draft` with `changesRequested` and the reason as `note` |
+| `posts.approveMany(ids)` | `POST /v1/posts/approve-many` → `{approved: number, skipped: string[]}` (titles, the mock's shape) | approve | skips posts not in review, with issues or changes asked; never fails the batch |
 | `posts.unapprove(id)` | `POST /v1/posts/:id/unapprove` | approve | only while still `scheduled` and not yet picked up |
 | `automation.get()` | `GET /v1/automation` | any | `projected` computed server-side with `projectWeek` |
 | `automation.update(patch)` | `PATCH /v1/automation` | publish | |
@@ -220,4 +221,4 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 3. Telegram is a simulator in the mock; in real mode the page becomes link status + message log + test message (B9). The simulator stays for the demo.
 4. `analytics` CSV is client-built today; it moves to the server in B10.
 5. ~~`workspace.get()` bundles the brand kit~~: the server includes it (B3/B4); `PATCH /v1/workspace` `brand` saves it, so no separate brand-kit route was needed.
-6. Studio `posts.save` + `submit` must be one-version-checked (`If-Match`); otherwise two tabs can overwrite each other (B6).
+6. ~~Studio `posts.save` + `submit` must be one-version-checked (`If-Match`)~~ done in B6 (a missing `If-Match` = last write wins, like the mock).

@@ -84,6 +84,12 @@ describe("composeApi", () => {
       expect(Object.keys(realApi[area]!).sort(), area).toEqual(Object.keys(mockApi[area]).sort());
     }
   });
+
+  it("B6 areas are real with every mock function", () => {
+    for (const area of ["clock", "posts", "campaigns", "research", "automation", "video"] as const) {
+      expect(Object.keys(realApi[area]!).sort(), area).toEqual(Object.keys(mockApi[area]).sort());
+    }
+  });
 });
 
 describe("real media upload (B5)", () => {

@@ -1,0 +1,48 @@
+/* Autopilot rules (one row per workspace), the video project of a post, and the best-time grids used for planning. */
+import { and, eq } from "drizzle-orm";
+import { automationRules, bestTimeGrid, videoProjects } from "../schema";
+import type { ScopedTx } from "../scope";
+
+export type RulesRow = typeof automationRules.$inferSelect;
+export type RulesPatch = Partial<Omit<typeof automationRules.$inferInsert, "workspaceId" | "updatedAt">>;
+export type VideoRow = typeof videoProjects.$inferSelect;
+export type VideoPatch = Partial<Omit<typeof videoProjects.$inferInsert, "workspaceId" | "postId" | "updatedAt">>;
+
+export async function rules(s: ScopedTx): Promise<RulesRow | null> {
+  const [r] = await s.tx.select().from(automationRules).where(eq(automationRules.workspaceId, s.workspaceId));
+  return r ?? null;
+}
+
+export async function upsertRules(s: ScopedTx, patch: RulesPatch): Promise<RulesRow> {
+  const [r] = await s.tx
+    .insert(automationRules)
+    .values({ ...patch, workspaceId: s.workspaceId })
+    .onConflictDoUpdate({ target: automationRules.workspaceId, set: { ...patch, updatedAt: new Date() } })
+    .returning();
+  return r;
+}
+
+export async function video(s: ScopedTx, postId: string): Promise<VideoRow | null> {
+  const [r] = await s.tx.select().from(videoProjects).where(and(eq(videoProjects.workspaceId, s.workspaceId), eq(videoProjects.postId, postId)));
+  return r ?? null;
+}
+
+export async function upsertVideo(s: ScopedTx, postId: string, patch: VideoPatch): Promise<VideoRow> {
+  const [r] = await s.tx
+    .insert(videoProjects)
+    .values({ ...patch, workspaceId: s.workspaceId, postId })
+    .onConflictDoUpdate({ target: [videoProjects.workspaceId, videoProjects.postId], set: { ...patch, updatedAt: new Date() } })
+    .returning();
+  return r;
+}
+
+/** Best-time scores per platform: [Mon..Sun][0..23]. */
+export async function bestTimes(s: ScopedTx): Promise<Record<string, number[][]>> {
+  const rows = await s.tx.select().from(bestTimeGrid).where(eq(bestTimeGrid.workspaceId, s.workspaceId));
+  const out: Record<string, number[][]> = {};
+  for (const r of rows) {
+    const g = (out[r.platform] ??= Array.from({ length: 7 }, () => Array<number>(24).fill(0)));
+    if (r.dow >= 0 && r.dow < 7 && r.hour >= 0 && r.hour < 24) g[r.dow][r.hour] = r.score;
+  }
+  return out;
+}

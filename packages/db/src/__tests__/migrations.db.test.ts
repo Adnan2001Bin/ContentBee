@@ -36,7 +36,9 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0003_posts_idempotency"]);
+    expect((await c.query("select 1 from information_schema.columns where table_name = 'posts' and column_name = 'idempotency_key'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0002_media_name"]);
     expect((await c.query("select 1 from information_schema.columns where table_name = 'media_assets' and column_name = 'name'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0001_security"]);

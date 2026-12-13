@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
-import { EDITOR, logIn, uniqueEmail } from "./helpers";
+import { EDITOR, logIn, postIds, uniqueEmail } from "./helpers";
 
 /* B5 on the real API: files go from the browser straight to storage (RustFS here, R2 in production) with a presigned
    PUT, then the API checks them (type from the bytes, size, re-encode). Product photos, the onboarding batch upload
@@ -137,7 +137,7 @@ test("onboarding: the batch upload goes to storage, and the photos and logo stay
 test("studio media picker: upload a photo, then pick it from the library", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, EDITOR);
-  await page.goto("/app/studio/c11");
+  await page.goto(`/app/studio/${(await postIds(page))["Linen dress, three colours"]}`); // posts are real since B6
   const media = page.getByRole("region", { name: /Media/ });
   await expect(media).toBeVisible({ timeout: 20_000 });
   await media.locator('input[aria-label="Photo to upload"]').setInputFiles({ name: "studio-shot.png", mimeType: "image/png", buffer: png(80, 100, [14, 124, 107]) });

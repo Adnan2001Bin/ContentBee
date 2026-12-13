@@ -1,18 +1,16 @@
 /* Mock content studio API (F8): save a post's platform versions, send it for approval through the quality gate,
    start a new post, AI rewrites and new images, and the video studio (make, edit, render, use). */
 import { formatMoney } from "@contentbee/shared/rules/format";
-import { qualityChecks, qualityScore } from "@contentbee/shared/rules/quality";
-import { addDays } from "@contentbee/shared/rules/region";
-import { planScenes, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
+import { planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
-import type { Captions, ContentItem, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
+import type { ContentItem, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
-import { bestFreeHour, bestGrid, ideaPost } from "./planning";
+import { bestGrid, ideaPost } from "./planning";
 
-const pad = (n: number) => String(n).padStart(2, "0");
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
   if (!p) throw new ApiError("That post no longer exists.", "not_found");
@@ -46,14 +44,8 @@ function apply(p: ContentItem, d: PostDraft) {
 /** The live quality gate for every platform the post is on. */
 export function gateFor(p: ContentItem) {
   const db = getDb();
-  const ws = db.workspace;
   const product = p.productId ? db.products.find((x) => x.id === p.productId) ?? null : null;
-  return p.platforms.map((id) => {
-    const m = registry.manifest(id);
-    const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
-    return { platform: id, checks, score: qualityScore(checks) };
-  });
+  return sharedGate(p, { manifest: (id) => registry.manifest(id), product, workspace: db.workspace });
 }
 
 export const studioPostApi = {
@@ -70,9 +62,8 @@ export const studioPostApi = {
       const p = findPost(id);
       apply(p, d);
       const gate = gateFor(p);
-      const fails = gate.flatMap((g) => g.checks.filter((c) => c.status === "fail").map((c) => `${registry.manifest(g.platform).name}: ${c.label}`));
-      if (fails.length) throw new ApiError(`Fix ${fails.length === 1 ? "1 problem" : `${fails.length} problems`} first: ${fails.join("; ")}.`, "invalid");
-      if (!Object.values(p.captions).some((c) => c?.trim())) throw new ApiError("Write a caption first.", "invalid");
+      const problem = submitProblem(gate, p.captions, (id) => registry.manifest(id).name);
+      if (problem) throw new ApiError(problem, "invalid");
       p.status = "review";
       p.changesRequested = false;
       p.issues = [];
@@ -85,23 +76,12 @@ export const studioPostApi = {
   create: (input: { start: "ai" | "product" | "blank"; brief?: string; productId?: string; date?: string }) =>
     authWrite(() => {
       const db = getDb();
-      const ws = db.workspace;
       const product = input.productId ? db.products.find((x) => x.id === input.productId) : undefined;
-      if (input.start === "product" && !product) throw new ApiError("Pick a product.", "invalid");
-      if (input.start === "ai" && !input.brief?.trim()) throw new ApiError("Say in a few words what the post is about.", "invalid");
-      const date = input.date && input.date > nowWall().slice(0, 10) ? input.date : addDays(nowWall(), 1);
-      const taken = db.posts.filter((x) => x.scheduledAt.startsWith(date)).map((x) => Number(x.scheduledAt.slice(11, 13)));
-      const at = `${date}T${pad(bestFreeHour(bestGrid(), date, taken))}:00`;
-      const title = input.start === "product" ? product!.name : input.start === "ai" ? input.brief!.trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 60) : "New post";
-      const p = ideaPost({ title, at, productId: product?.id ?? null, format: "image", pillar: product ? "Product" : "Engagement" });
+      const start = studioStart(input, { product, workspace: db.workspace, now: nowWall(), posts: db.posts, grid: bestGrid() });
+      if ("problem" in start) throw new ApiError(start.problem, "invalid");
+      const p = ideaPost({ title: start.title, at: start.at, productId: start.productId, format: "image", pillar: start.pillar });
       p.status = "draft";
-      const money = product ? formatMoney(product.price, ws.region) : null;
-      const cta = ws.brand.ctas[0] ?? "";
-      const text =
-        input.start === "product" ? `${product!.name} ✨ Sizes ${product!.sizes}. ${money}. ${cta}`
-          : input.start === "ai" ? `${title} ✨ ${cta}`.trim()
-            : "";
-      p.captions = Object.fromEntries(ws.languages.captions.map((l) => [l, l === ws.languages.default ? text : ""])) as Captions;
+      p.captions = start.captions;
       db.posts.push(p);
       addAudit(me().name, "web", `Started “${p.title}” in the studio`);
       return p;

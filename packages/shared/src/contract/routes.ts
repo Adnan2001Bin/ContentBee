@@ -49,6 +49,33 @@ import {
   MediaListQuerySchema,
   StartUploadInputSchema,
   StartUploadOutSchema,
+  ApproveInputSchema,
+  ApproveManyInputSchema,
+  ApproveManyOutSchema,
+  AutomationPatchSchema,
+  AutomationRulesSchema,
+  CampaignCreateInputSchema,
+  CampaignInputSchema,
+  CampaignPatchSchema,
+  CampaignSchema,
+  ClockSchema,
+  ContentItemSchema,
+  CreatePostInputSchema,
+  GenerateWeekInputSchema,
+  PostCountsSchema,
+  PostDraftSchema,
+  PostFilterQuerySchema,
+  ProposedPostSchema,
+  QualityCheckSchema,
+  RejectInputSchema,
+  RemovePostOutSchema,
+  RescheduleInputSchema,
+  ResearchReportSchema,
+  RewriteInputSchema,
+  ToggleIdeaInputSchema,
+  VideoMakeInputSchema,
+  VideoPatchSchema,
+  VideoProjectSchema,
 } from "./schemas";
 
 /** Emails sent on someone's behalf (invites, resends): security.md §5. */
@@ -199,3 +226,90 @@ export const mediaRoutes = [
 export const b5Routes: readonly RouteDef[] = [...mediaRoutes];
 
 export { IdOutSchema };
+
+/* =====================================================================================
+   B6: the clock, posts (planning, studio, approvals), campaigns, research, automation, video.
+   Posts follow one state machine (shared/rules/posts.ts); AI work is served by the stand-ins until Phase 4.
+   ===================================================================================== */
+const POST_GONE = [...U, "not_found"] as const;
+
+export const clockRoutes = [
+  /** Server time in the workspace's zone (pinned in dev and e2e). */
+  defineRoute({ id: "clock.now", area: "clock", method: "GET", path: "/v1/clock", access: "member", out: ClockSchema, errors: [...U] }),
+] as const;
+
+export const postRoutes = [
+  defineRoute({ id: "posts.list", area: "posts", method: "GET", path: "/v1/posts", access: "member", in: PostFilterQuerySchema, out: z.array(ContentItemSchema), errors: [...U, "invalid"] }),
+  /** Sidebar badges. */
+  defineRoute({ id: "posts.counts", area: "posts", method: "GET", path: "/v1/posts/counts", access: "member", out: PostCountsSchema, errors: [...U] }),
+  defineRoute({ id: "posts.get", area: "posts", method: "GET", path: "/v1/posts/:id", access: "member", out: ContentItemSchema, errors: [...POST_GONE] }),
+  /** The latest quality run (recomputed when the post changed since). */
+  defineRoute({ id: "posts.qualityChecks", area: "posts", method: "GET", path: "/v1/posts/:id/quality", access: "member", out: z.array(QualityCheckSchema), errors: [...POST_GONE] }),
+  /** A new post from the studio's start screen. `Idempotency-Key` returns the first post for a repeated key. */
+  defineRoute({ id: "posts.create", area: "posts", method: "POST", path: "/v1/posts", access: "edit", in: CreatePostInputSchema, out: ContentItemSchema, errors: [...U, "invalid"] }),
+  /** Saves the studio draft. `If-Match: <version>`: a stale version answers conflict. */
+  defineRoute({ id: "posts.save", area: "posts", method: "PUT", path: "/v1/posts/:id", access: "edit", in: PostDraftSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  /** Saves, runs the shared quality gate, then review (or Autopilot schedules it). */
+  defineRoute({ id: "posts.submit", area: "posts", method: "POST", path: "/v1/posts/:id/submit", access: "edit", in: PostDraftSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  defineRoute({ id: "posts.approve", area: "posts", method: "POST", path: "/v1/posts/:id/approve", access: "approve", in: ApproveInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  defineRoute({ id: "posts.reject", area: "posts", method: "POST", path: "/v1/posts/:id/reject", access: "approve", in: RejectInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "conflict"] }),
+  /** Approves what can be and skips the rest (by title), never failing the batch. */
+  defineRoute({ id: "posts.approveMany", area: "posts", method: "POST", path: "/v1/posts/approve-many", access: "approve", in: ApproveManyInputSchema, out: ApproveManyOutSchema, errors: [...U, "invalid"] }),
+  /** Undo of an approval while it hasn't started publishing. */
+  defineRoute({ id: "posts.unapprove", area: "posts", method: "POST", path: "/v1/posts/:id/unapprove", access: "approve", out: ContentItemSchema, errors: [...POST_GONE, "conflict"] }),
+  defineRoute({ id: "posts.reschedule", area: "posts", method: "POST", path: "/v1/posts/:id/reschedule", access: "edit", in: RescheduleInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  /** Soft delete (Undo puts it back). */
+  defineRoute({ id: "posts.remove", area: "posts", method: "DELETE", path: "/v1/posts/:id", access: "edit", out: RemovePostOutSchema, errors: [...POST_GONE, "conflict"] }),
+  defineRoute({ id: "posts.restore", area: "posts", method: "POST", path: "/v1/posts/:id/restore", access: "edit", out: ContentItemSchema, errors: [...POST_GONE] }),
+  /** Idea posts for the week holding `date` (planner stand-in). */
+  defineRoute({ id: "posts.generateWeek", area: "posts", method: "POST", path: "/v1/posts/generate-week", access: "edit", in: GenerateWeekInputSchema, out: z.array(ContentItemSchema), errors: [...U, "invalid"] }),
+  /** AI rewrite chips (stand-in until Phase 4). */
+  defineRoute({ id: "posts.rewrite", area: "posts", method: "POST", path: "/v1/posts/rewrite", access: "edit", in: RewriteInputSchema, out: z.string(), errors: [...U, "invalid", "not_found"] }),
+  /** A new AI background (stand-in: the next one); the product itself never changes. */
+  defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", out: z.number().int(), errors: [...POST_GONE, "conflict"] }),
+] as const;
+
+export const campaignRoutes = [
+  defineRoute({ id: "campaigns.list", area: "campaigns", method: "GET", path: "/v1/campaigns", access: "member", out: z.array(CampaignSchema), errors: [...U] }),
+  defineRoute({ id: "campaigns.get", area: "campaigns", method: "GET", path: "/v1/campaigns/:id", access: "member", out: CampaignSchema, errors: [...U, "not_found"] }),
+  /** The planner's proposal; nothing is saved. */
+  defineRoute({ id: "campaigns.propose", area: "campaigns", method: "POST", path: "/v1/campaigns/propose", access: "edit", in: CampaignInputSchema, out: z.array(ProposedPostSchema), errors: [...U, "invalid"] }),
+  /** The campaign and its idea posts, in one transaction. */
+  defineRoute({ id: "campaigns.create", area: "campaigns", method: "POST", path: "/v1/campaigns", access: "edit", in: CampaignCreateInputSchema, out: CampaignSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "campaigns.update", area: "campaigns", method: "PATCH", path: "/v1/campaigns/:id", access: "edit", in: CampaignPatchSchema, out: CampaignSchema, errors: [...U, "not_found", "invalid"] }),
+  defineRoute({ id: "campaigns.duplicate", area: "campaigns", method: "POST", path: "/v1/campaigns/:id/duplicate", access: "edit", out: CampaignSchema, errors: [...U, "not_found"] }),
+  /** Idea posts for every empty slot; answers how many were added. */
+  defineRoute({ id: "campaigns.fillSlots", area: "campaigns", method: "POST", path: "/v1/campaigns/:id/fill-slots", access: "edit", out: z.number().int(), errors: [...U, "not_found"] }),
+] as const;
+
+export const researchRoutes = [
+  defineRoute({ id: "research.get", area: "research", method: "GET", path: "/v1/research", access: "member", out: ResearchReportSchema, errors: [...U] }),
+  /** Runs this week's research again (stand-in; a job with live progress in Phase 4). */
+  defineRoute({ id: "research.run", area: "research", method: "POST", path: "/v1/research/run", access: "edit", out: ResearchReportSchema, errors: [...U] }),
+  /** "Use in plan" on a finding: adds or removes its idea post. Answers whether it is in the plan now. */
+  defineRoute({ id: "research.toggleFinding", area: "research", method: "POST", path: "/v1/research/findings/:id/plan", access: "edit", out: z.boolean(), errors: [...U, "not_found"] }),
+  /** An idea chip of the top opportunity. */
+  defineRoute({ id: "research.toggleIdea", area: "research", method: "POST", path: "/v1/research/ideas/plan", access: "edit", in: ToggleIdeaInputSchema, out: z.boolean(), errors: [...U, "not_found"] }),
+  /** Every idea of the top opportunity; answers how many were added. */
+  defineRoute({ id: "research.addTopIdeas", area: "research", method: "POST", path: "/v1/research/top-ideas", access: "edit", out: z.number().int(), errors: [...U] }),
+] as const;
+
+export const automationRoutes = [
+  /** The rules, with the next 7 days projected by the shared `projectWeek`. */
+  defineRoute({ id: "automation.get", area: "automation", method: "GET", path: "/v1/automation", access: "member", out: AutomationRulesSchema, errors: [...U] }),
+  defineRoute({ id: "automation.update", area: "automation", method: "PATCH", path: "/v1/automation", access: "publish", in: AutomationPatchSchema, out: AutomationRulesSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "automation.resetRules", area: "automation", method: "POST", path: "/v1/automation/reset", access: "publish", out: AutomationRulesSchema, errors: [...U] }),
+] as const;
+
+export const videoRoutes = [
+  defineRoute({ id: "video.get", area: "video", method: "GET", path: "/v1/posts/:id/video", access: "member", out: VideoProjectSchema, errors: [...POST_GONE] }),
+  /** Scenes from the post's (or its campaign's) products for a template (stand-in). */
+  defineRoute({ id: "video.make", area: "video", method: "POST", path: "/v1/posts/:id/video/make", access: "edit", in: VideoMakeInputSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid"] }),
+  defineRoute({ id: "video.update", area: "video", method: "PATCH", path: "/v1/posts/:id/video", access: "edit", in: VideoPatchSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid"] }),
+  /** Render (stand-in: finishes at once; a render job with progress in Phase 4). */
+  defineRoute({ id: "video.render", area: "video", method: "POST", path: "/v1/posts/:id/video/render", access: "edit", out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit"] }),
+  /** Puts the finished video on the post (as a reel). */
+  defineRoute({ id: "video.use", area: "video", method: "POST", path: "/v1/posts/:id/video/use", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+] as const;
+
+export const b6Routes: readonly RouteDef[] = [...clockRoutes, ...postRoutes, ...campaignRoutes, ...researchRoutes, ...automationRoutes, ...videoRoutes];

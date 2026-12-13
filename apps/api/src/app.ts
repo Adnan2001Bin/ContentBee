@@ -18,6 +18,7 @@ import { csrfGuard } from "./plugins/csrf";
 import { b3Handlers } from "./routes/b3";
 import { b4Handlers } from "./routes/b4";
 import { b5Handlers } from "./routes/b5";
+import { b6Handlers } from "./routes/b6";
 import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
@@ -96,6 +97,6 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   app.auth = auth;
   await authRoutes(app, { auth, appOrigin });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...(core.extra?.handlers ?? {}) };
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
 }

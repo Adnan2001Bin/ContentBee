@@ -188,7 +188,11 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   if (quality.length) {
     await tx.insert(t.qualityRuns).values(
       quality.map((p) => {
-        const checks = F.qualityChecks[p.id] ?? (p.issues ?? []).map((label) => ({ label, status: "fail" as const }));
+        // A failing check carries the sentence the post shows for it (`issue`), as the fixture writes it.
+        let n = 0;
+        const checks = F.qualityChecks[p.id]
+          ? F.qualityChecks[p.id].map((c) => (c.status === "fail" && p.issues?.[n] ? { ...c, issue: p.issues[n++] } : c))
+          : (p.issues ?? []).map((label) => ({ label, status: "fail" as const }));
         return {
           id: seedId(NS, `quality:${p.id}`),
           workspaceId: ws,

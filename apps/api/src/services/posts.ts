@@ -1,0 +1,422 @@
+/* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
+   machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
+   the editor and the automation page use. Times leave and arrive as workspace wall times. */
+import { automationRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
+import { autopilotDecision, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
+import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import {
+  combinedGrid, gateFor, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
+} from "@contentbee/shared/rules/posts";
+import { rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
+import type { AutomationRules, ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
+import { POST_STATUSES } from "@contentbee/shared/types";
+import { HttpError } from "../errors";
+import type { WorkspaceCtx } from "../plugins/contract";
+import { audit, type ServiceDeps } from "./common";
+import { toImageRef } from "./media";
+import { toProduct } from "./products";
+import { view } from "./workspace";
+
+const GONE = "That post no longer exists.";
+const STALE = "Someone else changed this post in the meantime. Reload to see their version.";
+
+type PostRow = postsRepo.PostWithVersions;
+
+/* ---------- context: the workspace, its clock and planning grid ---------- */
+
+export type Here = { s: ScopedTx; ws: Workspace; tz: string; now: Date; nowWall: WallTime };
+
+export async function here(s: ScopedTx, deps: ServiceDeps): Promise<Here> {
+  const now = deps.clock.now();
+  const ws = await view(s, now);
+  const tz = ws.region.timezone;
+  return { s, ws, tz, now, nowWall: instantToWallTime(now, tz) };
+}
+
+export const toInstant = (h: Pick<Here, "tz">, wall: WallTime) => wallTimeToInstant(wall, h.tz);
+export const toWall = (h: Pick<Here, "tz">, d: Date) => instantToWallTime(d, h.tz);
+export const enabledIds = () => registry.enabled().map((m) => m.id);
+
+/** The planning grid: the mean of the workspace's best-time grids (none yet = the planner's default hours). */
+export async function planningGrid(s: ScopedTx): Promise<number[][] | undefined> {
+  return combinedGrid(await automationRepo.bestTimes(s));
+}
+
+/** Every live post's wall time (what the planner needs to find free hours). */
+export async function slots(h: Here): Promise<{ scheduledAt: WallTime }[]> {
+  return (await postsRepo.list(h.s)).filter((p) => p.scheduledAt).map((p) => ({ scheduledAt: toWall(h, p.scheduledAt!) }));
+}
+
+/* ---------- rows → the page's ContentItem ---------- */
+
+async function views(h: Here, rows: PostRow[]): Promise<ContentItem[]> {
+  const ids = rows.map((r) => r.id);
+  const [media, quality, metrics] = await Promise.all([postsRepo.media(h.s, ids), postsRepo.latestQuality(h.s, ids), postsRepo.latestMetrics(h.s, ids)]);
+  return rows.map((r) => toItem(h, r, media.get(r.id) ?? [], quality.get(r.id), metrics.get(r.id)));
+}
+export const one = async (h: Here, r: PostRow) => (await views(h, [r]))[0];
+
+/** Versions saved in the studio have a ratio; the rest are built from the captions by the editor (versionFor). */
+function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.QualityRunRow | undefined, m: postsRepo.MetricsRow | undefined): ContentItem {
+  const platforms = r.versions.map((v) => v.platform as PlatformId);
+  const edited = r.versions.filter((v) => v.ratio);
+  const issues = q?.blocking ? (q.checks as (QualityCheck & { issue?: string })[]).filter((c) => c.status === "fail").map((c) => c.issue ?? c.label) : [];
+  return {
+    id: r.id,
+    title: r.title,
+    productId: r.productId,
+    platforms,
+    format: r.format as Format,
+    status: r.status as PostStatus,
+    scheduledAt: r.scheduledAt ? toWall(h, r.scheduledAt) : h.nowWall,
+    score: r.score,
+    pillar: r.pillar,
+    campaignId: r.campaignId,
+    step: r.step as ContentItem["step"],
+    changesRequested: r.changesRequested,
+    captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) },
+    ...(r.variantB ? { variantB: r.variantB as Record<string, string> } : {}),
+    ...(issues.length ? { issues } : {}),
+    ...(r.failReason ? { failReason: r.failReason } : {}),
+    ...(r.note ? { note: r.note } : {}),
+    ...(r.hasVideo ? { hasVideo: true } : {}),
+    ...(edited.length ? { versions: Object.fromEntries(edited.map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])) } : {}),
+    ...(r.imageSeed !== null ? { imageSeed: r.imageSeed } : {}),
+    ...(media.length ? { media: media.map(toImageRef) } : {}),
+    metrics: m ? { reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, engagementRate: m.engagementRate } : null,
+    version: r.version,
+  };
+}
+
+export async function found(s: ScopedTx, id: string): Promise<PostRow> {
+  const r = await postsRepo.get(s, id);
+  if (!r) throw new HttpError("not_found", GONE);
+  return r;
+}
+
+/** The status after an event, or the page's sentence as `conflict`. */
+function move(r: Pick<PostRow, "status">, event: PostEvent): PostStatus {
+  const to = nextStatus(r.status as PostStatus, event);
+  if (!to) throw new HttpError("conflict", refusal(r.status as PostStatus, event));
+  return to;
+}
+
+/** New idea posts (planner, research, campaigns): one version row per platform with empty captions. */
+export async function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
+  const enabled = enabledIds();
+  const out: PostRow[] = [];
+  for (const spec of specs) {
+    const f = ideaFields(spec, h.ws.languages.captions, enabled);
+    out.push(
+      await postsRepo.create(
+        h.s,
+        { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: toInstant(h, f.scheduledAt), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy },
+        f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
+      ),
+    );
+  }
+  return out;
+}
+
+/* ---------- reads ---------- */
+
+export type PostQuery = { status?: string; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
+
+export function list(deps: ServiceDeps, ctx: WorkspaceCtx, q: PostQuery): Promise<ContentItem[]> {
+  const statuses = q.status ? q.status.split(",").map((x) => x.trim()).filter(Boolean) : [];
+  if (statuses.some((x) => !(POST_STATUSES as readonly string[]).includes(x))) throw new HttpError("invalid", "That status isn't known.", { status: "unknown" });
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const rows = await postsRepo.list(s, {
+      statuses,
+      platform: q.platform,
+      campaignId: q.campaignId,
+      from: q.from ? toInstant(h, q.from.length === 10 ? `${q.from}T00:00` : q.from) : undefined,
+      to: q.to ? toInstant(h, q.to.length === 10 ? `${q.to}T00:00` : q.to) : undefined,
+    });
+    return views(h, rows);
+  });
+}
+
+export function get(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => one(await here(s, deps), await found(s, id)));
+}
+
+export function counts(deps: ServiceDeps, ctx: WorkspaceCtx) {
+  return withWorkspace(deps.db, ctx.workspaceId, (s) => postsRepo.counts(s));
+}
+
+async function productOf(s: ScopedTx, id: string | null): Promise<Product | null> {
+  if (!id) return null;
+  const p = await productsRepo.get(s, id);
+  return p ? toProduct(p) : null;
+}
+
+/** The latest stored run; a post never checked gets the live gate of its first platform (nothing stored). */
+export function qualityChecks(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<QualityCheck[]> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    const run = (await postsRepo.latestQuality(s, [id])).get(id);
+    if (run) return (run.checks as QualityCheck[]).map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
+    const item = await one(h, r);
+    if (!item.platforms.length) return [];
+    const [first] = gateFor(item, { manifest: (p) => registry.manifest(p), product: await productOf(s, r.productId), workspace: h.ws });
+    return first.checks.map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
+  });
+}
+
+/* ---------- calendar ---------- */
+
+export function reschedule(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, at: WallTime): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    move(r, "reschedule");
+    if (at < h.nowWall) throw new HttpError("invalid", "Pick a time in the future.", { at: "past" });
+    await postsRepo.update(s, id, { scheduledAt: toInstant(h, at) });
+    await audit(s, ctx, "post.rescheduled", `Moved “${r.title}” to ${at.replace("T", " ")}`, { type: "post", id });
+    return one(h, await found(s, id));
+  });
+}
+
+export function remove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<{ post: ContentItem; index: number }> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    move(r, "remove");
+    const post = await one(h, r);
+    const index = (await postsRepo.list(s)).findIndex((x) => x.id === id);
+    await postsRepo.softDelete(s, id, h.now);
+    await audit(s, ctx, "post.removed", `Deleted “${r.title}”`, { type: "post", id });
+    return { post, index: Math.max(0, index) };
+  });
+}
+
+/** Undo of a delete. A second click is harmless. */
+export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const live = await postsRepo.get(s, id);
+    if (live) return one(h, live);
+    const row = await postsRepo.restore(s, id);
+    if (!row) throw new HttpError("not_found", GONE);
+    await audit(s, ctx, "post.restored", `Restored “${row.title}”`, { type: "post", id });
+    return one(h, await found(s, id));
+  });
+}
+
+/* ---------- studio ---------- */
+
+export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[] };
+
+/** A new post from the studio's start screen. With an Idempotency-Key a repeated request returns the first post. */
+export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    if (key) {
+      const first = await postsRepo.byIdempotencyKey(s, key);
+      if (first) return one(h, first);
+    }
+    const product = input.productId ? await productOf(s, input.productId) : null;
+    const start = studioStart(input, { product: product ?? undefined, workspace: h.ws, now: h.nowWall, posts: await slots(h), grid: await planningGrid(s) });
+    if ("problem" in start) throw new HttpError("invalid", start.problem);
+    const row = await postsRepo.create(
+      s,
+      { title: start.title, productId: start.productId, format: "image", status: "draft", scheduledAt: toInstant(h, start.at), pillar: start.pillar, createdBy: ctx.member.id, idempotencyKey: key ?? null },
+      enabledIds().map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
+    );
+    await audit(s, ctx, "post.created", `Started “${row.title}” in the studio`, { type: "post", id: row.id });
+    return one(h, row);
+  });
+}
+
+/** Writes the studio draft onto the post (the same checks as the mock), counting its version up. */
+async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expected?: number): Promise<PostRow> {
+  const status = move(r, event === "submit" ? "save" : event);
+  if (expected !== undefined && expected !== r.version) throw new HttpError("conflict", STALE);
+  if (!d.title.trim()) throw new HttpError("invalid", "Give the post a name.", { title: "required" });
+  if (!d.platforms.length) throw new HttpError("invalid", "Pick at least one platform.", { platforms: "required" });
+  const enabled = enabledIds();
+  if (d.platforms.some((p) => !enabled.includes(p))) throw new HttpError("invalid", "One of these platforms isn't available yet.", { platforms: "unknown" });
+  const current = r.scheduledAt ? toWall(h, r.scheduledAt) : null;
+  if (d.scheduledAt !== current && d.scheduledAt < h.nowWall) throw new HttpError("invalid", "That time has already passed. Pick a later time.", { scheduledAt: "past" });
+  if (d.media) {
+    const rows = await mediaRepo.getMany(h.s, d.media);
+    if (rows.length !== new Set(d.media).size || rows.some((m) => m.status !== "ready" || m.parentId || m.deletedAt)) {
+      throw new HttpError("invalid", "A photo isn't ready yet or was removed. Upload it again.", { media: "not_ready" });
+    }
+  }
+  const base = (r.versions[0]?.captions ?? {}) as Record<string, string>;
+  const row = await postsRepo.update(h.s, r.id, { title: d.title.trim(), scheduledAt: toInstant(h, d.scheduledAt), status }, r.version);
+  if (!row) throw new HttpError("conflict", STALE);
+  await postsRepo.setVersions(
+    h.s,
+    r.id,
+    d.platforms.map((platform) => {
+      const v = d.versions[platform];
+      return v ? { platform, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio } : { platform, captions: base, hashtags: [], ratio: "" };
+    }),
+  );
+  if (d.media) await postsRepo.setMedia(h.s, r.id, d.media);
+  return found(h.s, r.id);
+}
+
+export function save(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    return one(h, await applyDraft(h, await found(s, id), d, "save", expected));
+  });
+}
+
+function rulesOf(row: automationRepo.RulesRow | null): Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay"> {
+  if (!row) return RECOMMENDED_RULES;
+  return { formats: { ...RECOMMENDED_RULES.formats, ...(row.formats as AutomationRules["formats"]) }, minScore: row.minScore, alwaysAsk: row.alwaysAsk, maxPerDay: row.maxPerDay };
+}
+
+/** Saves (kept even when the gate refuses, like the editor expects), then runs the shared quality gate: a failed check
+ *  refuses with the checks; otherwise review, or straight onto the schedule when Autopilot passes it on every platform. */
+export async function submit(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    move(r, "submit");
+    await applyDraft(h, r, d, "submit", expected);
+  });
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    const item = await one(h, r);
+    const product = await productOf(s, r.productId);
+    const gate = gateFor(item, { manifest: (p) => registry.manifest(p), product, workspace: h.ws });
+    const problem = submitProblem(gate, item.captions, (p) => registry.manifest(p).name);
+    // The draft is saved even so; `version` lets the tab keep editing it without a stale If-Match.
+    if (problem) throw new HttpError("invalid", problem, { version: String(r.version) });
+    const score = Math.min(...gate.map((g) => g.score));
+    await postsRepo.addQuality(s, {
+      postId: id,
+      ranAt: h.now,
+      score,
+      checks: gate[0].checks.map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) })),
+      blocking: false,
+    });
+
+    const auto = await autopilotPasses(h, { ...item, score }, rulesOf(await automationRepo.rules(s)));
+    const status = move(r, auto ? "autoApprove" : "submit");
+    await postsRepo.update(s, id, { status, score, changesRequested: false });
+    await audit(s, ctx, "post.submitted", `Sent “${r.title}” for approval`, { type: "post", id });
+    if (auto) {
+      await postsRepo.addApproval(s, { postId: id, memberId: null, action: "auto_approve", via: "autopilot", at: h.now });
+      await audit(s, {}, "post.auto_approved", `Autopilot approved “${r.title}”`, { type: "post", id }, "autopilot");
+    }
+    return one(h, await found(s, id));
+  });
+}
+
+/** Every platform of the post is on Autopilot and passes the rules, and none is over its daily cap that day. */
+async function autopilotPasses(h: Here, item: ContentItem, rules: Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay">): Promise<boolean> {
+  if (!item.platforms.length) return false;
+  for (const id of item.platforms) {
+    const d = autopilotDecision(item, { id, name: registry.manifest(id).name }, h.ws.modes[id], rules);
+    if (!d.auto) return false;
+  }
+  const day = item.scheduledAt.slice(0, 10);
+  const from = toInstant(h, `${day}T00:00`);
+  const to = toInstant(h, `${day}T23:59`);
+  const sameDay = (await postsRepo.list(h.s, { from, to, statuses: ["approved", "scheduled", "publishing", "published"] })).filter((p) => p.id !== item.id);
+  return item.platforms.every((pl) => sameDay.filter((p) => p.versions.some((v) => v.platform === pl)).length < rules.maxPerDay);
+}
+
+export function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: { text: string; kind: RewriteKind; productId: string | null; source?: string }): Promise<string> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const product = input.productId ? await productOf(s, input.productId) : null;
+    if (input.productId && !product) throw new HttpError("not_found", "That product no longer exists.");
+    const price = product && product.priceKnown !== false ? formatMoney(product.price, h.ws.region) : null;
+    return rewriteText(input.text, input.kind, { price, region: h.ws.region, source: input.source });
+  });
+}
+
+/** A new AI background (the stand-in steps through five); the product itself is never changed. */
+export function newImage(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const r = await found(s, id);
+    if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new HttpError("conflict", refusal(r.status as PostStatus, "save"));
+    const seed = ((r.imageSeed ?? 0) + 1) % 5;
+    await postsRepo.update(s, id, { imageSeed: seed });
+    return seed;
+  });
+}
+
+/* ---------- approvals ---------- */
+
+type Via = "web" | "telegram";
+
+async function approveRow(h: Here, ctx: WorkspaceCtx, r: PostRow, via: Via, strict: boolean) {
+  const status = move(r, "approve");
+  const q = (await postsRepo.latestQuality(h.s, [r.id])).get(r.id);
+  const issues = q?.blocking && (q.checks as QualityCheck[]).some((c) => c.status === "fail");
+  if (issues) throw new HttpError("invalid", "Fix the problems the checks found before approving.");
+  if (strict && r.changesRequested) throw new HttpError("invalid", "Fix the problems first, then approve.");
+  await postsRepo.update(h.s, r.id, { status, changesRequested: false });
+  await postsRepo.addApproval(h.s, { postId: r.id, memberId: ctx.member.id, action: "approve", via, at: h.now });
+  await audit(h.s, ctx, "post.approved", `Approved “${r.title}”`, { type: "post", id: r.id }, via);
+}
+
+export function approve(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: Via): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    await approveRow(h, ctx, await found(s, id), via, false);
+    return one(h, await found(s, id));
+  });
+}
+
+export function reject(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, reason: string, via: Via): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    const status = move(r, "reject");
+    await postsRepo.update(s, id, { status, changesRequested: true, note: reason.trim() || r.note });
+    await postsRepo.addApproval(s, { postId: id, memberId: ctx.member.id, action: "reject", reason: reason.trim() || null, via, at: h.now });
+    await audit(s, ctx, "post.rejected", `Sent back “${r.title}”${reason.trim() ? `: ${reason.trim()}` : ""}`, { type: "post", id }, via);
+    return one(h, await found(s, id));
+  });
+}
+
+/** Approves the ones that can be; skips (by title) the rest: issues, changes asked, not waiting, or gone. */
+export function approveMany(deps: ServiceDeps, ctx: WorkspaceCtx, ids: string[]): Promise<{ approved: number; skipped: string[] }> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    let approved = 0;
+    const skipped: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      const r = await postsRepo.get(s, id);
+      if (!r) continue;
+      const q = (await postsRepo.latestQuality(s, [id])).get(id);
+      const issues = q?.blocking && (q.checks as QualityCheck[]).some((c) => c.status === "fail");
+      if (r.status !== "review" || issues || r.changesRequested) {
+        skipped.push(r.title);
+        continue;
+      }
+      await approveRow(h, ctx, r, "web", true);
+      approved++;
+    }
+    return { approved, skipped };
+  });
+}
+
+/** Undo of an approval: back to review while publishing hasn't started. */
+export function unapprove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    const status = move(r, "unapprove");
+    if (await postsRepo.hasActiveJob(s, id)) throw new HttpError("conflict", refusal(r.status as PostStatus, "unapprove"));
+    await postsRepo.update(s, id, { status });
+    await postsRepo.addApproval(s, { postId: id, memberId: ctx.member.id, action: "unapprove", via: "web", at: h.now });
+    await audit(s, ctx, "post.unapproved", `Moved “${r.title}” back to review`, { type: "post", id });
+    return one(h, await found(s, id));
+  });
+}

@@ -195,6 +195,8 @@ export type ContentItem = {
   /** Photos or videos the owner picked in the studio (upload or library); they replace the AI image. */
   media?: ProductImage[];
   metrics: PostMetricsSummary | null;
+  /** The real API's edit counter: the studio sends it back (If-Match) so two tabs can't overwrite each other. */
+  version?: number;
 };
 
 export type PostVersion = { captions: Captions; hashtags: string[]; ratio: string };

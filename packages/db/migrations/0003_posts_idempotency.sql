@@ -1,0 +1,2 @@
+ALTER TABLE "posts" ADD COLUMN "idempotency_key" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "posts_ws_idempotency_key" ON "posts" USING btree ("workspace_id","idempotency_key") WHERE "posts"."idempotency_key" is not null;

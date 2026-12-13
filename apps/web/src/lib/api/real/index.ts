@@ -1,15 +1,20 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
+   B6: clock, posts, campaigns, research, automation, video.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
-import { mockApi } from "@/mocks/api";
+import { mockApi, type PostDraft, type PostFilter } from "@/mocks/api";
 import { getDb, commit } from "@/mocks/state";
 import { ApiError } from "@contentbee/shared/contract";
 import type { z } from "zod";
 import type { SessionSchema } from "@contentbee/shared/contract";
-import type { AuditEvent, BrandKit, ClientWorkspace, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage, Role, Workspace } from "@contentbee/shared/types";
+import type {
+  AuditEvent, AutomationRules, BrandKit, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage,
+  QualityCheck, ResearchReport, Role, VideoProject, Workspace,
+} from "@contentbee/shared/types";
+import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import type { NotifyPrefs, QuietHours } from "@contentbee/shared/rules/notify";
@@ -289,5 +294,106 @@ const onboarding: Onboarding = {
   },
 };
 
+/* ---------- B6: clock, posts, campaigns, research, automation, video ---------- */
+
+/** The edit counter of each post this tab has seen: save and submit send it back (If-Match), so a second tab that
+ *  saved in between gets a conflict instead of being overwritten. */
+const postVersions = new Map<string, number>();
+const seen = <T extends ContentItem>(p: T): T => {
+  if (p.version !== undefined) postVersions.set(p.id, p.version);
+  return p;
+};
+const seenAll = (ps: ContentItem[]) => ps.map(seen);
+const ifMatch = (id: string) => {
+  const v = postVersions.get(id);
+  return v === undefined ? undefined : { "if-match": String(v) };
+};
+const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+const clock: MockApi["clock"] = {
+  now: () => wcall<{ iso: string; wall: string }>("clock.now"),
+};
+
+type Posts = MockApi["posts"];
+const draftBody = (d: PostDraft) => ({ title: d.title, platforms: d.platforms, versions: d.versions, scheduledAt: d.scheduledAt, ...(d.media ? { media: d.media.map((m) => m.id) } : {}) });
+
+const posts: Posts = {
+  list: async (filter: PostFilter = {}) =>
+    seenAll(
+      await wcall<ContentItem[]>("posts.list", {
+        query: { status: filter.status?.join(","), platform: filter.platform, campaignId: filter.campaignId, from: filter.from, to: filter.to },
+      }),
+    ),
+  get: async (id) => seen(await wcall<ContentItem>("posts.get", { params: { id } })),
+  counts: () => wcall("posts.counts"),
+  qualityChecks: (id) => wcall<QualityCheck[]>("posts.qualityChecks", { params: { id } }),
+  approve: async (id, via = "web") => seen(await wcall<ContentItem>("posts.approve", { params: { id }, body: { via } })),
+  reject: async (id, reason, via = "web") => seen(await wcall<ContentItem>("posts.reject", { params: { id }, body: { reason, via } })),
+  approveMany: (ids) => wcall<{ approved: number; skipped: string[] }>("posts.approveMany", { body: { ids } }),
+  unapprove: async (id) => seen(await wcall<ContentItem>("posts.unapprove", { params: { id }, body: {} })),
+  reschedule: async (id, at) => seen(await wcall<ContentItem>("posts.reschedule", { params: { id }, body: { at } })),
+  remove: (id) => wcall<{ post: ContentItem; index: number }>("posts.remove", { params: { id } }),
+  /** Undo: the server knows the removed post; the index is the mock's list position (the real list is by time). */
+  restore: async (post) => seen(await wcall<ContentItem>("posts.restore", { params: { id: post.id }, body: {} })),
+  generateWeek: async (date) => seenAll(await wcall<ContentItem[]>("posts.generateWeek", { body: { date } })),
+  save: async (id, d) => seen(await wcall<ContentItem>("posts.save", { params: { id }, body: draftBody(d), headers: ifMatch(id) })),
+  /** A refused submit still saved the draft: the error carries its new version. */
+  submit: async (id, d) => {
+    try {
+      return seen(await wcall<ContentItem>("posts.submit", { params: { id }, body: draftBody(d), headers: ifMatch(id) }));
+    } catch (e) {
+      const v = e instanceof ApiError ? Number(e.fields?.version) : NaN;
+      if (Number.isInteger(v)) postVersions.set(id, v);
+      throw e;
+    }
+  },
+  /** One key per click: a retried request (slow network) can't make a second post. */
+  create: async (input) => seen(await wcall<ContentItem>("posts.create", { body: input, headers: { "idempotency-key": newKey() } })),
+  rewrite: (input) => wcall<string>("posts.rewrite", { body: input }),
+  newImage: (id) => wcall<number>("posts.newImage", { params: { id }, body: {} }),
+};
+
+const campaigns: MockApi["campaigns"] = {
+  list: () => wcall<Campaign[]>("campaigns.list"),
+  get: (id) => wcall<Campaign>("campaigns.get", { params: { id } }),
+  propose: (input) => wcall<ProposedPost[]>("campaigns.propose", { body: input }),
+  create: (input, proposals) => wcall<Campaign>("campaigns.create", { body: { ...input, ...(proposals?.length ? { proposals } : {}) } }),
+  update: (id, patch) => wcall<Campaign>("campaigns.update", { params: { id }, body: patch }),
+  duplicate: (id) => wcall<Campaign>("campaigns.duplicate", { params: { id }, body: {} }),
+  fillSlots: (id) => wcall<number>("campaigns.fillSlots", { params: { id }, body: {} }),
+};
+
+const research: MockApi["research"] = {
+  get: () => wcall<ResearchReport>("research.get"),
+  run: () => wcall<ResearchReport>("research.run", { body: {} }),
+  toggleFinding: (id) => wcall<boolean>("research.toggleFinding", { params: { id }, body: {} }),
+  toggleIdea: (idea) => wcall<boolean>("research.toggleIdea", { body: { idea } }),
+  addTopIdeas: () => wcall<number>("research.addTopIdeas", { body: {} }),
+};
+
+/** The rules the API takes (`projected` is computed by the server). */
+const RULE_FIELDS = ["formats", "minScore", "alwaysAsk", "maxPerDay", "quietHours", "report"] as const;
+const automation: MockApi["automation"] = {
+  get: () => wcall<AutomationRules>("automation.get"),
+  update: (patch) => wcall<AutomationRules>("automation.update", { body: Object.fromEntries(Object.entries(patch).filter(([k]) => (RULE_FIELDS as readonly string[]).includes(k))) }),
+  resetRules: () => wcall<AutomationRules>("automation.resetRules", { body: {} }),
+};
+
+const video: MockApi["video"] = {
+  /** The real API has one video per post; without a post there is nothing to show. */
+  get: async (postId) => {
+    if (!postId) throw new ApiError("Open the video studio from a post.", "not_found");
+    return wcall<VideoProject>("video.get", { params: { id: postId } });
+  },
+  make: (postId, template) => wcall<VideoProject>("video.make", { params: { id: postId }, body: { template } }),
+  update: (postId, patch) => wcall<VideoProject>("video.update", { params: { id: postId }, body: patch }),
+  render: (postId) => wcall<VideoProject>("video.render", { params: { id: postId }, body: {} }),
+  use: async (postId) => seen(await wcall<ContentItem>("video.use", { params: { id: postId }, body: {} })),
+  setTextStyle: (postId, s) => wcall<VideoProject>("video.update", { params: { id: postId }, body: { textStyle: s } }),
+};
+
 export type { Starter };
-export const realApi: RealApi = { auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media };
+export const realApi: RealApi = {
+  auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
+  clock, posts, campaigns, research, automation, video,
+};

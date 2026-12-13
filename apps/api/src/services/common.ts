@@ -9,8 +9,11 @@ import type { WorkspaceCtx } from "../plugins/contract";
 /** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured. */
 export type ServiceDeps = { db: Db; clock: Clock; email: EmailSender; appOrigin: string; store: ObjectStore; scanner: Scanner };
 
-/** Appends one audit row (security.md §3). `what` is the sentence the audit page shows. */
-export function audit(s: ScopedTx, ctx: Pick<WorkspaceCtx, "member">, action: string, what: string, target?: { type: string; id: string }, via: "web" | "system" = "web") {
+export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";
+
+/** Appends one audit row (security.md §3). `what` is the sentence the audit page shows. Without a member (AI, Autopilot)
+ *  the row is written as "ContentBee". */
+export function audit(s: ScopedTx, ctx: Partial<Pick<WorkspaceCtx, "member">>, action: string, what: string, target?: { type: string; id: string }, via: AuditVia = "web") {
   return auditRepo.append(s, {
     actorMemberId: ctx.member?.id ?? null,
     actorLabel: ctx.member?.label ?? "ContentBee",

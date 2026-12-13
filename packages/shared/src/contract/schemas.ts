@@ -2,9 +2,10 @@
    They describe exactly what the mock returns, so the mock parity test and the real API parse with the same schema.
    Types stay the TypeScript types in ../types; a compile-time check below keeps schema and type in step. */
 import { z } from "zod";
-import { PLATFORM_IDS } from "../platforms/types";
+import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
-import type { AuditEvent, ClientWorkspace, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, Workspace } from "../types";
+import { POST_STATUSES } from "../types";
+import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, ResearchReport, VideoProject, Workspace } from "../types";
 
 export const RoleSchema = z.enum(["owner", "editor", "approver", "viewer"]);
 export const InviteRoleSchema = z.enum(["editor", "approver", "viewer"]);
@@ -392,3 +393,193 @@ export type _AuditOk = Assignable<AuditEvent, z.infer<typeof AuditEventSchema>>;
 export type _PlanOk = Assignable<Plan, z.infer<typeof PlanSchema>>;
 export type _MediaOk = Assignable<MediaAsset, z.infer<typeof MediaAssetSchema>>;
 export type _DraftOk = Assignable<OnboardingDraft, z.infer<typeof OnboardingDraftSchema>>;
+
+/* =====================================================================================
+   B6: posts, planning, campaigns, research, approvals, automation, video, clock
+   ===================================================================================== */
+const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-04-06");
+const FormatSchema = z.enum(FORMATS);
+const PostStatusSchema = z.enum(POST_STATUSES);
+const StepSchema = z.enum(["Teaser", "Launch", "Showcase", "Reminder", "Last chance"]);
+const CaptionsSchema = z.record(z.string(), z.string());
+
+export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
+
+export const QualityCheckSchema = z.object({ label: z.string(), status: z.enum(["pass", "warn", "fail"]), note: z.string().optional() });
+export const PostVersionSchema = z.object({ captions: CaptionsSchema, hashtags: z.array(z.string()), ratio: z.string() });
+const MetricsSchema = z.object({ reach: z.number(), likes: z.number(), comments: z.number(), saves: z.number(), shares: z.number(), engagementRate: z.number() });
+
+export const ContentItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  productId: z.string().nullable(),
+  platforms: z.array(PlatformIdSchema),
+  format: FormatSchema,
+  status: PostStatusSchema,
+  scheduledAt: WallTimeSchema,
+  score: z.number().nullable(),
+  pillar: z.string(),
+  campaignId: z.string().nullable(),
+  step: StepSchema.nullable(),
+  changesRequested: z.boolean(),
+  captions: CaptionsSchema,
+  variantB: CaptionsSchema.optional(),
+  issues: z.array(z.string()).optional(),
+  failReason: z.string().optional(),
+  note: z.string().optional(),
+  hasVideo: z.boolean().optional(),
+  versions: z.partialRecord(PlatformIdSchema, PostVersionSchema).optional(),
+  imageSeed: z.number().optional(),
+  media: z.array(ImageRefSchema).optional(),
+  metrics: MetricsSchema.nullable(),
+  version: z.number().int().optional(),
+});
+
+/** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
+export const PostFilterQuerySchema = z
+  .object({
+    status: z.string().max(200).optional(),
+    platform: PlatformIdSchema.optional(),
+    campaignId: z.uuid().optional(),
+    /** A day (its midnight) or a wall time, like the mock: from is inclusive, to exclusive. */
+    from: z.union([DateOnly, WallTimeSchema]).optional(),
+    to: z.union([DateOnly, WallTimeSchema]).optional(),
+  })
+  .strict();
+export const PostCountsSchema = z.object({ waiting: z.number().int(), failed: z.number().int(), publishing: z.number().int() });
+const Via = z.enum(["web", "telegram"]).default("web");
+export const ApproveInputSchema = z.object({ via: Via }).strict();
+export const RejectInputSchema = z.object({ reason: z.string().max(500).default(""), via: Via }).strict();
+export const ApproveManyInputSchema = z.object({ ids: z.array(z.uuid()).min(1).max(200) }).strict();
+export const ApproveManyOutSchema = z.object({ approved: z.number().int(), skipped: z.array(z.string()) });
+export const RescheduleInputSchema = z.object({ at: WallTimeSchema }).strict();
+export const RemovePostOutSchema = z.object({ post: ContentItemSchema, index: z.number().int() });
+export const GenerateWeekInputSchema = z.object({ date: DateOnly }).strict();
+
+const VersionInput = z.object({
+  captions: z.record(z.string().max(12), z.string().max(5000)),
+  hashtags: z.array(z.string().max(100)).max(60),
+  ratio: z.string().max(10),
+});
+/** What the studio saves. `media`: the photos picked in the studio as media ids ([] = back to the AI image; missing = unchanged). */
+export const PostDraftSchema = z
+  .object({
+    title: z.string().max(200),
+    platforms: z.array(PlatformIdSchema).max(20),
+    versions: z.partialRecord(PlatformIdSchema, VersionInput),
+    scheduledAt: WallTimeSchema,
+    media: z.array(z.uuid()).max(10).optional(),
+  })
+  .strict();
+export const CreatePostInputSchema = z
+  .object({ start: z.enum(["ai", "product", "blank"]), brief: z.string().max(500).optional(), productId: z.uuid().optional(), date: DateOnly.optional() })
+  .strict();
+export const RewriteInputSchema = z
+  .object({ text: z.string().max(5000), kind: z.enum(["shorter", "price", "pro", "emoji", "translate"]), productId: z.uuid().nullable(), source: z.string().max(5000).optional() })
+  .strict();
+
+export const CampaignSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.enum(["draft", "active", "finished"]),
+  start: DateOnly,
+  end: DateOnly,
+  goal: z.string(),
+  platforms: z.array(PlatformIdSchema),
+  productIds: z.array(z.string()),
+  slots: z.number().int(),
+  published: z.number().int(),
+  reach: z.number(),
+  clicks: z.number(),
+  coverProductId: z.string(),
+  sequence: z.array(StepSchema),
+  paused: z.boolean().optional(),
+});
+export const CampaignInputSchema = z
+  .object({
+    type: z.enum(["Sale", "New arrivals", "Holiday", "Giveaway", "Restock", "Something else"]),
+    name: z.string().max(120),
+    goal: z.string().max(500),
+    start: DateOnly,
+    end: DateOnly,
+    productIds: z.array(z.uuid()).max(50),
+    platforms: z.array(PlatformIdSchema).max(20),
+    notes: z.string().max(2000).optional(),
+  })
+  .strict();
+export const ProposedPostSchema = z.object({ step: StepSchema, date: DateOnly, hour: z.number().int().min(0).max(23), productId: z.string().nullable(), title: z.string().max(200), format: FormatSchema });
+/** A new campaign; `proposals` is the plan the owner kept (they may have removed or reordered posts). */
+export const CampaignCreateInputSchema = CampaignInputSchema.extend({ proposals: z.array(ProposedPostSchema.extend({ productId: z.uuid().nullable() }).strict()).max(60).optional() }).strict();
+export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z.string().max(500), start: DateOnly, end: DateOnly, paused: z.boolean() }).partial().strict();
+
+const LabelSchema = z.enum(["verified", "estimated", "ai"]);
+export const ResearchReportSchema = z.object({
+  week: z.number().int(),
+  updatedAt: WallTimeSchema,
+  region: z.string(),
+  top: z.object({ label: LabelSchema, title: z.string(), ideas: z.array(z.string()), source: z.string(), trend: z.array(z.number()).optional() }),
+  findings: z.array(
+    z.object({
+      id: z.string(),
+      label: LabelSchema,
+      topic: z.enum(["Seasonal", "Trends", "Audience", "Competitors"]),
+      title: z.string(),
+      detail: z.string(),
+      source: z.string(),
+      confidence: z.enum(["High", "Medium", "Try it"]),
+    }),
+  ),
+  competitors: z.array(z.object({ name: z.string(), handle: z.string(), postsPerWeek: z.number(), formats: z.string(), themes: z.string(), followers: z.number(), engagementRate: z.number() })),
+  events: z.array(z.object({ name: z.string(), date: DateOnly, idea: z.string(), tone: z.enum(["ok", "info", "warn", "danger", "ai", "teal", "slate", "brand"]), campaignId: z.string().optional() })),
+  mix: z.array(z.object({ pillar: z.string(), percent: z.number() })),
+  inPlan: z.record(z.string(), z.string()).optional(),
+});
+export const ToggleIdeaInputSchema = z.object({ idea: z.string().min(1).max(200) }).strict();
+
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time like 23:00");
+export const AutomationRulesSchema = z.object({
+  formats: z.record(FormatSchema, z.boolean()),
+  minScore: z.number().int().min(0).max(100),
+  alwaysAsk: z.array(z.string()),
+  maxPerDay: z.number().int().min(0),
+  quietHours: z.tuple([ClockTime, ClockTime]),
+  report: z.string(),
+  projected: z.object({ auto: z.number().int(), ask: z.number().int(), total: z.number().int() }),
+});
+export const AutomationPatchSchema = z
+  .object({
+    formats: z.partialRecord(FormatSchema, z.boolean()),
+    minScore: z.number().int().min(0).max(100),
+    alwaysAsk: z.array(z.string().trim().min(1).max(80)).max(30),
+    maxPerDay: z.number().int().min(0).max(50),
+    quietHours: z.tuple([ClockTime, ClockTime]),
+    report: z.string().max(200),
+  })
+  .partial()
+  .strict();
+
+const SceneSchema = z.object({ n: z.number().int(), from: z.number(), to: z.number(), productId: z.string(), text: z.string().max(300), transition: z.string().max(40) });
+export const VideoProjectSchema = z.object({
+  postId: z.string(),
+  title: z.string(),
+  lengthSec: z.number(),
+  ratio: z.string(),
+  template: z.string(),
+  templates: z.array(z.object({ key: z.string(), description: z.string() })),
+  scenes: z.array(SceneSchema),
+  music: z.array(z.object({ title: z.string(), mood: z.string(), length: z.string(), selected: z.boolean() })),
+  render: z.object({ state: z.enum(["idle", "rendering", "done", "failed"]), steps: z.array(z.string()) }),
+  textStyle: z.enum(["bold", "clean", "label"]).optional(),
+  subtitles: z.boolean().optional(),
+});
+export const VideoMakeInputSchema = z.object({ template: z.string().min(1).max(40) }).strict();
+export const VideoPatchSchema = z
+  .object({ template: z.string().max(40), textStyle: z.enum(["bold", "clean", "label"]), subtitles: z.boolean(), scenes: z.array(SceneSchema).max(20), music: z.string().max(120) })
+  .partial()
+  .strict();
+
+export type _ContentItemOk = Assignable<ContentItem, z.infer<typeof ContentItemSchema>>;
+export type _CampaignOk = Assignable<Campaign, z.infer<typeof CampaignSchema>>;
+export type _ResearchOk = Assignable<ResearchReport, z.infer<typeof ResearchReportSchema>>;
+export type _AutomationOk = Assignable<AutomationRules, z.infer<typeof AutomationRulesSchema>>;
+export type _VideoOk = Assignable<VideoProject, z.infer<typeof VideoProjectSchema>>;

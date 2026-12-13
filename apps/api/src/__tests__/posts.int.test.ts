@@ -1,0 +1,317 @@
+/* B6 on the real API: the post state machine (every route that moves a post), the shared quality gate on submit,
+   approve / bulk / undo / reject, calendar moves, If-Match and Idempotency-Key, Autopilot with the shared decision,
+   campaigns (propose, create, pause, duplicate, fill slots), research plan items, the week planner, video, the clock,
+   onboarding's first week, and workspace isolation. The demo is compared with the mock's fixtures. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { auditRepo, postsRepo, runSeed, schema, DEMO, SEED_SIGN_IN, withWorkspace } from "@contentbee/db";
+import { makeProduct } from "@contentbee/db/testing";
+import {
+  AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
+} from "@contentbee/shared/contract";
+import * as F from "@contentbee/shared/fixtures";
+import { Agent, makeHarness, onboardingDraft, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
+
+const run = process.env.TEST_INFRA === "1";
+const TOMORROW = "2026-04-07T18:00";
+const draft = (over: Record<string, unknown> = {}) => ({ title: "Spring hello", platforms: ["facebook", "instagram"], versions: {}, scheduledAt: TOMORROW, ...over });
+
+describe.skipIf(!run)("posts, planning, approvals, automation", () => {
+  let h: Harness;
+  let people: Record<Role, Awaited<ReturnType<typeof signUp>>>;
+  beforeAll(async () => {
+    h = await makeHarness();
+    people = { owner: await signUp(h.app, { name: "Olive Owner" }), editor: await signUp(h.app, { name: "Ed Editor" }), approver: await signUp(h.app, { name: "Ann Approver" }), viewer: await signUp(h.app) };
+  });
+  afterAll(async () => h?.close());
+
+  const team = async () => {
+    const t = await teamWorkspace(h.db.db, people, { planId: "growth" });
+    const as = (role: Role) => {
+      const a = new Agent(h.app);
+      a.cookies = new Map(people[role].agent.cookies);
+      a.workspace = t.ws.id;
+      return a;
+    };
+    return { ...t, as };
+  };
+  const audits = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => auditRepo.list(s))).map((e) => (e.detail as { what: string }).what);
+
+  /** A blank post with a caption, as the studio makes and saves it. */
+  async function newPost(a: Agent, caption = "Fresh linen for warm days.") {
+    const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
+    const saved = await a.put(`/v1/posts/${made.id}`, draft({ versions: { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: caption }, hashtags: [], ratio: "4:5" } } }));
+    expect(saved.statusCode, saved.body).toBe(200);
+    return ContentItemSchema.parse(saved.json());
+  }
+
+  describe("the demo (parity with the mock's fixtures)", () => {
+    let demo: Agent;
+    beforeAll(async () => {
+      await runSeed(h.db.db, "demo", "test");
+      demo = new Agent(h.app);
+      expect((await demo.post("/v1/auth/sign-in/email", { email: F.members[0].email, password: SEED_SIGN_IN })).statusCode).toBe(200);
+      demo.workspace = DEMO.workspaceId;
+    });
+
+    it("the clock is the demo's now in the workspace's zone", async () => {
+      expect(ClockSchema.parse((await demo.get("/v1/clock")).json()).wall).toBe(F.DEMO_NOW);
+    });
+
+    it("posts: every fixture post with its status, wall time, platforms and captions", async () => {
+      const list = (await demo.get("/v1/posts")).json().map((p: unknown) => ContentItemSchema.parse(p));
+      expect(list).toHaveLength(F.posts.length);
+      for (const f of F.posts) {
+        const p = list.find((x: { id: string }) => x.id === DEMO.postId(f.id));
+        expect(p, f.id).toMatchObject({ title: f.title, status: f.status, scheduledAt: f.scheduledAt, platforms: f.platforms, captions: f.captions, changesRequested: f.changesRequested });
+        if (f.issues?.length) expect(p.issues).toEqual(f.issues);
+        if (f.metrics) expect(p.metrics).toEqual(f.metrics);
+      }
+      const review = (await demo.get("/v1/posts?status=review")).json();
+      expect(review.map((p: { id: string }) => p.id).sort()).toEqual(F.posts.filter((p) => p.status === "review").map((p) => DEMO.postId(p.id)).sort());
+      expect((await demo.get("/v1/posts?status=nope")).statusCode).toBe(422);
+      // a day or a wall time, like the mock (the automation page asks for the next 7 days by date)
+      const week = (await demo.get(`/v1/posts?from=${F.DEMO_NOW}&to=2026-04-13`)).json();
+      expect(week.length).toBe(F.posts.filter((p) => p.scheduledAt >= F.DEMO_NOW && p.scheduledAt < "2026-04-13").length);
+    });
+
+    it("counts, quality checks, campaigns, research and rules read like the mock", async () => {
+      expect(PostCountsSchema.parse((await demo.get("/v1/posts/counts")).json())).toEqual({
+        waiting: F.posts.filter((p) => p.status === "review").length,
+        failed: F.posts.filter((p) => p.status === "failed" || p.status === "reconnect").length,
+        publishing: F.posts.filter((p) => p.status === "publishing").length,
+      });
+      const [withChecks] = Object.keys(F.qualityChecks);
+      expect(QualityCheckSchema.array().parse((await demo.get(`/v1/posts/${DEMO.postId(withChecks)}/quality`)).json())).toEqual(F.qualityChecks[withChecks]);
+      const camps = (await demo.get("/v1/campaigns")).json().map((c: unknown) => CampaignSchema.parse(c));
+      expect(camps.map((c: { name: string }) => c.name).sort()).toEqual(F.campaigns.map((c) => c.name).sort());
+      const summer = camps.find((c: { id: string }) => c.id === DEMO.campaignId("summer"));
+      expect(summer).toMatchObject({ sequence: F.campaigns[0].sequence, slots: F.campaigns[0].sequence.length, productIds: F.campaigns[0].productIds.map(DEMO.productId) });
+      const r = ResearchReportSchema.parse((await demo.get("/v1/research")).json());
+      expect(r.findings.map((f) => f.title)).toEqual(F.research.findings.map((f) => f.title));
+      expect(r.events.length).toBeGreaterThan(0);
+      const rules = AutomationRulesSchema.parse((await demo.get("/v1/automation")).json());
+      expect(rules).toMatchObject({ minScore: F.automation.minScore, alwaysAsk: F.automation.alwaysAsk, maxPerDay: F.automation.maxPerDay, quietHours: F.automation.quietHours });
+      expect(rules.projected.total).toBe(rules.projected.auto + rules.projected.ask);
+    });
+
+    it("research: Use in plan adds an idea post and takes it back; unknown ideas are not_found", async () => {
+      const r = ResearchReportSchema.parse((await demo.get("/v1/research")).json());
+      const f = r.findings.find((x) => !r.inPlan?.[x.id])!;
+      expect((await demo.post(`/v1/research/findings/${f.id}/plan`)).json()).toBe(true);
+      const after = ResearchReportSchema.parse((await demo.get("/v1/research")).json());
+      const postId = after.inPlan![f.id];
+      expect(ContentItemSchema.parse((await demo.get(`/v1/posts/${postId}`)).json())).toMatchObject({ status: "idea", title: f.title, pillar: "Research" });
+      expect((await demo.post(`/v1/research/findings/${f.id}/plan`)).json()).toBe(false);
+      expect((await demo.get(`/v1/posts/${postId}`)).statusCode).toBe(404);
+      expect((await demo.post("/v1/research/ideas/plan", { idea: "not an idea" })).statusCode).toBe(404);
+      const added = (await demo.post("/v1/research/top-ideas")).json();
+      expect(added).toBe(F.research.top.ideas.filter((i) => !F.research.inPlan?.[`idea:${i}`]).length);
+      expect((await demo.post("/v1/research/top-ideas")).json()).toBe(0);
+    });
+
+    it("the week planner fills the week with ideas at free hours, never in the past", async () => {
+      const made = (await demo.post("/v1/posts/generate-week", { date: "2026-04-13" })).json().map((p: unknown) => ContentItemSchema.parse(p));
+      expect(made.length).toBeGreaterThan(0);
+      for (const p of made) {
+        expect(p.status).toBe("idea");
+        expect(p.scheduledAt > F.DEMO_NOW).toBe(true);
+      }
+      expect((await audits(DEMO.workspaceId))[0]).toMatch(/^Planned \d+ posts for the week of/);
+    });
+  });
+
+  describe("the state machine through the API", () => {
+    it("create → save (draft) → submit (review) → approve (scheduled) → undo (review) → reject (draft)", async () => {
+      const t = await team();
+      const p = await newPost(t.as("editor"));
+      expect(p).toMatchObject({ status: "draft", scheduledAt: TOMORROW, platforms: ["facebook", "instagram"] });
+
+      const sent = await t.as("editor").post(`/v1/posts/${p.id}/submit`, draft({ versions: p.versions }));
+      expect(sent.statusCode, sent.body).toBe(200);
+      expect(sent.json()).toMatchObject({ status: "review", changesRequested: false });
+      expect(sent.json().score).toBeGreaterThan(0);
+      expect(QualityCheckSchema.array().parse((await t.as("viewer").get(`/v1/posts/${p.id}/quality`)).json()).length).toBeGreaterThan(0);
+
+      // an editor can't approve; an approver can
+      expect((await t.as("editor").post(`/v1/posts/${p.id}/approve`, {})).statusCode).toBe(403);
+      const ok = await t.as("approver").post(`/v1/posts/${p.id}/approve`, {});
+      expect(ok.json().status).toBe("scheduled");
+      expect((await t.as("approver").post(`/v1/posts/${p.id}/approve`, {})).statusCode).toBe(409); // not waiting any more
+
+      expect((await t.as("approver").post(`/v1/posts/${p.id}/unapprove`)).json().status).toBe("review");
+      const back = await t.as("approver").post(`/v1/posts/${p.id}/reject`, { reason: "Tone" });
+      expect(back.json()).toMatchObject({ status: "draft", changesRequested: true, note: "Tone" });
+      expect((await t.as("approver").post(`/v1/posts/${p.id}/reject`, { reason: "again" })).statusCode).toBe(409);
+
+      const actions = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.approvals));
+      expect(actions.map((a) => a.action).sort()).toEqual(["approve", "reject", "unapprove"]);
+      expect(await audits(t.ws.id)).toEqual(expect.arrayContaining([`Sent back “Spring hello”: Tone`, `Approved “Spring hello”`, `Sent “Spring hello” for approval`]));
+    });
+
+    it("the quality gate refuses a failing post on submit but keeps the save", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const p = await newPost(a);
+      const long = "x".repeat(4000);
+      const res = await a.post(`/v1/posts/${p.id}/submit`, draft({ title: "Too long", versions: { facebook: { captions: { en: long }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: long }, hashtags: [], ratio: "4:5" } } }));
+      expect(res.statusCode).toBe(422);
+      expect(res.json().error).toMatchObject({ code: "invalid" });
+      expect(res.json().error.message).toMatch(/^Fix \d+ problems? first: Instagram/);
+      const now = ContentItemSchema.parse((await a.get(`/v1/posts/${p.id}`)).json());
+      expect(now).toMatchObject({ status: "draft", title: "Too long" });
+      expect(Number(res.json().error.fields.version)).toBe(now.version); // the tab keeps editing without a conflict
+      // and an empty caption is refused too
+      const empty = await a.post(`/v1/posts/${p.id}/submit`, draft({ versions: { facebook: { captions: { en: " " }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: " " }, hashtags: [], ratio: "4:5" } } }));
+      expect(empty.json().error.message).toBe("Write a caption first.");
+    });
+
+    it("If-Match: a stale version is a conflict; Idempotency-Key returns the first post", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const p = await newPost(a);
+      const ok = await a.put(`/v1/posts/${p.id}`, draft({ title: "Tab one" }), { headers: { "if-match": String(p.version) } });
+      expect(ok.statusCode, ok.body).toBe(200);
+      const stale = await a.put(`/v1/posts/${p.id}`, draft({ title: "Tab two" }), { headers: { "if-match": String(p.version) } });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().error.code).toBe("conflict");
+      expect((await a.get(`/v1/posts/${p.id}`)).json().title).toBe("Tab one");
+
+      const key = { "idempotency-key": "studio-create-123" };
+      const first = (await a.post("/v1/posts", { start: "ai", brief: "a rainy day sale" }, { headers: key })).json();
+      const again = (await a.post("/v1/posts", { start: "ai", brief: "a rainy day sale" }, { headers: key })).json();
+      expect(again.id).toBe(first.id);
+      expect((await a.post("/v1/posts", { start: "ai", brief: " " })).statusCode).toBe(422);
+    });
+
+    it("calendar moves: not into the past, not once out; delete and Undo", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const p = await newPost(a);
+      expect((await a.post(`/v1/posts/${p.id}/reschedule`, { at: "2026-04-01T10:00" })).statusCode).toBe(422);
+      expect((await a.post(`/v1/posts/${p.id}/reschedule`, { at: "2026-04-09T12:00" })).json().scheduledAt).toBe("2026-04-09T12:00");
+      await withWorkspace(h.db.db, t.ws.id, (s) => postsRepo.update(s, p.id, { status: "published" }));
+      const moved = await a.post(`/v1/posts/${p.id}/reschedule`, { at: "2026-04-10T12:00" });
+      expect(moved.statusCode).toBe(409);
+      expect(moved.json().error.message).toBe("This post has already gone out, so it can't move.");
+      expect((await a.del(`/v1/posts/${p.id}`)).statusCode).toBe(409);
+      expect((await a.put(`/v1/posts/${p.id}`, draft())).statusCode).toBe(409);
+
+      const q = await newPost(a);
+      const gone = (await a.del(`/v1/posts/${q.id}`)).json();
+      expect(gone.post.id).toBe(q.id);
+      expect((await a.get(`/v1/posts/${q.id}`)).statusCode).toBe(404);
+      expect((await a.post(`/v1/posts/${q.id}/restore`)).json().id).toBe(q.id);
+      expect((await a.post(`/v1/posts/${q.id}/restore`)).statusCode).toBe(200); // a second Undo click is harmless
+    });
+
+    it("bulk approve approves what it can and names the rest", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const good = await newPost(a);
+      await a.post(`/v1/posts/${good.id}/submit`, draft({ versions: good.versions }));
+      const asked = await newPost(a);
+      await a.post(`/v1/posts/${asked.id}/submit`, draft({ title: "Asked", versions: asked.versions }));
+      await t.as("approver").post(`/v1/posts/${asked.id}/reject`, { reason: "Image" });
+      await withWorkspace(h.db.db, t.ws.id, (s) => postsRepo.update(s, asked.id, { status: "review" })); // back in review, changes still asked
+      const idea = await newPost(a);
+      const res = await t.as("approver").post("/v1/posts/approve-many", { ids: [good.id, asked.id, idea.id] });
+      expect(res.json()).toEqual({ approved: 1, skipped: ["Asked", "Spring hello"] });
+    });
+
+    it("Autopilot: a post on Autopilot platforms that passes the rules goes straight to the schedule (within the daily cap)", async () => {
+      const t = await team();
+      const owner = t.as("owner");
+      for (const pl of ["facebook", "instagram"]) await owner.put(`/v1/workspace/modes/${pl}`, { mode: "autopilot" });
+      await owner.patch("/v1/automation", { minScore: 0, alwaysAsk: [], maxPerDay: 1 });
+      const a = t.as("editor");
+      const p = await newPost(a, "Fresh linen for warm days.");
+      const sent = (await a.post(`/v1/posts/${p.id}/submit`, draft({ versions: p.versions }))).json();
+      expect(sent.status).toBe("scheduled");
+      expect(await audits(t.ws.id)).toContain(`Autopilot approved “Spring hello”`);
+      // the cap: a second post the same day waits for a person
+      const q = await newPost(a);
+      expect((await a.post(`/v1/posts/${q.id}/submit`, draft({ versions: q.versions }))).json().status).toBe("review");
+      // an Always-ask topic also waits
+      await owner.patch("/v1/automation", { alwaysAsk: ["linen"], maxPerDay: 5 });
+      const r = await newPost(a, "New linen dresses.");
+      expect((await a.post(`/v1/posts/${r.id}/submit`, draft({ scheduledAt: "2026-04-08T18:00", versions: r.versions }))).json().status).toBe("review");
+      // rules: only owners change them; reset puts the recommended ones back
+      expect((await a.patch("/v1/automation", { minScore: 10 })).statusCode).toBe(403);
+      const reset = AutomationRulesSchema.parse((await owner.post("/v1/automation/reset")).json());
+      expect(reset).toMatchObject({ minScore: 90, maxPerDay: 3 });
+    });
+
+    it("a post of another workspace is not found", async () => {
+      const t1 = await team();
+      const t2 = await team();
+      const p = await newPost(t1.as("editor"));
+      expect((await t2.as("owner").get(`/v1/posts/${p.id}`)).statusCode).toBe(404);
+      expect((await t2.as("owner").post(`/v1/posts/${p.id}/approve`, {})).statusCode).toBe(404);
+      expect((await t2.as("owner").del(`/v1/posts/${p.id}`)).statusCode).toBe(404);
+    });
+  });
+
+  describe("campaigns", () => {
+    it("propose saves nothing; create makes the campaign and one idea per slot; edit, pause, duplicate, fill slots", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const prods = [await makeProduct(h.db.db, t.ws.id, { name: "Linen Dress" }), await makeProduct(h.db.db, t.ws.id, { name: "Silk Scarf" })];
+      const input = { type: "Sale", name: "Spring Sale", goal: "Clear stock", start: "2026-04-10", end: "2026-04-16", productIds: prods.map((p) => p.id), platforms: ["facebook", "instagram"] };
+      const plan = ProposedPostSchema.array().parse((await a.post("/v1/campaigns/propose", input)).json());
+      expect(plan.length).toBeGreaterThan(2);
+      expect((await a.get("/v1/campaigns")).json()).toEqual([]);
+
+      expect((await a.post("/v1/campaigns", { ...input, start: "2026-04-01" })).statusCode).toBe(422);
+      expect((await a.post("/v1/campaigns", { ...input, productIds: [] })).json().error.message).toBe("Pick at least one product.");
+
+      const c = CampaignSchema.parse((await a.post("/v1/campaigns", { ...input, proposals: plan.slice(0, 3) })).json());
+      expect(c).toMatchObject({ status: "draft", slots: 3, sequence: plan.slice(0, 3).map((p) => p.step), coverProductId: prods[0].id });
+      const posts = (await a.get(`/v1/posts?campaignId=${c.id}`)).json();
+      expect(posts.map((p: { status: string }) => p.status)).toEqual(["idea", "idea", "idea"]);
+
+      expect((await a.patch(`/v1/campaigns/${c.id}`, { end: "2026-04-01" })).statusCode).toBe(422);
+      expect((await a.patch(`/v1/campaigns/${c.id}`, { paused: true })).json().paused).toBe(true);
+      expect(await audits(t.ws.id)).toContain("Paused campaign “Spring Sale”");
+
+      const copy = CampaignSchema.parse((await a.post(`/v1/campaigns/${c.id}/duplicate`)).json());
+      expect(copy).toMatchObject({ name: "Spring Sale (copy)", status: "draft", start: "2026-04-10", productIds: c.productIds });
+
+      await a.del(`/v1/posts/${posts[1].id}`);
+      expect((await a.post(`/v1/campaigns/${c.id}/fill-slots`)).json()).toBe(1);
+      expect((await a.post(`/v1/campaigns/${c.id}/fill-slots`)).json()).toBe(0);
+      expect((await t.as("viewer").post(`/v1/campaigns/${c.id}/fill-slots`)).statusCode).toBe(403);
+    });
+  });
+
+  describe("video", () => {
+    it("make, edit (render back to idle), render, use (a reel)", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      const prod = await makeProduct(h.db.db, t.ws.id, { name: "Linen Dress" });
+      const p = ContentItemSchema.parse((await a.post("/v1/posts", { start: "product", productId: prod.id })).json());
+      expect(VideoProjectSchema.parse((await a.get(`/v1/posts/${p.id}/video`)).json()).scenes).toEqual([]);
+      expect((await a.post(`/v1/posts/${p.id}/video/use`)).statusCode).toBe(422);
+      expect((await a.post(`/v1/posts/${p.id}/video/make`, { template: "nope" })).statusCode).toBe(422);
+      const made = VideoProjectSchema.parse((await a.post(`/v1/posts/${p.id}/video/make`, { template: F.video.templates[0].key })).json());
+      expect(made.scenes.length).toBeGreaterThan(0);
+      expect(made.render.state).toBe("done");
+      const edited = VideoProjectSchema.parse((await a.patch(`/v1/posts/${p.id}/video`, { textStyle: "clean", music: F.video.music[1].title })).json());
+      expect(edited).toMatchObject({ textStyle: "clean", render: { state: "idle" } });
+      expect(edited.music.find((m) => m.selected)?.title).toBe(F.video.music[1].title);
+      expect(VideoProjectSchema.parse((await a.post(`/v1/posts/${p.id}/video/render`)).json()).render.state).toBe("done");
+      const used = ContentItemSchema.parse((await a.post(`/v1/posts/${p.id}/video/use`)).json());
+      expect(used).toMatchObject({ format: "reel", hasVideo: true });
+    });
+  });
+
+  describe("onboarding", () => {
+    it("finishing setup turns the first week into idea posts", async () => {
+      const me = await signUp(h.app);
+      const res = await me.agent.post("/v1/onboarding/finish", onboardingDraft());
+      expect(res.statusCode, res.body).toBe(200);
+      const posts = (await me.agent.get("/v1/posts")).json().map((p: unknown) => ContentItemSchema.parse(p));
+      expect(posts.length).toBeGreaterThan(0);
+      expect(new Set(posts.map((p: { status: string }) => p.status))).toEqual(new Set(["idea"]));
+    });
+  });
+});

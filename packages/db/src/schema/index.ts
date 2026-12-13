@@ -582,6 +582,8 @@ export const posts = pgTable(
     variantB: jsonb(),
     /** Optimistic lock (If-Match). */
     version: integer().notNull().default(1),
+    /** Idempotency-Key of the request that made it (posts.create): a repeated key returns this post. */
+    idempotencyKey: text(),
     createdBy: uuid(),
     deletedAt: tstz(),
     createdAt: createdAt(),
@@ -592,6 +594,7 @@ export const posts = pgTable(
     index("posts_ws_scheduled_idx").on(t.workspaceId, t.scheduledAt),
     index("posts_ws_status_scheduled_idx").on(t.workspaceId, t.status, t.scheduledAt),
     index("posts_ws_campaign_idx").on(t.workspaceId, t.campaignId),
+    uniqueIndex("posts_ws_idempotency_key").on(t.workspaceId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     productFk("posts_product_fk", t.workspaceId, t.productId),
     campaignFk("posts_campaign_fk", t.workspaceId, t.campaignId),
     memberFk("posts_created_by_fk", t.workspaceId, t.createdBy),
