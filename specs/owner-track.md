@@ -4,14 +4,15 @@ Tick each box when it is done, and note the date. Some steps take days or weeks,
 **Secrets** (App Secret, bot token, API keys) never go into chat, specs or git. Keep them in a password manager. They go into the app's `.env` file later.
 
 ## 0. Quick start: personal testing first (enough for B8)
+Done 2026-12-13: app "ContentBee Dev" (App ID 2301199320814420, Development mode, use cases "Manage everything on your Page" + "Manage messaging & content on Instagram"), Page "Test Account", the owner's Instagram switched to Business and linked (Meta created a business portfolio "Adnan Bin Hossen" for the link). Test media: free Unsplash photos and a Mixkit vertical clip (links in `.env`). Still open: reset the App Secret (it was pasted in chat) and put the new one in `.env`.
 A new Meta app runs in **Development mode**. Only people with a role on the app (admin, developer, tester) can connect, using their **own** Page and Instagram account. In this mode you need no business verification, no App Review, no domain and no public privacy pages. Those come later, for real customers (Live mode, B12).
 - [ ] Two-factor login on your personal Facebook account
-- [ ] Register as a developer at developers.facebook.com
-- [ ] Create an app (type: Business). The business portfolio can be linked later.
-- [ ] Add the products Facebook Login for Business and Instagram (the Instagram API with Facebook Login)
-- [ ] Save the App ID and App Secret in a password manager. They go only into `.env`.
+- [x] Register as a developer at developers.facebook.com (2026-12-13)
+- [x] Create an app (type: Business). The business portfolio can be linked later. (2026-12-13)
+- [x] Add the products Facebook Login for Business and Instagram (the Instagram API with Facebook Login) (2026-12-13)
+- [x] Save the App ID and App Secret in a password manager. They go only into `.env`. (2026-12-13)
 - [ ] Add every tester's Facebook account as an app role (Roles → Testers)
-- [ ] Do step 7 below (test Page + linked Instagram Professional account + test media)
+- [x] Do step 7 below (test Page + linked Instagram Professional account + test media) (2026-12-13)
 - [ ] Note: Meta needs an HTTPS redirect URL. Use a tunnel or staging (B8 sets it up).
 - [ ] Note: while the app is in Development mode, its posts may be visible only to people with a role on the app. That is fine for testing.
 
@@ -57,9 +58,9 @@ Steps 1–6 below are for going Live with real customers. Start step 5 early any
 - [ ] Add the developer as an app role (Developer/Tester) when backend work starts
 
 ## 7. Test accounts for development
-- [ ] A test Facebook Page that you are admin of (not a real customer's Page)
-- [ ] An Instagram account switched to Professional (Business or Creator) and linked to that Page
-- [ ] A few test posts' worth of photos and a short vertical video
+- [x] A test Facebook Page that you are admin of (not a real customer's Page) (2026-12-13)
+- [x] An Instagram account switched to Professional (Business or Creator) and linked to that Page (2026-12-13)
+- [x] A few test posts' worth of photos and a short vertical video (2026-12-13)
 
 ## 8. Telegram bot
 - [ ] In Telegram, open @BotFather → `/newbot` → a name ("ContentBee") and a username ending in `bot`
