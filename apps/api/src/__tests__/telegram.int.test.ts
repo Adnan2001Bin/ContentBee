@@ -152,13 +152,18 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       await say(t.chat.viewer, late.code.toLowerCase().replace("-", " "));
       expect(lastText(t.chat.viewer)).toMatch(/didn't work/);
       h.clock.tick(-11 * 60_000);
-      // a new code replaces the older unused one
+      // two tabs, two codes: the older one still works, and linking ends the other
       const first = TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json());
       const second = TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json());
-      await say(t.chat.viewer, first.code);
-      expect(lastText(t.chat.viewer)).toMatch(/didn't work/);
-      await say(t.chat.viewer, `/start ${second.code}`);
+      await say(t.chat.viewer, `/start ${first.code}`);
       expect(lastText(t.chat.viewer)).toMatch(/Linked to .* \(Viewer\)/);
+      await say(5702, second.code);
+      expect(lastText(5702)).toMatch(/didn't work/);
+      // past 5 live codes the oldest stops working
+      const many = [];
+      for (let i = 0; i < 6; i++) many.push(TelegramLinkCodeSchema.parse((await t.as("viewer").post("/v1/telegram/link-code")).json()));
+      await say(5703, many[0].code);
+      expect(lastText(5703)).toMatch(/didn't work/);
       // only the hash is stored
       const rows = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.telegramLinkCodes));
       expect(JSON.stringify(rows)).not.toContain(second.code);

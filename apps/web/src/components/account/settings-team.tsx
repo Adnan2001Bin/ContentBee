@@ -155,9 +155,10 @@ export function TelegramTab({ members }: { members: Member[] }) {
   const teamWrite = useTeamWrite();
   const linked = members.filter((m) => m.telegramLinked).length;
   const link = (m: Member, on: boolean) => teamWrite(api.members.setTelegram(m.id, on)).then(() => toast(on ? `${m.name} linked Telegram` : `${m.name} unlinked Telegram`, { icon: <Send className="size-4" /> }), (e: Error) => toast.error(e.message));
+  const sim = api.telegram.simulator; // the real bot: each person gets their own code on the Telegram page
   const code = (m: Member) => `BEE-${String(1000 + ((m.id.split("").reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7) >>> 0) % 9000))}`;
   return (
-    <Section title="Telegram" sub="Approve posts from Telegram. Each person links their own." action={<Button size="sm" variant="ghost" asChild><Link href="/app/telegram">Simulator</Link></Button>}>
+    <Section title="Telegram" sub="Approve posts from Telegram. Each person links their own." action={<Button size="sm" variant="ghost" asChild><Link href="/app/telegram">{sim ? "Simulator" : "Telegram page"}</Link></Button>}>
       <div className="flex flex-wrap items-center gap-3 rounded-md bg-sunken p-3.5">
         <span className="grid size-9 place-items-center rounded-full bg-info-tint text-info-ink"><Send className="size-4" aria-hidden /></span>
         <span className="min-w-0 flex-1 text-sm"><b className="block">ContentBee bot is ready</b><span className="text-muted-foreground">{linked} of {members.length} people linked</span></span>
@@ -168,10 +169,13 @@ export function TelegramTab({ members }: { members: Member[] }) {
           <li key={m.id} className="rounded-md border border-line p-4">
             <div className="flex flex-wrap items-center gap-3">
               <Avatar name={m.name} initials={m.initials} color={m.color} />
-              <span className="min-w-0 flex-1"><b className="block text-sm">{m.name}</b><span className="text-xs text-muted-foreground">{roleLabel(m.role)} · {m.telegramLinked ? `linked as @${m.name.split(" ")[0].toLowerCase()}_demo` : m.invited ? "invited, not joined yet" : "not linked yet"}</span></span>
+              <span className="min-w-0 flex-1"><b className="block text-sm">{m.name}</b><span className="text-xs text-muted-foreground">{roleLabel(m.role)} · {m.telegramLinked ? (sim ? `linked as @${m.name.split(" ")[0].toLowerCase()}_demo` : "linked") : m.invited ? "invited, not joined yet" : "not linked yet"}</span></span>
               {m.telegramLinked && <><span className="flex items-center gap-1 text-sm text-ok-ink"><CheckCircle2 className="size-4" aria-hidden />Linked</span><Button size="sm" variant="quiet" disabled={locked} onClick={() => void link(m, false)}>Unlink</Button></>}
             </div>
-            {!m.telegramLinked && (
+            {!m.telegramLinked && !sim && !m.invited && (
+              <p className="mt-3 text-sm text-muted-foreground">They link it themselves: on the Telegram page, signed in as themselves, they get a code for the bot.</p>
+            )}
+            {!m.telegramLinked && sim && (
               <div className="mt-4 flex flex-wrap items-start gap-5">
                 <FakeQr seed={m.id.charCodeAt(m.id.length - 1) * 77} />
                 <div className="flex flex-col gap-2 text-sm">

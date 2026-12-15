@@ -198,15 +198,16 @@ Chunk lines to use:
 - `B8 · Facebook + Instagram plug-ins`
 - `B9 · Telegram bot`
 - `B10 · Analytics ingestion and reports`
-- `B11 · Billing, usage, email`
+- `B11 · Billing, usage, email` (after Phase 4)
 - `B12 · Production readiness + Meta App Review` (LAST: only after every other chunk, when the launch gate in ROADMAP B12 passes)
 
 ---
 
-## A0 · AI plan + decisions (Phase 4, no code; run after B11)
+## A0 · AI plan + decisions (Phase 4, no code; run after B10, before B11)
 ```
-We are starting chunk A0 · AI plan + decisions for ContentBee (Phase 4). The backend B1–B11 is done; B12 production is the last chunk
-of the project, so everything in Phase 4 is built and tested locally.
+We are starting chunk A0 · AI plan + decisions for ContentBee (Phase 4). The backend B1–B10 is done; B11 billing comes after Phase 4,
+and B12 production is the last chunk of the project, so everything in Phase 4 is built and tested locally.
+Billing does not exist yet: meter AI usage per workspace and enforce a simple hard cost cap; B11 ties it to plans later.
 First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (Phase 4), specs/DECISIONS.md, specs/README.md, specs/product/overview.md,
 specs/product/markets.md, specs/backend/architecture.md (provider interfaces), docs/architecture.html (the AI sections),
 and the current stand-ins (find where LlmProvider / ImageProvider and the rule-based planner, research and studio stand-ins live).

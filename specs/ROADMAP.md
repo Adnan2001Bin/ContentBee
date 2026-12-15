@@ -8,7 +8,7 @@ Phase 0  Blueprint            ✓ done
 Phase 1  Design               ✓ done (F1 + F2 approved 2026-12-09)
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
 Phase 3  Backend + Meta       B0 plan → B1–B11 (see below); B12 production moves to the very end
-Phase 4  AI agents            A0 plan → A-chunks (after B11, tested locally)
+Phase 4  AI agents            A0 plan → A-chunks (after B10 and before B11, tested locally)
 Phase 5  More platforms       one plug-in at a time (local)
 Phase 6  Market packs         one pack at a time (local)
 LAST     B12 production       only when every test passes (launch gate below)
@@ -76,7 +76,7 @@ Owner track (not code, start NOW: reviews take weeks)
 B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth + workspaces
    ─► B4 core API + frontend switch ─► B5 media ─► B6 posts / planning / approvals
    ─► B7 jobs + publishing engine ─► B8 Facebook + Instagram ─► B9 Telegram bot
-   ─► B10 analytics ─► B11 billing + email ─► Phase 4 AI agents (local)
+   ─► B10 analytics ─► Phase 4 AI agents (local) ─► B11 billing + email
    ─► Phase 5 / Phase 6 (local) ─► launch gate: all tests pass ─► B12 production + Meta App Review (LAST)
 ```
 
@@ -134,6 +134,8 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Done when**: the analytics e2e tests pass on the real API with seeded metrics, and the live Meta test account's numbers show up (in the app and in the Telegram reports).
 
 ### B11 · Billing, usage and email
+*(Runs after Phase 4, decided 2026-12-15: it waits for a payment provider to approve the company anyway, and it can then price the plans and credits on the real AI costs measured in Phase 4.)*
+- **Needs**: Phase 4 done (AI usage is already metered per workspace there); a billing sandbox account (owner track §9).
 - **Do**: *(B0)* a `BillingProvider` interface, implemented first for the provider that approves the company (Paddle or Polar: you apply to both, see `backend/architecture.md` §7) (plans, trial, change plan, cancel, invoices, payment method through its hosted pages, webhooks), usage and video credits with limits enforced on the server, email notifications (invites, verification, failures, weekly report) using the notification settings.
 - **Done when**: the billing e2e tests pass in the provider's test mode, and webhook tests cover payment success, failure and cancellation.
 
@@ -144,7 +146,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Done when**: staging passes the full journey e2e, a security review is done, App Review is submitted, and after approval production is switched on for real customers.
 
 ## Phase 4: AI agents (to be detailed in A0)
-Starts after B11 and is built and tested locally (B12 production comes last, after every phase). Its first chunk, **A0 · AI plan + decisions (no code)**, splits this phase into chunks, picks the AI providers and models, and sets the cost limits per workspace, replacing the stand-ins behind `LlmProvider` / `ImageProvider`. Order:
+Starts after B10 and before B11 (decided 2026-12-15), and is built and tested locally (B12 production comes last, after every phase). Because billing is not built yet, Phase 4 meters AI usage per workspace itself and enforces a simple hard cost cap from settings/env; B11 later ties those meters to plans and credits. Its first chunk, **A0 · AI plan + decisions (no code)**, splits this phase into chunks, picks the AI providers and models, and sets the cost limits per workspace, replacing the stand-ins behind `LlmProvider` / `ImageProvider`. Order:
 Business brain → research agent → strategy/calendar → text engine → image engine → video engine → quality gate → learning loop.
 **Telegram with the AI** (in the text-engine chunk or its own chunk, decided in A0): people talk to ContentBee in normal messages in the bot chat ("why this post?", "make it sound like last week's", "what should we post about the sale?"). The AI answers and acts only through the same API actions the member's role allows (security.md §9). The rule-based parser stays as the fallback. When the AI drafts posts by itself, the "new posts planned" notice (B9) tells the team.
 

@@ -1,7 +1,7 @@
 /* Telegram (B9, data-model.md §3.9): one-time link codes, the chat links of members, and the message log of what the
    bot sent and received. All of it belongs to one workspace; the webhook finds the workspace first with the named
    system queries (systemRepo.telegram*), then works here. */
-import { and, count, desc, eq, gt, gte, isNull, like, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, inArray, isNull, like, lt, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { approvals, members, telegramLinkCodes, telegramLinks, telegramMessages } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -13,12 +13,19 @@ export type Done = { tone: "ok" | "no" | "info"; text: string; at: string };
 
 /* ---------- link codes ---------- */
 
-/** A new code for this member (only the hash is stored). Older unused codes of the member stop working. */
+/** Live codes one member may hold at once (one per open tab or device). */
+export const LIVE_CODES = 5;
+
+/** A new code for this member (only the hash is stored). Older unused codes keep working until they expire, so a
+    second tab showing the page doesn't break the first; past LIVE_CODES the oldest stop working. */
 export async function addCode(s: ScopedTx, memberId: string, codeHash: string, expiresAt: Date, now: Date): Promise<void> {
-  await s.tx
-    .update(telegramLinkCodes)
-    .set({ usedAt: now })
-    .where(and(eq(telegramLinkCodes.workspaceId, s.workspaceId), eq(telegramLinkCodes.memberId, memberId), isNull(telegramLinkCodes.usedAt)));
+  const live = await s.tx
+    .select({ codeHash: telegramLinkCodes.codeHash })
+    .from(telegramLinkCodes)
+    .where(and(eq(telegramLinkCodes.workspaceId, s.workspaceId), eq(telegramLinkCodes.memberId, memberId), isNull(telegramLinkCodes.usedAt), gt(telegramLinkCodes.expiresAt, now)))
+    .orderBy(desc(telegramLinkCodes.createdAt));
+  const drop = live.slice(LIVE_CODES - 1).map((r) => r.codeHash);
+  if (drop.length) await s.tx.update(telegramLinkCodes).set({ usedAt: now }).where(and(eq(telegramLinkCodes.workspaceId, s.workspaceId), inArray(telegramLinkCodes.codeHash, drop)));
   await s.tx.insert(telegramLinkCodes).values({ codeHash, workspaceId: s.workspaceId, memberId, expiresAt });
 }
 
@@ -29,7 +36,13 @@ export async function useCode(s: ScopedTx, codeHash: string, now: Date): Promise
     .set({ usedAt: now })
     .where(and(eq(telegramLinkCodes.workspaceId, s.workspaceId), eq(telegramLinkCodes.codeHash, codeHash), isNull(telegramLinkCodes.usedAt), gt(telegramLinkCodes.expiresAt, now)))
     .returning({ memberId: telegramLinkCodes.memberId });
-  return row ?? null;
+  if (!row) return null;
+  // linked: the member's other codes have done their job
+  await s.tx
+    .update(telegramLinkCodes)
+    .set({ usedAt: now })
+    .where(and(eq(telegramLinkCodes.workspaceId, s.workspaceId), eq(telegramLinkCodes.memberId, row.memberId), isNull(telegramLinkCodes.usedAt)));
+  return row;
 }
 
 /* ---------- links ---------- */
