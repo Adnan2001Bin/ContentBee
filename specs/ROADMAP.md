@@ -164,7 +164,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 ### A1 · AI foundation + business brain
 - **Read**: `ai/README.md`, `ai/architecture.md` §1–§8, §13–§14, `ai/providers.md`, `ai/testing.md`, `backend/jobs.md`, `backend/security.md`
 - **Needs**: `ANTHROPIC_API_KEY` in `.env` with a ~$35 monthly spend limit on the Console (owner track §11). Testing runs every task on Claude Haiku 5.5 (models from env).
-- **Do**: `packages/ai` with `LlmProvider` (Anthropic adapter: structured outputs, effort, prompt caching, refusal fallback) and fakes + `RecordedLlm`; `prices.ts`, the meter (reserve → record) with daily, monthly and global caps, 80%/100% notices, `ai.usage`; tables `ai_usage`, `ai_runs`, `ai_cache`, `workspaces.brain_version`; the BullMQ `ai` queue with idempotency and SSE `ai.*` events; the brain block builder; **real product photo reading** (`products.analysePhoto` with the media id, never price/stock/sizes/SKU) and optional website reading in onboarding (profile suggestions the owner confirms).
+- **Do**: `packages/ai` with a **provider-neutral** `LlmProvider` (no Anthropic-only types in agents; caching, effort and refusal handling are adapter options) with the Anthropic adapter (structured outputs, effort, prompt caching, refusal fallback), fakes + `RecordedLlm`, and **an OpenAI adapter skeleton passing the same provider contract tests on recorded/hand-written responses** (no OpenAI key needed; the live comparison stays in A10); `prices.ts`, the meter (reserve → record) with daily, monthly and global caps, 80%/100% notices, `ai.usage`; tables `ai_usage`, `ai_runs`, `ai_cache`, `workspaces.brain_version`; the BullMQ `ai` queue with idempotency and SSE `ai.*` events; the brain block builder; **real product photo reading** (`products.analysePhoto` with the media id, never price/stock/sizes/SKU) and optional website reading in onboarding (profile suggestions the owner confirms).
 - **Done when**: onboarding and the product sheet read real photos on the real API (fakes in CI, `@live` by hand), every call writes `ai_usage`, a reached cap answers `plan_limit`, and the mock is unchanged.
 
 ### A2 · Text engine
@@ -179,7 +179,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 
 ### A4 · Research agent
 - **Read**: `ai/architecture.md` §5, §9, `docs/architecture.html` §7, `product/markets.md` (calendar, research sources)
-- **Do**: `research.run` as a job (weekly schedule on the region's week start + Run again): web search and fetch (≤ 8 searches), own analytics, the pack's holidays, products and campaigns → top opportunity, findings with evidence, competitor notes, content mix; `labelFor(evidence)` sets the labels; sources with URL and date shown in the Why? drawer; stand-in fallback.
+- **Do**: `research.run` as a job (weekly schedule on the region's week start + Run again): web search and fetch (≤ 8 searches) behind a **`SearchProvider` interface** (Claude's web search tool is the testing adapter; agents get results with URL, date and quoted text, never vendor-specific blocks, so A10 can plug in OpenAI's search or a search API), own analytics, the pack's holidays, products and campaigns → top opportunity, findings with evidence, competitor notes, content mix; `labelFor(evidence)` sets the labels; sources with URL and date shown in the Why? drawer; stand-in fallback.
 - **Done when**: a live run gives a report whose VERIFIED findings all have checkable evidence, the label tests pass, and the research page works on the real API.
 
 ### A5 · Strategy and calendar
