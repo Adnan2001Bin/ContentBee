@@ -101,6 +101,12 @@ ContentBee is international (see `../product/markets.md`). Region, languages, cu
 - **Billing**: prices in the billing currency (USD), a card payment method, a **Tax** row ("sales tax or VAT where it applies", mock) and a **Local payment methods** row pointing to market packs.
 - **Agency**: each client row shows its region (clients can be in different countries); the New workspace modal has a "Country and currency" field.
 
+## A3 browser-test fixes, 2026-12-16
+- **Post editor**: the header's quality line and "Ready to go" follow the AI review ("Needs a person", never "All good" while it needs one); "Written N times to pass" only when it passed ("Written N times, still needs a person" otherwise); after Send the toast says "Scheduled by Autopilot" (with a calendar link) when Autopilot scheduled it, else "Sent for approval". A giveaway post (title or campaign is a giveaway, from the registry's words) shows a **Giveaway details** panel (`#giveaway`: Prize, How to enter, Last day to enter), saved with the draft; until it is saved complete a warning band says so with "Add giveaway details", and Write it waits.
+- **Calendar post sheet**: Write it on a giveaway post without details shows the reason with an "Add giveaway details" action that opens the editor at the panel.
+- **New campaign**: type Giveaway asks for **Prize** and **How to enter** in step 1 (the last day is the campaign's end date).
+- **Approvals**: "waiting" means in review without changes asked for (the sidebar count uses the same rule); a waiting post whose time has passed stays in the inbox marked **Time passed** with "Pick a new time" (no Approve, not selectable for bulk approve).
+
 ## Built in F4 (frontend), 2026-12-09
 - **Landing** matches wireframe 01. All data (hero post, week, products, scores, analytics, automation, plans, FAQ) comes from the mock API; the hero, loop and approve sections show placeholders while loading and still render text if data fails. The demo button opens a video placeholder with chapters.
 - **Pricing** matches wireframe 02. The comparison table rows come from the plans' feature lists (each feature is ticked from the first plan that lists it), plus allowance and platform rows. The popular plan comes first on phones.

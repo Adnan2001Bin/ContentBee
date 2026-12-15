@@ -36,7 +36,9 @@ describe("mock API: data", () => {
 
   it("counts posts for the app shell", async () => {
     const c = await api.posts.counts();
-    expect(c.waiting).toBe(getDb().posts.filter((p) => p.status === "review").length);
+    // A3 fix: the same definition as the approvals page (in review, no changes asked for).
+    expect(c.waiting).toBe(getDb().posts.filter((p) => p.status === "review" && !p.changesRequested).length);
+    expect(c.waiting).toBeLessThan(getDb().posts.filter((p) => p.status === "review").length);
   });
 });
 

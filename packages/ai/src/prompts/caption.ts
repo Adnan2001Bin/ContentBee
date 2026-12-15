@@ -7,7 +7,7 @@ import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
 
-export const CAPTION_PROMPT_VERSION = "caption-3";
+export const CAPTION_PROMPT_VERSION = "caption-4";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -39,23 +39,31 @@ export const CaptionAnswerSchema = z.object({
 });
 export type CaptionAnswer = z.infer<typeof CaptionAnswerSchema>;
 
-const LangSetSchema = z.object({
-  options: z.array(OptionSchema).describe("exactly three different options"),
-  best: z.number().describe("the index (0, 1 or 2) of the option most likely to work best"),
-});
-const PlatformSetSchema = (langs: string[]) =>
+const LangSetSchema = (ui?: string) =>
+  z.object({
+    options: z
+      .array(
+        ui
+          ? OptionSchema.extend({ reason: z.string().describe(`why this option could work, one short sentence for the business owner, written in ${ui} whatever the caption's language`) })
+          : OptionSchema,
+      )
+      .describe("exactly three different options"),
+    best: z.number().describe("the index (0, 1 or 2) of the option most likely to work best"),
+  });
+const PlatformSetSchema = (langs: string[], ui?: string) =>
   z.object({
     hashtags: z.array(z.string()).describe("search words for this platform without the brand's own hashtags, as many as asked"),
-    languages: z.object(Object.fromEntries(langs.map((l) => [l, LangSetSchema]))).strict(),
+    languages: z.object(Object.fromEntries(langs.map((l) => [l, LangSetSchema(ui)]))).strict(),
   });
 
 /** The schema the model answers in: one required key per platform id and per language code, so strict structured
  *  output can't leave a platform or a language out (a free array let the model stop after the first one). Built from
  *  the post's platforms and languages (registry ids), never fixed names. */
-export function captionAnswerSchema(platforms: string[], langs: string[]) {
-  return z.object({ versions: z.object(Object.fromEntries(platforms.map((p) => [p, PlatformSetSchema(langs)]))).strict() });
+export function captionAnswerSchema(platforms: string[], langs: string[], uiLanguage?: string) {
+  const ui = uiLanguage ? langLabel(uiLanguage) : undefined;
+  return z.object({ versions: z.object(Object.fromEntries(platforms.map((p) => [p, PlatformSetSchema(langs, ui)]))).strict() });
 }
-export type KeyedCaptionAnswer = { versions: Record<string, { hashtags: string[]; languages: Record<string, z.infer<typeof LangSetSchema>> }> };
+export type KeyedCaptionAnswer = { versions: Record<string, { hashtags: string[]; languages: Record<string, z.infer<ReturnType<typeof LangSetSchema>>> }> };
 
 /** The keyed answer in the list shape code checks. */
 export function fromKeyed(a: KeyedCaptionAnswer): CaptionAnswer {
@@ -81,15 +89,17 @@ export function captionSystem(): string {
     "Rules:",
     "- Never invent or change a fact: price, discount, offer, free gift, delivery promise, size, colour, material, stock, award, rating or claim. Write only what the facts given say.",
     "- Price: if a price is given for the post, write it exactly as given (same symbol and digits) or leave it out. If no price is given, never mention a price or a cost.",
-    "- Never mention a discount, a percentage, a sale or a limited offer: the business has not set one.",
+    "- Offers: never mention a discount, a percentage, a sale, something free, scarcity or a limited offer unless the post facts say the business set one; then mention only that offer, as written.",
+    "- Giveaways: never mention a giveaway, a contest, a prize, winning or a way to enter unless the post facts give a giveaway. When they do, write its prize, how to enter and its last day exactly as given, and add no other rule, prize, date or condition.",
     "- Sizes only from the product's sizes. Never promote a product that is out of stock. Never mention a stock quantity.",
-    "- The post's angle (its title and campaign step) shapes every option: a thank-you post thanks the customers, a teaser hints at what is coming without revealing more than the facts, a showcase shows the product, a reminder reminds. If the angle names an offer, a deal or a sale but the facts give none, write about the product for that moment (for example the weekend) without inventing a discount, a price cut or a deal.",
+    "- The post's angle (its title and campaign step) shapes every option, and every option must show the angle's intent in its hook or body: a thank-you post thanks the customers, a teaser hints at what is coming without revealing more than the facts, a showcase shows the product, a reminder reminds. A last-chance, final-call or countdown post creates urgency: it says plainly that time is running out (\"last chance\", \"ends soon\", \"final days\") using only the dates the facts give, never an invented date, deadline, stock level or offer. If the angle names an offer, a deal or a sale but the facts give none, write about the product for that moment (for example the weekend) without inventing a discount, a price cut or a deal.",
     "- Never invent a story or an experience: no first-person anecdotes (\"I wore it to…\", \"we made it because…\"), no customer quotes or reviews, and no event (a launch party, a market stall, a pop-up, a collaboration) unless the business brain gives it.",
+    "- The audience in the business brain is who you write for, not text for the caption: never describe, quote or paraphrase the audience in a caption (no \"for everyone who shops with us from their phone in the evening\").",
     "- Where and how to buy comes only from the business brain (\"How customers buy\", the website, the calls to action). Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says the business offers it; if it doesn't say, make no claim about a physical shop.",
     "- Write each language directly, as a native speaker of that language would write it (not a word-for-word translation). Every language keeps the same facts.",
-    "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action (prefer one of the brand's calls to action, in that language).",
+    "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action: one of the calls to action listed for that platform, said naturally in the caption's language; when none is listed, a simple invitation to message the business. Never send people to \"the link in bio\" on a platform whose links are clickable.",
     "- The three options must differ in approach (for example a question, a benefit, a scene of how it is used), not only in words.",
-    "- Each reason is one short sentence for the business owner, written in the interface language named in the input, even when the caption is in another language.",
+    "- Each reason is one short sentence for the business owner, always written in the interface language named in the input, never in the caption's language (a reason for a Spanish caption is still written in the interface language).",
     "- Keep each option under the character limit given for its platform. No hashtags in the hook, body or call to action.",
     "- Hashtags: short search words customers use, in the caption's language or widely used ones, without the brand's own hashtags (the system adds those).",
     "- Never use a word or phrase from the brand's \"Never say\" list. Match the brand's tone of voice.",
@@ -104,7 +114,12 @@ export type CaptionPostInput = {
   brief: string;
   campaign: { name: string; goal: string; step: string | null } | null;
   product: { name: string; names: Record<string, string>; facts: string[]; price: string | null } | null;
-  platforms: { manifest: PlatformManifest; hashtags: number }[];
+  /** (A3 fix) The giveaway the owner set (prize, how to enter, last day), or null. */
+  giveaway?: { prize: string; howToEnter: string; endsOn: string } | null;
+  /** (A3 fix) The campaign or the product sets an offer (code's `offerBacked`). */
+  offerSet?: boolean;
+  /** `ctas`: the brand's calls to action that fit the platform (code's `ctasFor`). */
+  platforms: { manifest: PlatformManifest; hashtags: number; ctas?: string[] }[];
   /** Caption language codes, the default first. */
   languages: string[];
   /** The language the owner reads the app in (from the registry). */
@@ -129,6 +144,11 @@ export function captionInput(p: CaptionPostInput): string {
         p.product.price ? `Price to use, exactly as written: ${p.product.price}` : "No price: never mention a price.",
       ]
     : ["No product: a general post for the business. Never mention a price."];
+  const offer = p.offerSet ? "An offer is set in the campaign or product facts above: mention only that one, as written." : "No offer is set: no discount, sale, percentage, free item, scarcity or limited offer.";
+  const giveaway = p.giveaway
+    ? `Giveaway set by the business (facts): prize: ${p.giveaway.prize}; how to enter: ${p.giveaway.howToEnter}; last day to enter: ${p.giveaway.endsOn}.`
+    : "No giveaway is set: never mention a giveaway, a contest, a prize or a way to win.";
+  const ctas = (c: string[] | undefined) => (c === undefined ? "" : c.length ? `; calls to action that fit: ${c.map((x) => `"${x}"`).join(" | ")}` : "; no brand call to action fits: invite people to message the business");
   return [
     `Post: ${p.title}`,
     `Angle (every option is about this): ${angleOf(p)}`,
@@ -136,8 +156,10 @@ export function captionInput(p: CaptionPostInput): string {
     p.pillar && `Content pillar: ${p.pillar}`,
     p.campaign && `Campaign: ${p.campaign.name}${p.campaign.step ? ` (step: ${p.campaign.step})` : ""}${p.campaign.goal ? `. Goal: ${p.campaign.goal}` : ""}`,
     ...product,
+    offer,
+    giveaway,
     "Platforms (one entry each, in this order):",
-    ...p.platforms.map(({ manifest: m, hashtags }) => `- id "${m.id}": ${m.name}; at most ${Math.min(m.text.maxCaption, SOFT_MAX)} characters per caption; ${hashtags} hashtags${m.text.linksClickable ? "" : "; links in captions are not clickable, so don't write a web address"}`),
+    ...p.platforms.map(({ manifest: m, hashtags, ctas: c }) => `- id "${m.id}": ${m.name}; at most ${Math.min(m.text.maxCaption, SOFT_MAX)} characters per caption; ${hashtags} hashtags${m.text.linksClickable ? "" : "; links in captions are not clickable, so don't write a web address"}${ctas(c)}`),
     "Languages (write every one for every platform; the first is the business's default):",
     ...p.languages.map((l) => `- "${l}": ${langLabel(l)}`),
     `Interface language (for each reason): ${langLabel(p.uiLanguage)}`,

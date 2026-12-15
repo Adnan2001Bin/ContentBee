@@ -67,7 +67,7 @@ export async function planLimits(s: ScopedTx): Promise<PlanLimits> {
 export async function postCounts(s: ScopedTx, now: Date): Promise<{ waiting: number; failed: number; onHold: number; next: Date | null }> {
   const [row] = await s.tx
     .select({
-      waiting: sql<number>`count(*) filter (where ${posts.status} = 'review')::int`,
+      waiting: sql<number>`count(*) filter (where ${posts.status} = 'review' and not ${posts.changesRequested})::int`,
       failed: sql<number>`count(*) filter (where ${posts.status} in ('failed', 'reconnect'))::int`,
       onHold: sql<number>`count(*) filter (where ${posts.status} = 'reconnect')::int`,
       next: sql<Date | null>`min(${posts.scheduledAt}) filter (where ${posts.status} in ('approved', 'scheduled') and ${posts.scheduledAt} > ${now.toISOString()}::timestamptz)`,

@@ -4,7 +4,7 @@
    Limits come from each platform's manifest; prices and times from the workspace region. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, Check, Clapperboard, CloudCheck, Languages, Lock, ShieldAlert, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
+  ArrowLeft, CalendarCheck, Check, Clapperboard, Gift, CloudCheck, Languages, Lock, ShieldAlert, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
   Smartphone, Sparkles, SunMoon, Undo2, Upload,
 } from "lucide-react";
 import { cn } from "cn";
@@ -33,7 +33,7 @@ import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
-import { photoOf } from "@contentbee/shared/rules/posts";
+import { photoOf, submitOutcome } from "@contentbee/shared/rules/posts";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from "@contentbee/shared/types";
@@ -42,8 +42,8 @@ import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/type
 import { MediaPicker } from "./media-picker";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
-import { factContext, removeFactSentences } from "@contentbee/shared/rules/facts";
-import { gateScore, needsPersonText, reviewFresh, reviewUnavailableText } from "@contentbee/shared/rules/review";
+import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
+import { gateHeadline, gateScore, needsPersonText, reviewFresh, reviewUnavailableText, triesText } from "@contentbee/shared/rules/review";
 import { WriteButton } from "@/components/ui/write-button";
 import { useWritingProgress } from "@/lib/writing";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
@@ -103,6 +103,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const defLang = ws.languages.default;
 
   const [title, setTitle] = useState(p.title);
+  // A3 fix: a giveaway is an offer the owner sets; the AI writes only these details (empty until set).
+  const [give, setGive] = useState(() => ({ prize: p.giveaway?.prize ?? "", howToEnter: p.giveaway?.howToEnter ?? "", endsOn: p.giveaway?.endsOn ?? "" }));
+  const giveRef = useRef<HTMLDivElement>(null);
   const [included, setIncluded] = useState<PlatformId[]>(p.platforms);
   const [versions, setVersions] = useState<Versions>(() => Object.fromEntries(enabled.map((m) => [m.id, versionFor(p, m, ws.brand.hashtags)])));
   const [plat, setPlat] = useState<PlatformId>(p.platforms[0] ?? enabled[0].id);
@@ -132,7 +135,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
   // A3: the fact rules (offers, sizes, colours) run with the hard rules; the AI reviewer's checks count while the
   // captions are the ones it checked (saved and unchanged).
-  const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step);
+  const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step, giveawaySet(give) ? give : null);
   const review = p.review && reviewFresh(p.review, Object.fromEntries(included.map((pid) => [pid, versions[pid]!.captions]))) ? p.review : null;
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
@@ -146,11 +149,21 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const score = gate.length ? Math.min(...gate.map((g) => g.score)) : 0;
   const fails = gate.reduce((n, g) => n + g.checks.filter((c) => c.status === "fail").length, 0);
   const warns = gate.reduce((n, g) => n + g.checks.filter((c) => c.status === "warn").length, 0);
+  // A3 fix: the header and "Ready to go" say what the AI review says too (never "All good" while it needs a person).
+  const head = gateHeadline({ fails, warns, review });
+  const curHead = gateHeadline({ fails: curFails, warns: curWarns, review });
 
   const grid = analytics.data?.bestTime[plat] ?? analytics.data?.bestTime[enabled[0].id];
   const best = bestHour(grid, date);
   const at = `${date}T${pad(hour)}:00`;
-  const draft = (): PostDraft => ({ title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at, media });
+  const giveOn = !!p.giveaway || isGiveawayText([title, camp?.name ?? ""].join(" · "));
+  const giveEmpty = !give.prize.trim() && !give.howToEnter.trim() && !give.endsOn;
+  const giveProblem = giveOn ? giveawayProblem(give, fmt.today) : null;
+  const savedGiveProblem = giveOn ? giveawayProblem(p.giveaway, fmt.today) : null;
+  const draft = (): PostDraft => ({
+    title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at, media,
+    ...(giveOn ? { giveaway: giveEmpty ? null : give } : {}),
+  });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
 
   const save = useMutation({
@@ -160,10 +173,13 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   });
   const send = useMutation({
     mutationFn: () => api.posts.submit(p.id, draft()),
-    onSuccess: () => {
+    onSuccess: (item) => {
       setDirty(false);
       refresh();
-      toast("Sent for approval", { description: "It's in your approvals inbox and on Telegram.", icon: <Send className="size-4" />, action: { label: "See approvals", onClick: () => router.push("/app/approvals") } });
+      // A3 fix: when Autopilot scheduled it, the toast says so (not "Sent for approval").
+      const out = submitOutcome(item, fmt.when);
+      if (out.scheduled) toast(out.title, { description: out.description, icon: <CalendarCheck className="size-4" />, action: { label: "See calendar", onClick: () => router.push("/app/calendar") } });
+      else toast(out.title, { description: out.description, icon: <Send className="size-4" />, action: { label: "See approvals", onClick: () => router.push("/app/approvals") } });
     },
     onError: (e) => { toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
   });
@@ -283,7 +299,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
         </span>
         <div className="flex items-center gap-2 self-center" aria-label={`Quality ${score} out of 100`}>
           <ScoreRing score={score} size="sm" />
-          <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className="text-muted-foreground">{fails ? `${fails} to fix` : warns ? `${warns} tip${warns > 1 ? "s" : ""}` : "All good"}</span></span>
+          <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className={head.tone === "ok" ? "text-muted-foreground" : head.tone === "warn" ? "text-warn-ink" : "text-danger-ink"}>{head.short}</span></span>
         </div>
         <div className="flex gap-2 self-center max-md:hidden">
           <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
@@ -293,8 +309,30 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
       {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
+      {!locked && giveOn && savedGiveProblem && (
+        <Alert tone="warn" icon={<Gift />} action={<Button size="sm" variant="ghost" onClick={() => { giveRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); giveRef.current?.querySelector("input")?.focus(); }}>Add giveaway details</Button>}>
+          This is a giveaway post. Add the prize, how to enter and the last day below and save, then the AI can write it. It writes only what you set.
+        </Alert>
+      )}
+      {!locked && giveOn && (
+        <Card pad="md" ref={giveRef as never} role="region" aria-labelledby="give-h" id="giveaway" className="scroll-mt-24">
+          <h2 id="give-h" className="mb-2 flex items-center gap-2 font-semibold"><Gift className="size-4" aria-hidden />Giveaway details</h2>
+          <div className="grid gap-2.5 sm:grid-cols-[1fr_1.4fr_auto]">
+            <label className="flex flex-col gap-1 text-sm font-medium">Prize
+              <Input value={give.prize} placeholder="e.g. one scarf" readOnly={busy} onChange={(e) => { setGive({ ...give, prize: e.target.value }); touch(); }} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">How to enter
+              <Input value={give.howToEnter} placeholder="e.g. follow us and tag a friend" readOnly={busy} onChange={(e) => { setGive({ ...give, howToEnter: e.target.value }); touch(); }} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">Last day to enter
+              <Input type="date" value={give.endsOn} min={fmt.today} readOnly={busy} onChange={(e) => { setGive({ ...give, endsOn: e.target.value }); touch(); }} />
+            </label>
+          </div>
+          {giveProblem && !giveEmpty && <p className="mt-1.5 text-xs text-danger-ink" role="status">{giveProblem}</p>}
+        </Card>
+      )}
       {!locked && noWords && (
-        <Alert tone="brand" icon={<Sparkles />} action={<WriteButton variant="ink" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>}>
+        <Alert tone="brand" icon={<Sparkles />} action={<WriteButton variant="ink" writing={writing} pct={progress.pct} onClick={() => write.mutate()} disabled={!!savedGiveProblem || dirty} title={savedGiveProblem ? "Add the giveaway details and save first" : dirty ? "Save your changes first" : undefined}>Write it</WriteButton>}>
           {writing ? "The AI is writing every platform and caption language from your product facts. This takes about 20 seconds." : "This post has no words yet. The AI can write it for every platform and caption language, from your product facts."}
         </Alert>
       )}
@@ -472,7 +510,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <ScoreRing score={curGate?.score ?? score} />
             <div className="min-w-0 flex-1">
               <h3 id="gate-h" className="font-semibold">Quality check</h3>
-              <p className="text-sm text-muted-foreground">{curFails ? `${curFails === 1 ? "1 thing" : `${curFails} things`} to fix before it can be sent` : curWarns ? "Ready to send. A few tips could help it do better." : "Ready to send"}</p>
+              <p className="text-sm text-muted-foreground">{curHead.long}</p>
             </div>
             <Button size="sm" variant="ghost" onClick={() => check.mutate()} loading={check.isPending} disabled={locked || busy || dirty} title={dirty ? "Save your changes first" : undefined}><RefreshCw aria-hidden />Check with AI</Button>
           </div>
@@ -488,7 +526,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               <div className="mb-1 flex flex-wrap items-center gap-2">
                 <h4 id="review-h" className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-ai" aria-hidden />AI review</h4>
                 {p.review.needsPerson ? <Badge tone="warn"><ShieldAlert aria-hidden />Needs a person</Badge> : p.review.by === "ai" ? <Badge tone="ok"><ShieldCheck aria-hidden />Passed</Badge> : null}
-                {p.review.tries > 1 && <span className="text-xs text-muted-foreground">Written {p.review.tries} times to pass</span>}
+                {triesText(p.review) && <span className="text-xs text-muted-foreground">{triesText(p.review)}</span>}
                 {!review && <span className="text-xs text-muted-foreground">Changed since, so it counts again when you save and check or send it.</span>}
               </div>
               {p.review.needsPerson && <p className="mb-1 text-sm">{p.review.reasons.slice(0, 3).join(" ")}</p>}

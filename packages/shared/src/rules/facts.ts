@@ -2,6 +2,9 @@
    states an offer, a size or a colour the business brain doesn't back.
    - offers: an offer word of the caption's language ("free", "sale", "limited stock"...) or a percentage, unless the
      campaign or the product says there is an offer;
+   - giveaways: a giveaway is an offer the owner must set (prize, how to enter, end date; DECISIONS 2026-12-16). A
+     giveaway word fails unless the post has one set; when it has, its words ("free", "win", the prize, how to enter)
+     pass the offer rule. The planner uses `ideaNeedsOffer` so it never plans an offer or giveaway nobody set;
    - sizes: letter sizes only from the product's sizes (a range "S–XL" allows the sizes in between);
    - colours: a colour word the product's colour, name, tags or description don't back (a tip: a word list can't
      tell "a blue sky" from "the blue dress", so it warns and the AI reviewer looks at the claim).
@@ -9,6 +12,7 @@
    editor, the mock, the API and the AI layer. */
 import { allLanguageFacts, COLOR_KEYS, type ColorKey } from "../markets/language-facts";
 import { languages } from "../markets/languages";
+import type { Giveaway } from "../types";
 
 /* ---------- digits ---------- */
 
@@ -108,6 +112,8 @@ export function colorsIn(text: string, lang?: string): Set<ColorKey> {
 export type FactContext = {
   offers: string;
   product: { sizes: string; colors: string } | null;
+  /** The giveaway the owner set on the post (only a complete one counts). */
+  giveaway?: Giveaway | null;
 };
 
 /** The context for a post from its product and campaign (any of them may be missing). */
@@ -115,29 +121,88 @@ export function factContext(
   product: { sizes?: string; color?: string; colorName?: string; name?: string; tags?: string[]; description?: string; names?: Partial<Record<string, string>> } | null,
   campaign: { name?: string; goal?: string } | null,
   step?: string | null,
+  giveaway?: Giveaway | null,
 ): FactContext {
   const colorText = product ? [product.colorName, product.color && !product.color.startsWith("#") ? product.color : "", product.name, ...Object.values(product.names ?? {}), ...(product.tags ?? []), product.description].filter(Boolean).join(" · ") : "";
   return {
     offers: [campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "),
     product: product ? { sizes: product.sizes ?? "", colors: colorText } : null,
+    giveaway: giveawaySet(giveaway) ? giveaway : null,
   };
 }
 
+/* ---------- giveaways and offer ideas ---------- */
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** What is missing from a giveaway before the AI may write it (null = complete). `today` also refuses a past end. */
+export function giveawayProblem(g: Partial<Giveaway> | null | undefined, today?: string): string | null {
+  if (!g?.prize?.trim()) return "Add the prize.";
+  if (!g.howToEnter?.trim()) return "Say how people enter.";
+  if (!g.endsOn || !DATE_ONLY.test(g.endsOn)) return "Pick the last day to enter.";
+  if (today && g.endsOn < today) return "The last day to enter has passed. Pick a new one.";
+  return null;
+}
+export const giveawaySet = (g: Partial<Giveaway> | null | undefined): g is Giveaway => !giveawayProblem(g);
+
+/** The sentence shown when a giveaway post has no giveaway set (Write it, the planner, Autopilot). */
+export const GIVEAWAY_MISSING = "This is a giveaway post. Add the giveaway details first (the prize, how to enter and the last day), then the AI can write it.";
+
+/** A text (an idea's title, a caption) announces a giveaway in any registry language. */
+export function isGiveawayText(text: string): boolean {
+  return allLanguageFacts().some((f) => !!wordHit(text, f.giveaways));
+}
+
+/** A text announces an offer (a discount, a sale, something free, a percentage) in any registry language. */
+export function isOfferText(text: string): boolean {
+  let t = asciiDigits(text);
+  for (const f of allLanguageFacts()) for (const n of f.notOffers) t = t.replace(new RegExp(wordRe(n).source, "giu"), " ");
+  return PERCENT.test(t) || allLanguageFacts().some((f) => !!wordHit(t, f.offers));
+}
+
+/** What an idea needs that the owner must set first: a giveaway (its details) or an offer (a campaign or product that
+ *  sets one). Null when it needs neither or the context backs it. Used by every planner path (rule-based and AI). */
+export function ideaNeedsOffer(title: string, ctx: Pick<FactContext, "offers" | "giveaway"> = { offers: "" }): "giveaway" | "offer" | null {
+  if (isGiveawayText(title)) return giveawaySet(ctx.giveaway) ? null : "giveaway";
+  if (isOfferText(title)) return giveawaySet(ctx.giveaway) || offerBacked(ctx) ? null : "offer";
+  return null;
+}
+
+/** The planner may make this idea (it doesn't announce an offer or a giveaway nobody set). */
+export const plannable = (title: string, ctx?: Pick<FactContext, "offers" | "giveaway">) => !ideaNeedsOffer(title, ctx);
+
+/** Why an idea can't be added to the plan, in plain words, or null. */
+export function ideaOfferProblem(title: string, ctx?: Pick<FactContext, "offers" | "giveaway">): string | null {
+  const need = ideaNeedsOffer(title, ctx);
+  if (need === "giveaway") return "This idea is a giveaway. Set it up as a Giveaway campaign with the prize and how to enter first.";
+  if (need === "offer") return "This idea is an offer. Set the offer in a campaign or on the product first.";
+  return null;
+}
+
 /** Whether the context sets an offer (an offer word of any language, or a percentage). */
-export function offerBacked(ctx: FactContext): boolean {
+export function offerBacked(ctx: Pick<FactContext, "offers">): boolean {
   const t = asciiDigits(ctx.offers);
   return PERCENT.test(t) || allLanguageFacts().some((f) => !!wordHit(t, f.offers));
 }
 
-export type FactProblem = { kind: "offer" | "size" | "color"; text: string };
+export type FactProblem = { kind: "offer" | "size" | "color"; text: string; giveaway?: boolean };
 
 /** What one caption (in `lang`) says that the context doesn't back. */
 export function factProblems(text: string, lang: string, ctx: FactContext): FactProblem[] {
   const out: FactProblem[] = [];
   const f = languages.facts(lang);
-  if (!offerBacked(ctx)) {
+  const give = ctx.giveaway && giveawaySet(ctx.giveaway) ? ctx.giveaway : null;
+  // A giveaway word: only a giveaway the owner set backs it.
+  const gHit = !give && f ? wordHit(text, f.giveaways) : null;
+  if (gHit) out.push({ kind: "offer", text: gHit, giveaway: true });
+  if (!gHit && !offerBacked(ctx)) {
     let t = asciiDigits(text, [lang]);
     for (const n of f?.notOffers ?? []) t = t.replace(new RegExp(wordRe(n).source, "giu"), " ");
+    // With a giveaway set, its own words and details are facts: "free", "win", the prize, how to enter.
+    if (give) {
+      for (const w of [give.prize, give.howToEnter].map((x) => x.trim()).filter(Boolean)) t = t.split(new RegExp(esc(w), "giu")).join(" ");
+      for (const w of [...(f?.giveaways ?? []), ...(f?.giveawayOk ?? [])]) t = t.replace(new RegExp(wordRe(w).source, "giu"), " ");
+    }
     const pct = t.match(/\d+\s?[%٪﹪％]|[%٪﹪％]\s?\d+/u);
     const hit = pct?.[0] ?? (f ? wordHit(t, f.offers) : null);
     if (hit) out.push({ kind: "offer", text: hit });
@@ -188,7 +253,13 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
   const offer = found.find((p) => p.kind === "offer");
   out.push(
     offer
-      ? { label: "Only offers you set", status: "fail", note: `“${offer.text}” isn't an offer in your product or campaign. Remove it, or add the offer to the campaign first.`, fix: "offer", fixLabel: "Remove it" }
+      ? {
+          label: "Only offers you set",
+          status: "fail",
+          note: offer.giveaway ? `“${offer.text}”: this post has no giveaway set. Add the giveaway details (prize, how to enter, last day), or remove it.` : `“${offer.text}” isn't an offer in your product or campaign. Remove it, or add the offer to the campaign first.`,
+          fix: "offer",
+          fixLabel: "Remove it",
+        }
       : { label: "Only offers you set", status: "pass" },
   );
   if (ctx.product) {
@@ -203,3 +274,8 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
   }
   return out;
 }
+
+/** A post that announces a giveaway (its title or its campaign's name) but has no giveaway set: the AI doesn't write it
+ *  (it could never pass the offer rule); the owner adds the details first. */
+export const needsGiveawayDetails = (p: { title: string; campaignName?: string | null; giveaway?: Partial<Giveaway> | null }) =>
+  isGiveawayText([p.title, p.campaignName ?? ""].join(" · ")) && !giveawaySet(p.giveaway);

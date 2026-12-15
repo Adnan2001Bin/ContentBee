@@ -353,7 +353,9 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
       return sayHere(who, { text: `✏️ Here it is in ${lang.native}:\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
     }
     // A2: the typed change goes to the text engine as the person wrote it; parseInstruction's rules are the fallback.
-    const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms });
+    // A3 fix: "more professional" drops the emoji by code too (the model sometimes kept them).
+    const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
+    const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
     const cap = byAi ?? (ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), base));
     await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
     return sayHere(who, { text: `${ins.kind === "append" ? changeIntro([], false) : changeIntro(ins.steps, !!price)}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });

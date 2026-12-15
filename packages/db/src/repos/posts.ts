@@ -115,7 +115,8 @@ export async function restore(s: ScopedTx, id: string): Promise<PostRow | null> 
 export async function counts(s: ScopedTx): Promise<{ waiting: number; failed: number; publishing: number }> {
   const [r] = await s.tx
     .select({
-      waiting: sql<number>`count(*) filter (where ${posts.status} = 'review')::int`,
+      // The same definition as the approvals page (shared waitingForApproval): in review, no changes asked for.
+      waiting: sql<number>`count(*) filter (where ${posts.status} = 'review' and not ${posts.changesRequested})::int`,
       failed: sql<number>`count(*) filter (where ${posts.status} in ('failed', 'reconnect'))::int`,
       publishing: sql<number>`count(*) filter (where ${posts.status} = 'publishing')::int`,
     })

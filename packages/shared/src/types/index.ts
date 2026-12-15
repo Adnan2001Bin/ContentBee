@@ -207,7 +207,13 @@ export type ContentItem = {
   ai?: PostAi;
   /** (A3) The quality gate's latest review: the AI reviewer's checks, "needs a person" and why. */
   review?: PostReview;
+  /** (A3 fix) The giveaway the owner set for this post: only then may a caption announce a giveaway. */
+  giveaway?: Giveaway | null;
 };
+
+/** A giveaway the owner set (A3 browser-test fix, DECISIONS 2026-12-16): the prize, how people enter and the last day.
+ *  A giveaway is an offer: the planner never makes one up and the AI writes one only from these. */
+export type Giveaway = { prize: string; howToEnter: string; endsOn: string };
 
 export type PostVersion = { captions: Captions; hashtags: string[]; ratio: string };
 

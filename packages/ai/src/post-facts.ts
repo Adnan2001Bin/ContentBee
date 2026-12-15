@@ -5,7 +5,8 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
-import type { PostStatus } from "@contentbee/shared/types";
+import type { Giveaway, PostStatus } from "@contentbee/shared/types";
+import { giveawaySet } from "@contentbee/shared/rules/facts";
 import type { PostFacts, TextProduct } from "./agents/text";
 import { loadBrain } from "./brain";
 import { AiError } from "./types";
@@ -53,6 +54,9 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
       banned: d.banned,
       brandHashtags: d.hashtags,
       cta: d.ctas[0] ?? "",
+      ctas: d.ctas,
+      audience: d.audience,
+      giveaway: giveawaySet(r.giveaway as Giveaway | null) ? (r.giveaway as Giveaway) : null,
       languages: langs,
       platforms: r.versions.map((v) => v.platform as PlatformId).filter((p) => enabled.has(p)),
     },

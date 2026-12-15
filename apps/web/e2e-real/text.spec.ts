@@ -166,3 +166,22 @@ test("A3: the AI review shows after writing; Check with AI flags a claim the bus
     await testPost(page, "/v1/test/ai/delay", { ms: 0 });
   }
 });
+
+test("A3 fix: a giveaway post asks for its details; saved on the server, its words then pass the offer rule", async ({ page }) => {
+  await logIn(page, OWNER);
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["Tie-dye scarf giveaway"]}`);
+  const band = page.getByText("This is a giveaway post. Add the prize, how to enter and the last day below");
+  await expect(band).toBeVisible();
+  const gate = page.getByRole("region", { name: "Quality check" });
+  await expect(gate.getByRole("listitem").filter({ hasText: "Only offers you set" })).toContainText("no giveaway set");
+  const panel = page.getByRole("region", { name: "Giveaway details" });
+  await panel.getByLabel("Prize").fill("one Tie-dye Scarf");
+  await panel.getByLabel("How to enter").fill("tag a friend in the comments");
+  await panel.getByLabel("Last day to enter").fill("2026-04-20");
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect(band).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Giveaway details" }).getByLabel("Prize")).toHaveValue("one Tie-dye Scarf");
+  await expect(gate.getByRole("listitem").filter({ hasText: "Only offers you set" })).not.toContainText("no giveaway set");
+});

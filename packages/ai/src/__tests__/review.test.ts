@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { captionsHash, gateScore, needsPersonText } from "@contentbee/shared/rules/review";
 import type { CaptionSet, PostAi } from "@contentbee/shared/rules/captions";
-import { codeItems, fakeReviewAnswer, reviewTexts, toItems, type ReviewTarget } from "../agents/reviewer";
+import { chainMemo, codeItems, fakeReviewAnswer, memoryMemo, reviewTexts, toItems, type ReviewTarget } from "../agents/reviewer";
 import type { Meter } from "../meter";
 import { reviewOptions } from "../post-text";
 import { reviewAnswerSchema, reviewInput, reviewSystem } from "../prompts/review";
@@ -159,5 +159,64 @@ describe("the review prompt", () => {
     const fake = fakeReviewAnswer({ task: "post.review", model: "fast", system: "", input: [{ text: 'Angle (every caption should be about this): A post\n- id "c1": for X, should be in English (English)' }, { untrusted: "[unsafe] text", source: "caption c1" }], schema: reviewAnswerSchema(["c1"]), maxOutputTokens: 100 });
     expect(fake.captions.c1.safety.status).toBe("fail");
     expect(textOf({ task: "post.review", model: "fast", system: "", input: [{ text: "x" }], schema: reviewAnswerSchema(["c1"]), maxOutputTokens: 1 })).toContain("x");
+  });
+});
+
+/* A3 browser-test fixes (2026-12-16). */
+describe("the same caption keeps its verdict (verdict memo)", () => {
+  const targets: ReviewTarget[] = [
+    { key: "a", platform: "facebook", lang: "en", text: "Breezy Cotton Tunic. We love seeing your photos wearing it out in the sun!" },
+    { key: "b", platform: "facebook", lang: "en", text: "Breezy Cotton Tunic, light cotton for warm days. Shop now." },
+  ];
+  it("a caption already judged with the same facts is not sent again; only new captions are", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const memo = memoryMemo();
+    const first = await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, facts, targets, BRAIN, { memo });
+    const again = await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, facts, targets, BRAIN, { memo });
+    expect(fake.calls).toHaveLength(1);
+    expect(again.items.get("a")).toEqual(first.items.get("a"));
+    expect(again.items.get("b")).toEqual(first.items.get("b"));
+    const c: ReviewTarget = { key: "c", platform: "facebook", lang: "en", text: "Breezy Cotton Tunic for the weekend. Shop now." };
+    await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, facts, [...targets, c], BRAIN, { memo });
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[1].req.input.filter((p) => "untrusted" in p)).toHaveLength(1);
+  });
+  it("other facts (another angle) ask again; chained memos read the run's own first", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const run = memoryMemo();
+    const stored = memoryMemo();
+    const memo = chainMemo(run, stored);
+    await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, facts, targets, BRAIN, { memo });
+    await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, { ...facts, title: "Last chance: Breezy Cotton Tunic" }, targets, BRAIN, { memo });
+    expect(fake.calls).toHaveLength(2);
+    // A new run with the stored memo only: no call.
+    await reviewTexts({ provider: fake, meter: memMeter().meter }, ref, facts, targets, BRAIN, { memo: chainMemo(memoryMemo(), stored) });
+    expect(fake.calls).toHaveLength(2);
+  });
+});
+
+describe("angle intent and the audience", () => {
+  const g = { brain: BRAIN, recent: [] };
+  it("a last-chance post's best option has urgency; the one without fails the angle check", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const w = written({ en: set(["Breezy Cotton Tunic, light cotton in S, M and L. Shop now.", "Last chance this week: the Breezy Cotton Tunic, light cotton in S, M and L. Shop now."], 0), bn: set([BN_OK]) });
+    const r = await reviewOptions({ provider: fake, meter: memMeter().meter }, ref, { ...facts, title: "Last chance: Breezy Cotton Tunic" }, w, g, { now: NOW, tries: 1 });
+    expect(r.versions.facebook!.captions.en.best).toBe(1);
+  });
+  it("a caption that copies the brain's audience fails a code claims check", () => {
+    const items = codeItems({ key: "x", platform: "facebook", lang: "en", text: "For women 25–40 who like simple, comfortable style: the Breezy Cotton Tunic." }, [], "Women 25–40 who like simple, comfortable style");
+    expect(items.find((i) => i.kind === "claims")).toMatchObject({ status: "fail", note: expect.stringContaining("describes your customers") });
+    expect(codeItems({ key: "y", platform: "facebook", lang: "en", text: "Simple and comfortable: the Breezy Cotton Tunic." }, [], "Women 25–40 who like simple, comfortable style").some((i) => i.kind === "claims")).toBe(false);
+  });
+  it("the prompts say: angle intent incl. urgency, generic words and engagement calls to action are not claims, audience copy is", () => {
+    const sys = reviewSystem();
+    expect(sys).toMatch(/last-chance, final-call or countdown post must say plainly that time is running out/);
+    expect(sys).toMatch(/generic describing words .* in any language/);
+    expect(sys).toMatch(/tell us why you'd love it/);
+    expect(sys).toMatch(/Copying or paraphrasing the business brain's description of its customers/);
+    expect(sys).toMatch(/the same words get the same verdict/);
+    const withGive = reviewInput({ title: "Scarf giveaway", format: "image", pillar: "Community", campaign: null, product: null, giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-12-24" }, captions: [{ id: "c1", platform: "X", lang: "en" }], uiLanguage: "English" });
+    expect(withGive).toContain("Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: 2026-12-24.");
+    expect(reviewInput({ title: "A post", format: "image", pillar: "Community", campaign: null, product: null, captions: [{ id: "c1", platform: "X", lang: "en" }], uiLanguage: "English" })).toContain("No giveaway is set");
   });
 });

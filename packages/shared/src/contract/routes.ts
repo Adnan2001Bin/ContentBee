@@ -326,9 +326,9 @@ export const researchRoutes = [
   /** Runs this week's research again (stand-in; a job with live progress in Phase 4). */
   defineRoute({ id: "research.run", area: "research", method: "POST", path: "/v1/research/run", access: "edit", out: ResearchReportSchema, errors: [...U] }),
   /** "Use in plan" on a finding: adds or removes its idea post. Answers whether it is in the plan now. */
-  defineRoute({ id: "research.toggleFinding", area: "research", method: "POST", path: "/v1/research/findings/:id/plan", access: "edit", out: z.boolean(), errors: [...U, "not_found"] }),
+  defineRoute({ id: "research.toggleFinding", area: "research", method: "POST", path: "/v1/research/findings/:id/plan", access: "edit", out: z.boolean(), errors: [...U, "not_found", "invalid"] }),
   /** An idea chip of the top opportunity. */
-  defineRoute({ id: "research.toggleIdea", area: "research", method: "POST", path: "/v1/research/ideas/plan", access: "edit", in: ToggleIdeaInputSchema, out: z.boolean(), errors: [...U, "not_found"] }),
+  defineRoute({ id: "research.toggleIdea", area: "research", method: "POST", path: "/v1/research/ideas/plan", access: "edit", in: ToggleIdeaInputSchema, out: z.boolean(), errors: [...U, "not_found", "invalid"] }),
   /** Every idea of the top opportunity; answers how many were added. */
   defineRoute({ id: "research.addTopIdeas", area: "research", method: "POST", path: "/v1/research/top-ideas", access: "edit", out: z.number().int(), errors: [...U] }),
 ] as const;

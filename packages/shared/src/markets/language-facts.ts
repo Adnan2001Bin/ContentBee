@@ -1,5 +1,8 @@
 /* Words the quality gate's fact rules look for, per caption language (A3, specs/ai/architecture.md §10.2): offer words
-   ("free", "sale", "limited stock"...), colour words per basic colour, and the word for "sizes" in the simple version.
+   ("free", "sale", "limited stock"...), giveaway words (a giveaway is an offer the owner must set, with its prize, how to
+   enter and its end date), colour words per basic colour, and the simple version's templates ("Sizes", "One size", a
+   neutral call to action). Plus a few very common words, so code can tell two languages of the same script apart (an
+   option's reason must be in the interface language), and the phrases that point to "the link in bio".
    They come with the language registry like names and scripts do: a language a market pack adds brings its own list.
    The AI reviewer double-checks what a list can't see (a claim worded another way). Lowercase; matched as whole words
    (a short ending such as a plural or a gender ending is allowed, see `wordHit` in rules/facts.ts). */
@@ -17,17 +20,38 @@ export type LanguageFacts = {
   colors: Partial<Record<ColorKey, string[]>>;
   /** "Sizes" as the simple version writes it ("Sizes S–XL."). */
   sizes: string;
+  /** Words that announce a giveaway or a contest. They pass only when the owner set the giveaway (prize, how to enter,
+   *  end date); a set giveaway also backs `giveawayOk`. */
+  giveaways: string[];
+  /** Words a giveaway the owner set backs ("win", "prize", "free"...). */
+  giveawayOk: string[];
+  /** Very common short words of the language (articles, prepositions): tell languages of the same script apart. */
+  common: string[];
+  /** Phrases that send people to a link in the profile ("link in bio"): only for platforms where caption links can't be
+   *  clicked (manifest `text.linksClickable: false`). */
+  bioLink: string[];
+  /** The simple version: "One size." for a product that comes in one size (any language's `oneSizeWords` in its sizes),
+   *  and a neutral call to action when the brand's own are in another language or don't fit the platform. */
+  simple: { oneSize: string; cta: string };
+  /** How people write "one size" in this language (read in a product's sizes). */
+  oneSizeWords: string[];
 };
 
 const FACTS: Record<LanguageCode, LanguageFacts> = {
   en: {
-    offers: ["sale", "on sale", "discount", "discounted", "free", "freebie", "giveaway", "deal", "deals", "bogo", "buy one get one", "clearance", "promo", "promo code", "coupon", "voucher", "limited stock", "limited time", "limited offer", "only today", "today only", "last chance", "while stocks last", "half price", "special price", "cheapest", "free shipping", "free delivery", "price drop", "markdown"],
+    offers: ["sale", "on sale", "discount", "discounted", "free", "freebie", "deal", "deals", "bogo", "buy one get one", "clearance", "promo", "promo code", "coupon", "voucher", "limited stock", "limited time", "limited offer", "only today", "today only", "while stocks last", "half price", "special price", "cheapest", "free shipping", "free delivery", "price drop", "markdown"],
     notOffers: ["free size", "feel free", "free to", "hands-free", "stress-free", "worry-free", "carefree", "free time", "free spirit"],
     colors: {
       black: ["black"], white: ["white"], grey: ["grey", "gray", "charcoal"], red: ["red", "burgundy", "maroon"], pink: ["pink", "blush"], orange: ["orange"], yellow: ["yellow", "mustard"],
       green: ["green", "olive", "sage"], blue: ["blue", "navy", "denim"], purple: ["purple", "violet", "lilac", "lavender"], brown: ["brown", "tan", "chocolate", "camel"], beige: ["beige", "cream", "ivory", "nude"], gold: ["gold", "golden"], silver: ["silver"],
     },
     sizes: "Sizes",
+    giveaways: ["giveaway", "giveaways", "contest", "sweepstakes", "raffle", "enter to win", "chance to win", "win a", "win one"],
+    giveawayOk: ["free", "win", "wins", "winner", "winners", "prize", "prizes", "enter", "entry", "entries", "lucky"],
+    common: ["the", "and", "with", "for", "this", "that", "your", "you", "it", "is", "are", "of", "to", "in", "on", "a", "an", "its", "it's", "who", "what", "how"],
+    bioLink: ["link in bio", "link in our bio", "link in the bio", "link in profile", "bio link"],
+    simple: { oneSize: "One size.", cta: "Message us for details." },
+    oneSizeWords: ["one size", "one-size", "onesize", "free size", "os"],
   },
   es: {
     offers: ["oferta", "ofertas", "rebaja", "rebajas", "rebajado", "descuento", "descuentos", "gratis", "promoción", "promocion", "liquidación", "2x1", "cupón", "cupon", "envío gratis", "últimas unidades", "solo hoy", "tiempo limitado", "precio especial", "mitad de precio"],
@@ -37,24 +61,42 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       green: ["verde", "verdes", "oliva"], blue: ["azul", "azules", "marino"], purple: ["morado", "morada", "violeta", "lila"], brown: ["marrón", "marron", "café", "camel"], beige: ["beige", "crema", "marfil"], gold: ["dorado", "dorada"], silver: ["plateado", "plateada"],
     },
     sizes: "Tallas",
+    giveaways: ["sorteo", "sorteos", "concurso", "concursos", "participa para ganar", "gana un", "gana una"],
+    giveawayOk: ["gratis", "gana", "ganar", "ganador", "ganadora", "ganadores", "premio", "premios", "participa", "participar", "participación"],
+    common: ["el", "la", "los", "las", "y", "con", "para", "por", "que", "una", "un", "es", "del", "al", "tu", "su", "este", "esta", "lo", "se", "de", "en"],
+    bioLink: ["enlace en la bio", "link en la bio", "enlace en bio", "link en bio", "enlace en el perfil"],
+    simple: { oneSize: "Talla única.", cta: "Escríbenos para más detalles." },
+    oneSizeWords: ["talla única", "talla unica"],
   },
   fr: {
-    offers: ["promo", "promotion", "soldes", "réduction", "remise", "gratuit", "gratuite", "offert", "offerte", "bon plan", "code promo", "stock limité", "aujourd'hui seulement", "dernière chance", "prix spécial", "livraison gratuite", "prix cassé"],
+    offers: ["promo", "promotion", "soldes", "réduction", "remise", "gratuit", "gratuite", "offert", "offerte", "bon plan", "code promo", "stock limité", "aujourd'hui seulement", "prix spécial", "livraison gratuite", "prix cassé"],
     notOffers: [],
     colors: {
       black: ["noir", "noire"], white: ["blanc", "blanche"], grey: ["gris", "grise"], red: ["rouge", "bordeaux"], pink: ["rose"], orange: ["orange"], yellow: ["jaune", "moutarde"],
       green: ["vert", "verte", "kaki"], blue: ["bleu", "bleue", "marine"], purple: ["violet", "violette", "mauve", "lilas"], brown: ["marron", "brun", "brune", "camel"], beige: ["beige", "crème", "ivoire"], gold: ["doré", "dorée"], silver: ["argenté", "argentée"],
     },
     sizes: "Tailles",
+    giveaways: ["concours", "jeu concours", "tirage au sort", "à gagner", "a gagner"],
+    giveawayOk: ["gratuit", "gratuite", "offert", "offerte", "gagner", "gagnant", "gagnante", "lot", "participer", "participez"],
+    common: ["le", "la", "les", "et", "avec", "pour", "que", "une", "un", "est", "des", "du", "au", "ce", "cette", "votre", "vous", "de", "en"],
+    bioLink: ["lien en bio", "lien dans la bio", "lien dans notre bio"],
+    simple: { oneSize: "Taille unique.", cta: "Écrivez-nous pour en savoir plus." },
+    oneSizeWords: ["taille unique"],
   },
   de: {
-    offers: ["angebot", "sale", "rabatt", "reduziert", "gratis", "kostenlos", "gutschein", "aktion", "schnäppchen", "ausverkauf", "nur heute", "begrenzt", "letzte chance", "sonderpreis", "versandkostenfrei"],
+    offers: ["angebot", "sale", "rabatt", "reduziert", "gratis", "kostenlos", "gutschein", "aktion", "schnäppchen", "ausverkauf", "nur heute", "begrenzt", "sonderpreis", "versandkostenfrei"],
     notOffers: [],
     colors: {
       black: ["schwarz"], white: ["weiß", "weiss"], grey: ["grau"], red: ["rot", "bordeaux"], pink: ["rosa", "pink"], orange: ["orange"], yellow: ["gelb", "senf"],
       green: ["grün", "oliv"], blue: ["blau", "marineblau", "navy"], purple: ["lila", "violett", "flieder"], brown: ["braun", "camel"], beige: ["beige", "creme", "elfenbein"], gold: ["gold", "golden"], silver: ["silber", "silbern"],
     },
     sizes: "Größen",
+    giveaways: ["gewinnspiel", "verlosung", "wettbewerb", "zu gewinnen"],
+    giveawayOk: ["gratis", "kostenlos", "gewinnen", "gewinner", "gewinnerin", "preis", "teilnehmen", "mitmachen"],
+    common: ["der", "die", "das", "und", "mit", "für", "ist", "ein", "eine", "den", "dem", "zu", "im", "auf", "dein", "deine", "ihr", "sie", "von"],
+    bioLink: ["link in der bio", "link in bio", "link im profil"],
+    simple: { oneSize: "Einheitsgröße.", cta: "Schreib uns für mehr Infos." },
+    oneSizeWords: ["einheitsgröße", "einheitsgrösse"],
   },
   pt: {
     offers: ["promoção", "promocao", "oferta", "ofertas", "desconto", "descontos", "grátis", "gratis", "liquidação", "cupom", "cupão", "frete grátis", "só hoje", "últimas unidades", "preço especial", "tempo limitado"],
@@ -64,6 +106,12 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       green: ["verde", "oliva"], blue: ["azul", "marinho"], purple: ["roxo", "roxa", "lilás", "violeta"], brown: ["marrom", "castanho", "caramelo"], beige: ["bege", "creme", "marfim"], gold: ["dourado", "dourada"], silver: ["prateado", "prateada"],
     },
     sizes: "Tamanhos",
+    giveaways: ["sorteio", "sorteios", "concurso", "passatempo"],
+    giveawayOk: ["grátis", "gratis", "ganhar", "ganhe", "vencedor", "vencedora", "prémio", "prêmio", "participar", "participe"],
+    common: ["o", "a", "os", "as", "e", "com", "para", "por", "que", "uma", "um", "é", "do", "da", "no", "na", "seu", "sua", "de", "em"],
+    bioLink: ["link na bio", "link no perfil"],
+    simple: { oneSize: "Tamanho único.", cta: "Fale connosco para mais detalhes." },
+    oneSizeWords: ["tamanho único", "tamanho unico"],
   },
   it: {
     offers: ["offerta", "offerte", "sconto", "sconti", "scontato", "saldi", "gratis", "gratuito", "gratuita", "promozione", "coupon", "spedizione gratuita", "solo oggi", "ultimi pezzi", "prezzo speciale", "tempo limitato"],
@@ -73,15 +121,27 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       green: ["verde", "verdi", "oliva"], blue: ["blu", "azzurro", "azzurra"], purple: ["viola", "lilla"], brown: ["marrone", "cammello"], beige: ["beige", "crema", "avorio"], gold: ["oro", "dorato", "dorata"], silver: ["argento", "argentato", "argentata"],
     },
     sizes: "Taglie",
+    giveaways: ["giveaway", "concorso", "estrazione", "in palio"],
+    giveawayOk: ["gratis", "gratuito", "gratuita", "vincere", "vinci", "vincitore", "vincitrice", "premio", "partecipa", "partecipare"],
+    common: ["il", "lo", "la", "gli", "le", "e", "con", "per", "che", "una", "un", "è", "del", "della", "al", "tuo", "tua", "di", "in"],
+    bioLink: ["link in bio", "link nella bio"],
+    simple: { oneSize: "Taglia unica.", cta: "Scrivici per maggiori dettagli." },
+    oneSizeWords: ["taglia unica"],
   },
   nl: {
-    offers: ["aanbieding", "korting", "sale", "gratis", "uitverkoop", "actie", "kortingscode", "alleen vandaag", "op=op", "laatste kans", "speciale prijs", "gratis verzending"],
+    offers: ["aanbieding", "korting", "sale", "gratis", "uitverkoop", "actie", "kortingscode", "alleen vandaag", "op=op", "speciale prijs", "gratis verzending"],
     notOffers: [],
     colors: {
       black: ["zwart", "zwarte"], white: ["wit", "witte"], grey: ["grijs", "grijze"], red: ["rood", "rode"], pink: ["roze"], orange: ["oranje"], yellow: ["geel", "gele"],
       green: ["groen", "groene"], blue: ["blauw", "blauwe", "marineblauw"], purple: ["paars", "paarse", "lila"], brown: ["bruin", "bruine"], beige: ["beige", "crème"], gold: ["goud", "gouden"], silver: ["zilver", "zilveren"],
     },
     sizes: "Maten",
+    giveaways: ["winactie", "giveaway", "wedstrijd", "verloting", "maak kans"],
+    giveawayOk: ["gratis", "winnen", "win", "winnaar", "prijs", "meedoen", "doe mee"],
+    common: ["de", "het", "een", "en", "met", "voor", "van", "is", "dat", "die", "op", "in", "je", "jouw", "ons", "onze"],
+    bioLink: ["link in bio", "link in onze bio"],
+    simple: { oneSize: "One size.", cta: "Stuur ons een bericht voor meer info." },
+    oneSizeWords: ["one size", "één maat", "een maat"],
   },
   bn: {
     offers: ["ডিসকাউন্ট", "অফার", "ফ্রি", "বিনামূল্যে", "সেল", "কুপন", "সীমিত সময়", "শুধু আজ", "বিশেষ মূল্য", "ফ্রি ডেলিভারি"],
@@ -91,6 +151,12 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       green: ["সবুজ"], blue: ["নীল"], purple: ["বেগুনি"], brown: ["বাদামি"], beige: ["ঘিয়া"], gold: ["সোনালি"], silver: ["রুপালি"],
     },
     sizes: "সাইজ",
+    giveaways: ["গিভঅ্যাওয়ে", "প্রতিযোগিতা", "লটারি"],
+    giveawayOk: ["ফ্রি", "বিনামূল্যে", "জিতুন", "জিতে", "বিজয়ী", "পুরস্কার", "অংশ নিন"],
+    common: [],
+    bioLink: ["বায়োতে লিংক", "বায়োর লিংক"],
+    simple: { oneSize: "ফ্রি সাইজ।", cta: "বিস্তারিত জানতে মেসেজ করুন।" },
+    oneSizeWords: ["ফ্রি সাইজ", "ওয়ান সাইজ"],
   },
 };
 

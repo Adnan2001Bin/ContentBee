@@ -2,13 +2,13 @@
    share: idea posts, the best free hour, "generate next week", campaign slot filling, studio starts and the quality
    gate for every platform of a post. No I/O and no fixtures: callers pass the workspace, products and posts. */
 import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
-import type { Campaign, Captions, ContentItem, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
+import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
 import { holidaysBetween } from "../markets/holidays";
 import { bestHour, daysBetween, mondayIndex, proposeSequence, type CampaignType, type ProposedPost } from "./campaign-plan";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
-import { factContext } from "./facts";
+import { factContext, giveawayProblem, plannable } from "./facts";
 import { addDays, weekDates } from "./region";
 import { versionFor } from "./studio";
 import { isOutOfStock, promotable } from "./brand-kit";
@@ -105,7 +105,7 @@ export function combinedGrid(grids: Partial<Record<PlatformId, number[][]>>): nu
   return Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => all.reduce((s, g) => s + (g[d]?.[h] ?? 0), 0) / all.length));
 }
 
-export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null };
+export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null };
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
@@ -123,6 +123,7 @@ export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatf
     changesRequested: false,
     captions: Object.fromEntries(captionLanguages.map((l) => [l, ""])) as Captions,
     metrics: null,
+    ...(p.giveaway ? { giveaway: p.giveaway } : {}),
   };
 }
 
@@ -144,6 +145,8 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
     const product = stock.length ? stock[(idx + made.length) % stock.length] : null;
     const pillar = pillars[idx % pillars.length];
     const title = product ? (pillar === "Styling" ? `3 ways to wear the ${product.name}` : `${product.name}: ${pillar.toLowerCase()} post`) : `${pillar} post`;
+    // A3 fix: never an offer or a giveaway nobody set (a product's name could read like one).
+    if (!plannable(title)) return;
     made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar });
   });
   return made;
@@ -178,7 +181,13 @@ export type CampaignInput = {
   productIds: string[];
   platforms: PlatformId[];
   notes?: string;
+  /** (A3 fix) A Giveaway campaign: the prize and how people enter (the last day is the campaign's end). */
+  giveaway?: { prize: string; howToEnter: string };
 };
+
+/** The giveaway a campaign's posts carry: a Giveaway campaign's prize and how to enter, ending on its last day. */
+export const campaignGiveaway = (input: Pick<CampaignInput, "type" | "giveaway" | "end">): Giveaway | null =>
+  input.type === "Giveaway" && input.giveaway ? { prize: input.giveaway.prize.trim(), howToEnter: input.giveaway.howToEnter.trim(), endsOn: input.end } : null;
 
 /** What's wrong with a new campaign, or null. */
 export function campaignProblem(input: CampaignInput, today: string, enabled: PlatformId[]): string | null {
@@ -188,6 +197,11 @@ export function campaignProblem(input: CampaignInput, today: string, enabled: Pl
   if (!input.productIds.length) return "Pick at least one product.";
   if (!input.platforms.length) return "Pick at least one platform.";
   if (input.platforms.some((p) => !enabled.includes(p))) return "One of these platforms isn't available yet.";
+  // A3 fix: a giveaway is an offer the owner sets: the prize and how to enter, before any post is planned.
+  if (input.type === "Giveaway") {
+    const g = giveawayProblem({ prize: input.giveaway?.prize, howToEnter: input.giveaway?.howToEnter, endsOn: input.end });
+    if (g) return `A giveaway needs its details: ${g.charAt(0).toLowerCase()}${g.slice(1)}`;
+  }
   return null;
 }
 
@@ -197,7 +211,8 @@ export const inStock = (ids: string[], products: Pick<Product, "id" | "name" | "
 
 /** The idea posts of a new campaign (the owner may have removed or reordered proposals). */
 export function campaignIdeas(input: CampaignInput, campaignId: string, plan: ProposedPost[]): IdeaSpec[] {
-  return plan.map((p) => ({ title: p.title, at: `${p.date}T${pad(p.hour)}:00`, productId: p.productId, format: p.format, platforms: input.platforms, campaignId, step: p.step, pillar: "Campaign" }));
+  const giveaway = campaignGiveaway(input);
+  return plan.map((p) => ({ title: p.title, at: `${p.date}T${pad(p.hour)}:00`, productId: p.productId, format: p.format, platforms: input.platforms, campaignId, step: p.step, pillar: "Campaign", ...(giveaway ? { giveaway } : {}) }));
 }
 
 /** "Fill empty slots with AI": an idea for every sequence slot that has no post yet. */
@@ -207,6 +222,8 @@ export function fillSlotIdeas(
   products: Pick<Product, "id" | "name" | "stock">[],
   today: string,
   grid?: number[][],
+  /** (A3 fix) The giveaway the campaign's other posts carry, if any: new slots get it too. */
+  giveaway?: Giveaway | null,
 ): IdeaSpec[] {
   const plan = proposeSequence({ type: "Something else", name: c.name, start: c.start, end: c.end, products: inStock(c.productIds, products) }, grid);
   const used = new Map<string, number>();
@@ -220,8 +237,12 @@ export function fillSlotIdeas(
     if (date <= today) date = addDays(today, 1 + made.length);
     const product = plan[i % plan.length]?.productId ?? null;
     const name = products.find((p) => p.id === product)?.name ?? c.name;
+    const title = step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`;
+    // A3 fix: a slot that would announce a giveaway or an offer nobody set stays empty.
+    if (!plannable(title, { offers: [c.name, step].join(" · "), giveaway })) return;
     made.push({
-      title: step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`,
+      title,
+      ...(giveaway ? { giveaway } : {}),
       at: `${date}T${pad(bestHour(grid, date))}:00`,
       productId: product,
       format: step === "Showcase" ? "carousel" : "story",
@@ -271,11 +292,11 @@ export const photoOf = (media?: { width?: number; height?: number }[]) => {
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"] },
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"] },
   ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
-  const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null);
+  const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null, p.giveaway ?? null);
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = versionFor(p, m, ws.brand.hashtags);
@@ -290,4 +311,20 @@ export function submitProblem(gate: { platform: PlatformId; checks: GateCheck[] 
   if (fails.length) return `Fix ${fails.length === 1 ? "1 problem" : `${fails.length} problems`} first: ${fails.join("; ")}.`;
   if (!Object.values(captions).some((c) => c?.trim())) return "Write a caption first.";
   return null;
+}
+
+/* ---------- approvals (A3 browser-test fix: one definition everywhere) ---------- */
+
+/** A post waits for approval: in review with no changes asked for. The sidebar count, the approvals page and Telegram use
+ *  this one definition, so they always agree (past-due posts included). */
+export const waitingForApproval = (p: Pick<ContentItem, "status" | "changesRequested">) => p.status === "review" && !p.changesRequested;
+
+/** A post waiting for approval whose time has already passed: it can't go out as planned, so a person picks a new time. */
+export const approvalTimePassed = (p: Pick<ContentItem, "status" | "scheduledAt">, nowWall: WallTime) => p.status === "review" && p.scheduledAt < nowWall;
+
+/** What the editor says after "Send for approval": the post went for approval, or Autopilot scheduled it by itself. */
+export function submitOutcome(p: Pick<ContentItem, "status" | "scheduledAt">, when: (at: WallTime) => string): { title: string; description: string; scheduled: boolean } {
+  if (p.status === "scheduled" || p.status === "approved")
+    return { title: "Scheduled by Autopilot", description: `It passed your rules, so it goes out ${when(p.scheduledAt)} without an approval.`, scheduled: true };
+  return { title: "Sent for approval", description: "It's in your approvals inbox and on Telegram.", scheduled: false };
 }

@@ -13,7 +13,8 @@ import type { PlatformId, PlatformManifest } from "../platforms/types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { rewrite } from "./studio";
-import { allowedSizes, asciiDigits, PERCENT, sizesIn } from "./facts";
+import { allowedSizes, asciiDigits, isOfferText, PERCENT, sizesIn, wordHit } from "./facts";
+import { allLanguageFacts } from "../markets/language-facts";
 import type { CapScope } from "./ai";
 
 /** One caption the AI offered (code-checked). `text` is what goes in the caption box. */
@@ -157,27 +158,59 @@ export type StandInPost = {
   title: string;
   product: { name: string; sizes: string; names?: Partial<Record<string, string>>; tags?: string[]; category?: string } | null;
   money: string | null;
-  /** The brand's call to action (written in the default language). */
+  /** The brand's first call to action (written in the default language). */
   cta: string;
+  /** (A3 fix) All the brand's calls to action: each platform gets the first that fits it (`ctasFor`). */
+  ctas?: string[];
 };
 
-/** The rule-based caption from the facts. In another caption language (`lang` not the default) it uses the product's
- *  name in that language when the owner gave one and the language's word for "sizes" (language registry); the call to
- *  action is left out there, because the brand wrote it in the default language. */
-export function simpleCaption(p: StandInPost, lang?: string, defaultLanguage?: string): string {
+/** The brand's calls to action that fit a platform (A3 fix after the browser test): one that sends people to "the link in
+ *  bio" only where caption links can't be clicked (manifest `text.linksClickable`), and never one that announces an
+ *  offer (an offer goes in a campaign). The phrases come from the language registry. */
+export function ctasFor(ctas: string[], m: Pick<PlatformManifest, "text"> | null | undefined): string[] {
+  const bio = allLanguageFacts().flatMap((f) => f.bioLink);
+  return ctas.map((c) => c.trim()).filter((c) => c && !isOfferText(c) && (!m || !m.text.linksClickable || !wordHit(c, bio)));
+}
+
+const isOneSize = (sizes: string) => {
+  const t = sizes.trim().toLowerCase().replace(/[.\s]+$/, "");
+  return allLanguageFacts().some((f) => f.oneSizeWords.some((w) => t === w));
+};
+/** A size list ("S, M", "S–XL", "36–42"), not words. */
+const isSizeList = (sizes: string) => sizesIn(sizes.toUpperCase()).length > 0 || /\d/.test(sizes);
+
+/** The sizes sentence of the simple version in `lang`: "Sizes S–XL." with the registry's word, the language's "One size."
+ *  for a one-size product, the owner's own words in the default language; nothing when the language has no template
+ *  (never an English word in another language). */
+function sizesLine(sizes: string, lang: string | undefined, isDefault: boolean): string {
+  const s = sizes.trim();
+  if (!s) return "";
+  const f = lang ? languages.facts(lang) : null;
+  if (isOneSize(s)) return f?.simple.oneSize ?? (isDefault ? `${upper(s)}.` : "");
+  if (isSizeList(s)) return f ? `${f.sizes} ${s}.` : isDefault ? `${s}.` : "";
+  return isDefault ? `${upper(s)}.` : "";
+}
+const upper = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** The rule-based caption from the facts. In the default language the call to action is the brand's first that fits the
+ *  platform (`m`); in another caption language (the brand wrote its own in the default language) the language's neutral
+ *  call to action from the registry, with the product's name in that language when the owner gave one. A language with
+ *  no template leaves that part out. */
+export function simpleCaption(p: StandInPost, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): string {
   const other = !!lang && !!defaultLanguage && lang !== defaultLanguage;
-  if (!other) {
-    if (p.product) return [`${p.product.name} ✨`, p.product.sizes ? `Sizes ${p.product.sizes}.` : "", p.money ? `${p.money}.` : "", p.cta].filter(Boolean).join(" ");
-    return `${p.title} ✨ ${p.cta}`.trim();
-  }
-  const sizes = languages.facts(lang!)?.sizes ?? "Sizes";
-  if (p.product) return [`${p.product.names?.[lang!]?.trim() || p.product.name} ✨`, p.product.sizes ? `${sizes} ${p.product.sizes}.` : "", p.money ? `${p.money}.` : ""].filter(Boolean).join(" ");
-  return `${p.title} ✨`;
+  // No language given (older callers): the default language, else the interface language, from the registry.
+  const code = lang ?? defaultLanguage ?? languages.uiLanguages()[0]?.code ?? "";
+  const f = code ? languages.facts(code) : null;
+  const brand = ctasFor(p.ctas?.length ? p.ctas : [p.cta], m)[0];
+  const cta = other ? (f?.simple.cta ?? "") : (brand ?? f?.simple.cta ?? "");
+  const name = other ? p.product?.names?.[lang!]?.trim() || p.product?.name : p.product?.name;
+  if (p.product) return [`${name} ✨`, sizesLine(p.product.sizes, code || undefined, !other), p.money ? `${p.money}.` : "", cta].filter(Boolean).join(" ");
+  return [`${p.title} ✨`, cta].filter(Boolean).join(" ").trim();
 }
 
 /** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. */
-export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string): CaptionSet {
-  const base = simpleCaption(p, lang, defaultLanguage);
+export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): CaptionSet {
+  const base = simpleCaption(p, lang, defaultLanguage, m);
   const texts = [base, rewrite(base, "pro", { price: p.money, region }), rewrite(base, "emoji", { price: p.money, region })];
   const options = [...new Set(texts)].map((text) => ({ text, reason: "Simple version from your product facts." }));
   return { options, best: 0 };
@@ -196,7 +229,7 @@ export function simplePostAi(
   meta: { at: string; fallback: AiFallback | null; capScope?: CapScope | null; runId?: string | null },
 ): PostAi {
   const langs = [...new Set([p.defaultLanguage, ...(p.languages ?? [])])];
-  const sets = Object.fromEntries(langs.map((l) => [l, simpleOptions(p, region, l, p.defaultLanguage)]));
+  const sets = (id: PlatformId) => Object.fromEntries(langs.map((l) => [l, simpleOptions(p, region, l, p.defaultLanguage, manifest(id))]));
   return {
     runId: meta.runId ?? null,
     promptVersion: "stand-in",
@@ -206,7 +239,7 @@ export function simplePostAi(
     fallback: meta.fallback,
     ...(meta.fallback === "cap" && meta.capScope ? { capScope: meta.capScope } : {}),
     fixes: [],
-    versions: Object.fromEntries(p.platforms.map((id) => [id, { hashtags: simpleHashtags(p, p.brandHashtags, manifest(id)), captions: { ...sets } }])),
+    versions: Object.fromEntries(p.platforms.map((id) => [id, { hashtags: simpleHashtags(p, p.brandHashtags, manifest(id)), captions: sets(id) }])),
   };
 }
 
@@ -250,4 +283,30 @@ export function scriptsOf(text: string): Set<string> {
     out.add(SCRIPTS.find((x) => x.re.test(ch))?.name ?? "Other");
   }
   return out;
+}
+
+/** Which caption language a text reads as, by the registry's very common words (articles, prepositions): the language
+ *  with the most hits, or null when none has at least two (too short to tell). Used where the script alone can't tell
+ *  (English and Spanish are both Latin). */
+export function likelyLanguage(text: string): string | null {
+  const words = text.toLowerCase().match(/[\p{L}\p{M}'’]+/gu) ?? [];
+  let best: { code: string; n: number } | null = null;
+  for (const l of languages.list()) {
+    const common = languages.facts(l.code)?.common;
+    if (!common?.length) continue;
+    const set = new Set(common);
+    const n = words.filter((w) => set.has(w)).length;
+    if (n >= 2 && (!best || n > best.n)) best = { code: l.code, n };
+  }
+  return best?.code ?? null;
+}
+
+/** (A3 fix) A reason for the owner must be in the interface language: not in another script, and not plainly in another
+ *  language of the same script (the browser test saw Spanish reasons under Spanish captions). */
+export function inInterfaceLanguage(text: string, ui: string): boolean {
+  const want = scriptsOf(languages.has(ui) ? languages.get(ui).native : ui);
+  const got = scriptsOf(text);
+  if (got.size && want.size && ![...got].some((x) => want.has(x))) return false;
+  const lang = likelyLanguage(text);
+  return !lang || lang === ui || !languages.facts(ui)?.common.length;
 }

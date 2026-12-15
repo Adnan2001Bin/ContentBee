@@ -434,6 +434,8 @@ export type _DraftOk = Assignable<OnboardingDraft, z.infer<typeof OnboardingDraf
    B6: posts, planning, campaigns, research, approvals, automation, video, clock
    ===================================================================================== */
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-04-06");
+/** (A3 fix) A giveaway the owner set on a post. */
+export const GiveawaySchema = z.object({ prize: z.string().max(200), howToEnter: z.string().max(500), endsOn: DateOnly }).strict();
 const FormatSchema = z.enum(FORMATS);
 const PostStatusSchema = z.enum(POST_STATUSES);
 const StepSchema = z.enum(["Teaser", "Launch", "Showcase", "Reminder", "Last chance"]);
@@ -503,6 +505,7 @@ export const ContentItemSchema = z.object({
   version: z.number().int().optional(),
   ai: PostAiSchema.optional(),
   review: PostReviewSchema.optional(),
+  giveaway: GiveawaySchema.nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -539,6 +542,8 @@ export const PostDraftSchema = z
     versions: z.partialRecord(PlatformIdSchema, VersionInput),
     scheduledAt: WallTimeSchema,
     media: z.array(z.uuid()).max(10).optional(),
+    /** (A3 fix) The giveaway the owner set (null = none; missing = unchanged). */
+    giveaway: GiveawaySchema.nullable().optional(),
   })
   .strict();
 export const CreatePostInputSchema = z
@@ -590,6 +595,8 @@ export const CampaignInputSchema = z
     productIds: z.array(z.uuid()).max(50),
     platforms: z.array(PlatformIdSchema).max(20),
     notes: z.string().max(2000).optional(),
+    /** (A3 fix) A Giveaway campaign's prize and how to enter (the last day is the campaign's end). */
+    giveaway: z.object({ prize: z.string().max(200), howToEnter: z.string().max(500) }).strict().optional(),
   })
   .strict();
 export const ProposedPostSchema = z.object({ step: StepSchema, date: DateOnly, hour: z.number().int().min(0).max(23), productId: z.string().nullable(), title: z.string().max(200), format: FormatSchema });

@@ -4,7 +4,7 @@
    platform (the real score, the AI reviewer's verdict) and otherwise sends it to a person with a notice. */
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { FakeClock } from "@contentbee/config";
-import { auditRepo, postsRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { auditRepo, notificationsRepo, postsRepo, prefsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { automationRules, workspacePlatformModes } from "@contentbee/db/schema";
 import type { PostReview } from "@contentbee/shared/rules/review";
@@ -12,6 +12,7 @@ import { runQueued, startJob } from "../jobs";
 import { fakeCaptionAnswer } from "../agents/text";
 import { fromKeyed, toKeyed } from "../prompts/caption";
 import { prewriteSweep } from "../prewrite";
+import { REVIEW_PROMPT_VERSION } from "../prompts/review";
 import { FakeLlm, textOf, type FakeHandler } from "../providers/fake";
 import { fakeHandlers } from "../runtime";
 import { fakeAi } from "../testing";
@@ -60,7 +61,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
     expect(w.fake.calls.map((c) => c.task)).toEqual(["post.generate", "post.review"]);
     const q = await w.quality();
     const review = q.review as PostReview;
-    expect(review).toMatchObject({ by: "ai", needsPerson: false, tries: 1, promptVersion: "review-1" });
+    expect(review).toMatchObject({ by: "ai", needsPerson: false, tries: 1, promptVersion: REVIEW_PROMPT_VERSION });
     expect(q.needsPerson).toBe(false);
     const r = (await w.read())!;
     expect(r.status).toBe("draft");
@@ -115,6 +116,34 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
     expect(w.notices).toEqual([{ kind: "approval_waiting", postId: w.post.id }]);
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
     expect(audit.find((a) => a.action === "post.submitted")?.detail).toMatchObject({ what: expect.stringMatching(/Needs a person/) });
+  });
+
+  it("(A3 fix) the held post also leaves an in-app notice for each member who may approve and keeps that alert on", async () => {
+    const w = await world({ bad: 5, autopilot: ["facebook", "instagram"], minScore: 0 });
+    const approver = await makeMember(db.db, w.ws.id, "approver");
+    const editor = await makeMember(db.db, w.ws.id, "editor");
+    const quiet = await makeMember(db.db, w.ws.id, "approver");
+    await withWorkspace(db.db, w.ws.id, (s) => prefsRepo.upsert(s, quiet.id, { notify: { approval_waiting: { inapp: false } } }));
+    await prewriteSweep(w.ai, db.db);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const rows = await withWorkspace(db.db, w.ws.id, async (s) => (await Promise.all([w.owner, approver, editor, quiet].map((m) => notificationsRepo.list(s, 50, m.id)))).flat());
+    const mine = rows.filter((n) => n.kind === "approval_waiting" && n.memberId);
+    expect(mine.map((n) => n.memberId).sort()).toEqual([w.owner.id, approver.id].sort());
+    expect(mine.some((n) => n.memberId === editor.id || n.memberId === quiet.id)).toBe(false);
+    expect(mine[0].text).toMatch(/Autopilot needs your approval/);
+  });
+
+  it("(A3 fix) a giveaway post without its details is not written (the owner adds them first)", async () => {
+    const w = await world();
+    await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { title: "Tie-dye scarf giveaway" }));
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["failed"]);
+    expect(w.fake.calls).toHaveLength(0);
+    await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-04-10" } }));
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, `${w.post.id}:2`);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const gen = w.fake.calls.find((c) => c.task === "post.generate")!;
+    expect(textOf(gen.req)).toContain("Giveaway set by the business (facts): prize: a scarf");
   });
 
   it("when the reviewer is down, AI text is never auto-approved: it waits for a person with code's checks only", async () => {

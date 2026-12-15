@@ -6,10 +6,12 @@
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, pickHashtags, scriptsOf, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, ctasFor, inInterfaceLanguage, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
-import { keepParagraphs } from "@contentbee/shared/rules/studio";
+import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
+import { factContext, offerBacked } from "@contentbee/shared/rules/facts";
+import type { Giveaway } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
 import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
@@ -31,6 +33,13 @@ export type PostFacts = {
   banned: string[];
   brandHashtags: string[];
   cta: string;
+  /** (A3 fix) All the brand's calls to action (each platform gets the ones that fit it, `ctasFor`). */
+  ctas?: string[];
+  /** (A3 fix) The brain's customer description: context for the writer, never caption text (the reviewer's code
+   *  check flags a caption that copies it). */
+  audience?: string;
+  /** (A3 fix) The giveaway the owner set on the post: its prize, how to enter and last day are facts. */
+  giveaway?: Giveaway | null;
   /** Caption languages, the default first. */
   languages: string[];
   platforms: PlatformId[];
@@ -54,10 +63,9 @@ export const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.li
 
 /** Code decides: a reason is for the owner, in the interface language. One written in another script (the caption's
  *  language) is dropped rather than shown; the option itself stays. */
-function reasonIn(reason: string, uiScripts: Set<string>): string {
+function reasonIn(reason: string, ui: string): string {
   const r = reason.trim().slice(0, 200);
-  const got = scriptsOf(r);
-  return got.size && uiScripts.size && ![...got].some((x) => uiScripts.has(x)) ? "" : r;
+  return inInterfaceLanguage(r, ui) ? r : "";
 }
 
 export type WrittenCaptions = { versions: PostAi["versions"]; fixes: string[]; model: string; provider: string };
@@ -86,7 +94,9 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           brief: f.brief,
           campaign: f.campaign,
           product: f.product ? { name: f.product.name, names: f.product.names, facts: productFacts(f.product), price: money } : null,
-          platforms: manifests.map((m) => ({ manifest: m, hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
+          giveaway: f.giveaway ?? null,
+          offerSet: offerBacked(factContext(f.product, f.campaign, f.campaign?.step ?? null)),
+          platforms: manifests.map((m) => ({ manifest: m, ctas: ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
           languages: f.languages,
           uiLanguage: uiLanguage(),
         }),
@@ -96,7 +106,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
       // The reviewer's reasons quote caption text, so they travel as data (never as instructions).
       ...(opts.feedback?.length ? [{ text: FEEDBACK_INTRO }, { untrusted: feedbackText(opts.feedback), source: "the quality reviewer's reasons" }] : []),
     ],
-    schema: captionAnswerSchema(f.platforms, f.languages),
+    schema: captionAnswerSchema(f.platforms, f.languages, uiLanguage()),
     maxOutputTokens: captionMaxTokens(f.platforms.length, f.languages.length),
   });
   const { versions, fixes } = checkAnswer(fromKeyed(res.value as KeyedCaptionAnswer), f);
@@ -115,8 +125,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
   const facts = captionFacts(f);
   const fixes = new Set<string>();
   const ui = uiLanguage();
-  const uiScripts = scriptsOf(languages.has(ui) ? languages.get(ui).native : ui);
-  const versions: PostAi["versions"] = {};
+    const versions: PostAi["versions"] = {};
   const norm = (x: string) => x.trim().toLowerCase();
   for (const id of f.platforms) {
     const m = registry.manifest(id);
@@ -129,7 +138,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       (al?.options ?? []).slice(0, 3).forEach((o, i) => {
         const c = checkCaption(captionText(o), facts, { max: m.text.maxCaption, hashtags, money });
         c.fixes.forEach((x) => fixes.add(x));
-        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, uiScripts), from: i });
+        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, ui), from: i });
       });
       if (kept.length) {
         const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
@@ -137,7 +146,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       } else {
         // A3: the simple version in that language (product name in the language, the registry's word for sizes), so no
         // caption language is left empty; never a copy of the default text.
-        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta }, f.region, lang, f.languages[0]);
+        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta, ctas: f.ctas }, f.region, lang, f.languages[0], m);
         fixes.add(lang === f.languages[0] ? `No usable ${m.name} caption came back, so a simple version is used.` : `No usable ${languages.has(lang) ? languages.get(lang).name : lang} caption came back for ${m.name}, so a simple version is used.`);
       }
     }
@@ -158,6 +167,8 @@ export type EditInput = {
   instruction?: string;
   /** The language of the result. */
   lang: string;
+  /** (A3 fix) A typed change that asks for a calmer, more professional text: code drops the emoji afterwards too. */
+  calmer?: boolean;
   /** The tightest limit of the post's platforms (caption plus hashtags). */
   max: number;
   hashtags?: string[];
@@ -187,7 +198,9 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
     maxOutputTokens: rewriteMaxTokens,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
-  const raw = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
+  // A3 fix: "More professional" drops emoji and exclamation marks by code (the model sometimes keeps them).
+  const raw0 = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
+  const raw = e.kind === "pro" || e.calmer ? calmer(raw0) : raw0;
   // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
   const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });

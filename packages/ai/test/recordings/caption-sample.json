@@ -1,36 +1,36 @@
 {
-  "key": "post.generate@caption-3:a7f11c078f13ba516deea157",
+  "key": "post.generate@caption-4:540aa852c55e283eb68c8c56",
   "task": "post.generate",
-  "promptVersion": "caption-3",
+  "promptVersion": "caption-4",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
     "versions": {
       "facebook": {
         "hashtags": [
-          "summerfashion",
-          "cottontops"
+          "cottontunic",
+          "summerstyle"
         ],
         "languages": {
           "en": {
             "options": [
               {
-                "hook": "Looking for something light for your weekend?",
-                "body": "The Breezy Cotton Tunic has a relaxed fit and soft cotton that feels good all day. Available in white, sizes S, M and L. Price: $54.",
-                "cta": "Message us to order",
-                "reason": "Opens with a question about comfortable weekend clothes."
-              },
-              {
-                "hook": "Light cotton, easy comfort.",
-                "body": "Our Breezy Cotton Tunic is made for warm days, with a relaxed fit that moves with you. It is priced at $54.",
+                "hook": "Your weekend just got a little breezier.",
+                "body": "The Breezy Cotton Tunic is a light cotton tunic with a relaxed fit, made for slow Saturdays. Sizes S, M and L, $54.",
                 "cta": "Shop now",
-                "reason": "Leads with the product's main benefit in a short, simple line."
+                "reason": "A calm weekend image gives readers an easy reason to picture the tunic in their own plans."
               },
               {
-                "hook": "Coffee, errands, a slow Saturday morning.",
-                "body": "Slip into the white Breezy Cotton Tunic and let the airy cotton keep you cool. Sizes S, M and L for $54.",
-                "cta": "Message us to order",
-                "reason": "Shows the tunic in an everyday weekend moment."
+                "hook": "What is on your weekend plan?",
+                "body": "Wear the Breezy Cotton Tunic with jeans for brunch or on its own for a walk. It is light cotton with a relaxed fit, $54.",
+                "cta": "Shop now",
+                "reason": "A question invites replies and shows two simple ways to wear the product."
+              },
+              {
+                "hook": "Pack light, dress easy.",
+                "body": "This weekend, the Breezy Cotton Tunic is ready for errands, coffee and time outdoors. Cotton with a relaxed fit, $54.",
+                "cta": "Shop now",
+                "reason": "A short practical scene shows how the product fits a busy weekend without any extra claims."
               }
             ],
             "best": 0
@@ -38,22 +38,22 @@
           "bn": {
             "options": [
               {
-                "hook": "এই উইকেন্ডে হালকা আর আরামদায়ক কিছু চান?",
-                "body": "ব্রিজি কটন টিউনিক নরম কটনে তৈরি, রিল্যাক্সড ফিট। সাদা রঙে পাওয়া যাচ্ছে, সাইজ S, M ও L। দাম $54।",
-                "cta": "অর্ডার করতে মেসেজ করুন",
-                "reason": "Opens with a question about comfortable weekend clothes."
-              },
-              {
-                "hook": "হালকা কটন, সহজ আরাম।",
-                "body": "ব্রিজি কটন টিউনিক গরমের দিনের জন্য হালকা আর আরামদায়ক। দাম $54।",
+                "hook": "আপনার সপ্তাহান্তটা একটু বেশি হালকা হোক।",
+                "body": "ব্রিজি কটন টিউনিক হালকা কটনে তৈরি, আর এর রিল্যাক্সড ফিট সারাদিনের আরামের জন্য দারুণ। S, M ও L সাইজে পাওয়া যাচ্ছে, দাম $54।",
                 "cta": "এখনই কিনুন",
-                "reason": "Leads with the product's main benefit in a short, simple line."
+                "reason": "A calm weekend image gives readers an easy reason to picture the tunic in their own plans."
               },
               {
-                "hook": "কফি, কাজকর্ম, ধীর সকালবেলা।",
-                "body": "সাদা ব্রিজি কটন টিউনিক পরে নিজেকে হালকা আর স্বস্তিতে রাখুন। S, M ও L সাইজে, দাম $54।",
-                "cta": "অর্ডার করতে মেসেজ করুন",
-                "reason": "Shows the tunic in an everyday weekend moment."
+                "hook": "এই সপ্তাহান্তে কী পরবেন ভাবছেন?",
+                "body": "ব্রিজি কটন টিউনিক জিন্সের সাথে ব্রাঞ্চে যান, অথবা একা পরে হাঁটতে বেরোন। দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "A question invites replies and shows two simple ways to wear the product."
+              },
+              {
+                "hook": "কম ঝামেলায় সুন্দর থাকুন।",
+                "body": "হালকা কটনের এই টিউনিক গরমের দিনে আরামদায়ক, আর সপ্তাহান্তের ছোট কাজে সহজেই মানিয়ে যায়। ব্রিজি কটন টিউনিক, $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "A short practical scene shows how the product fits a busy weekend without any extra claims."
               }
             ],
             "best": 0
@@ -62,31 +62,31 @@
       },
       "instagram": {
         "hashtags": [
-          "summerstyle",
-          "cottonfashion",
-          "weekendoutfit",
+          "cottontunic",
+          "summerfashion",
+          "weekendstyle",
           "comfortwear"
         ],
         "languages": {
           "en": {
             "options": [
               {
-                "hook": "Looking for something light for your weekend?",
-                "body": "The Breezy Cotton Tunic has a relaxed fit and soft cotton that feels good all day. Available in white, sizes S, M and L. Price: $54.",
-                "cta": "Message us to order",
-                "reason": "Opens with a question about comfortable weekend clothes."
-              },
-              {
-                "hook": "Light cotton, easy comfort.",
-                "body": "Our Breezy Cotton Tunic is made for warm days, with a relaxed fit that moves with you. It is priced at $54.",
+                "hook": "Your weekend just got a little breezier.",
+                "body": "The Breezy Cotton Tunic is a light cotton tunic with a relaxed fit, made for slow Saturdays. Sizes S, M and L, $54.",
                 "cta": "Shop now",
-                "reason": "Leads with the product's main benefit in a short, simple line."
+                "reason": "A calm weekend image gives readers an easy reason to picture the tunic in their own plans."
               },
               {
-                "hook": "Coffee, errands, a slow Saturday morning.",
-                "body": "Slip into the white Breezy Cotton Tunic and let the airy cotton keep you cool. Sizes S, M and L for $54.",
-                "cta": "Message us to order",
-                "reason": "Shows the tunic in an everyday weekend moment."
+                "hook": "What is on your weekend plan?",
+                "body": "Wear the Breezy Cotton Tunic with jeans for brunch or on its own for a walk. It is light cotton with a relaxed fit, $54.",
+                "cta": "Shop now",
+                "reason": "A question invites replies and shows two simple ways to wear the product."
+              },
+              {
+                "hook": "Pack light, dress easy.",
+                "body": "This weekend, the Breezy Cotton Tunic is ready for errands, coffee and time outdoors. Cotton with a relaxed fit, $54.",
+                "cta": "Shop now",
+                "reason": "A short practical scene shows how the product fits a busy weekend without any extra claims."
               }
             ],
             "best": 0
@@ -94,22 +94,22 @@
           "bn": {
             "options": [
               {
-                "hook": "এই উইকেন্ডে হালকা আর আরামদায়ক কিছু চান?",
-                "body": "ব্রিজি কটন টিউনিক নরম কটনে তৈরি, রিল্যাক্সড ফিট। সাদা রঙে পাওয়া যাচ্ছে, সাইজ S, M ও L। দাম $54।",
-                "cta": "অর্ডার করতে মেসেজ করুন",
-                "reason": "Opens with a question about comfortable weekend clothes."
-              },
-              {
-                "hook": "হালকা কটন, সহজ আরাম।",
-                "body": "ব্রিজি কটন টিউনিক গরমের দিনের জন্য হালকা আর আরামদায়ক। দাম $54।",
+                "hook": "আপনার সপ্তাহান্তটা একটু বেশি হালকা হোক।",
+                "body": "ব্রিজি কটন টিউনিক হালকা কটনে তৈরি, আর এর রিল্যাক্সড ফিট সারাদিনের আরামের জন্য দারুণ। S, M ও L সাইজে পাওয়া যাচ্ছে, দাম $54।",
                 "cta": "এখনই কিনুন",
-                "reason": "Leads with the product's main benefit in a short, simple line."
+                "reason": "A calm weekend image gives readers an easy reason to picture the tunic in their own plans."
               },
               {
-                "hook": "কফি, কাজকর্ম, ধীর সকালবেলা।",
-                "body": "সাদা ব্রিজি কটন টিউনিক পরে নিজেকে হালকা আর স্বস্তিতে রাখুন। S, M ও L সাইজে, দাম $54।",
-                "cta": "অর্ডার করতে মেসেজ করুন",
-                "reason": "Shows the tunic in an everyday weekend moment."
+                "hook": "এই সপ্তাহান্তে কী পরবেন ভাবছেন?",
+                "body": "ব্রিজি কটন টিউনিক জিন্সের সাথে ব্রাঞ্চে যান, অথবা একা পরে হাঁটতে বেরোন। দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "A question invites replies and shows two simple ways to wear the product."
+              },
+              {
+                "hook": "কম ঝামেলায় সুন্দর থাকুন।",
+                "body": "হালকা কটনের এই টিউনিক গরমের দিনে আরামদায়ক, আর সপ্তাহান্তের ছোট কাজে সহজেই মানিয়ে যায়। ব্রিজি কটন টিউনিক, $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "A short practical scene shows how the product fits a busy weekend without any extra claims."
               }
             ],
             "best": 0
@@ -119,15 +119,15 @@
     }
   },
   "usage": {
-    "inputTokens": 353,
+    "inputTokens": 445,
     "cachedTokens": 0,
-    "cacheWriteTokens": 2353,
-    "outputTokens": 3274,
+    "cacheWriteTokens": 3870,
+    "outputTokens": 3241,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 1967
+    "costMicros": 2149
   },
   "citations": [],
-  "recordedAt": "2026-12-15T17:04:21.881Z"
+  "recordedAt": "2026-12-15T20:17:31.560Z"
 }

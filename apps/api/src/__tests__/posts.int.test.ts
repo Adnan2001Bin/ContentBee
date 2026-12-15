@@ -76,7 +76,7 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
 
     it("counts, quality checks, campaigns, research and rules read like the mock", async () => {
       expect(PostCountsSchema.parse((await demo.get("/v1/posts/counts")).json())).toEqual({
-        waiting: F.posts.filter((p) => p.status === "review").length,
+        waiting: F.posts.filter((p) => p.status === "review" && !p.changesRequested).length,
         failed: F.posts.filter((p) => p.status === "failed" || p.status === "reconnect").length,
         publishing: F.posts.filter((p) => p.status === "publishing").length,
       });

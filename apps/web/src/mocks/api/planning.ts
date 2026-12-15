@@ -1,5 +1,6 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
+import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
   bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
@@ -52,6 +53,9 @@ function togglePlan(key: string, title: string, productId: string | null = null,
     addAudit(me().name, "web", `Removed “${title}” from the plan`);
     return false;
   }
+  // A3 fix: research never plans an offer or a giveaway nobody set.
+  const problem = ideaOfferProblem(title);
+  if (problem) throw new ApiError(problem, "invalid");
   const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research" });
   db.posts.push(post);
   plan[key] = post.id;
@@ -83,7 +87,7 @@ export const researchApi = {
   addTopIdeas: () =>
     write(() => {
       const plan = (getDb().research.inPlan ??= {});
-      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`]);
+      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i));
       todo.forEach((i) => togglePlan(`idea:${i}`, i));
       return todo.length;
     }),
@@ -195,7 +199,7 @@ export const campaignPlanApi = {
     authWrite(() => {
       const db = getDb();
       const c = findCampaign(id);
-      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid()).map(ideaPost);
+      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null).map(ideaPost);
       db.posts.push(...made);
       addAudit("ContentBee", "web", `Drafted ${made.length} posts for “${c.name}”`);
       return made.length;

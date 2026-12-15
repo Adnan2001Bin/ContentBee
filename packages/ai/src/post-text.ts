@@ -2,11 +2,12 @@
    when the AI can't), and save them as the studio would: through the post state machine, with the member's role checked
    again, an audit row (via "ai") and a live `post.updated`. Used by the `post.generate` job (worker), by the API when the
    AI is off, and by the Autopilot sweep that writes idea posts ahead of time. */
-import { auditRepo, membersRepo, postsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
+import { auditRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
+import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { simplePostAi, type AiFallback, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
-import { factProblems, factContext } from "@contentbee/shared/rules/facts";
+import { factProblems, factContext, GIVEAWAY_MISSING, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
 import { captionsHash, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { nextStatus } from "@contentbee/shared/rules/posts";
@@ -18,8 +19,8 @@ import { moneyOf, writeCaptions, type PostFacts } from "./agents/text";
 import { capScopeOf, fallbackFor, loadPostFacts, PostTextError } from "./post-facts";
 export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
-import { codeItems, reviewTexts, type ReviewTarget } from "./agents/reviewer";
-import { autopilotCheck, autopilotInput, buildReview, hardFailures, loadGate, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
+import { chainMemo, codeItems, memoryMemo, reviewTexts, type ReviewMemo, type ReviewTarget } from "./agents/reviewer";
+import { autopilotCheck, autopilotInput, buildReview, dbReviewMemo, hardFailures, loadGate, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
 import type { CallRef } from "./meter";
 import type { Runner } from "./run";
 import type { AiRuntime } from "./runtime";
@@ -92,9 +93,9 @@ export async function reviewOptions(
   facts: PostFacts,
   w: Written,
   g: Pick<GateLoad, "brain" | "recent">,
-  o: { now: Date; tries: number },
+  o: { now: Date; tries: number; memo?: ReviewMemo | null },
 ): Promise<{ versions: PostAi["versions"]; review: PostReview }> {
-  const ctx = factContext(facts.product, facts.campaign, facts.campaign?.step ?? null);
+  const ctx = factContext(facts.product, facts.campaign, facts.campaign?.step ?? null, facts.giveaway ?? null);
   const targets: ReviewTarget[] = [];
   for (const [platform, v] of Object.entries(w.versions)) {
     for (const [lang, set] of Object.entries(v?.captions ?? {})) set.options.forEach((op, i) => targets.push({ key: `${platform}|${lang}|${i}`, platform: platform as PlatformId, lang, text: op.text }));
@@ -103,10 +104,10 @@ export async function reviewOptions(
     targets.map((t) => [
       t.key,
       [
-        ...codeItems(t, g.recent),
+        ...codeItems(t, g.recent, facts.audience),
         ...factProblems(t.text, t.lang, ctx)
           .filter((p) => p.kind !== "color")
-          .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: p.kind === "offer" ? `“${p.text}” isn't an offer you set.` : `Size ${p.text} isn't one of the product's sizes.` })),
+          .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: p.kind === "offer" ? (p.giveaway ? `“${p.text}”: no giveaway is set on this post.` : `“${p.text}” isn't an offer you set.`) : `Size ${p.text} isn't one of the product's sizes.` })),
       ],
     ]),
   );
@@ -115,7 +116,7 @@ export async function reviewOptions(
   let unavailable: PostReview["unavailable"] = null;
   let capScope: PostReview["capScope"] = null;
   try {
-    const r = targets.length ? await reviewTexts(rt, ref, facts, targets, g.brain) : null;
+    const r = targets.length ? await reviewTexts(rt, ref, facts, targets, g.brain, { memo: o.memo ?? null }) : null;
     ai = r?.items ?? new Map();
     model = r?.model ?? "";
   } catch (e) {
@@ -175,12 +176,16 @@ export async function writePost(
   if (!nextStatus(loaded.status, "save")) throw new PostTextError("This post is already out, so it can't be changed.");
   const facts = { ...loaded.facts, brief: o.brief ?? "" };
   if (!facts.platforms.length) throw new PostTextError("The post isn't on any platform yet.");
+  // A3 fix: a giveaway post without its details could never pass the offer rule; the owner adds them first.
+  if (needsGiveawayDetails({ title: facts.title, campaignName: facts.campaign?.name, giveaway: facts.giveaway })) throw new PostTextError(GIVEAWAY_MISSING);
   await o.progress?.(15);
   const cref = { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId };
   let ai: PostAi;
   let fixes: string[] = [];
   let review: PostReview | null = null;
   let tries = 0;
+  // A3 fix: a caption the reviewer already judged (an earlier try, "Check with AI") keeps its verdict.
+  const memo = chainMemo(memoryMemo(), dbReviewMemo(rt.db, ref.workspaceId, () => rt.clock.now()));
   try {
     let last: { w: Written; review: PostReview } | null = null;
     let feedback: string[] = [];
@@ -198,7 +203,7 @@ export async function writePost(
         throw e;
       }
       await o.progress?.(Math.min(70, 15 + tries * 20));
-      const r = await reviewOptions(rt, cref, facts, w, loaded.gate, { now: rt.clock.now(), tries });
+      const r = await reviewOptions(rt, cref, facts, w, loaded.gate, { now: rt.clock.now(), tries, memo });
       last = { w: { ...w, versions: r.versions }, review: r.review };
       if (!r.review.needsPerson || r.review.by !== "ai" || tries > MAX_REGENERATIONS) break;
       feedback = r.review.reasons;
@@ -254,14 +259,29 @@ export async function handOn(s: ScopedTx, postId: string, review: PostReview, sc
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.auto_approved", targetType: "post", targetId: postId, detail: { what: `Autopilot approved “${r.title}” (quality ${score})` } });
   } else {
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `Autopilot sent “${r.title}” for approval: ${d.reason}` } });
+    await approvalNoticeInApp(s, postId, r.title, d.reason, now);
   }
   return d;
+}
+
+/** (A3 fix) The in-app notice when Autopilot holds a written post for approval (Telegram already gets its own): one per
+ *  active member who may approve and keeps the "A post needs my approval" alert on in the app (Settings → Notifications). */
+export async function approvalNoticeInApp(s: ScopedTx, postId: string, title: string, reason: string, now: Date): Promise<number> {
+  let n = 0;
+  for (const m of await membersRepo.list(s)) {
+    if (m.status !== "active" || !can(m.role as Role, "approve")) continue;
+    const prefs = await prefsRepo.get(s, m.id);
+    if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
+    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `Autopilot needs your approval for “${title}”: ${reason}`, link: `/app/approvals?post=${postId}`, at: now });
+    n++;
+  }
+  return n;
 }
 
 /** The simple version for a post (AI off, over budget, down or refused). */
 export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; capScope?: CapScope | null; runId?: string | null }): PostAi {
   return simplePostAi(
-    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, platforms: f.platforms, defaultLanguage: f.languages[0], languages: f.languages, brandHashtags: f.brandHashtags },
+    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, ctas: f.ctas, platforms: f.platforms, defaultLanguage: f.languages[0], languages: f.languages, brandHashtags: f.brandHashtags },
     f.region,
     (id) => registry.manifest(id),
     meta,

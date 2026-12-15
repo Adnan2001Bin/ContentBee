@@ -1,0 +1,117 @@
+{
+  "key": "post.review@review-2:13252adcbc4d7b8b9b94007f",
+  "task": "post.review",
+  "promptVersion": "review-2",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "captions": {
+      "c1": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c2": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "The caption is written in Spanish, but it should be in English.",
+          "status": "fail"
+        }
+      },
+      "c3": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c4": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [
+            "For women 25–40 who like simple, comfortable style"
+          ],
+          "reason": "The caption repeats the business's description of its customers, which is not a fact about the product.",
+          "status": "fail"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      }
+    }
+  },
+  "usage": {
+    "inputTokens": 627,
+    "cachedTokens": 2334,
+    "cacheWriteTokens": 0,
+    "outputTokens": 1134,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 654
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T20:17:09.805Z"
+}

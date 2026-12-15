@@ -3,7 +3,7 @@
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
    reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +23,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
+import { approvalTimePassed, waitingForApproval } from "@contentbee/shared/rules/posts";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
@@ -32,7 +33,7 @@ import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/type
 type Filter = "waiting" | "changes" | "approved" | "all";
 const REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
 const inFilter = (p: ContentItem, f: Filter) =>
-  f === "waiting" ? p.status === "review" && !p.changesRequested
+  f === "waiting" ? waitingForApproval(p)
     : f === "changes" ? p.changesRequested && ["review", "draft"].includes(p.status)
       : f === "approved" ? ["approved", "scheduled"].includes(p.status)
         : ["review", "approved", "scheduled"].includes(p.status) || p.changesRequested;
@@ -49,12 +50,14 @@ export function ApprovalsPage() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const refresh = () => qc.invalidateQueries({ queryKey: ["posts"] });
 
-  const all = (posts.data ?? []).filter((p) => p.scheduledAt >= (fmt?.today ?? ""));
+  // A3 fix: a post waiting for approval stays here even when its time has passed (the sidebar counts it too); it asks
+  // for a new time instead of an approval. Other past posts are history and leave the inbox.
+  const all = (posts.data ?? []).filter((p) => p.scheduledAt >= (fmt?.today ?? "") || waitingForApproval(p));
   const list = all.filter((p) => inFilter(p, filter) && (!pf || p.platforms.includes(pf)));
-  const waiting = all.filter((p) => p.status === "review" && !p.changesRequested).length;
+  const waiting = all.filter(waitingForApproval).length;
   const changes = all.filter((p) => inFilter(p, "changes")).length;
   const current = list.find((p) => p.id === cur) ?? list[0] ?? null;
-  const selectable = list.filter((p) => p.status === "review" && !p.changesRequested && !p.issues?.length);
+  const selectable = list.filter((p) => waitingForApproval(p) && !p.issues?.length && !approvalTimePassed(p, fmt?.nowWall ?? ""));
 
   const bulk = useMutation({
     mutationFn: () => api.posts.approveMany([...sel]),
@@ -127,7 +130,7 @@ export function ApprovalsPage() {
                     {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                     <img src={studioArt(p, products.data)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
+                      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{approvalTimePassed(p, fmt.nowWall) ? <span className="font-semibold text-danger-ink">Time passed</span> : fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
                       <span className="my-0.5 block truncate text-sm font-semibold">{p.title}</span>
                       <span className="flex items-center justify-between gap-2"><StatusBadge status={p.status} changesRequested={p.changesRequested} />{p.score != null && <span className={cn("text-xs font-bold tabular-nums", p.score >= 90 ? "text-ok-ink" : p.score >= 80 ? "text-warn-ink" : "text-danger-ink")}>Q {p.score}</span>}</span>
                     </span>
@@ -163,8 +166,9 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const i = list.findIndex((x) => x.id === p.id);
   const camp = campaigns.data?.find((c) => c.id === p.campaignId);
   const product = p.productId ? products.find((x) => x.id === p.productId) : undefined;
-  const canApprove = p.status === "review" && !p.changesRequested && !p.issues?.length;
-  const fixFirst = p.status === "review" && (p.changesRequested || !!p.issues?.length);
+  const late = approvalTimePassed(p, fmt.nowWall);
+  const canApprove = p.status === "review" && !p.changesRequested && !p.issues?.length && !late;
+  const fixFirst = p.status === "review" && (p.changesRequested || !!p.issues?.length || late);
 
   const approve = useMutation({
     mutationFn: () => api.posts.approve(p.id),
@@ -235,6 +239,9 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       </div>
       {(p.changesRequested || p.issues?.length) ? (
         <Alert tone="danger" icon={<OctagonAlert />} className="mx-5 mt-4"><b>Changes asked for:</b> {p.issues?.length ? p.issues.join(" · ") : "see the notes in the editor"}.</Alert>
+      ) : null}
+      {late && p.status === "review" ? (
+        <Alert tone="warn" icon={<Clock />} className="mx-5 mt-4"><b>Its time passed:</b> it was planned for {fmt.when(p.scheduledAt)}. Pick a new time in the editor, then approve it.</Alert>
       ) : null}
       {/* A3: the quality gate's AI reviewer asks a person to look (Autopilot held it). */}
       {p.review?.needsPerson ? (
@@ -316,7 +323,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
         {p.status === "review" ? (
           <>
             {fixFirst ? (
-              <Button asChild><Link href={`/app/studio/${p.id}`}><Wrench aria-hidden />Fix in editor</Link></Button>
+              <Button asChild><Link href={`/app/studio/${p.id}`}>{late && !p.changesRequested && !p.issues?.length ? <><Clock aria-hidden />Pick a new time</> : <><Wrench aria-hidden />Fix in editor</>}</Link></Button>
             ) : (
               <Button ref={approveRef} onClick={() => approve.mutate()} loading={approve.isPending} disabled={!canApprove}><Check aria-hidden />Approve</Button>
             )}

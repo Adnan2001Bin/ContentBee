@@ -11,6 +11,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { aiRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { capMessage, capPeriods, type CapScope } from "@contentbee/shared/rules/ai";
 import type { AiFallback } from "@contentbee/shared/rules/captions";
+import { calmer } from "@contentbee/shared/rules/studio";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import type { ServiceDeps } from "./common";
@@ -134,7 +135,8 @@ const EDIT_CACHE_MS = 24 * 3_600_000;
 /** A quick call: the page (or the bot) waits for it, so it gives up after 20 s and the stand-in answers. */
 const EDIT_TIMEOUT_MS = 20_000;
 
-export type TextEditInput = { kind: EditKind; text: string; source?: string; instruction?: string; lang: string; productId: string | null; platforms: PlatformId[]; hashtags?: string[] };
+/** `calmer`: a typed change that asks for a calmer, more professional text (code then drops the emoji too). */
+export type TextEditInput = { kind: EditKind; text: string; source?: string; instruction?: string; lang: string; productId: string | null; platforms: PlatformId[]; hashtags?: string[]; calmer?: boolean };
 
 /** One caption edit by the text engine, checked by code. Null when the AI is off, over budget (the owners get the
  *  100% notice), down, too slow, or its answer failed the checks: the caller then uses the rule-based stand-in. */
@@ -156,7 +158,8 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     const key = `rewrite:${hash}:${brain.version}:${REWRITE_PROMPT_VERSION}:${ai.provider.modelFor("fast")}`;
     return { brain, product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
   });
-  if (prep.hit) return { text: prep.hit, fallback: null, capScope: null };
+  // A3 fix: "More professional" never keeps emoji, even from an answer cached before the fix.
+  if (prep.hit) return { text: e.kind === "pro" || e.calmer ? calmer(prep.hit) : prep.hit, fallback: null, capScope: null };
   const d = prep.brain.data;
   const ids = e.platforms.filter((p) => registry.has(p));
   const max = Math.min(...(ids.length ? ids : registry.enabled().map((m) => m.id)).map((id) => registry.manifest(id).text.maxCaption));
@@ -164,7 +167,7 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     const r = await editCaption(
       ai,
       { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) },
-      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])] } },
+      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, calmer: e.calmer, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])] } },
       prep.brain.text,
       { signal: AbortSignal.timeout(EDIT_TIMEOUT_MS) },
     );

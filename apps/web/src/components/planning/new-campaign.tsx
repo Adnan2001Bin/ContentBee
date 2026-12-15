@@ -72,7 +72,11 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
   const errors1 = {
     name: !input.name.trim() ? "Give the campaign a name." : null,
     dates: !input.start || !input.end ? "Pick the dates." : input.start < today ? "The campaign can't start in the past." : input.end < input.start ? "The end date must be on or after the start date." : null,
+    // A3 fix: a giveaway is an offer the owner sets; the AI writes only the prize and entry rules given here.
+    prize: input.type === "Giveaway" && !input.giveaway?.prize.trim() ? "Add the prize." : null,
+    enter: input.type === "Giveaway" && !input.giveaway?.howToEnter.trim() ? "Say how people enter." : null,
   };
+  const give = input.giveaway ?? { prize: "", howToEnter: "" };
   const errors2 = {
     products: !input.productIds.length ? "Pick at least one product." : null,
     platforms: !input.platforms.length ? "Pick at least one platform." : null,
@@ -101,7 +105,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
 
   const next = () => {
     setTried(true);
-    if (step === 1 && (errors1.name || errors1.dates)) return;
+    if (step === 1 && (errors1.name || errors1.dates || errors1.prize || errors1.enter)) return;
     if (step === 2 && (errors2.products || errors2.platforms)) return;
     if (step === 3) return create.mutate();
     setTried(false);
@@ -162,6 +166,18 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
                 <Input id={`${id}-end`} type="date" min={input.start || today} value={input.end} onChange={(e) => set({ end: e.target.value })} />
               </Field>
             </div>
+            {input.type === "Giveaway" && (
+              <fieldset className="flex flex-col gap-3 rounded-lg border border-line p-3">
+                <legend className="px-1 text-sm font-semibold">Giveaway details</legend>
+                <p className="text-xs text-muted-foreground">The AI writes only what you set here. The last day to enter is the campaign&apos;s end date.</p>
+                <Field label="Prize" htmlFor={`${id}-prize`} error={tried ? errors1.prize : null}>
+                  <Input id={`${id}-prize`} value={give.prize} placeholder="e.g. one Tie-dye Scarf" onChange={(e) => set({ giveaway: { ...give, prize: e.target.value } })} aria-invalid={(tried && !!errors1.prize) || undefined} />
+                </Field>
+                <Field label="How to enter" htmlFor={`${id}-enter`} error={tried ? errors1.enter : null}>
+                  <Input id={`${id}-enter`} value={give.howToEnter} placeholder="e.g. follow us and tag a friend in the comments" onChange={(e) => set({ giveaway: { ...give, howToEnter: e.target.value } })} aria-invalid={(tried && !!errors1.enter) || undefined} />
+                </Field>
+              </fieldset>
+            )}
           </>
         )}
         {step === 2 && (

@@ -2,10 +2,11 @@
    The planner and the research are the shared stand-ins (shared/rules/campaign-plan.ts, posts.ts) until the Phase 4 agents. */
 import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
 import { campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, inStock, planWeek, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import type { Campaign, ContentItem, ResearchReport, SequenceStep } from "@contentbee/shared/types";
+import type { Campaign, ContentItem, Giveaway, ResearchReport, SequenceStep } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -148,6 +149,8 @@ export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string
       products,
       h.nowWall.slice(0, 10),
       await planningGrid(s),
+      // A3 fix: new slots carry the giveaway the campaign's other posts have (a giveaway slot without one stays empty).
+      (posts.find((p) => p.giveaway)?.giveaway as Giveaway | null | undefined) ?? null,
     );
     await createIdeas(h, ideas, ctx.member.id);
     await audit(s, {}, "campaign.filled", `Drafted ${ideas.length} posts for “${c.name}”`, { type: "campaign", id }, "ai");
@@ -235,6 +238,9 @@ async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string
     await audit(h.s, ctx, "research.unplanned", `Removed “${title}” from the plan`);
     return false;
   }
+  // A3 fix: research never plans an offer or a giveaway nobody set.
+  const problem = ideaOfferProblem(title);
+  if (problem) throw new HttpError("invalid", problem, { idea: "offer" });
   const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
   const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research" }], ctx.member.id);
   await researchRepo.addPlanItem(h.s, key, post.id);
@@ -266,7 +272,7 @@ export function addTopIdeas(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<numbe
     const h = await here(s, deps);
     const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
     const plan = await researchRepo.planItems(s);
-    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`]);
+    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i));
     for (const i of todo) await togglePlan(h, ctx, `idea:${i}`, i);
     return todo.length;
   });

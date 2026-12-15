@@ -328,7 +328,7 @@ const clock: MockApi["clock"] = {
 };
 
 type Posts = MockApi["posts"];
-const draftBody = (d: PostDraft) => ({ title: d.title, platforms: d.platforms, versions: d.versions, scheduledAt: d.scheduledAt, ...(d.media ? { media: d.media.map((m) => m.id) } : {}) });
+const draftBody = (d: PostDraft) => ({ title: d.title, platforms: d.platforms, versions: d.versions, scheduledAt: d.scheduledAt, ...(d.media ? { media: d.media.map((m) => m.id) } : {}), ...(d.giveaway !== undefined ? { giveaway: d.giveaway } : {}) });
 
 const posts: Posts = {
   list: async (filter: PostFilter = {}) =>

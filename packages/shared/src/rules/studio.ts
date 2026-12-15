@@ -51,6 +51,16 @@ export function keepParagraphs(original: string, shorter: string): string {
   return groups.map((g) => g.join(" ")).join("\n\n");
 }
 
+/** "More professional" by code: no emoji, no exclamation marks; paragraph breaks kept (A3 fix: the AI's rewrite runs
+ *  through this too, because the model sometimes kept the emoji). */
+export function calmer(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(EMOJI, "").replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "").replace(/\u200d/g, "").replace(/\uFE0F/g, "").replace(/¡/g, "").replace(/!+/g, ".").replace(/\.{2,}/g, ".").replace(/[ \t]{2,}/g, " ").replace(/\s+([.,])/g, "$1").trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** Mock AI rewrites: deterministic, so tests and demos repeat. `source` is the default-language caption (for Translate). */
 export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | null; region: { currency: string; locale: string }; source?: string }): string {
   const t = text.trim();
@@ -64,7 +74,7 @@ export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | 
       if (!ctx.price || findPrices(t, ctx.region).length) return t;
       return `${t.replace(/\s*$/, "")} ${ctx.price}.`.replace(/([.!?])\s+(\S+)\.$/, "$1 $2.");
     case "pro":
-      return t.replace(EMOJI, "").replace(/!+/g, ".").replace(/\s{2,}/g, " ").replace(/\s+([.,])/g, "$1").trim();
+      return calmer(t);
     case "emoji":
       return t.replace(/([.!?])(\s|$)/, "$1 ✨$2").replace(/\s*$/, " 💛");
     case "translate":

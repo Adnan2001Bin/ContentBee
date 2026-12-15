@@ -1,0 +1,69 @@
+{
+  "key": "post.review@review-2:47e8e97950143943e1cfa969",
+  "task": "post.review",
+  "promptVersion": "review-2",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "captions": {
+      "c1": {
+        "angle": {
+          "reason": "This is a last-chance post, but the caption never says time is running out.",
+          "status": "fail"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c2": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      }
+    }
+  },
+  "usage": {
+    "inputTokens": 421,
+    "cachedTokens": 2264,
+    "cacheWriteTokens": 0,
+    "outputTokens": 771,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 451
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T20:17:14.274Z"
+}

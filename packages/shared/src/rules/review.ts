@@ -175,3 +175,43 @@ export function reviewUnavailableText(why: AiFallback | null | undefined): strin
   if (why === "off") return "The AI reviewer is off, so only the rule checks ran.";
   return "The AI reviewer couldn't be reached, so only the rule checks ran.";
 }
+
+/* ---------- what the editor says (A3 browser-test fixes) ---------- */
+
+/** The editor's quality summary (header and "Ready to go"): the rule checks' failures and tips, and the AI review while
+ *  it is fresh. A review that wants a person wins over "All good" (the header never says "Ready to send" while the
+ *  review says "Needs a person"). */
+export function gateHeadline(o: { fails: number; warns: number; review: Pick<PostReview, "needsPerson"> | null }): { short: string; long: string; tone: "ok" | "warn" | "danger" } {
+  if (o.fails) return { short: `${o.fails} to fix`, long: `${o.fails === 1 ? "1 thing" : `${o.fails} things`} to fix before it can be sent`, tone: "danger" };
+  if (o.review?.needsPerson) return { short: "Needs a person", long: "The AI reviewer wants a person to look before it goes out. You can still send it for approval.", tone: "warn" };
+  if (o.warns) return { short: `${o.warns} tip${o.warns > 1 ? "s" : ""}`, long: "Ready to send. A few tips could help it do better.", tone: "warn" };
+  return { short: "All good", long: "Ready to send", tone: "ok" };
+}
+
+/** How many writes it took, said truthfully: "Written 3 times to pass" only when it passed. */
+export function triesText(review: Pick<PostReview, "tries" | "needsPerson" | "by"> | null | undefined): string | null {
+  if (!review || review.tries < 2) return null;
+  if (review.needsPerson) return `Written ${review.tries} times, still needs a person`;
+  return review.by === "ai" ? `Written ${review.tries} times to pass` : `Written ${review.tries} times`;
+}
+
+/** (A3 fix) The caption copies the business brain's customer description ("every customer who shops with us from their
+ *  phone in the evening"): the audience is context for the writer, never caption text. Returns the copied run of words
+ *  (two or more shared 4-word runs), or null. Word-based, so it works in every language. */
+export function audienceCopy(text: string, audience: string): string | null {
+  const a = words(audience);
+  if (a.length < 4) return null;
+  const t = words(text);
+  const runs = new Set<string>();
+  for (let i = 0; i + 4 <= a.length; i++) runs.add(a.slice(i, i + 4).join(" "));
+  let first = -1;
+  let last = -1;
+  let hits = 0;
+  for (let i = 0; i + 4 <= t.length; i++) {
+    if (!runs.has(t.slice(i, i + 4).join(" "))) continue;
+    hits++;
+    if (first < 0) first = i;
+    last = i + 4;
+  }
+  return hits >= 2 ? t.slice(first, last).join(" ") : null;
+}

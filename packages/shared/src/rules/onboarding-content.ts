@@ -9,6 +9,7 @@ import { primaryOf, type ColorRole } from "./brand-colors";
 import { formatMoney } from "./format";
 import { aboutText, audienceText, initialsOf } from "./onboarding";
 import { aiFilledFields, colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
+import { plannable } from "./facts";
 import type { BusinessStarter, Captions, OnboardingData, OnboardingDraft, PlanItem, Product, PublishMode, StarterProduct, Workspace } from "../types";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
@@ -94,6 +95,7 @@ export function recognisePhotoGroups(k: Starter, groups: PhotoGroup[], offset: n
 }
 
 /* ---------- first plan ---------- */
+const DEFAULT_IDEAS = ["New in", "Customer favourite", "Behind the scenes", "How to use it", "Order online", "Thank you"];
 const PLAN_TIMES = ["09:00", "12:30", "19:00", "20:30"];
 const PLAN_FORMATS: Format[] = ["image", "carousel", "reel", "image", "story"];
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -130,7 +132,10 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
     if (week.length) return week;
   }
   const prods = d.products.filter((p) => p.name.trim());
-  const ideas = k.posts ?? ["New in", "Customer favourite", "Behind the scenes", "Weekend offer", "How to use it", "Order online", "Thank you"];
+  // A3 fix: the first week has no campaign or offer yet, so ideas that announce an offer or a giveaway are left out
+  // (DECISIONS 2026-12-16: the planner never plans an offer the owner didn't set).
+  const fromKind = (k.posts ?? DEFAULT_IDEAS).filter((t) => plannable(t));
+  const ideas = fromKind.length ? fromKind : DEFAULT_IDEAS.filter((t) => plannable(t));
   return days.flatMap((day, i) =>
     (i % 3 === 1 ? [0, 1] : [0]).map((j) => {
       const n = i * 2 + j;

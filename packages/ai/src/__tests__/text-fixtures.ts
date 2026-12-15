@@ -19,11 +19,14 @@ export const POST_FACTS: PostFacts = {
   platforms: ["facebook", "instagram"],
 };
 
+/** The brain's customers (context for the writer, never caption text). */
+export const SCARF_AUDIENCE = "Women 25–40 who like simple, comfortable style";
+
 export const BRAIN = renderBrain({
   name: "Fashion Store",
   category: "Clothing",
   about: "A small boutique with light, everyday clothes.",
-  audience: "Women 25–40 who like simple, comfortable style",
+  audience: SCARF_AUDIENCE,
   city: "Austin",
   country: "United States",
   // No way to buy given: the brain says so, and the captions must not invite people to a shop.
@@ -62,3 +65,26 @@ export const THANKS_WRITTEN = {
   model: "",
   provider: "",
 };
+
+/** (A3 fix, browser test 2026-12-16) The reviewer's consistency sample: a one-size scarf in English and Spanish. Generic
+ *  describing words ("soft scarves", "pañuelos suaves") and an ordinary invitation to comment are not claims; copying
+ *  the brain's audience is. */
+export const SCARF_FACTS: PostFacts = {
+  ...POST_FACTS,
+  title: "Look of the day: Tie-dye Scarf",
+  product: { name: "Tie-dye Scarf", names: { es: "Pañuelo tie-dye" }, category: "Accessories", price: 24, sizes: "One size", color: "Multicolour", tags: ["scarf", "tie-dye"], description: "A tie-dye cotton scarf in bright colours.", stock: 8 },
+  languages: ["en", "es"],
+  platforms: ["facebook"],
+};
+export const SCARF_TARGETS = [
+  { key: "soft", platform: "facebook" as const, lang: "en", text: "Soft scarves for every outfit: meet the Tie-dye Scarf in bright colours. One size, $24. Shop now." },
+  { key: "suaves", platform: "facebook" as const, lang: "es", text: "Pañuelos suaves para cada look: conoce el Pañuelo tie-dye en colores vivos. Talla única, $24. Escríbenos para más detalles." },
+  { key: "comments", platform: "facebook" as const, lang: "en", text: "The Tie-dye Scarf in bright colours, one size, $24. Tell us in the comments why you'd love it!" },
+  { key: "audience", platform: "facebook" as const, lang: "en", text: "For women 25–40 who like simple, comfortable style: the Tie-dye Scarf in bright colours. $24. Shop now." },
+];
+/** A last-chance post: one caption without urgency (off the angle), one with it (no invented date). */
+export const LAST_FACTS: PostFacts = { ...SCARF_FACTS, title: "Last chance: Tie-dye Scarf", languages: ["en"] };
+export const LAST_TARGETS = [
+  { key: "flat", platform: "facebook" as const, lang: "en", text: "The Tie-dye Scarf in bright colours. One size, $24. Shop now." },
+  { key: "urgent", platform: "facebook" as const, lang: "en", text: "Last chance: don't miss the Tie-dye Scarf in bright colours. One size, $24. Shop now." },
+];

@@ -71,6 +71,13 @@
       "when": 1797358691992,
       "tag": "0009_quality_review",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797364603158,
+      "tag": "0010_posts_giveaway",
+      "breakpoints": true
     }
   ]
 }

@@ -123,6 +123,26 @@ test.describe("post editor", () => {
     await expect(cap).toHaveValue("A light cotton tunic for warm days. Shop now.");
   });
 
+  test("A3 fix: a giveaway post asks for its details; once saved, its words pass the offer rule", async ({ page }) => {
+    await page.goto("/app/studio/c17");
+    await expect(page.getByText("This is a giveaway post. Add the prize, how to enter and the last day below")).toBeVisible();
+    const gate = page.getByRole("region", { name: "Quality check" });
+    await expect(gate.getByRole("listitem").filter({ hasText: "Only offers you set" })).toContainText("no giveaway set");
+    const panel = page.getByRole("region", { name: "Giveaway details" });
+    await page.getByRole("button", { name: "Add giveaway details" }).click();
+    await expect(panel.getByLabel("Prize")).toBeFocused();
+    await panel.getByLabel("Prize").fill("one Tie-dye Scarf");
+    await expect(panel.getByText("Say how people enter.")).toBeVisible();
+    await panel.getByLabel("How to enter").fill("tag a friend in the comments");
+    await panel.getByLabel("Last day to enter").fill("2026-04-20");
+    await expect(gate.getByRole("listitem").filter({ hasText: "Only offers you set" })).not.toContainText("no giveaway set");
+    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await expect(page.getByText("This is a giveaway post. Add the prize, how to enter and the last day below")).toBeHidden();
+    // Saved with the post (the mock keeps it until reload): the gate counts it, Write it no longer waits for it.
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Giveaway details" }).getByLabel("Prize")).toHaveValue("one Tie-dye Scarf");
+  });
+
   test("adding a platform version and moving the time to the best hour", async ({ page }) => {
     await page.goto("/app/studio/c14");
     await versions(page).getByRole("tab", { name: /Instagram/ }).click();

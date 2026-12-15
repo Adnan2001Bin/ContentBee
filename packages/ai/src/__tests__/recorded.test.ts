@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
-import { BRAIN, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
-import { reviewTexts } from "../agents/reviewer";
+import { BRAIN, LAST_FACTS, LAST_TARGETS, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, SCARF_AUDIENCE, SCARF_FACTS, SCARF_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
+import { codeItems, reviewTexts } from "../agents/reviewer";
 import { reviewOptions } from "../post-text";
 import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
@@ -30,7 +30,7 @@ describe("photo agent on a recorded answer", () => {
 });
 
 /* A2: the text agent replays a real answer recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-15; caption-3 / rewrite-2 re-recorded after the browser-test fixes), for the same post facts and brain block. */
+   2026-12-16; caption-4 / rewrite-2 re-recorded after the A3 browser-test fixes), for the same post facts and brain block. */
 describe("text agent on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };
@@ -47,7 +47,7 @@ describe("text agent on recorded answers", () => {
       }
       expect(r.versions[id]!.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
       expect(r.versions[id]!.hashtags[0]).toBe("#FashionStore");
-      // caption-3: the angle ("Weekend offer") shapes them, no shop claims without one in the brain, reasons in the interface language.
+      // caption-4: the angle ("Weekend offer") shapes them, no shop claims without one in the brain, reasons in the interface language.
       expect(r.versions[id]!.captions.en.options.some((o) => /weekend/i.test(o.text))).toBe(true);
       for (const o of r.versions[id]!.captions.en.options) expect(o.text).not.toMatch(/in[- ]store|visit (us|our)|try (it|them|one) on|pick (it|them) up/i);
       for (const o of r.versions[id]!.captions.bn.options) expect(o.reason).toMatch(/^\p{Script=Latin}/u);
@@ -61,8 +61,8 @@ describe("text agent on recorded answers", () => {
   });
 });
 
-/* A3: the reviewer replays real answers recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5, review-1,
-   2026-12-16). Code decides on them like in production. */
+/* A3: the reviewer replays real answers recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5, review-2,
+   2026-12-16, re-recorded after the A3 browser-test fixes). Code decides on them like in production. */
 describe("AI reviewer on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };
@@ -74,10 +74,29 @@ describe("AI reviewer on recorded answers", () => {
     expect(kind("world", "claims")).toMatchObject({ status: "fail", note: expect.stringContaining("out in the world") });
     expect(kind("wrongLang", "language").status).toBe("fail");
   });
-  it("a thank-you post: no option passes, so code picks the one that fits the angle and asks a person", async () => {
+  // review-2 (2026-12-16): "every message means a lot" is an ordinary warm phrase, not a claim; the option that only
+  // sells is off the angle, so code picks the thank-you option and it passes.
+  it("a thank-you post: the option that only sells is off the angle; code picks the thank-you option and it passes", async () => {
     const r = await reviewOptions({ provider, meter }, ref, THANKS_FACTS, THANKS_WRITTEN, { brain: BRAIN, recent: [] }, { now: REVIEW_NOW, tries: 1 });
     expect(r.versions.facebook!.captions.en.best).toBe(1);
-    expect(r.review).toMatchObject({ by: "ai", needsPerson: true });
-    expect(r.review.reasons.join(" ")).toMatch(/every message means a lot/);
+    expect(r.review).toMatchObject({ by: "ai", needsPerson: false });
+  });
+  // A3 fix (browser test 2026-12-16): recorded with review-2.
+  it("generic words in English and Spanish and a comment invitation pass; copying the audience fails (with code's check)", async () => {
+    const r = await reviewTexts({ provider, meter }, ref, SCARF_FACTS, SCARF_TARGETS, BRAIN);
+    const claims = (key: string) => r.items.get(key)!.find((i) => i.kind === "claims")!.status;
+    expect(claims("soft")).toBe("pass");
+    expect(claims("suaves")).toBe("pass");
+    // The model doubted the Spanish caption's language; the registry's common words settle it (code decides).
+    expect(r.items.get("suaves")!.find((i) => i.kind === "language")!.status).toBe("pass");
+    expect(claims("comments")).toBe("pass");
+    // The model may or may not flag it; code's check always does (the gate adds code's items to the model's).
+    const audienceTarget = SCARF_TARGETS.find((t) => t.key === "audience")!;
+    expect(codeItems(audienceTarget, [], SCARF_AUDIENCE).find((i) => i.kind === "claims")?.status).toBe("fail");
+  });
+  it("a last-chance post: the caption without urgency is off the angle, the urgent one fits", async () => {
+    const r = await reviewTexts({ provider, meter }, ref, LAST_FACTS, LAST_TARGETS, BRAIN);
+    expect(r.items.get("flat")!.find((i) => i.kind === "angle")!.status).toBe("fail");
+    expect(r.items.get("urgent")!.find((i) => i.kind === "angle")!.status).toBe("pass");
   });
 });

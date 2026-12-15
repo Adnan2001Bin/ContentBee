@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
+import { ctasFor } from "@contentbee/shared/rules/captions";
 import { checkAnswer, editCaption, fakeCaptionAnswer, writeCaptions, type PostFacts } from "../agents/text";
 import type { Meter } from "../meter";
 import { captionAnswerSchema, captionInput, captionSystem, fromKeyed } from "../prompts/caption";
@@ -176,7 +177,12 @@ describe("prompts: registries only, valid for strict JSON modes", () => {
     expect(sys).toMatch(/Never invent a story or an experience/);
     expect(sys).toMatch(/no event/);
     expect(sys).toMatch(/Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says/);
-    expect(sys).toMatch(/interface language named in the input, even when the caption is in another language/);
+    expect(sys).toMatch(/always written in the interface language named in the input, never in the caption.s language/);
+    // A3 fix: urgency without invented dates, audience is context, offers and giveaways only when set.
+    expect(sys).toMatch(/creates urgency/);
+    expect(sys).toMatch(/never an invented date, deadline, stock level or offer/);
+    expect(sys).toMatch(/audience in the business brain is who you write for, not text for the caption/);
+    expect(sys).toMatch(/Giveaways: never mention a giveaway/);
     expect(sys).toMatch(/If the angle names an offer.*without inventing a discount/);
     expect(rewriteSystem()).toMatch(/Never add a story.*Never add an invitation to visit a shop/);
   });
@@ -186,5 +192,30 @@ describe("prompts: registries only, valid for strict JSON modes", () => {
       for (const k of ["minimum", "maximum", "minLength", "maxLength", "maxItems", "oneOf", "multipleOf"]) expect(js).not.toContain(`"${k}"`);
       expect(js).not.toMatch(/"minItems":\s*[2-9]/);
     }
+  });
+});
+
+/* A3 browser-test fixes (2026-12-16): the writer gets the giveaway and offer state as facts, the calls to action that fit
+   each platform, and reasons in the interface language whatever the caption's language. */
+describe("caption input after the A3 browser test", () => {
+  const base = { title: "Scarf giveaway", format: "image" as const, pillar: "Community", brief: "", campaign: null, product: null, languages: ["en", "es"], uiLanguage: "en" };
+  it("a set giveaway is given as facts; without one, the writer is told none is set", () => {
+    const m = registry.enabled()[0];
+    const set = captionInput({ ...base, giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-12-24" }, platforms: [{ manifest: m, hashtags: 2 }] });
+    expect(set).toContain("Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: 2026-12-24.");
+    const unset = captionInput({ ...base, platforms: [{ manifest: m, hashtags: 2 }] });
+    expect(unset).toContain("No giveaway is set");
+    expect(unset).toContain("No offer is set");
+  });
+  it("each platform lists only the calls to action that fit it", () => {
+    for (const m of registry.enabled()) {
+      const t = captionInput({ ...base, platforms: [{ manifest: m, hashtags: 2, ctas: ctasFor(["Shop the link in bio", "Message us to order"], m) }] });
+      if (m.text.linksClickable) expect(t).not.toContain("link in bio");
+      expect(t).toContain('"Message us to order"');
+    }
+  });
+  it("the answer schema asks for reasons in the interface language", () => {
+    const js = JSON.stringify(strictJsonSchema(captionAnswerSchema(["facebook"], ["es"], "en")));
+    expect(js).toContain(`written in ${languages.get("en").name} (${languages.get("en").native}) whatever the caption`);
   });
 });

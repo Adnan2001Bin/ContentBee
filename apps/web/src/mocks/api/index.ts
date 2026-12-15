@@ -1,6 +1,7 @@
 /* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
 import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { waitingForApproval } from "@contentbee/shared/rules/posts";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PermissionDeniedError } from "@contentbee/shared/platforms/mock/adapter";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -227,7 +228,7 @@ export const mockApi = {
       read("shell", () => {
         const ps = getDb().posts;
         return {
-          waiting: ps.filter((p) => p.status === "review").length,
+          waiting: ps.filter(waitingForApproval).length,
           failed: ps.filter((p) => p.status === "failed" || p.status === "reconnect").length,
           publishing: ps.filter((p) => p.status === "publishing").length,
         };

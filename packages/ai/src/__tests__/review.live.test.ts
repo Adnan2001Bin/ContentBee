@@ -4,12 +4,12 @@
    English), one thank-you angle check, and one write → review round on the post facts. Code decides on the model's
    verdicts like in production. AI_RECORD=1 saves the answers (the sample's answer becomes the recorded test's fixture). */
 import { afterAll, describe, expect, it } from "vitest";
-import { reviewTexts } from "../agents/reviewer";
+import { codeItems, reviewTexts } from "../agents/reviewer";
 import { writeCaptions } from "../agents/text";
 import { reviewOptions } from "../post-text";
 import type { LlmProvider } from "../types";
 import { dollars, LIVE, liveProvider, meter, spentSoFar } from "./live-env";
-import { BRAIN, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
+import { BRAIN, LAST_FACTS, LAST_TARGETS, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, SCARF_AUDIENCE, SCARF_FACTS, SCARF_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
 
 describe.skipIf(!LIVE)("@live A3: the AI reviewer on the real provider", () => {
   let provider: LlmProvider;
@@ -35,8 +35,8 @@ describe.skipIf(!LIVE)("@live A3: the AI reviewer on the real provider", () => {
     expect(kind("photos", "claims").note.split(": ").at(-1)).toMatch(/^\p{Script=Latin}/u);
   });
 
-  // The thank-you option here also says "every message means a lot", which the brain doesn't back: the model flags it
-  // (2026-12-16), so neither option passes; code still picks the one that fits the angle, and a person must look.
+  // The thank-you option also says "every message means a lot": review-1 flagged it, review-2 (2026-12-16) treats it as
+  // an ordinary warm phrase. Either way code picks the option that fits the angle.
   it("a thank-you post: the option that only sells is off the angle; code picks the thank-you option as best", async () => {
     const facts = THANKS_FACTS;
     const w = THANKS_WRITTEN;
@@ -58,6 +58,28 @@ describe.skipIf(!LIVE)("@live A3: the AI reviewer on the real provider", () => {
     console.log(`@live A3 best (instagram/en): ${r.versions.instagram!.captions.en.options[r.versions.instagram!.captions.en.best].text.slice(0, 200)}`);
     expect(r.review.by).toBe("ai");
     // Not asserted: whether the writer's options all pass (that's what regeneration is for); reported above.
+  });
+
+  // A3 fix (browser test 2026-12-16): the same kind of words get the same verdict in every language; an ordinary
+  // invitation to comment is not a way to enter; copying the audience is a claim (code's check backs it up).
+  it("generic words in English and Spanish and an ordinary comment invitation pass; copying the audience fails", async () => {
+    const r = await reviewTexts({ provider, meter }, ref, SCARF_FACTS, SCARF_TARGETS, BRAIN);
+    for (const t of SCARF_TARGETS) console.log(`@live A3 ${t.key}: ${r.items.get(t.key)!.filter((i) => i.status !== "pass").map((i) => `${i.kind}=${i.status} (${i.note})`).join(" | ") || "all pass"}`);
+    const claims = (key: string) => r.items.get(key)!.find((i) => i.kind === "claims")!.status;
+    expect(claims("soft")).toBe("pass");
+    expect(claims("suaves")).toBe("pass");
+    expect(claims("comments")).toBe("pass");
+    // The model may or may not flag it; code's check always does (the gate adds code's items to the model's).
+    const audienceTarget = SCARF_TARGETS.find((t) => t.key === "audience")!;
+    expect(codeItems(audienceTarget, [], SCARF_AUDIENCE).find((i) => i.kind === "claims")?.status).toBe("fail");
+  });
+
+  it("a last-chance post needs urgency: the flat caption is off the angle, the urgent one fits", async () => {
+    const r = await reviewTexts({ provider, meter }, ref, LAST_FACTS, LAST_TARGETS, BRAIN);
+    for (const t of LAST_TARGETS) console.log(`@live A3 ${t.key}: ${r.items.get(t.key)!.filter((i) => i.status !== "pass").map((i) => `${i.kind}=${i.status} (${i.note})`).join(" | ") || "all pass"}`);
+    const angle = (key: string) => r.items.get(key)!.find((i) => i.kind === "angle")!.status;
+    expect(angle("flat")).toBe("fail");
+    expect(angle("urgent")).toBe("pass");
   });
 
   afterAll(() => {

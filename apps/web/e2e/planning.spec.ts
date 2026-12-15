@@ -146,6 +146,21 @@ test.describe("campaigns", () => {
     await expect(page.getByRole("table", { name: "Campaign posts" }).getByRole("row")).toHaveCount(6);
   });
 
+  test("A3 fix: a Giveaway campaign needs its prize and how to enter", async ({ page }) => {
+    await page.goto("/app/campaigns");
+    await page.getByRole("button", { name: "New campaign" }).first().click();
+    const d = page.getByRole("dialog");
+    await d.getByRole("radio", { name: "Giveaway" }).click();
+    await d.getByLabel("Name").fill("Scarf giveaway");
+    await d.getByRole("button", { name: "Continue" }).click();
+    await expect(d.getByText("Add the prize.")).toBeVisible();
+    await expect(d.getByText("Say how people enter.")).toBeVisible();
+    await d.getByLabel("Prize").fill("one Tie-dye Scarf");
+    await d.getByLabel("How to enter").fill("tag a friend in the comments");
+    await d.getByRole("button", { name: "Continue" }).click();
+    await expect(d.getByText("Products and platforms")).toBeVisible();
+  });
+
   test("a draft's empty slots are filled by the AI", async ({ page }) => {
     await page.goto("/app/campaigns/mothers");
     await expect(page.getByRole("heading", { level: 1, name: "Mother’s Day Gift Edit" })).toBeVisible();

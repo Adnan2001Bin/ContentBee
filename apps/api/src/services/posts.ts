@@ -1,7 +1,7 @@
 /* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
-import { automationRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -13,10 +13,10 @@ import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, finishedJob, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import { aiOn, textEditResult } from "./ai";
-import type { ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
+import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -25,6 +25,7 @@ import { toImageRef } from "./media";
 import { toProduct } from "./products";
 import { view } from "./workspace";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { GIVEAWAY_MISSING, giveawayProblem, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
 
 const GONE = "That post no longer exists.";
 const STALE = "Someone else changed this post in the meantime. Reload to see their version.";
@@ -96,6 +97,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     version: r.version,
     ...(r.ai ? { ai: r.ai as PostAi } : {}),
     ...(q?.review ? { review: q.review as PostReview } : {}),
+    ...(r.giveaway ? { giveaway: r.giveaway as Giveaway } : {}),
   };
 }
 
@@ -121,7 +123,7 @@ export async function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string 
     out.push(
       await postsRepo.create(
         h.s,
-        { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: toInstant(h, f.scheduledAt), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy },
+        { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: toInstant(h, f.scheduledAt), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}) },
         f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
       ),
     );
@@ -217,7 +219,7 @@ export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promi
 
 /* ---------- studio ---------- */
 
-export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[] };
+export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[]; giveaway?: Giveaway | null };
 
 /** A new post from the studio's start screen. With an Idempotency-Key a repeated request returns the first post. */
 export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string): Promise<ContentItem> {
@@ -256,8 +258,17 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
       throw new HttpError("invalid", "A photo isn't ready yet or was removed. Upload it again.", { media: "not_ready" });
     }
   }
+  // (A3 fix) The giveaway the owner set: complete or not at all (an unchanged one may have ended since).
+  let giveaway: Giveaway | null | undefined;
+  if (d.giveaway !== undefined) {
+    const g = d.giveaway && (d.giveaway.prize.trim() || d.giveaway.howToEnter.trim() || d.giveaway.endsOn) ? { prize: d.giveaway.prize.trim(), howToEnter: d.giveaway.howToEnter.trim(), endsOn: d.giveaway.endsOn } : null;
+    const changed = JSON.stringify(g) !== JSON.stringify(r.giveaway ?? null);
+    const problem = g ? giveawayProblem(g, changed ? h.nowWall.slice(0, 10) : undefined) : null;
+    if (problem) throw new HttpError("invalid", `Giveaway: ${problem}`, { giveaway: "incomplete" });
+    giveaway = g;
+  }
   const base = (r.versions[0]?.captions ?? {}) as Record<string, string>;
-  const row = await postsRepo.update(h.s, r.id, { title: d.title.trim(), scheduledAt: toInstant(h, d.scheduledAt), status }, r.version);
+  const row = await postsRepo.update(h.s, r.id, { title: d.title.trim(), scheduledAt: toInstant(h, d.scheduledAt), status, ...(giveaway !== undefined ? { giveaway } : {}) }, r.version);
   if (!row) throw new HttpError("conflict", STALE);
   await postsRepo.setVersions(
     h.s,
@@ -328,7 +339,13 @@ async function submitPost(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: D
  *  AI reviewer now (20 s), or code's checks only when the AI is off, over budget or down. */
 async function gateReview(deps: ServiceDeps, ctx: WorkspaceCtx, g: GateLoad): Promise<PostReview> {
   if (g.latest?.by === "ai" && reviewFresh(g.latest, g.captions)) return g.latest;
-  return reviewLoaded(aiOn(deps) ? deps.ai : null, { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) }, g, { now: deps.clock.now(), tries: g.latest?.tries ?? 0, signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) });
+  return reviewLoaded(aiOn(deps) ? deps.ai : null, { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) }, g, {
+    now: deps.clock.now(),
+    tries: g.latest?.tries ?? 0,
+    signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS),
+    // A3 fix: the same caption with the same facts keeps the verdict it got before (writing, an earlier check).
+    memo: dbReviewMemo(deps.db, ctx.workspaceId, () => deps.clock.now()),
+  });
 }
 const REVIEW_TIMEOUT_MS = 20_000;
 
@@ -383,6 +400,9 @@ export async function generate(deps: ServiceDeps, ctx: WorkspaceCtx, id: string,
     if (!r.versions.length) throw new HttpError("invalid", "Pick at least one platform first.", { platforms: "required" });
     const p = r.productId ? await productsRepo.get(s, r.productId) : null;
     if (p && isOutOfStock(p)) throw new HttpError("invalid", `${p.name} is out of stock, so the AI doesn't write posts that promote it.`, { productId: "out_of_stock" });
+    // (A3 fix) A giveaway post without its details could never pass the offer rule: the owner adds them first.
+    const camp = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
+    if (needsGiveawayDetails({ title: r.title, campaignName: camp?.name, giveaway: r.giveaway as Giveaway | null })) throw new HttpError("invalid", GIVEAWAY_MISSING, { giveaway: "missing" });
   });
   const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
   if (!aiOn(deps)) {

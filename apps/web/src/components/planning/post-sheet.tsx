@@ -1,6 +1,7 @@
 "use client";
 /* Post details from the calendar: preview per platform, quality score, move (keyboard-friendly), delete with Undo,
    approve, and a link to the studio. */
+import { GIVEAWAY_MISSING } from "@contentbee/shared/rules/facts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Info, Move, PenLine, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -90,7 +91,11 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
       toast(item.ai?.fallback ? "A simple version was written" : "The AI wrote the post", { description: item.ai?.fallback ? fallbackText(item.ai.fallback, item.ai.capScope) : "Check it in the editor, then send it for approval.", icon: <Sparkles className="size-4" /> });
       router.push(`/app/studio/${p.id}`);
     },
-    onError: (e) => toast.error(e.message),
+    // A3 fix: a giveaway post without its details opens the editor at the giveaway panel.
+    onError: (e) =>
+      e.message === GIVEAWAY_MISSING
+        ? toast.error(e.message, { action: { label: "Add giveaway details", onClick: () => { onClose(); router.push(`/app/studio/${p.id}#giveaway`); } } })
+        : toast.error(e.message),
   });
   const writing = write.isPending;
   const approve = useMutation({

@@ -3,7 +3,7 @@
    "needs a person" flag, and Autopilot's decision on the real score. The same functions run on submit in the app, after
    a Telegram change, after the text engine writes, and when Autopilot hands a pre-written post on. Reads and writes go
    through withWorkspace; the AI call itself runs outside any transaction (a quick call, 20 s). */
-import { automationRepo, campaignsRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { aiRepo, automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { autopilotDecision, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
@@ -13,7 +13,7 @@ import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
 import type { AutomationRules, ContentItem, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
-import { codeItems, reviewTexts, type ReviewTarget } from "./agents/reviewer";
+import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
 import type { PostFacts } from "./agents/text";
 import type { CallRef } from "./meter";
 import { capScopeOf, fallbackFor, loadPostFacts } from "./post-facts";
@@ -88,16 +88,17 @@ export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Da
 
 /** Reviews the post's captions: the AI reviewer when `rt` is given and works, else code's checks only (the reason is
  *  kept). Never throws for an AI failure. */
-export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad, o: { now: Date; tries?: number; signal?: AbortSignal }): Promise<PostReview> {
+export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad, o: { now: Date; tries?: number; signal?: AbortSignal; memo?: ReviewMemo | null }): Promise<PostReview> {
   const targets = targetsOf(g.captions);
   const textHash = captionsHash(g.captions);
-  const code = targets.flatMap((t) => codeItems(t, g.recent));
+  const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience));
   const base = { at: o.now, tries: o.tries ?? 0, textHash };
   if (!rt) return buildReview(code, { ...base, by: "rules", unavailable: "off" });
   if (!targets.length) return buildReview([], { ...base, by: "ai", model: "" });
   try {
-    const r = await reviewTexts(rt, ref, g.facts, targets, g.brain, o.signal ? { signal: o.signal } : {});
-    const items = targets.flatMap((t) => [...(r.items.get(t.key) ?? code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "language")), ...code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "copy")]);
+    const r = await reviewTexts(rt, ref, g.facts, targets, g.brain, { ...(o.signal ? { signal: o.signal } : {}), memo: o.memo ?? null });
+    // The AI's items hold the script check; code's near copies and copied audience text stay.
+    const items = targets.flatMap((t) => [...(r.items.get(t.key) ?? code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "language")), ...code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind !== "language")]);
     return buildReview(items, { ...base, by: "ai", model: r.model });
   } catch (e) {
     if (!(e instanceof AiError)) throw e;
@@ -139,10 +140,11 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
   const item = {
     platforms,
     step: r.step as ContentItem["step"],
+    giveaway: (r.giveaway as ContentItem["giveaway"]) ?? null,
     captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) },
     versions: Object.fromEntries(r.versions.filter((v) => v.ratio).map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])),
     media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}) })),
-  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step">;
+  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
     brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },
@@ -227,5 +229,31 @@ export async function autopilotInput(s: ScopedTx, postId: string, review: PostRe
     tz: w?.timezone ?? "UTC",
     modes: await workspacesRepo.modes(s),
     rules: rulesOf(await automationRepo.rules(s)),
+  };
+}
+
+/* ---------- the stored verdict memo ---------- */
+
+/** How long a remembered verdict counts (the brain block is part of its key, so a changed brain asks again). */
+export const REVIEW_MEMO_MS = 7 * 24 * 3_600_000;
+
+/** Verdicts remembered in the workspace's `ai_cache` (A3 fix): the same caption with the same facts gets the same
+ *  verdict in "Check with AI", on submit and after a regeneration. */
+export function dbReviewMemo(db: Db, workspaceId: string, now: () => Date): ReviewMemo {
+  return {
+    get: (keys) =>
+      withWorkspace(db, workspaceId, async (s) => {
+        const out = new Map<string, ReviewMemoEntry>();
+        for (const k of keys) {
+          const hit = await aiRepo.cacheGet<ReviewMemoEntry>(s, k, now());
+          if (hit) out.set(k, hit);
+        }
+        return out;
+      }),
+    put: (entries) =>
+      withWorkspace(db, workspaceId, async (s) => {
+        const at = now();
+        for (const [k, v] of entries) await aiRepo.cachePut(s, k, v, new Date(at.getTime() + REVIEW_MEMO_MS), at);
+      }),
   };
 }

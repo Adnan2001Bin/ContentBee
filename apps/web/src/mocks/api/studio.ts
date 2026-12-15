@@ -10,10 +10,11 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
-import type { ContentItem, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
+import type { ContentItem, Giveaway, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 import { bestGrid, ideaPost } from "./planning";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { GIVEAWAY_MISSING, giveawayProblem, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
 
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
@@ -29,6 +30,8 @@ export type PostDraft = {
   scheduledAt: WallTime;
   /** Photos picked in the studio (upload or library); [] = back to the AI image. Missing = unchanged. */
   media?: ProductImage[];
+  /** (A3 fix) The giveaway the owner set (null = none; missing = unchanged). */
+  giveaway?: Giveaway | null;
 };
 
 function apply(p: ContentItem, d: PostDraft) {
@@ -36,6 +39,14 @@ function apply(p: ContentItem, d: PostDraft) {
   if (!d.title.trim()) throw new ApiError("Give the post a name.", "invalid");
   if (!d.platforms.length) throw new ApiError("Pick at least one platform.", "invalid");
   if (d.scheduledAt !== p.scheduledAt && d.scheduledAt < nowWall()) throw new ApiError("That time has already passed. Pick a later time.", "invalid");
+  // (A3 fix) The giveaway: complete or none (the same checks as the real API).
+  if (d.giveaway !== undefined) {
+    const g = d.giveaway && (d.giveaway.prize.trim() || d.giveaway.howToEnter.trim() || d.giveaway.endsOn) ? { prize: d.giveaway.prize.trim(), howToEnter: d.giveaway.howToEnter.trim(), endsOn: d.giveaway.endsOn } : null;
+    const changed = JSON.stringify(g) !== JSON.stringify(p.giveaway ?? null);
+    const problem = g ? giveawayProblem(g, changed ? nowWall().slice(0, 10) : undefined) : null;
+    if (problem) throw new ApiError(`Giveaway: ${problem}`, "invalid");
+    p.giveaway = g;
+  }
   p.title = d.title.trim();
   p.platforms = d.platforms;
   p.versions = d.versions;
@@ -147,10 +158,12 @@ export const studioPostApi = {
       if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
       const product = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
       if (product && isOutOfStock(product)) throw new ApiError(`${product.name} is out of stock, so the AI doesn't write posts that promote it.`, "invalid");
+      const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
+      if (needsGiveawayDetails({ title: p.title, campaignName: camp?.name, giveaway: p.giveaway })) throw new ApiError(GIVEAWAY_MISSING, "invalid");
       const ws = db.workspace;
       const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
       const ai = simplePostAi(
-        { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
+        { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", ctas: ws.brand.ctas, platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
         ws.region,
         (pid) => registry.manifest(pid),
         { at: new Date().toISOString(), fallback: null },
