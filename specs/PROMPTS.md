@@ -226,6 +226,37 @@ Write specs/ai/ (plan files), update ROADMAP.md Phase 4 with the chunks, add the
 record decisions in specs/DECISIONS.md, update specs/STATUS.md (A0 → review) and the session log. STOP for my approval.
 ```
 
+## A1 – A10 · AI chunks (one prompt; change the chunk line)
+```
+We are starting chunk <A1 · AI foundation + business brain> for ContentBee (Phase 4).
+First read CLAUDE.md, specs/STATUS.md, specs/ROADMAP.md (this chunk and the Phase 4 rules), specs/DECISIONS.md,
+specs/ai/README.md and the specs/ai/ and specs/backend/ sections this chunk lists under "Read".
+Check current docs (Context7 / the provider's docs) before using any library or provider API.
+
+Build exactly what ROADMAP.md lists for this chunk:
+- the AI suggests, code decides: every answer parsed with Zod; prices, stock, sizes, labels, roles and post states checked by code
+- every AI call metered in ai_usage and checked against the workspace caps first; a reached cap answers plan_limit
+- the AI acts only through the existing services with the member's role (app and Telegram alike)
+- no hard-coded platform, country, currency or language in prompts or logic (registries and market packs only)
+- keep the same lib/api function names; the mock and the rule-based stand-ins keep working (mock, demo, fallback)
+- API keys only in .env; never print them, never put them in chat or git
+Write the tests for this chunk (unit, agent tests on fakes, recorded responses, API integration, real-API e2e on fakes) and the
+small @live suite. Run everything except @live, fix what fails, commit, then tell me when the @live suite is ready to run with my keys
+(it prints its cost and stops above AI_LIVE_MAX_USD). Update specs/STATUS.md (chunk → done, test counts, measured AI cost, next step),
+the session log, the specs/ai and specs/backend files you changed, and DECISIONS.md for any new decision.
+```
+Chunk lines to use:
+- `A1 · AI foundation + business brain`
+- `A2 · Text engine`
+- `A3 · Quality gate with the AI reviewer`
+- `A4 · Research agent`
+- `A5 · Strategy and calendar`
+- `A6 · Telegram with the AI`
+- `A7 · Image engine`
+- `A8 · Video engine`
+- `A9 · Learning loop`
+- `A10 · Phase 4 check` (full journey with real AI, measured cost per workspace for B11)
+
 ## Continue (any chunk, any time)
 ```
 Continue ContentBee. Read CLAUDE.md and specs/STATUS.md, then the specs for the current chunk listed in specs/ROADMAP.md.

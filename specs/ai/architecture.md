@@ -1,0 +1,137 @@
+# AI architecture (A0 plan)
+
+Status: **plan, in review (2026-12-15)**. Built chunk by chunk in A1–A10. Library calls are checked in their current docs (Context7 / the provider's docs) in the chunk that installs them.
+
+## 1. Where the code lives
+A new **server-only** package `packages/ai` (like `packages/engine`), used by the API (quick calls such as a rewrite chip) and the worker (jobs). The web app never imports it.
+
+```
+packages/ai/src/
+  providers/        types.ts (interfaces below) · anthropic.ts · gemini-image.ts · cutout-photoroom.ts · remotion.ts
+                    fake/ (FakeLlm, FakeImage, FakeCutout, FakeRenderer) · recorded.ts (replays recorded answers)
+  prompts/          one file per task: system text, the input builder and PROMPT_VERSION
+  schemas/          Zod schemas for every model answer (shared output types re-exported from @contentbee/shared/types)
+  agents/           brain.ts · text.ts · reviewer.ts · research.ts · strategy.ts · chat.ts · image.ts · video.ts · learning.ts
+  brain/            context.ts (builds the brain block for a workspace, cached by brain version)
+  meter/            prices.ts (data) · meter.ts (reserve → record) · caps.ts
+  cache.ts          result cache (Postgres table, keyed by hash)
+  index.ts          createAi(config, deps) → { agents, meter } ; createFakeAi() for tests
+```
+Pure helpers that the web mock also needs (label rules, language prompts' names, similarity check, cost formatting) go in `packages/shared/src/rules/ai.ts`.
+
+## 2. Provider interfaces
+```ts
+interface LlmProvider {
+  /** One structured answer, validated by `schema`. Images by media id are loaded by the adapter. */
+  generate<T>(req: {
+    task: AiTask; model: "writer" | "fast" | string; effort?: "low" | "medium" | "high";
+    system: string; brain?: string;                 // brain block, sent with cache_control
+    input: Array<{ text: string } | { untrusted: string; source: string } | { image: MediaRef }>;
+    schema: z.ZodType<T>; maxOutputTokens: number;
+    tools?: Array<"web_search" | "web_fetch" | ToolDef>; maxSearches?: number;
+    signal?: AbortSignal;
+  }): Promise<{ value: T; usage: Usage; citations: Citation[]; model: string; refused?: boolean }>;
+}
+interface ImageProvider { scene(req: { prompt: string; ratio: string; size: "1k" | "2k"; reference?: MediaRef }): Promise<{ png: Buffer; usage: Usage }> }
+interface CutoutProvider { cutout(photo: MediaRef): Promise<{ png: Buffer; mask: Buffer; usage: Usage }> }
+interface VideoRenderer { render(req: { template: string; scenes: VideoScene[]; brand: BrandKit; music?: TrackRef; ratio: "9:16" | "4:5" | "1:1" }, onProgress: (pct: number) => void): Promise<{ mp4: Buffer; cover: Buffer; seconds: number }> }
+type Usage = { inputTokens?: number; cachedTokens?: number; outputTokens?: number; searches?: number; images?: number; renders?: number; costMicros: number };
+```
+The Anthropic adapter uses the official TypeScript SDK (`@anthropic-ai/sdk`): structured outputs (`output_config.format`, parsed with Zod), adaptive thinking with `effort`, prompt caching on the brain block, the `web_search` / `web_fetch` server tools, server-side refusal fallbacks, and the SDK's own retries (`maxRetries: 2`). The model ids come from env, never from code paths (`AI_MODEL_WRITER=claude-sonnet-5-5`, `AI_MODEL_FAST=claude-haiku-5-5`).
+
+## 3. Agents and what they replace
+| Agent (chunk) | Called by | Input | Output (Zod) | Replaces |
+|---|---|---|---|---|
+| Brain (A1) | `products.analysePhoto`, onboarding | product photo; the business's website or Page URL (optional) | product suggestion (name, category, colour, "Possibly" material, description, tags; **never price, stock, sizes, SKU**); profile suggestions (audience, tone key, selling points) | `F.photoSuggestions`, `product-ai.ts` guesses |
+| Text (A2) | `posts.generate` job, `posts.rewrite`, Telegram edits | brain block, the post (topic, pillar, format, product facts, campaign), platform manifests, caption languages | per platform and language: 3 caption options (hook, body, CTA), hashtags, a reason; the best option index | empty idea captions, `studio.rewrite` |
+| Reviewer (A3) | submit, Autopilot, after every generation | the post version, brain facts, recent captions | checks with pass/warn/fail and a reason each; tone score | adds the AI half of `quality.ts` |
+| Research (A4) | weekly schedule, `research.run` | brain, region and market pack (calendar, sources), own analytics, last report | top opportunity with ideas, findings with evidence, competitor notes, content mix | the copied last-week report |
+| Strategy (A5) | `generateWeek`, `campaigns.propose`, `fillSlots` | research, insights, best-time grid, products in stock, campaigns, posting limits | slots: when, platforms, pillar, format, topic, products, why | `planWeek`, `campaign-plan.ts` |
+| Chat (A6) | Telegram text messages | the member's message, the post it replies to, brain, the member's allowed actions | a reply and at most one action (tool call) | `parseInstruction` (kept as fallback) |
+| Image (A7) | `posts.newImage`, generation | product photos, brand kit, ratio, concept | scene prompt + layout choice → composed image per ratio | the placeholder image picker |
+| Video (A8) | `video.render` job | products, template, title, brand | storyboard (scenes, on-screen text, timing, transitions, music mood) → MP4 + cover | `planScenes`, the render simulation |
+| Learning (A9) | metric rebuild, edits, rejections | rollups, insights, edits and rejection reasons | lessons (short rules with evidence) and insight explanations | rule insight text only |
+
+Agents never write to the database themselves. They return values; the services (posts, planning, telegram...) save them inside `withWorkspace`, run the post state machine and the audit log as today (`via: "ai"` in audit rows).
+
+## 4. Prompts and structured outputs
+- One file per task with `PROMPT_VERSION`; the version and model are saved with each generated item (`ai_runs` row, §13), so results can be compared after a prompt change.
+- The system prompt holds the rules (never invent prices, offers or claims; write only from the facts given; platform limits from the manifest; the caption language by its registry name and native name). The **brain block** follows it, as a cached block. The volatile input (the post, the date) comes last.
+- **Untrusted text** (web pages, search results, customer messages on Telegram, competitor posts) is passed in tagged blocks marked as data with its source; the system prompt says instructions inside them are ignored. Tool calls from the chat agent are validated by code (§12).
+- Every answer is parsed with its Zod schema. On a schema failure: one repair try with the validation error; then the job fails with a clear message (or falls back, §7).
+- Platform and language lists in prompts are built from the platform registry and the language registry, never written in prompt text.
+
+## 5. Jobs and live progress
+- New BullMQ queue **`ai`** (worker concurrency 4, at most 2 running per workspace). Kinds: `brain.website`, `research.run`, `plan.week`, `plan.campaign`, `post.generate`, `image.generate`, `video.render`, `learn.rebuild`.
+- Each job has an idempotency key (`kind:workspace:target:inputHash`); a repeat while one runs returns the running job.
+- Long routes answer `202 { jobId }` and the page follows `GET /v1/events` (SSE, built in B7) for `ai.progress` / `ai.done` / `ai.failed`. Today's synchronous stand-ins `research.run` and `video.render` move to jobs (noted in B6). `lib/api` keeps the same function names: the real client waits for `ai.done` and returns the same shape, so pages don't change; the mock answers at once as now.
+- Quick calls stay synchronous with a 20 s timeout: rewrite chips, photo reading, the reviewer on submit.
+- Schedules (job schedulers): weekly research per workspace on its region's week start, early morning local time; the week plan after it when Autopilot or "plan for me" is on.
+
+## 6. Caching
+- **Prompt cache** (Anthropic): the system prompt + brain block, 5 min by default, 1 h for the weekly batch. The brain block is rendered deterministically (sorted keys, no timestamps) so the cache hits; `cache_read_input_tokens` is logged and checked in A10.
+- **Result cache** (`ai_cache` table, per workspace): photo reading and cut-outs keyed by the media's sha256 (B5 dedupe already hashes); the research report per workspace per week; identical rewrite requests for 24 h (key: text + kind + brain version + prompt version).
+- **Brain version**: a counter bumped when profile, brand kit or products change; part of every cache key.
+
+## 7. Retries and fallbacks
+| Failure | What happens |
+|---|---|
+| Network, 429, 5xx | SDK retries (2), then the job retries with backoff 30 s / 2 min / 10 min (same classes as the publish engine) |
+| Schema failure | One repair try, then a second try on the writer model if the fast model was used, then fail with a message |
+| Refusal (`stop_reason: refusal`) | Server-side fallback model; if the chain refuses, the item is flagged "needs a person" with the reason |
+| Provider down or cap reached | Planner, research and rewrite chips fall back to the rule-based stand-ins, marked "simple version (AI unavailable)"; caption generation, images and videos fail visibly with Retry |
+| Image provider down | The second adapter if configured (FLUX.2 or Photoroom), else a template card |
+| Partial output (`max_tokens`) | Retry once with a larger limit; never save a cut answer |
+
+## 8. Usage meter and the hard cost cap
+- Table **`ai_usage`** (workspace-scoped, append-only): workspace, member (or null for schedules), task, provider, model, input / cached / output tokens, searches, images, renders, `cost_micros`, job id, request id, at.
+- **Reserve → record**: before a call, `meter.reserve(workspace, task, estimate)` checks the daily and monthly caps (and the global cap) in one SQL statement and holds the estimate; after the call the real cost replaces it. Two parallel jobs can't both pass a cap that only one fits. A refused reserve throws `plan_limit` (402, existing error code) with "This month's AI budget for this workspace is used up".
+- Cost = tokens × the price table (`prices.ts`, data per model, including cache read/write and batch rates) + per-unit prices (searches, images, cut-outs, renders).
+- Caps come from env in Phase 4 (providers.md §7); B11 moves them to the plan and adds credits. A route `ai.usage` (owner/admin) returns this month's spend per task for Settings → Billing (the mock keeps its demo numbers).
+- Notices at 80% and 100% through the existing notifier (in-app + Telegram), once per period.
+
+## 9. Honest research labels
+The research agent returns each finding with its evidence; **code** sets the label:
+- **VERIFIED** only when the evidence is (a) the workspace's own analytics (a rollup or insight id the code can read back, with 5+ posts per side, matching B10's rule), or (b) a cited web source whose quoted text the code finds in the search or fetch result, with the number or claim in it. The source URL and date are stored and shown.
+- **ESTIMATED** when the evidence is partial: own data with 3–4 posts, a competitor pattern seen on a few public posts, or a cited source that doesn't contain the exact figure. The basis is shown ("based on 6 public posts").
+- **AI SUGGESTION** for every idea without evidence. Never shown as research.
+- The model may propose a label; code only lowers it. A unit-tested function `labelFor(evidence)` in `shared/rules/ai.ts` decides. No finding claims guaranteed reach.
+
+## 10. Quality gate (A3)
+1. **Hard rules first** (existing `quality.ts`, shared with the web): caption length per platform, hashtag count, banned words, prices in the caption must equal the product's price in the workspace currency, media ratio and size from the manifest.
+2. **Fact rules (new, code)**: no discount, "% off", "free", "limited stock" or similar unless the campaign or product says so (patterns per caption language come with the language registry; the reviewer double-checks); sizes and colours only from the product.
+3. **AI reviewer** (fast model): tone vs the brand tone key, claims not backed by the brain, sensitive or unsafe content, wrong language, near copy of a recent post (code first: word-shingle similarity over the last 30 captions; the reviewer only explains).
+4. **Score** 0–100 with reasons, same shape the UI shows today. Fail → regenerate with the reasons (max 2 tries) → still failing: the post goes to the person with the reasons; Autopilot never publishes it.
+5. **Images**: the product area of a composed image is compared with the cut-out (pixel difference inside the mask must be ~0, since it is pasted, not redrawn); text overlays checked for contrast and safe zones per ratio.
+
+## 11. Languages
+- Captions are written directly in each caption language (not translated from English) from the registry (`code`, `name`, `native`, `rtl`); the default language is written first and the others keep the same facts. Bangla works now; scripts and fonts of other market packs come with the pack.
+- The Translate chip becomes a real translation of the default-language caption into the selected language.
+- The reviewer checks the caption is in the requested language. Prices use `Intl.NumberFormat(locale, { currency })` from the workspace region, computed by code and given to the model as text.
+- Hashtags: language-appropriate, brand hashtags from the brand kit first, the count from the manifest.
+
+## 12. Telegram with the AI (A6)
+- A text message that is not a command goes to the chat agent with: the member's role, the post it replies to (if any), the brain, and the **tools the member's role allows** (from `ACTION_ACCESS` in `packages/telegram/src/render.ts`): `edit_post`, `new_image`, `create_post`, `change_time`, `explain` ("why this post?"), `report` ("how did last week go?"). Automation controls stay in the app (owner's choice, 2026-12-15): the bot answers with a link.
+- At most one action per message. Code re-checks the role and the post's workspace and state, then calls the same service as the buttons (`via: telegram`). Approve and reject stay buttons; the chat can prepare them but a person taps.
+- Unclear or not allowed → a short answer and the right buttons. The rule-based `parseInstruction` stays as the fallback when the AI is unavailable or the cap is reached.
+- When the AI drafts posts by itself, the "new posts planned" notice (B9) tells the team.
+
+## 13. Data additions (migrations in the chunks that need them)
+| Table / column | Chunk | Holds |
+|---|---|---|
+| `ai_usage` | A1 | metered calls (§8) |
+| `ai_runs` | A1 | per generated item: task, prompt version, model, input hash, output (JSON), status, error, job id; kept 90 days for debugging and A10 cost analysis |
+| `ai_cache` | A1 | result cache (§6), expires |
+| `workspaces.brain_version` | A1 | cache key part |
+| `posts.ai` (JSON) | A2 | caption options per version, the chosen index, run id, score reasons |
+| research findings `evidence` (JSON), `sources` | A4 | evidence for labels |
+| `brain_lessons` | A9 | short rules learned from edits/rejections, with evidence and Undo (like insights) |
+| `embeddings` (pgvector) | A9, only if turned on | memory search |
+All workspace-scoped with forced RLS and composite workspace keys, like every B2 table.
+
+## 14. Security and privacy
+- Each call's context holds only that workspace's data (built inside `withWorkspace`); no cross-workspace prompt cache keys.
+- Only what the task needs is sent: no member emails, tokens or payment data in prompts. Customer comments are not sent in Phase 4.
+- Keys only in env (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `CUTOUT_API_KEY`, optional `VOYAGE_API_KEY`); Pino redaction covers them. Prompts and outputs are not logged in full (ids and token counts only); `ai_runs` keeps outputs 90 days.
+- Data deletion (security.md §7) also deletes `ai_usage`, `ai_runs`, `ai_cache` and lessons of a workspace.
+- Rate limits: AI routes share the per-member limits plus a per-workspace limit on generation routes (e.g. 30 a minute).

@@ -8,7 +8,7 @@ Phase 0  Blueprint            ✓ done
 Phase 1  Design               ✓ done (F1 + F2 approved 2026-12-09)
 Phase 2  Frontend (mock data) F3 setup → F4 … F12 pages → F13 QA + demo
 Phase 3  Backend + Meta       B0 plan → B1–B11 (see below); B12 production moves to the very end
-Phase 4  AI agents            A0 plan → A-chunks (after B10 and before B11, tested locally)
+Phase 4  AI agents            A0 plan → A1–A10 (after B10 and before B11, tested locally)
 Phase 5  More platforms       one plug-in at a time (local)
 Phase 6  Market packs         one pack at a time (local)
 LAST     B12 production       only when every test passes (launch gate below)
@@ -145,10 +145,71 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Do**: staging and production deployments *(B0)* (two VPSs with Docker Compose, hardening, deploy with rollback; Postgres and Redis stay on the VPS at first), backups to R2 and a restore test, error tracking and uptime alerts, rate limiting, security headers, a secrets review, a dependency audit, data export and account deletion, a load test of the publishing queue, mobile Lighthouse. Then record the Meta App Review screencast and submit the permissions (business verification must already be done).
 - **Done when**: staging passes the full journey e2e, a security review is done, App Review is submitted, and after approval production is switched on for real customers.
 
-## Phase 4: AI agents (to be detailed in A0)
-Starts after B10 and before B11 (decided 2026-12-15), and is built and tested locally (B12 production comes last, after every phase). Because billing is not built yet, Phase 4 meters AI usage per workspace itself and enforces a simple hard cost cap from settings/env; B11 later ties those meters to plans and credits. Its first chunk, **A0 · AI plan + decisions (no code)**, splits this phase into chunks, picks the AI providers and models, and sets the cost limits per workspace, replacing the stand-ins behind `LlmProvider` / `ImageProvider`. Order:
-Business brain → research agent → strategy/calendar → text engine → image engine → video engine → quality gate → learning loop.
-**Telegram with the AI** (in the text-engine chunk or its own chunk, decided in A0): people talk to ContentBee in normal messages in the bot chat ("why this post?", "make it sound like last week's", "what should we post about the sale?"). The AI answers and acts only through the same API actions the member's role allows (security.md §9). The rule-based parser stays as the fallback. When the AI drafts posts by itself, the "new posts planned" notice (B9) tells the team.
+## Phase 4: AI agents
+Starts after B10 and before B11 (decided 2026-12-15), and is built and tested locally (B12 production comes last, after every phase). Because billing is not built yet, Phase 4 meters AI usage per workspace itself and enforces a hard cost cap from env; B11 later ties those meters to plans and credits. The plan is in `specs/ai/` (README, providers, architecture, testing).
+
+**Rules for every A chunk:** the principles in `ai/README.md` (the AI suggests, code decides; never invent facts; honest labels set by code; same actions and roles as the app; every call metered and capped; stand-ins stay as the mock and the fallback; slow work is a job; no hard-coded platform, country, currency or language in prompts). Each chunk ships with unit tests, agent tests on fakes, recorded responses, API integration and real-API e2e tests (on fakes), and a small `@live` suite run by hand (`ai/testing.md`).
+
+```
+A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─► A4 research ─► A5 strategy
+   ─► A6 Telegram chat ─► A7 images ─► A8 video ─► A9 learning ─► A10 Phase 4 check ─► B11
+```
+
+### A0 · AI plan + decisions (no code)
+- **Deliver**: `specs/ai/`, these chunks, provider choices in `DECISIONS.md`, the A1+ prompt in `PROMPTS.md`.
+- **Done when**: the owner approves the plan and picks the options in `ai/providers.md`.
+
+### A1 · AI foundation + business brain
+- **Read**: `ai/README.md`, `ai/architecture.md` §1–§8, §13–§14, `ai/providers.md`, `ai/testing.md`, `backend/jobs.md`, `backend/security.md`
+- **Needs**: `ANTHROPIC_API_KEY` in `.env` with a spend limit on the Console (owner track §11).
+- **Do**: `packages/ai` with `LlmProvider` (Anthropic adapter: structured outputs, effort, prompt caching, refusal fallback) and fakes + `RecordedLlm`; `prices.ts`, the meter (reserve → record) with daily, monthly and global caps, 80%/100% notices, `ai.usage`; tables `ai_usage`, `ai_runs`, `ai_cache`, `workspaces.brain_version`; the BullMQ `ai` queue with idempotency and SSE `ai.*` events; the brain block builder; **real product photo reading** (`products.analysePhoto` with the media id, never price/stock/sizes/SKU) and optional website reading in onboarding (profile suggestions the owner confirms).
+- **Done when**: onboarding and the product sheet read real photos on the real API (fakes in CI, `@live` by hand), every call writes `ai_usage`, a reached cap answers `plan_limit`, and the mock is unchanged.
+
+### A2 · Text engine
+- **Read**: `ai/architecture.md` §3–§4, §11, `platforms/plugin-contract.md` (text limits), `product/markets.md`
+- **Do**: `post.generate` job: captions per platform version and caption language (3 options, best one pre-selected, decision `tx-variants`), hashtags and CTA from the manifest and brand kit, saved in `posts.ai`; idea posts get "Write it" (and Autopilot generates them ahead of time); real rewrite chips and Translate; Telegram typed edits ("make it shorter") go to the text engine with `parseInstruction` as the fallback; the editor and approvals show the options.
+- **Done when**: an idea post becomes a full post with captions in two languages (one non-Latin) on the real API, prices only from the product, and the e2e tests pass on fakes.
+
+### A3 · Quality gate with the AI reviewer
+- **Read**: `ai/architecture.md` §10, `shared/rules/quality.ts`, `shared/rules/automation.ts`
+- **Do**: fact rules in code (offers, discounts, sizes, colours), the reviewer (tone, unbacked claims, safety, language, near copies), score with reasons, regenerate on fail (max 2), "needs a person" flag; Autopilot reads the real score; the same gate runs in the app and on Telegram.
+- **Done when**: invented prices or offers and wrong-language captions are caught in tests (fakes + recordings), Autopilot holds a failing post, and the UI shows the reasons.
+
+### A4 · Research agent
+- **Read**: `ai/architecture.md` §5, §9, `docs/architecture.html` §7, `product/markets.md` (calendar, research sources)
+- **Do**: `research.run` as a job (weekly schedule on the region's week start + Run again): web search and fetch (≤ 8 searches), own analytics, the pack's holidays, products and campaigns → top opportunity, findings with evidence, competitor notes, content mix; `labelFor(evidence)` sets the labels; sources with URL and date shown in the Why? drawer; stand-in fallback.
+- **Done when**: a live run gives a report whose VERIFIED findings all have checkable evidence, the label tests pass, and the research page works on the real API.
+
+### A5 · Strategy and calendar
+- **Read**: `ai/architecture.md` §3, `docs/architecture.html` §8, `shared/rules/campaign-plan.ts`, `shared/rules/analytics.ts`
+- **Do**: the strategy agent plans the week and campaigns (teaser → launch → showcase → reminder → last chance) from research, insights, the best-time grid, products in stock, paused campaigns and platforms, and posting limits; each slot has a "why"; `generateWeek`, `campaigns.propose` and `fillSlots` use it; rule planner as fallback; the "new posts planned" notice.
+- **Done when**: Generate next week and a new campaign give AI plans on the real API that respect stock, limits, pauses and best times (tests on fakes), with the rule planner taking over when the AI is unavailable.
+
+### A6 · Telegram with the AI
+- **Read**: `ai/architecture.md` §12, `backend/security.md` §9, `packages/telegram/src/render.ts`
+- **Do**: normal messages go to the chat agent with the member's allowed tools (`edit_post`, `new_image`, `create_post`, `change_time`, `explain`, `report`); one action per message through the same services with a fresh role check; approve/reject stay buttons; automation questions get a link to the app; `parseInstruction` fallback.
+- **Done when**: the e2e tests cover each tool and a refused action per role, and a live chat with the test bot works.
+
+### A7 · Image engine
+- **Read**: `ai/architecture.md` §3, §10 (images), `ai/providers.md` §3, `docs/architecture.html` §9B, `packages/media`
+- **Needs**: `GEMINI_API_KEY` and `CUTOUT_API_KEY` with spending limits (owner track §11).
+- **Do**: `ImageProvider` + `CutoutProvider` adapters and fakes; cut-outs cached per photo; scenes; a template renderer (brand fonts, colours, logo, price, text) for composed images and tip/quote/price cards; every ratio from the manifest; "Another image" in the app and on Telegram; the product-area check; media saved through `packages/media`.
+- **Done when**: a product post gets a branded image in each needed ratio on the real API, the product pixels are unchanged (tested), and the e2e tests pass on fakes.
+
+### A8 · Video engine
+- **Read**: `ai/providers.md` §4, `docs/architecture.html` §9C, `backend/jobs.md` (media queue)
+- **Needs**: the licensed music set; Remotion licence confirmed (owner track §11).
+- **Do**: the storyboard from the text engine (scenes, on-screen text, timing, transitions, music mood); `VideoRenderer` (Remotion templates, FFmpeg fallback) in the worker; 9:16 MP4 + cover, sized per platform; subtitles from scene text; render progress over SSE; the video studio and "Use video" on the real API.
+- **Done when**: a 15-second product video renders on the local worker from real photos, plays in the studio and passes the platform checks; tests on the fake renderer pass.
+
+### A9 · Learning loop
+- **Read**: `ai/architecture.md` §3, §13, `shared/rules/analytics.ts`, `docs/architecture.html` §17
+- **Do**: lessons from edits and rejection reasons (`brain_lessons`, with evidence and Undo); insight explanations written by the AI from B10's numbers (labels unchanged: verified at 5+ posts a side); the strategy agent reads insights and lessons (with the existing Undo / Bring it back); a small experiment per week (hook style, time, format) labelled as an experiment; pgvector + Voyage only if a workspace's history outgrows the prompt.
+- **Done when**: an undone lesson or insight stops affecting the next plan (tested), and the analytics page and weekly report show AI explanations on the real API.
+
+### A10 · Phase 4 check
+- **Do**: the full-journey e2e with AI on the real API (fakes in CI) and once live (`@live`, budget set by the owner); golden quality cases; a simulated month on the demo seed to measure real cost per task and per workspace (replace the estimates in `ai/providers.md` §6); the cache hit rate; follow-ups recorded.
+- **Done when**: all suites are green, the live journey passes, and the measured cost table is ready for B11 pricing.
 
 ## Phase 5: More platforms
 One plug-in per chunk, following the checklist in `specs/platforms/plugin-contract.md`. A suggested order is TikTok → YouTube → LinkedIn → Threads → Pinterest → X, adjusted by customer demand.

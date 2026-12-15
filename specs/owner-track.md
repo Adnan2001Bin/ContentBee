@@ -87,3 +87,12 @@ Your company is in Bangladesh. Stripe does not accept Bangladesh-registered busi
 - [ ] An **error-tracking** account (Sentry or a self-hosted alternative) and an **uptime monitor**
 - [ ] A **password manager** vault entry for each secret (the app will generate the token-encryption keys in B8; they must be backed up here, losing them means every customer must reconnect)
 - [ ] A Google OAuth client for "Continue with Google" (later, B3)
+
+## 11. AI providers (Phase 4; A0 plan, see `ai/README.md`)
+Keys go **only in `.env`**, never in chat, screenshots or git. Set a spending limit on every provider account before putting its key in `.env`.
+- [ ] **Before A1 — Anthropic (Claude):** sign up at the Claude Console (console.anthropic.com) with the company email, add billing, set a **monthly spend limit** (start with about $50 while testing), create an API key named "ContentBee dev" and put it in `.env` as `ANTHROPIC_API_KEY`.
+- [ ] **Before A7 — Google Gemini API (images):** in Google AI Studio create a key with billing on a Cloud project, add a budget alert (about $20), put it in `.env` as `GEMINI_API_KEY`.
+- [ ] **Before A7 — background removal:** a Photoroom API account (Basic plan, $0.02 an image) or fal, with a spending limit; `CUTOUT_API_KEY` in `.env`.
+- [ ] **Before A8 — music:** choose 10–20 royalty-free tracks (calm, upbeat, elegant, playful) whose licence allows use in customers' social media videos; keep the licence files. Confirm the team is 3 people or fewer (Remotion's free licence); if not, buy Remotion for Automators.
+- [ ] **Optional, A9 — Voyage AI:** only if long-term memory search is turned on (`VOYAGE_API_KEY`).
+

@@ -23,6 +23,7 @@ This folder is the project's memory. Any new session reads it to understand what
 | [backend/jobs.md](backend/jobs.md) | Queues, scheduler, publish steps, retries, idempotency, crash recovery | B7–B10 |
 | [backend/security.md](backend/security.md) | Auth, roles, token encryption, rate limits, deletion, server hardening | Every B chunk |
 | [backend/testing.md](backend/testing.md) | Unit, DB, API, contract, e2e on the real API, live tests | Every B chunk |
+| [ai/README.md](ai/README.md) | Phase 4 AI plan: principles, chunks, owner tasks; [providers](ai/providers.md) (models, prices, cost per workspace), [architecture](ai/architecture.md) (`packages/ai`, agents, meter and caps, labels), [testing](ai/testing.md) | Each A chunk |
 | [frontend/testing.md](frontend/testing.md) | Test strategy and what each chunk must test | Test approach changes |
 
 ## Other places
