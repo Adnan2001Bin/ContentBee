@@ -21,7 +21,10 @@ export const research: ResearchReport = {
       title: "Mother’s Day (10 May) drives gift searches",
       detail: "Searches for “Mother’s Day dress” and “gift for mom” rose 2.6× in the last 7 days.",
       source: "Google Trends · trends.example/mothers-day",
-      confidence: "High"
+      confidence: "High",
+      // (A4) The checked source the Why? drawer shows: link, title, date and the quoted text.
+      sources: [{ kind: "web", title: "Mother’s Day searches", url: "https://trends.example/mothers-day", date: "2026-04-28", quote: "Searches for “Mother’s Day dress” and “gift for mom” rose 2.6× in the last 7 days." }],
+      basis: "Quoted from trends.example."
     },
     {
       id: "r2",

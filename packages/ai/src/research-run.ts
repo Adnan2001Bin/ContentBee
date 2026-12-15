@@ -1,0 +1,174 @@
+/* The weekly research (A4, ROADMAP A4, specs/ai/architecture.md §9): `research.run` as a job, started by "Run again"
+   or by the weekly sweep on the region's week-start day. It loads the inputs (the business brain, the region, the
+   market pack's holidays, the business's own results (B10 insights), products that may be promoted, active campaigns
+   and any offer they set), runs the research agent and saves the report. When the AI is off, over budget or failing,
+   the code-made simple version stands in (shared/rules/research.ts `standInResearch`); a report the AI already wrote
+   this week stays, marked with why this run couldn't. */
+import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
+import { markets } from "@contentbee/shared/markets/registry";
+import { offerBacked } from "@contentbee/shared/rules/facts";
+import { dayKey, formatCaptionDate, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { addDays } from "@contentbee/shared/rules/region";
+import { regionOfStored } from "@contentbee/shared/rules/region-guess";
+import { researchWeek, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
+import type { ResearchFallback, ResearchLabel } from "@contentbee/shared/types";
+import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
+import { runResearch, type ResearchFacts } from "./agents/research";
+import { uiLanguage } from "./agents/text";
+import { loadBrain } from "./brain";
+import { startJob } from "./jobs";
+import type { AiRuntime } from "./runtime";
+import { AiError } from "./types";
+
+export type ResearchOutcome = { by: "ai" | "stand-in"; fallback: ResearchFallback | null; searches: number; week: number; findings: number; model: string; provider: string };
+
+/** Days of holidays the research looks ahead. */
+export const RESEARCH_DAYS_AHEAD = 60;
+
+type Loaded = { facts: ResearchFacts; brain: string; region: WorkspaceRegion; standIn: StandInInput; last: Awaited<ReturnType<typeof researchRepo.latest>> };
+
+export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
+  const w = await workspacesRepo.getCurrent(s);
+  if (!w) throw new Error("research: the workspace is gone");
+  const region = regionOfStored(w, markets.regions());
+  const today = dayKey(now, region.timezone);
+  const brain = await loadBrain(s);
+  const d = brain.data;
+  const ui = uiLanguage();
+  const cc = countryCode(region);
+  const holidays = holidaysBetween(region, today, addDays(today, RESEARCH_DAYS_AHEAD)).map((h) => ({ id: h.id, name: h.name, date: h.date, idea: h.idea }));
+  const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
+  // Products that may be promoted: not out of stock (unknown stock is fine), and not switched off for the AI.
+  const products = d.products.filter((p) => p.stock !== 0 && p.promote !== false).map((p) => p.name);
+  const campaigns = (await campaignsRepo.list(s)).filter((c) => (c.status === "active" || c.status === "scheduled") && c.endDate >= today).map((c) => ({ name: c.name, goal: c.goal }));
+  const offerCampaign = campaigns.find((c) => offerBacked({ offers: `${c.name} · ${c.goal}` }));
+  const last = await researchRepo.latest(s);
+  const lastMix = ((last?.mix as { pillar: string; percent: number }[] | undefined) ?? []).filter((m) => m && typeof m.pillar === "string");
+  const facts: ResearchFacts = {
+    today,
+    country: region.country,
+    ...(cc ? { countryCode: cc } : {}),
+    timezone: region.timezone,
+    uiLanguage: ui,
+    language: d.defaultLanguage || d.captionLanguages[0] || ui,
+    business: [d.category, d.about.slice(0, 300), d.city ? `Based in ${d.city}.` : ""].filter(Boolean).join(". ").replace(/\.\./g, "."),
+    insights,
+    holidays,
+    products,
+    campaigns,
+    offer: offerCampaign ? `${offerCampaign.name}${offerCampaign.goal ? `: ${offerCampaign.goal}` : ""}` : null,
+    lastMix,
+    fmtDate: (date) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long", year: "numeric" }),
+  };
+  const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc) };
+  return { facts, brain: brain.text, region, standIn, last };
+}
+
+async function saveDraft(s: ScopedTx, draft: ResearchDraft, meta: { by: "ai" | "stand-in"; fallback: ResearchFallback | null; searches: number; runId: string | null; at: Date }): Promise<void> {
+  const { evidence: _e, ...top } = draft.top;
+  await researchRepo.save(s, {
+    week: draft.week,
+    region: draft.region,
+    top,
+    mix: draft.mix,
+    madeBy: meta.by,
+    fallback: meta.fallback,
+    searches: meta.searches,
+    runId: meta.runId,
+    sources: draft.sources,
+    findings: draft.findings.map((f) => ({ label: f.label, topic: f.topic, title: f.title, detail: f.detail, source: f.source, confidence: f.confidence, sources: f.sources ?? [], basis: f.basis ?? "" })),
+    competitors: draft.competitors.map((c) => ({ name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate, label: c.label ?? "estimated", basis: c.basis ?? "", url: c.url ?? "" })),
+    at: meta.at,
+  });
+}
+
+/** The simple version (AI off, over budget or failing). A report the AI wrote this week stays and is marked; else the
+ *  code-made report is saved. */
+export async function researchFallback(s: ScopedTx, l: Loaded, fallback: ResearchFallback, now: Date, runId: string | null): Promise<ResearchOutcome> {
+  const week = researchWeek(l.facts.today);
+  if (l.last && l.last.madeBy === "ai" && l.last.week === week) {
+    await researchRepo.markFallback(s, l.last.id, fallback, now);
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", targetType: "research", targetId: l.last.id, detail: { what: "Ran this week's research again: the AI couldn't, so this week's report stays" } });
+    return { by: "ai", fallback, searches: 0, week, findings: l.last.findings.length, model: "", provider: "stand-in" };
+  }
+  const draft = standInResearch(l.standIn);
+  await saveDraft(s, draft, { by: "stand-in", fallback, searches: 0, runId, at: now });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", detail: { what: "Ran this week's research (simple version)" } });
+  return { by: "stand-in", fallback, searches: 0, week, findings: draft.findings.length, model: "", provider: "stand-in" };
+}
+
+/** AI off: the simple version right away (the API answers with an already finished job). */
+export async function researchSimple(db: Db, now: Date, workspaceId: string): Promise<ResearchOutcome> {
+  return withWorkspace(db, workspaceId, async (s) => researchFallback(s, await loadResearch(s, now), "off", now, null));
+}
+
+/** The `research.run` job. Never throws for an AI problem: the simple version stands in and says why. */
+export async function researchJob(rt: AiRuntime, ref: { workspaceId: string; memberId: string | null; runId: string }, progress: (pct: number) => Promise<void>): Promise<ResearchOutcome> {
+  const loaded = await withWorkspace(rt.db, ref.workspaceId, (s) => loadResearch(s, rt.clock.now()));
+  await progress(15);
+  const cref = { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId };
+  try {
+    const run = await runResearch(rt, cref, loaded.facts, loaded.brain);
+    await progress(85);
+    const now = rt.clock.now();
+    await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+      await saveDraft(s, run.draft, { by: "ai", fallback: null, searches: run.searches, runId: ref.runId, at: now });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", detail: { what: `Ran this week's research (${run.searches} web ${run.searches === 1 ? "search" : "searches"})` } });
+    });
+    return { by: "ai", fallback: null, searches: run.searches, week: run.draft.week, findings: run.draft.findings.length, model: run.model, provider: run.provider };
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    const now = rt.clock.now();
+    return withWorkspace(rt.db, ref.workspaceId, (s) => researchFallback(s, loaded, e.kind === "cap" ? "cap" : "failed", now, ref.runId));
+  }
+}
+
+/* ---------- the weekly schedule ---------- */
+
+const WEEKDAY: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+/** The local hour from which the weekly research runs on the week-start day. */
+export const RESEARCH_HOUR = 5;
+
+/** The start of the local week (midnight of the region's week-start day) that `now` falls in, as an instant. */
+export function weekStartInstant(now: Date, timezone: string, weekStart: string): Date {
+  const wall = instantToWallTime(now, timezone);
+  const day = new Date(`${wall.slice(0, 10)}T00:00:00Z`).getUTCDay();
+  const back = (day - (WEEKDAY[weekStart] ?? 1) + 7) % 7;
+  return wallTimeToInstant(`${addDays(wall.slice(0, 10), -back)}T00:00`, timezone);
+}
+
+/** Whether a workspace is due its weekly research: it's past RESEARCH_HOUR in its own week, and no report was made
+ *  since its week started. (A missed week-start day still runs later that week.) */
+export function researchDue(now: Date, w: { timezone: string | null; weekStart: string | null; lastAt: Date | null }): boolean {
+  const tz = w.timezone || "UTC";
+  const start = weekStartInstant(now, tz, w.weekStart || "monday");
+  if (now.getTime() < start.getTime() + RESEARCH_HOUR * 3_600_000) return false;
+  return !w.lastAt || w.lastAt.getTime() < start.getTime();
+}
+
+/** The weekly sweep (the worker's hourly maintenance): one `research.run` job per due workspace, as ContentBee. */
+export async function researchSweep(rt: AiRuntime, systemDb: Db, opts: { limit?: number } = {}): Promise<{ started: number }> {
+  const now = rt.clock.now();
+  const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
+  let started = 0;
+  for (const w of all) {
+    if (!researchDue(now, w)) continue;
+    const week = dayKey(weekStartInstant(now, w.timezone || "UTC", w.weekStart || "monday"), w.timezone || "UTC");
+    await startJob(rt, { workspaceId: w.workspaceId, memberId: null }, "research.run", { week, via: "schedule" }, `week:${week}`);
+    started++;
+  }
+  return { started };
+}
+
+/** The weekly sweep when the AI is off: the simple version for each due workspace, right away. */
+export async function researchSweepOff(db: Db, systemDb: Db, now: Date, opts: { limit?: number } = {}): Promise<{ made: number }> {
+  const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
+  let made = 0;
+  for (const w of all) {
+    if (!researchDue(now, w)) continue;
+    await researchSimple(db, now, w.workspaceId);
+    made++;
+  }
+  return { made };
+}

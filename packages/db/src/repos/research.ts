@@ -1,5 +1,6 @@
 /* The latest research report with its findings and competitors, and what the owner put in the plan. */
 import { and, asc, desc, eq } from "drizzle-orm";
+import { uuidv7 } from "@contentbee/config";
 import { researchCompetitors, researchFindings, researchPlanItems, researchReports } from "../schema";
 import type { ScopedTx } from "../scope";
 
@@ -41,4 +42,33 @@ export async function addPlanItem(s: ScopedTx, key: string, postId: string): Pro
 
 export async function removePlanItem(s: ScopedTx, key: string): Promise<void> {
   await s.tx.delete(researchPlanItems).where(and(eq(researchPlanItems.workspaceId, s.workspaceId), eq(researchPlanItems.key, key)));
+}
+
+export type NewReport = {
+  week: number;
+  region: string;
+  top: unknown;
+  mix: unknown;
+  madeBy: "ai" | "stand-in";
+  fallback: string | null;
+  searches: number;
+  runId: string | null;
+  sources: unknown;
+  findings: { label: string; topic: string; title: string; detail: string; source: string; confidence: string; sources: unknown; basis: string }[];
+  competitors: { name: string; handle: string; postsPerWeek: number; formats: string; themes: string; followers: number; engagementRate: number; label: string; basis: string; url: string }[];
+  at: Date;
+};
+
+/** (A4) Saves a new report (the latest from now on) with its findings and competitors. */
+export async function save(s: ScopedTx, r: NewReport): Promise<string> {
+  const id = uuidv7();
+  await s.tx.insert(researchReports).values({ id, workspaceId: s.workspaceId, week: r.week, region: r.region, top: r.top, mix: r.mix, madeBy: r.madeBy, fallback: r.fallback, searches: r.searches, runId: r.runId, sources: r.sources, createdAt: r.at, updatedAt: r.at });
+  if (r.findings.length) await s.tx.insert(researchFindings).values(r.findings.map((f, i) => ({ id: uuidv7(), workspaceId: s.workspaceId, reportId: id, position: i, ...f })));
+  if (r.competitors.length) await s.tx.insert(researchCompetitors).values(r.competitors.map((c, i) => ({ id: uuidv7(), workspaceId: s.workspaceId, reportId: id, position: i, ...c })));
+  return id;
+}
+
+/** (A4) Run again without a new report (the AI couldn't, this week's AI report stays): marked as run now, and why. */
+export async function markFallback(s: ScopedTx, id: string, fallback: string | null, at: Date): Promise<void> {
+  await s.tx.update(researchReports).set({ updatedAt: at, fallback }).where(and(eq(researchReports.workspaceId, s.workspaceId), eq(researchReports.id, id)));
 }

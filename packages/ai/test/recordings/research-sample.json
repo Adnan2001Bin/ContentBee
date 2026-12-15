@@ -1,0 +1,142 @@
+{
+  "key": "research.run@research-1:faa8a51adc0e0e5520b5c4f0",
+  "task": "research.run",
+  "promptVersion": "research-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "top": {
+      "title": "Make short Reels of your products, since Reels reach about twice as many people as photo posts.",
+      "ideas": [
+        "Midi dress styled two ways",
+        "Tunic with linen pants",
+        "Tie-dye scarf tying tutorial",
+        "Behind the scenes of a dress fitting"
+      ],
+      "evidence": [
+        {
+          "ref": "I1",
+          "quote": ""
+        }
+      ],
+      "label": "verified"
+    },
+    "findings": [
+      {
+        "topic": "Audience",
+        "title": "Reels have reached more people than photo posts for this business.",
+        "detail": "Short videos of the Linen Midi Dress and Breezy Cotton Tunic are worth trying most often this month.",
+        "evidence": [
+          {
+            "ref": "I1",
+            "quote": ""
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Trends",
+        "title": "Midi-length linen dresses are described as a 2026 essential.",
+        "detail": "This supports featuring the Linen Midi Dress in posts and showing how to wear it.",
+        "evidence": [
+          {
+            "ref": "S9",
+            "quote": "Midi-length linen dresses are a 2026 essential"
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Trends",
+        "title": "Soft neutral colors are named as trending for 2026.",
+        "detail": "Posts that show the dress or tunic in beige, sand or white can match this mood.",
+        "evidence": [
+          {
+            "ref": "S8",
+            "quote": "Beige and sand tones · Olive green · Soft pastels · Classic white · Earthy browns"
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Trends",
+        "title": "Bold prints are described as back in fashion.",
+        "detail": "The Tie-dye Scarf can be shown as an easy way to add a bold print to an outfit.",
+        "evidence": [
+          {
+            "ref": "S3",
+            "quote": "Bold prints are back, too."
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Trends",
+        "title": "Shoppers are described as becoming more selective about fabric quality.",
+        "detail": "Posts can highlight the feel and quality of the linen and cotton pieces rather than only trend words.",
+        "evidence": [
+          {
+            "ref": "S2",
+            "quote": "Fabric quality matters more than trend language"
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Seasonal",
+        "title": "Christmas Day is on December 25, 2026, a time for gift ideas.",
+        "detail": "A short gift guide with the Tie-dye Scarf and other pieces can suit posts before the holiday.",
+        "evidence": [
+          {
+            "ref": "H1",
+            "quote": ""
+          }
+        ],
+        "label": "verified"
+      },
+      {
+        "topic": "Seasonal",
+        "title": "New Year's Day is on January 1, 2027, with the theme of new looks.",
+        "detail": "Posts about fresh outfits for the new year can feature the Linen Midi Dress and Breezy Cotton Tunic.",
+        "evidence": [
+          {
+            "ref": "H2",
+            "quote": ""
+          }
+        ],
+        "label": "verified"
+      }
+    ],
+    "competitors": [],
+    "mix": [
+      {
+        "pillar": "Reels and short videos",
+        "percent": 40
+      },
+      {
+        "pillar": "Product styling",
+        "percent": 25
+      },
+      {
+        "pillar": "Gift ideas",
+        "percent": 20
+      },
+      {
+        "pillar": "Colors and trends",
+        "percent": 15
+      }
+    ]
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cachedTokens": 2289,
+    "cacheWriteTokens": 0,
+    "outputTokens": 2036,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 1221
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T21:56:05.599Z"
+}

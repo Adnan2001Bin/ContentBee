@@ -776,6 +776,13 @@ export const researchReports = pgTable(
     region: text().notNull().default(""),
     top: jsonb().notNull().default({}),
     mix: jsonb().notNull().default([]),
+    /** (A4) Who wrote it: the research agent ("ai") or the code-made simple version ("stand-in"), why the AI didn't
+     *  ("off" | "cap" | "failed", null when it did), the web searches used, the job, and every web source of the run. */
+    madeBy: text().notNull().default("stand-in"),
+    fallback: text(),
+    searches: smallint().notNull().default(0),
+    runId: uuid(),
+    sources: jsonb().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -799,6 +806,9 @@ export const researchFindings = pgTable(
     source: text().notNull().default(""),
     confidence: text().notNull().default(""),
     hidden: boolean().notNull().default(false),
+    /** (A4) The sources code could read back (URL, title, date, quote) and what the label is based on. */
+    sources: jsonb().notNull().default([]),
+    basis: text().notNull().default(""),
   },
   (t) => [
     index("research_findings_ws_report_idx").on(t.workspaceId, t.reportId, t.position),
@@ -822,6 +832,10 @@ export const researchCompetitors = pgTable(
     themes: text().notNull().default(""),
     followers: integer().notNull().default(0),
     engagementRate: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
+    /** (A4) Public pages only: ESTIMATED at best; the page it comes from. */
+    label: text().notNull().default("estimated"),
+    basis: text().notNull().default(""),
+    url: text().notNull().default(""),
   },
   (t) => [
     index("research_competitors_ws_report_idx").on(t.workspaceId, t.reportId, t.position),

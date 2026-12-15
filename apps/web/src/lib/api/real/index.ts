@@ -402,7 +402,20 @@ const campaigns: MockApi["campaigns"] = {
 
 const research: MockApi["research"] = {
   get: () => wcall<ResearchReport>("research.get"),
-  run: () => wcall<ResearchReport>("research.run", { body: {} }),
+  /** (A4) Starts this week's research as a job, follows it, then reads the new report (the simple version stands in
+   *  when the AI can't, so a finished job always has a report). */
+  run: async (opts) => {
+    type Job = Awaited<ReturnType<MockApi["ai"]["job"]>>;
+    let job = await wcall<Job>("research.run", { body: {} });
+    opts?.onProgress?.(job.progress);
+    for (let i = 0; i < 120 && (job.status === "queued" || job.status === "running"); i++) {
+      await new Promise((r) => setTimeout(r, i < 5 ? 500 : 1000));
+      job = await wcall<Job>("ai.job", { params: { id: job.id } });
+      opts?.onProgress?.(job.progress);
+    }
+    if (job.status !== "done") throw new ApiError(job.error ?? "The research is still running. Check again in a minute.", "network");
+    return wcall<ResearchReport>("research.get");
+  },
   toggleFinding: (id) => wcall<boolean>("research.toggleFinding", { params: { id }, body: {} }),
   toggleIdea: (idea) => wcall<boolean>("research.toggleIdea", { body: { idea } }),
   addTopIdeas: () => wcall<number>("research.addTopIdeas", { body: {} }),

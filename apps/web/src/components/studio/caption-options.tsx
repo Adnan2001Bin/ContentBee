@@ -6,7 +6,7 @@ import { Check, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { optionInUse, type CaptionSet } from "@contentbee/shared/rules/captions";
+import { optionInUse, optionReason, type CaptionSet } from "@contentbee/shared/rules/captions";
 
 export function CaptionOptions({ set, current, lang, onUse, disabled, label = "Caption options from the AI" }: { set: CaptionSet; current: string; lang: string; onUse: (index: number) => void; disabled?: boolean; label?: string }) {
   const inUse = optionInUse(set, current);
@@ -21,7 +21,7 @@ export function CaptionOptions({ set, current, lang, onUse, disabled, label = "C
             {i === inUse && <Badge tone="ok"><Check aria-hidden />In use</Badge>}
           </div>
           <p lang={lang} dir="auto" className="line-clamp-5 whitespace-pre-line">{o.text}</p>
-          {o.reason && <p className="mt-1 text-xs text-muted-foreground">{o.reason}</p>}
+          <p className="mt-1 text-xs text-muted-foreground">{o.reason.trim() || optionReason(o, i, set.best)}</p>
           {i !== inUse && (
             <Button size="sm" variant="ghost" className="mt-2" disabled={disabled} onClick={() => onUse(i)} aria-label={`Use option ${i + 1}`}>Use this</Button>
           )}

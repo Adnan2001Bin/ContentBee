@@ -6,6 +6,7 @@
      model says (shared/rules/review.ts scriptCheck); near copies are code's too (`copyItem`).
    Services save the review with the gate run; nothing here writes to the database. */
 import { languages } from "@contentbee/shared/markets/languages";
+import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { inInterfaceLanguage, likelyLanguage, scriptsOf } from "@contentbee/shared/rules/captions";
@@ -130,6 +131,7 @@ export async function reviewTexts(
     giveaway: f.giveaway ?? null,
     offerSet: offerBacked(factContext(f.product, f.campaign, f.campaign?.step ?? null)),
     uiLanguage: uiLanguage(),
+    country: countryCode(f.region),
   };
   const platformName = (t: ReviewTarget) => (registry.has(t.platform) ? registry.manifest(t.platform).name : t.platform);
   const keys = targets.map((t) => memoKey(reviewInput({ ...base, captions: [{ id: "c1", platform: platformName(t), lang: t.lang }] }), brain, t));

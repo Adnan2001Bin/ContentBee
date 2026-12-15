@@ -6,6 +6,7 @@
    are code's, tone never fails alone. Platform and language names are read from the registries and passed in;
    nothing here names a platform, a language, a country or a currency. */
 import { z } from "zod";
+import { formatCaptionDate } from "@contentbee/shared/rules/format";
 import { FORMAT_LABEL, type Format } from "@contentbee/shared/platforms/types";
 import { angleOf, langLabel } from "./caption";
 
@@ -63,6 +64,8 @@ export type ReviewPostInput = {
   /** The captions to check: id, platform name and language code (the texts follow as untrusted blocks). */
   captions: { id: string; platform: string; lang: string }[];
   uiLanguage: string;
+  /** (A4 fix) The workspace's country: the giveaway's last day as each caption language writes it. */
+  country?: string;
 };
 
 /** The volatile input: the post, its product's facts and the list of captions. */
@@ -79,7 +82,7 @@ export function reviewInput(p: ReviewPostInput): string {
     ...product,
     p.offerSet ? "An offer is set in the campaign or product facts above (only that one is backed)." : "No offer is set: any discount, sale, percentage, free item, scarcity or limited offer is unbacked.",
     p.giveaway
-      ? `Giveaway set by the business (facts): prize: ${p.giveaway.prize}; how to enter: ${p.giveaway.howToEnter}; last day to enter: ${p.giveaway.endsOn}. Any other prize, rule or date is unbacked.`
+      ? `Giveaway set by the business (facts): prize: ${p.giveaway.prize}; how to enter: ${p.giveaway.howToEnter}; last day to enter: ${p.giveaway.endsOn} (written ${[...new Set(p.captions.map((c) => c.lang))].map((l) => `"${formatCaptionDate(p.giveaway!.endsOn, l, p.country)}" in ${langLabel(l)}`).join(", ")}). Any other prize, rule or date is unbacked.`
       : "No giveaway is set: any giveaway, contest, prize or way to win is unbacked (ordinary invitations to comment or share are fine).",
     "Captions to check (each follows below as data, in this order):",
     ...p.captions.map((c) => `- id "${c.id}": for ${c.platform}, should be in ${langLabel(c.lang)}`),

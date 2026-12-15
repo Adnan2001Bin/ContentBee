@@ -130,11 +130,14 @@ export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatf
 type Slotted = Pick<ContentItem, "scheduledAt">;
 const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.scheduledAt.startsWith(date)).map((p) => Number(p.scheduledAt.slice(11, 13)));
 
+/** The rule planner's pillar for each day of the week (the research stand-in's content mix counts them). */
+export const PLANNER_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"] as const;
+
 /** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
 export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][] }): IdeaSpec[] {
   const days = weekDates(i.date, i.weekStart);
   const stock = i.products.filter(promotable);
-  const pillars = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"];
+  const pillars = PLANNER_PILLARS;
   const formats: Format[] = ["carousel", "reel", "image", "story", "reel", "carousel", "image"];
   const made: IdeaSpec[] = [];
   days.forEach((d, idx) => {

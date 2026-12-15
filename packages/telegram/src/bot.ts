@@ -224,6 +224,14 @@ export class Bot implements Notifier {
           : `🔑 ${name} needs a new login. Posts for it wait until you reconnect. It opens the official login page; we never see your password.`;
         for (const c of await this.chatsFor(s, "reconnect")) res.push(await this.say(p, c, { text, link: { href: "/app/accounts", label: "Reconnect" } }));
       }
+      if (n.kind === "autopilot_failed") {
+        // (A4 fix) People who can edit the post and keep "A post needs my approval" on in Telegram.
+        const post = await postsRepo.get(s, n.postId);
+        if (!post || post.deletedAt) return [];
+        for (const c of await this.chatsFor(s, "approval_waiting", "edit")) {
+          res.push(await this.say(p, c, { text: `⚠️ Autopilot couldn't write “${post.title}”: ${n.reason}`, link: { href: `/app/studio/${post.id}`, label: "Open the post" } }));
+        }
+      }
       if (n.kind === "ai_budget") {
         // Only people who manage billing hear about the AI budget.
         for (const c of await this.chatsFor(s, "ai_budget", "manage")) res.push(await this.say(p, c, { text: `💡 ${n.text}`, link: { href: "/app/settings?tab=billing", label: "See AI usage" } }));

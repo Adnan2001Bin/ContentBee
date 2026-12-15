@@ -143,6 +143,26 @@ test.describe("post editor", () => {
     await expect(page.getByRole("region", { name: "Giveaway details" }).getByLabel("Prize")).toHaveValue("one Tie-dye Scarf");
   });
 
+  test("A3 re-test: a scheduled post says Scheduled, not Send for approval, until it is changed", async ({ page, isMobile }) => {
+    await page.goto("/app/studio/c10");
+    await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Fast, free shipping");
+    await expect(page.getByText(/^Scheduled: it goes out/)).toBeVisible();
+    const scheduled = page.getByRole("button", { name: "Scheduled", exact: true }).filter({ visible: true });
+    await expect(scheduled).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send for approval" }).filter({ visible: true })).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Post name" }).fill("Fast, free shipping today");
+    await expect(page.getByRole("button", { name: "Send for approval" }).filter({ visible: true })).toBeEnabled();
+    if (isMobile) {
+      // A3 re-test: the demo's scenario button never covers the phone action bar's Save at 390 px.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const beaker = await page.getByRole("button", { name: "Open the scenario panel" }).boundingBox();
+      const save = await page.getByRole("button", { name: "Save" }).filter({ visible: true }).boundingBox();
+      expect(beaker && save).toBeTruthy();
+      const overlap = beaker!.x < save!.x + save!.width && save!.x < beaker!.x + beaker!.width && beaker!.y < save!.y + save!.height && save!.y < beaker!.y + beaker!.height;
+      expect(overlap).toBe(false);
+    }
+  });
+
   test("adding a platform version and moving the time to the best hour", async ({ page }) => {
     await page.goto("/app/studio/c14");
     await versions(page).getByRole("tab", { name: /Instagram/ }).click();

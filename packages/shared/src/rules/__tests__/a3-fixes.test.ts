@@ -146,6 +146,12 @@ describe("the simple version: per-platform calls to action and localized templat
 describe("more professional, by code", () => {
   it("drops emoji and exclamation marks, keeps the paragraphs", () => {
     expect(calmer("New in! 🌸✨\n\nThe Tie-dye Scarf 🧣 is here!!! ¡Hola!")).toBe("New in.\n\nThe Tie-dye Scarf is here. Hola.");
+    // A3 re-test: an emoji that ended a sentence becomes a period, so sentences never merge.
+    expect(calmer("Perfect for the season 🌸 Available in S to XL.")).toBe("Perfect for the season. Available in S to XL.");
+    expect(calmer("Soft linen 🌿\nShop now ✨")).toBe("Soft linen.\nShop now.");
+    expect(calmer("Made for you 👩🏽‍🎨 Order today")).toBe("Made for you. Order today");
+    expect(calmer("Wear it to brunch 🥂 or to work.")).toBe("Wear it to brunch or to work.");
+    expect(calmer("Hello! 🌸 Welcome")).toBe("Hello. Welcome");
     expect(rewrite("Love it! 😍", "pro", { price: null, region: { currency: "USD", locale: "en-US" } as never })).toBe("Love it.");
   });
 });

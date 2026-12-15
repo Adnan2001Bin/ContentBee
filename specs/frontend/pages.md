@@ -161,3 +161,9 @@ Every page keeps only its main job; these parts were removed from the wireframes
 - **Accounts**: capabilities side panel; coming soon is one row. **Analytics**: per-platform cards, by-format and by-pillar charts, weekly report.
 - **Settings**: plan card, role table, Telegram explainer, market-pack cards (one line). **Billing**: plan comparison table, extra rows. **Agency**: plan usage card, next-post tile, sort.
 - **Onboarding step 1, options instead of text boxes (2026-12-09)**: "What makes your shop special?" is a set of option chips (pick up to 4) and "Who buys from you?" is Mostly (Women / Men / Everyone), Age chips and buyer Type chips. Options come from the business type (`MOCK.onboarding.starters[].special / buyers / pick`, shared `who` and `ages`); each list has **Add your own**. Changing the business type loads that type's suggested options. The brain shows both as one line each.
+
+## A4 (2026-12-16)
+- **Research**: "Run again" starts the research job and plays its steps meanwhile ("Usually under a minute"); the toast says how many findings changed. A simple-version report shows a banner with the reason (AI off, budget used up, AI couldn't finish). The Why? drawer lists the sources code checked (link, host, date or "Date not given", the quoted words) and what the label is based on; an AI suggestion says "No source: this is the AI's idea." A "Similar businesses" list shows competitor notes from public pages (ESTIMATED), with a link.
+- **Post editor**: a post Autopilot scheduled shows a disabled "Scheduled" button (and a note) until it's edited. The demo beaker sits above the phone action bar.
+- **Approvals**: a past post that still needs a person stays in its tab with "Time passed".
+

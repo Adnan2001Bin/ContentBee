@@ -13,7 +13,12 @@ export type Caps = { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: num
 
 /** Telegram (the bot) and the live events bus, both optional. */
 /** Notices the AI layer sends (the engine's Notifier: in-app + Telegram). A3: a post Autopilot held for a person. */
-export type AiNotifier = { notify(workspaceId: string, notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string } | { kind: "approval_waiting"; postId: string }): Promise<void> };
+export type AiNotifier = {
+  notify(
+    workspaceId: string,
+    notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string } | { kind: "approval_waiting"; postId: string } | { kind: "autopilot_failed"; postId: string; reason: string },
+  ): Promise<void>;
+};
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };
 
 export type MeterDeps = { db: Db; clock: Clock; caps: Caps; notifier?: AiNotifier | null; events?: AiEvents | null };

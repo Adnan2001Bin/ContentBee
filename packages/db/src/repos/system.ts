@@ -2,7 +2,7 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
+import { aiRuns, campaigns, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -138,9 +138,30 @@ export function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200)
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
         sql`exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = ${posts.workspaceId} and v.post_id = ${posts.id} and m.mode = 'autopilot')`,
+        // (A4 fix) A pre-write that failed for a reason only a person can fix (out of stock, giveaway details) told
+        // the team once; it isn't tried (and told) again every hour, only after a day or once the post changed.
+        // (Outer columns written out in full: inside a subquery an unqualified name would mean the inner table's.)
+        sql`not exists (select 1 from ${aiRuns} r where r.workspace_id = "posts"."workspace_id" and r.task = 'post.generate' and r.status = 'failed' and r.input->>'postId' = "posts"."id"::text and r.finished_at > ${new Date(now.getTime() - 864e5)} and r.finished_at > "posts"."updated_at")`,
       ),
     )
     .orderBy(asc(posts.scheduledAt), asc(posts.id))
+    .limit(limit);
+}
+
+/** (A4) Active, unpaused workspaces with their week start, time zone and when their latest research report was made
+ *  (null: none yet). The weekly research sweep decides from these in code (the region's week-start day, local time).
+ *  Ids and region only. */
+export function researchCandidates(s: SystemTx, now: Date, limit = 500): Promise<{ workspaceId: string; timezone: string | null; weekStart: string | null; lastAt: Date | null }[]> {
+  return s.tx
+    .select({
+      workspaceId: workspaces.id,
+      timezone: workspaces.timezone,
+      weekStart: workspaces.weekStart,
+      lastAt: sql<Date | null>`(select max(r.created_at) from ${researchReports} r where r.workspace_id = "workspaces"."id")`.mapWith((v: string | Date | null) => (v ? new Date(v) : null)),
+    })
+    .from(workspaces)
+    .where(and(eq(workspaces.status, "active"), eq(workspaces.pausedForever, false), or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now))))
+    .orderBy(asc(workspaces.id))
     .limit(limit);
 }
 

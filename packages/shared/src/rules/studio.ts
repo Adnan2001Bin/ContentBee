@@ -51,12 +51,22 @@ export function keepParagraphs(original: string, shorter: string): string {
   return groups.map((g) => g.join(" ")).join("\n\n");
 }
 
+/** An emoji run (with skin tones, joiners, variation selectors) that ends a sentence: before a line break, the end of
+ *  the text, or a next sentence starting with a capital letter. */
+const EMOJI_END = /([\p{L}\p{N})"'”’])([ \t]*)((?:(?:\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}]|\u200d|\uFE0F)[ \t]*)+)(?=\n|$|\p{Lu})/gu;
+
+/** (A3 re-test) Where an emoji ended a sentence without punctuation, removing it would merge two sentences
+ *  ("…season 🌸 Available in…"), so a period takes its place. */
+export function endSentences(text: string): string {
+  return text.replace(EMOJI_END, (_m, last: string, _sp: string, run: string) => `${last}.${/\s$/.test(run) ? " " : ""}`);
+}
+
 /** "More professional" by code: no emoji, no exclamation marks; paragraph breaks kept (A3 fix: the AI's rewrite runs
  *  through this too, because the model sometimes kept the emoji). */
 export function calmer(text: string): string {
   return text
     .split(/\n\s*\n/)
-    .map((p) => p.replace(EMOJI, "").replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "").replace(/\u200d/g, "").replace(/\uFE0F/g, "").replace(/¡/g, "").replace(/!+/g, ".").replace(/\.{2,}/g, ".").replace(/[ \t]{2,}/g, " ").replace(/\s+([.,])/g, "$1").trim())
+    .map((p) => endSentences(p).replace(EMOJI, "").replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "").replace(/\u200d/g, "").replace(/\uFE0F/g, "").replace(/¡/g, "").replace(/!+/g, ".").replace(/\.{2,}/g, ".").replace(/[ \t]{2,}/g, " ").replace(/\s+([.,])/g, "$1").trim())
     .filter(Boolean)
     .join("\n\n");
 }

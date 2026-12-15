@@ -202,6 +202,18 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(h.tg.to(t.chat.viewer)).toHaveLength(0);
     });
 
+    it("(A4 fix) an Autopilot pre-write that failed tells linked people who can edit, with the reason and a link", async () => {
+      resetLinkTries();
+      const t = await team();
+      for (const r of ["owner", "editor", "approver", "viewer"] as Role[]) await link(t, r);
+      const post = await makePost(h.db.db, t.ws.id, "idea", { platforms: ["facebook"], title: "Gone Tunic" });
+      h.tg.clear();
+      await h.bot!.notify(t.ws.id, { kind: "autopilot_failed", postId: post.id, reason: "Gone Tunic is out of stock, so the AI doesn't write posts that promote it." });
+      for (const r of ["owner", "editor"] as Role[]) expect(h.tg.to(t.chat[r]).map((m) => m.text).join()).toMatch(/Autopilot couldn't write “Gone Tunic”: Gone Tunic is out of stock/);
+      expect(h.tg.to(t.chat.approver)).toHaveLength(0);
+      expect(h.tg.to(t.chat.viewer)).toHaveLength(0);
+    });
+
     it("✅ Approve approves the post in the app (audit via Telegram); a second tap is told it was already answered", async () => {
       resetLinkTries();
       const t = await team();

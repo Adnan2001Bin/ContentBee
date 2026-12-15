@@ -45,8 +45,18 @@ test.describe("research", () => {
     await page.goto("/app/research");
     await page.getByRole("button", { name: "Run again" }).click();
     await expect(page.getByRole("region", { name: "Running research" })).toBeVisible();
-    await expect(page.getByText("Research updated · 2 findings changed")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^Research updated · /)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/Updated just now/)).toBeVisible();
+  });
+
+  test("(A4) Why? lists the checked sources with a link, date, quote and what the label is based on", async ({ page }) => {
+    await page.goto("/app/research");
+    await page.getByRole("button", { name: /^Why\? Mother’s Day/ }).click();
+    const sources = page.getByRole("list", { name: "Sources" });
+    await expect(sources.getByRole("link", { name: "Mother’s Day searches" })).toHaveAttribute("href", "https://trends.example/mothers-day");
+    await expect(sources.getByText(/trends\.example · /)).toBeVisible();
+    await expect(sources.getByText(/rose 2\.6× in the last 7 days/)).toBeVisible();
+    await expect(page.getByTestId("research-basis")).toHaveText("Quoted from trends.example.");
   });
 
   test("forced error and empty states", async ({ page }) => {

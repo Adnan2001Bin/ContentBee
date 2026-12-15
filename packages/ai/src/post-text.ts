@@ -278,6 +278,23 @@ export async function approvalNoticeInApp(s: ScopedTx, postId: string, title: st
   return n;
 }
 
+/** (A4 fix) Autopilot couldn't pre-write an idea post for a reason only a person can fix (the product is out of
+ *  stock, a giveaway has no details): the post stays an idea, and each active member who may edit posts and keeps
+ *  "A post needs my approval" on in the app gets a notice with the reason and a link to the post. Telegram follows
+ *  the same alert (the notifier's `autopilot_failed`). Returns the post's title (null: the post is gone). */
+export async function autopilotFailedInApp(s: ScopedTx, postId: string, reason: string, now: Date): Promise<string | null> {
+  const r = await postsRepo.get(s, postId);
+  if (!r || r.deletedAt) return null;
+  for (const m of await membersRepo.list(s)) {
+    if (m.status !== "active" || !can(m.role as Role, "edit")) continue;
+    const prefs = await prefsRepo.get(s, m.id);
+    if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
+    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `Autopilot couldn't write “${r.title}”: ${reason}`, link: `/app/studio/${postId}`, at: now });
+  }
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.autopilot_failed", targetType: "post", targetId: postId, detail: { what: `Autopilot couldn't write “${r.title}”: ${reason}` } });
+  return r.title;
+}
+
 /** The simple version for a post (AI off, over budget, down or refused). */
 export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; capScope?: CapScope | null; runId?: string | null }): PostAi {
   return simplePostAi(

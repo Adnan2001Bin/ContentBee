@@ -21,6 +21,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
+import { inInbox, timePassed } from "@/lib/approvals";
 import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { approvalTimePassed, waitingForApproval } from "@contentbee/shared/rules/posts";
@@ -50,9 +51,9 @@ export function ApprovalsPage() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const refresh = () => qc.invalidateQueries({ queryKey: ["posts"] });
 
-  // A3 fix: a post waiting for approval stays here even when its time has passed (the sidebar counts it too); it asks
-  // for a new time instead of an approval. Other past posts are history and leave the inbox.
-  const all = (posts.data ?? []).filter((p) => p.scheduledAt >= (fmt?.today ?? "") || waitingForApproval(p));
+  // A3 fixes: a post that still needs a person (waiting, or changes asked) stays in its tab even when its time has
+  // passed, marked "Time passed"; it asks for a new time instead of an approval. Other past posts are history.
+  const all = (posts.data ?? []).filter((p) => inInbox(p, fmt?.today ?? ""));
   const list = all.filter((p) => inFilter(p, filter) && (!pf || p.platforms.includes(pf)));
   const waiting = all.filter(waitingForApproval).length;
   const changes = all.filter((p) => inFilter(p, "changes")).length;
@@ -130,7 +131,7 @@ export function ApprovalsPage() {
                     {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                     <img src={studioArt(p, products.data)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{approvalTimePassed(p, fmt.nowWall) ? <span className="font-semibold text-danger-ink">Time passed</span> : fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
+                      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{timePassed(p, fmt.nowWall) ? <span className="font-semibold text-danger-ink">Time passed</span> : fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
                       <span className="my-0.5 block truncate text-sm font-semibold">{p.title}</span>
                       <span className="flex items-center justify-between gap-2"><StatusBadge status={p.status} changesRequested={p.changesRequested} />{p.score != null && <span className={cn("text-xs font-bold tabular-nums", p.score >= 90 ? "text-ok-ink" : p.score >= 80 ? "text-warn-ink" : "text-danger-ink")}>Q {p.score}</span>}</span>
                     </span>

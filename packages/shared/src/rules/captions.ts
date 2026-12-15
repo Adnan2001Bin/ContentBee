@@ -303,6 +303,15 @@ export function likelyLanguage(text: string): string | null {
 
 /** (A3 fix) A reason for the owner must be in the interface language: not in another script, and not plainly in another
  *  language of the same script (the browser test saw Spanish reasons under Spanish captions). */
+/** (A4 fix) A short reason written by code, in the interface language, for an option whose own reason was missing or
+ *  written in the caption's language (never an option without a reason). Read from the option's first line. */
+export function optionReason(o: Pick<CaptionOption, "text">, index: number, best: number): string {
+  const first = o.text.trim().split(/\n|(?<=[.!?¡¿।])\s/u)[0] ?? "";
+  if (/[?？]\s*$/u.test(first) || /^[¿]/u.test(first)) return index === best ? "The AI's pick: it opens with a question to start a conversation." : "Opens with a question to start a conversation.";
+  if (index === best) return "The AI's pick for this post: the facts with a clear call to action.";
+  return index === 0 ? "Leads with the product and its facts." : "A different way to open, with the same facts.";
+}
+
 export function inInterfaceLanguage(text: string, ui: string): boolean {
   const want = scriptsOf(languages.has(ui) ? languages.get(ui).native : ui);
   const got = scriptsOf(text);

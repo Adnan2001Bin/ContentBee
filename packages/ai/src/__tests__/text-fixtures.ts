@@ -1,5 +1,7 @@
 /* One post's facts and brain block, shared by the text agent's fake, recorded and @live tests (the recording's key is
    the whole request, so the recorded test and the @live recorder must send exactly this). */
+import type { ResearchFacts } from "../agents/research";
+import { formatCaptionDate } from "@contentbee/shared/rules/format";
 import type { PostFacts } from "../agents/text";
 import { renderBrain } from "../brain";
 
@@ -88,3 +90,25 @@ export const LAST_TARGETS = [
   { key: "flat", platform: "facebook" as const, lang: "en", text: "The Tie-dye Scarf in bright colours. One size, $24. Shop now." },
   { key: "urgent", platform: "facebook" as const, lang: "en", text: "Last chance: don't miss the Tie-dye Scarf in bright colours. One size, $24. Shop now." },
 ];
+
+/** (A4) The research sample: the @live run and its recording (recorded.test.ts) use the same facts. */
+export const RESEARCH_FACTS: ResearchFacts = {
+  today: "2026-12-14",
+  country: "United States",
+  countryCode: "US",
+  timezone: "America/Chicago",
+  uiLanguage: "en",
+  language: "en",
+  business: "Women's clothing boutique: light cotton and linen dresses, tunics and scarves. Based in Austin.",
+  insights: [{ id: "ins-1", label: "verified", title: "Reels reach about 2× more people than photo posts", evidence: "Based on 14 posts over 8 weeks." }],
+  holidays: [
+    { id: "christmas", name: "Christmas Day", date: "2026-12-25", idea: "Gift ideas" },
+    { id: "new-year", name: "New Year’s Day", date: "2027-01-01", idea: "New year, new looks" },
+  ],
+  products: ["Linen Midi Dress", "Breezy Cotton Tunic", "Tie-dye Scarf"],
+  campaigns: [],
+  offer: null,
+  lastMix: [],
+  fmtDate: (date) => formatCaptionDate(date, "en", "US", { day: "numeric", month: "long", year: "numeric" }),
+};
+export const RESEARCH_BRAIN = "Business: a women's clothing boutique in Austin, Texas. Tone: warm and simple.";

@@ -4,9 +4,10 @@
    fixed by shared/rules/captions.ts (prices only from the product, no invented offers or sizes, banned words, the
    platform's limit and hashtag count from its manifest). */
 import { languages } from "@contentbee/shared/markets/languages";
+import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, ctasFor, inInterfaceLanguage, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, ctasFor, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
@@ -61,8 +62,8 @@ export function productFacts(p: TextProduct): string[] {
 
 export const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.list()[0].code;
 
-/** Code decides: a reason is for the owner, in the interface language. One written in another script (the caption's
- *  language) is dropped rather than shown; the option itself stays. */
+/** Code decides: a reason is for the owner, in the interface language. One written in the caption's language is
+ *  dropped (code then writes a short one, `optionReason`); the option itself stays. */
 function reasonIn(reason: string, ui: string): string {
   const r = reason.trim().slice(0, 200);
   return inInterfaceLanguage(r, ui) ? r : "";
@@ -99,6 +100,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           platforms: manifests.map((m) => ({ manifest: m, ctas: ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
           languages: f.languages,
           uiLanguage: uiLanguage(),
+          country: countryCode(f.region),
         }),
       },
       ...briefPart(f.brief),
@@ -142,7 +144,8 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       });
       if (kept.length) {
         const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
-        captions[lang] = { options: kept.map(({ text, reason }) => ({ text, reason })), best };
+        // A4 fix: a reason the model wrote in the caption's language was dropped; code writes a short one instead.
+        captions[lang] = { options: kept.map(({ text, reason }, i) => ({ text, reason: reason || optionReason({ text }, i, best) })), best };
       } else {
         // A3: the simple version in that language (product name in the language, the registry's word for sizes), so no
         // caption language is left empty; never a copy of the default text.
@@ -181,7 +184,7 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const caption = e.kind === "translate" ? (e.source ?? "") : e.text;
   if (!caption.trim()) throw new AiError("invalid", "There is no caption to change yet.", { retryable: false });
   const input: LlmRequest<RewriteAnswer>["input"] = [
-    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null }) },
+    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region) }) },
     { untrusted: caption.slice(0, 5000), source: e.kind === "translate" ? "the caption to translate" : "the current caption" },
     ...(e.kind === "instruction" && e.instruction ? [{ untrusted: e.instruction.slice(0, 1000), source: "the person's request" }] : []),
   ];

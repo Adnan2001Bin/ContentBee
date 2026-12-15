@@ -16,6 +16,9 @@ export type Language = {
   rtl?: boolean;
   /** The market pack that brings it (if it needs one). */
   pack?: MarketId;
+  /** (A4 fix) The regional variant the writer uses, by the workspace's country (ISO code), with a default for every
+   *  other country: e.g. Spanish for a US shop is Latin American Spanish, not Spain's. Data, read by the prompts. */
+  variants?: { default: string; byCountry?: Record<string, string> };
 };
 
 export type WorkspaceRegion = {

@@ -215,8 +215,9 @@ describe("angle intent and the audience", () => {
     expect(sys).toMatch(/tell us why you'd love it/);
     expect(sys).toMatch(/Copying or paraphrasing the business brain's description of its customers/);
     expect(sys).toMatch(/the same words get the same verdict/);
-    const withGive = reviewInput({ title: "Scarf giveaway", format: "image", pillar: "Community", campaign: null, product: null, giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-12-24" }, captions: [{ id: "c1", platform: "X", lang: "en" }], uiLanguage: "English" });
-    expect(withGive).toContain("Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: 2026-12-24.");
+    const withGive = reviewInput({ title: "Scarf giveaway", format: "image", pillar: "Community", campaign: null, product: null, giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-12-24" }, captions: [{ id: "c1", platform: "X", lang: "en" }, { id: "c2", platform: "X", lang: "es" }], uiLanguage: "English", country: "US" });
+    // A4 fix: the date as each caption language writes it, so a caption's "20 de diciembre" is seen as the set date.
+    expect(withGive).toContain('Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: 2026-12-24 (written "December 24" in English (English), "24 de diciembre" in Spanish (Español)).');
     expect(reviewInput({ title: "A post", format: "image", pillar: "Community", campaign: null, product: null, captions: [{ id: "c1", platform: "X", lang: "en" }], uiLanguage: "English" })).toContain("No giveaway is set");
   });
 });

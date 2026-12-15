@@ -6,11 +6,15 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
+import { RESEARCH_BRAIN, RESEARCH_FACTS } from "./text-fixtures";
 import { BRAIN, LAST_FACTS, LAST_TARGETS, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, SCARF_AUDIENCE, SCARF_FACTS, SCARF_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
 import { codeItems, reviewTexts } from "../agents/reviewer";
 import { reviewOptions } from "../post-text";
 import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
+import { runResearch } from "../agents/research";
+import { RecordedSearch } from "../search";
+import { isGiveawayText, isOfferText } from "@contentbee/shared/rules/facts";
 
 const DIR = fileURLToPath(new URL("../../test/recordings", import.meta.url));
 const meter = { reserve: async () => "r1", record: async () => {}, release: async () => {} } as unknown as Meter;
@@ -30,7 +34,8 @@ describe("photo agent on a recorded answer", () => {
 });
 
 /* A2: the text agent replays a real answer recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-16; caption-4 / rewrite-2 re-recorded after the A3 browser-test fixes), for the same post facts and brain block. */
+   2026-12-16; caption-5 / rewrite-3 re-recorded with A4's regional variants, dates and reasons), for the same post
+   facts and brain block. */
 describe("text agent on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };
@@ -47,7 +52,7 @@ describe("text agent on recorded answers", () => {
       }
       expect(r.versions[id]!.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
       expect(r.versions[id]!.hashtags[0]).toBe("#FashionStore");
-      // caption-4: the angle ("Weekend offer") shapes them, no shop claims without one in the brain, reasons in the interface language.
+      // caption-4/5: the angle ("Weekend offer") shapes them, no shop claims without one in the brain, reasons in the interface language.
       expect(r.versions[id]!.captions.en.options.some((o) => /weekend/i.test(o.text))).toBe(true);
       for (const o of r.versions[id]!.captions.en.options) expect(o.text).not.toMatch(/in[- ]store|visit (us|our)|try (it|them|one) on|pick (it|them) up/i);
       for (const o of r.versions[id]!.captions.bn.options) expect(o.reason).toMatch(/^\p{Script=Latin}/u);
@@ -98,5 +103,30 @@ describe("AI reviewer on recorded answers", () => {
     const r = await reviewTexts({ provider, meter }, ref, LAST_FACTS, LAST_TARGETS, BRAIN);
     expect(r.items.get("flat")!.find((i) => i.kind === "angle")!.status).toBe("fail");
     expect(r.items.get("urgent")!.find((i) => i.kind === "angle")!.status).toBe("pass");
+  });
+});
+
+/* A4: the research agent replays one real run recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5 with
+   Claude's web search, 3 searches, 2026-12-16): the saved search results and the saved analysis, for the same facts. */
+describe("research agent on a recorded run", () => {
+  const provider = new RecordedLlm(loadRecordings(DIR));
+  const search = new RecordedSearch(fileURLToPath(new URL("../../test/search/research-search-sample.json", import.meta.url)));
+  it("code decides: labels from evidence it can read back, sources among the results, no ISO dates, no offer ideas", async () => {
+    const r = await runResearch({ provider, meter, search, researchMaxSearches: 3 }, { workspaceId: "w", memberId: null }, RESEARCH_FACTS, RESEARCH_BRAIN);
+    const d = r.draft;
+    expect(r.searches).toBe(3);
+    expect(d.findings.length).toBeGreaterThanOrEqual(4);
+    const urls = new Set(d.sources.map((s) => s.url));
+    for (const f of d.findings) {
+      for (const s of f.sources ?? []) if (s.kind === "web") expect(urls.has(s.url)).toBe(true);
+      if (!f.sources?.length) expect(f.label).toBe("ai");
+      expect(f.title).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    }
+    // The holidays come from the market's calendar (VERIFIED); the business's own verified result too.
+    expect(d.findings.filter((f) => f.topic === "Seasonal").every((f) => f.label === "verified")).toBe(true);
+    // A web finding has a source code read back, so it is never a bare AI suggestion.
+    expect(d.findings.filter((f) => f.sources?.some((s) => s.kind === "web")).every((f) => f.label !== "ai")).toBe(true);
+    for (const i of d.top.ideas) expect(isGiveawayText(i) || isOfferText(i)).toBe(false);
+    expect(d.mix.reduce((n, m) => n + m.percent, 0)).toBe(100);
   });
 });

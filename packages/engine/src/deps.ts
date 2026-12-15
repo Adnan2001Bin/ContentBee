@@ -32,7 +32,10 @@ export type Notice =
   /** An account needs a new login: `daysLeft` > 0 = it ends soon, absent = it has ended (or was removed). */
   | { kind: "reconnect"; platform: string; daysLeft?: number }
   /** (A1) The workspace's AI budget passed 80% or 100% of a cap (sent once per period by the AI meter). */
-  | { kind: "ai_budget"; scope: "day" | "month" | "global"; level: 80 | 100; text: string };
+  | { kind: "ai_budget"; scope: "day" | "month" | "global"; level: 80 | 100; text: string }
+  /** (A4 fix) Autopilot couldn't write an idea post ahead of time (out of stock, a giveaway without details…): the
+   *  post stays an idea; people who can edit it hear why, with a link to it. */
+  | { kind: "autopilot_failed"; postId: string; reason: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

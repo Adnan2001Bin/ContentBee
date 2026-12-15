@@ -125,3 +125,19 @@ export function daysUntil(instant: Date | number, now: Date | number): number {
   const b = typeof now === "number" ? now : now.getTime();
   return Math.ceil((a - b) / 864e5);
 }
+
+/** (A4 fix) A calendar date (YYYY-MM-DD) as a caption in `lang` writes it for a workspace in `country`
+ *  ("20 de diciembre", "December 20"), through Intl with the language and the region's country (never the raw ISO date). */
+export function formatCaptionDate(date: string, lang: string, country?: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" }): string {
+  const d = new Date(`${date.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  for (const tag of [country ? `${lang}-${country}` : "", lang]) {
+    if (!tag) continue;
+    try {
+      return new Intl.DateTimeFormat(tag, { ...opts, timeZone: "UTC" }).format(d);
+    } catch {
+      /* an unknown tag: try the next one */
+    }
+  }
+  return date;
+}

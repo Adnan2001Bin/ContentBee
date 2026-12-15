@@ -323,8 +323,9 @@ export const campaignRoutes = [
 
 export const researchRoutes = [
   defineRoute({ id: "research.get", area: "research", method: "GET", path: "/v1/research", access: "member", out: ResearchReportSchema, errors: [...U] }),
-  /** Runs this week's research again (stand-in; a job with live progress in Phase 4). */
-  defineRoute({ id: "research.run", area: "research", method: "POST", path: "/v1/research/run", access: "edit", out: ResearchReportSchema, errors: [...U] }),
+  /** (A4) Runs this week's research again as an AI job (202 + the job; the page waits on `ai.job`, then reads
+   *  `research.get`). With the AI off the code-made simple version answers as an already finished job. */
+  defineRoute({ id: "research.run", area: "research", method: "POST", path: "/v1/research/run", access: "edit", accepted: true, out: AiJobSchema, errors: [...U, "plan_limit", "rate_limited"], limit: { max: 6, window: "1 minute" } }),
   /** "Use in plan" on a finding: adds or removes its idea post. Answers whether it is in the plan now. */
   defineRoute({ id: "research.toggleFinding", area: "research", method: "POST", path: "/v1/research/findings/:id/plan", access: "edit", out: z.boolean(), errors: [...U, "not_found", "invalid"] }),
   /** An idea chip of the top opportunity. */

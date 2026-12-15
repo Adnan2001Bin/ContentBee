@@ -4,7 +4,7 @@
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
    again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, prewriteSweep, startAiWorker } from "@contentbee/ai";
+import { BullAiQueue, createAi, prewriteSweep, researchSweep, researchSweepOff, startAiWorker } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -62,6 +62,9 @@ export function startWorker(config: Config): WorkerHandle {
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
           // A2: Autopilot writes idea posts due in the next 48 hours (drafts with captions; never sent or approved here).
           if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "autopilot prewrite failed"), { started: 0 }))) }, "autopilot prewrite");
+          // A4: the weekly research on each region's week-start day (the simple version when the AI is off).
+          if (ai) log.info({ ...(await researchSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { started: 0 }))) }, "weekly research");
+          else log.info({ ...(await researchSweepOff(app.db, system.db, clock.now()).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { made: 0 }))) }, "weekly research (simple)");
         },
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),

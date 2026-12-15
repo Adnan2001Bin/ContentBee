@@ -113,15 +113,44 @@ describe("writeCaptions on FakeLlm", () => {
     expect(textOf(fake.calls[0].req)).not.toMatch(/out of stock/);
   });
 
-  it("reasons are for the owner in the interface language: one in the caption's script is dropped, the option stays", () => {
+  it("reasons are for the owner in the interface language: one in the caption's language is replaced by a short code-made one, the option stays", () => {
     const a = fromKeyed(fakeCaptionAnswer({ task: "post.generate", model: "writer", system: "", input: [{ text: captionInput({ title: "T", format: "image", pillar: "", brief: "", campaign: null, product: { name: "Tunic", names: {}, facts: [], price: "$54" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en", "bn"], uiLanguage: "en" }) }], schema: captionAnswerSchema(["facebook"], ["en", "bn"]), maxOutputTokens: 100 }));
     const bn = a.versions[0].languages.find((l) => l.language === "bn")!;
     bn.options[0].reason = "প্রশ্ন দিয়ে শুরু করে পাঠককে যুক্ত করে।";
     bn.options[1].reason = "Opens with a question.";
     const r = checkAnswer(a, POST_FACTS);
     expect(r.versions.facebook!.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
-    expect(r.versions.facebook!.captions.bn.options[0].reason).toBe("");
+    expect(r.versions.facebook!.captions.bn.options[0].reason).not.toMatch(/\p{Script=Bengali}/u);
+    expect(r.versions.facebook!.captions.bn.options[0].reason.length).toBeGreaterThan(10);
     expect(r.versions.facebook!.captions.bn.options[1].reason).toBe("Opens with a question.");
+  });
+
+  it("(A4 fix) a Spanish reason for a Spanish option is replaced by a code-made one in the interface language; never none", () => {
+    const facts = { ...POST_FACTS, languages: ["en", "es"] };
+    const a = fromKeyed(fakeCaptionAnswer({ task: "post.generate", model: "writer", system: "", input: [{ text: captionInput({ title: "T", format: "image", pillar: "", brief: "", campaign: null, product: { name: "Tunic", names: {}, facts: [], price: "$54" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en", "es"], uiLanguage: "en" }) }], schema: captionAnswerSchema(["facebook"], ["en", "es"]), maxOutputTokens: 100 }));
+    const es = a.versions[0].languages.find((l) => l.language === "es")!;
+    for (const o of es.options) o.reason = "Empieza con una pregunta para que la gente comente y se anime a escribirnos.";
+    const r = checkAnswer(a, facts);
+    for (const o of r.versions.facebook!.captions.es.options) {
+      expect(o.reason).not.toMatch(/pregunta|gente/);
+      expect(o.reason.trim()).not.toBe("");
+    }
+  });
+
+  it("(A4 fix) each language's regional variant comes from the registry and the region (Spanish for a US shop is Latin American)", () => {
+    const base = { title: "T", format: "image" as const, pillar: "", brief: "", campaign: null, product: null, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en", "es"], uiLanguage: "en" };
+    const us = captionInput({ ...base, country: "US" });
+    expect(us).toMatch(/- "es": Spanish \(Español\); regional variant: Latin American Spanish.*never "vosotros/);
+    expect(us).toMatch(/- "en": English \(English\); regional variant: American English/);
+    expect(captionInput({ ...base, country: "ES" })).toMatch(/regional variant: Spanish as written in Spain/);
+    expect(captionInput({ ...base, languages: ["bn"] })).not.toMatch(/regional variant/);
+  });
+
+  it("(A4 fix) a giveaway's last day is written by code per caption language and region, never as an ISO date", () => {
+    const t = captionInput({ title: "Scarf giveaway", format: "image", pillar: "", brief: "", campaign: null, product: null, giveaway: { prize: "a scarf", howToEnter: "comment", endsOn: "2026-12-20" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en", "es"], uiLanguage: "en", country: "US" });
+    expect(t).toContain('"December 20" in English');
+    expect(t).toContain('"20 de diciembre" in Spanish');
+    expect(t).not.toContain("2026-12-20");
   });
 
   it("an out-of-stock product is refused by code before any call", async () => {
@@ -202,7 +231,7 @@ describe("caption input after the A3 browser test", () => {
   it("a set giveaway is given as facts; without one, the writer is told none is set", () => {
     const m = registry.enabled()[0];
     const set = captionInput({ ...base, giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-12-24" }, platforms: [{ manifest: m, hashtags: 2 }] });
-    expect(set).toContain("Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: 2026-12-24.");
+    expect(set).toContain('Giveaway set by the business (facts): prize: a scarf; how to enter: tag a friend; last day to enter: "December 24" in English, "24 de diciembre" in Spanish.');
     const unset = captionInput({ ...base, platforms: [{ manifest: m, hashtags: 2 }] });
     expect(unset).toContain("No giveaway is set");
     expect(unset).toContain("No offer is set");

@@ -31,9 +31,10 @@ import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, use
 import { bestHour } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
-import type { RegionFmt } from "@contentbee/shared/rules/region";
+import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { photoOf, submitOutcome } from "@contentbee/shared/rules/posts";
+import { sendButton } from "@/lib/approvals";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from "@contentbee/shared/types";
@@ -122,6 +123,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [pvDark, setPvDark] = useState(false);
   const [mView, setMView] = useState<"edit" | "preview">("edit");
   const [dirty, setDirty] = useState(false);
+  // A3 re-test fix: a scheduled post (Autopilot or a person approved it) says so instead of offering to send it again.
+  const sendBtn = sendButton(p, dirty);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const gateRef = useRef<HTMLElement>(null);
 
@@ -303,11 +306,12 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
         </div>
         <div className="flex gap-2 self-center max-md:hidden">
           <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
-          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
+          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.label}</Button>
         </div>
       </div>
 
       {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
+      {!locked && sendBtn.scheduled && <Alert tone="ok" icon={<CalendarCheck />}>Scheduled: it goes out {inSentence(fmt.when(p.scheduledAt))}. Change it and send it for approval again if needed.</Alert>}
       {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
       {!locked && giveOn && savedGiveProblem && (
         <Alert tone="warn" icon={<Gift />} action={<Button size="sm" variant="ghost" onClick={() => { giveRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); giveRef.current?.querySelector("input")?.focus(); }}>Add giveaway details</Button>}>
@@ -561,7 +565,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       {/* phone action bar (in a portal: the page container animates, which would pin it to the page) */}
       <BodyPortal><div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:hidden">
         <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
-        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
+        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.short}</Button>
       </div></BodyPortal>
     </div>
   );

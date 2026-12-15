@@ -14,10 +14,12 @@ import { AI_PER_WORKSPACE, type AiJobRef } from "./queue";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
 import { PageError } from "./web";
-import { PostTextError, writePost } from "./post-text";
+import { autopilotFailedInApp, PostTextError, writePost } from "./post-text";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
+import { RESEARCH_PROMPT_VERSION } from "./prompts/research";
+import { researchJob } from "./research-run";
 
-export type AiJobKind = "website.read" | "post.generate";
+export type AiJobKind = "website.read" | "post.generate" | "research.run";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -68,9 +70,21 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   // A2: the post's captions per platform and language (the simple version when the AI can't), saved on the post.
   "post.generate": async (rt, run, progress, final) => {
     const { postId, brief, via } = run.input as { postId: string; brief?: string; via?: "ai" | "autopilot" };
-    const out = await writePost(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, postId, { final, brief: brief ?? "", via: via ?? "ai", progress });
+    const out = await writePost(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, postId, { final, brief: brief ?? "", via: via ?? "ai", progress }).catch(async (e: unknown) => {
+      // A4 fix: an Autopilot pre-write that can't run (out of stock, giveaway without details) is never silent.
+      if (via === "autopilot" && e instanceof PostTextError) {
+        const title = await withWorkspace(rt.db, run.workspaceId, (s) => autopilotFailedInApp(s, postId, e.message, rt.clock.now())).catch(() => null);
+        if (title) await rt.notifier?.notify(run.workspaceId, { kind: "autopilot_failed", postId, reason: e.message }).catch(() => {});
+      }
+      throw e;
+    });
     await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
     return { output: out, model: out.model, provider: out.provider, promptVersion: CAPTION_PROMPT_VERSION };
+  },
+  // A4: this week's research (the simple version stands in when the AI can't; that is still a finished job).
+  "research.run": async (rt, run, progress) => {
+    const out = await researchJob(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
+    return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: RESEARCH_PROMPT_VERSION };
   },
 };
 

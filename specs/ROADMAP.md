@@ -179,7 +179,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 
 ### A4 · Research agent
 - **Read**: `ai/architecture.md` §5, §9, `docs/architecture.html` §7, `product/markets.md` (calendar, research sources)
-- **Do**: `research.run` as a job (weekly schedule on the region's week start + Run again): web search and fetch (≤ 8 searches) behind a **`SearchProvider` interface** (Claude's web search tool is the testing adapter; agents get results with URL, date and quoted text, never vendor-specific blocks, so A10 can plug in OpenAI's search or a search API), own analytics, the pack's holidays, products and campaigns → top opportunity, findings with evidence, competitor notes, content mix; `labelFor(evidence)` sets the labels; sources with URL and date shown in the Why? drawer; stand-in fallback.
+- **Do**: `research.run` as a job (weekly schedule on the region's week start + Run again): web search and fetch (≤ `AI_RESEARCH_MAX_SEARCHES` searches a run, 3 now, at most 8) behind a **`SearchProvider` interface** (Claude's web search tool is the testing adapter; agents get results with URL, date and quoted text, never vendor-specific blocks, so A10 can plug in OpenAI's search or a search API), own analytics, the pack's holidays, products and campaigns → top opportunity, findings with evidence, competitor notes, content mix; `labelFor(evidence)` sets the labels; sources with URL and date shown in the Why? drawer; stand-in fallback.
 - **Done when**: a live run gives a report whose VERIFIED findings all have checkable evidence, the label tests pass, and the research page works on the real API.
 
 ### A5 · Strategy and calendar

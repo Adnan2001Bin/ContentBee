@@ -6,8 +6,9 @@
 import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
+import { formatCaptionDate } from "@contentbee/shared/rules/format";
 
-export const CAPTION_PROMPT_VERSION = "caption-4";
+export const CAPTION_PROMPT_VERSION = "caption-5";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -99,7 +100,9 @@ export function captionSystem(): string {
     "- Write each language directly, as a native speaker of that language would write it (not a word-for-word translation). Every language keeps the same facts.",
     "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action: one of the calls to action listed for that platform, said naturally in the caption's language; when none is listed, a simple invitation to message the business. Never send people to \"the link in bio\" on a platform whose links are clickable.",
     "- The three options must differ in approach (for example a question, a benefit, a scene of how it is used), not only in words.",
-    "- Each reason is one short sentence for the business owner, always written in the interface language named in the input, never in the caption's language (a reason for a Spanish caption is still written in the interface language).",
+    "- Each reason is one short sentence for the business owner, always written in the interface language named in the input, never in the caption's language: the reasons of every option, in every caption language, are written in the interface language (a reason for a Spanish caption is still written in the interface language).",
+    "- Write each language in the regional variant given for it (its spelling, words and forms of address), never another country's variant.",
+    "- Dates: write a date exactly as the input gives it for that language; never write a date as digits like 2026-12-20.",
     "- Keep each option under the character limit given for its platform. No hashtags in the hook, body or call to action.",
     "- Hashtags: short search words customers use, in the caption's language or widely used ones, without the brand's own hashtags (the system adds those).",
     "- Never use a word or phrase from the brand's \"Never say\" list. Match the brand's tone of voice.",
@@ -124,6 +127,9 @@ export type CaptionPostInput = {
   languages: string[];
   /** The language the owner reads the app in (from the registry). */
   uiLanguage: string;
+  /** (A4 fix) The workspace's country (ISO code from the region's locale): each language's regional variant and the
+   *  giveaway's date are written for it. */
+  country?: string;
 };
 
 /** What the post is about, from its title and campaign step ("Thank you", "Weekend offer: Linen Shirt", a teaser). */
@@ -145,8 +151,10 @@ export function captionInput(p: CaptionPostInput): string {
       ]
     : ["No product: a general post for the business. Never mention a price."];
   const offer = p.offerSet ? "An offer is set in the campaign or product facts above: mention only that one, as written." : "No offer is set: no discount, sale, percentage, free item, scarcity or limited offer.";
+  // A4 fix: the last day is written by code for each caption language and the region (Intl), never as 2026-12-20.
+  const endsOn = (g: NonNullable<CaptionPostInput["giveaway"]>) => p.languages.map((l) => `"${formatCaptionDate(g.endsOn, l, p.country)}" in ${languages.has(l) ? languages.get(l).name : l}`).join(", ");
   const giveaway = p.giveaway
-    ? `Giveaway set by the business (facts): prize: ${p.giveaway.prize}; how to enter: ${p.giveaway.howToEnter}; last day to enter: ${p.giveaway.endsOn}.`
+    ? `Giveaway set by the business (facts): prize: ${p.giveaway.prize}; how to enter: ${p.giveaway.howToEnter}; last day to enter: ${endsOn(p.giveaway)}.`
     : "No giveaway is set: never mention a giveaway, a contest, a prize or a way to win.";
   const ctas = (c: string[] | undefined) => (c === undefined ? "" : c.length ? `; calls to action that fit: ${c.map((x) => `"${x}"`).join(" | ")}` : "; no brand call to action fits: invite people to message the business");
   return [
@@ -161,8 +169,11 @@ export function captionInput(p: CaptionPostInput): string {
     "Platforms (one entry each, in this order):",
     ...p.platforms.map(({ manifest: m, hashtags, ctas: c }) => `- id "${m.id}": ${m.name}; at most ${Math.min(m.text.maxCaption, SOFT_MAX)} characters per caption; ${hashtags} hashtags${m.text.linksClickable ? "" : "; links in captions are not clickable, so don't write a web address"}${ctas(c)}`),
     "Languages (write every one for every platform; the first is the business's default):",
-    ...p.languages.map((l) => `- "${l}": ${langLabel(l)}`),
-    `Interface language (for each reason): ${langLabel(p.uiLanguage)}`,
+    ...p.languages.map((l) => {
+      const variant = languages.has(l) ? languages.variantFor(l, p.country) : null;
+      return `- "${l}": ${langLabel(l)}${variant ? `; regional variant: ${variant}` : ""}`;
+    }),
+    `Interface language (write every reason in it, for every option in every language): ${langLabel(p.uiLanguage)}`,
   ]
     .filter(Boolean)
     .join("\n");

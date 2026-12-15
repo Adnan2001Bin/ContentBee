@@ -82,7 +82,8 @@ function Panel() {
         onClick={() => setOpen(true)}
         aria-label="Open the scenario panel"
         className={cn(
-          "fixed bottom-20 left-3 z-40 grid size-10 place-items-center rounded-full border border-line bg-ink text-paper shadow-lg transition-transform hover:scale-105 md:bottom-4 md:left-auto md:right-4",
+          // on phones it sits above the tab bar and above a page's action bar (the editor's Save / Send), never on them
+          "fixed bottom-[calc(136px+env(safe-area-inset-bottom))] left-3 z-40 grid size-10 place-items-center rounded-full border border-line bg-ink text-paper shadow-lg transition-transform hover:scale-105 md:bottom-4 md:left-auto md:right-4",
           forced !== "default" && "ring-2 ring-warn"
         )}
       >

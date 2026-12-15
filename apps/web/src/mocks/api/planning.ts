@@ -1,6 +1,7 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
 import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
+import { findingOfferProblem } from "@contentbee/shared/rules/research";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
   bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
@@ -42,7 +43,7 @@ const nextSlot = (offset: number): WallTime => researchSlot(nowWall(), offset, b
 /** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. */
 const withEvents = (r: ResearchReport): ResearchReport => sharedWithEvents(r, getDb().workspace.region, nowWall().slice(0, 10));
 
-function togglePlan(key: string, title: string, productId: string | null = null, format: Format = "carousel"): boolean {
+function togglePlan(key: string, title: string, productId: string | null = null, format: Format = "carousel", finding = false): boolean {
   const db = getDb();
   const plan = (db.research.inPlan ??= {});
   const existing = plan[key];
@@ -54,7 +55,8 @@ function togglePlan(key: string, title: string, productId: string | null = null,
     return false;
   }
   // A3 fix: research never plans an offer or a giveaway nobody set.
-  const problem = ideaOfferProblem(title);
+  // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
+  const problem = finding ? findingOfferProblem(title) : ideaOfferProblem(title);
   if (problem) throw new ApiError(problem, "invalid");
   const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research" });
   db.posts.push(post);
@@ -67,8 +69,9 @@ export const researchApi = {
   get: () =>
     read("page", () => withEvents(getDb().research), () => ({ ...getDb().research, findings: [], competitors: [], events: [], inPlan: {} })),
   /** Run the weekly research again (the AI). A forced error leaves last week's results. */
-  run: () =>
+  run: (opts?: { onProgress?: (pct: number) => void }) =>
     authWrite(() => {
+      opts?.onProgress?.(100);
       const db = getDb();
       db.research.updatedAt = nowWall();
       addAudit("ContentBee", "web", "Ran this week's research again");
@@ -79,7 +82,7 @@ export const researchApi = {
     write(() => {
       const f = getDb().research.findings.find((x) => x.id === id);
       if (!f) throw new ApiError("That finding no longer exists.", "not_found");
-      return togglePlan(id, f.title);
+      return togglePlan(id, f.title, null, "carousel", true);
     }),
   /** An idea chip of the top opportunity. */
   toggleIdea: (idea: string) => write(() => togglePlan(`idea:${idea}`, idea)),

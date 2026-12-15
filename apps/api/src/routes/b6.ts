@@ -93,7 +93,13 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "campaigns.fillSlots": (ctx, { params }) => planning.fillSlots(d, ws(ctx), params.id),
 
     "research.get": (ctx) => planning.research(d, ws(ctx)),
-    "research.run": (ctx) => planning.runResearch(d, ws(ctx)),
+    "research.run": async (ctx) => {
+      try {
+        return await planning.runResearch(d, ws(ctx));
+      } catch (e) {
+        throw aiHttpError(e);
+      }
+    },
     "research.toggleFinding": (ctx, { params }) => planning.toggleFinding(d, ws(ctx), params.id),
     "research.toggleIdea": (ctx, { body }) => planning.toggleIdea(d, ws(ctx), (body as In<typeof ToggleIdeaInputSchema>).idea),
     "research.addTopIdeas": (ctx) => planning.addTopIdeas(d, ws(ctx)),

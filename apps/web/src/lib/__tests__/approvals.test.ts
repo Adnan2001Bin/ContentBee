@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { mockApi as api } from "@/mocks/api";
 import { resetDemo } from "@/mocks/scenario";
 import { getDb } from "@/mocks/state";
+import { inInbox, needsPerson, sendButton, timePassed } from "@/lib/approvals";
 import { autopilotDecision, projectWeek, topicHit, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 
 /* F9 (testing.md): approving in Telegram changes the app state; bulk approve; Autopilot rules saved. */
@@ -54,6 +55,42 @@ describe("approvals API", () => {
     expect(getDb().automation).toMatchObject({ minScore: 80, maxPerDay: 2, alwaysAsk: ["Giveaways"] });
     await api.automation.resetRules();
     expect(getDb().automation).toMatchObject(RECOMMENDED_RULES);
+  });
+});
+
+describe("past posts in the approvals inbox (A3 re-test)", () => {
+  const today = "2026-04-06";
+  const now = "2026-04-06T10:00";
+  const past = "2026-04-04T09:00";
+  it("a past post with changes requested stays in the inbox, marked Time passed", () => {
+    const changes = { status: "review" as const, changesRequested: true, scheduledAt: past };
+    expect(inInbox(changes, today)).toBe(true);
+    expect(timePassed(changes, now)).toBe(true);
+    const draft = { status: "draft" as const, changesRequested: true, scheduledAt: past };
+    expect(inInbox(draft, today)).toBe(true);
+    expect(timePassed(draft, now)).toBe(true);
+  });
+  it("a past post waiting stays; a past published or plain draft post leaves", () => {
+    expect(inInbox({ status: "review", changesRequested: false, scheduledAt: past }, today)).toBe(true);
+    expect(inInbox({ status: "published", changesRequested: false, scheduledAt: past }, today)).toBe(false);
+    expect(inInbox({ status: "draft", changesRequested: false, scheduledAt: past }, today)).toBe(false);
+    expect(needsPerson({ status: "scheduled", changesRequested: false, scheduledAt: past })).toBe(false);
+  });
+  it("a future post is not Time passed", () => {
+    expect(timePassed({ status: "review", changesRequested: true, scheduledAt: "2026-04-08T09:00" }, now)).toBe(false);
+  });
+});
+
+describe("the editor's send button (A3 re-test)", () => {
+  it("a post Autopilot scheduled says Scheduled and can't be sent again until it changes", () => {
+    expect(sendButton({ status: "scheduled", changesRequested: false }, false)).toEqual({ label: "Scheduled", short: "Scheduled", disabled: true, scheduled: true });
+    expect(sendButton({ status: "approved", changesRequested: false }, false).disabled).toBe(true);
+    expect(sendButton({ status: "scheduled", changesRequested: false }, true)).toMatchObject({ label: "Send for approval", disabled: false });
+  });
+  it("review waits; changes asked or a draft can be sent", () => {
+    expect(sendButton({ status: "review", changesRequested: false }, false)).toMatchObject({ label: "Waiting for approval", short: "Waiting", disabled: true });
+    expect(sendButton({ status: "review", changesRequested: true }, false).disabled).toBe(false);
+    expect(sendButton({ status: "draft", changesRequested: false }, false).label).toBe("Send for approval");
   });
 });
 

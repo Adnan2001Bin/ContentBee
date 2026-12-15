@@ -1,5 +1,8 @@
 "use client";
-/* Research (wireframe 07): top opportunity with idea chips, this week's findings with Why? and Use in plan, Run again. */
+/* Research (wireframe 07): top opportunity with idea chips, this week's findings with Why? and Use in plan, Run again.
+   (A4) Run again starts the research agent as a job right away while the steps play; the Why? drawer lists the
+   sources code could read back (link, title, date, quote) and what the label is based on; a simple-version report
+   says why the AI didn't write it. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CalendarPlus, Check, CircleHelp, CloudOff, Link2, Megaphone, Plus, RefreshCw, RotateCw, Telescope, TrendingUp } from "lucide-react";
 import { cn } from "cn";
@@ -18,7 +21,8 @@ import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { useMediaQuery } from "@/lib/use-media";
-import type { ResearchLabel as Label, ResearchReport } from "@contentbee/shared/types";
+import { RESEARCH_FALLBACK_TEXT } from "@contentbee/shared/rules/research";
+import type { ResearchLabel as Label, ResearchReport, ResearchSource } from "@contentbee/shared/types";
 
 const HOW_SURE: Record<Label, string> = {
   verified: "Verified means we counted real numbers from a source we can name. You can check it yourself.",
@@ -43,21 +47,19 @@ export function ResearchPage() {
   }, [fmt, r?.competitors.length]);
   const step = useSteps(runSteps.length, 900, running);
 
+  // The run starts right away (a job on the server) while the steps play; the result shows once both are done.
   const run = useMutation({
-    mutationFn: api.research.run,
+    mutationFn: async () => (await Promise.all([api.research.run(), new Promise((ok) => setTimeout(ok, runSteps.length * 900))]))[0],
     onSuccess: (data) => {
+      const before = new Set((qc.getQueryData<ResearchReport>(qk.research)?.findings ?? []).map((f) => f.title));
+      const changed = data.findings.filter((f) => !before.has(f.title)).length;
       qc.setQueryData(qk.research, data);
-      setFlash(true);
-      toast("Research updated · 2 findings changed", { icon: <Telescope className="size-4" /> });
+      setFlash(changed > 0);
+      toast(`Research updated · ${changed ? `${changed} ${changed === 1 ? "finding" : "findings"} changed` : "no findings changed"}`, { icon: <Telescope className="size-4" /> });
     },
     onError: (e) => toast.error(e.message),
     onSettled: () => setRunning(false),
   });
-  const { mutate: runNow } = run;
-  // the AI's steps tick first, then the run is saved
-  useEffect(() => {
-    if (running && step >= runSteps.length) runNow();
-  }, [running, step, runSteps.length, runNow]);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(false), 1300);
@@ -90,7 +92,10 @@ export function ResearchPage() {
     onError: (e) => toast.error(e.message),
   });
 
-  const start = () => setRunning(true);
+  const start = () => {
+    setRunning(true);
+    run.mutate();
+  };
   const inPlan = (key: string) => !!r?.inPlan?.[key];
   const event = r?.events.find((e) => e.campaignId) ?? r?.events[0];
   const eventCampaign = event?.campaignId ? campaigns.data?.find((c) => c.id === event.campaignId) : undefined;
@@ -120,7 +125,7 @@ export function ResearchPage() {
             <AiSteps steps={runSteps} current={step} className="mt-2" />
           </div>
           <div>
-            <div className="mb-2 flex justify-between text-xs text-muted-foreground"><span>About 4 seconds</span><span className="tabular-nums">{Math.round((step / runSteps.length) * 100)}%</span></div>
+            <div className="mb-2 flex justify-between text-xs text-muted-foreground"><span>Usually under a minute</span><span className="tabular-nums">{Math.round((step / runSteps.length) * 100)}%</span></div>
             <div className="h-1.5 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full bg-(image:--dawn) transition-[width] duration-700" style={{ width: `${Math.max(4, (step / runSteps.length) * 100)}%` }} /></div>
           </div>
         </section>
@@ -147,6 +152,11 @@ export function ResearchPage() {
         </section>
       ) : (
         <div className={cn("transition-opacity duration-300", running && "opacity-45")}>
+          {r.fallback && (
+            <Alert tone="warn" icon={<CloudOff />} className="mb-4" data-testid="research-fallback">
+              {r.by === "ai" ? "The AI couldn’t run the research again just now, so this is still this week’s report. Try Run again later." : RESEARCH_FALLBACK_TEXT[r.fallback]}
+            </Alert>
+          )}
           <section className="grid overflow-hidden rounded-xl border border-line bg-surface shadow-sm lg:grid-cols-[1fr_340px]" aria-label="Top opportunity">
             <div className="flex flex-col gap-1 p-6 md:p-7">
               <div className="flex flex-wrap items-center gap-2.5"><span className="type-eyebrow">Top opportunity</span><ResearchLabel kind={r.top.label} /></div>
@@ -231,22 +241,43 @@ export function ResearchPage() {
               })}
             </ul>
           </section>
+
+          {r.competitors.some((c) => c.url) && (
+            <section className="mt-6 rounded-xl border border-line bg-surface p-5 shadow-sm md:p-6" aria-labelledby="competitors-h">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <h2 id="competitors-h" className="type-section-title">Similar businesses</h2>
+                <ResearchLabel kind="estimated" />
+              </div>
+              <p className="mb-3 text-sm text-muted-foreground">From their public pages only.</p>
+              <ul className="flex flex-col" aria-label="Competitor notes">
+                {r.competitors.filter((c) => c.url).map((c) => (
+                  <li key={c.url} className="flex flex-col gap-0.5 border-b border-line py-3 text-sm last:border-0">
+                    <span><b>{c.name}</b> <a href={c.url} target="_blank" rel="noopener noreferrer nofollow" className="text-brand-text hover:underline">{c.handle}</a></span>
+                    <span className="text-muted-foreground">{[c.formats, c.themes, c.postsPerWeek ? `about ${c.postsPerWeek} posts a week` : ""].filter(Boolean).join(" · ")}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
 
-      <WhySheet id={why} report={r} mult={mult} eventCampaignName={eventCampaign ? `${eventCampaign.name}` : null} onClose={() => setWhy(null)} onUse={(id) => toggleFinding.mutate(id)} />
+      <WhySheet id={why} report={r} mult={mult} fmtDate={(d) => (fmt ? fmt.date(d.slice(0, 10), { day: "numeric", month: "short", year: "numeric" }) : d)} eventCampaignName={eventCampaign ? `${eventCampaign.name}` : null} onClose={() => setWhy(null)} onUse={(id) => toggleFinding.mutate(id)} />
     </div>
   );
 }
 
-function WhySheet({ id, report, mult, eventCampaignName, onClose, onUse }: { id: string | null; report?: ResearchReport; mult?: string; eventCampaignName: string | null; onClose: () => void; onUse: (id: string) => void }) {
+function WhySheet({ id, report, mult, fmtDate, eventCampaignName, onClose, onUse }: { id: string | null; report?: ResearchReport; mult?: string; fmtDate: (d: string) => string; eventCampaignName: string | null; onClose: () => void; onUse: (id: string) => void }) {
   const wide = useMediaQuery("(min-width: 761px)");
   const f = id && id !== "top" ? report?.findings.find((x) => x.id === id) : null;
   const top = id === "top" ? report?.top : null;
   const label = f?.label ?? top?.label ?? "ai";
-  const title = f?.title ?? (top ? `Searches are up${mult ? ` ${mult}×` : ""}` : "");
-  const body = f?.detail ?? (top ? `${top.title} We compared this week with the 8 weeks before.` : "");
-  const sources = f ? [f.source] : top ? [top.source] : [];
+  // (A4) Reports from the research agent carry checked sources and a basis; older ones a one-line source.
+  const checked: ResearchSource[] | undefined = f ? f.sources : top ? top.sources : undefined;
+  const basis = f?.basis ?? top?.basis ?? "";
+  const title = f?.title ?? (top ? (checked ? top.title : `Searches are up${mult ? ` ${mult}×` : ""}`) : "");
+  const body = f?.detail ?? (top ? (checked ? top.ideas.length ? `Post ideas: ${top.ideas.join(", ")}.` : "" : `${top.title} We compared this week with the 8 weeks before.`) : "");
+  const sources = (f ? [f.source] : top ? [top.source] : []).filter(Boolean);
   const used = f ? !!report?.inPlan?.[f.id] : false;
   const change = top
     ? eventCampaignName ? `Your campaign “${eventCampaignName}” already uses this. Adding the ideas puts posts in the coming days.` : "Adding the ideas puts posts in the coming days."
@@ -278,14 +309,33 @@ function WhySheet({ id, report, mult, eventCampaignName, onClose, onUse }: { id:
               </ul>
             </div>
           )}
-          <div className="rounded-md bg-sunken p-4 text-sm"><b>How sure are we?</b><p className="mt-1 text-muted-foreground">{HOW_SURE[label]}</p></div>
+          <div className="rounded-md bg-sunken p-4 text-sm"><b>How sure are we?</b><p className="mt-1 text-muted-foreground">{HOW_SURE[label]}</p>{basis && <p className="mt-1" data-testid="research-basis">{basis}</p>}</div>
           <div>
             <div className="mb-2 text-sm font-semibold">Sources</div>
-            <ul className="flex flex-col gap-2">
-              {sources.map((s) => (
-                <li key={s} className="flex items-start gap-2.5 text-sm"><Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden /><span><b>{s.split(/[·,]/)[0].trim()}</b><span className="block text-xs text-muted-foreground">{s}</span></span></li>
-              ))}
-            </ul>
+            {checked ? (
+              checked.length ? (
+                <ul className="flex flex-col gap-3" aria-label="Sources">
+                  {checked.map((s, i) => (
+                    <li key={`${s.url ?? s.title}-${i}`} className="flex items-start gap-2.5 text-sm">
+                      <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="min-w-0">
+                        {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold break-words text-brand-text hover:underline">{s.title}</a> : <b>{s.title}</b>}
+                        <span className="block text-xs text-muted-foreground">{[s.url ? hostOf(s.url) : "", s.date ? fmtDate(s.date) : s.kind === "web" ? "Date not given" : ""].filter(Boolean).join(" · ")}</span>
+                        {s.quote && <q className="mt-1 block text-xs text-muted-foreground italic">{s.quote}</q>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">No source: this is the AI&apos;s idea.</p>
+              )
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {sources.map((s) => (
+                  <li key={s} className="flex items-start gap-2.5 text-sm"><Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden /><span><b>{s.split(/[·,]/)[0].trim()}</b><span className="block text-xs text-muted-foreground">{s}</span></span></li>
+                ))}
+              </ul>
+            )}
           </div>
           <Alert tone="brand" icon={<CalendarCheck />}><b>What this means for your plan:</b> {change}</Alert>
         </div>
@@ -313,6 +363,13 @@ function Trend({ values }: { values: number[] }) {
   );
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 const wallMs = (w: string) => Date.parse(`${w.length === 10 ? `${w}T00:00` : w}:00Z`);
 const daysBetweenWall = (from: string, to: string) => Math.round((wallMs(to.slice(0, 10)) - wallMs(from.slice(0, 10))) / 864e5);
 function ago(then: string, now: string): string {

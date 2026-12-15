@@ -141,6 +141,9 @@ export type Campaign = {
 };
 
 export type ResearchLabel = "verified" | "estimated" | "ai";
+/** (A4) A source behind a finding: a web page (URL, title, date and the quoted text code found in it), the workspace's
+ *  own analytics, or the market pack's holiday calendar. Shown in the Why? drawer. */
+export type ResearchSource = { kind: "web" | "own" | "calendar"; title: string; url?: string; date?: string | null; quote?: string };
 export type ResearchFinding = {
   id: string;
   label: ResearchLabel;
@@ -149,8 +152,12 @@ export type ResearchFinding = {
   detail: string;
   source: string;
   confidence: "High" | "Medium" | "Try it";
+  /** (A4) The evidence code checked (the label follows from it) and what it is based on ("based on 6 public posts"). */
+  sources?: ResearchSource[];
+  basis?: string;
 };
-export type Competitor = { name: string; handle: string; postsPerWeek: number; formats: string; themes: string; followers: number; engagementRate: number };
+/** `label`/`basis`/`url` (A4): competitor notes come from public pages only and are ESTIMATED at best. */
+export type Competitor = { name: string; handle: string; postsPerWeek: number; formats: string; themes: string; followers: number; engagementRate: number; label?: ResearchLabel; basis?: string; url?: string };
 export type SeasonalEvent = { name: string; date: DateOnly; idea: string; tone: Tone; campaignId?: string };
 export type ContentMixItem = { pillar: string; percent: number };
 export type ResearchReport = {
@@ -158,14 +165,21 @@ export type ResearchReport = {
   updatedAt: WallTime;
   region: string;
   /** `trend`: weekly search interest for the top opportunity, oldest first. */
-  top: { label: ResearchLabel; title: string; ideas: string[]; source: string; trend?: number[] };
+  top: { label: ResearchLabel; title: string; ideas: string[]; source: string; trend?: number[]; sources?: ResearchSource[]; basis?: string };
   findings: ResearchFinding[];
   competitors: Competitor[];
   events: SeasonalEvent[];
   mix: ContentMixItem[];
   /** Findings and idea chips the owner put in the plan: key → the idea post made for it. */
   inPlan?: Record<string, string>;
+  /** (A4) Who wrote this report: the research agent, or the code-made simple version (and why the AI didn't). */
+  by?: "ai" | "stand-in";
+  fallback?: ResearchFallback | null;
+  /** (A4) Web searches the run used. */
+  searches?: number;
 };
+/** Why the simple version stands in: the AI is off, a budget is used up (`cap`), or the AI failed this time. */
+export type ResearchFallback = "off" | "cap" | "failed";
 
 /* ---------- content and publishing ---------- */
 export const POST_STATUSES = ["idea", "draft", "review", "approved", "scheduled", "publishing", "published", "failed", "reconnect"] as const;

@@ -78,6 +78,13 @@
       "when": 1797364603158,
       "tag": "0010_posts_giveaway",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797370413309,
+      "tag": "0011_research_agent",
+      "breakpoints": true
     }
   ]
 }

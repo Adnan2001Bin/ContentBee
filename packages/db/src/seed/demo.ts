@@ -311,9 +311,9 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   /* ---- research and learning ---- */
   const r = F.research;
   const reportId = seedId(NS, "research:latest");
-  await tx.insert(t.researchReports).values({ id: reportId, workspaceId: ws, week: r.week, region: r.region, top: r.top, mix: r.mix, createdAt: at(r.updatedAt), updatedAt: at(r.updatedAt) });
+  await tx.insert(t.researchReports).values({ id: reportId, workspaceId: ws, week: r.week, region: r.region, top: r.top, mix: r.mix, madeBy: "ai", createdAt: at(r.updatedAt), updatedAt: at(r.updatedAt) });
   await tx.insert(t.researchFindings).values(
-    r.findings.map((f, i) => ({ id: seedId(NS, `finding:${f.id}`), workspaceId: ws, reportId, position: i, label: f.label, topic: f.topic, title: f.title, detail: f.detail, source: f.source, confidence: f.confidence })),
+    r.findings.map((f, i) => ({ id: seedId(NS, `finding:${f.id}`), workspaceId: ws, reportId, position: i, label: f.label, topic: f.topic, title: f.title, detail: f.detail, source: f.source, confidence: f.confidence, sources: f.sources ?? [], basis: f.basis ?? "" })),
   );
   await tx.insert(t.researchCompetitors).values(
     r.competitors.map((c, i) => ({ id: seedId(NS, `competitor:${i}`), workspaceId: ws, reportId, position: i, name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate })),

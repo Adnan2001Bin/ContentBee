@@ -75,9 +75,9 @@ A **sign-up** creates the user and an empty workspace in status `setup` (the onb
 |---|---|---|
 | `campaigns` | `id, workspace_id, name, status, start_date, end_date, goal, platforms text[], sequence text[], cover_product_id, paused` | `Campaign` (`slots`, `published`, `reach`, `clicks` are **derived** by query) |
 | `campaign_products` | `(workspace_id, campaign_id, product_id), position` | `Campaign.productIds` |
-| `research_reports` | `id, workspace_id, week, region, updated_at, top jsonb, mix jsonb` ; latest per workspace | `ResearchReport` |
-| `research_findings` | `id, report_id, workspace_id, label, topic, title, detail, source, confidence` | `ResearchFinding` |
-| `research_competitors` | `id, report_id, workspace_id, name, handle, posts_per_week, formats, themes, followers, engagement_rate` | `Competitor` |
+| `research_reports` | `id, workspace_id, week, region, updated_at, top jsonb, mix jsonb, made_by ('ai'\|'stand-in'), fallback null, searches, run_id null, sources jsonb` (A4, migration 0011) ; latest per workspace | `ResearchReport` |
+| `research_findings` | `id, report_id, workspace_id, label, topic, title, detail, source, confidence, sources jsonb, basis` (A4) | `ResearchFinding` |
+| `research_competitors` | `id, report_id, workspace_id, name, handle, posts_per_week, formats, themes, followers, engagement_rate, label (default 'estimated'), basis, url` (A4) | `Competitor` |
 | `research_plan_items` | `(workspace_id, key) pk, post_id` — what the owner put in the plan | `ResearchReport.inPlan` |
 | `insights` | `id, workspace_id, label, title, evidence, change, undone, source jsonb, created_at` (B10: rule insights carry `source {kind: "rules", key}` and are replaced as a set by the rebuild; others, seeded or from Phase 4's learning agent, are kept) | `Insight` |
 

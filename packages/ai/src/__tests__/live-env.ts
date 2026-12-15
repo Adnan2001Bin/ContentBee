@@ -7,6 +7,8 @@ import type { AiConfig } from "@contentbee/config";
 import type { Meter } from "../meter";
 import { usd } from "../prices";
 import { RecordedLlm } from "../providers/recorded";
+import { AnthropicSearch } from "../providers/anthropic-search";
+import { RecordedSearch, type SearchProvider } from "../search";
 import { providerFor } from "../runtime";
 import { NO_USAGE, addUsage, type LlmProvider, type Usage } from "../types";
 
@@ -48,4 +50,13 @@ export function liveProvider(): { provider: LlmProvider; label: string } {
   if (!p) throw new Error("No live provider configured.");
   const provider = e.AI_RECORD === "1" ? new RecordedLlm([], { record: { provider: p, dir: fileURLToPath(new URL("../../test/recordings/live", import.meta.url)) } }) : p;
   return { provider, label: `provider=${cfg.provider} fast=${cfg.models.fast} writer=${cfg.models.writer} budget=${dollars(MAX_MICROS)}` };
+}
+
+/** (A4) The real web search from env (Claude's search on the fast model; keys never printed). AI_RECORD=1 saves the
+ *  results to test/recordings/live/research-search.json. Null when the provider has no search adapter yet. */
+export function liveSearch(): SearchProvider | null {
+  const e = process.env;
+  if (!e.ANTHROPIC_API_KEY || (e.AI_PROVIDER && e.AI_PROVIDER !== "anthropic")) return null;
+  const s = new AnthropicSearch({ apiKey: e.ANTHROPIC_API_KEY, model: e.AI_MODEL_FAST || "claude-haiku-5-5" });
+  return e.AI_RECORD === "1" ? new RecordedSearch(fileURLToPath(new URL("../../test/recordings/live/research-search.json", import.meta.url)), { record: s }) : s;
 }

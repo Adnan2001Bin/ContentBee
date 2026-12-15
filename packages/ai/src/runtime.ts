@@ -6,6 +6,9 @@ import type { Db } from "@contentbee/db";
 import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
 import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
 import { fakeReviewAnswer } from "./agents/reviewer";
+import { fakeResearchAnswer } from "./agents/research";
+import { AnthropicSearch } from "./providers/anthropic-search";
+import { FakeSearch, type SearchProvider } from "./search";
 import { Meter, type AiEvents, type AiNotifier, type Caps } from "./meter";
 import { AnthropicLlm } from "./providers/anthropic";
 import { FakeLlm, type FakeHandler } from "./providers/fake";
@@ -23,13 +26,17 @@ export type AiRuntime = Runner & {
   events: AiEvents | null;
   /** In-app + Telegram notices (A3: a pre-written post Autopilot sent to a person). */
   notifier: AiNotifier | null;
+  /** (A4) Web search for research; null: the provider has none (research then works from own data only). */
+  search: SearchProvider | null;
+  /** (A4) Searches allowed per research run (AI_RESEARCH_MAX_SEARCHES). */
+  researchMaxSearches: number;
 };
 
-export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined> };
+export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {
@@ -41,13 +48,32 @@ export function providerFor(cfg: AiConfig, env: Record<string, string | undefine
   return new OpenAiLlm({ apiKey: cfg.apiKey, models: cfg.models });
 }
 
+/** (A4) The web search that goes with the provider: Claude's search for Anthropic, the fake with the fake; none for
+ *  OpenAI until its adapter gets one (A10), so research works from the business's own data there. */
+export function searchFor(cfg: AiConfig, provider: LlmProvider): SearchProvider | null {
+  if (provider.name === "fake") return new FakeSearch();
+  if (cfg.provider === "anthropic" && cfg.apiKey) return new AnthropicSearch({ apiKey: cfg.apiKey, model: cfg.models.fast });
+  return null;
+}
+
 export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): AiRuntime {
   const meter = new Meter({ db: deps.db, clock: deps.clock, caps, notifier: deps.notifier ?? null, events: deps.events ?? null });
-  return { provider, meter, db: deps.db, clock: deps.clock, queue: deps.queue, fetchPage: deps.fetchPage ?? safePageFetcher(), events: deps.events ?? null, notifier: deps.notifier ?? null };
+  return {
+    provider,
+    meter,
+    db: deps.db,
+    clock: deps.clock,
+    queue: deps.queue,
+    fetchPage: deps.fetchPage ?? safePageFetcher(),
+    events: deps.events ?? null,
+    notifier: deps.notifier ?? null,
+    search: deps.search ?? null,
+    researchMaxSearches: deps.researchMaxSearches ?? 3,
+  };
 }
 
 /** null when AI is off. */
 export function createAi(cfg: AiConfig, deps: AiDeps): AiRuntime | null {
   const provider = providerFor(cfg, deps.env);
-  return provider ? createAiWith(provider, cfg.caps, deps) : null;
+  return provider ? createAiWith(provider, cfg.caps, { ...deps, search: deps.search !== undefined ? deps.search : searchFor(cfg, provider), researchMaxSearches: deps.researchMaxSearches ?? cfg.researchMaxSearches }) : null;
 }

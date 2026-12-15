@@ -1,12 +1,16 @@
 /* Planning (api.md §2.4): campaigns with the rule-based planner, "generate next week", and research with its plan items.
-   The planner and the research are the shared stand-ins (shared/rules/campaign-plan.ts, posts.ts) until the Phase 4 agents. */
+   The planner is the shared stand-in (shared/rules/campaign-plan.ts, posts.ts) until its Phase 4 agent; research runs
+   the A4 research agent as a job (packages/ai research-run.ts), with the code-made simple version when the AI can't. */
 import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
+import { findingOfferProblem } from "@contentbee/shared/rules/research";
 import { campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, inStock, planWeek, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import type { Campaign, ContentItem, Giveaway, ResearchReport, SequenceStep } from "@contentbee/shared/types";
+import type { Campaign, ContentItem, Giveaway, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
+import { finishedJob, researchSimple, startJob } from "@contentbee/ai";
+import { aiOn } from "./ai";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -198,10 +202,17 @@ async function report(h: Here): Promise<ResearchReport> {
         top: r.top as ResearchReport["top"],
         findings: r.findings
           .filter((f) => !f.hidden)
-          .map((f) => ({ id: f.id, label: f.label as "verified", topic: f.topic as "Trends", title: f.title, detail: f.detail, source: f.source, confidence: f.confidence as "High" })),
-        competitors: r.competitors.map((c) => ({ name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate })),
+          .map((f) => {
+            // A4 rows always have a basis: their (possibly empty) source list is shown as checked.
+            const sources = (f.sources as ResearchSource[] | null) ?? [];
+            return { id: f.id, label: f.label as ResearchLabel, topic: f.topic as ResearchFinding["topic"], title: f.title, detail: f.detail, source: f.source, confidence: f.confidence as ResearchFinding["confidence"], ...(sources.length || f.basis ? { sources } : {}), ...(f.basis ? { basis: f.basis } : {}) };
+          }),
+        competitors: r.competitors.map((c) => ({ name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate, label: c.label as ResearchLabel, ...(c.basis ? { basis: c.basis } : {}), ...(c.url ? { url: c.url } : {}) })),
         events: [],
         mix: r.mix as ResearchReport["mix"],
+        by: r.madeBy === "ai" ? "ai" : "stand-in",
+        fallback: (r.fallback as ResearchFallback | null) ?? null,
+        searches: r.searches,
       }
     : { week: 0, updatedAt: h.nowWall, region: h.ws.region.country, top: { label: "ai", title: "", ideas: [], source: "" }, findings: [], competitors: [], events: [], mix: [] };
   const withLinks = withEvents(base, h.ws.region, today);
@@ -216,19 +227,19 @@ export function research(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Research
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => report(await here(s, deps)));
 }
 
-/** Runs this week's research again (stand-in: last week's findings, marked as run now). */
-export function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<ResearchReport> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    const h = await here(s, deps);
-    const r = await researchRepo.latest(s);
-    if (r) await researchRepo.touch(s, r.id, h.now);
-    await audit(s, {}, "research.ran", "Ran this week's research again", undefined, "ai");
-    return report(h);
-  });
+/** (A4) Runs this week's research again as a job (202 + its id; the page follows it and then reads the report).
+ *  AI off: the simple version is made right away and the job is already finished. A repeat while one runs returns it. */
+export async function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx) {
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  if (!aiOn(deps)) {
+    const out = await researchSimple(deps.db, deps.clock.now(), ctx.workspaceId);
+    return finishedJob({ db: deps.db, clock: deps.clock }, ref, "research.run", { via: "manual" }, out);
+  }
+  return startJob(deps.ai, ref, "research.run", { via: "manual" }, "run");
 }
 
 /** Adds (or takes back) the idea post for a finding or an idea chip. Answers whether it is in the plan now. */
-async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string): Promise<boolean> {
+async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string, opts: { finding?: boolean } = {}): Promise<boolean> {
   const plan = await researchRepo.planItems(h.s);
   const existing = plan[key];
   if (existing) {
@@ -239,7 +250,8 @@ async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string
     return false;
   }
   // A3 fix: research never plans an offer or a giveaway nobody set.
-  const problem = ideaOfferProblem(title);
+  // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
+  const problem = opts.finding ? findingOfferProblem(title) : ideaOfferProblem(title);
   if (problem) throw new HttpError("invalid", problem, { idea: "offer" });
   const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
   const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research" }], ctx.member.id);
@@ -253,7 +265,7 @@ export function toggleFinding(deps: ServiceDeps, ctx: WorkspaceCtx, id: string):
     const h = await here(s, deps);
     const f = (await researchRepo.latest(s))?.findings.find((x) => x.id === id && !x.hidden);
     if (!f) throw new HttpError("not_found", "That finding no longer exists.");
-    return togglePlan(h, ctx, id, f.title);
+    return togglePlan(h, ctx, id, f.title, { finding: true });
   });
 }
 

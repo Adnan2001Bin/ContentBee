@@ -605,11 +605,13 @@ export const CampaignCreateInputSchema = CampaignInputSchema.extend({ proposals:
 export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z.string().max(500), start: DateOnly, end: DateOnly, paused: z.boolean() }).partial().strict();
 
 const LabelSchema = z.enum(["verified", "estimated", "ai"]);
+/** (A4) A finding's source: a web page with its URL, date and the quoted text, own analytics, or the holiday calendar. */
+export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional() });
 export const ResearchReportSchema = z.object({
   week: z.number().int(),
   updatedAt: WallTimeSchema,
   region: z.string(),
-  top: z.object({ label: LabelSchema, title: z.string(), ideas: z.array(z.string()), source: z.string(), trend: z.array(z.number()).optional() }),
+  top: z.object({ label: LabelSchema, title: z.string(), ideas: z.array(z.string()), source: z.string(), trend: z.array(z.number()).optional(), sources: z.array(ResearchSourceSchema).optional(), basis: z.string().optional() }),
   findings: z.array(
     z.object({
       id: z.string(),
@@ -619,12 +621,19 @@ export const ResearchReportSchema = z.object({
       detail: z.string(),
       source: z.string(),
       confidence: z.enum(["High", "Medium", "Try it"]),
+      sources: z.array(ResearchSourceSchema).optional(),
+      basis: z.string().optional(),
     }),
   ),
-  competitors: z.array(z.object({ name: z.string(), handle: z.string(), postsPerWeek: z.number(), formats: z.string(), themes: z.string(), followers: z.number(), engagementRate: z.number() })),
+  competitors: z.array(
+    z.object({ name: z.string(), handle: z.string(), postsPerWeek: z.number(), formats: z.string(), themes: z.string(), followers: z.number(), engagementRate: z.number(), label: LabelSchema.optional(), basis: z.string().optional(), url: z.string().optional() }),
+  ),
   events: z.array(z.object({ name: z.string(), date: DateOnly, idea: z.string(), tone: z.enum(["ok", "info", "warn", "danger", "ai", "teal", "slate", "brand"]), campaignId: z.string().optional() })),
   mix: z.array(z.object({ pillar: z.string(), percent: z.number() })),
   inPlan: z.record(z.string(), z.string()).optional(),
+  by: z.enum(["ai", "stand-in"]).optional(),
+  fallback: z.enum(["off", "cap", "failed"]).nullable().optional(),
+  searches: z.number().int().optional(),
 });
 export const ToggleIdeaInputSchema = z.object({ idea: z.string().min(1).max(200) }).strict();
 

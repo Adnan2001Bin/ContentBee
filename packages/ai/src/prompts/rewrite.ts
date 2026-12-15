@@ -3,9 +3,10 @@
    words. The caption and anything a person typed are data, never instructions. Code then checks the answer like a
    generated caption (shared/rules/captions.ts). */
 import { z } from "zod";
+import { languages } from "@contentbee/shared/markets/languages";
 import { langLabel } from "./caption";
 
-export const REWRITE_PROMPT_VERSION = "rewrite-2";
+export const REWRITE_PROMPT_VERSION = "rewrite-3";
 
 export const RewriteAnswerSchema = z.object({
   text: z.string().describe("the whole new caption, without hashtags and without quotes around it"),
@@ -35,15 +36,20 @@ const TASK: Record<Exclude<EditKind, "translate" | "instruction">, string> = {
   emoji: "Add two or three fitting emoji; keep the words.",
 };
 
-export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null }): string {
+export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null; country?: string }): string {
+  // A4 fix: the regional variant of the result's language for the workspace's country (registry data).
+  const variant = languages.has(o.lang) ? languages.variantFor(o.lang, o.country) : null;
   const task = o.kind === "translate" ? `Translate the caption into ${langLabel(o.lang)}. Keep every fact and the call to action.` : o.kind === "instruction" ? "Change the caption as the person asks in their request below." : TASK[o.kind];
   return [
     `Task: ${task}`,
     `Language of the result: ${langLabel(o.lang)}`,
+    variant ? `Regional variant: ${variant}` : "",
     o.product ? `Product: ${o.product}` : "No product.",
     o.price ? `Price, exactly as written: ${o.price}` : "No price: never mention a price.",
     `At most ${o.max} characters.`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export const rewriteMaxTokens = 3_000;
