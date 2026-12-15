@@ -132,8 +132,17 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 | `email_outbox` | `id, workspace_id null, to, template, data jsonb, status, attempts, send_after, sent_at` (B11) | — |
 | `data_requests` | `id, workspace_id, kind ('export'\|'deletion'), status, requested_by, due_at, completed_at, result_media_id` (B12) | `settings.exportAll`, `deleteWorkspace` |
 
+### 3.10a AI (A1, migration 0006)
+- `ai_usage`: one row per AI call: member (null for schedules), task, provider, model, status (`reserved` → `recorded` / `released`), estimate and cost in micro-dollars, input / cached / cache-write / output tokens, searches, images, renders, run, job and request ids, the global period. The app role can't delete rows.
+- `ai_runs`: AI results and jobs: task, prompt version, provider, model, input hash, idempotency key (partial unique index while queued/running), status, input and output (JSON), error, progress.
+- `ai_cache`: per-workspace result cache (`workspace_id`, `key`) with an expiry.
+- `workspaces.brain_version`: bumped by triggers when the business fields, products, product photos or the brand kit change.
+All three tables have forced RLS, the workspace policy and workspace-leading indexes; members are composite foreign keys.
+
 ### 3.11 Global (no workspace_id)
 `users`, `sessions`, `auth_accounts`, `verifications`, `plans`, `billing_events` (matched to a workspace in the handler), `telegram_updates`, `platform_data_requests` (B8: a platform's data-deletion / deauthorize request: `id, platform, kind ('deletion'|'deauthorize'), platform_user_hash, confirmation_code unique, status ('received'|'done'), accounts, received_at, completed_at`; one request can touch several workspaces). The isolation test keeps this list explicit.
+
+- `ai_spend_global` (A1): the AI spend of all workspaces per UTC month (`period` "YYYY-MM", micro-dollars) for the global cap; the app role can't delete rows.
 
 ## 4. Mock type → table, at a glance
 `Workspace` → workspaces + workspace_platform_modes · `Member` → members + users · `SocialAccount` → social_accounts · `Product` → products + product_media + media_assets · `Campaign` → campaigns + campaign_products · `ResearchReport` → research_* · `ContentItem` / `PostVersion` → posts + post_versions + post_media · `QualityCheck` → quality_runs · `PublishJob` / `PublishAttempt` → publish_jobs / publish_attempts · `Kpi` / `Analytics` → analytics_rollups + best_time_grid + post_metrics · `Insight` → insights · `TelegramMessage` → telegram_messages · `AutomationRules` → automation_rules · `AuditEvent` → audit_events · `Notification` → notifications · `VideoProject` → video_projects · `ClientWorkspace` → workspaces (managed) + counts · `Plan` / `Billing` / `Usage` / `Invoice` → plans / subscriptions / usage_counters / invoices · `OnboardingDraft` → onboarding_drafts · `Faq` → static content in `shared` (not a table).

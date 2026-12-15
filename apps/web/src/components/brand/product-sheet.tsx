@@ -1,5 +1,6 @@
 "use client";
-/* Add / edit a product. New products start from a photo the mock AI reads; prices are never guessed. */
+/* Add / edit a product. New products start from a photo the AI reads (real API: the owner's own first photo; mock: an
+   example photo); prices are never guessed. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ImagePlus, Loader2, PackageX, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { cn } from "cn";
@@ -16,6 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
+import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { productError } from "@contentbee/shared/rules/brand-kit";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
@@ -26,6 +28,8 @@ import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { Field } from "./fields";
 
 type Draft = Omit<Product, "id" | "price"> & { price: number | null };
+/** Real API (A1): the AI reads the owner's own first photo; the mock starts from an example photo. */
+const realPhotos = modeForArea("products", readApiModeEnv()) === "real";
 const EMPTY: Draft = { name: "", category: "", price: null, sizes: "", stock: 0, color: "#D9D4CB", shape: "", tags: [], confirmedTags: [], names: {}, promote: true };
 
 export function ProductSheet({
@@ -57,14 +61,20 @@ function ProductForm({
   const [tried, setTried] = useState(false);
   const [newTag, setNewTag] = useState("");
   const shot = useRef(0);
+  const photoRead = useRef(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const err = productError({ name: d.name, price: d.price, stock: d.stock });
   const extraLangs = ws.languages.captions.filter((c) => c !== ws.languages.default);
   const cats = [...new Set([...categories, d.category].filter(Boolean)), "Other"];
 
   const read = useMutation({
-    mutationFn: () => api.products.analysePhoto(shot.current++),
-    onSuccess: (s) => set({ ...s, confirmedTags: [] }),
+    mutationFn: (mediaId?: string) => api.products.analysePhoto(shot.current++, mediaId),
+    // Only product fields go into the draft (the AI's notes, like how sure it is, are not saved). Never a price or stock.
+    onSuccess: (s) => {
+      const { name, category, sizes, color, shape, tags, description } = s as typeof s & { description?: string };
+      setD((x) => ({ ...x, name: x.name || name, category: x.category || category, sizes: x.sizes || sizes, color, shape, tags, confirmedTags: [], ...(description && !x.description ? { description } : {}) }));
+      if ((s as { unsure?: boolean }).unsure) toast("We weren't sure about this photo. Please check the details.");
+    },
     onError: (e) => toast.error(e.message),
   });
   const { mutate: readPhoto } = read;
@@ -83,6 +93,11 @@ function ProductForm({
         try {
           const m = await api.media.upload(f, "image");
           setD((x) => ({ ...x, images: [...(x.images ?? []), { id: m.id, src: m.src, thumb: m.thumb, name: m.name }] }));
+          // Real API: a new product is read from its first real photo (the AI sees it; metered and capped).
+          if (realPhotos && !product && !photoRead.current) {
+            photoRead.current = true;
+            readPhoto(m.id);
+          }
         } catch (e) {
           toast.error(`${f.name}: ${(e as Error).message}`);
         } finally {
@@ -92,11 +107,12 @@ function ProductForm({
     );
   };
   const started = useRef(false);
-  // a new product starts from a photo (once, also under Strict Mode)
+  // The mock (demo) starts a new product from an example photo (once, also under Strict Mode); the real API waits for
+  // the owner's own photo (above).
   useEffect(() => {
-    if (product || started.current) return;
+    if (product || started.current || realPhotos) return;
     started.current = true;
-    readPhoto();
+    readPhoto(undefined);
   }, [product, readPhoto]);
 
   const saveM = useMutation({
@@ -136,6 +152,9 @@ function ProductForm({
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
         {!product && !read.isPending && d.shape && (
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>The AI filled this in from your photo.</b> Check the name and tags, and type the price.</Alert>
+        )}
+        {!product && realPhotos && !read.isPending && !d.shape && (
+          <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Add a photo of the product.</b> The AI reads it and fills in the name, category and tags. You type the price.</Alert>
         )}
         {product && d.stock <= 0 && (
           <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> ContentBee will not promote it. Add stock to use it in posts again.</Alert>

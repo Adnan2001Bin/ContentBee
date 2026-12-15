@@ -27,6 +27,9 @@ import {
   SocialAccountSchema,
   AnalysePhotoInputSchema,
   AnalysePhotosInputSchema,
+  AiJobSchema,
+  AiUsageSchema,
+  ReadWebsiteInputSchema,
   AuditEventSchema,
   AuditQuerySchema,
   DeleteWorkspaceInputSchema,
@@ -182,7 +185,8 @@ export const productRoutes = [
   defineRoute({ id: "products.remove", area: "products", method: "DELETE", path: "/v1/products/:id", access: "edit", out: IdOutSchema, errors: [...U, "not_found"] }),
   defineRoute({ id: "products.restore", area: "products", method: "POST", path: "/v1/products/:id/restore", access: "edit", out: ProductSchema, errors: [...U, "not_found"] }),
   /** AI stand-in until Phase 4: never returns a price or stock. */
-  defineRoute({ id: "products.analysePhoto", area: "products", method: "POST", path: "/v1/products/analyse-photo", access: "edit", in: AnalysePhotoInputSchema, out: PhotoSuggestionSchema, errors: [...U, "invalid"] }),
+  /** Reads a product photo (A1: the AI with `mediaId`, else the stand-in). Never a price, stock, sizes or SKU. */
+  defineRoute({ id: "products.analysePhoto", area: "products", method: "POST", path: "/v1/products/analyse-photo", access: "edit", in: AnalysePhotoInputSchema, out: PhotoSuggestionSchema, errors: [...U, "invalid", "not_found", "plan_limit", "network"], limit: { max: 120, window: "1 hour" } }),
 ] as const;
 
 export const settingsRoutes = [
@@ -212,7 +216,10 @@ export const onboardingRoutes = [
   defineRoute({ id: "onboarding.get", area: "onboarding", method: "GET", path: "/v1/onboarding", access: "member", out: OnboardingOutSchema, errors: [...U] }),
   defineRoute({ id: "onboarding.toneSamples", area: "onboarding", method: "GET", path: "/v1/onboarding/tone-samples", access: "member", in: ToneSamplesQuerySchema, out: z.array(ToneSampleSchema), errors: [...U, "invalid"] }),
   /** AI stand-in: reads the photos of a business type (no groups) or the uploaded ones (groups). Never a price. */
-  defineRoute({ id: "onboarding.analysePhotos", area: "onboarding", method: "POST", path: "/v1/onboarding/analyse-photos", access: "edit", in: AnalysePhotosInputSchema, out: z.array(z.record(z.string(), z.unknown())), errors: [...U, "invalid"] }),
+  defineRoute({ id: "onboarding.analysePhotos", area: "onboarding", method: "POST", path: "/v1/onboarding/analyse-photos", access: "edit", in: AnalysePhotosInputSchema, out: z.array(z.record(z.string(), z.unknown())), errors: [...U, "invalid", "plan_limit", "network"] }),
+  /** (A1) Reads the business's own web page (an AI job): 202 with the job; the result is profile suggestions the owner
+   *  confirms. Without AI, the job is already done with empty suggestions. */
+  defineRoute({ id: "onboarding.readWebsite", area: "onboarding", method: "POST", path: "/v1/onboarding/read-website", access: "edit", accepted: true, in: ReadWebsiteInputSchema, out: AiJobSchema, errors: [...U, "invalid", "plan_limit", "rate_limited"], limit: { max: 20, window: "1 hour" } }),
   /** The whole draft, last write wins (autosave and "save and finish later"). */
   defineRoute({ id: "onboarding.saveDraft", area: "onboarding", method: "PUT", path: "/v1/onboarding/draft", access: "edit", in: OnboardingDraftSchema, out: SavedOutSchema, errors: [...U, "invalid"] }),
   defineRoute({ id: "onboarding.firstPlan", area: "onboarding", method: "POST", path: "/v1/onboarding/first-plan", access: "edit", in: OnboardingDraftSchema, out: z.array(PlanItemSchema), errors: [...U, "invalid"] }),
@@ -392,3 +399,11 @@ export const analyticsRoutes = [
 ] as const;
 
 export const b10Routes: readonly RouteDef[] = [...analyticsRoutes];
+
+/* A1: the AI layer. Usage against the caps (Settings → Billing) and the state of one AI job (its result once done). */
+export const aiRoutes = [
+  defineRoute({ id: "ai.usage", area: "ai", method: "GET", path: "/v1/ai/usage", access: "manage", out: AiUsageSchema, errors: [...U] }),
+  defineRoute({ id: "ai.job", area: "ai", method: "GET", path: "/v1/ai/jobs/:id", access: "member", out: AiJobSchema, errors: [...U, "not_found"] }),
+] as const;
+
+export const a1Routes: readonly RouteDef[] = [...aiRoutes];

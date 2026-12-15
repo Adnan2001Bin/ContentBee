@@ -1,5 +1,6 @@
 /* Mock onboarding: business-type starters, AI tone samples, the accounts each platform's official login returns,
    save-and-finish-later, the first plan and finishing setup. */
+import { readWebsiteMock } from "./ai";
 import { createMockAdapter } from "@contentbee/shared/platforms/mock/adapter";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { ConnectedAccount, PlatformAdapter, PlatformId } from "@contentbee/shared/platforms/types";
@@ -118,6 +119,8 @@ export const onboardingApi = {
       if (!k.products.length) throw new ApiError("We couldn't read the photos right now. Please try again.");
       return recognisePhotoGroups(k, groups, offset);
     }, "We couldn't read the photos right now. Please try again."),
+  /** (A1) Reads the business's own web page: a job whose result is profile suggestions the owner confirms. */
+  readWebsite: (url: string) => readWebsiteMock(url),
   /** "Save and finish later". */
   saveDraft: (d: OnboardingDraft) =>
     write(() => {

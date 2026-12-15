@@ -18,6 +18,7 @@ import {
   AVAILABILITY, MAX_BATCH, MAX_IMAGES, PHOTO_TYPES, STATUS_LABEL, missingText, photoError, productColor, productStatus, type Availability, type ProductStatus,
 } from "@contentbee/shared/rules/product-ai";
 import type { DraftProduct, ProductImage } from "@contentbee/shared/types";
+import type { PhotoGroup } from "@contentbee/shared/rules/onboarding-content";
 import { manualProduct, productsFrom, useOb } from "./context";
 import { AiHint, StepHead } from "./steps-profile";
 
@@ -112,7 +113,7 @@ export function StepProducts() {
   };
 
   const recognise = useMutation({
-    mutationFn: (groups: { key: string; color: string | null }[]) => api.onboarding.recognisePhotos(d.starterId, groups, d.products.filter((p) => !p.analyzing).length),
+    mutationFn: (groups: PhotoGroup[]) => api.onboarding.recognisePhotos(d.starterId, groups, d.products.filter((p) => !p.analyzing).length),
     onSuccess: (found) => {
       setFailed(null);
       // the AI fills the products one after another
@@ -151,7 +152,7 @@ export function StepProducts() {
     setTray([]);
     setGrouping(null);
     setNotice(null);
-    recognise.mutate(fresh.map((p) => ({ key: p.key, color: p.color })));
+    recognise.mutate(fresh.map((p) => ({ key: p.key, color: p.color, mediaIds: p.images.map((im) => im.id) })));
   };
 
   const examples = useMutation({
@@ -199,7 +200,7 @@ export function StepProducts() {
       update(p.key, (cur) => ({ images: replace ? cur.images.map((im) => (im.id === replace ? imgs[0] : im)) : [...cur.images, ...imgs] }));
       if (!replace && !p.images.length && !p.ai) {
         update(p.key, { analyzing: true });
-        recognise.mutate([{ key: p.key, color: photos[0].color }]);
+        recognise.mutate([{ key: p.key, color: photos[0].color, mediaIds: imgs.map((im) => im.id) }]);
       }
     } catch (e) {
       toast.error((e as Error).message);
@@ -287,7 +288,7 @@ export function StepProducts() {
             <AlertTriangle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">We couldn&apos;t read the photos. You can try again or fill in the details yourself.</span>
             <Button variant="ghost" size="sm" loading={recognise.isPending} onClick={() => {
-              const groups = d.products.filter((p) => failed.includes(p.key)).map((p) => ({ key: p.key, color: p.color }));
+              const groups = d.products.filter((p) => failed.includes(p.key)).map((p) => ({ key: p.key, color: p.color, mediaIds: p.images.map((im) => im.id) }));
               set((cur) => ({ products: cur.products.map((p) => (failed.includes(p.key) ? { ...p, analyzing: true } : p)) }));
               recognise.mutate(groups);
             }}>

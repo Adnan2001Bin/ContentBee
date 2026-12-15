@@ -1,0 +1,123 @@
+/* AI jobs (specs/ai/architecture.md §5): a route starts one (an `ai_runs` row + a queue hand-off) and answers 202 with
+   its id; the worker runs it; the page follows `ai.progress` / `ai.done` / `ai.failed` on the SSE stream (ids only)
+   and reads the result through the job route. A repeat while the same job is queued or running returns that job
+   (idempotency key `kind:workspace:target:inputHash`). At most AI_PER_WORKSPACE run at once per workspace. */
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { aiRepo, withWorkspace, type AiRunRow } from "@contentbee/db";
+import * as F from "@contentbee/shared/fixtures";
+import { capMessage } from "@contentbee/shared/rules/ai";
+import { readWebsite } from "./agents/brain";
+import { loadBrain } from "./brain";
+import { WEBSITE_PROMPT_VERSION } from "./prompts/website";
+import { AI_PER_WORKSPACE, type AiJobRef } from "./queue";
+import type { AiRuntime } from "./runtime";
+import { AiError } from "./types";
+import { PageError } from "./web";
+
+export type AiJobKind = "website.read";
+export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
+
+export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
+export const toJobView = (r: AiRunRow): JobView => ({ id: r.id, task: r.task, status: r.status, progress: r.progress, result: r.status === "done" ? (r.output ?? null) : null, error: r.status === "failed" ? (r.error ?? "The AI couldn't finish this.") : null });
+
+/** Starts (or joins) a job. */
+export async function startJob(rt: AiRuntime, ref: { workspaceId: string; memberId: string | null }, kind: AiJobKind, input: Record<string, unknown>, target = ""): Promise<JobView> {
+  const inputHash = hashInput(input);
+  const idemKey = `${kind}:${ref.workspaceId}:${target}:${inputHash}`;
+  const now = rt.clock.now();
+  const { run, fresh } = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const active = await aiRepo.activeByIdem(s, idemKey);
+    if (active) return { run: active, fresh: false };
+    return { run: await aiRepo.createRun(s, { memberId: ref.memberId, task: kind, inputHash, idemKey, input, at: now }), fresh: true };
+  }).catch(async (e: unknown) => {
+    // Two starts at the same moment: the unique index lets one in; the other joins it.
+    const active = await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.activeByIdem(s, idemKey));
+    if (active) return { run: active, fresh: false };
+    throw e;
+  });
+  if (fresh) await rt.queue.add({ workspaceId: ref.workspaceId, runId: run.id });
+  return toJobView(run);
+}
+
+/** A job that is finished at once (AI off: the stand-in's answer, with the same shape and the same job route). */
+export async function finishedJob(rt: Pick<AiRuntime, "db" | "clock">, ref: { workspaceId: string; memberId: string | null }, kind: AiJobKind, input: Record<string, unknown>, output: unknown): Promise<JobView> {
+  const run = await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.createRun(s, { memberId: ref.memberId, task: kind, inputHash: hashInput(input), input, output, status: "done", provider: "stand-in", at: rt.clock.now() }));
+  return toJobView(run);
+}
+
+export async function jobView(db: AiRuntime["db"], workspaceId: string, id: string): Promise<JobView | null> {
+  const r = await withWorkspace(db, workspaceId, (s) => aiRepo.getRun(s, id));
+  return r ? toJobView(r) : null;
+}
+
+type Handler = (rt: AiRuntime, run: AiRunRow, progress: (pct: number) => Promise<void>) => Promise<{ output: unknown; model?: string; provider?: string; promptVersion?: string }>;
+
+const HANDLERS: Record<AiJobKind, Handler> = {
+  "website.read": async (rt, run, progress) => {
+    const { url } = run.input as { url: string };
+    const page = await rt.fetchPage(url);
+    await progress(40);
+    const brain = await withWorkspace(rt.db, run.workspaceId, (s) => loadBrain(s));
+    const options = { tones: F.onboarding.tones.map((t) => t.key), who: F.onboarding.who, ages: F.onboarding.ages };
+    const r = await readWebsite(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id }, { page, brain: brain.text, options });
+    return { output: r.suggestion, model: r.model, provider: r.provider, promptVersion: WEBSITE_PROMPT_VERSION };
+  },
+};
+
+/** The sentence a person reads when a job fails. */
+export function failureText(e: unknown): string {
+  if (e instanceof PageError) return e.message;
+  if (e instanceof AiError) {
+    if (e.kind === "cap") return e.message || capMessage("month");
+    if (e.kind === "refused") return "The AI couldn't use this. Fill in the answers yourself.";
+    if (e.kind === "unavailable") return "The AI is busy right now. Try again in a minute.";
+  }
+  return "The AI couldn't finish this. Try again, or fill in the answers yourself.";
+}
+
+export type RunOutcome = "done" | "failed" | "waiting" | "skipped";
+
+/** Runs one job. `final`: no more automatic tries after this one. A passing failure on a non-final try puts the job
+ *  back to queued and throws (the queue retries it later). */
+export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolean } = { final: true }): Promise<RunOutcome> {
+  const claimed = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    await s.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"cb-ai-run:" + ref.workspaceId}, 0))`);
+    const run = await aiRepo.getRun(s, ref.runId);
+    if (!run || run.status !== "queued") return "skipped" as const;
+    if ((await aiRepo.countRunning(s)) >= AI_PER_WORKSPACE) return "waiting" as const;
+    return (await aiRepo.startRun(s, ref.runId)) ?? ("skipped" as const);
+  });
+  if (claimed === "skipped" || claimed === "waiting") return claimed;
+  const run = claimed;
+  const emit = (e: Parameters<NonNullable<AiRuntime["events"]>["emit"]>[1]) => rt.events?.emit(ref.workspaceId, e).catch(() => {});
+  await emit({ type: "ai.progress", jobId: run.id, pct: 5 });
+  const progress = async (pct: number) => {
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.progressRun(s, run.id, pct));
+    await emit({ type: "ai.progress", jobId: run.id, pct });
+  };
+  try {
+    const handler = HANDLERS[run.task as AiJobKind];
+    if (!handler) throw new AiError("invalid", `Unknown AI job ${run.task}`, { retryable: false });
+    const out = await handler(rt, run, progress);
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, run.id, { output: out.output, ...(out.model ? { model: out.model } : {}), ...(out.provider ? { provider: out.provider } : {}), ...(out.promptVersion ? { promptVersion: out.promptVersion } : {}), at: rt.clock.now() }));
+    await emit({ type: "ai.done", jobId: run.id });
+    return "done";
+  } catch (e) {
+    const retry = e instanceof AiError && e.retryable && !opts.final;
+    if (retry) {
+      await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.requeueRun(s, run.id));
+      throw e;
+    }
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.failRun(s, run.id, failureText(e), rt.clock.now()));
+    await emit({ type: "ai.failed", jobId: run.id });
+    return "failed";
+  }
+}
+
+/** Runs everything a MemoryAiQueue holds (tests and the e2e server). */
+export async function runQueued(rt: AiRuntime, refs: AiJobRef[]): Promise<RunOutcome[]> {
+  const out: RunOutcome[] = [];
+  for (const r of refs) out.push(await runJob(rt, r, { final: true }));
+  return out;
+}

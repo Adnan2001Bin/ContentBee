@@ -285,7 +285,10 @@ const onboarding: Onboarding = {
   get: () => wcall("onboarding.get") as ReturnType<Onboarding["get"]>,
   toneSamples: (starterId, country) => wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country } }),
   analysePhotos: (starterId) => wcall("onboarding.analysePhotos", { body: { starterId } }) as ReturnType<Onboarding["analysePhotos"]>,
-  recognisePhotos: (starterId, groups, offset) => wcall("onboarding.analysePhotos", { body: { starterId, groups, offset } }) as ReturnType<Onboarding["recognisePhotos"]>,
+  /** (A1) Groups send their uploaded photos' media ids, so the server's AI reads the real photos. */
+  recognisePhotos: (starterId, groups, offset) =>
+    wcall("onboarding.analysePhotos", { body: { starterId, groups: groups.map((g) => ({ key: g.key, color: g.color, ...(g.mediaIds?.some(isUuid) ? { mediaIds: g.mediaIds.filter(isUuid).slice(0, 10) } : {}) })), offset } }) as ReturnType<Onboarding["recognisePhotos"]>,
+  readWebsite: (url) => wcall("onboarding.readWebsite", { body: { url } }) as ReturnType<Onboarding["readWebsite"]>,
   /** Photos and the logo upload as media; the draft keeps only their ids and addresses. */
   uploadPhoto: async (file) => asImage(await uploadFile(file, "image")),
   uploadLogo: async (logo, file) => {
@@ -496,8 +499,17 @@ const analytics: Analytics = {
   reportPdf: () => wcall<Download>("analytics.reportPdf"),
 };
 
+/** (A1) AI usage and jobs. */
+const ai: MockApi["ai"] = {
+  usage: () => wcall("ai.usage") as ReturnType<MockApi["ai"]["usage"]>,
+  job: (id) => wcall("ai.job", { params: { id } }) as ReturnType<MockApi["ai"]["job"]>,
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: string) => UUID.test(v);
+
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai,
 };

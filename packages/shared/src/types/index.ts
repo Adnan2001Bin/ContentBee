@@ -418,6 +418,10 @@ export type OnboardingDraft = {
   accounts: Partial<Record<PlatformId, { name: string; handle: string; accountType: string; followers: number; note?: string }>>;
   telegram: boolean;
   modes: Partial<Record<PlatformId, PublishMode>>;
+  /** (A1) The business's own website, optional; reading it suggests answers the owner confirms. */
+  website?: string;
+  /** (A1) A short description the owner kept from the website reading. */
+  about?: string;
 };
 /** An uploaded logo. src is the stored file's address (the demo: a data URL); null means the demo logo (drawn from the initials).
  *  mediaId / darkMediaId: the uploaded files (real API), saved to the brand kit when onboarding finishes. */

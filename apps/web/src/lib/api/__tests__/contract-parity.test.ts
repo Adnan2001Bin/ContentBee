@@ -6,6 +6,7 @@ import {
   OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
   SettingsSchema, ToneSampleSchema, WorkspaceSchema, MediaAssetSchema,
   AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
+  AiJobSchema, AiUsageSchema, WebsiteSuggestionSchema,
   ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
 } from "@contentbee/shared/contract";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
@@ -146,5 +147,19 @@ describe("mock ↔ contract parity (B7 accounts and publishing)", () => {
     const failed = jobs.find((j) => j.state === "failed")!;
     PublishJobSchema.parse(await mockApi.publishing.retry(failed.id));
     expect(mockApi.publishing.serverRuns).toBe(false);
+  });
+});
+
+describe("mock ↔ contract parity (A1: ai)", () => {
+  beforeEach(() => resetDb());
+
+  it("ai usage and website reading", async () => {
+    const u = AiUsageSchema.parse(await mockApi.ai.usage());
+    expect(u.month.spentMicros).toBeLessThan(u.month.capMicros);
+    const job = AiJobSchema.parse(await mockApi.onboarding.readWebsite("shop.example"));
+    expect(job.status).toBe("done");
+    WebsiteSuggestionSchema.parse(job.result);
+    expect(AiJobSchema.parse(await mockApi.ai.job(job.id)).id).toBe(job.id);
+    await expect(mockApi.onboarding.readWebsite("not a site")).rejects.toMatchObject({ code: "invalid" });
   });
 });

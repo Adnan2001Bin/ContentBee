@@ -66,7 +66,8 @@ export function toneSamplesFor(k: Starter, tones: OnboardingData["tones"], regio
 /** "Read" product photos for a business type (AI stand-in): the example products, with no price (a photo never tells it). */
 export const analyseStarterPhotos = (k: Starter) => k.products.map((p) => ({ ...p, price: null as number | null }));
 
-export type PhotoGroup = { key: string; color: string | null };
+/** Photos grouped by product. `mediaIds` (A1): the uploaded photos the real API's AI reads; the stand-in ignores them. */
+export type PhotoGroup = { key: string; color: string | null; mediaIds?: string[] };
 export type RecognisedProduct = { key: string; name: string; category: string; shape: string; color: string; tags: string[]; ai: ProductAi; description: string };
 
 /** Reads uploaded product photos (AI vision stand-in): name, category, type, colour, a likely material, a description and tags.

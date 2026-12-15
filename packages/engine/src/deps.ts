@@ -30,7 +30,9 @@ export type Notice =
    *  `exceptMemberId` = the person who pressed the button (they are looking at it already). */
   | { kind: "posts_planned"; count: number; what: string; by: string; link: string; exceptMemberId?: string | null }
   /** An account needs a new login: `daysLeft` > 0 = it ends soon, absent = it has ended (or was removed). */
-  | { kind: "reconnect"; platform: string; daysLeft?: number };
+  | { kind: "reconnect"; platform: string; daysLeft?: number }
+  /** (A1) The workspace's AI budget passed 80% or 100% of a cap (sent once per period by the AI meter). */
+  | { kind: "ai_budget"; scope: "day" | "month" | "global"; level: 80 | 100; text: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

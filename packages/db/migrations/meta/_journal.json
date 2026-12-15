@@ -43,6 +43,13 @@
       "when": 1797175836955,
       "tag": "0005_telegram_bot",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797342868198,
+      "tag": "0006_ai",
+      "breakpoints": true
     }
   ]
 }

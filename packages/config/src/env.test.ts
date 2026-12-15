@@ -139,3 +139,25 @@ describe("TOKEN_KEYS (B7)", () => {
     }
   });
 });
+
+describe("AI config (A1)", () => {
+  it("is off without a key; the caps default to $15 a month, $3 a day, $30 in total", () => {
+    const c = loadConfig(valid);
+    expect(c.ai.provider).toBe("off");
+    expect(c.ai.caps).toEqual({ monthlyUsd: 15, dailyUsd: 3, globalMonthlyUsd: 30 });
+  });
+  it("turns Anthropic on with a key and both model ids; caps come from env", () => {
+    const c = loadConfig({ ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef", AI_MODEL_WRITER: "claude-haiku-5-5", AI_MODEL_FAST: "claude-haiku-5-5", AI_MONTHLY_CAP_USD: "5", AI_DAILY_CAP_USD: "1" });
+    expect(c.ai).toMatchObject({ provider: "anthropic", models: { writer: "claude-haiku-5-5", fast: "claude-haiku-5-5" }, caps: { monthlyUsd: 5, dailyUsd: 1 } });
+  });
+  it("refuses a provider without its key or model ids, and the fake in production; the key is never in the message", () => {
+    expect(() => loadConfig({ ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" })).toThrow(/AI_MODEL_WRITER and AI_MODEL_FAST/);
+    expect(() => loadConfig({ ...valid, AI_PROVIDER: "openai", AI_MODEL_WRITER: "m-1", AI_MODEL_FAST: "m-1" })).toThrow(ConfigError);
+    try {
+      loadConfig({ ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" });
+    } catch (e) {
+      expect((e as Error).message).not.toContain("sk-test-value-0123456789abcdef");
+    }
+    expect(loadConfig({ ...valid, AI_PROVIDER: "off", ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" }).ai.provider).toBe("off");
+  });
+});

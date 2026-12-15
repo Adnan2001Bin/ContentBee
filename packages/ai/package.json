@@ -1,0 +1,25 @@
+{
+  "name": "@contentbee/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only AI layer (Phase 4, specs/ai/architecture.md): the provider-neutral LlmProvider with the Anthropic adapter, the OpenAI adapter skeleton, fakes and recorded replays; the usage meter with daily, monthly and global caps; the business brain block; the agents (A1: product photos, website reading) and the BullMQ `ai` queue. Used by the API and the worker; the web app never imports it.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "live": "vitest run --config vitest.live.config.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}

@@ -9,3 +9,6 @@ allowBuilds:
   esbuild: true
   # BullMQ's optional native msgpack speed-up; the pure-JS fallback is fine.
   msgpackr-extract: false
+
+minimumReleaseAgeExclude:
+  - '@anthropic-ai/sdk@1.21.0'

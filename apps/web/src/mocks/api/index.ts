@@ -18,6 +18,7 @@ import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { analyticsExtraApi } from "./analytics";
+import { aiApi } from "./ai";
 import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
@@ -320,6 +321,9 @@ export const mockApi = {
   },
 
   onboarding: onboardingApi,
+
+  /** (A1) AI usage against the caps and AI jobs (website reading). */
+  ai: aiApi,
 
   /** Mock region service: the countries a business can choose (the workspace region first). */
   regions: {

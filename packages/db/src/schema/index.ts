@@ -52,6 +52,8 @@ export const AUDIT_VIA = ["web", "telegram", "ai", "autopilot", "system"] as con
 export const SUBSCRIPTION_STATUSES = ["trialing", "active", "past_due", "canceled"] as const;
 export const BILLING_CYCLES = ["month", "year"] as const;
 export const INVOICE_STATUSES = ["paid", "due", "failed"] as const;
+export const AI_USAGE_STATUSES = ["reserved", "recorded", "released"] as const;
+export const AI_RUN_STATUSES = ["queued", "running", "done", "failed"] as const;
 
 /* =====================================================================================
    Global tables (no workspace_id). Keep this list in sync with GLOBAL_TABLES below.
@@ -218,6 +220,9 @@ export const workspaces = pgTable(
     featureSwitches: jsonb().notNull().default({}),
     pausedUntil: tstz(),
     pausedForever: boolean().notNull().default(false),
+    /** (A1) Goes up when the business brain changes (profile, brand kit, products; triggers in migration 0006).
+     *  Part of every AI cache key, so a changed brain never reuses an old answer. */
+    brainVersion: integer().notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1181,5 +1186,106 @@ export const invoices = pgTable(
   ],
 );
 
+/* =====================================================================================
+   AI (Phase 4, A1; specs/ai/architecture.md §8, §13)
+   ===================================================================================== */
+
+/** Every metered AI call (reserve → record). Insert and update only for the app (migration 0006): a reservation holds
+ *  its estimate until the real cost replaces it (`recorded`) or the call never ran (`released`). Money in micro-dollars. */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** Who started it (null: a schedule or the system). */
+    memberId: uuid(),
+    task: text().notNull(),
+    provider: text().notNull(),
+    model: text().notNull(),
+    status: text().notNull().default("reserved"),
+    estimateMicros: bigint({ mode: "number" }).notNull().default(0),
+    costMicros: bigint({ mode: "number" }).notNull().default(0),
+    inputTokens: integer().notNull().default(0),
+    cachedTokens: integer().notNull().default(0),
+    cacheWriteTokens: integer().notNull().default(0),
+    outputTokens: integer().notNull().default(0),
+    searches: integer().notNull().default(0),
+    images: integer().notNull().default(0),
+    renders: integer().notNull().default(0),
+    runId: uuid(),
+    jobId: text(),
+    requestId: text(),
+    /** The global month this call counts in (UTC "YYYY-MM"), so a record or release adjusts the right total. */
+    globalPeriod: text().notNull(),
+    at: tstz().notNull().defaultNow(),
+    recordedAt: tstz(),
+  },
+  (t) => [
+    index("ai_usage_ws_at_idx").on(t.workspaceId, t.at),
+    memberFk("ai_usage_member_fk", t.workspaceId, t.memberId),
+    oneOf("ai_usage_status_check", t.status, AI_USAGE_STATUSES),
+    check("ai_usage_money_check", sql`${t.estimateMicros} >= 0 and ${t.costMicros} >= 0`),
+    workspacePolicy(),
+  ],
+);
+
+/** One AI result or job (§4, §5): task, prompt version, model, input hash, output, status. Also the job record of the
+ *  `ai` queue (an idempotency key is unique while the job is queued or running). Kept 90 days. */
+export const aiRuns = pgTable(
+  "ai_runs",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    memberId: uuid(),
+    task: text().notNull(),
+    promptVersion: text().notNull().default(""),
+    provider: text().notNull().default(""),
+    model: text().notNull().default(""),
+    inputHash: text().notNull().default(""),
+    idemKey: text(),
+    status: text().notNull().default("queued"),
+    /** What the job was asked (small; never secrets). */
+    input: jsonb().notNull().default({}),
+    output: jsonb(),
+    error: text(),
+    progress: smallint().notNull().default(0),
+    createdAt: createdAt(),
+    finishedAt: tstz(),
+  },
+  (t) => [
+    index("ai_runs_ws_created_idx").on(t.workspaceId, t.createdAt.desc()),
+    uniqueIndex("ai_runs_ws_idem_active_key").on(t.workspaceId, t.idemKey).where(sql`idem_key is not null and status in ('queued', 'running')`),
+    memberFk("ai_runs_member_fk", t.workspaceId, t.memberId),
+    oneOf("ai_runs_status_check", t.status, AI_RUN_STATUSES),
+    check("ai_runs_progress_check", sql`${t.progress} between 0 and 100`),
+    workspacePolicy(),
+  ],
+);
+
+/** Result cache per workspace (§6): photo readings by the photo's sha256, website readings by URL, … Keys include the
+ *  prompt version (and the brain version where the answer depends on it). */
+export const aiCache = pgTable(
+  "ai_cache",
+  {
+    workspaceId: wsId(),
+    key: text().notNull(),
+    value: jsonb().notNull(),
+    expiresAt: tstz().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.key] }), workspacePolicy()],
+);
+
+/** The spend of every workspace together this month (UTC "YYYY-MM"), for the global cap. Sums only: no workspace data. */
+export const aiSpendGlobal = pgTable(
+  "ai_spend_global",
+  {
+    period: text().primaryKey(),
+    micros: bigint({ mode: "number" }).notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("ai_spend_global_micros_check", sql`${t.micros} >= 0`)],
+);
+
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global"] as const;

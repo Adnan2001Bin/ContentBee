@@ -236,3 +236,13 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 | `POST /v1/webhooks/meta/deauthorize` (form `signed_request`) | Meta | same check; disconnects those accounts (profile kept); `{ok:true}` |
 | `GET /v1/public/data-deletion/:code` | public | `{code, status: received\|done, receivedAt, completedAt}`, no account details; `404` for an unknown code. The web page is `/data-deletion?code=…` |
 Without a Meta app configured, both webhooks answer `404`. `GET /v1/public/media/:token` streams the file itself when `PUBLIC_MEDIA_STREAM=true` (local tunnel testing, where Meta can't reach the storage) and redirects to a presigned URL otherwise.
+
+### A1 additions: the AI
+| Route | Access | Notes |
+|---|---|---|
+| `POST /v1/products/analyse-photo` (`products.analysePhoto`) | edit | With `mediaId` and AI on the vision model reads the photo (metered, capped, cached); never price, stock, sizes or SKU. 120 an hour per person. Errors add `plan_limit` (402), `network` (503). |
+| `POST /v1/onboarding/analyse-photos` | edit | Groups may send `mediaIds` (uuids, ≤ 10; 3 are read). |
+| `POST /v1/onboarding/read-website` (`onboarding.readWebsite`) | edit | `{ url }` → **202** with the job (`AiJobSchema`). 20 an hour per person. A bad address is `invalid`. |
+| `GET /v1/ai/jobs/:id` (`ai.job`) | member | Status, progress, result once done, the failure sentence. |
+| `GET /v1/ai/usage` (`ai.usage`) | manage | This month's and today's spend against the caps (micro-dollars), by task. |
+The contract's `accepted: true` makes a route answer 202 (schema registered for 202).

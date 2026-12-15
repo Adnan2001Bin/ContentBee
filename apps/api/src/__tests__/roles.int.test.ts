@@ -31,6 +31,7 @@ const BODY: Record<string, unknown> = {
   "settings.setQuietHours": { on: true, from: "22:00", to: "07:00" },
   "settings.deleteWorkspace": { confirmName: "not the name" },
   "onboarding.analysePhotos": { starterId: "fashion" },
+  "onboarding.readWebsite": { url: "shop.example" },
   "onboarding.saveDraft": DRAFT,
   "onboarding.firstPlan": DRAFT,
   "onboarding.finish": DRAFT,

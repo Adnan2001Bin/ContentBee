@@ -55,6 +55,24 @@ const EnvSchema = z.object({
   /** Telegram sends it back in X-Telegram-Bot-Api-Secret-Token on every webhook call (1–256 of A–Z a–z 0–9 _ -). */
   TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[\w-]{24,256}$/, "must be 24–256 letters, digits, _ or -").optional(),
 
+  /** (A1) The text AI provider: anthropic (testing), openai (production, A10), fake (e2e and dev without a key), off
+   *  (the rule-based stand-ins only). Unset: anthropic when ANTHROPIC_API_KEY is set, otherwise off. */
+  AI_PROVIDER: z.enum(["anthropic", "openai", "fake", "off"]).optional(),
+  /** Provider keys: only in .env, never logged, never in git or chat. */
+  ANTHROPIC_API_KEY: z.string().min(20, "must be the API key from the Anthropic Console").optional(),
+  OPENAI_API_KEY: z.string().min(20, "must be the API key from the OpenAI dashboard").optional(),
+  /** Model ids per role (specs/ai/providers.md §0: claude-haiku-5-5 for both while testing). Required with a real provider. */
+  AI_MODEL_WRITER: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
+  AI_MODEL_FAST: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
+  /** Optional second model the adapter tries when the first one declines a request (refusal). */
+  AI_MODEL_FALLBACK: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
+  /** Cost caps in US dollars (providers.md §7): per workspace a month and a day, and every workspace together a month. */
+  AI_MONTHLY_CAP_USD: z.coerce.number().min(0).max(100_000).default(15),
+  AI_DAILY_CAP_USD: z.coerce.number().min(0).max(100_000).default(3),
+  AI_GLOBAL_MONTHLY_CAP_USD: z.coerce.number().min(0).max(1_000_000).default(30),
+  /** Research (A4): web searches per run. */
+  AI_RESEARCH_MAX_SEARCHES: z.coerce.number().int().min(0).max(20).default(3),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -92,6 +110,17 @@ export type Config = {
   publicMediaStream: boolean;
   /** (B9) The Telegram bot, or null (Telegram is off). */
   telegram: { token: string; username: string; webhookSecret: string } | null;
+  /** (A1) The AI provider and its limits. `provider: "off"` = the rule-based stand-ins only. */
+  ai: AiConfig;
+};
+
+export type AiConfig = {
+  provider: "anthropic" | "openai" | "fake" | "off";
+  /** The chosen provider's key (never logged). */
+  apiKey?: string;
+  models: { writer: string; fast: string; fallback?: string };
+  caps: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
+  researchMaxSearches: number;
 };
 
 export type TokenKey = { id: string; key: Buffer };
@@ -148,6 +177,20 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (e.NODE_ENV === "production" && !e.TOKEN_KEYS) {
     throw new ConfigError(["TOKEN_KEYS: required when NODE_ENV=production"]);
   }
+  const provider = e.AI_PROVIDER ?? (e.ANTHROPIC_API_KEY ? "anthropic" : "off");
+  if (provider === "anthropic" && !e.ANTHROPIC_API_KEY) throw new ConfigError(["ANTHROPIC_API_KEY: required when AI_PROVIDER=anthropic"]);
+  if (provider === "openai" && !e.OPENAI_API_KEY) throw new ConfigError(["OPENAI_API_KEY: required when AI_PROVIDER=openai"]);
+  if ((provider === "anthropic" || provider === "openai") && (!e.AI_MODEL_WRITER || !e.AI_MODEL_FAST)) {
+    throw new ConfigError(["AI_MODEL_WRITER and AI_MODEL_FAST: set both model ids when an AI provider is on (e.g. claude-haiku-5-5)"]);
+  }
+  if (e.NODE_ENV === "production" && provider === "fake") throw new ConfigError(["AI_PROVIDER: fake is refused when NODE_ENV=production"]);
+  const ai: AiConfig = {
+    provider,
+    ...(provider === "anthropic" ? { apiKey: e.ANTHROPIC_API_KEY } : provider === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}),
+    models: { writer: e.AI_MODEL_WRITER ?? "fake-writer", fast: e.AI_MODEL_FAST ?? "fake-fast", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) },
+    caps: { monthlyUsd: e.AI_MONTHLY_CAP_USD, dailyUsd: e.AI_DAILY_CAP_USD, globalMonthlyUsd: e.AI_GLOBAL_MONTHLY_CAP_USD },
+    researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
+  };
   return {
     env: e.NODE_ENV,
     isProduction: e.NODE_ENV === "production",
@@ -173,5 +216,6 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
     telegram: e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_BOT_USERNAME && e.TELEGRAM_WEBHOOK_SECRET ? { token: e.TELEGRAM_BOT_TOKEN, username: e.TELEGRAM_BOT_USERNAME.replace(/^@/, ""), webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : null,
+    ai,
   };
 }

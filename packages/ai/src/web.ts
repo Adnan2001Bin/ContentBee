@@ -1,0 +1,141 @@
+/* Reading a web page the owner gave us (security.md §4 SSRF rules): http(s) on the default ports only, every address
+   the name resolves to must be public (no loopback, private, link-local, carrier-grade NAT, multicast or reserved
+   ranges, v4 or v6), redirects are followed by hand (at most 3) and checked again, 5 s timeout, 1 MB at most, HTML or
+   plain text only. What comes back is plain text for the model (scripts, styles and tags removed). */
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+export type Page = { url: string; title: string; description: string; text: string };
+export type PageFetcher = (url: string) => Promise<Page>;
+
+export class PageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PageError";
+  }
+}
+
+const MAX_BYTES = 1_000_000;
+const MAX_TEXT = 12_000;
+
+/** "shop.example" → "https://shop.example/". Refuses anything that isn't a public web address. */
+export function normalizeUrl(raw: string): URL {
+  const t = raw.trim();
+  let u: URL;
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
+  } catch {
+    throw new PageError("That doesn't look like a website address.");
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new PageError("Use a website address that starts with http or https.");
+  if (u.username || u.password) throw new PageError("That doesn't look like a website address.");
+  if (u.port && u.port !== "80" && u.port !== "443") throw new PageError("That doesn't look like a public website.");
+  if (!u.hostname.includes(".") && !isIP(u.hostname)) throw new PageError("That doesn't look like a public website.");
+  return u;
+}
+
+/** True for addresses a server must never be sent to by a user. */
+export function isPrivateAddress(ip: string): boolean {
+  const v = isIP(ip);
+  if (v === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+  }
+  if (v === 6) {
+    const x = ip.toLowerCase();
+    if (x === "::" || x === "::1") return true;
+    const mapped = x.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateAddress(mapped[1]);
+    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(x) || x.startsWith("64:ff9b:") || x.startsWith("2001:db8");
+  }
+  return true;
+}
+
+export type FetchDeps = { fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>; timeoutMs?: number };
+
+const defaultResolve = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
+
+async function checkHost(u: URL, resolve: (host: string) => Promise<string[]>) {
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  let addrs: string[];
+  try {
+    addrs = isIP(host) ? [host] : await resolve(host);
+  } catch {
+    throw new PageError("We couldn't find that website.");
+  }
+  if (!addrs.length || addrs.some(isPrivateAddress)) throw new PageError("That doesn't look like a public website.");
+}
+
+export function safePageFetcher(deps: FetchDeps = {}): PageFetcher {
+  const doFetch = deps.fetch ?? fetch;
+  const resolve = deps.resolve ?? defaultResolve;
+  return async (raw) => {
+    let u = normalizeUrl(raw);
+    const signal = AbortSignal.timeout(deps.timeoutMs ?? 5000);
+    for (let hop = 0; hop <= 3; hop++) {
+      await checkHost(u, resolve);
+      let res: Response;
+      try {
+        res = await doFetch(u, { redirect: "manual", signal, headers: { accept: "text/html,text/plain;q=0.9", "user-agent": "ContentBee page reader" } });
+      } catch {
+        throw new PageError("We couldn't open that website. Check the address and try again.");
+      }
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) break;
+        u = normalizeUrl(new URL(loc, u).toString());
+        continue;
+      }
+      if (!res.ok) throw new PageError("That website didn't answer. Check the address and try again.");
+      const type = res.headers.get("content-type") ?? "";
+      if (!/text\/html|text\/plain|application\/xhtml/i.test(type)) throw new PageError("That address isn't a web page.");
+      const html = await readCapped(res);
+      return toPage(u.toString(), html);
+    }
+    throw new PageError("That website sends us around in circles.");
+  };
+}
+
+async function readCapped(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  while (n < MAX_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    n += value.length;
+  }
+  await reader.cancel().catch(() => {});
+  return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_BYTES));
+}
+
+const decode = (s: string) =>
+  s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)));
+
+/** HTML → the page's title, meta description and readable text. */
+export function toPage(url: string, html: string): Page {
+  const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const description = decode(html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i)?.[1] ?? html.match(/<meta[^>]+property=["']og:description["'][^>]*content=["']([^"']*)["']/i)?.[1] ?? "").trim().slice(0, 400);
+  const text = decode(
+    html
+      .replace(/<(script|style|noscript|svg|template|title|head)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<\/(p|div|li|h[1-6]|section|article|br|tr)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .trim()
+    .slice(0, MAX_TEXT);
+  return { url, title, description, text };
+}

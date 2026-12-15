@@ -1,4 +1,5 @@
 import { Redis } from "ioredis";
+import { BullAiQueue, createAi } from "@contentbee/ai";
 import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/config";
 import { createDb } from "@contentbee/db";
 import { S3ObjectStore, scannerFrom } from "@contentbee/media";
@@ -46,8 +47,13 @@ async function main() {
   // for what "publish now" and retries start here.
   const bot = config.telegram ? new Bot({ db: database.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log }) : null;
   const publishing = engine({ db: database.db, clock, adapters: createAdapters({ now: () => clock.now().getTime(), real: realAdapters(config) }), events, queue, tokenKeys: config.tokenKeys, log, ...(bot ? { notifier: bot } : {}) });
+  // The AI (A1): routes start AI jobs on the `ai` queue (the worker runs them) and read photos inline, metered and
+  // capped. AI_PROVIDER=off keeps the rule-based stand-ins.
+  const aiQueue = new BullAiQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
+  const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot });
+  log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast }, ai ? "AI is on" : "AI is off (stand-ins answer)");
   const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret } : undefined;
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ...(telegram ? { telegram } : {}) } });
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, ...(telegram ? { telegram } : {}) } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.
@@ -59,7 +65,7 @@ async function main() {
     try {
       await app.close();
       await close();
-      await Promise.allSettled([database.close(), redis.quit(), queue.close(), events.close()]);
+      await Promise.allSettled([database.close(), redis.quit(), queue.close(), aiQueue.close(), events.close()]);
       process.exit(0);
     } catch (err) {
       app.log.error({ err }, "error while shutting down");

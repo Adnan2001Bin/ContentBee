@@ -133,7 +133,7 @@ export class Bot implements Notifier {
   /* ---------- who gets what ---------- */
 
   /** Linked chats of active members whose alert `key` is on for Telegram (and, with `access`, whose role allows it). */
-  async chatsFor(s: ScopedTx, key: string, access?: "approve" | "edit" | "publish"): Promise<Chat[]> {
+  async chatsFor(s: ScopedTx, key: string, access?: "approve" | "edit" | "publish" | "manage"): Promise<Chat[]> {
     const links = await telegramRepo.activeLinks(s);
     const out: Chat[] = [];
     for (const l of links) {
@@ -219,6 +219,10 @@ export class Bot implements Notifier {
           ? `🔑 Your ${name} login ends in ${n.daysLeft} day${n.daysLeft === 1 ? "" : "s"}. Reconnect it so posts keep going out. It opens the official login page; we never see your password.`
           : `🔑 ${name} needs a new login. Posts for it wait until you reconnect. It opens the official login page; we never see your password.`;
         for (const c of await this.chatsFor(s, "reconnect")) res.push(await this.say(p, c, { text, link: { href: "/app/accounts", label: "Reconnect" } }));
+      }
+      if (n.kind === "ai_budget") {
+        // Only people who manage billing hear about the AI budget.
+        for (const c of await this.chatsFor(s, "ai_budget", "manage")) res.push(await this.say(p, c, { text: `💡 ${n.text}`, link: { href: "/app/settings?tab=billing", label: "See AI usage" } }));
       }
       return res;
     });

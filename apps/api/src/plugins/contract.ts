@@ -63,7 +63,7 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
   const r = app.withTypeProvider<ZodTypeProvider>();
   for (const route of table) {
     const hasBody = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
-    const schema: Record<string, unknown> = { response: { 200: route.out } };
+    const schema: Record<string, unknown> = { response: { [route.accepted ? 202 : 200]: route.out } };
     if (route.in) schema[hasBody ? "body" : "querystring"] = route.in;
     // A body route without an input schema accepts an empty object only (unknown fields are refused).
     else if (hasBody) schema.body = z.object({}).strict().optional();
@@ -92,6 +92,7 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
           const name = f.filename.replace(/[^A-Za-z0-9._-]/g, "_");
           return reply.header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("content-disposition", `attachment; filename="${name}"`).type(f.mime).send(f.body);
         }
+        if (route.accepted) return reply.code(202).send(out);
         if (!route.redirect) return out;
         // A redirect route may answer with the file itself (public media links streamed for a tunnel).
         if (out && typeof out === "object" && "body" in out && Buffer.isBuffer((out as { body: unknown }).body)) {

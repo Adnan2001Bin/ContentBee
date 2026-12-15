@@ -4,6 +4,7 @@
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
    again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
 import { Redis } from "ioredis";
+import { BullAiQueue, createAi, startAiWorker } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -45,6 +46,11 @@ export function startWorker(config: Config): WorkerHandle {
   });
   log.info({ realPlatforms: realAdapters(config).map((a) => a.manifest.id) }, "platform adapters");
 
+  // The AI jobs (A1): the `ai` queue, 4 at a time, at most 2 per workspace. Off when AI_PROVIDER is off.
+  const aiQueue = new BullAiQueue({ connection });
+  const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot });
+  let aiWorker: ReturnType<typeof startAiWorker> | null = null;
+
   let running: RunningWorkers | null = null;
   const ready = (async () => {
     running = await startWorkers(e, { connection }, {
@@ -58,7 +64,8 @@ export function startWorker(config: Config): WorkerHandle {
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),
     });
-    log.info({ now: clock.now().toISOString() }, "worker started");
+    if (ai) aiWorker = startAiWorker(ai, { connection });
+    log.info({ now: clock.now().toISOString(), ai: ai ? config.ai.provider : "off" }, "worker started");
   })();
   ready.catch((err) => log.error({ err }, "worker could not start"));
 
@@ -67,7 +74,8 @@ export function startWorker(config: Config): WorkerHandle {
     stop: async () => {
       await ready.catch(() => {});
       const r = running as RunningWorkers | null;
-      await Promise.race([r?.close() ?? Promise.resolve(), new Promise((res) => setTimeout(res, STOP_GRACE_MS))]);
+      await Promise.race([Promise.all([r?.close() ?? Promise.resolve(), (aiWorker as ReturnType<typeof startAiWorker> | null)?.close() ?? Promise.resolve()]), new Promise((res) => setTimeout(res, STOP_GRACE_MS))]);
+      await aiQueue.close().catch(() => {});
       await Promise.allSettled([events.close(), app.close(), system.close()]);
       connection.disconnect();
       rateRedis.disconnect();

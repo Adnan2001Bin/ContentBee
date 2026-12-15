@@ -12,6 +12,8 @@
      (/v1/webhooks/telegram with the secret below) and read what the bot sent with GET /v1/test/telegram/sent?chat=…
      (only in this script).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
+import { runJob } from "@contentbee/ai";
+import { fakeAi, TEST_CAPS } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
 import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
@@ -50,22 +52,32 @@ async function main() {
   const bull = { connection, prefix: `cb-e2e-${process.pid}` };
   const tg = new FakeTelegram();
   const bot = new Bot({ db: db.db, clock, client: tg, appOrigin, files: store });
+  const liveEvents = new MemoryEventBus();
   const publishing = engine({
     notifier: bot,
     db: db.db,
     clock,
     adapters: createAdapters({ now: () => clock.now().getTime() }),
-    events: new MemoryEventBus(),
+    events: liveEvents,
     queue: new BullJobQueue(bull),
     tokenKeys: [{ id: "e2e", key: Buffer.alloc(32, 7) }],
     options: { retryDelaysMs: [1_000, 2_000, 3_000], stepDelayMs: 350, busyDelayMs: 1_000 },
   });
   const workers = await startWorkers(publishing, bull, { tickMs: 2_000, reaperMs: 5_000, tokens: false });
+  // AI (A1): FakeLlm, jobs run in the background as soon as they are queued, pages are never fetched (a fixed page).
+  const aiCaps = { ...TEST_CAPS };
+  const ai = fakeAi({ db: db.db, clock, caps: aiCaps, events: liveEvents, notifier: bot, fetchPage: async (url) => ({ url, title: "Our shop", description: "", text: "Handmade clothes from local makers.\nFree delivery in town\nGift wrapping" }) });
+  ai.memQueue.onAdd = (ref) => void runJob(ai, ref, { final: true }).catch(() => {});
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789" } },
+    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789" }, ai, aiCaps },
+  });
+  // AI budget control for the cap tests: set the caps in dollars (restore with the defaults).
+  app.post("/v1/test/ai/caps", async (req) => {
+    Object.assign(aiCaps, TEST_CAPS, req.body as Partial<typeof aiCaps>);
+    return { ...aiCaps };
   });
   app.post("/v1/test/platform/fail-next", async (req) => {
     const b = req.body as { platform: string; class?: string };

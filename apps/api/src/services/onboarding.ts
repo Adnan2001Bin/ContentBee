@@ -11,11 +11,12 @@ import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import {
-  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type Starter,
+  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type RecognisedProduct, type Starter,
 } from "@contentbee/shared/rules/onboarding-content";
 import type { OnboardingDraft, PlanItem } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
+import { aiOn, readPhotos } from "./ai";
 import { audit, type ServiceDeps } from "./common";
 import { createIdeas, here, toWall } from "./posts";
 import { regionOf } from "./views";
@@ -48,12 +49,33 @@ export function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: str
   });
 }
 
-/** AI stand-in: the business type's example photos (no groups) or the uploaded photos grouped by product. Never a price. */
-export function analysePhotos(input: { starterId: string; groups?: PhotoGroup[]; offset: number }) {
+/** The business type's example photos (no groups) or the uploaded photos grouped by product. Never a price.
+ *  A1: groups that send their media ids are read by the AI (metered; a reached cap is plan_limit); the rest, and every
+ *  group when AI is off, get the rule-based stand-in. A group the AI can't read comes back empty for the owner to fill. */
+export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input: { starterId: string; groups?: (PhotoGroup & { mediaIds?: string[] })[]; offset: number }) {
   const k = starter(input.starterId);
   if (!input.groups) return analyseStarterPhotos(k);
-  if (!k.products.length) throw new HttpError("invalid", "We couldn't read the photos right now. Please try again.");
-  return recognisePhotoGroups(k, input.groups, input.offset);
+  const ai = aiOn(deps) ? deps : null;
+  if (!ai || !input.groups.some((g) => g.mediaIds?.length)) {
+    if (!k.products.length) throw new HttpError("invalid", "We couldn't read the photos right now. Please try again.");
+    return recognisePhotoGroups(k, input.groups, input.offset);
+  }
+  const out: RecognisedProduct[] = [];
+  for (const [i, g] of input.groups.entries()) {
+    if (!g.mediaIds?.length) {
+      if (k.products.length) out.push(...recognisePhotoGroups(k, [g], input.offset + i));
+      continue;
+    }
+    try {
+      const p = await readPhotos(ai, ctx, g.mediaIds);
+      out.push({ key: g.key, name: p.name, category: p.category, shape: p.shape, color: p.colorHex, tags: p.tags, description: p.description, ai: { type: p.type, colorName: p.colorName, material: p.material, fields: p.isProduct ? ["name", "category", "description", "tags"] : [] } });
+    } catch (e) {
+      if (e instanceof HttpError && (e.code === "plan_limit" || e.code === "invalid" && e.fields?.images)) throw e;
+      // The AI couldn't read this one: an empty product the owner fills in (never a made-up one).
+      out.push({ key: g.key, name: "", category: "", shape: "other", color: g.color ?? "#999999", tags: [], description: "", ai: { type: "", colorName: "", material: null, fields: [] } });
+    }
+  }
+  return out;
 }
 
 export function saveDraft(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ saved: true }> {
@@ -92,6 +114,12 @@ export function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDra
 
 /** Writes the answers into the workspace and makes it active, in one transaction, with the first week as idea posts (B6).
  *  Social accounts (B8) and the Telegram link (B9) are not part of it yet; the draft is deleted. */
+/** An optional free-text draft field, trimmed; absent when not sent. */
+function draftText(d: OnboardingDraft, key: "website" | "about", max: number): Record<string, string> {
+  const v = (d as Record<string, unknown>)[key];
+  return typeof v === "string" && v.trim() ? { [key]: v.trim().slice(0, max) } : {};
+}
+
 export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ next: "/app" }> {
   starter(d.starterId);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -117,6 +145,9 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
       captionLanguages: caps,
       defaultLanguage: caps[0],
       status: w.status === "setup" ? "active" : w.status,
+      // (A1) The business's own site, and what the owner kept from reading it (optional draft fields).
+      ...draftText(d, "website", 500),
+      ...draftText(d, "about", 1000),
     });
 
     // Colours keep their roles: main, background, text, then the rest (the kit page lists them by position).

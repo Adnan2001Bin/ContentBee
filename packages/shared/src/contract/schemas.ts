@@ -240,7 +240,23 @@ const ProductFields = z.object({
 export const ProductInputSchema = ProductFields.partial({ confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, images: true }).strict();
 export const ProductPatchSchema = ProductFields.partial().strict();
 export const AnalysePhotoInputSchema = z.object({ n: z.number().int().min(0).max(1000).default(0), mediaId: z.uuid().optional() }).strict();
-export const PhotoSuggestionSchema = z.object({ name: z.string(), category: z.string(), sizes: z.string(), color: z.string(), shape: z.string(), tags: z.array(z.string()) }).loose();
+/** What a photo suggests. From the AI (A1): never a price, stock, sizes (always "") or SKU; `material` is a guess
+ *  ("Possibly …") and `unsure` asks the person to check. */
+export const PhotoSuggestionSchema = z
+  .object({
+    name: z.string(),
+    category: z.string(),
+    sizes: z.string(),
+    color: z.string(),
+    shape: z.string(),
+    tags: z.array(z.string()),
+    description: z.string().optional(),
+    colorName: z.string().optional(),
+    material: z.string().nullable().optional(),
+    unsure: z.boolean().optional(),
+    source: z.enum(["ai", "stand-in"]).optional(),
+  })
+  .loose();
 
 const Channel = z.enum(["telegram", "email", "inapp"]);
 const Clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time like 23:00");
@@ -337,6 +353,8 @@ export const OnboardingDraftSchema = z
     accounts: z.partialRecord(PlatformIdSchema, z.object({ name: z.string(), handle: z.string(), accountType: z.string(), followers: z.number(), note: z.string().optional() }).loose()),
     telegram: z.boolean(),
     modes: z.partialRecord(PlatformIdSchema, PublishModeSchema),
+    website: z.string().max(500).optional(),
+    about: z.string().max(1000).optional(),
   })
   .loose();
 const StarterProductSchema = z.object({ id: z.string(), name: z.string(), category: z.string(), price: z.number(), detail: z.string(), color: z.string(), shape: z.string(), tags: z.array(z.string()) });
@@ -372,7 +390,19 @@ export const AnalysePhotosInputSchema = z
   .object({
     starterId: z.string().max(60),
     /** Absent: "read" the example photos of the business type. Present: the uploaded photos, grouped by product. */
-    groups: z.array(z.object({ key: z.string().max(80), color: z.string().max(20).nullable() }).strict()).max(50).optional(),
+    groups: z
+      .array(
+        z
+          .object({
+            key: z.string().max(80),
+            color: z.string().max(20).nullable(),
+            /** (A1) The group's uploaded photos (up to 3 are read); without them the stand-in answers. */
+            mediaIds: z.array(z.uuid()).max(10).optional(),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
     offset: z.number().int().min(0).max(10_000).default(0),
   })
   .strict();
@@ -698,3 +728,34 @@ export const InsightUndoInputSchema = z.object({ undone: z.boolean() });
 
 export type _AnalyticsOk = Assignable<Analytics, z.infer<typeof AnalyticsSchema>>;
 export type _PeriodResultsOk = Assignable<PeriodResults, z.infer<typeof PeriodResultsSchema>>;
+
+/* ---------- A1: AI usage and jobs ---------- */
+const Spend = z.object({ key: z.string(), spentMicros: z.number().int().min(0), capMicros: z.number().int().min(0) });
+/** This workspace's AI spend against its caps (US dollars, in micro-dollars), by task this month. */
+export const AiUsageSchema = z.object({
+  on: z.boolean(),
+  month: Spend,
+  day: Spend,
+  tasks: z.array(z.object({ task: z.string(), calls: z.number().int().min(0), costMicros: z.number().int().min(0) })),
+});
+export const AiJobSchema = z.object({
+  id: z.string(),
+  task: z.string(),
+  status: z.enum(["queued", "running", "done", "failed"]),
+  progress: z.number().int().min(0).max(100),
+  result: z.unknown(),
+  error: z.string().nullable(),
+});
+/** What the business's own page suggests for the profile; the owner confirms each one. */
+export const WebsiteSuggestionSchema = z.object({
+  url: z.string(),
+  about: z.string(),
+  audience: z.string(),
+  special: z.array(z.string()),
+  buyers: z.array(z.string()),
+  who: z.string().nullable(),
+  ages: z.array(z.string()),
+  tone: z.string().nullable(),
+  categories: z.array(z.string()),
+});
+export const ReadWebsiteInputSchema = z.object({ url: z.string().trim().min(3).max(500) }).strict();

@@ -1,0 +1,40 @@
+{
+  "key": "photo.read@photo-1:ac39352a920f9ef12e35ceae",
+  "task": "photo.read",
+  "promptVersion": "photo-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "note": "Hand-written in the shape of a real answer (no key existed when A1 was built); replace with `AI_RECORD=1 pnpm --filter @contentbee/ai live`.",
+  "answer": {
+    "isProduct": true,
+    "name": "Floral Wrap Dress",
+    "category": "Dress",
+    "type": "Wrap dress",
+    "colorHex": "#c94f7c",
+    "colorName": "Raspberry",
+    "material": "viscose",
+    "description": "A raspberry wrap dress with a small white flower print, priced at $49.",
+    "tags": [
+      "Floral",
+      "wrap dress",
+      "summer",
+      "#dress",
+      "midi",
+      "pink",
+      "party"
+    ],
+    "unsure": false
+  },
+  "usage": {
+    "inputTokens": 1795,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 0,
+    "outputTokens": 96,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 228
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T00:00:00.000Z"
+}

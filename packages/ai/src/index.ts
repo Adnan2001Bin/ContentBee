@@ -1,0 +1,18 @@
+/* @contentbee/ai: the provider-neutral AI layer (specs/ai/architecture.md). Agents and services use these; no
+   provider-only type leaves src/providers. */
+export * from "./types";
+export * from "./prices";
+export { strictJsonSchema, parseAnswer, wrapUntrusted } from "./structured";
+export { Meter, type Caps, type CallRef, type AiNotifier, type AiEvents } from "./meter";
+export { callLlm, type Runner } from "./run";
+export { renderBrain, loadBrain, type BrainData } from "./brain";
+export { readProductPhoto, readWebsite, toSuggestion, toWebsiteSuggestion, type PhotoSuggestion, type WebsiteSuggestion } from "./agents/brain";
+export { PHOTO_PROMPT_VERSION } from "./prompts/photo";
+export { WEBSITE_PROMPT_VERSION } from "./prompts/website";
+export { safePageFetcher, normalizeUrl, isPrivateAddress, toPage, PageError, type Page, type PageFetcher } from "./web";
+export { AI_QUEUE, AI_CONCURRENCY, AI_PER_WORKSPACE, AI_RETRY_DELAYS_MS, BullAiQueue, MemoryAiQueue, aiJobId, type AiQueue, type AiJobRef } from "./queue";
+export { startJob, finishedJob, jobView, runJob, runQueued, failureText, hashInput, toJobView, type JobView, type AiJobKind } from "./jobs";
+export { createAi, createAiWith, providerFor, fakeHandlers, type AiRuntime, type AiDeps } from "./runtime";
+export { startAiWorker } from "./worker";
+export { AnthropicLlm } from "./providers/anthropic";
+export { OpenAiLlm } from "./providers/openai";

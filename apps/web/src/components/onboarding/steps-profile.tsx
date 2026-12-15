@@ -4,7 +4,10 @@ import { Check, Plus, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useMutation } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
@@ -117,6 +120,22 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
           <Input id={`${id}-city`} value={d.city} onChange={(e) => set({ city: e.target.value })} autoComplete="address-level2" />
         </Field>
       </div>
+
+      <WebsiteReader onUse={(w) => {
+        const special = w.special.filter((v) => !d.special.includes(v)).slice(0, Math.max(0, 4 - d.special.length));
+        const buyers = w.buyers.filter((v) => !d.buyers.includes(v));
+        setExtra((e) => ({ special: [...e.special, ...special.filter((v) => !starter.special.includes(v) && !e.special.includes(v))], buyers: [...e.buyers, ...buyers.filter((v) => !starter.buyers.includes(v) && !e.buyers.includes(v))] }));
+        set((cur) => ({
+          website: w.url,
+          ...(w.about ? { about: w.about } : {}),
+          special: [...cur.special, ...special].slice(0, 4),
+          buyers: [...cur.buyers, ...buyers],
+          ...(w.who ? { who: w.who } : {}),
+          ...(w.ages.length ? { ages: w.ages } : {}),
+          ...(w.tone ? { tone: w.tone } : {}),
+        }));
+        toast("Added what we found. Change anything that isn't right.", { icon: <Sparkles className="size-4" /> });
+      }} />
 
       <div className="mt-7 flex flex-col gap-7">
         <Section
@@ -315,5 +334,68 @@ export function BrandVoice() {
             )}
           </div>
         </Section>
+  );
+}
+
+type WebsiteFound = Awaited<ReturnType<typeof readSite>>;
+type Job = Awaited<ReturnType<typeof api.ai.job>>;
+
+/** Starts the reading job and waits for its result (the job route; a page with live updates refetches sooner). */
+async function readSite(url: string) {
+  let job: Job = await api.onboarding.readWebsite(url);
+  for (let i = 0; i < 60 && (job.status === "queued" || job.status === "running"); i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    job = await api.ai.job(job.id);
+  }
+  if (job.status !== "done") throw new Error(job.error ?? "We couldn't read that website. Fill in the answers yourself.");
+  return job.result as { url: string; about: string; special: string[]; buyers: string[]; who: string | null; ages: string[]; tone: string | null };
+}
+
+/** (A1) "Your website (optional)": the AI reads the business's own page and suggests answers; nothing changes until
+ *  the owner presses "Use these". */
+function WebsiteReader({ onUse }: { onUse: (w: WebsiteFound) => void }) {
+  const { draft: d, set } = useOb();
+  const id = useId();
+  const [found, setFound] = useState<WebsiteFound | null>(null);
+  const read = useMutation({
+    mutationFn: () => readSite(d.website ?? ""),
+    onSuccess: (w) => setFound(w),
+    onError: (e) => toast.error(e.message),
+  });
+  const empty = found && !found.about && !found.special.length && !found.buyers.length && !found.who && !found.ages.length && !found.tone;
+  return (
+    <div className="mt-4 flex flex-col gap-3">
+      <Field label="Your website (optional)" htmlFor={`${id}-web`} hint="We can read it and suggest answers below. You check every one.">
+        <div className="flex gap-2">
+          <Input id={`${id}-web`} value={d.website ?? ""} placeholder="yourshop.com" inputMode="url" autoComplete="url" onChange={(e) => { set({ website: e.target.value }); setFound(null); }} />
+          <Button variant="secondary" loading={read.isPending} disabled={!(d.website ?? "").trim()} onClick={() => read.mutate()}>
+            <Sparkles aria-hidden />
+            Read it
+          </Button>
+        </div>
+      </Field>
+      {found && (
+        <div role="status" className="flex flex-col gap-2 rounded-lg border border-ai/30 bg-ai-tint p-3.5 text-sm">
+          {empty ? (
+            <p>We couldn&apos;t find answers on that page. Fill them in below.</p>
+          ) : (
+            <>
+              <p className="font-medium">From your website</p>
+              {found.about && <p className="text-muted-foreground">{found.about}</p>}
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {found.special.length > 0 && <li>Special: {found.special.join(", ")}</li>}
+                {found.buyers.length > 0 && <li>Buyers: {found.buyers.join(", ")}</li>}
+                {found.who && <li>Mostly: {found.who}{found.ages.length ? ` · ${found.ages.join(", ")}` : ""}</li>}
+                {found.tone && <li>Tone: {found.tone}</li>}
+              </ul>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => { onUse(found); setFound(null); }}>Use these</Button>
+                <Button size="sm" variant="ghost" onClick={() => setFound(null)}>Not now</Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

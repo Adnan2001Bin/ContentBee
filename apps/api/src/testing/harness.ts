@@ -1,5 +1,7 @@
 /* API integration harness: a fresh migrated database per test file, the real app with fakes for email and the clock,
    and an Agent that behaves like the browser (session cookie, Origin, the CSRF header, X-Workspace). */
+import { fakeAi, TEST_CAPS, type FakeLlm } from "@contentbee/ai/testing";
+import type { Caps, PageFetcher } from "@contentbee/ai";
 import { inject } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
 import { FakeClock, type Config } from "@contentbee/config";
@@ -17,7 +19,8 @@ export const PASSWORD = "correct horse battery";
 
 /** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
  *  `engine.runAll()` plays the worker. */
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; close: () => Promise<void> };
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; close: () => Promise<void> };
+export type TestAi = ReturnType<typeof fakeAi>;
 
 /** The fake bot's webhook secret and username (B9). */
 export const TG_SECRET = "test-telegram-webhook-secret-0123456789";
@@ -25,7 +28,7 @@ export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -37,11 +40,15 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const tg = new FakeTelegram();
   const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store }) : null;
   if (bot) engine.e.notifier = bot;
+  // AI (A1): off unless asked for; on, it is FakeLlm with an in-memory `ai` queue (`runQueued(h.ai, h.ai.memQueue.drain())`
+  // plays the worker). Never a paid API in tests.
+  const aiOpts = opts.ai === true ? {} : opts.ai || null;
+  const ai = aiOpts ? fakeAi({ db: db.db, clock, events: engine.events, notifier: bot, ...aiOpts }) : null;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET } } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS },
   });
   return {
     app,
@@ -52,6 +59,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     engine,
     tg,
     bot,
+    ai,
     close: async () => {
       await app.close();
       await db.drop();

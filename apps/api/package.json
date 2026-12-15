@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@contentbee/ai": "workspace:*",
     "@contentbee/config": "workspace:*",
     "@contentbee/db": "workspace:*",
     "@contentbee/engine": "workspace:*",

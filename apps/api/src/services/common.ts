@@ -1,4 +1,5 @@
 /* Things every service needs: dependencies, the audit writer and the invite token helpers. */
+import type { AiRuntime } from "@contentbee/ai";
 import { createHash, randomBytes } from "node:crypto";
 import { auditRepo, type Db, type ScopedTx } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
@@ -23,6 +24,10 @@ export type ServiceDeps = {
   /** The Telegram bot (B9), or none when Telegram isn't set up. */
   bot?: Bot | null;
   telegram?: { username: string; webhookSecret: string } | null;
+  /** (A1) The AI runtime, or none when AI_PROVIDER is off (the rule-based stand-ins answer). */
+  ai?: AiRuntime | null;
+  /** The AI caps from config (shown on the usage page even when AI is off). */
+  aiCaps?: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

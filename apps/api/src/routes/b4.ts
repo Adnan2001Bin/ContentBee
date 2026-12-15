@@ -13,10 +13,12 @@ import type {
   SetCountryInputSchema,
   SetNotifyInputSchema,
   ToneSamplesQuerySchema,
+  ReadWebsiteInputSchema,
 } from "@contentbee/shared/contract";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import type { Handlers, WorkspaceCtx } from "../plugins/contract";
 import * as activity from "../services/activity";
+import * as ai from "../services/ai";
 import type { ServiceDeps } from "../services/common";
 import * as onboarding from "../services/onboarding";
 import * as products from "../services/products";
@@ -62,7 +64,8 @@ export function b4Handlers(d: ServiceDeps): Handlers {
       const q = query as In<typeof ToneSamplesQuerySchema>;
       return onboarding.toneSamples(d, ws(ctx), q.starter, q.country);
     },
-    "onboarding.analysePhotos": async (_ctx, { body }) => onboarding.analysePhotos(body as In<typeof AnalysePhotosInputSchema>),
+    "onboarding.analysePhotos": (ctx, { body }) => onboarding.analysePhotos(d, ws(ctx), body as In<typeof AnalysePhotosInputSchema>),
+    "onboarding.readWebsite": (ctx, { body }) => ai.readWebsite(d, ws(ctx), (body as In<typeof ReadWebsiteInputSchema>).url),
     "onboarding.saveDraft": (ctx, { body }) => onboarding.saveDraft(d, ws(ctx), draft(body as In<typeof OnboardingDraftSchema>)),
     "onboarding.firstPlan": (ctx, { body }) => onboarding.firstPlan(d, ws(ctx), draft(body)),
     "onboarding.finish": (ctx, { body }) => onboarding.finish(d, ws(ctx), draft(body)),

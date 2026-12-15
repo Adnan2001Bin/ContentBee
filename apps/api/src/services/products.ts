@@ -1,5 +1,6 @@
 /* The business brain's products (api.md §2.3): list, read, add, change, remove with Undo, and the photo stand-in.
    Prices are in the workspace currency; a price the owner hasn't typed is stored as unknown (null), never guessed. */
+import { aiOn, readPhotos, toPhotoSuggestion } from "./ai";
 import { mediaRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
 import type { Product } from "@contentbee/shared/types";
@@ -119,9 +120,11 @@ export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promi
   });
 }
 
-/** Reads a new product photo (AI stand-in until Phase 4): name, category, sizes, colour and tags. Never a price or stock.
- *  With a mediaId the photo must be a ready image of this workspace (Phase 4 sends it to the vision model). */
+/** Reads a new product photo: name, category, type, colour, a likely material, a description and tags. Never a price,
+ *  stock, sizes or SKU. With a mediaId and AI on (A1) the vision model reads the photo (metered and capped); without
+ *  either, the rule-based stand-in answers as before. */
 export async function analysePhoto(deps: ServiceDeps, ctx: WorkspaceCtx, n: number, mediaId?: string) {
+  if (mediaId && aiOn(deps)) return toPhotoSuggestion(await readPhotos(deps, ctx, [mediaId]));
   if (mediaId) await withWorkspace(deps.db, ctx.workspaceId, (s) => readyImages(s, [mediaId]));
   return { ...F.photoSuggestions[n % F.photoSuggestions.length] };
 }
