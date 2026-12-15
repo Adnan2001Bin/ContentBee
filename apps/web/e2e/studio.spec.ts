@@ -67,14 +67,15 @@ test.describe("post editor", () => {
     await expect(page.getByText("In review").first()).toBeVisible();
   });
 
-  test("AI rewrite with undo, hashtags, languages and saving", async ({ page }) => {
+  test("AI rewrite with undo, hashtags, languages and saving", async ({ page, isMobile }) => {
     await page.goto("/app/studio/c08");
     const cap = page.getByRole("textbox", { name: "Caption" });
     const before = await cap.inputValue();
     await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: "Shorter" }).click();
     await expect(page.getByText(/AI rewrote it \(shorter\)/)).toBeVisible();
     await expect(cap).not.toHaveValue(before);
-    await expect(page.getByText("Unsaved changes")).toBeVisible();
+    // The save-state label is shown from the lg breakpoint only.
+    if (!isMobile) await expect(page.getByText("Unsaved changes")).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(cap).toHaveValue(before);
     // (A4 re-test) Undo with nothing else changed puts the editor back to saved: Write again works without a Save.
