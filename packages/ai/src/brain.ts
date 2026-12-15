@@ -6,8 +6,11 @@
 import { aiRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { hoursText } from "@contentbee/shared/rules/brand-kit";
+import type { OpeningHours } from "@contentbee/shared/types";
 
-export type BrainProduct = { name: string; category: string; price: number | null; stock: number; sizes: string; tags: string[]; description: string; promote: boolean };
+/** `stock`: null = the owner hasn't said (may be promoted), 0 = out of stock, above 0 = in stock. */
+export type BrainProduct = { name: string; category: string; price: number | null; stock: number | null; sizes: string; tags: string[]; description: string; promote: boolean };
 export type BrainData = {
   name: string;
   category: string;
@@ -15,6 +18,12 @@ export type BrainData = {
   audience: string;
   city: string;
   country: string;
+  /** How customers buy, as the owner set it in the business brain (e.g. delivery options, store pickup). */
+  delivery: string[];
+  ordersByInbox: boolean;
+  website: string;
+  /** Opening hours as one line ("" when none are set). */
+  hours: string;
   currency: string;
   locale: string;
   captionLanguages: string[];
@@ -38,7 +47,7 @@ export function renderBrain(d: BrainData): string {
       const facts = [
         p.category && `category ${p.category}`,
         p.price == null ? "price not set (never mention a price)" : `price ${money(p.price)}`,
-        p.stock > 0 ? "in stock" : "out of stock (do not promote)",
+        p.stock == null ? "stock not given (may be promoted; never mention a quantity)" : p.stock > 0 ? "in stock" : "out of stock (do not promote)",
         p.sizes && `sizes ${p.sizes}`,
         p.tags.length && `tags ${[...p.tags].sort().join(", ")}`,
       ].filter(Boolean);
@@ -51,6 +60,12 @@ export function renderBrain(d: BrainData): string {
     line("About", d.about),
     line("Customers", d.audience),
     line("Location", [d.city, d.country].filter(Boolean).join(", ")),
+    line("Website", d.website),
+    line("Opening hours", d.hours),
+    // How customers can buy: only what the owner set. Without it the AI must not claim a shop, a visit or a pickup.
+    d.delivery.length || d.ordersByInbox
+      ? line("How customers buy", [...d.delivery].sort().concat(d.ordersByInbox ? ["orders by message"] : []).join(", "))
+      : "How customers buy: not given (never claim a physical shop, a visit, trying on in person or a pickup)",
     line("Currency", d.currency),
     line("Caption languages", d.captionLanguages.map(langName).join("; ")),
     line("Default language", langName(d.defaultLanguage)),
@@ -77,6 +92,10 @@ export async function loadBrain(s: ScopedTx): Promise<{ data: BrainData; text: s
     audience: w?.audience ?? "",
     city: w?.city ?? "",
     country: w?.regionCountry ?? "",
+    delivery: w?.delivery ?? [],
+    ordersByInbox: w?.ordersByInbox ?? false,
+    website: w?.website ?? "",
+    hours: hoursText(Array.isArray(w?.openingHours) ? (w.openingHours as OpeningHours[]) : []),
     currency: w?.currency ?? "USD",
     locale: w?.locale ?? "en-US",
     captionLanguages: w?.captionLanguages ?? [],

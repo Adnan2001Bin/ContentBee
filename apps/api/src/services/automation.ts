@@ -13,6 +13,7 @@ import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { found, here, one, toWall, type Here } from "./posts";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 /* ---------- clock ---------- */
 
@@ -123,7 +124,7 @@ export function getVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
   });
 }
 
-/** Scenes from the post's product (and its campaign's), or the first products in stock, for a template. */
+/** Scenes from the post's product (and its campaign's), or the first products not out of stock, for a template. */
 export function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, template: string): Promise<VideoProject> {
   if (!TEMPLATES.some((t) => t.key === template)) throw new HttpError("invalid", "Pick one of the templates.", { template: "unknown" });
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -132,7 +133,7 @@ export function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, 
     const camp = p.campaignId ? await campaignsRepo.get(s, p.campaignId) : null;
     const all = await productsRepo.list(s);
     const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
-    const products = (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => x.stock > 0).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+    const products = (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
     const items = products.map((x) => ({ productId: x.id, name: x.name, price: x.priceKnown && x.price !== null ? formatMoney(x.price, h.ws.region) : null }));
     const current = toProject(p, await automationRepo.video(s, postId));
     const scenes = planScenes(template, items, p.title, current.lengthSec);

@@ -38,10 +38,18 @@ describe.skipIf(!LIVE)("@live A2: the text engine on the real provider", () => {
         }
       }
       expect(v.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
+      // The angle ("Weekend offer") shapes the captions, without an invented deal.
+      expect(v.captions.en.options.some((o) => /weekend/i.test(o.text))).toBe(true);
+      // The brain gives no way to buy in person: no shop, visit, try-on or pickup claims.
+      for (const o of v.captions.en.options) expect(o.text).not.toMatch(/in[- ]store|visit (us|our)|try (it|them|one) on|pick (it|them) up|our (shop|store|boutique) in/i);
+      // Reasons are in the interface language (Latin script), even for the Bangla options.
+      for (const o of v.captions.bn.options) expect(o.reason).not.toMatch(/\p{Script=Bengali}/u);
     }
     const en = r.versions.facebook!.captions.en;
     bnSource = en.options[en.best].text;
     console.log(`@live A2 fixes: ${r.fixes.join(" | ") || "none"}`);
+    console.log(`@live A2 sample (facebook/en options): ${r.versions.facebook!.captions.en.options.map((o) => o.text.slice(0, 140)).join(" || ")}`);
+    console.log(`@live A2 reasons (facebook/bn): ${r.versions.facebook!.captions.bn.options.map((o) => o.reason).join(" | ")}`);
     console.log(`@live A2 sample (facebook/bn best): ${r.versions.facebook!.captions.bn.options[r.versions.facebook!.captions.bn.best].text.slice(0, 160)}`);
   });
 

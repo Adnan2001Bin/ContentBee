@@ -54,6 +54,10 @@ export class Meter {
       await this.notice(ref.workspaceId, res.reason, 100).catch(() => {});
       throw new AiError("cap", capMessage(res.reason), { retryable: false, detail: res.reason });
     }
+    // The 80% notice also goes out when this reservation (the worst case of the call) crosses 80%: with a cap only a
+    // few calls wide, the next estimate can be refused before recorded spend ever reaches 80%. Never the 100% notice
+    // here (the real cost is usually lower); that one waits for the recorded cost or a refused reservation.
+    await this.checkNotices(ref.workspaceId, 80).catch(() => {});
     return id;
   }
 
@@ -86,11 +90,12 @@ export class Meter {
     });
   }
 
-  private async checkNotices(workspaceId: string) {
+  /** Spend so far (reservations count with their estimate) against each cap; `max` limits the level sent. */
+  private async checkNotices(workspaceId: string, max: NoticeLevel = 100) {
     const s = await this.summary(workspaceId);
     for (const scope of ["month", "day"] as const) {
       const level = noticeLevel(s[scope].spentMicros, s[scope].capMicros);
-      if (level) await this.notice(workspaceId, scope, level);
+      if (level) await this.notice(workspaceId, scope, Math.min(level, max) as NoticeLevel);
     }
   }
 

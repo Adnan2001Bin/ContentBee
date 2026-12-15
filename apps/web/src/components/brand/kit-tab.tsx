@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TONE_DESC, TONE_ICONS } from "@/components/onboarding/tones";
 import { api } from "@/lib/api";
 import { useMe, useProducts } from "@/lib/api/hooks";
-import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
+import { COLOR_ROLES, MAX_COLORS, colorsError, isOutOfStock, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { can } from "@contentbee/shared/rules/roles";
@@ -38,9 +38,15 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   const [sampleLang, setSampleLang] = useState(ws.languages.default);
   const [colorErr, setColorErr] = useState<string | null>(null);
   const products = useProducts();
-  const tones = useQuery({ queryKey: ["onboarding", "tones", ws.category, ws.region.country], queryFn: () => api.onboarding.toneSamples(ws.category, ws.region.country) });
   const toneList = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
-  const sample = products.data?.find((p) => p.stock > 0) ?? products.data?.[0];
+  const sample = products.data?.find((p) => !isOutOfStock(p)) ?? products.data?.[0];
+  // The fixed tone sample talks about this workspace's own product (its price only when the owner typed one).
+  const sampleFor = sample ? { name: sample.name, price: sample.priceKnown === false ? null : sample.price } : null;
+  const tones = useQuery({
+    queryKey: ["onboarding", "tones", ws.category, ws.region.country, sampleFor?.name ?? "", sampleFor?.price ?? null],
+    queryFn: () => api.onboarding.toneSamples(ws.category, ws.region.country, sampleFor),
+    enabled: !products.isPending,
+  });
   const c = brand.colors;
   const tone = tones.data?.find((t) => t.key.toLowerCase() === brand.tone.toLowerCase()) ?? tones.data?.[0];
 

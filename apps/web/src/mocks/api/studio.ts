@@ -3,7 +3,8 @@
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
 import { defaultRatio, planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
-import { simplePostAi } from "@contentbee/shared/rules/captions";
+import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
+import type { CapScope } from "@contentbee/shared/rules/ai";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
@@ -11,6 +12,7 @@ import { addAudit, getDb, nowWall, me } from "../state";
 import type { ContentItem, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 import { bestGrid, ideaPost } from "./planning";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
@@ -93,19 +95,22 @@ export const studioPostApi = {
     authWrite(() => {
       const db = getDb();
       const product = input.productId ? db.products.find((x) => x.id === input.productId) : undefined;
-      const out = rewrite(input.text, input.kind, { price: product ? formatMoney(product.price, db.workspace.region) : null, region: db.workspace.region, source: input.source });
-      return out;
+      const text = rewrite(input.text, input.kind, { price: product ? formatMoney(product.price, db.workspace.region) : null, region: db.workspace.region, source: input.source });
+      // The demo's stand-in plays the AI; the real API says when it had to use the simple version instead.
+      return { text, fallback: null as AiFallback | null, capScope: null as CapScope | null };
     }, "The AI couldn't rewrite that right now. Your text is unchanged."),
   /** (A2) "Write it": the demo writes the rule-based options (the mock never calls a model) for every platform version
    *  in the default language, the first pre-selected, and the post becomes a draft. The real API runs the text engine. */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the brief is for the real text engine; the stand-in writes from the facts
-  generate: (id: string, _opts?: { brief?: string }) =>
+  /** `opts.brief` is for the real text engine (the stand-in writes from the facts); `onProgress` gets the job's
+   *  progress on the real API (the mock finishes at once). */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- see above
+  generate: (id: string, _opts?: { brief?: string; onProgress?: (pct: number) => void }) =>
     authWrite(() => {
       const db = getDb();
       const p = findPost(id);
       if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
       const product = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
-      if (product && product.stock <= 0) throw new ApiError(`${product.name} is out of stock, so the AI doesn't write posts that promote it.`, "invalid");
+      if (product && isOutOfStock(product)) throw new ApiError(`${product.name} is out of stock, so the AI doesn't write posts that promote it.`, "invalid");
       const ws = db.workspace;
       const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
       const ai = simplePostAi(
@@ -181,7 +186,7 @@ export const studioVideoApi = {
       const p = findPost(postId);
       const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
       const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter(Boolean) as string[])];
-      const products = (ids.length ? ids : db.products.filter((x) => x.stock > 0).slice(0, 3).map((x) => x.id))
+      const products = (ids.length ? ids : db.products.filter((x) => !isOutOfStock(x)).slice(0, 3).map((x) => x.id))
         .map((id) => db.products.find((x) => x.id === id)!).filter(Boolean);
       const items = products.map((x) => ({ productId: x.id, name: x.name, price: formatMoney(x.price, db.workspace.region) }));
       const v = projectFor(postId);

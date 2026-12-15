@@ -96,7 +96,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `products.*` `images` | product `images: {id,src,thumb,name}[]` out; `images: mediaId[]` (≤ 8, order = main first) in | edit | each id must be a ready image of this workspace, else `invalid` |
 | `workspace.update({brand:{logo, logoDark}})` | `PATCH /v1/workspace` `brand.logo: {id} \| null` | edit | the logo must be a ready logo/image of this workspace |
 | `onboarding.get()` | `GET /v1/onboarding` → `{steps,tones,pages,telegramCode,who,ages,starters,draft}` | any | starters and tones are static content in `shared` |
-| `onboarding.toneSamples(starterId, country)` | `GET /v1/onboarding/tone-samples?starter&country` | any | |
+| `onboarding.toneSamples(starterId, country, product?)` | `GET /v1/onboarding/tone-samples?starter&country&product?&price?` | any | a fixed example per tone about the business's own first product (price only if given) or a neutral placeholder without a price |
 | `onboarding.analysePhotos(starterId)` / `recognisePhotos(...)` | `POST /v1/onboarding/analyse-photos` `{starterId, groups?, offset}` | edit | stand-in (`shared/rules/onboarding-content.ts`); never a price |
 | `onboarding.saveDraft(d)` / `autosave(d)` | `PUT /v1/onboarding/draft` | edit | whole draft, last write wins; debounced by the client |
 | `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | B4: the shared rule-based stand-in (the workspace's own week if it has one); B6 makes real posts |
@@ -127,7 +127,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.create({start,brief,productId,date})` | `POST /v1/posts` | edit | `Idempotency-Key` header (stored in `posts.idempotency_key`; the same key returns the first post) |
 | `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language, `media` as ready media ids; `ContentItem.version` is the counter the web client sends back |
 | `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the page's sentence and `fields.version` (the draft is saved even so, so the tab keeps editing without a stale `If-Match`); else `review`, or `scheduled` when every platform is on Autopilot and `autopilotDecision` passes within the daily cap |
-| `posts.rewrite({text,kind,productId,source,lang?,platform?})` | `POST /v1/posts/rewrite` | edit | the text engine since A2 (checked, cached 24 h); the rule-based stand-in (`rules/studio.ts`) on any AI error or with AI off |
+| `posts.rewrite({text,kind,productId,source,lang?,platform?})` | `POST /v1/posts/rewrite` | edit | answers `{text, fallback, capScope}` (`fallback` null when the AI wrote it); the text engine since A2 (checked, cached 24 h); the rule-based stand-in (`rules/studio.ts`) on any AI error or with AI off |
 | `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | stand-in picks the next background; usage counted |
 | `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
 | `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |

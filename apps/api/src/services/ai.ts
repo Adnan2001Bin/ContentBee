@@ -3,13 +3,14 @@
    routes with their own role. Without AI (AI_PROVIDER=off) every route keeps its rule-based stand-in. */
 import { createHash } from "node:crypto";
 import {
-  AiError, PHOTO_PROMPT_VERSION, PageError, REWRITE_PROMPT_VERSION, editCaption, finishedJob, jobView, loadBrain, normalizeUrl, readProductPhoto, startJob, toTextProduct,
+  AiError, PHOTO_PROMPT_VERSION, PageError, REWRITE_PROMPT_VERSION, capScopeOf, editCaption, fallbackFor, finishedJob, jobView, loadBrain, normalizeUrl, readProductPhoto, startJob, toTextProduct,
   type AiRuntime, type EditKind, type ImageInput, type PhotoSuggestion,
 } from "@contentbee/ai";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { aiRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { capMessage, capPeriods } from "@contentbee/shared/rules/ai";
+import { capMessage, capPeriods, type CapScope } from "@contentbee/shared/rules/ai";
+import type { AiFallback } from "@contentbee/shared/rules/captions";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import type { ServiceDeps } from "./common";
@@ -138,7 +139,14 @@ export type TextEditInput = { kind: EditKind; text: string; source?: string; ins
 /** One caption edit by the text engine, checked by code. Null when the AI is off, over budget (the owners get the
  *  100% notice), down, too slow, or its answer failed the checks: the caller then uses the rule-based stand-in. */
 export async function textEdit(deps: ServiceDeps, ctx: WorkspaceCtx, e: TextEditInput): Promise<string | null> {
-  if (!aiOn(deps)) return null;
+  return (await textEditResult(deps, ctx, e)).text;
+}
+
+/** The same, with why there is no AI text (so the page can say it used the simple version, and which budget ran out). */
+export type TextEditResult = { text: string | null; fallback: AiFallback | null; capScope: CapScope | null };
+
+export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: TextEditInput): Promise<TextEditResult> {
+  if (!aiOn(deps)) return { text: null, fallback: "off", capScope: null };
   const ai = deps.ai;
   const now = deps.clock.now();
   const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -148,7 +156,7 @@ export async function textEdit(deps: ServiceDeps, ctx: WorkspaceCtx, e: TextEdit
     const key = `rewrite:${hash}:${brain.version}:${REWRITE_PROMPT_VERSION}:${ai.provider.modelFor("fast")}`;
     return { brain, product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
   });
-  if (prep.hit) return prep.hit;
+  if (prep.hit) return { text: prep.hit, fallback: null, capScope: null };
   const d = prep.brain.data;
   const ids = e.platforms.filter((p) => registry.has(p));
   const max = Math.min(...(ids.length ? ids : registry.enabled().map((m) => m.id)).map((id) => registry.manifest(id).text.maxCaption));
@@ -162,9 +170,9 @@ export async function textEdit(deps: ServiceDeps, ctx: WorkspaceCtx, e: TextEdit
     );
     const at = deps.clock.now();
     await withWorkspace(deps.db, ctx.workspaceId, (s) => aiRepo.cachePut(s, prep.key, r.text, new Date(at.getTime() + EDIT_CACHE_MS), at));
-    return r.text;
+    return { text: r.text, fallback: null, capScope: null };
   } catch (err) {
-    if (err instanceof AiError) return null;
+    if (err instanceof AiError) return { text: null, fallback: fallbackFor(err) ?? "failed", capScope: capScopeOf(err) };
     throw err;
   }
 }

@@ -25,6 +25,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { Campaign } from "@contentbee/shared/types";
 import { CAMPAIGN_STATUS, CampaignCover } from "./campaigns-page";
 import { STEP_TONE } from "./new-campaign";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 const LIVE = ["publishing", "review", "approved", "scheduled", "reconnect", "failed"];
 
@@ -229,14 +230,14 @@ export function CampaignDetail({ id }: { id: string }) {
           {c.productIds.map((pid) => {
             const p = prods.find((x) => x.id === pid);
             if (!p) return null;
-            const oos = p.stock <= 0;
+            const oos = isOutOfStock(p);
             return (
               <li key={pid} className={cn("overflow-hidden rounded-md border border-line bg-surface", oos && "bg-sunken")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                 <img src={productArt(p)} alt="" className={cn("aspect-square w-full object-cover", oos && "opacity-55 grayscale")} />
                 <div className="p-2.5">
                   <div className="truncate text-sm font-semibold">{p.name}</div>
-                  <div className="flex items-center justify-between gap-1 text-xs"><b className="tabular-nums">{fmt.money(p.price)}</b>{oos ? <Badge tone="danger">Swapped out</Badge> : <span className="text-muted-foreground">{p.stock} in stock</span>}</div>
+                  <div className="flex items-center justify-between gap-1 text-xs"><b className="tabular-nums">{fmt.money(p.price)}</b>{oos ? <Badge tone="danger">Swapped out</Badge> : <span className="text-muted-foreground">{p.stock == null ? "Stock not set" : `${p.stock} in stock`}</span>}</div>
                 </div>
               </li>
             );

@@ -3,7 +3,7 @@
    platform's limit, hashtags from the manifest, and the rule-based stand-ins. */
 import { describe, expect, it } from "vitest";
 import { registry } from "../../platforms/registry";
-import { asciiDigits, captionText, checkCaption, fallbackText, optionInUse, pickHashtags, simpleCaption, simpleOptions, simplePostAi, type CaptionFacts } from "../captions";
+import { asciiDigits, captionText, checkCaption, fallbackText, optionInUse, pickHashtags, scriptsOf, simpleCaption, simpleEditText, simpleOptions, simplePostAi, type CaptionFacts } from "../captions";
 import { captionLength } from "../quality";
 
 const usd = { currency: "USD", locale: "en-US" };
@@ -117,5 +117,27 @@ describe("hashtags, options and stand-ins", () => {
     expect(ai.versions.facebook!.captions.bn).toBeUndefined();
     expect(ai.fallback).toBe("cap");
     expect(fallbackText("cap")).toMatch(/budget/);
+    expect(simplePostAi({ ...p, platforms: ["facebook"], defaultLanguage: "en", brandHashtags: [] }, usd, (id) => registry.manifest(id), { at: "x", fallback: "cap", capScope: "day" }).capScope).toBe("day");
+  });
+
+  it("the cap message names the budget that ran out and when it resets", () => {
+    expect(fallbackText("cap", "day")).toMatch(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/);
+    expect(fallbackText("cap", "month")).toMatch(/^This month's AI budget is used up \(it resets at the start of next month\)/);
+    expect(fallbackText("cap", "global")).toMatch(/^ContentBee's AI is paused for now/);
+    expect(fallbackText("cap", "day")).not.toMatch(/month/);
+    expect(fallbackText("cap", "month")).not.toMatch(/today|tomorrow/i);
+  });
+
+  it("a rewrite chip on the simple version says so, and why", () => {
+    expect(simpleEditText("Shorter", "cap", "day")).toBe("Simple version (shorter): today's AI budget is used up (it resets tomorrow).");
+    expect(simpleEditText("More professional", "off")).toBe("Simple version (more professional): the AI is off.");
+    expect(simpleEditText("Shorter", "unavailable")).not.toMatch(/AI rewrote/);
+  });
+
+  it("reads the writing systems of a text (letters only)", () => {
+    expect([...scriptsOf("Hello, 54 $")]).toEqual(["Latin"]);
+    expect([...scriptsOf("ব্রিজি কটন")]).toEqual(["Bengali"]);
+    expect([...scriptsOf("Tunic টিউনিক")].sort()).toEqual(["Bengali", "Latin"]);
+    expect(scriptsOf("123 !").size).toBe(0);
   });
 });

@@ -14,7 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { qk, usePosts, useProducts } from "@/lib/api/hooks";
-import { stockLevel } from "@contentbee/shared/rules/brand-kit";
+import { isOutOfStock, stockLevel } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { productArt } from "@/lib/product-art";
 import type { Product, Workspace } from "@contentbee/shared/types";
@@ -41,7 +41,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
       (stock === "all" || stockLevel(p) === stock || (stock === "in" && stockLevel(p) !== "out")) &&
       (!q.trim() || `${p.name} ${p.tags.join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()))
   );
-  const out = all.filter((p) => p.stock <= 0);
+  const out = all.filter(isOutOfStock);
   const money = (n: number) => formatMoney(n, ws.region);
   const clear = () => { setQ(""); setCat("All"); setStock("all"); };
 
@@ -195,9 +195,9 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
                         <td className="px-3 py-2 font-semibold tabular-nums">{money(p.price)}</td>
                         <td className="px-3 py-2">{p.sizes}</td>
                         <td className="px-3 py-2">
-                          {lvl === "out" ? <StockBadge p={p} /> : (
+                          {lvl === "out" || lvl === "unknown" ? <StockBadge p={p} /> : (
                             <span className="flex items-center gap-2">
-                              <span className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken" aria-hidden><span className="block h-full rounded-full" style={{ width: `${Math.min(100, p.stock * 2.2)}%`, background: lvl === "low" ? "var(--warn)" : "var(--ok)" }} /></span>
+                              <span className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken" aria-hidden><span className="block h-full rounded-full" style={{ width: `${Math.min(100, (p.stock ?? 0) * 2.2)}%`, background: lvl === "low" ? "var(--warn)" : "var(--ok)" }} /></span>
                               <span className="tabular-nums">{p.stock}</span>
                             </span>
                           )}
@@ -232,6 +232,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
 function StockBadge({ p, className }: { p: Product; className?: string }) {
   const lvl = stockLevel(p);
   if (lvl === "out") return <Badge tone="danger" dot className={className}>Out of stock</Badge>;
+  if (lvl === "unknown") return <Badge dot className={cn("bg-surface/90 text-ink", className)}>Stock not set</Badge>;
   if (lvl === "low") return <Badge tone="warn" dot className={className}>Only {p.stock} left</Badge>;
   return <Badge tone="ok" dot className={cn("bg-surface/90 text-ink", className)}>{p.stock} in stock</Badge>;
 }

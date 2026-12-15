@@ -15,6 +15,7 @@ import { Alert } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { useProducts, useRegionFmt } from "@/lib/api/hooks";
 import { productArt } from "@/lib/product-art";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 type Start = "ai" | "product" | "blank";
 const AI_STEPS = ["Read your business brain", "Write the caption", "Pick an image", "Check quality"];
@@ -51,7 +52,7 @@ export function NewPost() {
     if (s === "product" && !productId) return setError("Pick a product.");
     create.mutate(s);
   };
-  const inStock = (products.data ?? []).filter((p) => p.stock > 0);
+  const inStock = (products.data ?? []).filter((p) => !isOutOfStock(p));
 
   const CARDS: { key: Start; title: string; body: string; badge: React.ReactNode }[] = [
     { key: "ai", title: "Let the AI write it", body: "One line in, a full post out.", badge: <Badge tone="ai"><Sparkles aria-hidden />Fastest</Badge> },

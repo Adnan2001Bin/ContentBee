@@ -10,7 +10,7 @@ import { checkAnswer, editCaption, fakeCaptionAnswer, writeCaptions, type PostFa
 import type { Meter } from "../meter";
 import { captionAnswerSchema, captionInput, captionSystem, fromKeyed } from "../prompts/caption";
 import { RewriteAnswerSchema, rewriteInput, rewriteSystem } from "../prompts/rewrite";
-import { FakeLlm } from "../providers/fake";
+import { FakeLlm, textOf } from "../providers/fake";
 import { fakeHandlers } from "../runtime";
 import { strictJsonSchema } from "../structured";
 import { AiError } from "../types";
@@ -101,6 +101,24 @@ describe("writeCaptions on FakeLlm", () => {
     expect(fake2.calls).toHaveLength(0);
   });
 
+  it("unknown stock (null) is not out of stock: the post is written, and the prompt never calls it out of stock", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const r = await writeCaptions({ provider: fake, meter: memMeter().meter }, ref, { ...POST_FACTS, product: { ...POST_FACTS.product!, stock: null } }, BRAIN);
+    expect(r.versions.facebook!.captions.en.options.length).toBeGreaterThan(0);
+    expect(textOf(fake.calls[0].req)).not.toMatch(/out of stock/);
+  });
+
+  it("reasons are for the owner in the interface language: one in the caption's script is dropped, the option stays", () => {
+    const a = fromKeyed(fakeCaptionAnswer({ task: "post.generate", model: "writer", system: "", input: [{ text: captionInput({ title: "T", format: "image", pillar: "", brief: "", campaign: null, product: { name: "Tunic", names: {}, facts: [], price: "$54" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en", "bn"], uiLanguage: "en" }) }], schema: captionAnswerSchema(["facebook"], ["en", "bn"]), maxOutputTokens: 100 }));
+    const bn = a.versions[0].languages.find((l) => l.language === "bn")!;
+    bn.options[0].reason = "প্রশ্ন দিয়ে শুরু করে পাঠককে যুক্ত করে।";
+    bn.options[1].reason = "Opens with a question.";
+    const r = checkAnswer(a, POST_FACTS);
+    expect(r.versions.facebook!.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
+    expect(r.versions.facebook!.captions.bn.options[0].reason).toBe("");
+    expect(r.versions.facebook!.captions.bn.options[1].reason).toBe("Opens with a question.");
+  });
+
   it("an out-of-stock product is refused by code before any call", async () => {
     const fake = new FakeLlm(fakeHandlers());
     await expect(writeCaptions({ provider: fake, meter: memMeter().meter }, ref, { ...POST_FACTS, product: { ...POST_FACTS.product!, stock: 0 } }, BRAIN)).rejects.toThrow(/out of stock/);
@@ -144,6 +162,19 @@ describe("prompts: registries only, valid for strict JSON modes", () => {
     for (const m of registry.enabled()) expect(input).toContain(`id "${m.id}": ${m.name}`);
     expect(input).toContain(`"bn": ${languages.get("bn").name} (${languages.get("bn").native})`);
     expect(rewriteInput({ kind: "translate", lang: "bn", max: 100, price: null, product: null })).toContain(languages.get("bn").native);
+  });
+  it("the post's angle (title and campaign step) is given as what every option is about", () => {
+    const t = captionInput({ title: "Thank you", format: "image", pillar: "Customer", brief: "", campaign: { name: "Spring", goal: "", step: "Teaser" }, product: null, platforms: [{ manifest: registry.enabled()[0], hashtags: 2 }], languages: ["en"], uiLanguage: "en" });
+    expect(t).toContain('Angle (every option is about this): Thank you; campaign step "Teaser"');
+  });
+  it("the rules forbid invented stories, events and shop or pickup claims, and ask for reasons in the interface language", () => {
+    const sys = captionSystem();
+    expect(sys).toMatch(/Never invent a story or an experience/);
+    expect(sys).toMatch(/no event/);
+    expect(sys).toMatch(/Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says/);
+    expect(sys).toMatch(/interface language named in the input, even when the caption is in another language/);
+    expect(sys).toMatch(/If the angle names an offer.*without inventing a discount/);
+    expect(rewriteSystem()).toMatch(/Never add a story.*Never add an invitation to visit a shop/);
   });
   it("answer schemas use only what both providers' strict modes accept (no numeric, length or item-count limits)", () => {
     for (const s of [captionAnswerSchema(["facebook", "instagram"], ["en", "bn"]), RewriteAnswerSchema]) {

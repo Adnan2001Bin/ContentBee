@@ -54,3 +54,45 @@ test("onboarding: the AI reads the business's website and the owner confirms the
   await found.getByRole("button", { name: "Use these" }).click();
   await expect(main.getByRole("group", { name: "What makes your shop special" }).getByText("Free delivery in town")).toBeVisible();
 });
+
+test("onboarding: the tone sample is a fixed example without a made-up product; the AI badge only on fields the AI filled", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Tove Lind");
+  await page.getByLabel("Email").fill(uniqueEmail("badge"));
+  await page.getByLabel("Password", { exact: true }).fill("a long enough passphrase");
+  await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  const main = page.getByRole("main");
+  await page.getByLabel("Business name").fill("Lind Ceramics");
+  await main.getByRole("button", { name: /^Continue/ }).click();
+
+  // Brand step: no products yet, so the sample names none and shows no price; it isn't labelled as written by the AI.
+  await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+  await expect(main.getByText("Example of the tone")).toBeVisible();
+  await expect(main.getByText("Written by AI")).toHaveCount(0);
+  await expect(main.getByText(/our newest product/i).first()).toBeVisible();
+  await main.getByRole("button", { name: /^Continue/ }).click();
+
+  // Products step: the photo reading leaves the category empty, so only the filled fields get the AI badge.
+  await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
+  const set = await page.request.post("/v1/test/ai/photo-category", { data: { category: "" }, headers: { "x-cb-csrf": "1", origin: new URL(page.url()).origin } });
+  expect(set.ok()).toBe(true);
+  try {
+    await page.locator('input[aria-label="Product photos"]').setInputFiles([
+      { name: "bowl-front.png", mimeType: "image/png", buffer: solidPng(40, 60, [200, 120, 60]) },
+      { name: "bowl-side.png", mimeType: "image/png", buffer: solidPng(40, 60, [201, 121, 61]) },
+    ]);
+    await expect(main.getByText("2 of 2 photos ready")).toBeVisible({ timeout: 20_000 });
+    await main.getByRole("radio", { name: /One product/ }).click();
+    await main.getByRole("button", { name: "Add 1 product" }).click();
+    const card = main.getByRole("article");
+    await expect(card.getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 15_000 });
+    await expect(card.getByLabel("Product name")).not.toHaveValue("");
+    await expect(card.getByText("Product name", { exact: true }).first().locator("..")).toContainText("AI");
+    await expect(card.getByText("Category", { exact: true }).first().locator("..")).not.toContainText("AI");
+  } finally {
+    await page.request.post("/v1/test/ai/photo-category", { data: { category: null }, headers: { "x-cb-csrf": "1", origin: new URL(page.url()).origin } });
+  }
+});

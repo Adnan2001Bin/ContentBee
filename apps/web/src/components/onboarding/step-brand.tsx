@@ -511,12 +511,13 @@ function nextColor(palette: BrandColor[]): string {
 /* ---------- live preview ---------- */
 
 function PreviewSection() {
-  const { draft: d, starter } = useOb();
+  const { draft: d, fmt } = useOb();
   const pc = previewColors(d.palette);
-  const product = starter.products.find((p) => p.id === starter.sample) ?? starter.products[0];
-  const lang = d.captions.find((c) => starter.hook?.[c]) ?? "en";
-  const support = starter.hook?.[lang] ?? starter.about;
-  const art = product ? productArt({ id: `pv-${product.id}`, color: product.color, shape: product.shape, tags: product.tags }, { bg: pc.primary }) : null;
+  // The business's own first product (never an example product it doesn't sell); without one, just its name.
+  const product = d.products.find((p) => p.name.trim()) ?? null;
+  const lang = d.captions[0] ?? "en";
+  const support = product ? [product.category, product.price != null ? fmt.money(product.price) : ""].filter(Boolean).join(" · ") : "";
+  const art = product?.shape ? productArt({ id: `pv-${product.key}`, color: product.color, shape: product.shape, tags: product.tags }, { bg: pc.primary }) : null;
   const readable = contrast(pc.text, pc.bg) >= 4.5 && contrast(pc.onPrimary, pc.primary) >= 3;
 
   return (
@@ -528,8 +529,8 @@ function PreviewSection() {
               {d.logoAuto && <LogoMark logo={d.logo ?? null} size={30} />}
               <span className="rounded-full px-2.5 py-1 text-[11px] font-bold tracking-[.04em] uppercase" style={{ background: pc.accent, color: pc.onAccent }}>New</span>
             </div>
-            <p className="mt-3 font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] break-words">{product?.name ?? (d.name.trim() || "Your shop")}</p>
-            <p lang={lang} className="mt-1.5 line-clamp-2 text-sm opacity-80">{support}</p>
+            <p className="mt-3 font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] break-words">{product?.name.trim() || d.name.trim() || "Your shop"}</p>
+            {support && <p lang={lang} className="mt-1.5 line-clamp-2 text-sm opacity-80">{support}</p>}
             <span className="mt-4 inline-flex h-9 items-center rounded-full px-4 text-sm font-semibold" style={{ background: pc.primary, color: pc.onPrimary }}>Learn more</span>
           </div>
           {art && (

@@ -94,7 +94,9 @@ export type Product = {
   /** In the workspace currency. */
   price: number;
   sizes: string;
-  stock: number;
+  /** Three states (DECISIONS 2026-12-15): null = unknown (the owner hasn't said; counts as available), a number above 0
+   *  = in stock, 0 = out of stock (never promoted). ContentBee never invents a stock number. */
+  stock: number | null;
   color: string;
   shape: ProductShape;
   tags: string[];
@@ -102,7 +104,7 @@ export type Product = {
   confirmedTags?: string[];
   /** Name per extra caption language; empty = the AI translates it. */
   names?: Partial<Record<LanguageCode, string>>;
-  /** The AI may plan posts about it (never while out of stock). Default true. */
+  /** The AI may plan posts about it (never while out of stock, stock 0). Default true. */
   promote?: boolean;
   /** From onboarding: what the owner reviewed, the original photos (references for the image agent), link and code. */
   description?: string;

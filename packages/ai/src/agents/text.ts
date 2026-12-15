@@ -6,7 +6,7 @@
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, pickHashtags, scriptsOf, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import type { CallRef } from "../meter";
@@ -16,7 +16,7 @@ import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { AiError, type LlmRequest } from "../types";
 
-export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number };
+export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number | null };
 
 /** Everything the text agent needs about one post (built by the caller inside withWorkspace). */
 export type PostFacts = {
@@ -45,11 +45,19 @@ function productFacts(p: TextProduct): string[] {
     p.color && `colour: ${p.color}`,
     p.tags.length ? `tags: ${[...p.tags].sort().join(", ")}` : "",
     p.description && `description: ${p.description.trim().slice(0, 400)}`,
-    p.stock > 0 ? "in stock" : "out of stock",
+    p.stock == null ? "" : p.stock > 0 ? "in stock" : "out of stock",
   ].filter(Boolean) as string[];
 }
 
 const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.list()[0].code;
+
+/** Code decides: a reason is for the owner, in the interface language. One written in another script (the caption's
+ *  language) is dropped rather than shown; the option itself stays. */
+function reasonIn(reason: string, uiScripts: Set<string>): string {
+  const r = reason.trim().slice(0, 200);
+  const got = scriptsOf(r);
+  return got.size && uiScripts.size && ![...got].some((x) => uiScripts.has(x)) ? "" : r;
+}
 
 export type WrittenCaptions = { versions: PostAi["versions"]; fixes: string[]; model: string; provider: string };
 
@@ -57,7 +65,7 @@ export type WrittenCaptions = { versions: PostAi["versions"]; fixes: string[]; m
  *  the caller then uses the simple version. */
 export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brain: string): Promise<WrittenCaptions> {
   if (!f.platforms.length || !f.languages.length) throw new AiError("invalid", "The post has no platform or caption language.", { retryable: false });
-  if (f.product && f.product.stock <= 0) throw new AiError("invalid", `${f.product.name} is out of stock, so the AI doesn't write posts that promote it.`, { retryable: false });
+  if (f.product && f.product.stock != null && f.product.stock <= 0) throw new AiError("invalid", `${f.product.name} is out of stock, so the AI doesn't write posts that promote it.`, { retryable: false });
   const money = moneyOf(f);
   const manifests = f.platforms.map((id) => registry.manifest(id));
   const res = await callLlm(rt, ref, {
@@ -98,6 +106,8 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
   const money = moneyOf(f);
   const facts = captionFacts(f);
   const fixes = new Set<string>();
+  const ui = uiLanguage();
+  const uiScripts = scriptsOf(languages.has(ui) ? languages.get(ui).native : ui);
   const versions: PostAi["versions"] = {};
   const norm = (x: string) => x.trim().toLowerCase();
   for (const id of f.platforms) {
@@ -111,7 +121,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       (al?.options ?? []).slice(0, 3).forEach((o, i) => {
         const c = checkCaption(captionText(o), facts, { max: m.text.maxCaption, hashtags, money });
         c.fixes.forEach((x) => fixes.add(x));
-        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: o.reason.trim().slice(0, 200), from: i });
+        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, uiScripts), from: i });
       });
       if (kept.length) {
         const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));

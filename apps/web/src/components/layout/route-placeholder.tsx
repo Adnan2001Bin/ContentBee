@@ -48,7 +48,7 @@ const PREVIEWS: Record<string, Preview> = {
     empty: { title: "No products yet", body: "Add your first product so ContentBee knows what to post about." },
     rows: (ctx) =>
       q(["products"], api.products.list, (ps) =>
-        ps.map((p) => ({ key: p.id, lead: <Swatch color={p.color} />, title: p.name, meta: `${p.category} · stock ${formatNumber(p.stock, ctx.region.locale)}`, trail: formatMoney(p.price, ctx.region) }))),
+        ps.map((p) => ({ key: p.id, lead: <Swatch color={p.color} />, title: p.name, meta: `${p.category} · ${p.stock == null ? "stock not set" : `stock ${formatNumber(p.stock, ctx.region.locale)}`}`, trail: formatMoney(p.price, ctx.region) }))),
   },
   research: {
     title: "This week's findings",

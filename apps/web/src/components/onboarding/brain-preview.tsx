@@ -18,9 +18,19 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { useOb } from "./context";
 import { TONE_ICONS } from "./tones";
 
+/** The business's own first product (with the price the owner typed) for the fixed tone samples, or null. */
+export function sampleProductOf(products: { name: string; price: number | null }[]) {
+  const p = products.find((x) => x.name.trim());
+  return p ? { name: p.name.trim(), price: p.price } : null;
+}
+
 export function useToneSamples() {
   const { draft } = useOb();
-  return useQuery({ queryKey: ["onboarding", "tones", draft.starterId, draft.country], queryFn: () => api.onboarding.toneSamples(draft.starterId, draft.country) });
+  const product = sampleProductOf(draft.products);
+  return useQuery({
+    queryKey: ["onboarding", "tones", draft.starterId, draft.country, product?.name ?? "", product?.price ?? null],
+    queryFn: () => api.onboarding.toneSamples(draft.starterId, draft.country, product),
+  });
 }
 
 /** Caption languages that have a sample (at most two side by side). */

@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
-import { productError } from "@contentbee/shared/rules/brand-kit";
+import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
 import { postArt, productArt } from "@/lib/product-art";
@@ -30,7 +30,7 @@ import { Field } from "./fields";
 type Draft = Omit<Product, "id" | "price"> & { price: number | null };
 /** Real API (A1): the AI reads the owner's own first photo; the mock starts from an example photo. */
 const realPhotos = modeForArea("products", readApiModeEnv()) === "real";
-const EMPTY: Draft = { name: "", category: "", price: null, sizes: "", stock: 0, color: "#D9D4CB", shape: "", tags: [], confirmedTags: [], names: {}, promote: true };
+const EMPTY: Draft = { name: "", category: "", price: null, sizes: "", stock: null, color: "#D9D4CB", shape: "", tags: [], confirmedTags: [], names: {}, promote: true };
 
 export function ProductSheet({
   open, ws, categories, usedIn, products, onClose, onDelete, deleting,
@@ -117,7 +117,7 @@ function ProductForm({
 
   const saveM = useMutation({
     mutationFn: async () => {
-      const input = { ...d, price: d.price ?? 0, shape: d.shape || "tunic", promote: d.stock > 0 ? d.promote : d.promote };
+      const input = { ...d, price: d.price ?? 0, shape: d.shape || "tunic", promote: d.promote };
       return product ? api.products.update(product.id, input) : api.products.create(input);
     },
     onSuccess: (p) => {
@@ -156,7 +156,7 @@ function ProductForm({
         {!product && realPhotos && !read.isPending && !d.shape && (
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Add a photo of the product.</b> The AI reads it and fills in the name, category and tags. You type the price.</Alert>
         )}
-        {product && d.stock <= 0 && (
+        {product && isOutOfStock(d) && (
           <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> ContentBee will not promote it. Add stock to use it in posts again.</Alert>
         )}
         <div>
@@ -238,8 +238,19 @@ function ProductForm({
           <Field label="Sizes" htmlFor={`${id}-sizes`}>
             <Input id={`${id}-sizes`} value={d.sizes} onChange={(e) => set({ sizes: e.target.value })} />
           </Field>
-          <Field label="In stock" htmlFor={`${id}-stock`} error={tried && err?.startsWith("Stock") ? err : null}>
-            <Input id={`${id}-stock`} inputMode="numeric" value={String(d.stock)} onChange={(e) => set({ stock: Number(e.target.value.replace(/[^\d]/g, "") || 0) })} className="tabular-nums" />
+          {/* Three states: empty = not counted (unknown, still promoted), a number = in stock, 0 = out of stock. */}
+          <Field label="In stock" htmlFor={`${id}-stock`} error={tried && err?.startsWith("Stock") ? err : null} hint="Leave empty if you don't count it. 0 means out of stock.">
+            <Input
+              id={`${id}-stock`}
+              inputMode="numeric"
+              value={d.stock == null ? "" : String(d.stock)}
+              placeholder="Not counted"
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^\d]/g, "");
+                set({ stock: raw === "" ? null : Number(raw) });
+              }}
+              className="tabular-nums"
+            />
           </Field>
         </div>
 
@@ -294,9 +305,9 @@ function ProductForm({
         <label className="flex items-center justify-between gap-3 rounded-md bg-sunken p-3.5">
           <span>
             <span className="block text-sm font-semibold">Promote this product</span>
-            <span className="type-micro text-muted-foreground">{d.stock <= 0 ? "Turns on again when stock is above 0" : "The AI may plan posts about it"}</span>
+            <span className="type-micro text-muted-foreground">{isOutOfStock(d) ? "Turns on again when stock is above 0 (or not counted)" : "The AI may plan posts about it"}</span>
           </span>
-          <Switch checked={d.stock > 0 && d.promote !== false} disabled={d.stock <= 0} onCheckedChange={(v) => set({ promote: v })} />
+          <Switch checked={!isOutOfStock(d) && d.promote !== false} disabled={isOutOfStock(d)} onCheckedChange={(v) => set({ promote: v })} />
         </label>
 
         {usedIn.length > 0 && (

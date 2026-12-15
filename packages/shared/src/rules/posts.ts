@@ -10,6 +10,7 @@ import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
 import { addDays, weekDates } from "./region";
 import { versionFor } from "./studio";
+import { isOutOfStock, promotable } from "./brand-kit";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -130,7 +131,7 @@ const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.schedu
 /** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
 export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][] }): IdeaSpec[] {
   const days = weekDates(i.date, i.weekStart);
-  const stock = i.products.filter((p) => p.stock > 0 && p.promote !== false);
+  const stock = i.products.filter(promotable);
   const pillars = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"];
   const formats: Format[] = ["carousel", "reel", "image", "story", "reel", "carousel", "image"];
   const made: IdeaSpec[] = [];
@@ -189,9 +190,9 @@ export function campaignProblem(input: CampaignInput, today: string, enabled: Pl
   return null;
 }
 
-/** The campaign's products that are in stock, in the owner's order. */
+/** The campaign's products that are not out of stock (unknown stock counts as available), in the owner's order. */
 export const inStock = (ids: string[], products: Pick<Product, "id" | "name" | "stock">[]) =>
-  ids.map((id) => products.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p && p.stock > 0).map((p) => ({ id: p.id, name: p.name }));
+  ids.map((id) => products.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p && !isOutOfStock(p)).map((p) => ({ id: p.id, name: p.name }));
 
 /** The idea posts of a new campaign (the owner may have removed or reordered proposals). */
 export function campaignIdeas(input: CampaignInput, campaignId: string, plan: ProposedPost[]): IdeaSpec[] {

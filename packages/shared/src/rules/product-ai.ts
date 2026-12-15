@@ -28,6 +28,13 @@ export function photoError(file: { type: string; size: number }): string | null 
 /** What the AI suggested from the photos. Prices, stock, sizes and SKUs are never in here. */
 export type ProductAi = { type: string; colorName: string; material: string | null; fields: string[] };
 
+/** The fields the AI actually filled from a photo: only the ones it returned a value for, and (when merging into a
+ *  product the owner is filling in) only the ones the owner hadn't filled already. The "AI" badge shows on these. */
+export function aiFilledFields(found: { name: string; category: string; description: string; tags: string[] }, had?: { name: string; category: string; description: string; tags: string[] }): string[] {
+  const filled = (v: string | string[]) => (Array.isArray(v) ? v.length > 0 : !!v.trim());
+  return (["name", "category", "description", "tags"] as const).filter((k) => filled(found[k]) && !(had && filled(had[k])));
+}
+
 type StatusInput = { name: string; price: number | null; analyzing?: boolean; source?: "ai" | "manual"; ai?: ProductAi | null };
 
 export function productStatus(p: StatusInput): ProductStatus {

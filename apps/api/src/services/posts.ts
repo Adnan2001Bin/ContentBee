@@ -10,11 +10,12 @@ import {
   combinedGrid, gateFor, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
 import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
-import type { PostAi } from "@contentbee/shared/rules/captions";
+import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
+import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import { finishedJob, PostTextError, startJob, writePostSimple } from "@contentbee/ai";
-import { aiOn, textEdit } from "./ai";
+import { aiOn, textEditResult } from "./ai";
 import type { AutomationRules, ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -23,6 +24,7 @@ import { audit, type ServiceDeps } from "./common";
 import { toImageRef } from "./media";
 import { toProduct } from "./products";
 import { view } from "./workspace";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 const GONE = "That post no longer exists.";
 const STALE = "Someone else changed this post in the meantime. Reload to see their version.";
@@ -344,9 +346,12 @@ async function autopilotPasses(h: Here, item: ContentItem, rules: Pick<Automatio
 
 export type RewriteInput = { text: string; kind: RewriteKind; productId: string | null; source?: string; lang?: string; platform?: PlatformId };
 
+export type RewriteResult = { text: string; fallback: AiFallback | null; capScope: CapScope | null };
+
 /** The rewrite chips and Translate (A2): the text engine when the AI is on; the rule-based stand-in when it is off, over
- *  budget, down or its answer fails the checks (the text is never left broken). */
-export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: RewriteInput): Promise<string> {
+ *  budget, down or its answer fails the checks (the text is never left broken). The answer says when the stand-in was
+ *  used and why, so the page doesn't call it an AI rewrite. */
+export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: RewriteInput): Promise<RewriteResult> {
   const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const product = input.productId ? await productOf(s, input.productId) : null;
@@ -354,14 +359,15 @@ export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: Rewri
     const price = product && product.priceKnown !== false ? formatMoney(product.price, h.ws.region) : null;
     return { h, price, standIn: rewriteText(input.text, input.kind, { price, region: h.ws.region, source: input.source }) };
   });
-  if (!aiOn(deps)) return prep.standIn;
+  const simple = (fallback: AiFallback | null, capScope: CapScope | null = null): RewriteResult => ({ text: prep.standIn, fallback, capScope });
+  if (!aiOn(deps)) return simple("off");
   const { h, price } = prep;
   const lang = input.lang && h.ws.languages.captions.includes(input.lang as LanguageCode) ? input.lang : h.ws.languages.default;
   // Nothing for the AI to do: no price to add (or it is there already), or nothing to translate from.
-  if (input.kind === "price" && (!price || findPrices(input.text, h.ws.region).length)) return prep.standIn;
-  if (input.kind === "translate" && (!input.source?.trim() || !input.lang)) return prep.standIn;
-  const edited = await textEdit(deps, ctx, { kind: input.kind, text: input.text, source: input.source, lang, productId: input.productId, platforms: input.platform ? [input.platform] : enabledIds() });
-  return edited ?? prep.standIn;
+  if (input.kind === "price" && (!price || findPrices(input.text, h.ws.region).length)) return simple(null);
+  if (input.kind === "translate" && (!input.source?.trim() || !input.lang)) return simple(null);
+  const edited = await textEditResult(deps, ctx, { kind: input.kind, text: input.text, source: input.source, lang, productId: input.productId, platforms: input.platform ? [input.platform] : enabledIds() });
+  return edited.text != null ? { text: edited.text, fallback: null, capScope: null } : simple(edited.fallback ?? "failed", edited.capScope);
 }
 
 /** (A2) "Write it": the text engine writes the post as a job (202); with the AI off, the simple version is written at
@@ -372,7 +378,7 @@ export async function generate(deps: ServiceDeps, ctx: WorkspaceCtx, id: string,
     move(r, "save");
     if (!r.versions.length) throw new HttpError("invalid", "Pick at least one platform first.", { platforms: "required" });
     const p = r.productId ? await productsRepo.get(s, r.productId) : null;
-    if (p && p.stock <= 0) throw new HttpError("invalid", `${p.name} is out of stock, so the AI doesn't write posts that promote it.`, { productId: "out_of_stock" });
+    if (p && isOutOfStock(p)) throw new HttpError("invalid", `${p.name} is out of stock, so the AI doesn't write posts that promote it.`, { productId: "out_of_stock" });
   });
   const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
   if (!aiOn(deps)) {

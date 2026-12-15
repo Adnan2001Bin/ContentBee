@@ -15,7 +15,7 @@ import { api } from "@/lib/api";
 import { extractColors } from "@contentbee/shared/rules/brand-colors";
 import { productArt } from "@/lib/product-art";
 import {
-  AVAILABILITY, MAX_BATCH, MAX_IMAGES, PHOTO_TYPES, STATUS_LABEL, missingText, photoError, productColor, productStatus, type Availability, type ProductStatus,
+  AVAILABILITY, MAX_BATCH, aiFilledFields, MAX_IMAGES, PHOTO_TYPES, STATUS_LABEL, missingText, photoError, productColor, productStatus, type Availability, type ProductStatus,
 } from "@contentbee/shared/rules/product-ai";
 import type { DraftProduct, ProductImage } from "@contentbee/shared/types";
 import type { PhotoGroup } from "@contentbee/shared/rules/onboarding-content";
@@ -122,7 +122,8 @@ export function StepProducts() {
           window.setTimeout(() => {
             update(f.key, (p) => ({
               analyzing: false,
-              ai: f.ai,
+              // The "AI" badge only on fields the AI filled: not on empty answers, not on what the owner already typed.
+              ai: { ...f.ai, fields: f.ai.fields.filter((k) => aiFilledFields(f, p).includes(k)) },
               name: p.name || f.name,
               category: p.category || f.category,
               description: p.description || f.description,

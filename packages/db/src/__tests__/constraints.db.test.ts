@@ -39,6 +39,8 @@ describe.skipIf(!run)("constraints", () => {
     expect(await pgFailure(makeProduct(db.db, ws, { price: -1 }))).toMatch(/products_price_check/);
     expect(await pgFailure(makeProduct(db.db, ws, { stock: -2 }))).toMatch(/products_stock_check/);
     await expect(makeProduct(db.db, ws, { price: null, priceKnown: false })).resolves.toBeDefined();
+    // Stock is three-state: unknown (null) is allowed, and a product created without one starts unknown, never 0.
+    expect((await makeProduct(db.db, ws, { stock: null })).stock).toBeNull();
   });
 
   it("one connected account per platform per workspace (a disconnected one doesn't count)", async () => {

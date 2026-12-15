@@ -12,7 +12,7 @@ export { WEBSITE_PROMPT_VERSION } from "./prompts/website";
 export { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 export { REWRITE_PROMPT_VERSION, type EditKind } from "./prompts/rewrite";
 export { writeCaptions, editCaption, checkAnswer, captionFacts, moneyOf, type PostFacts, type TextProduct, type EditInput, type WrittenCaptions } from "./agents/text";
-export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, toTextProduct, PostTextError, type WriteOutcome } from "./post-text";
+export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, capScopeOf, toTextProduct, PostTextError, type WriteOutcome } from "./post-text";
 export { prewriteSweep, PREWRITE_HOURS } from "./prewrite";
 export { safePageFetcher, normalizeUrl, isPrivateAddress, toPage, PageError, type Page, type PageFetcher } from "./web";
 export { AI_QUEUE, AI_CONCURRENCY, AI_PER_WORKSPACE, AI_RETRY_DELAYS_MS, BullAiQueue, MemoryAiQueue, aiJobId, type AiQueue, type AiJobRef } from "./queue";

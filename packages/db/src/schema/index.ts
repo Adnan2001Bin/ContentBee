@@ -407,7 +407,8 @@ export const products = pgTable(
     price: numeric({ precision: 14, scale: 2, mode: "number" }),
     priceKnown: boolean().notNull().default(false),
     sizes: text().notNull().default(""),
-    stock: integer().notNull().default(0),
+    /** null = unknown (the owner hasn't said; counts as available), above 0 = in stock, 0 = out of stock. Never guessed. */
+    stock: integer(),
     color: text().notNull().default(""),
     shape: text().notNull().default(""),
     tags: text().array().notNull().default(sql`'{}'::text[]`),
@@ -428,7 +429,7 @@ export const products = pgTable(
     index("products_ws_list_idx").on(t.workspaceId, t.deletedAt, t.name),
     check("products_price_check", sql`${t.price} is null or ${t.price} >= 0`),
     check("products_price_known_check", sql`not ${t.priceKnown} or ${t.price} is not null`),
-    check("products_stock_check", sql`${t.stock} >= 0`),
+    check("products_stock_check", sql`${t.stock} is null or ${t.stock} >= 0`),
     workspacePolicy(),
   ],
 );

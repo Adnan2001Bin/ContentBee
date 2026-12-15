@@ -203,7 +203,7 @@ export const ProductSchema = z.object({
   category: z.string(),
   price: z.number(),
   sizes: z.string(),
-  stock: z.number().int(),
+  stock: z.number().int().nullable(),
   color: z.string(),
   shape: z.string(),
   tags: z.array(z.string()),
@@ -222,7 +222,7 @@ const ProductFields = z.object({
   category: z.string().max(80),
   price: z.number().finite(),
   sizes: z.string().max(200),
-  stock: z.number().int().min(0).max(1_000_000),
+  stock: z.number().int().min(0).max(1_000_000).nullable(),
   color: z.string().max(20),
   shape: z.string().max(40),
   tags: z.array(z.string().max(60)).max(30),
@@ -384,7 +384,9 @@ export const OnboardingOutSchema = z.object({
   starters: z.array(StarterSchema),
   draft: OnboardingDraftSchema.nullable(),
 });
-export const ToneSamplesQuerySchema = z.object({ starter: z.string().max(60), country: z.string().max(80) }).strict();
+/** `product` / `price`: the business's own first product (and the price the owner typed) for the fixed sample; without
+ *  them the sample uses a neutral placeholder and no price. */
+export const ToneSamplesQuerySchema = z.object({ starter: z.string().max(60), country: z.string().max(80), product: z.string().max(200).optional(), price: z.coerce.number().finite().min(0).optional() }).strict();
 export const ToneSampleSchema = z.object({ key: z.string(), samples: Captions });
 export const AnalysePhotosInputSchema = z
   .object({
@@ -450,6 +452,7 @@ export const PostAiSchema = z.object({
   provider: z.string(),
   at: z.string(),
   fallback: z.enum(["off", "cap", "unavailable", "refused", "failed"]).nullable(),
+  capScope: z.enum(["day", "month", "global"]).nullable().optional(),
   fixes: z.array(z.string()),
   versions: z.partialRecord(PlatformIdSchema, z.object({ hashtags: z.array(z.string()), captions: z.record(z.string(), CaptionSetSchema) })),
 });
@@ -531,6 +534,9 @@ export const RewriteInputSchema = z
     platform: PlatformIdSchema.optional(),
   })
   .strict();
+/** (A2) A rewrite chip's answer: the new caption, and why it is the rule-based simple version when the AI didn't write
+ *  it (`fallback`, with the cap's scope); both null when the AI wrote it or there was nothing for it to do. */
+export const RewriteResultSchema = z.object({ text: z.string(), fallback: z.enum(["off", "cap", "unavailable", "refused", "failed"]).nullable(), capScope: z.enum(["day", "month", "global"]).nullable() });
 /** (A2) "Write it": an optional brief (what the person typed on the new-post page). */
 export const GenerateInputSchema = z.object({ brief: z.string().max(500).optional() }).strict();
 /** (A2) Puts one of the AI's caption options in the caption of a platform version. */

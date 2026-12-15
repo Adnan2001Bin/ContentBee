@@ -283,7 +283,8 @@ type Onboarding = MockApi["onboarding"];
 
 const onboarding: Onboarding = {
   get: () => wcall("onboarding.get") as ReturnType<Onboarding["get"]>,
-  toneSamples: (starterId, country) => wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country } }),
+  toneSamples: (starterId, country, product) =>
+    wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country, product: product?.name.trim() || undefined, price: product?.name.trim() && product.price != null ? product.price : undefined } }),
   analysePhotos: (starterId) => wcall("onboarding.analysePhotos", { body: { starterId } }) as ReturnType<Onboarding["analysePhotos"]>,
   /** (A1) Groups send their uploaded photos' media ids, so the server's AI reads the real photos. */
   recognisePhotos: (starterId, groups, offset) =>
@@ -361,15 +362,17 @@ const posts: Posts = {
   },
   /** One key per click: a retried request (slow network) can't make a second post. */
   create: async (input) => seen(await wcall<ContentItem>("posts.create", { body: input, headers: { "idempotency-key": newKey() } })),
-  rewrite: (input) => wcall<string>("posts.rewrite", { body: input }),
+  rewrite: (input) => wcall<Awaited<ReturnType<MockApi["posts"]["rewrite"]>>>("posts.rewrite", { body: input }),
   /** (A2) The text engine runs as a job: start it, wait for it (the job route, like onboarding's website reading), then
    *  read the written post, so the page gets the same shape as the mock. */
   generate: async (id, opts) => {
     type Job = Awaited<ReturnType<MockApi["ai"]["job"]>>;
     let job = await wcall<Job>("posts.generate", { params: { id }, body: opts?.brief?.trim() ? { brief: opts.brief.trim() } : {} });
+    opts?.onProgress?.(job.progress);
     for (let i = 0; i < 90 && (job.status === "queued" || job.status === "running"); i++) {
       await new Promise((r) => setTimeout(r, i < 5 ? 400 : 1000));
       job = await wcall<Job>("ai.job", { params: { id: job.id } });
+      opts?.onProgress?.(job.progress);
     }
     if (job.status !== "done") throw new ApiError(job.error ?? "The AI is still writing. Check the post again in a minute.", "network");
     return seen(await wcall<ContentItem>("posts.get", { params: { id } }));

@@ -84,6 +84,30 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     expect(w.notices).toEqual([{ scope: "month", level: 80 }]);
   });
 
+  it("80% also goes out when a reservation's worst case crosses it, before recorded spend does (never 100% from an estimate)", async () => {
+    const w = await world();
+    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void w.notices.push({ scope: n.scope, level: n.level }) } });
+    const usage = { inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, searches: 0, images: 0, renders: 0, costMicros: 500 };
+    // The worst case (8,500 of 10,000) crosses 80% the moment it is held.
+    const id = await meter.reserve(w.ref, "post.generate", "fake", "fake-writer", 8_500);
+    expect(w.notices).toEqual([{ scope: "month", level: 80 }]);
+    // The real cost is small: no 100% notice, and no second 80% one.
+    await meter.record(w.ref, id, "fake-writer", usage);
+    expect(w.notices).toEqual([{ scope: "month", level: 80 }]);
+    // A worst case that doesn't fit is refused: now the 100% notice.
+    await expect(meter.reserve(w.ref, "post.generate", "fake", "fake-writer", 9_800)).rejects.toMatchObject({ kind: "cap", opts: { detail: "month" } });
+    expect(w.notices).toEqual([{ scope: "month", level: 80 }, { scope: "month", level: 100 }]);
+  });
+
+  it("80% from recorded spend when every reservation stayed under it", async () => {
+    const w = await world();
+    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void w.notices.push({ scope: n.scope, level: n.level }) } });
+    const id = await meter.reserve(w.ref, "photo.read", "fake", "fake-fast", 1_000);
+    expect(w.notices).toEqual([]);
+    await meter.record(w.ref, id, "fake-fast", { inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, searches: 0, images: 0, renders: 0, costMicros: 8_200 });
+    expect(w.notices).toEqual([{ scope: "month", level: 80 }]);
+  });
+
   it("parallel calls with room for one: exactly one passes the cap", async () => {
     const w = await world();
     const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.015, dailyUsd: 3, globalMonthlyUsd: 30 } });

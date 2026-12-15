@@ -95,6 +95,7 @@ import {
   RescheduleInputSchema,
   ResearchReportSchema,
   RewriteInputSchema,
+  RewriteResultSchema,
   ToggleIdeaInputSchema,
   VideoMakeInputSchema,
   VideoPatchSchema,
@@ -294,7 +295,7 @@ export const postRoutes = [
   defineRoute({ id: "posts.generateWeek", area: "posts", method: "POST", path: "/v1/posts/generate-week", access: "edit", in: GenerateWeekInputSchema, out: z.array(ContentItemSchema), errors: [...U, "invalid"] }),
   /** AI rewrite chips and Translate (A2: the text engine; the rule-based stand-in when the AI is off, over budget or
    *  down). Synchronous, 20 s at most. */
-  defineRoute({ id: "posts.rewrite", area: "posts", method: "POST", path: "/v1/posts/rewrite", access: "edit", in: RewriteInputSchema, out: z.string(), errors: [...U, "invalid", "not_found"] }),
+  defineRoute({ id: "posts.rewrite", area: "posts", method: "POST", path: "/v1/posts/rewrite", access: "edit", in: RewriteInputSchema, out: RewriteResultSchema, errors: [...U, "invalid", "not_found"] }),
   /** (A2) "Write it": the text engine writes the post's captions per platform version and caption language (3 options
    *  each, the best pre-selected) as a job (202 + `ai.job`); the simple version when the AI can't. */
   defineRoute({ id: "posts.generate", area: "posts", method: "POST", path: "/v1/posts/:id/generate", access: "edit", accepted: true, in: GenerateInputSchema, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 30, window: "1 minute" } }),

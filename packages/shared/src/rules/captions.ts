@@ -13,6 +13,7 @@ import type { PlatformId, PlatformManifest } from "../platforms/types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { rewrite } from "./studio";
+import type { CapScope } from "./ai";
 
 /** One caption the AI offered (code-checked). `text` is what goes in the caption box. */
 export type CaptionOption = { text: string; reason: string };
@@ -31,6 +32,8 @@ export type PostAi = {
   /** When it was written (ISO time). */
   at: string;
   fallback: AiFallback | null;
+  /** With `fallback: "cap"`: which budget was used up (the day's, the month's, or ContentBee's shared one). */
+  capScope?: CapScope | null;
   /** What code changed in the AI's answers (shown to the person, e.g. "A wrong price was corrected"). */
   fixes: string[];
   versions: Partial<Record<PlatformId, { hashtags: string[]; captions: Record<string, CaptionSet> }>>;
@@ -216,7 +219,7 @@ export function simpleOptions(p: StandInPost, region: Region): CaptionSet {
 }
 
 /** The whole `posts.ai` for the stand-in: options in the default language for every platform, other languages empty. */
-export function simplePostAi(p: StandInPost & { platforms: PlatformId[]; defaultLanguage: string; brandHashtags: string[] }, region: Region, manifest: (id: PlatformId) => Pick<PlatformManifest, "text">, meta: { at: string; fallback: AiFallback | null; runId?: string | null }): PostAi {
+export function simplePostAi(p: StandInPost & { platforms: PlatformId[]; defaultLanguage: string; brandHashtags: string[] }, region: Region, manifest: (id: PlatformId) => Pick<PlatformManifest, "text">, meta: { at: string; fallback: AiFallback | null; capScope?: CapScope | null; runId?: string | null }): PostAi {
   const set = simpleOptions(p, region);
   return {
     runId: meta.runId ?? null,
@@ -225,15 +228,50 @@ export function simplePostAi(p: StandInPost & { platforms: PlatformId[]; default
     provider: "stand-in",
     at: meta.at,
     fallback: meta.fallback,
+    ...(meta.fallback === "cap" && meta.capScope ? { capScope: meta.capScope } : {}),
     fixes: [],
     versions: Object.fromEntries(p.platforms.map((id) => [id, { hashtags: pickHashtags([], p.brandHashtags, manifest(id)), captions: { [p.defaultLanguage]: set } }])),
   };
 }
 
+/** Why the AI couldn't write it, as a short clause, with the cap's real scope and when it resets. */
+export function fallbackReason(f: AiFallback, scope?: CapScope | null): string {
+  if (f === "cap") {
+    if (scope === "day") return "today's AI budget is used up (it resets tomorrow)";
+    if (scope === "month") return "this month's AI budget is used up (it resets at the start of next month)";
+    if (scope === "global") return "ContentBee's AI is paused for now (its shared budget is used up)";
+    return "the AI budget is used up";
+  }
+  if (f === "off") return "the AI is off";
+  if (f === "refused") return "the AI couldn't write this";
+  return "the AI couldn't be reached";
+}
+
 /** The sentence the editor shows when the simple version was used. */
-export function fallbackText(f: AiFallback): string {
-  if (f === "cap") return "This month's AI budget is used up, so this is a simple version from your product facts. Edit it, or write it with the AI when the budget resets.";
+export function fallbackText(f: AiFallback, scope?: CapScope | null): string {
+  if (f === "cap") {
+    const when = scope === "day" ? "tomorrow, when the budget resets" : scope === "month" ? "next month, when the budget resets" : scope === "global" ? "when the AI is back" : "when the budget resets";
+    return `${upperFirst(fallbackReason(f, scope))}, so this is a simple version from your product facts. Edit it, or write it with the AI ${when}.`;
+  }
   if (f === "off") return "The AI is off, so this is a simple version from your product facts.";
   if (f === "refused") return "The AI couldn't write this post, so this is a simple version. A person should check it.";
   return "The AI couldn't be reached, so this is a simple version from your product facts. Try writing it again in a minute.";
+}
+
+/** What a rewrite chip says when the rule-based edit was used instead of the AI ("Simple version (shorter): …"). */
+export const simpleEditText = (label: string, f: AiFallback, scope?: CapScope | null) => `Simple version (${label.toLowerCase()}): ${fallbackReason(f, scope)}.`;
+
+const upperFirst = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/* ---------- scripts (for "reasons are in the interface language") ---------- */
+const SCRIPTS = ["Latin", "Cyrillic", "Greek", "Armenian", "Georgian", "Hebrew", "Arabic", "Ethiopic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Myanmar", "Khmer", "Hangul", "Hiragana", "Katakana", "Han"].map((name) => ({ name, re: new RegExp(`\\p{Script=${name}}`, "u") }));
+
+/** The writing systems of the letters in a text (Unicode scripts; letters of other scripts count as "Other"). */
+export function scriptsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const ch of text) {
+    if (!/\p{L}/u.test(ch)) continue;
+    out.add(SCRIPTS.find((x) => x.re.test(ch))?.name ?? "Other");
+  }
+  return out;
 }

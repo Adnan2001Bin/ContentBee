@@ -28,7 +28,7 @@ describe("photo agent on a recorded answer", () => {
 });
 
 /* A2: the text agent replays a real answer recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-15), for the same post facts and brain block. */
+   2026-12-15; caption-3 / rewrite-2 re-recorded after the browser-test fixes), for the same post facts and brain block. */
 describe("text agent on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };
@@ -45,6 +45,10 @@ describe("text agent on recorded answers", () => {
       }
       expect(r.versions[id]!.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
       expect(r.versions[id]!.hashtags[0]).toBe("#FashionStore");
+      // caption-3: the angle ("Weekend offer") shapes them, no shop claims without one in the brain, reasons in the interface language.
+      expect(r.versions[id]!.captions.en.options.some((o) => /weekend/i.test(o.text))).toBe(true);
+      for (const o of r.versions[id]!.captions.en.options) expect(o.text).not.toMatch(/in[- ]store|visit (us|our)|try (it|them|one) on|pick (it|them) up/i);
+      for (const o of r.versions[id]!.captions.bn.options) expect(o.reason).toMatch(/^\p{Script=Latin}/u);
     }
   });
   it("the translation into Bangla", async () => {

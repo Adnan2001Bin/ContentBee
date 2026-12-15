@@ -229,7 +229,13 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       const me = await signUp(h.app);
       const tones = (await me.agent.get("/v1/onboarding/tone-samples?starter=fashion&country=Spain")).json();
       expect(tones.map((t: { key: string }) => t.key)).toEqual(F.onboarding.tones.map((t) => t.key));
-      expect(JSON.stringify(tones)).toContain("€");
+      // A fixed example (not the AI): without a product of the business, a placeholder and no price at all.
+      expect(JSON.stringify(tones)).not.toMatch(/€|\d/);
+      expect(tones[0].samples.en).toMatch(/our newest product/i);
+      // With the business's own first product and its typed price: that product, in the chosen country's currency.
+      const own = (await me.agent.get("/v1/onboarding/tone-samples?starter=fashion&country=Spain&product=Linen%20Shirt&price=45")).json();
+      expect(JSON.stringify(own)).toContain("€");
+      expect(own.every((t: { samples: { en: string } }) => t.samples.en.includes("Linen Shirt"))).toBe(true);
       expect((await me.agent.get("/v1/onboarding/tone-samples?starter=nope&country=Spain")).statusCode).toBe(422);
       const read = (await me.agent.post("/v1/onboarding/analyse-photos", { starterId: "fashion" })).json();
       expect(read.length).toBeGreaterThan(0);
@@ -238,6 +244,8 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       expect(groups[0]).toMatchObject({ key: "g1", color: "#123456" });
       expect(groups[0]).not.toHaveProperty("price");
       expect(groups[0].ai.fields).not.toContain("price");
+      // The AI badge goes only on fields that were filled.
+      for (const f of groups[0].ai.fields) expect(groups[0][f]?.length).toBeGreaterThan(0);
     });
 
     it("first plan: a week from today in the chosen country's time zone, even for a brand-new workspace", async () => {
@@ -245,7 +253,9 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       const items = (await me.agent.post("/v1/onboarding/first-plan", onboardingDraft())).json().map((p: unknown) => PlanItemSchema.parse(p));
       expect(items.length).toBeGreaterThan(5);
       const days = [...new Set(items.map((p: { scheduledAt: string }) => p.scheduledAt.slice(0, 10)))];
-      expect(days).toHaveLength(7);
+      // Today's slots that are already past are left out (the count shown is what finishing creates).
+      expect(days.length).toBeGreaterThanOrEqual(6);
+      expect(days.length).toBeLessThanOrEqual(7);
     });
 
     it("finish: workspace, region, languages, brand kit, modes and products in one go; the draft is gone", async () => {
@@ -267,7 +277,7 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       const session = (await me.agent.get("/v1/session")).json();
       expect(session.workspace.status).toBe("active");
       const products = (await me.agent.get("/v1/products")).json();
-      expect(products.find((p: { name: string }) => p.name === "Linen Shirt")).toMatchObject({ priceKnown: false, price: 0, stock: 10, sku: "LS-1" });
+      expect(products.find((p: { name: string }) => p.name === "Linen Shirt")).toMatchObject({ priceKnown: false, price: 0, stock: null, sku: "LS-1" });
       expect(await withWorkspace(h.db.db, me.ownWorkspace, (s) => onboardingRepo.get(s))).toBeNull();
       expect(await audits(me.ownWorkspace)).toContain("Finished setting up the workspace");
     });

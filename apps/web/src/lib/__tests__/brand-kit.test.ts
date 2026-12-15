@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { mockApi as api } from "@/mocks/api";
 import { resetDemo } from "@/mocks/scenario";
 import { getDb } from "@/mocks/state";
-import { colorsError, hoursText, normalizeTag, productError, promotable, stockLevel, tagError } from "@contentbee/shared/rules/brand-kit";
+import { colorsError, hoursText, isOutOfStock, normalizeTag, productError, promotable, stockLevel, tagError } from "@contentbee/shared/rules/brand-kit";
 
 /* F6 (testing.md): brand kit validation; product CRUD. */
 
@@ -37,6 +37,12 @@ describe("brand kit validation", () => {
     expect(promotable({ stock: 0, promote: true })).toBe(false);
     expect(promotable({ stock: 5, promote: false })).toBe(false);
     expect(promotable({ stock: 5 })).toBe(true);
+    // Three-state stock: unknown (null) is not out of stock and may be promoted; only an explicit 0 blocks it.
+    expect(stockLevel({ stock: null })).toBe("unknown");
+    expect(isOutOfStock({ stock: null })).toBe(false);
+    expect(isOutOfStock({ stock: 0 })).toBe(true);
+    expect(promotable({ stock: null })).toBe(true);
+    expect(promotable({ stock: null, promote: false })).toBe(false);
   });
 
   it("product rules: a name, a typed price, whole stock", () => {
@@ -45,6 +51,7 @@ describe("brand kit validation", () => {
     expect(productError({ name: "Top", price: -1, stock: 1 })).toMatch(/0 or more/);
     expect(productError({ name: "Top", price: 10, stock: 1.5 })).toMatch(/whole number/);
     expect(productError({ name: "Top", price: 0, stock: 0 })).toBeNull();
+    expect(productError({ name: "Top", price: 10, stock: null })).toBeNull();
   });
 
   it("opening hours as one line, closed days left out", () => {

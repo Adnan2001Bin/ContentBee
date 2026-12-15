@@ -322,10 +322,13 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
   describe("onboarding", () => {
     it("finishing setup turns the first week into idea posts", async () => {
       const me = await signUp(h.app);
+      // The plan screen's count is exactly what finishing creates (slots already past today are left out of both).
+      const plan = (await me.agent.post("/v1/onboarding/first-plan", onboardingDraft())).json();
       const res = await me.agent.post("/v1/onboarding/finish", onboardingDraft());
       expect(res.statusCode, res.body).toBe(200);
       const posts = (await me.agent.get("/v1/posts")).json().map((p: unknown) => ContentItemSchema.parse(p));
       expect(posts.length).toBeGreaterThan(0);
+      expect(posts).toHaveLength(plan.length);
       expect(new Set(posts.map((p: { status: string }) => p.status))).toEqual(new Set(["idea"]));
     });
   });

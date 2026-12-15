@@ -5,7 +5,7 @@
    sweep writes only idea posts on Autopilot platforms. */
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { FakeClock } from "@contentbee/config";
-import { aiRepo, auditRepo, postsRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { aiRepo, auditRepo, postsRepo, productsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { workspacePlatformModes, members } from "@contentbee/db/schema";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -13,6 +13,7 @@ import type { PostAi } from "@contentbee/shared/rules/captions";
 import { eq } from "drizzle-orm";
 import { runJob, runQueued, startJob } from "../jobs";
 import { prewriteSweep } from "../prewrite";
+import { CAPTION_PROMPT_VERSION } from "../prompts/caption";
 import { fakeAi, TEST_CAPS } from "../testing";
 
 const run = process.env.TEST_INFRA === "1";
@@ -44,7 +45,7 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     const r = (await w.read())!;
     expect(r.status).toBe("draft");
     const ai = r.ai as PostAi;
-    expect(ai).toMatchObject({ runId: job.id, promptVersion: "caption-2", provider: "fake", fallback: null });
+    expect(ai).toMatchObject({ runId: job.id, promptVersion: CAPTION_PROMPT_VERSION, provider: "fake", fallback: null });
     for (const v of r.versions) {
       const caps = v.captions as Record<string, string>;
       expect(caps.en).toContain("Breezy Cotton Tunic");
@@ -88,12 +89,29 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     expect(ig.en).toContain("Breezy Cotton Tunic");
   });
 
+  it("the day's cap is saved as the day's (the editor then says it resets tomorrow)", async () => {
+    const w = await world({ monthlyUsd: 15, dailyUsd: 0.000001, globalMonthlyUsd: 30 });
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(((await w.read())!.ai as PostAi)).toMatchObject({ fallback: "cap", capScope: "day" });
+  });
+
+  it("unknown stock (null) is written like any product; only an explicit 0 stops it", async () => {
+    const w = await world();
+    await withWorkspace(db.db, w.ws.id, (s) => productsRepo.update(s, w.post.productId!, { stock: null }));
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(((await w.read())!.ai as PostAi).fallback).toBeNull();
+  });
+
   it("a reached cap leaves the simple version (job done, the reason saved, no model call)", async () => {
     const w = await world({ monthlyUsd: 0.000001, dailyUsd: 3, globalMonthlyUsd: 30 });
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
     expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
     const r = (await w.read())!;
     expect((r.ai as PostAi).fallback).toBe("cap");
+    // Which budget ran out is saved, so the editor names it (here the month's, not today's).
+    expect((r.ai as PostAi).capScope).toBe("month");
     const en = (r.versions[0].captions as Record<string, string>).en;
     expect(en).toMatch(/^Breezy Cotton Tunic ✨ Sizes S, M, L\./);
     expect(en).toMatch(/54/);

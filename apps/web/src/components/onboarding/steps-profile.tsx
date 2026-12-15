@@ -15,7 +15,7 @@ import { assignRoles } from "@contentbee/shared/rules/brand-colors";
 import { formatTimeZoneName } from "@contentbee/shared/rules/format";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
-import { sampleLangs, useToneSamples } from "./brain-preview";
+import { sampleLangs, sampleProductOf, useToneSamples } from "./brain-preview";
 import { defaultPicks, productsFrom, useOb } from "./context";
 import { TONE_DESC, TONE_ICONS } from "./tones";
 
@@ -286,10 +286,10 @@ function AddOwn({ label, onAdd }: { label: string; onAdd: (v: string) => void })
 /* ---------- step 2 · brand ---------- */
 /** Step 2's voice picker and sample captions (the logo and colours are in step-brand.tsx). */
 export function BrandVoice() {
-  const { data, draft: d, set, starter } = useOb();
+  const { data, draft: d, set } = useOb();
   const tones = useToneSamples();
   const sample = tones.data?.find((t) => t.key === d.tone) ?? tones.data?.[0];
-  const product = starter.products.find((p) => p.id === starter.sample) ?? starter.products[0];
+  const product = sampleProductOf(d.products);
   return (
         <Section title="How should your posts sound?" hint="The AI writes every caption in this voice. Try one to see a sample.">
           <div className="grid gap-2.5 md:grid-cols-2" role="radiogroup" aria-label="Tone of voice">
@@ -316,7 +316,7 @@ export function BrandVoice() {
           <div className="mt-3.5 rounded-lg border border-line bg-[linear-gradient(180deg,var(--surface),var(--sunken))] p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold">Sample caption{product ? ` · ${product.name}` : ""}</span>
-              <AiHint>Written by AI</AiHint>
+              <span className="text-[11px] font-semibold text-muted-foreground">Example of the tone</span>
             </div>
             {tones.isError ? (
               <ErrorState title="We couldn't write the samples" onRetry={() => tones.refetch()} />

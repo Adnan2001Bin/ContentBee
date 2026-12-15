@@ -133,7 +133,9 @@ test.describe("onboarding", () => {
     await next(page).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
-    await expect(main(page).locator('[lang="bn"]').first()).toContainText("টিউনিক");
+    // no products yet: the Bangla tone example names no product of the example business, only a neutral one
+    await expect(main(page).locator('[lang="bn"]').first()).toContainText("আমাদের নতুন পণ্য");
+    await expect(main(page).locator('[lang="bn"]').first()).not.toContainText("টিউনিক");
     await next(page).click();
 
     await main(page).getByRole("button", { name: "Use example photos" }).click();

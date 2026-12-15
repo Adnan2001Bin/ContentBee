@@ -41,7 +41,9 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
 import { CaptionOptions } from "./caption-options";
-import { fallbackText } from "@contentbee/shared/rules/captions";
+import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
+import { WriteButton } from "@/components/ui/write-button";
+import { useWritingProgress } from "@/lib/writing";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
 
 const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
@@ -106,7 +108,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [lang, setLang] = useState<LanguageCode>(defLang);
   const [date, setDate] = useState(p.scheduledAt.slice(0, 10));
   const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
-  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string } | null>(null);
+  /** `simple`: the rewrite used the rule-based version instead of the AI (and why), so it isn't called an AI rewrite. */
+  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; simple?: string | null } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
   const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
   const [slide, setSlide] = useState(0);
@@ -160,23 +163,29 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   });
   const ai = useMutation({
     mutationFn: (kind: RewriteKind) => api.posts.rewrite({ text: cap, kind, productId: p.productId, source: versions[plat]!.captions[defLang], lang, platform: plat }),
-    onSuccess: (text, kind) => {
-      setUndo({ text: cap, lang, plat, label: REWRITES.find((r) => r.kind === kind)!.label });
-      setCap(text);
+    onSuccess: (r, kind) => {
+      const label = REWRITES.find((x) => x.kind === kind)!.label;
+      setUndo({ text: cap, lang, plat, label, simple: r.fallback ? simpleEditText(label, r.fallback, r.capScope) : null });
+      setCap(r.text);
     },
     onError: (e) => toast.error(e.message),
   });
   // A2: the text engine writes every platform version in every caption language (3 options each, the best one in).
+  // While it writes (often 15–20 s) the button shows the progress and the caption, chips, options and Save are locked.
+  const progress = useWritingProgress();
   const write = useMutation({
-    mutationFn: () => api.posts.generate(p.id),
+    mutationFn: () => api.posts.generate(p.id, { onProgress: progress.report }),
+    onMutate: progress.begin,
+    onSettled: progress.end,
     onSuccess: (item) => {
       qc.setQueryData(["posts", "one", p.id], item);
       refresh();
-      if (item.ai?.fallback) toast(fallbackText(item.ai.fallback), { icon: <Sparkles className="size-4" /> });
+      if (item.ai?.fallback) toast(fallbackText(item.ai.fallback, item.ai.capScope), { icon: <Sparkles className="size-4" /> });
       else toast("The AI wrote the captions", { description: "Three options per platform and language. The best one is in.", icon: <Sparkles className="size-4" /> });
     },
     onError: (e) => toast.error(e.message),
   });
+  const writing = write.isPending;
   const options = p.ai?.versions[plat]?.captions[lang];
   const noWords = !included.some((pid) => versions[pid]?.captions[defLang]?.trim());
   const newImage = useMutation({
@@ -254,19 +263,19 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className="text-muted-foreground">{fails ? `${fails} to fix` : warns ? `${warns} tip${warns > 1 ? "s" : ""}` : "All good"}</span></span>
         </div>
         <div className="flex gap-2 self-center max-md:hidden">
-          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked}><Save aria-hidden />Save</Button>
-          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
+          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || writing}><Save aria-hidden />Save</Button>
+          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || writing || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
         </div>
       </div>
 
       {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
       {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
       {!locked && noWords && (
-        <Alert tone="brand" icon={<Sparkles />} action={<Button size="sm" variant="ink" onClick={() => write.mutate()} loading={write.isPending}><Sparkles aria-hidden />Write it</Button>}>
-          This post has no words yet. The AI can write it for every platform and caption language, from your product facts.
+        <Alert tone="brand" icon={<Sparkles />} action={<WriteButton variant="ink" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>}>
+          {writing ? "The AI is writing every platform and caption language from your product facts. This takes about 20 seconds." : "This post has no words yet. The AI can write it for every platform and caption language, from your product facts."}
         </Alert>
       )}
-      {p.ai?.fallback && <Alert tone="warn" icon={<Sparkles />}>{fallbackText(p.ai.fallback)}</Alert>}
+      {p.ai?.fallback && !writing && <Alert tone="warn" icon={<Sparkles />}>{fallbackText(p.ai.fallback, p.ai.capScope)}</Alert>}
 
       {/* platform versions */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line">
@@ -313,9 +322,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <div className="flex items-center gap-2">
               {p.ai && !p.ai.fallback ? <Badge tone="ai"><Sparkles aria-hidden />AI draft</Badge> : null}
               {!noWords && (
-                <Button size="sm" variant="quiet" onClick={() => write.mutate()} loading={write.isPending} disabled={locked || dirty} title={dirty ? "Save your changes first" : undefined}>
-                  <Sparkles aria-hidden />{p.ai ? "Write again" : "Write with AI"}
-                </Button>
+                <WriteButton size="sm" variant="quiet" writing={writing} pct={progress.pct} onClick={() => write.mutate()} disabled={locked || dirty || ai.isPending} title={dirty ? "Save your changes first" : undefined}>
+                  {p.ai ? "Write again" : "Write with AI"}
+                </WriteButton>
               )}
             </div>
           </div>
@@ -340,14 +349,17 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               lang={lang}
               dir={L.rtl ? "rtl" : "auto"}
               disabled={locked || ai.isPending}
-              onChange={(e) => setCap(e.target.value)}
+              readOnly={writing}
+              aria-busy={writing || undefined}
+              onChange={(e) => { if (!writing) setCap(e.target.value); }}
               aria-label="Caption"
               aria-describedby="cap-count"
               rows={6}
               placeholder={lang === defLang ? "Write the caption, or let the AI write it." : `No ${L.name} caption yet. Use Translate to fill it from ${languages.get(defLang).name}.`}
-              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", len > max && "border-danger")}
+              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", writing && "cursor-progress opacity-70", len > max && "border-danger")}
             />
             {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Sparkles aria-hidden />Rewriting…</Badge>}
+            {writing && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI writes</Badge>}
             <span id="cap-count" className={cn("absolute right-3 bottom-3 text-xs tabular-nums", len > max ? "font-semibold text-danger-ink" : len > max * 0.9 ? "text-warn-ink" : "text-muted-foreground")}>
               {fmt.number(len)} / {fmt.number(max)}<span className="sr-only"> characters for {m.name}, hashtags included</span>
             </span>
@@ -356,14 +368,14 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <div className="mb-1.5 text-sm font-semibold">Rewrite with AI</div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rewrite with AI">
               {REWRITES.filter((r) => r.kind !== "translate" || lang !== defLang).filter((r) => r.kind !== "price" || (money && !findPrices(cap, ws.region).length)).map((r) => (
-                <Chip key={r.kind} tone="ai" disabled={locked || ai.isPending || (r.kind !== "translate" && !cap.trim())} onClick={() => ai.mutate(r.kind)}>
+                <Chip key={r.kind} tone="ai" disabled={locked || writing || ai.isPending || (r.kind !== "translate" && !cap.trim())} onClick={() => ai.mutate(r.kind)}>
                   {r.kind === "translate" ? <Languages aria-hidden /> : <Sparkles aria-hidden />}{r.kind === "translate" ? `Translate from ${languages.get(defLang).native}` : r.label}
                 </Chip>
               ))}
             </div>
             {undo && undo.plat === plat && undo.lang === lang && (
               <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.label.startsWith("Option ") ? `${undo.label} is in.` : `AI rewrote it (${undo.label.toLowerCase()}).`}
+                <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.simple ?? (undo.label.startsWith("Option ") ? `${undo.label} is in.` : `AI rewrote it (${undo.label.toLowerCase()}).`)}
                 <Button size="sm" variant="quiet" onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
               </div>
             )}
@@ -372,7 +384,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <details className="group rounded-md" open={options.options.length > 1}>
               <summary className="cursor-pointer text-sm font-semibold">Caption options ({options.options.length})<span className="ml-1 font-normal text-muted-foreground">for {m.name} in {L.native}</span></summary>
               <div className="mt-2">
-                <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || ai.isPending}
+                <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || writing || ai.isPending}
                   onUse={(i) => { setUndo({ text: cap, lang, plat, label: `Option ${i + 1}` }); setCap(options.options[i].text); }} />
               </div>
             </details>
@@ -380,7 +392,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {p.ai && p.ai.fixes.length > 0 && (
             <p className="text-xs text-muted-foreground"><ShieldCheck className="mr-1 inline size-3.5" aria-hidden />Checked before you saw it: {p.ai.fixes.slice(0, 3).join(" ")}</p>
           )}
-          <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked} />
+          <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked || writing} />
         </Card>
 
         {/* 2 media */}
@@ -474,8 +486,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {/* phone action bar (in a portal: the page container animates, which would pin it to the page) */}
       <BodyPortal><div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:hidden">
-        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked}><Save aria-hidden />Save</Button>
-        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
+        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || writing}><Save aria-hidden />Save</Button>
+        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || writing || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
       </div></BodyPortal>
     </div>
   );

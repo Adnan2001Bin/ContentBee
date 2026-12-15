@@ -12,7 +12,7 @@
      (/v1/webhooks/telegram with the secret below) and read what the bot sent with GET /v1/test/telegram/sent?chat=…
      (only in this script).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
-import { runJob } from "@contentbee/ai";
+import { fakeHandlers, runJob } from "@contentbee/ai";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
@@ -83,6 +83,18 @@ async function main() {
   app.post("/v1/test/ai/fail-next", async (req) => {
     const b = req.body as { failures: FakeFailure[] };
     ai.fake.failNext(...b.failures);
+    return { ok: true };
+  });
+  // Photo readings leave the category empty (null restores the normal fake): the "AI" badge must not show on it.
+  app.post("/v1/test/ai/photo-category", async (req) => {
+    const c = (req.body as { category?: string | null }).category;
+    const base = fakeHandlers()["photo.read"]!;
+    ai.fake.on("photo.read", c == null ? base : (r) => ({ ...(base(r) as object), category: c }));
+    return { ok: true };
+  });
+  // Every AI call waits this long (the loading-state tests; 0 restores instant answers).
+  app.post("/v1/test/ai/delay", async (req) => {
+    ai.fake.delayMs = Math.max(0, Math.min(30_000, Number((req.body as { ms?: number }).ms) || 0));
     return { ok: true };
   });
   app.post("/v1/test/platform/fail-next", async (req) => {

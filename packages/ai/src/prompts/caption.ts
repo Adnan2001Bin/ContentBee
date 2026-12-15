@@ -7,7 +7,7 @@ import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
 
-export const CAPTION_PROMPT_VERSION = "caption-2";
+export const CAPTION_PROMPT_VERSION = "caption-3";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -17,7 +17,7 @@ const OptionSchema = z.object({
   hook: z.string().describe("the first line that stops the scroll"),
   body: z.string().describe("one to three short sentences with the facts"),
   cta: z.string().describe("one call to action, preferably one of the brand's, in this language"),
-  reason: z.string().describe("why this option could work, one short sentence for the business owner, in the interface language given"),
+  reason: z.string().describe("why this option could work, one short sentence for the business owner, always in the interface language given (not the caption's language)"),
 });
 
 export const CaptionAnswerSchema = z.object({
@@ -82,10 +82,14 @@ export function captionSystem(): string {
     "- Never invent or change a fact: price, discount, offer, free gift, delivery promise, size, colour, material, stock, award, rating or claim. Write only what the facts given say.",
     "- Price: if a price is given for the post, write it exactly as given (same symbol and digits) or leave it out. If no price is given, never mention a price or a cost.",
     "- Never mention a discount, a percentage, a sale or a limited offer: the business has not set one.",
-    "- Sizes only from the product's sizes. Never promote a product that is out of stock.",
+    "- Sizes only from the product's sizes. Never promote a product that is out of stock. Never mention a stock quantity.",
+    "- The post's angle (its title and campaign step) shapes every option: a thank-you post thanks the customers, a teaser hints at what is coming without revealing more than the facts, a showcase shows the product, a reminder reminds. If the angle names an offer, a deal or a sale but the facts give none, write about the product for that moment (for example the weekend) without inventing a discount, a price cut or a deal.",
+    "- Never invent a story or an experience: no first-person anecdotes (\"I wore it to…\", \"we made it because…\"), no customer quotes or reviews, and no event (a launch party, a market stall, a pop-up, a collaboration) unless the business brain gives it.",
+    "- Where and how to buy comes only from the business brain (\"How customers buy\", the website, the calls to action). Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says the business offers it; if it doesn't say, make no claim about a physical shop.",
     "- Write each language directly, as a native speaker of that language would write it (not a word-for-word translation). Every language keeps the same facts.",
     "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action (prefer one of the brand's calls to action, in that language).",
-    "- The three options must differ in approach (for example a question, a benefit, a small story), not only in words.",
+    "- The three options must differ in approach (for example a question, a benefit, a scene of how it is used), not only in words.",
+    "- Each reason is one short sentence for the business owner, written in the interface language named in the input, even when the caption is in another language.",
     "- Keep each option under the character limit given for its platform. No hashtags in the hook, body or call to action.",
     "- Hashtags: short search words customers use, in the caption's language or widely used ones, without the brand's own hashtags (the system adds those).",
     "- Never use a word or phrase from the brand's \"Never say\" list. Match the brand's tone of voice.",
@@ -107,6 +111,11 @@ export type CaptionPostInput = {
   uiLanguage: string;
 };
 
+/** What the post is about, from its title and campaign step ("Thank you", "Weekend offer: Linen Shirt", a teaser). */
+export function angleOf(p: Pick<CaptionPostInput, "title" | "campaign">): string {
+  return [p.title.trim(), p.campaign?.step ? `campaign step "${p.campaign.step}"` : ""].filter(Boolean).join("; ");
+}
+
 /** The volatile input: the post, its product's facts, the platforms and languages to write. */
 export function captionInput(p: CaptionPostInput): string {
   const product = p.product
@@ -122,6 +131,7 @@ export function captionInput(p: CaptionPostInput): string {
     : ["No product: a general post for the business. Never mention a price."];
   return [
     `Post: ${p.title}`,
+    `Angle (every option is about this): ${angleOf(p)}`,
     `Format: ${FORMAT_LABEL[p.format]}`,
     p.pillar && `Content pillar: ${p.pillar}`,
     p.campaign && `Campaign: ${p.campaign.name}${p.campaign.step ? ` (step: ${p.campaign.step})` : ""}${p.campaign.goal ? `. Goal: ${p.campaign.goal}` : ""}`,

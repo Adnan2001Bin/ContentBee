@@ -10,8 +10,9 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { aiFilledFields } from "@contentbee/shared/rules/product-ai";
 import {
-  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type RecognisedProduct, type Starter,
+  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type SampleProduct, type RecognisedProduct, type Starter,
 } from "@contentbee/shared/rules/onboarding-content";
 import type { OnboardingDraft, PlanItem } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -39,13 +40,13 @@ export function get(deps: ServiceDeps, ctx: WorkspaceCtx) {
   });
 }
 
-export function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: string, country: string) {
+export function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: string, country: string, product: SampleProduct = null) {
   const k = starter(starterId);
   const byCountry = markets.regionFor(country);
-  if (byCountry) return Promise.resolve(toneSamplesFor(k, F.onboarding.tones, byCountry));
+  if (byCountry) return Promise.resolve(toneSamplesFor(k, F.onboarding.tones, byCountry, product));
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
-    return toneSamplesFor(k, F.onboarding.tones, w ? regionOf(w) : markets.regions()[0]);
+    return toneSamplesFor(k, F.onboarding.tones, w ? regionOf(w) : markets.regions()[0], product);
   });
 }
 
@@ -68,7 +69,7 @@ export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input:
     }
     try {
       const p = await readPhotos(ai, ctx, g.mediaIds);
-      out.push({ key: g.key, name: p.name, category: p.category, shape: p.shape, color: p.colorHex, tags: p.tags, description: p.description, ai: { type: p.type, colorName: p.colorName, material: p.material, fields: p.isProduct ? ["name", "category", "description", "tags"] : [] } });
+      out.push({ key: g.key, name: p.name, category: p.category, shape: p.shape, color: p.colorHex, tags: p.tags, description: p.description, ai: { type: p.type, colorName: p.colorName, material: p.material, fields: p.isProduct ? aiFilledFields(p) : [] } });
     } catch (e) {
       if (e instanceof HttpError && (e.code === "plan_limit" || e.code === "invalid" && e.fields?.images)) throw e;
       // The AI couldn't read this one: an empty product the owner fills in (never a made-up one).
@@ -108,7 +109,8 @@ export function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDra
         })),
       products,
     };
-    return firstPlanFor(d, k, today, catalogue);
+    // Slots already past today are left out, so the count shown is what finishing creates.
+    return firstPlanFor(d, k, today, catalogue, instantToWallTime(now, tz));
   });
 }
 
@@ -195,8 +197,8 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     const plan = firstPlanFor(d, starter(d.starterId), today, {
       posts: live.filter((p) => p.scheduledAt && p.versions.length).map((p) => ({ id: p.id, title: p.title, platforms: p.versions.map((v) => v.platform as PlatformId), format: p.format as Format, scheduledAt: toWall(h, p.scheduledAt!), productId: p.productId })),
       products: prods.map((p) => ({ id: p.id, name: p.name, color: p.color, shape: p.shape })),
-    });
-    const fresh = plan.filter((i) => !live.some((p) => p.id === i.id) && i.scheduledAt >= h.nowWall);
+    }, h.nowWall);
+    const fresh = plan.filter((i) => !live.some((p) => p.id === i.id));
     await createIdeas(
       h,
       fresh.map((i) => ({

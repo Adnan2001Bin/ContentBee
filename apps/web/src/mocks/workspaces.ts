@@ -40,7 +40,7 @@ export function seedClient(c: ClientWorkspace & { category?: string; approverEma
   if (mate) members.push({ id: `${c.id}-m2`, name: mate.name, initials: initialsOf(mate.name), color: "#2F7FE0", role: mate.role, email: `${mate.name.split(" ")[0].toLowerCase()}@${site}`, telegramLinked: mate.role === "approver", lastActiveAt: `${addDays(today, -1)}T16:20`, invited: false });
   if (c.approverEmail) members.push({ id: `${c.id}-m3`, name: c.approverEmail.split("@")[0].replace(/^./, (x) => x.toUpperCase()), initials: c.approverEmail.slice(0, 2).toUpperCase(), color: "#0F9B8E", role: "approver", email: c.approverEmail, telegramLinked: false, lastActiveAt: null, invited: true });
 
-  const products: Product[] = (st?.products ?? []).map((p) => ({ id: `${c.id}-${p.id}`, name: p.name, category: p.category, price: p.price, sizes: "", stock: 20, color: p.color, shape: p.shape, tags: p.tags }));
+  const products: Product[] = (st?.products ?? []).map((p) => ({ id: `${c.id}-${p.id}`, name: p.name, category: p.category, price: p.price, sizes: "", stock: null, color: p.color, shape: p.shape, tags: p.tags }));
   const workspace = {
     ...base.workspace,
     id: c.id, name: c.name, initials: c.initials, color: c.color, category: kind, city: CITY[c.country] ?? "",

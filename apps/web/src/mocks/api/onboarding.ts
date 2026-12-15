@@ -5,7 +5,7 @@ import { createMockAdapter } from "@contentbee/shared/platforms/mock/adapter";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { ConnectedAccount, PlatformAdapter, PlatformId } from "@contentbee/shared/platforms/types";
 import {
-  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup,
+  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type SampleProduct,
 } from "@contentbee/shared/rules/onboarding-content";
 import { markets } from "@contentbee/shared/markets/registry";
 import * as F from "@contentbee/shared/fixtures";
@@ -25,9 +25,10 @@ const starter = (id: string) => {
   return s;
 };
 
-function toneSamples(starterId: string, country: string) {
+/** `product`: the business's own first product (and its typed price) for the fixed sample, or none (a placeholder). */
+function toneSamples(starterId: string, country: string, product?: SampleProduct) {
   const region = markets.regionFor(country) ?? getDb().workspace.region;
-  return toneSamplesFor(starter(starterId), getDb().onboarding.tones, region);
+  return toneSamplesFor(starter(starterId), getDb().onboarding.tones, region, product?.name.trim() ? product : null);
 }
 
 /* ---------- official login (mock): the Pages / accounts a platform returns for this business ---------- */
@@ -77,7 +78,7 @@ export function oauthAdapter(platform: PlatformId): PlatformAdapter {
 /* ---------- first plan ---------- */
 function firstPlan(d: OnboardingDraft) {
   const db = getDb();
-  return firstPlanFor(d, starter(d.starterId), nowWall().slice(0, 10), { posts: db.posts, products: db.products });
+  return firstPlanFor(d, starter(d.starterId), nowWall().slice(0, 10), { posts: db.posts, products: db.products }, nowWall());
 }
 
 /* ---------- finish ---------- */
@@ -104,7 +105,7 @@ export const onboardingApi = {
   /** Steps, tones, starters (with example products), the saved draft if any. */
   get: () => read("page", () => ({ ...getDb().onboarding, starters: starters(), draft: getDb().onboardingDraft }), () => ({ ...getDb().onboarding, starters: starters(), draft: null })),
   /** Sample captions for each tone, written for this business type (AI, mock). */
-  toneSamples: (starterId: string, country: string) => read("page", () => toneSamples(starterId, country), () => toneSamples(starterId, country)),
+  toneSamples: (starterId: string, country: string, product?: SampleProduct) => read("page", () => toneSamples(starterId, country, product), () => toneSamples(starterId, country, product)),
   /** Reads product photos and fills in name, category and tags (AI, mock). Prices are never guessed. */
   analysePhotos: (starterId: string) => authWrite(() => analyseStarterPhotos(starter(starterId)), "We couldn't read the photos right now. Please try again."),
   /** Uploads one product photo. Returns the photo as the draft keeps it (real API: the media id and its address;

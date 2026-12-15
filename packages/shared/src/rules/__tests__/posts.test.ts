@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { POST_STATUSES } from "../../types";
-import { bestFreeHour, campaignProblem, canTake, combinedGrid, duplicateDates, LOCKED_STATUSES, nextStatus, refusal, researchSlot, transitions, type PostEvent } from "../posts";
+import { bestFreeHour, campaignProblem, canTake, combinedGrid, duplicateDates, inStock, LOCKED_STATUSES, planWeek, nextStatus, refusal, researchSlot, transitions, type PostEvent } from "../posts";
 
 describe("the post state machine", () => {
   it("follows the lifecycle idea → draft → review → scheduled → publishing → published", () => {
@@ -37,6 +37,20 @@ describe("the post state machine", () => {
 
 describe("planning helpers", () => {
   const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, (_, h) => (h === 18 ? 9 : h === 12 ? 5 : 1)));
+
+  it("planWeek and inStock: unknown stock counts as available, only an explicit 0 is left out", () => {
+    const products = [
+      { id: "unknown", name: "Unknown", stock: null, promote: true },
+      { id: "out", name: "Out", stock: 0, promote: true },
+      { id: "in", name: "In", stock: 4, promote: true },
+    ];
+    const ideas = planWeek({ date: "2026-04-06", weekStart: "monday", now: "2026-04-01T00:00", posts: [], products, grid });
+    const used = new Set(ideas.map((i) => i.productId));
+    expect(ideas.length).toBeGreaterThan(0);
+    expect(used.has("unknown")).toBe(true);
+    expect(used.has("out")).toBe(false);
+    expect(inStock(["out", "unknown", "in"], products).map((p) => p.id)).toEqual(["unknown", "in"]);
+  });
 
   it("bestFreeHour takes the best hour not taken", () => {
     expect(bestFreeHour(grid, "2026-04-07", [])).toBe(18);

@@ -17,6 +17,7 @@ import { productArt, type ArtProduct } from "@/lib/product-art";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import type { Campaign, CampaignStatus, ContentItem, Product } from "@contentbee/shared/types";
 import { NewCampaignSheet, TYPE_ICON } from "./new-campaign";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 export const CAMPAIGN_STATUS: Record<CampaignStatus, { label: string; tone: "ok" | "neutral" | "slate" }> = {
   active: { label: "Active", tone: "ok" },
@@ -195,7 +196,7 @@ function CampaignCard({ c, i, products, posts, fmt }: { c: Campaign; i: number; 
 
 export function CampaignCover({ c, products, badge, className }: { c: Campaign; products: (Product & ArtProduct)[]; badge?: React.ReactNode; className?: string }) {
   const inStock = c.productIds.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => !!p);
-  const pick = [...inStock.filter((p) => p.stock > 0), ...inStock.filter((p) => p.stock <= 0)].slice(0, 3);
+  const pick = [...inStock.filter((p) => !isOutOfStock(p)), ...inStock.filter(isOutOfStock)].slice(0, 3);
   const bg = products.find((p) => p.id === c.coverProductId)?.color ?? "var(--brand)";
   return (
     <span className={cn("relative flex min-h-[150px] items-center justify-center overflow-hidden", className)} style={{ background: `linear-gradient(160deg, color-mix(in srgb, ${bg} 30%, var(--surface)), color-mix(in srgb, ${bg} 12%, var(--surface)))` }}>

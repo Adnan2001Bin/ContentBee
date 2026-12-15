@@ -28,14 +28,19 @@ describe("onboarding API", () => {
     expect(rest.every((s) => !s.fromCatalogue && s.products.length > 0 && s.colors.length > 0)).toBe(true);
   });
 
-  it("writes tone samples with the price in the chosen country's currency", async () => {
+  it("writes tone samples about the business's own product, with its typed price in the chosen country's currency", async () => {
     const data = await api.onboarding.get();
     const other = data.starters.find((s) => !s.fromCatalogue)!;
     const de = regionOptions.find((r) => r.currency === "EUR")!;
-    const tones = await api.onboarding.toneSamples(other.id, de.country);
+    const tones = await api.onboarding.toneSamples(other.id, de.country, { name: "Linen Shirt", price: 45 });
     expect(tones.map((t) => t.key)).toEqual(data.tones.map((t) => t.key));
     expect(Object.values(tones[0].samples).join(" ")).toMatch(/€/);
+    expect(tones.every((t) => t.samples.en.includes("Linen Shirt"))).toBe(true);
     expect(JSON.stringify(tones)).not.toContain("{price}");
+    // No product yet: a placeholder and no price, never one of the example products.
+    const none = await api.onboarding.toneSamples(other.id, de.country);
+    expect(JSON.stringify(none)).not.toMatch(/€|\d/);
+    for (const p of other.products) expect(JSON.stringify(none)).not.toContain(p.name);
   });
 
   it("never guesses prices when reading photos of a new business", async () => {
@@ -82,10 +87,10 @@ describe("onboarding API", () => {
     const pid = registry.enabled()[1].id;
     const d = await draft({ starterId: other.id, products: productsFrom(other, true), accounts: { [pid]: { name: "x", handle: "@x", accountType: "t", followers: 1 } } });
     const plan = await api.onboarding.firstPlan(d);
-    const today = nowWall().slice(0, 10);
-    expect(plan.length).toBeGreaterThanOrEqual(7);
-    expect(new Set(plan.map((p) => p.scheduledAt.slice(0, 10))).size).toBe(7);
-    expect(plan.every((p) => p.scheduledAt >= today)).toBe(true);
+    // Slots already past today are left out: the count shown is what finishing creates.
+    expect(plan.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(plan.map((p) => p.scheduledAt.slice(0, 10))).size).toBeGreaterThanOrEqual(6);
+    expect(plan.every((p) => p.scheduledAt >= nowWall())).toBe(true);
     expect(plan.every((p) => p.platforms.length === 1 && p.platforms[0] === pid)).toBe(true);
     expect(plan.every((p) => registry.manifest(pid).formats.includes(p.format))).toBe(true);
   });

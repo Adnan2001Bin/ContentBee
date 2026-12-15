@@ -21,6 +21,8 @@ describe.skipIf(!run)("repositories", () => {
     const p = await inWs((s) => productsRepo.create(s, { name: "Linen Dress", price: 89.5, priceKnown: true, stock: 4, tags: ["linen"] }));
     expect(p.price).toBe(89.5);
     expect((await inWs((s) => productsRepo.update(s, p.id, { stock: 0 })))?.stock).toBe(0);
+    expect((await inWs((s) => productsRepo.update(s, p.id, { stock: null })))?.stock).toBeNull();
+    expect((await inWs((s) => productsRepo.create(s, { name: "No stock said", price: null, priceKnown: false })))?.stock).toBeNull();
     expect(await inWs((s) => productsRepo.softDelete(s, p.id, new Date("2026-04-06T15:00:00Z")))).toBe(true);
     expect(await inWs((s) => productsRepo.softDelete(s, p.id, new Date()))).toBe(false);
     expect(await inWs((s) => productsRepo.get(s, p.id))).toBeNull();

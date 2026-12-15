@@ -4,7 +4,8 @@ import type { PostFacts } from "../agents/text";
 import { renderBrain } from "../brain";
 
 export const POST_FACTS: PostFacts = {
-  title: "Breezy Cotton Tunic",
+  // The angle names an offer the business hasn't set: the captions are about the weekend, without a discount.
+  title: "Weekend offer: Breezy Cotton Tunic",
   format: "image",
   pillar: "Product",
   brief: "",
@@ -25,6 +26,11 @@ export const BRAIN = renderBrain({
   audience: "Women 25–40 who like simple, comfortable style",
   city: "Austin",
   country: "United States",
+  // No way to buy given: the brain says so, and the captions must not invite people to a shop.
+  delivery: [],
+  ordersByInbox: false,
+  website: "",
+  hours: "",
   currency: "USD",
   locale: "en-US",
   captionLanguages: ["en", "bn"],

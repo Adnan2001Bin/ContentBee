@@ -26,6 +26,9 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem } from "@contentbee/shared/types";
+import { fallbackText } from "@contentbee/shared/rules/captions";
+import { WriteButton } from "@/components/ui/write-button";
+import { useWritingProgress } from "@/lib/writing";
 
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -75,16 +78,21 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   const router = useRouter();
   const canEdit = useCan("edit");
   // A2: an idea post (no words yet) gets "Write it": the text engine writes it, then the editor opens.
+  // While it writes (often 15–20 s) the other buttons that change this post are off, so nothing races the job.
+  const progress = useWritingProgress();
   const write = useMutation({
-    mutationFn: () => api.posts.generate(p.id),
+    mutationFn: () => api.posts.generate(p.id, { onProgress: progress.report }),
+    onMutate: progress.begin,
+    onSettled: progress.end,
     onSuccess: (item) => {
       refresh();
       onClose();
-      toast(item.ai?.fallback ? "A simple version was written" : "The AI wrote the post", { description: "Check it in the editor, then send it for approval.", icon: <Sparkles className="size-4" /> });
+      toast(item.ai?.fallback ? "A simple version was written" : "The AI wrote the post", { description: item.ai?.fallback ? fallbackText(item.ai.fallback, item.ai.capScope) : "Check it in the editor, then send it for approval.", icon: <Sparkles className="size-4" /> });
       router.push(`/app/studio/${p.id}`);
     },
     onError: (e) => toast.error(e.message),
   });
+  const writing = write.isPending;
   const approve = useMutation({
     mutationFn: () => api.posts.approve(p.id),
     onSuccess: () => { refresh(); onClose(); toast(`Approved · ${fmt.when(p.scheduledAt)}`, { icon: <Check className="size-4" /> }); },
@@ -147,21 +155,25 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
                   {HOURS.map((h) => <option key={h} value={h}>{fmt.time(`${date}T${pad(h)}:00`)}{date && h === bestOf(date) ? " · best" : ""}</option>)}
                 </NativeSelect>
               </label>
-              <Button size="sm" variant="ghost" className="h-9" disabled={!date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</Button>
+              <Button size="sm" variant="ghost" className="h-9" disabled={writing || !date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</Button>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Or drag the card to a new time in the week view.</p>
           </fieldset>
         )}
       </div>
       <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
-        {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending}><Trash2 aria-hidden />Delete</Button>}
+        {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending} disabled={writing}><Trash2 aria-hidden />Delete</Button>}
         {p.status === "review" && !p.changesRequested && !p.issues?.length && (
-          <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending}><Check aria-hidden />Approve</Button>
+          <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending} disabled={writing}><Check aria-hidden />Approve</Button>
         )}
         {!locked && canEdit && !caption.trim() && (
-          <Button variant="ghost" onClick={() => write.mutate()} loading={write.isPending}><Sparkles aria-hidden />Write it</Button>
+          <WriteButton variant="ghost" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>
         )}
-        <Button variant="ink" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit in studio</Link></Button>
+        {writing ? (
+          <Button variant="ink" disabled><PenLine aria-hidden />Edit in studio</Button>
+        ) : (
+          <Button variant="ink" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit in studio</Link></Button>
+        )}
       </SheetFooter>
     </>
   );

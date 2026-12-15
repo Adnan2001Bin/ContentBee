@@ -36,14 +36,19 @@ export function colorsError(colors: string[]): string | null {
   return null;
 }
 
-export type StockLevel = "out" | "low" | "in";
+/** Stock has three states: null = unknown (the owner hasn't said), a number above 0 = in stock, 0 = out of stock. */
+export type StockLevel = "out" | "low" | "in" | "unknown";
 export const LOW_STOCK = 10;
 export function stockLevel(p: Pick<Product, "stock">): StockLevel {
+  if (p.stock == null) return "unknown";
   return p.stock <= 0 ? "out" : p.stock < LOW_STOCK ? "low" : "in";
 }
 
-/** The AI may plan posts about a product only while it is in stock and promoted. */
-export const promotable = (p: Pick<Product, "stock" | "promote">) => p.stock > 0 && p.promote !== false;
+/** Only an explicit 0 is out of stock; unknown stock counts as available (DECISIONS 2026-12-15). */
+export const isOutOfStock = (p: Pick<Product, "stock">) => p.stock != null && p.stock <= 0;
+
+/** The AI may plan and write posts about a product unless it is out of stock (an explicit 0) or not promoted. */
+export const promotable = (p: Pick<Product, "stock" | "promote">) => !isOutOfStock(p) && p.promote !== false;
 
 /** "Mon–Sat 10:00–19:00, Sun 12:00–17:00" (closed days left out). */
 export function hoursText(rows: OpeningHours[]): string {
@@ -51,10 +56,10 @@ export function hoursText(rows: OpeningHours[]): string {
 }
 
 /** Why a product can't be saved, or null. */
-export function productError(p: { name: string; price: number | null; stock: number }): string | null {
+export function productError(p: { name: string; price: number | null; stock: number | null }): string | null {
   if (!p.name.trim()) return "Give the product a name.";
   if (p.price == null || Number.isNaN(p.price)) return "Please type the price. We never guess it.";
   if (p.price < 0) return "The price must be 0 or more.";
-  if (!Number.isInteger(p.stock) || p.stock < 0) return "Stock must be a whole number, 0 or more.";
+  if (p.stock != null && (!Number.isInteger(p.stock) || p.stock < 0)) return "Stock must be a whole number, 0 or more (or empty when you don't count it).";
   return null;
 }

@@ -81,6 +81,14 @@ test.describe("business brain", () => {
     await expect(products.getByRole("listitem")).toHaveCount(13);
     await expect(products.getByRole("button", { name: `Edit ${name}` })).toContainText("Only 6 left");
 
+    // stock is three-state: an empty field is "not counted" (still promoted), never a made-up number
+    await products.getByRole("button", { name: `Edit ${name}` }).click();
+    await page.getByRole("dialog").getByLabel("In stock").fill("");
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(products.getByRole("button", { name: `Edit ${name}` })).toContainText("Stock not set");
+    await expect(products.getByRole("button", { name: `Edit ${name}` })).not.toContainText(/out of stock/i);
+
     // edit the price
     await products.getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
     await page.getByRole("dialog").getByLabel(/^Price/).fill("59");

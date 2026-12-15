@@ -8,7 +8,7 @@ import { registry } from "../platforms/registry";
 import { primaryOf, type ColorRole } from "./brand-colors";
 import { formatMoney } from "./format";
 import { aboutText, audienceText, initialsOf } from "./onboarding";
-import { colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
+import { aiFilledFields, colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
 import type { BusinessStarter, Captions, OnboardingData, OnboardingDraft, PlanItem, Product, PublishMode, StarterProduct, Workspace } from "../types";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
@@ -47,20 +47,26 @@ export function resolveStarters(data: Pick<OnboardingData, "starters"> = F.onboa
 /** The starter for a business type, or null. */
 export const starterById = (id: string, list: Starter[] = resolveStarters()) => list.find((x) => x.id === id) ?? null;
 
-/* Sample captions per tone. The demo business has hand-written ones; other types fill a template with their product. */
-const TONE_TEMPLATES: Record<string, (k: Starter, name: string, price: string) => Captions> = {
-  Friendly: (k, n, pr) => ({ en: `${k.emoji} New ${n} is here! ${k.hook?.en}. Only ${pr}!`, es: `${k.emoji} ¡Ya llegó ${n}! ${k.hook?.es}. ¡Solo ${pr}!`, bn: `${k.emoji} নতুন ${n} এসে গেছে! ${k.hook?.bn ?? k.hook?.en}। মাত্র ${pr}!` }),
-  Elegant: (k, n, pr) => ({ en: `Introducing ${n}. ${k.hook?.en}. ${pr}.`, es: `Presentamos ${n}. ${k.hook?.es}. ${pr}.`, bn: `পরিচয় করিয়ে দিচ্ছি ${n}। ${k.hook?.bn ?? k.hook?.en}। ${pr}।` }),
-  Playful: (k, n, pr) => ({ en: `Guess what’s new? ${n} ${k.emoji} ${k.hook?.en}. ${pr}!`, es: `¿Adivina qué hay de nuevo? ${n} ${k.emoji} ${k.hook?.es}. ¡${pr}!`, bn: `বলো তো নতুন কী? ${n} ${k.emoji} ${k.hook?.bn ?? k.hook?.en}। ${pr}!` }),
-  Professional: (k, n, pr) => ({ en: `${n}. ${k.facts?.en}. ${pr}.`, es: `${n}. ${k.facts?.es}. ${pr}.`, bn: `${n}। ${k.facts?.bn ?? k.facts?.en}। ${pr}।` }),
+/* Sample captions per tone: a fixed example (not written by the AI) about the business's own first product, with its
+   price only when the owner typed one. Without a product it uses a neutral placeholder and no price, so the sample never
+   names a product or a price the business doesn't have. */
+export type SampleProduct = { name: string; price: number | null } | null;
+const PLACEHOLDER: Record<string, string> = { en: "our newest product", es: "nuestro producto más nuevo", bn: "আমাদের নতুন পণ্য" };
+const upperFirst = (x: string) => x.charAt(0).toLocaleUpperCase() + x.slice(1);
+const TONE_TEMPLATES: Record<string, (e: string, n: Record<string, string>, pr: string | null) => Captions> = {
+  Friendly: (e, n, pr) => ({ en: `${e} ${upperFirst(n.en)} just landed!${pr ? ` Only ${pr}!` : " Take a look 💛"}`, es: `${e} ¡Ya llegó ${n.es}!${pr ? ` ¡Solo ${pr}!` : " Échale un vistazo 💛"}`, bn: `${e} ${n.bn} এসে গেছে!${pr ? ` মাত্র ${pr}!` : " একবার দেখে নিন 💛"}` }),
+  Elegant: (_e, n, pr) => ({ en: `Introducing ${n.en}.${pr ? ` ${pr}.` : ""}`, es: `Presentamos ${n.es}.${pr ? ` ${pr}.` : ""}`, bn: `পরিচয় করিয়ে দিচ্ছি ${n.bn}।${pr ? ` ${pr}।` : ""}` }),
+  Playful: (e, n, pr) => ({ en: `Guess what’s new? ${upperFirst(n.en)} ${e}${pr ? ` ${pr}!` : ""}`, es: `¿Adivina qué hay de nuevo? ${upperFirst(n.es)} ${e}${pr ? ` ¡${pr}!` : ""}`, bn: `বলো তো নতুন কী? ${n.bn} ${e}${pr ? ` ${pr}!` : ""}` }),
+  Professional: (_e, n, pr) => ({ en: `${upperFirst(n.en)}.${pr ? ` ${pr}.` : ""} Message us for details.`, es: `${upperFirst(n.es)}.${pr ? ` ${pr}.` : ""} Escríbenos para más detalles.`, bn: `${n.bn}।${pr ? ` ${pr}।` : ""} বিস্তারিত জানতে মেসেজ করুন।` }),
 };
 
-/** Sample captions for each tone, written for a business type, with prices in the region's currency (AI stand-in). */
-export function toneSamplesFor(k: Starter, tones: OnboardingData["tones"], region: Pick<WorkspaceRegion, "currency" | "locale">): ToneSample[] {
-  const p = k.products.find((x) => x.id === k.sample) ?? k.products[0];
-  const price = p ? formatMoney(p.price, region) : "";
-  if (!k.hook) return tones.map((t) => ({ key: t.key, samples: Object.fromEntries(Object.entries(t.samples).map(([l, s]) => [l, s.replace("{price}", price)])) }));
-  return tones.map((t) => ({ key: t.key, samples: (TONE_TEMPLATES[t.key] ?? TONE_TEMPLATES.Friendly)(k, p?.name ?? k.label, price) }));
+/** Sample captions for each tone (a fixed example, not the AI): the business's own product and its typed price in the
+ *  region's currency, or a neutral placeholder with no price when it has no product yet. */
+export function toneSamplesFor(k: Starter, tones: OnboardingData["tones"], region: Pick<WorkspaceRegion, "currency" | "locale">, product: SampleProduct = null): ToneSample[] {
+  const name = product?.name.trim();
+  const names = name ? { en: name, es: name, bn: name } : PLACEHOLDER;
+  const price = name && product?.price != null ? formatMoney(product.price, region) : null;
+  return tones.map((t) => ({ key: t.key, samples: (TONE_TEMPLATES[t.key] ?? TONE_TEMPLATES.Friendly)(k.emoji ?? "✨", names, price) }));
 }
 
 /** "Read" product photos for a business type (AI stand-in): the example products, with no price (a photo never tells it). */
@@ -78,10 +84,11 @@ export function recognisePhotoGroups(k: Starter, groups: PhotoGroup[], offset: n
     const color = g.color ?? t.color;
     const tags = [...t.tags.slice(0, 2), colorName(color).toLowerCase()].filter((x, j, a) => a.indexOf(x) === j);
     const material = materialGuess(t.name, t.tags);
+    const description = describe(t.name, colorName(color), material);
     return {
       key: g.key, name: t.name, category: t.category, shape: t.shape, color, tags,
-      ai: { type: productType(t.name), colorName: colorName(color), material, fields: ["name", "category", "description", "tags"] },
-      description: describe(t.name, colorName(color), material),
+      ai: { type: productType(t.name), colorName: colorName(color), material, fields: aiFilledFields({ name: t.name, category: t.category, description, tags }) },
+      description,
     };
   });
 }
@@ -97,8 +104,14 @@ export type PlanCatalogue = {
   products: Pick<Product, "id" | "name" | "color" | "shape">[];
 };
 
-/** The first week of posts (rule-based stand-in for the planner). `today` is the workspace date. */
-export function firstPlanFor(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue): PlanItem[] {
+/** The first week of posts (rule-based stand-in for the planner). `today` is the workspace date; `now` (the workspace's
+ *  wall time) leaves out slots already in the past, so the count the owner sees is the number of posts finishing makes. */
+export function firstPlanFor(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue, now?: string): PlanItem[] {
+  const all = weekPlan(d, k, today, catalogue);
+  return now ? all.filter((i) => i.scheduledAt >= now) : all;
+}
+
+function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue): PlanItem[] {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
   const enabled = registry.enabled().map((p) => p.id);
   const picked = enabled.filter((id) => d.accounts[id]);
@@ -193,7 +206,8 @@ export function finishFromDraft(
         category: p.category,
         price: p.price ?? 0,
         sizes: p.sizes.trim(),
-        stock: p.availability === "out" ? 0 : p.availability === "low" ? 3 : p.availability ? 10 : 0,
+        // Stock is never invented: only "Out of stock" is a number (0); anything else stays unknown (null).
+        stock: p.availability === "out" ? 0 : null,
         color: p.color,
         shape: (p.shape ?? "box") as Product["shape"],
         tags: p.tags,

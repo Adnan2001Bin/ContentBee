@@ -58,3 +58,73 @@ test("Write with AI: an idea post gets captions in English and Bangla, options t
     await call(page, "PATCH", "/v1/workspace", { languages: { captions: ["en", "es"], default: "en" }, what: "the caption languages" });
   }
 });
+
+const testPost = (page: Page, path: string, data: unknown) => page.request.post(path, { data, headers: { "x-cb-csrf": "1", origin: new URL(page.url()).origin } });
+
+test("while the AI writes: the button shows its progress, the caption and Save are locked, nothing double-submits", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["Thank-you post"]}`);
+  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Thank-you post");
+  expect((await testPost(page, "/v1/test/ai/delay", { ms: 3_000 })).ok()).toBe(true);
+  try {
+    await page.getByRole("button", { name: "Write with AI" }).click();
+    const busy = page.getByRole("button", { name: /^Writing… \d+%$/ });
+    await expect(busy).toBeVisible();
+    await expect(busy).toBeDisabled();
+    await expect(page.getByRole("textbox", { name: "Caption" })).toHaveAttribute("readonly", "");
+    await expect(page.getByText("Locked while the AI writes")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save" }).first()).toBeDisabled();
+    await expect(page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button").first()).toBeDisabled();
+    // Done (written by the AI, or the simple version if an earlier test left a queued failure): unlocked again.
+    await expect(page.getByRole("button", { name: "Write again" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole("textbox", { name: "Caption" })).not.toHaveAttribute("readonly", "");
+    await expect(page.getByText("Locked while the AI writes")).toHaveCount(0);
+  } finally {
+    await testPost(page, "/v1/test/ai/delay", { ms: 0 });
+  }
+});
+
+test("calendar sheet: Write it shows its progress and turns off the other buttons until the editor opens", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  await page.goto("/app/calendar?date=2026-04-27");
+  await page.getByRole("button", { name: "Generate next week" }).click();
+  await expect(page.getByText(/The week is planned: \d+ post ideas/)).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("radio", { name: "List" }).click();
+  expect((await testPost(page, "/v1/test/ai/delay", { ms: 3_000 })).ok()).toBe(true);
+  try {
+    await page.getByRole("main").getByRole("button").filter({ hasText: "Idea" }).first().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Write it" }).click();
+    await expect(sheet.getByRole("button", { name: /^Writing… \d+%$/ })).toBeDisabled();
+    await expect(sheet.getByRole("button", { name: "Delete" })).toBeDisabled();
+    await expect(sheet.getByRole("button", { name: "Edit in studio" })).toBeDisabled();
+    await expect(page).toHaveURL(/\/app\/studio\//, { timeout: 30_000 });
+  } finally {
+    await testPost(page, "/v1/test/ai/delay", { ms: 0 });
+  }
+});
+
+test("under the AI budget: a rewrite chip uses the simple version and says so, with the budget that ran out", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["Last chance: summer prices"]}`);
+  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Last chance: summer prices");
+  expect((await testPost(page, "/v1/test/ai/caps", { dailyUsd: 0.000001 })).ok()).toBe(true);
+  try {
+    await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: /Shorter/ }).click();
+    await expect(page.getByText("Simple version (shorter): today's AI budget is used up (it resets tomorrow).")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/AI rewrote it/)).toHaveCount(0);
+    // Write it under the day's cap (after saving the change): the editor names today's budget, not the month's.
+    await page.getByRole("button", { name: "Save" }).first().click();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Write with AI" }).click();
+    await expect(page.getByText(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/This month's AI budget/)).toHaveCount(0);
+  } finally {
+    await testPost(page, "/v1/test/ai/caps", {});
+  }
+});

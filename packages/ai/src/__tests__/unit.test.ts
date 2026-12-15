@@ -116,9 +116,10 @@ describe("code decides: website suggestions", () => {
 });
 
 describe("brain block", () => {
-  const base: BrainData = { name: "Shop", category: "Clothes", about: "We sell clothes.", audience: "", city: "Town", country: "Somewhere", currency: "EUR", locale: "de-DE", captionLanguages: ["de", "en"], defaultLanguage: "de", tone: "Friendly", hashtags: ["#b", "#a"], ctas: [], banned: [], products: [
+  const base: BrainData = { name: "Shop", category: "Clothes", about: "We sell clothes.", audience: "", city: "Town", country: "Somewhere", delivery: [], ordersByInbox: false, website: "", hours: "", currency: "EUR", locale: "de-DE", captionLanguages: ["de", "en"], defaultLanguage: "de", tone: "Friendly", hashtags: ["#b", "#a"], ctas: [], banned: [], products: [
     { name: "Zeta", category: "Top", price: null, stock: 0, sizes: "", tags: [], description: "", promote: true },
     { name: "Alpha", category: "Dress", price: 19.5, stock: 3, sizes: "S, M", tags: ["b", "a"], description: "", promote: true },
+    { name: "Mid", category: "Top", price: 10, stock: null, sizes: "", tags: [], description: "", promote: true },
   ] };
   it("is deterministic: same data, same bytes, whatever the order", () => {
     const again = renderBrain({ ...base, products: [...base.products].reverse(), hashtags: ["#a", "#b"] });
@@ -131,6 +132,19 @@ describe("brain block", () => {
     expect(t).toMatch(/Zeta: .*out of stock/);
     expect(t.indexOf("Alpha")).toBeLessThan(t.indexOf("Zeta"));
     expect(t).toContain("German (Deutsch, de)");
+  });
+  it("stock is three-state: unknown may be promoted (never a quantity), 0 is out of stock, above 0 in stock", () => {
+    const t = renderBrain(base);
+    expect(t).toMatch(/Mid: .*stock not given \(may be promoted; never mention a quantity\)/);
+    expect(t).toMatch(/Alpha: .*in stock/);
+    expect(t).toMatch(/Zeta: .*out of stock \(do not promote\)/);
+  });
+  it("how customers buy comes only from the brain; without it, no shop, visit or pickup claims", () => {
+    expect(renderBrain(base)).toContain("How customers buy: not given (never claim a physical shop, a visit, trying on in person or a pickup)");
+    const t = renderBrain({ ...base, delivery: ["Store pickup", "Local delivery"], ordersByInbox: true, website: "https://shop.example", hours: "Mon–Sat 10:00–19:00" });
+    expect(t).toContain("How customers buy: Local delivery, Store pickup, orders by message");
+    expect(t).toContain("Website: https://shop.example");
+    expect(t).toContain("Opening hours: Mon–Sat 10:00–19:00");
   });
 });
 

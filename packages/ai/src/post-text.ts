@@ -6,6 +6,7 @@ import { auditRepo, campaignsRepo, membersRepo, postsRepo, productsRepo, withWor
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { simplePostAi, type AiFallback, type PostAi } from "@contentbee/shared/rules/captions";
+import type { CapScope } from "@contentbee/shared/rules/ai";
 import { nextStatus } from "@contentbee/shared/rules/posts";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -109,6 +110,11 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
 
 export type WriteOutcome = { postId: string; fallback: AiFallback | null; fixes: string[]; model: string; provider: string };
 
+/** With a reached cap: which one (the meter puts the scope in the error's detail). */
+export function capScopeOf(e: unknown): CapScope | null {
+  return e instanceof AiError && e.kind === "cap" && (e.opts.detail === "day" || e.opts.detail === "month" || e.opts.detail === "global") ? e.opts.detail : null;
+}
+
 /** Which failures fall back to the simple version (the job still ends "done" with the reason shown). */
 export function fallbackFor(e: unknown): AiFallback | null {
   if (!(e instanceof AiError)) return null;
@@ -144,7 +150,7 @@ export async function writePost(
     if (e instanceof AiError && e.kind === "invalid" && !e.retryable && /out of stock/.test(e.message)) throw new PostTextError(e.message);
     const fallback = fallbackFor(e);
     if (!fallback || (fallback === "unavailable" && !o.final)) throw e;
-    ai = standIn(facts, { at: rt.clock.now().toISOString(), fallback, runId: ref.runId });
+    ai = standIn(facts, { at: rt.clock.now().toISOString(), fallback, capScope: capScopeOf(e), runId: ref.runId });
   }
   await o.progress?.(80);
   await withWorkspace(rt.db, ref.workspaceId, (s) => saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via: o.via ?? "ai" }));
@@ -152,7 +158,7 @@ export async function writePost(
 }
 
 /** The simple version for a post (AI off, over budget, down or refused). */
-export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; runId?: string | null }): PostAi {
+export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; capScope?: CapScope | null; runId?: string | null }): PostAi {
   return simplePostAi(
     { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, platforms: f.platforms, defaultLanguage: f.languages[0], brandHashtags: f.brandHashtags },
     f.region,

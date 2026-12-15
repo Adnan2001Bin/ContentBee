@@ -24,6 +24,7 @@ import { useMediaQuery } from "@/lib/use-media";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import type { SequenceStep } from "@contentbee/shared/types";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 export const TYPE_ICON = { Sale: Tag, "New arrivals": Sparkles, Holiday: CalendarHeart, Giveaway: Gift, Restock: PackageCheck, "Something else": PenLine } as const;
 export const STEP_TONE: Record<SequenceStep, string> = {
@@ -170,7 +171,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
               <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Products">
                 {pickable.map((p) => {
                   const on = input.productIds.includes(p.id);
-                  const oos = p.stock <= 0;
+                  const oos = isOutOfStock(p);
                   return (
                     <li key={p.id}>
                       <button
