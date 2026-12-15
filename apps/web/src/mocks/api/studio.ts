@@ -5,6 +5,7 @@ import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/s
 import { defaultRatio, planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
+import { captionsHash, copyItem, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
@@ -44,11 +45,34 @@ function apply(p: ContentItem, d: PostDraft) {
   if (first) p.captions = { ...first.captions };
 }
 
-/** The live quality gate for every platform the post is on. */
+/** The live quality gate for every platform the post is on (A3: with the fact rules: offers, sizes, colours). */
 export function gateFor(p: ContentItem) {
   const db = getDb();
   const product = p.productId ? db.products.find((x) => x.id === p.productId) ?? null : null;
-  return sharedGate(p, { manifest: (id) => registry.manifest(id), product, workspace: db.workspace });
+  const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
+  return sharedGate(p, { manifest: (id) => registry.manifest(id), product, workspace: db.workspace, campaign: camp ? { name: camp.name, goal: camp.goal ?? "" } : null });
+}
+
+/** (A3) The demo's stand-in for the AI reviewer: code's checks (the caption's script against its language, near copies
+ *  of the other posts); the real API asks the AI reviewer too. */
+export function mockReview(p: ContentItem): PostReview {
+  const db = getDb();
+  const name = (id: PlatformId) => registry.manifest(id).name;
+  const captions = Object.fromEntries(p.platforms.map((pid) => [pid, { ...(p.versions?.[pid]?.captions ?? p.captions) }])) as Record<string, Record<string, string>>;
+  const recent = db.posts.filter((x) => x.id !== p.id && x.status !== "idea").flatMap((x) => Object.values(x.captions).filter((t): t is string => !!t?.trim()).map((text) => ({ title: x.title, text })));
+  const items: ReviewItem[] = Object.entries(captions).flatMap(([pid, byLang]) =>
+    Object.entries(byLang)
+      .filter(([, t]) => t?.trim())
+      .flatMap(([lang, text]) => {
+        const sc = scriptCheck(text, lang);
+        const cp = copyItem(text, recent);
+        return [
+          { platform: pid as PlatformId, lang, kind: "language" as const, status: sc.ok ? ("pass" as const) : ("fail" as const), note: sc.note },
+          { platform: pid as PlatformId, lang, kind: "copy" as const, ...cp },
+        ];
+      }),
+  );
+  return { by: "ai", at: new Date().toISOString(), checks: reviewChecks(items, name), items, needsPerson: items.some((i) => i.status === "fail"), reasons: reviewReasons(items, name), tries: 0, textHash: captionsHash(captions), model: "stand-in", promptVersion: "stand-in" };
 }
 
 export const studioPostApi = {
@@ -70,11 +94,23 @@ export const studioPostApi = {
       p.status = "review";
       p.changesRequested = false;
       p.issues = [];
-      p.score = Math.min(...gate.map((g) => g.score));
-      getDb().qualityChecks[p.id] = gate[0].checks.map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
+      p.review = mockReview(p);
+      p.score = Math.min(...gate.map((g) => gateScore(g.checks, p.review!)));
+      getDb().qualityChecks[p.id] = [...gate[0].checks, ...p.review.checks].map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
       addAudit(me().name, "web", `Sent “${p.title}” for approval`);
       return p;
     }),
+  /** (A3) Runs the quality gate on the saved post now (the demo's stand-in reviewer); the status doesn't change. */
+  review: (id: string) =>
+    authWrite(() => {
+      const p = findPost(id);
+      if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
+      const gate = gateFor(p);
+      p.review = mockReview(p);
+      p.score = Math.min(...gate.map((g) => gateScore(g.checks, p.review!)));
+      getDb().qualityChecks[p.id] = [...(gate[0]?.checks ?? []), ...p.review.checks].map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
+      return p;
+    }, "The check couldn't run right now. Try again in a moment."),
   /** A new post from the studio's start screen. The AI and product starts write a caption; blank starts empty. */
   create: (input: { start: "ai" | "product" | "blank"; brief?: string; productId?: string; date?: string }) =>
     authWrite(() => {
@@ -114,7 +150,7 @@ export const studioPostApi = {
       const ws = db.workspace;
       const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
       const ai = simplePostAi(
-        { title: p.title, product: product ? { name: product.name, sizes: product.sizes } : null, money, cta: ws.brand.ctas[0] ?? "", platforms: p.platforms, defaultLanguage: ws.languages.default, brandHashtags: ws.brand.hashtags },
+        { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
         ws.region,
         (pid) => registry.manifest(pid),
         { at: new Date().toISOString(), fallback: null },
@@ -123,8 +159,7 @@ export const studioPostApi = {
       p.versions = Object.fromEntries(
         p.platforms.map((pid) => {
           const v = ai.versions[pid]!;
-          const set = v.captions[ws.languages.default];
-          const captions = { ...p.captions, [ws.languages.default]: set.options[set.best].text };
+          const captions = { ...p.captions, ...Object.fromEntries(Object.entries(v.captions).map(([l, set]) => [l, set.options[set.best].text])) };
           return [pid, { captions, hashtags: v.hashtags, ratio: p.versions?.[pid]?.ratio || defaultRatio(registry.manifest(pid)) }];
         }),
       );

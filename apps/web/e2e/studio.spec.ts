@@ -94,6 +94,35 @@ test.describe("post editor", () => {
     await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   });
 
+  test("A3: the caption locks while a rewrite runs; Translate says what it did; an invented offer fails with a fix", async ({ page }) => {
+    await page.goto("/app/studio/c08");
+    const cap = page.getByRole("textbox", { name: "Caption" });
+    await expect(cap).toBeVisible();
+    await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: "Shorter" }).click();
+    // While the AI rewrites, typing would be overwritten: the caption, Save and the gate's fixes wait.
+    // (Checked in one look at the page: the mock's answer can come quickly.)
+    await page.waitForFunction(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Caption"]');
+      const save = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save");
+      const locked = document.body.innerText.includes("Locked while the AI rewrites");
+      return locked ? !!ta?.readOnly && !!save?.disabled : false;
+    });
+    await expect(page.getByText(/AI rewrote it \(shorter\)/)).toBeVisible();
+    await expect(cap).not.toHaveAttribute("readonly", "");
+
+    await page.getByRole("tablist", { name: "Caption language" }).getByRole("tab", { name: /Español/ }).click();
+    await page.getByRole("button", { name: "Translate from English" }).click();
+    await expect(page.getByText("AI translated it into Spanish.")).toBeVisible();
+
+    await page.getByRole("tablist", { name: "Caption language" }).getByRole("tab", { name: /English/ }).click();
+    await cap.fill("A light cotton tunic for warm days. 30% off this weekend only! Shop now.");
+    const gate = page.getByRole("region", { name: "Quality check" });
+    const offer = gate.getByRole("listitem").filter({ hasText: "Only offers you set" });
+    await expect(offer).toContainText("isn't an offer");
+    await offer.getByRole("button", { name: "Remove it" }).click();
+    await expect(cap).toHaveValue("A light cotton tunic for warm days. Shop now.");
+  });
+
   test("adding a platform version and moving the time to the best hour", async ({ page }) => {
     await page.goto("/app/studio/c14");
     await versions(page).getByRole("tab", { name: /Instagram/ }).click();

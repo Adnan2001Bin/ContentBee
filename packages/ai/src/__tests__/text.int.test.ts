@@ -58,8 +58,9 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
       expect(caps.en).toBe(set.options[set.best].text);
     }
     const usage = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.usageRows(s));
-    expect(usage).toHaveLength(1);
-    expect(usage[0]).toMatchObject({ task: "post.generate", status: "recorded", memberId: w.owner.id, runId: job.id });
+    // A3: the writing call and the reviewer's call, both metered on the same run.
+    expect(usage.map((u) => u.task).sort()).toEqual(["post.generate", "post.review"]);
+    for (const u of usage) expect(u).toMatchObject({ status: "recorded", memberId: w.owner.id, runId: job.id });
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
     expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", targetId: w.post.id });
     expect(w.events).toContainEqual({ type: "post.updated", postId: w.post.id });
@@ -150,10 +151,11 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     const refs = w.ai.memQueue.drain();
     expect(await runQueued(w.ai, refs)).toEqual(["done"]);
     const r = (await w.read())!;
-    expect(r.status).toBe("draft");
+    // A3: the post is on Facebook too, which isn't on Autopilot, so it goes to a person (never auto-approved).
+    expect(r.status).toBe("review");
     expect(((await w.read())!.ai as PostAi).fallback).toBeNull();
     const usage = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.usageRows(s));
-    expect(usage[0].memberId).toBeNull();
+    expect(usage.every((u) => u.memberId === null)).toBe(true);
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
     expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "autopilot", actorMemberId: null });
     // Written once: the next sweep leaves it (and never touched the later idea or the draft).

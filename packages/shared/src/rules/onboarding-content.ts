@@ -209,6 +209,8 @@ export function finishFromDraft(
         // Stock is never invented: only "Out of stock" is a number (0); anything else stays unknown (null).
         stock: p.availability === "out" ? 0 : null,
         color: p.color,
+        // A3: the colour in words the AI read (or the owner corrected) stays with the product.
+        colorName: p.ai?.colorName?.trim() ?? "",
         shape: (p.shape ?? "box") as Product["shape"],
         tags: p.tags,
         confirmedTags: p.confirmed,

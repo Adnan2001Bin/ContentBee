@@ -1,0 +1,133 @@
+/* The quality gate on a real database (A3, TEST_INFRA=1): after the text engine writes, the AI reviewer checks every
+   option; a failing version is written again with the reasons, at most twice; what is saved carries its review, score
+   and "needs a person" flag in quality_runs; Autopilot schedules a pre-written post only when the gate passes on every
+   platform (the real score, the AI reviewer's verdict) and otherwise sends it to a person with a notice. */
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { FakeClock } from "@contentbee/config";
+import { auditRepo, postsRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
+import { automationRules, workspacePlatformModes } from "@contentbee/db/schema";
+import type { PostReview } from "@contentbee/shared/rules/review";
+import { runQueued, startJob } from "../jobs";
+import { fakeCaptionAnswer } from "../agents/text";
+import { fromKeyed, toKeyed } from "../prompts/caption";
+import { prewriteSweep } from "../prewrite";
+import { FakeLlm, textOf, type FakeHandler } from "../providers/fake";
+import { fakeHandlers } from "../runtime";
+import { fakeAi } from "../testing";
+import { AiError, type LlmRequest } from "../types";
+
+const run = process.env.TEST_INFRA === "1";
+const NOW = "2026-04-06T15:00:00Z";
+
+/** The fake writer, with every option of the first `bad` calls inviting people to a shop the business never mentioned (an unbacked claim). */
+function claimingWriter(bad: number): FakeHandler {
+  let n = 0;
+  return (req: LlmRequest<unknown>) => {
+    const a = fromKeyed(fakeCaptionAnswer(req));
+    if (n++ < bad) for (const v of a.versions) for (const l of v.languages) for (const o of l.options) o.body = `${o.body} Visit our shop to try it on.`;
+    return toKeyed(a);
+  };
+}
+
+describe.skipIf(!run)("quality gate on the database (A3)", () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDatabase(inject("dbTemplate"));
+  });
+  afterAll(async () => db?.drop());
+
+  async function world(o: { bad?: number; autopilot?: string[]; minScore?: number } = {}) {
+    const ws = await makeWorkspace(db.db, { captionLanguages: ["en"], defaultLanguage: "en" });
+    const owner = await makeMember(db.db, ws.id, "owner");
+    const product = await makeProduct(db.db, ws.id, { name: "Breezy Cotton Tunic", price: 54, priceKnown: true, sizes: "S, M, L", stock: 5 });
+    const post = await makePost(db.db, ws.id, "idea", { productId: product.id, platforms: ["facebook", "instagram"], scheduledAt: new Date("2026-04-07T15:00:00Z") });
+    for (const platform of o.autopilot ?? []) await withSystem(db.db, (s) => s.tx.insert(workspacePlatformModes).values({ workspaceId: ws.id, platform, mode: "autopilot" }));
+    if (o.minScore != null) await withSystem(db.db, (s) => s.tx.insert(automationRules).values({ workspaceId: ws.id, minScore: o.minScore! }));
+    const fake = new FakeLlm({ ...fakeHandlers(), "post.generate": claimingWriter(o.bad ?? 0) });
+    const notices: { kind: string; postId?: string }[] = [];
+    const ai = fakeAi({ db: db.db, clock: new FakeClock(NOW), fake, notifier: { notify: async (_w, n) => void notices.push({ kind: n.kind, ...("postId" in n ? { postId: n.postId } : {}) }) } });
+    const ref = { workspaceId: ws.id, memberId: owner.id };
+    const read = () => withWorkspace(db.db, ws.id, (s) => postsRepo.get(s, post.id));
+    const quality = () => withWorkspace(db.db, ws.id, async (s) => (await postsRepo.latestQuality(s, [post.id])).get(post.id)!);
+    return { ws, owner, product, post, ai, fake, ref, read, quality, notices };
+  }
+
+  it("a clean version passes in one write: review by the AI stored with the run, score set, no person needed", async () => {
+    const w = await world();
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(w.fake.calls.map((c) => c.task)).toEqual(["post.generate", "post.review"]);
+    const q = await w.quality();
+    const review = q.review as PostReview;
+    expect(review).toMatchObject({ by: "ai", needsPerson: false, tries: 1, promptVersion: "review-1" });
+    expect(q.needsPerson).toBe(false);
+    const r = (await w.read())!;
+    expect(r.status).toBe("draft");
+    expect(r.score).toBe(q.score);
+  });
+
+  it("a failing version is written again with the reasons (as data); the second one passes", async () => {
+    const w = await world({ bad: 1 });
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(w.fake.calls.map((c) => c.task)).toEqual(["post.generate", "post.review", "post.generate", "post.review"]);
+    const second = w.fake.calls[2].req;
+    expect(second.input.some((p) => "untrusted" in p && p.source === "the quality reviewer's reasons")).toBe(true);
+    expect(textOf(w.fake.calls[0].req)).not.toContain("quality reviewer");
+    const review = (await w.quality()).review as PostReview;
+    expect(review).toMatchObject({ by: "ai", needsPerson: false, tries: 2 });
+    const r = (await w.read())!;
+    for (const v of r.versions) expect((v.captions as Record<string, string>).en).not.toMatch(/visit our shop/i);
+  });
+
+  it("regenerates at most twice: three failing writes keep the last version and flag it for a person", async () => {
+    const w = await world({ bad: 5 });
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(w.fake.calls.filter((c) => c.task === "post.generate")).toHaveLength(3);
+    const q = await w.quality();
+    expect(q.needsPerson).toBe(true);
+    expect(q.review as PostReview).toMatchObject({ by: "ai", needsPerson: true, tries: 3 });
+    expect((q.review as PostReview).reasons.join(" ")).toMatch(/business info/i);
+    // A person's own job (not Autopilot): it stays a draft, no notice.
+    expect((await w.read())!.status).toBe("draft");
+    expect(w.notices).toEqual([]);
+  });
+
+  it("Autopilot schedules a pre-written post when the gate passes on every platform (approval row, audit as Autopilot)", async () => {
+    const w = await world({ autopilot: ["facebook", "instagram"], minScore: 60 });
+    expect((await prewriteSweep(w.ai, db.db)).started).toBe(1);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect(r.status).toBe("scheduled");
+    const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
+    expect(audit.find((a) => a.action === "post.auto_approved")).toMatchObject({ via: "autopilot", actorMemberId: null });
+    expect(w.notices).toEqual([]);
+  });
+
+  it("Autopilot holds AI text the reviewer failed (even with a low minimum score) and tells the approvers", async () => {
+    const w = await world({ bad: 5, autopilot: ["facebook", "instagram"], minScore: 0 });
+    await prewriteSweep(w.ai, db.db);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect(r.status).toBe("review");
+    expect(w.notices).toEqual([{ kind: "approval_waiting", postId: w.post.id }]);
+    const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
+    expect(audit.find((a) => a.action === "post.submitted")?.detail).toMatchObject({ what: expect.stringMatching(/Needs a person/) });
+  });
+
+  it("when the reviewer is down, AI text is never auto-approved: it waits for a person with code's checks only", async () => {
+    const w = await world({ autopilot: ["facebook", "instagram"], minScore: 0 });
+    w.fake.on("post.review", () => {
+      throw new AiError("unavailable", "The AI service is busy.");
+    });
+    await prewriteSweep(w.ai, db.db);
+    const states = await runQueued(w.ai, w.ai.memQueue.drain());
+    expect(states).toEqual(["done"]);
+    const q = await w.quality();
+    expect(q.review as PostReview).toMatchObject({ by: "rules" });
+    expect((await w.read())!.status).toBe("review");
+    expect(w.notices).toEqual([{ kind: "approval_waiting", postId: w.post.id }]);
+  });
+});

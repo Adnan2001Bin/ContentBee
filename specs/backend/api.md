@@ -252,3 +252,10 @@ Without a Meta app configured, both webhooks answer `404`. `GET /v1/public/media
 | `POST /v1/posts/:id/generate` (`posts.generate`) | edit | `{ brief? }` → **202** with the job (`post.generate`): captions for every platform version and caption language, 3 options each, saved in `posts.ai` (`ContentItem.ai`). 30 a minute. AI off → an already finished job with the simple version. Out-of-stock product → `invalid`; locked post → `conflict`. |
 | `POST /v1/posts/:id/use-option` (`posts.useOption`) | edit | `{ platform, lang, index }` → the post with that option in that platform's caption. A missing option is `invalid`. |
 The contract's `accepted: true` makes a route answer 202 (schema registered for 202).
+
+### A3 additions: the quality gate with the AI reviewer
+| Route | Access | Notes |
+|---|---|---|
+| `POST /v1/posts/:id/review` (`posts.review`) | edit | Runs the gate on the saved post now (hard rules, fact rules, AI reviewer; code's checks only when the AI is off, over budget or down), stores the run, answers the post. The status doesn't change; the score doesn't bump the version. 30 a minute; 20 s at most. Published/publishing post → `conflict`. |
+
+Changed: `posts.submit` refuses hard-rule and fact-rule failures (an offer the business never set, a size the product doesn't have) as before (`invalid` with `version`); the AI reviewer never refuses a person's submit, it sets `review.needsPerson` with reasons. Autopilot (submit and the pre-write) schedules only when every platform passes the rules with the real score, the review doesn't need a person, and AI text was checked by the AI reviewer. `ContentItem.review` (`PostReviewSchema`: `by ai|rules, checks, items, needsPerson, reasons, tries, textHash, model, promptVersion, unavailable, capScope`) comes from the latest quality run. `Product.colorName` (optional) is the colour the AI read, in words.

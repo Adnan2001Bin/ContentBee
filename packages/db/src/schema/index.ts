@@ -410,6 +410,8 @@ export const products = pgTable(
     /** null = unknown (the owner hasn't said; counts as available), above 0 = in stock, 0 = out of stock. Never guessed. */
     stock: integer(),
     color: text().notNull().default(""),
+    /** (A3) The colour in words ("mid blue"), read from the photo or typed by the owner. */
+    colorName: text().notNull().default(""),
     shape: text().notNull().default(""),
     tags: text().array().notNull().default(sql`'{}'::text[]`),
     confirmedTags: text().array().notNull().default(sql`'{}'::text[]`),
@@ -685,6 +687,10 @@ export const qualityRuns = pgTable(
     score: smallint(),
     checks: jsonb().notNull().default([]),
     blocking: boolean().notNull().default(false),
+    /** (A3) A person must look before it goes out (Autopilot never publishes it). */
+    needsPerson: boolean().notNull().default(false),
+    /** (A3) The AI reviewer's review (shared/rules/review.ts PostReview); null for runs before A3. */
+    review: jsonb(),
   },
   (t) => [index("quality_runs_ws_post_idx").on(t.workspaceId, t.postId, t.ranAt.desc()), postFk("quality_runs_post_fk", t.workspaceId, t.postId).onDelete("cascade"), workspacePolicy()],
 );

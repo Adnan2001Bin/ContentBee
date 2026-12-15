@@ -8,6 +8,7 @@ import { holidaysBetween } from "../markets/holidays";
 import { bestHour, daysBetween, mondayIndex, proposeSequence, type CampaignType, type ProposedPost } from "./campaign-plan";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
+import { factContext } from "./facts";
 import { addDays, weekDates } from "./region";
 import { versionFor } from "./studio";
 import { isOutOfStock, promotable } from "./brand-kit";
@@ -270,14 +271,15 @@ export const photoOf = (media?: { width?: number; height?: number }[]) => {
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media">,
-  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand"> },
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"] },
+  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
+  const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null);
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }

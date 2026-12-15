@@ -4,8 +4,9 @@
 import type { PlatformManifest } from "../platforms/types";
 import type { QualityCheck } from "../types";
 import { formatMoney } from "./format";
+import { factChecks, type FactContext } from "./facts";
 
-export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio";
+export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -56,6 +57,8 @@ export type GateInput = {
   region: { currency: string; locale: string };
   banned: string[];
   tone: string;
+  /** (A3) What backs offers, sizes and colours (product and campaign): with it the fact rules run too. */
+  facts?: FactContext;
 };
 
 const ratioValue = (r: string) => {
@@ -96,6 +99,7 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   const longest = Math.max(0, ...Object.values(i.captions).map((c) => captionLength(c, i.hashtags)));
   out.push(longest <= max ? { label: `Caption length ${longest.toLocaleString(i.region.locale)} / ${max.toLocaleString(i.region.locale)}`, status: "pass" }
     : { label: `Caption length ${longest.toLocaleString(i.region.locale)} / ${max.toLocaleString(i.region.locale)}`, status: "fail", note: `Too long for ${i.manifest.name}`, fix: "trim", fixLabel: "Make it shorter" });
+  if (i.facts) out.push(...factChecks(i.captions, i.facts));
   const hit = bannedHit(all, i.banned);
   out.push(hit ? { label: "No banned words", status: "fail", note: `“${hit.text}” is on your banned list`, fix: "banned", fixLabel: "Remove it" } : { label: "No banned words", status: "pass" });
   out.push(hit ? { label: `Tone: ${i.tone.toLowerCase()}`, status: "warn", note: "Sounds pushy" } : { label: `Tone: ${i.tone.toLowerCase()}`, status: "pass" });

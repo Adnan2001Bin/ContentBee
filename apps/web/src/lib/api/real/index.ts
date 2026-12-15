@@ -378,6 +378,8 @@ const posts: Posts = {
     return seen(await wcall<ContentItem>("posts.get", { params: { id } }));
   },
   useOption: async (id, input) => seen(await wcall<ContentItem>("posts.useOption", { params: { id }, body: input })),
+  /** (A3) The quality gate with the AI reviewer, on the saved post (the score doesn't count as an edit). */
+  review: async (id) => seen(await wcall<ContentItem>("posts.review", { params: { id }, body: {} })),
   /** The server saves the new image seed, which counts as one edit: the next save expects that version. If another tab
    *  wrote in between, the server is further ahead and the save still gets its conflict. */
   newImage: async (id) => {

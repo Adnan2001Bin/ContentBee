@@ -12,7 +12,8 @@ import { AiError, type AiTask, type Usage } from "./types";
 export type Caps = { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
 
 /** Telegram (the bot) and the live events bus, both optional. */
-export type AiNotifier = { notify(workspaceId: string, notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string }): Promise<void> };
+/** Notices the AI layer sends (the engine's Notifier: in-app + Telegram). A3: a post Autopilot held for a person. */
+export type AiNotifier = { notify(workspaceId: string, notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string } | { kind: "approval_waiting"; postId: string }): Promise<void> };
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };
 
 export type MeterDeps = { db: Db; clock: Clock; caps: Caps; notifier?: AiNotifier | null; events?: AiEvents | null };

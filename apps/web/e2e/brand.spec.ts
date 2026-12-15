@@ -72,6 +72,8 @@ test.describe("business brain", () => {
     await expect(sheet.getByText("The AI filled this in from your photo.")).toBeVisible();
     await expect(sheet.getByLabel("Name", { exact: true })).not.toHaveValue("");
     const name = await sheet.getByLabel("Name", { exact: true }).inputValue();
+    // A3 fix: the colour the AI read is shown in words (never a tag such as the material).
+    await expect(sheet.getByText(/^(Soft peach|Mid blue|Mustard yellow)$/)).toBeVisible();
     await sheet.getByRole("button", { name: "Add product" }).click();
     await expect(sheet.getByText("Please type the price. We never guess it.")).toBeVisible();
     await sheet.getByLabel(/^Price/).fill("39");

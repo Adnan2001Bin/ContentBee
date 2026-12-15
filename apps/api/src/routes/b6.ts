@@ -82,6 +82,7 @@ export function b6Handlers(d: ServiceDeps): Handlers {
       }
     },
     "posts.useOption": (ctx, { params, body }) => posts.useOption(d, ws(ctx), params.id, body as In<typeof UseOptionInputSchema>),
+    "posts.review": (ctx, { params }) => posts.review(d, ws(ctx), params.id),
 
     "campaigns.list": (ctx) => planning.listCampaigns(d, ws(ctx)),
     "campaigns.get": (ctx, { params }) => planning.getCampaign(d, ws(ctx), params.id),

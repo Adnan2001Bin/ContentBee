@@ -3,7 +3,7 @@
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
    reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, OctagonAlert, PenLine, Send, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -235,6 +235,10 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       </div>
       {(p.changesRequested || p.issues?.length) ? (
         <Alert tone="danger" icon={<OctagonAlert />} className="mx-5 mt-4"><b>Changes asked for:</b> {p.issues?.length ? p.issues.join(" · ") : "see the notes in the editor"}.</Alert>
+      ) : null}
+      {/* A3: the quality gate's AI reviewer asks a person to look (Autopilot held it). */}
+      {p.review?.needsPerson ? (
+        <Alert tone="warn" icon={<ShieldAlert />} className="mx-5 mt-4"><b>Needs a person:</b> {p.review.reasons.slice(0, 3).join(" ")}</Alert>
       ) : null}
 
       <div className="grid gap-5 p-5 xl:grid-cols-[1fr_280px]">

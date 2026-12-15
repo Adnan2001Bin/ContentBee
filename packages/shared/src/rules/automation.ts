@@ -2,6 +2,7 @@
    the approvals inbox and later the backend agree. Topic matching is a simple keyword stand-in for the AI check. */
 import type { AutomationRules, ContentItem, PublishMode } from "../types";
 import type { PlatformId } from "../platforms/types";
+import { needsPersonText, type PostReview } from "./review";
 
 export type Decision = { auto: boolean; reason: string };
 
@@ -23,8 +24,14 @@ export function topicHit(text: string, topics: string[]): string | null {
 
 const FORMAT_NAME: Record<string, string> = { text: "Text posts", image: "Images", carousel: "Carousels", reel: "Reels", story: "Stories", video: "Videos" };
 
+/** The post as Autopilot sees it. (A3) `review` is the stored gate review; `ai` tells whether the words are AI text. */
+export type AutopilotPost = Pick<ContentItem, "format" | "score" | "title" | "captions" | "step"> & {
+  review?: Pick<PostReview, "needsPerson" | "reasons" | "by"> | null;
+  ai?: { fallback: unknown } | null;
+};
+
 export function autopilotDecision(
-  post: Pick<ContentItem, "format" | "score" | "title" | "captions" | "step">,
+  post: AutopilotPost,
   platform: { id: PlatformId; name: string },
   mode: PublishMode | undefined,
   rules: Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk">,
@@ -33,6 +40,10 @@ export function autopilotDecision(
   if (!rules.formats[post.format]) return { auto: false, reason: `${FORMAT_NAME[post.format] ?? post.format} always come to you` };
   if (post.score == null) return { auto: false, reason: "Not checked yet" };
   if (post.score < rules.minScore) return { auto: false, reason: `Quality ${post.score} is below your minimum (${rules.minScore})` };
+  // A3: a person must look when the gate says so, and AI text only goes out by itself once the AI reviewer passed it.
+  const person = needsPersonText(post.review);
+  if (person) return { auto: false, reason: person };
+  if (post.ai && !post.ai.fallback && post.review?.by !== "ai") return { auto: false, reason: "The AI reviewer hasn't checked this AI text yet" };
   const topic = topicHit(`${post.title} ${Object.values(post.captions).join(" ")} ${post.step === "Launch" ? "launch" : ""}`, rules.alwaysAsk);
   if (topic) return { auto: false, reason: `About “${topic}”` };
   return { auto: true, reason: "Passes your rules" };
@@ -40,7 +51,7 @@ export function autopilotDecision(
 
 /** How the coming posts would go under these rules: per post and platform, with the daily cap applied. */
 export function projectWeek(
-  posts: Pick<ContentItem, "id" | "format" | "score" | "title" | "captions" | "step" | "platforms" | "scheduledAt" | "status">[],
+  posts: (AutopilotPost & Pick<ContentItem, "id" | "platforms" | "scheduledAt" | "status">)[],
   platforms: { id: PlatformId; name: string }[],
   modes: Partial<Record<PlatformId, PublishMode>>,
   rules: AutomationRules,

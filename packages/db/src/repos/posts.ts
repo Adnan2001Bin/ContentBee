@@ -86,6 +86,12 @@ export async function update(s: ScopedTx, id: string, patch: PostPatch, expected
   return row ?? null;
 }
 
+/** (A3) The quality gate's score, which is derived from the words: it doesn't count as an edit (no version bump), so a
+ *  review that finishes while someone edits doesn't make their tab stale. */
+export async function setScore(s: ScopedTx, id: string, score: number | null): Promise<void> {
+  await s.tx.update(posts).set({ score }).where(and(mine(s, id), isNull(posts.deletedAt)));
+}
+
 /** The post's platforms are its version rows: replaces them all, in order (position 0 = the first version). */
 export async function setVersions(s: ScopedTx, postId: string, versions: VersionInput[]): Promise<void> {
   await s.tx.delete(postVersions).where(and(eq(postVersions.workspaceId, s.workspaceId), eq(postVersions.postId, postId)));
@@ -156,7 +162,7 @@ export async function latestQuality(s: ScopedTx, postIds: string[]): Promise<Map
   return out;
 }
 
-export async function addQuality(s: ScopedTx, run: { postId: string; ranAt: Date; score: number | null; checks: unknown; blocking: boolean }, id: string = uuidv7()): Promise<void> {
+export async function addQuality(s: ScopedTx, run: { postId: string; ranAt: Date; score: number | null; checks: unknown; blocking: boolean; needsPerson?: boolean; review?: unknown }, id: string = uuidv7()): Promise<void> {
   await s.tx.insert(qualityRuns).values({ ...run, id, workspaceId: s.workspaceId });
 }
 

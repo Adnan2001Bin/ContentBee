@@ -1,4 +1,5 @@
 import type { Language, LanguageCode } from "./types";
+import { languageFacts, type LanguageFacts } from "./language-facts";
 
 /* Language registry. First release: interface in English only; captions in 8 languages (Bangla added 2026-12-12).
    Languages that need their own script, fonts or right-to-left layout come with a market pack. */
@@ -34,5 +35,9 @@ export const languages = {
   },
   has(code: LanguageCode): boolean {
     return LANGUAGES.some((x) => x.code === code);
+  },
+  /** (A3) The words the fact rules look for in this language (offers, colours), or null when it has none yet. */
+  facts(code: LanguageCode): LanguageFacts | null {
+    return languageFacts(code);
   },
 };

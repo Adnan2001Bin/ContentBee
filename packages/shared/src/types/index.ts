@@ -6,6 +6,7 @@ import type { Format, PlatformId } from "../platforms/types";
 import type { BrandColor } from "../rules/brand-colors";
 import type { Availability, ProductAi } from "../rules/product-ai";
 import type { PostAi } from "../rules/captions";
+import type { PostReview } from "../rules/review";
 
 export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
 export type DateOnly = string; // "YYYY-MM-DD"
@@ -98,6 +99,8 @@ export type Product = {
    *  = in stock, 0 = out of stock (never promoted). ContentBee never invents a stock number. */
   stock: number | null;
   color: string;
+  /** (A3) The colour in words ("mid blue"), as the AI read it from the photo or the owner typed it. */
+  colorName?: string;
   shape: ProductShape;
   tags: string[];
   /** Tags the owner confirmed (the rest are AI suggestions). */
@@ -202,6 +205,8 @@ export type ContentItem = {
   version?: number;
   /** (A2) The text engine's caption options for this post (per platform and language), when it wrote them. */
   ai?: PostAi;
+  /** (A3) The quality gate's latest review: the AI reviewer's checks, "needs a person" and why. */
+  review?: PostReview;
 };
 
 export type PostVersion = { captions: Captions; hashtags: string[]; ratio: string };

@@ -36,7 +36,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     const clock = new FakeClock(NOW);
     const events: LiveEvent[] = [];
     const notices: { scope: string; level: number }[] = [];
-    const ai = fakeAi({ db: db.db, clock, caps: { ...caps }, events: { emit: async (_w, e) => void events.push(e) }, notifier: { notify: async (_w, n) => void notices.push({ scope: n.scope, level: n.level }) } });
+    const ai = fakeAi({ db: db.db, clock, caps: { ...caps }, events: { emit: async (_w, e) => void events.push(e) }, notifier: { notify: async (_w, n) => void (n.kind === "ai_budget" && notices.push({ scope: n.scope, level: n.level })) } });
     const ref = { workspaceId: ws.id, memberId: owner.id };
     const rows = () => withWorkspace(db.db, ws.id, (s) => aiRepo.usageRows(s));
     return { ws, owner, clock, ai, ref, events, notices, rows };
@@ -75,7 +75,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
   it("80% sends one notice; the next call past it doesn't send another", async () => {
     const w = await world();
     const est = 2000; // micros
-    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void w.notices.push({ scope: n.scope, level: n.level }) } });
+    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void (n.kind === "ai_budget" && w.notices.push({ scope: n.scope, level: n.level })) } });
     const usage = { inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, searches: 0, images: 0, renders: 0, costMicros: 8_500 };
     const id = await meter.reserve(w.ref, "photo.read", "fake", "fake-fast", est);
     await meter.record(w.ref, id, "fake-fast", usage);
@@ -86,7 +86,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
 
   it("80% also goes out when a reservation's worst case crosses it, before recorded spend does (never 100% from an estimate)", async () => {
     const w = await world();
-    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void w.notices.push({ scope: n.scope, level: n.level }) } });
+    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void (n.kind === "ai_budget" && w.notices.push({ scope: n.scope, level: n.level })) } });
     const usage = { inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, searches: 0, images: 0, renders: 0, costMicros: 500 };
     // The worst case (8,500 of 10,000) crosses 80% the moment it is held.
     const id = await meter.reserve(w.ref, "post.generate", "fake", "fake-writer", 8_500);
@@ -101,7 +101,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
 
   it("80% from recorded spend when every reservation stayed under it", async () => {
     const w = await world();
-    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void w.notices.push({ scope: n.scope, level: n.level }) } });
+    const meter = new Meter({ db: db.db, clock: w.clock, caps: { monthlyUsd: 0.01, dailyUsd: 3, globalMonthlyUsd: 30 }, notifier: { notify: async (_w, n) => void (n.kind === "ai_budget" && w.notices.push({ scope: n.scope, level: n.level })) } });
     const id = await meter.reserve(w.ref, "photo.read", "fake", "fake-fast", 1_000);
     expect(w.notices).toEqual([]);
     await meter.record(w.ref, id, "fake-fast", { inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, searches: 0, images: 0, renders: 0, costMicros: 8_200 });
@@ -236,7 +236,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     expect(msg).toMatch(/permission denied/);
   });
 
-  it("the fake's handlers cover the A1 and A2 tasks", () => {
-    expect(Object.keys(fakeHandlers()).sort()).toEqual(["photo.read", "post.generate", "post.rewrite", "website.read"]);
+  it("the fake's handlers cover the A1, A2 and A3 tasks", () => {
+    expect(Object.keys(fakeHandlers()).sort()).toEqual(["photo.read", "post.generate", "post.review", "post.rewrite", "website.read"]);
   });
 });

@@ -75,9 +75,9 @@ export function PhonePreview({
 const ICON = { pass: Check, warn: AlertTriangle, fail: CircleX };
 const TONE = { pass: "bg-ok-tint text-ok-ink", warn: "bg-warn-tint text-warn-ink", fail: "bg-danger-tint text-danger-ink" };
 
-export function GateList({ checks, onFix, disabled }: { checks: GateCheck[]; onFix: (f: Fix) => void; disabled?: boolean }) {
+export function GateList({ checks, onFix, disabled, label = "Checks" }: { checks: GateCheck[]; onFix: (f: Fix) => void; disabled?: boolean; label?: string }) {
   return (
-    <ul className="flex flex-col divide-y divide-line" aria-label="Checks">
+    <ul className="flex flex-col divide-y divide-line" aria-label={label}>
       {checks.map((c) => {
         const I = ICON[c.status];
         return (

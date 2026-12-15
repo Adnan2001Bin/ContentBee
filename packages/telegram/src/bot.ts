@@ -14,6 +14,7 @@ import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
 import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
+import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { TelegramError, type BotClient, type Photo } from "./client";
 import { keyboard, textWithLink } from "./render";
@@ -161,7 +162,10 @@ export class Bot implements Notifier {
     if (!post) return null;
     const when = post.scheduledAt ? p.fmt.when(instantToWallTime(post.scheduledAt, p.tz)) : "no time yet";
     const platforms = post.versions.map((v) => v.platform);
-    const text = line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`;
+    // A3: the same gate as the app; when a person must look, the preview says why.
+    const run = (await postsRepo.latestQuality(p.s, [postId])).get(postId);
+    const person = needsPersonText(run?.review as PostReview | null);
+    const text = (line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`) + (person ? `\n⚠️ ${person}` : "");
     const caption = ((post.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
     const { photo, mediaId } = await this.photoOf(p.s, postId);
     return this.say(p, chat, { kind: "preview", text, postId, buttons: APPROVE_BUTTONS, imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}`.trim(), ...(photo ? { photo } : {}) });

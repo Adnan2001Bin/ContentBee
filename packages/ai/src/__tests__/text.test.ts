@@ -73,9 +73,13 @@ describe("writeCaptions on FakeLlm", () => {
     expect(r.versions.facebook!.captions.en.options[0].text).not.toContain("$19");
     expect(r.fixes).toContain("A wrong price was corrected.");
     // The answer had only Facebook in English: Instagram reuses its options (checked against Instagram's limits) and
-    // Bangla, missing, is left empty for the person (never a word-for-word copy of the English).
+    // Bangla, missing, gets the simple version in Bangla (A3 fix: no caption language is left empty), never a
+    // word-for-word copy of the English.
     expect(r.versions.instagram!.captions.en.options.length).toBeGreaterThan(0);
-    expect(r.versions.facebook!.captions.bn.options).toEqual([]);
+    const bn = r.versions.facebook!.captions.bn.options;
+    expect(bn.length).toBeGreaterThan(0);
+    expect(bn.map((o) => o.text)).not.toContain(r.versions.facebook!.captions.en.options[0].text);
+    expect(r.fixes.some((f) => /Bangla|Bengali/.test(f))).toBe(true);
   });
 
   it("an empty answer for the default language falls back to the simple caption from the facts", () => {

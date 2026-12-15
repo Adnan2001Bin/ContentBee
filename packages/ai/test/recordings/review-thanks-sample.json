@@ -1,0 +1,71 @@
+{
+  "key": "post.review@review-1:04dc35d62710d6f4769c5d46",
+  "task": "post.review",
+  "promptVersion": "review-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "captions": {
+      "c1": {
+        "angle": {
+          "reason": "This caption is a product sale, not a thank-you for 1,000 followers.",
+          "status": "fail"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "The caption is terse and sales-like rather than friendly.",
+          "status": "warn"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c2": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [
+            "every message means a lot"
+          ],
+          "reason": "It implies followers have sent messages, which the facts do not mention.",
+          "status": "fail"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      }
+    }
+  },
+  "usage": {
+    "inputTokens": 341,
+    "cachedTokens": 1910,
+    "cacheWriteTokens": 0,
+    "outputTokens": 642,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 375
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T18:48:21.452Z"
+}

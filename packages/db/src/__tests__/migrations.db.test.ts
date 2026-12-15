@@ -36,7 +36,9 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0009_quality_review"]);
+    for (const [t, col] of [["quality_runs", "review"], ["quality_runs", "needs_person"], ["products", "color_name"]]) expect((await c.query("select 1 from information_schema.columns where table_name = $1 and column_name = $2", [t, col])).rowCount, col).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0008_products_stock_unknown"]);
     expect((await c.query("select is_nullable, column_default from information_schema.columns where table_name = 'products' and column_name = 'stock'")).rows[0]).toEqual({ is_nullable: "NO", column_default: "0" });
     expect(await migrateDown(db.url, 1)).toEqual(["0007_posts_ai"]);

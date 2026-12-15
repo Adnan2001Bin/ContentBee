@@ -205,6 +205,7 @@ export const ProductSchema = z.object({
   sizes: z.string(),
   stock: z.number().int().nullable(),
   color: z.string(),
+  colorName: z.string().optional(),
   shape: z.string(),
   tags: z.array(z.string()),
   confirmedTags: z.array(z.string()).optional(),
@@ -224,6 +225,8 @@ const ProductFields = z.object({
   sizes: z.string().max(200),
   stock: z.number().int().min(0).max(1_000_000).nullable(),
   color: z.string().max(20),
+  /** The colour in words ("mid blue"), as the AI read it from the photo or the owner typed it. */
+  colorName: z.string().max(60),
   shape: z.string().max(40),
   tags: z.array(z.string().max(60)).max(30),
   confirmedTags: z.array(z.string().max(60)).max(30),
@@ -237,7 +240,7 @@ const ProductFields = z.object({
   images: z.array(z.uuid()).max(MAX_PRODUCT_IMAGES),
 });
 /** A new product. Photos upload as media first; here they are only ids. */
-export const ProductInputSchema = ProductFields.partial({ confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, images: true }).strict();
+export const ProductInputSchema = ProductFields.partial({ colorName: true, confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, images: true }).strict();
 export const ProductPatchSchema = ProductFields.partial().strict();
 export const AnalysePhotoInputSchema = z.object({ n: z.number().int().min(0).max(1000).default(0), mediaId: z.uuid().optional() }).strict();
 /** What a photo suggests. From the AI (A1): never a price, stock, sizes (always "") or SKU; `material` is a guess
@@ -457,6 +460,23 @@ export const PostAiSchema = z.object({
   versions: z.partialRecord(PlatformIdSchema, z.object({ hashtags: z.array(z.string()), captions: z.record(z.string(), CaptionSetSchema) })),
 });
 
+const ReviewStatus = z.enum(["pass", "warn", "fail"]);
+/** (A3) The quality gate's review: the AI reviewer's checks, the "needs a person" flag and why. */
+export const PostReviewSchema = z.object({
+  by: z.enum(["ai", "rules"]),
+  at: z.string(),
+  checks: z.array(z.object({ label: z.string(), status: ReviewStatus, note: z.string().optional() })),
+  items: z.array(z.object({ platform: PlatformIdSchema, lang: z.string(), kind: z.enum(["angle", "claims", "tone", "safety", "language", "copy"]), status: ReviewStatus, note: z.string() })),
+  needsPerson: z.boolean(),
+  reasons: z.array(z.string()),
+  tries: z.number().int(),
+  textHash: z.string(),
+  model: z.string().optional(),
+  promptVersion: z.string().optional(),
+  unavailable: z.enum(["off", "cap", "unavailable", "refused", "failed"]).nullable().optional(),
+  capScope: z.enum(["day", "month", "global"]).nullable().optional(),
+});
+
 export const ContentItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -482,6 +502,7 @@ export const ContentItemSchema = z.object({
   metrics: MetricsSchema.nullable(),
   version: z.number().int().optional(),
   ai: PostAiSchema.optional(),
+  review: PostReviewSchema.optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */

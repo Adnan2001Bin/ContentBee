@@ -20,7 +20,7 @@ import { qk } from "@/lib/api/hooks";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
-import { MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
+import { colorName as colorWord, MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
 import { postArt, productArt } from "@/lib/product-art";
 import { useMediaQuery } from "@/lib/use-media";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -71,8 +71,9 @@ function ProductForm({
     mutationFn: (mediaId?: string) => api.products.analysePhoto(shot.current++, mediaId),
     // Only product fields go into the draft (the AI's notes, like how sure it is, are not saved). Never a price or stock.
     onSuccess: (s) => {
-      const { name, category, sizes, color, shape, tags, description } = s as typeof s & { description?: string };
-      setD((x) => ({ ...x, name: x.name || name, category: x.category || category, sizes: x.sizes || sizes, color, shape, tags, confirmedTags: [], ...(description && !x.description ? { description } : {}) }));
+      const { name, category, sizes, color, shape, tags, description, colorName } = s as typeof s & { description?: string; colorName?: string };
+      // The colour the AI read in words ("mid blue") is kept and shown (A3 fix: it showed a tag instead).
+      setD((x) => ({ ...x, name: x.name || name, category: x.category || category, sizes: x.sizes || sizes, color, colorName: colorName?.trim() || colorWord(color), shape, tags, confirmedTags: [], ...(description && !x.description ? { description } : {}) }));
       if ((s as { unsure?: boolean }).unsure) toast("We weren't sure about this photo. Please check the details.");
     },
     onError: (e) => toast.error(e.message),
@@ -296,7 +297,7 @@ function ProductForm({
             <div className="mb-2 text-sm font-semibold">Colour</div>
             <div className="flex items-center gap-2.5 text-sm">
               <span className="size-7 rounded-lg shadow-[inset_0_0_0_1px_rgb(0_0_0/.1)]" style={{ background: d.color }} aria-hidden />
-              {d.tags[1] ?? d.tags[0] ?? d.color}
+              <span>{d.colorName?.trim() || colorWord(d.color)}</span>
               <span className="ml-auto inline-flex items-center gap-1 rounded-xs bg-ai-tint px-2 py-1 text-[11px] font-bold tracking-[.04em] text-ai-ink uppercase"><Sparkles className="size-3" aria-hidden />Detected</span>
             </div>
           </div>

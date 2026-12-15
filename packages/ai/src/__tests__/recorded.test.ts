@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
-import { BRAIN, POST_FACTS } from "./text-fixtures";
+import { BRAIN, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
+import { reviewTexts } from "../agents/reviewer";
+import { reviewOptions } from "../post-text";
 import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
 
@@ -56,5 +58,26 @@ describe("text agent on recorded answers", () => {
     const en = r.versions.facebook!.captions.en;
     const t = await editCaption({ provider, meter }, ref, { kind: "translate", text: "", source: en.options[en.best].text, lang: "bn", max: registry.manifest("instagram").text.maxCaption, facts: POST_FACTS }, BRAIN);
     expect(t.text).toMatch(/\p{Script=Bengali}/u);
+  });
+});
+
+/* A3: the reviewer replays real answers recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5, review-1,
+   2026-12-16). Code decides on them like in production. */
+describe("AI reviewer on recorded answers", () => {
+  const provider = new RecordedLlm(loadRecordings(DIR));
+  const ref = { workspaceId: "w", memberId: null };
+  it("the sample: the clean caption passes; customers' photos and 'out in the world' are unbacked claims; Bangla in English fails", async () => {
+    const r = await reviewTexts({ provider, meter }, ref, POST_FACTS, REVIEW_TARGETS, BRAIN);
+    const kind = (key: string, k: string) => r.items.get(key)!.find((i) => i.kind === k)!;
+    expect(r.items.get("clean")!.some((i) => i.status === "fail")).toBe(false);
+    expect(kind("photos", "claims")).toMatchObject({ status: "fail", note: expect.stringContaining("seeing your photos") });
+    expect(kind("world", "claims")).toMatchObject({ status: "fail", note: expect.stringContaining("out in the world") });
+    expect(kind("wrongLang", "language").status).toBe("fail");
+  });
+  it("a thank-you post: no option passes, so code picks the one that fits the angle and asks a person", async () => {
+    const r = await reviewOptions({ provider, meter }, ref, THANKS_FACTS, THANKS_WRITTEN, { brain: BRAIN, recent: [] }, { now: REVIEW_NOW, tries: 1 });
+    expect(r.versions.facebook!.captions.en.best).toBe(1);
+    expect(r.review).toMatchObject({ by: "ai", needsPerson: true });
+    expect(r.review.reasons.join(" ")).toMatch(/every message means a lot/);
   });
 });

@@ -4,7 +4,7 @@
    Limits come from each platform's manifest; prices and times from the workspace region. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, Check, Clapperboard, CloudCheck, Languages, Lock, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
+  ArrowLeft, Check, Clapperboard, CloudCheck, Languages, Lock, ShieldAlert, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
   Smartphone, Sparkles, SunMoon, Undo2, Upload,
 } from "lucide-react";
 import { cn } from "cn";
@@ -42,6 +42,8 @@ import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/type
 import { MediaPicker } from "./media-picker";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
+import { factContext, removeFactSentences } from "@contentbee/shared/rules/facts";
+import { gateScore, needsPersonText, reviewFresh, reviewUnavailableText } from "@contentbee/shared/rules/review";
 import { WriteButton } from "@/components/ui/write-button";
 import { useWritingProgress } from "@/lib/writing";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
@@ -109,7 +111,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [date, setDate] = useState(p.scheduledAt.slice(0, 10));
   const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
   /** `simple`: the rewrite used the rule-based version instead of the AI (and why), so it isn't called an AI rewrite. */
-  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; simple?: string | null } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; kind?: RewriteKind; simple?: string | null } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
   const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
   const [slide, setSlide] = useState(0);
@@ -128,11 +130,15 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const setV = (pid: PlatformId, fn: (x: PostVersion) => PostVersion) => { setVersions((all) => ({ ...all, [pid]: fn(all[pid]!) })); touch(); };
   const setCap = (text: string, l = lang, pid = plat) => setV(pid, (x) => ({ ...x, captions: { ...x.captions, [l]: text } }));
 
+  // A3: the fact rules (offers, sizes, colours) run with the hard rules; the AI reviewer's checks count while the
+  // captions are the ones it checked (saved and unchanged).
+  const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step);
+  const review = p.review && reviewFresh(p.review, Object.fromEntries(included.map((pid) => [pid, versions[pid]!.captions]))) ? p.review : null;
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone });
-    return { pid, checks, score: qualityScore(checks) };
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts });
+    return { pid, checks, score: review ? gateScore(checks, review) : qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];
   const curFails = curGate?.checks.filter((c) => c.status === "fail").length ?? 0;
@@ -161,12 +167,14 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     },
     onError: (e) => { toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
   });
+  // The caption, language and platform are fixed when the chip is pressed: the answer goes back there even if the
+  // person switches tabs meanwhile, and the caption is locked like while the AI writes (bug fix after the A2 browser test).
   const ai = useMutation({
-    mutationFn: (kind: RewriteKind) => api.posts.rewrite({ text: cap, kind, productId: p.productId, source: versions[plat]!.captions[defLang], lang, platform: plat }),
-    onSuccess: (r, kind) => {
-      const label = REWRITES.find((x) => x.kind === kind)!.label;
-      setUndo({ text: cap, lang, plat, label, simple: r.fallback ? simpleEditText(label, r.fallback, r.capScope) : null });
-      setCap(r.text);
+    mutationFn: (v: { kind: RewriteKind; text: string; lang: LanguageCode; plat: PlatformId }) => api.posts.rewrite({ text: v.text, kind: v.kind, productId: p.productId, source: versions[v.plat]!.captions[defLang], lang: v.lang, platform: v.plat }),
+    onSuccess: (r, v) => {
+      const label = REWRITES.find((x) => x.kind === v.kind)!.label;
+      setUndo({ text: v.text, lang: v.lang, plat: v.plat, label, kind: v.kind, simple: r.fallback ? simpleEditText(label, r.fallback, r.capScope) : null });
+      setCap(r.text, v.lang, v.plat);
     },
     onError: (e) => toast.error(e.message),
   });
@@ -186,6 +194,19 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     onError: (e) => toast.error(e.message),
   });
   const writing = write.isPending;
+  /** The AI is changing the words (Write it, or a rewrite chip): everything that would conflict waits. */
+  const busy = writing || ai.isPending;
+  const check = useMutation({
+    mutationFn: () => api.posts.review(p.id),
+    onSuccess: (item) => {
+      qc.setQueryData(["posts", "one", p.id], item);
+      refresh();
+      const person = needsPersonText(item.review);
+      if (person) toast(person, { icon: <ShieldAlert className="size-4" /> });
+      else toast(`Checked: quality ${item.score ?? "–"}`, { icon: <ShieldCheck className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const options = p.ai?.versions[plat]?.captions[lang];
   const noWords = !included.some((pid) => versions[pid]?.captions[defLang]?.trim());
   const newImage = useMutation({
@@ -211,6 +232,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     }
     if (f === "trim") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, rewrite(t ?? "", "shorter", { price: money, region: ws.region })])) as PostVersion["captions"] }));
     if (f === "ratio") setV(pid, (x) => ({ ...x, ratio: defaultRatio(registry.manifest(pid)) }));
+    if (f === "offer" || f === "size") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, removeFactSentences(t ?? "", l, facts, f)])) as PostVersion["captions"] }));
     toast("Fixed", { icon: <Check className="size-4" /> });
   };
 
@@ -250,6 +272,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <input
             value={title}
             disabled={locked}
+            readOnly={busy}
             onChange={(e) => { setTitle(e.target.value); touch(); }}
             aria-label="Post name"
             className="mt-1 w-full truncate rounded-sm bg-transparent font-heading text-[26px] leading-tight font-semibold tracking-tight outline-none hover:bg-sunken focus:bg-sunken focus-visible:shadow-glow max-md:text-[22px]"
@@ -263,8 +286,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className="text-muted-foreground">{fails ? `${fails} to fix` : warns ? `${warns} tip${warns > 1 ? "s" : ""}` : "All good"}</span></span>
         </div>
         <div className="flex gap-2 self-center max-md:hidden">
-          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || writing}><Save aria-hidden />Save</Button>
-          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || writing || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
+          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
+          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting for approval" : "Send for approval"}</Button>
         </div>
       </div>
 
@@ -322,7 +345,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <div className="flex items-center gap-2">
               {p.ai && !p.ai.fallback ? <Badge tone="ai"><Sparkles aria-hidden />AI draft</Badge> : null}
               {!noWords && (
-                <WriteButton size="sm" variant="quiet" writing={writing} pct={progress.pct} onClick={() => write.mutate()} disabled={locked || dirty || ai.isPending} title={dirty ? "Save your changes first" : undefined}>
+                <WriteButton size="sm" variant="quiet" writing={writing} pct={progress.pct} onClick={() => write.mutate()} disabled={locked || dirty || ai.isPending || check.isPending} title={dirty ? "Save your changes first" : undefined}>
                   {p.ai ? "Write again" : "Write with AI"}
                 </WriteButton>
               )}
@@ -348,17 +371,17 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               value={cap}
               lang={lang}
               dir={L.rtl ? "rtl" : "auto"}
-              disabled={locked || ai.isPending}
-              readOnly={writing}
-              aria-busy={writing || undefined}
-              onChange={(e) => { if (!writing) setCap(e.target.value); }}
+              disabled={locked}
+              readOnly={busy}
+              aria-busy={busy || undefined}
+              onChange={(e) => { if (!busy) setCap(e.target.value); }}
               aria-label="Caption"
               aria-describedby="cap-count"
               rows={6}
               placeholder={lang === defLang ? "Write the caption, or let the AI write it." : `No ${L.name} caption yet. Use Translate to fill it from ${languages.get(defLang).name}.`}
-              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", writing && "cursor-progress opacity-70", len > max && "border-danger")}
+              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", busy && "cursor-progress opacity-70", len > max && "border-danger")}
             />
-            {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Sparkles aria-hidden />Rewriting…</Badge>}
+            {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI rewrites</Badge>}
             {writing && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI writes</Badge>}
             <span id="cap-count" className={cn("absolute right-3 bottom-3 text-xs tabular-nums", len > max ? "font-semibold text-danger-ink" : len > max * 0.9 ? "text-warn-ink" : "text-muted-foreground")}>
               {fmt.number(len)} / {fmt.number(max)}<span className="sr-only"> characters for {m.name}, hashtags included</span>
@@ -368,15 +391,15 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <div className="mb-1.5 text-sm font-semibold">Rewrite with AI</div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rewrite with AI">
               {REWRITES.filter((r) => r.kind !== "translate" || lang !== defLang).filter((r) => r.kind !== "price" || (money && !findPrices(cap, ws.region).length)).map((r) => (
-                <Chip key={r.kind} tone="ai" disabled={locked || writing || ai.isPending || (r.kind !== "translate" && !cap.trim())} onClick={() => ai.mutate(r.kind)}>
+                <Chip key={r.kind} tone="ai" disabled={locked || busy || (r.kind !== "translate" && !cap.trim())} onClick={() => ai.mutate({ kind: r.kind, text: cap, lang, plat })}>
                   {r.kind === "translate" ? <Languages aria-hidden /> : <Sparkles aria-hidden />}{r.kind === "translate" ? `Translate from ${languages.get(defLang).native}` : r.label}
                 </Chip>
               ))}
             </div>
             {undo && undo.plat === plat && undo.lang === lang && (
               <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.simple ?? (undo.label.startsWith("Option ") ? `${undo.label} is in.` : `AI rewrote it (${undo.label.toLowerCase()}).`)}
-                <Button size="sm" variant="quiet" onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
+                <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.simple ?? (undo.label.startsWith("Option ") ? `${undo.label} is in.` : undo.kind === "translate" ? `AI translated it into ${languages.get(undo.lang).name}.` : `AI rewrote it (${undo.label.toLowerCase()}).`)}
+                <Button size="sm" variant="quiet" disabled={busy} onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
               </div>
             )}
           </div>
@@ -384,7 +407,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <details className="group rounded-md" open={options.options.length > 1}>
               <summary className="cursor-pointer text-sm font-semibold">Caption options ({options.options.length})<span className="ml-1 font-normal text-muted-foreground">for {m.name} in {L.native}</span></summary>
               <div className="mt-2">
-                <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || writing || ai.isPending}
+                <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || busy}
                   onUse={(i) => { setUndo({ text: cap, lang, plat, label: `Option ${i + 1}` }); setCap(options.options[i].text); }} />
               </div>
             </details>
@@ -392,7 +415,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {p.ai && p.ai.fixes.length > 0 && (
             <p className="text-xs text-muted-foreground"><ShieldCheck className="mr-1 inline size-3.5" aria-hidden />Checked before you saw it: {p.ai.fixes.slice(0, 3).join(" ")}</p>
           )}
-          <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked || writing} />
+          <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked || busy} />
         </Card>
 
         {/* 2 media */}
@@ -451,7 +474,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               <h3 id="gate-h" className="font-semibold">Quality check</h3>
               <p className="text-sm text-muted-foreground">{curFails ? `${curFails === 1 ? "1 thing" : `${curFails} things`} to fix before it can be sent` : curWarns ? "Ready to send. A few tips could help it do better." : "Ready to send"}</p>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => toast(fails ? `Still ${fails} to fix` : "All checks passed", { icon: <RefreshCw className="size-4" /> })}><RefreshCw aria-hidden />Check again</Button>
+            <Button size="sm" variant="ghost" onClick={() => check.mutate()} loading={check.isPending} disabled={locked || busy || dirty} title={dirty ? "Save your changes first" : undefined}><RefreshCw aria-hidden />Check with AI</Button>
           </div>
           {included.length > 1 && (
             <Segmented label="Checks for" size="sm" value={curGate.pid} onChange={setPlat} className="mb-1" options={gate.map((g) => {
@@ -459,7 +482,20 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               return { value: g.pid, label: <><PlatformIcon id={g.pid} size="sm" />{registry.manifest(g.pid).name}{n ? <span className="ml-1 rounded-full bg-danger px-1.5 text-[10px] text-white">{n}</span> : null}</> };
             })} />
           )}
-          {curGate && <GateList checks={curGate.checks} onFix={fix} disabled={locked} />}
+          {curGate && <GateList checks={curGate.checks} onFix={fix} disabled={locked || busy} />}
+          {p.review && (
+            <section aria-labelledby="review-h" className="mt-3 border-t border-line pt-3">
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <h4 id="review-h" className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-ai" aria-hidden />AI review</h4>
+                {p.review.needsPerson ? <Badge tone="warn"><ShieldAlert aria-hidden />Needs a person</Badge> : p.review.by === "ai" ? <Badge tone="ok"><ShieldCheck aria-hidden />Passed</Badge> : null}
+                {p.review.tries > 1 && <span className="text-xs text-muted-foreground">Written {p.review.tries} times to pass</span>}
+                {!review && <span className="text-xs text-muted-foreground">Changed since, so it counts again when you save and check or send it.</span>}
+              </div>
+              {p.review.needsPerson && <p className="mb-1 text-sm">{p.review.reasons.slice(0, 3).join(" ")}</p>}
+              {p.review.by === "rules" && <p className="mb-1 text-xs text-muted-foreground">{reviewUnavailableText(p.review.unavailable)}</p>}
+              {p.review.checks.length > 0 && <GateList checks={p.review.checks} onFix={() => {}} disabled label="AI review checks" />}
+            </section>
+          )}
         </Card>
         <Card pad="lg" role="region" aria-labelledby="when-h">
           <div className="mb-3 flex items-baseline justify-between gap-2">
@@ -486,8 +522,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {/* phone action bar (in a portal: the page container animates, which would pin it to the page) */}
       <BodyPortal><div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:hidden">
-        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || writing}><Save aria-hidden />Save</Button>
-        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || writing || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
+        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
+        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || p.status === "review" && !dirty && !p.changesRequested}><Send aria-hidden />{p.status === "review" && !dirty && !p.changesRequested ? "Waiting" : "Send for approval"}</Button>
       </div></BodyPortal>
     </div>
   );

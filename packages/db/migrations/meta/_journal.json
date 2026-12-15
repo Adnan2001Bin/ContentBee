@@ -64,6 +64,13 @@
       "when": 1797353481430,
       "tag": "0008_products_stock_unknown",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797358691992,
+      "tag": "0009_quality_review",
+      "breakpoints": true
     }
   ]
 }

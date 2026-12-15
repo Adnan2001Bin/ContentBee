@@ -13,6 +13,7 @@ import type { PlatformId, PlatformManifest } from "../platforms/types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { rewrite } from "./studio";
+import { allowedSizes, asciiDigits, PERCENT, sizesIn } from "./facts";
 import type { CapScope } from "./ai";
 
 /** One caption the AI offered (code-checked). `text` is what goes in the caption box. */
@@ -54,37 +55,7 @@ export type CaptionFacts = {
 
 /* ---------- digits and sentences ---------- */
 
-const digitMaps = new Map<string, Map<string, string>>();
-/** The digits a language writes by default (e.g. Bengali digits for "bn"), mapped to 0–9. */
-function digitMap(code: string): Map<string, string> {
-  let m = digitMaps.get(code);
-  if (m) return m;
-  m = new Map();
-  try {
-    const nf = new Intl.NumberFormat(code, { useGrouping: false });
-    for (let d = 0; d < 10; d++) {
-      const c = nf.format(d);
-      if (c !== String(d)) m.set(c, String(d));
-    }
-  } catch {
-    /* an unknown locale writes ASCII digits */
-  }
-  digitMaps.set(code, m);
-  return m;
-}
-
-/** Digits of the given languages (and every registry language) as ASCII, so prices and percentages are read the same in
- *  every script. */
-export function asciiDigits(text: string, langs: string[] = []): string {
-  const codes = new Set([...langs, ...languages.list().map((l) => l.code)]);
-  let out = text;
-  for (const code of codes) {
-    const m = digitMap(code);
-    if (!m.size) continue;
-    out = out.replace(/\p{Nd}/gu, (c) => m.get(c) ?? c);
-  }
-  return out;
-}
+export { asciiDigits } from "./facts";
 
 const SENTENCE_END = /(?<=\p{Sentence_Terminal})\s+/u;
 const paragraphsOf = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -96,26 +67,6 @@ const join = (paras: string[][]) => paras.map((s) => s.join(" ")).filter(Boolean
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Any amount with a currency sign, or with the workspace's currency code. */
 const anyMoney = (currency: string) => new RegExp(`\\p{Sc}\\s?\\d|\\d\\s?\\p{Sc}|\\b\\d[\\d.,]*\\s?${esc(currency)}\\b|\\b${esc(currency)}\\s?\\d`, "u");
-/** A percentage (an offer the business never set). Percent signs of every script. */
-const PERCENT = /\d\s?[%٪﹪％]|[%٪﹪％]\s?\d/u;
-/** Letter sizes, written as shops write them. */
-const LETTER_SIZE = /(?<![\p{L}\p{N}'’])(?:[2-6]XL|X{0,3}[SL]|XS|M)(?![\p{L}\p{N}'’])/gu;
-
-const SIZE_ORDER = ["XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "4XL", "5XL", "6XL"];
-const canonSize = (z: string) => (z === "2XL" ? "XXL" : z === "3XL" ? "XXXL" : z);
-const sizesIn = (text: string) => [...text.matchAll(LETTER_SIZE)].map((m) => canonSize(m[0]));
-/** The product's letter sizes; a range ("S–XL") allows every size in between. */
-function allowedSizes(sizes: string): Set<string> {
-  const up = sizes.toUpperCase();
-  const out = new Set(sizesIn(up));
-  for (const m of up.matchAll(/([0-9X]*[SML]|[2-6]XL)\s*[-–—]\s*([0-9X]*[SML]|[2-6]XL)/g)) {
-    const a = SIZE_ORDER.indexOf(canonSize(m[1]));
-    const b = SIZE_ORDER.indexOf(canonSize(m[2]));
-    if (a >= 0 && b >= a) for (const z of SIZE_ORDER.slice(a, b + 1)) out.add(z);
-  }
-  return out;
-}
-
 type SentenceVerdict = { keep: false; fix: string } | { keep: true; text: string; fix?: string };
 
 function checkSentence(s: string, f: CaptionFacts, money: string | null): SentenceVerdict {
@@ -202,25 +153,50 @@ export const optionInUse = (set: CaptionSet | undefined, caption: string) => (se
 
 /* ---------- the stand-ins (AI off, over budget or down; the mock) ---------- */
 
-export type StandInPost = { title: string; product: { name: string; sizes: string } | null; money: string | null; cta: string };
+export type StandInPost = {
+  title: string;
+  product: { name: string; sizes: string; names?: Partial<Record<string, string>>; tags?: string[]; category?: string } | null;
+  money: string | null;
+  /** The brand's call to action (written in the default language). */
+  cta: string;
+};
 
-/** The rule-based caption from the facts (default language only: a translation needs the AI). */
-export function simpleCaption(p: StandInPost): string {
-  if (p.product) return [`${p.product.name} ✨`, p.product.sizes ? `Sizes ${p.product.sizes}.` : "", p.money ? `${p.money}.` : "", p.cta].filter(Boolean).join(" ");
-  return `${p.title} ✨ ${p.cta}`.trim();
+/** The rule-based caption from the facts. In another caption language (`lang` not the default) it uses the product's
+ *  name in that language when the owner gave one and the language's word for "sizes" (language registry); the call to
+ *  action is left out there, because the brand wrote it in the default language. */
+export function simpleCaption(p: StandInPost, lang?: string, defaultLanguage?: string): string {
+  const other = !!lang && !!defaultLanguage && lang !== defaultLanguage;
+  if (!other) {
+    if (p.product) return [`${p.product.name} ✨`, p.product.sizes ? `Sizes ${p.product.sizes}.` : "", p.money ? `${p.money}.` : "", p.cta].filter(Boolean).join(" ");
+    return `${p.title} ✨ ${p.cta}`.trim();
+  }
+  const sizes = languages.facts(lang!)?.sizes ?? "Sizes";
+  if (p.product) return [`${p.product.names?.[lang!]?.trim() || p.product.name} ✨`, p.product.sizes ? `${sizes} ${p.product.sizes}.` : "", p.money ? `${p.money}.` : ""].filter(Boolean).join(" ");
+  return `${p.title} ✨`;
 }
 
 /** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. */
-export function simpleOptions(p: StandInPost, region: Region): CaptionSet {
-  const base = simpleCaption(p);
+export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string): CaptionSet {
+  const base = simpleCaption(p, lang, defaultLanguage);
   const texts = [base, rewrite(base, "pro", { price: p.money, region }), rewrite(base, "emoji", { price: p.money, region })];
   const options = [...new Set(texts)].map((text) => ({ text, reason: "Simple version from your product facts." }));
   return { options, best: 0 };
 }
 
-/** The whole `posts.ai` for the stand-in: options in the default language for every platform, other languages empty. */
-export function simplePostAi(p: StandInPost & { platforms: PlatformId[]; defaultLanguage: string; brandHashtags: string[] }, region: Region, manifest: (id: PlatformId) => Pick<PlatformManifest, "text">, meta: { at: string; fallback: AiFallback | null; capScope?: CapScope | null; runId?: string | null }): PostAi {
-  const set = simpleOptions(p, region);
+/** Hashtags for the simple version: the brand kit's, then the product's tags and category, as many as the platform's
+ *  manifest advises. */
+export const simpleHashtags = (p: StandInPost, brand: string[], m: Pick<PlatformManifest, "text">) => pickHashtags([...(p.product?.tags ?? []), p.product?.category ?? ""].filter(Boolean), brand, m);
+
+/** The whole `posts.ai` for the stand-in: options for every platform version in every caption language (the default
+ *  first; `languages` defaults to the default language only), with hashtags from the brand kit and the product. */
+export function simplePostAi(
+  p: StandInPost & { platforms: PlatformId[]; defaultLanguage: string; languages?: string[]; brandHashtags: string[] },
+  region: Region,
+  manifest: (id: PlatformId) => Pick<PlatformManifest, "text">,
+  meta: { at: string; fallback: AiFallback | null; capScope?: CapScope | null; runId?: string | null },
+): PostAi {
+  const langs = [...new Set([p.defaultLanguage, ...(p.languages ?? [])])];
+  const sets = Object.fromEntries(langs.map((l) => [l, simpleOptions(p, region, l, p.defaultLanguage)]));
   return {
     runId: meta.runId ?? null,
     promptVersion: "stand-in",
@@ -230,7 +206,7 @@ export function simplePostAi(p: StandInPost & { platforms: PlatformId[]; default
     fallback: meta.fallback,
     ...(meta.fallback === "cap" && meta.capScope ? { capScope: meta.capScope } : {}),
     fixes: [],
-    versions: Object.fromEntries(p.platforms.map((id) => [id, { hashtags: pickHashtags([], p.brandHashtags, manifest(id)), captions: { [p.defaultLanguage]: set } }])),
+    versions: Object.fromEntries(p.platforms.map((id) => [id, { hashtags: simpleHashtags(p, p.brandHashtags, manifest(id)), captions: { ...sets } }])),
   };
 }
 

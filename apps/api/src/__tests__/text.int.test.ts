@@ -79,8 +79,9 @@ describe.skipIf(!run)("A2: the text engine through the API", () => {
       }
     }
     const rows = await usage(h, t.ws.id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ task: "post.generate", memberId: t.members.editor, status: "recorded" });
+    // A3: the writing call and the reviewer's call.
+    expect(rows.map((r) => r.task).sort()).toEqual(["post.generate", "post.review"]);
+    for (const r of rows) expect(r).toMatchObject({ memberId: t.members.editor, status: "recorded" });
   });
 
   it("useOption swaps one platform's caption for another option; a missing option is refused; a viewer can't", async () => {

@@ -30,6 +30,27 @@ export function versionFor(post: Pick<ContentItem, "captions" | "versions">, m: 
 const EMOJI = /\p{Extended_Pictographic}️?/gu;
 const sentences = (t: string) => t.split(/(?<=[.!?…])\s+/).filter(Boolean);
 
+const paragraphsOf = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+
+/** "Shorter" keeps the caption's paragraph breaks (A3 fix after the A2 browser test): when the original had paragraphs
+ *  and the shorter text came back as one block, its sentences are spread over as many paragraphs (at most the
+ *  original's), the last sentence (usually the call to action) on its own. A text that kept breaks is left alone. */
+export function keepParagraphs(original: string, shorter: string): string {
+  const want = paragraphsOf(original).length;
+  const t = shorter.trim();
+  if (want < 2 || /\n\s*\n/.test(t)) return t;
+  const lines = t.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  const s = lines.length > 1 ? lines : sentences(t);
+  if (s.length < 2) return t;
+  const n = Math.min(want, s.length);
+  const head = s.slice(0, s.length - 1);
+  const groups: string[][] = [];
+  const per = Math.ceil(head.length / (n - 1));
+  for (let i = 0; i < head.length; i += per) groups.push(head.slice(i, i + per));
+  groups.push([s[s.length - 1]]);
+  return groups.map((g) => g.join(" ")).join("\n\n");
+}
+
 /** Mock AI rewrites: deterministic, so tests and demos repeat. `source` is the default-language caption (for Translate). */
 export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | null; region: { currency: string; locale: string }; source?: string }): string {
   const t = text.trim();
@@ -37,7 +58,7 @@ export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | 
     case "shorter": {
       const s = sentences(t);
       const withPrice = s.find((x, i) => i > 0 && findPrices(x, ctx.region).length);
-      return [s[0], withPrice].filter(Boolean).join(" ");
+      return keepParagraphs(t, [s[0], withPrice].filter(Boolean).join(" "));
     }
     case "price":
       if (!ctx.price || findPrices(t, ctx.region).length) return t;

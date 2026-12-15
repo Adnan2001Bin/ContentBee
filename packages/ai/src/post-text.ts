@@ -2,73 +2,28 @@
    when the AI can't), and save them as the studio would: through the post state machine, with the member's role checked
    again, an audit row (via "ai") and a live `post.updated`. Used by the `post.generate` job (worker), by the API when the
    AI is off, and by the Autopilot sweep that writes idea posts ahead of time. */
-import { auditRepo, campaignsRepo, membersRepo, postsRepo, productsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
+import { auditRepo, membersRepo, postsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { simplePostAi, type AiFallback, type PostAi } from "@contentbee/shared/rules/captions";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { simplePostAi, type AiFallback, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { factProblems, factContext } from "@contentbee/shared/rules/facts";
+import { captionsHash, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { nextStatus } from "@contentbee/shared/rules/posts";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { PostStatus } from "@contentbee/shared/types";
-import { moneyOf, writeCaptions, type PostFacts, type TextProduct } from "./agents/text";
-import { loadBrain } from "./brain";
+import { moneyOf, writeCaptions, type PostFacts } from "./agents/text";
+import { capScopeOf, fallbackFor, loadPostFacts, PostTextError } from "./post-facts";
+export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
+import { codeItems, reviewTexts, type ReviewTarget } from "./agents/reviewer";
+import { autopilotCheck, autopilotInput, buildReview, hardFailures, loadGate, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
+import type { CallRef } from "./meter";
+import type { Runner } from "./run";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
-
-export class PostTextError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PostTextError";
-  }
-}
-
-const enabledIds = () => new Set(registry.enabled().map((m) => m.id));
-
-export const toTextProduct = (p: productsRepo.ProductRow): TextProduct => ({
-  name: p.name,
-  names: (p.names ?? {}) as Record<string, string>,
-  category: p.category,
-  price: p.priceKnown && p.price != null ? Number(p.price) : null,
-  sizes: p.sizes,
-  color: p.color && !p.color.startsWith("#") ? p.color : "",
-  tags: p.tags,
-  description: p.description,
-  stock: p.stock,
-});
-
-/** The post's facts and the brain block, read inside the workspace. */
-export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ facts: PostFacts; brain: string; status: PostStatus; version: number }> {
-  const r = await postsRepo.get(s, postId);
-  if (!r) throw new PostTextError("That post no longer exists.");
-  const brain = await loadBrain(s);
-  const d = brain.data;
-  const product = r.productId ? await productsRepo.get(s, r.productId) : null;
-  const campaign = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
-  const langs = [...new Set([d.defaultLanguage, ...d.captionLanguages].filter(Boolean))];
-  const enabled = enabledIds();
-  return {
-    facts: {
-      title: r.title,
-      format: r.format as Format,
-      pillar: r.pillar,
-      brief: "",
-      campaign: campaign ? { name: campaign.name, goal: campaign.goal, step: r.step } : null,
-      product: product ? toTextProduct(product) : null,
-      region: { currency: d.currency, locale: d.locale },
-      banned: d.banned,
-      brandHashtags: d.hashtags,
-      cta: d.ctas[0] ?? "",
-      languages: langs,
-      platforms: r.versions.map((v) => v.platform as PlatformId).filter((p) => enabled.has(p)),
-    },
-    brain: brain.text,
-    status: r.status as PostStatus,
-    version: r.version,
-  };
-}
 
 /** The member may still change posts (their role can change while a job waits). Null = ContentBee itself (Autopilot). */
 async function mayEdit(s: ScopedTx, memberId: string | null): Promise<boolean> {
@@ -108,42 +63,148 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
   await auditRepo.append(s, { actorMemberId: o.memberId, actorLabel: "ContentBee", via: o.via, action: "post.written", targetType: "post", targetId: postId, detail: { what } });
 }
 
-export type WriteOutcome = { postId: string; fallback: AiFallback | null; fixes: string[]; model: string; provider: string };
+export type WriteOutcome = {
+  postId: string;
+  fallback: AiFallback | null;
+  fixes: string[];
+  model: string;
+  provider: string;
+  /** (A3) The quality gate after writing: the score, whether a person must look, how many writes it took. */
+  score?: number;
+  needsPerson?: boolean;
+  tries?: number;
+  /** (A3, Autopilot) What happened to a pre-written post: scheduled by itself, or sent to a person (and why). */
+  autopilot?: { auto: boolean; reason: string } | null;
+};
 
-/** With a reached cap: which one (the meter puts the scope in the error's detail). */
-export function capScopeOf(e: unknown): CapScope | null {
-  return e instanceof AiError && e.kind === "cap" && (e.opts.detail === "day" || e.opts.detail === "month" || e.opts.detail === "global") ? e.opts.detail : null;
+/** At most this many regenerations after the reviewer fails a version (three writes in all). */
+export const MAX_REGENERATIONS = 2;
+
+type Written = { versions: PostAi["versions"]; fixes: string[]; model: string; provider: string };
+
+/** (A3) Checks every option the text engine wrote: code's fact rules, the script and near copies, then the AI reviewer.
+ *  Code picks the best option per platform and language: the model's best if it passes, else the first one that does;
+ *  when none passes, one that fits the post's angle, then the one with the fewest failures.
+ *  Returns the review of the picked captions (needs a person when even the picked one fails). */
+export async function reviewOptions(
+  rt: Runner,
+  ref: CallRef,
+  facts: PostFacts,
+  w: Written,
+  g: Pick<GateLoad, "brain" | "recent">,
+  o: { now: Date; tries: number },
+): Promise<{ versions: PostAi["versions"]; review: PostReview }> {
+  const ctx = factContext(facts.product, facts.campaign, facts.campaign?.step ?? null);
+  const targets: ReviewTarget[] = [];
+  for (const [platform, v] of Object.entries(w.versions)) {
+    for (const [lang, set] of Object.entries(v?.captions ?? {})) set.options.forEach((op, i) => targets.push({ key: `${platform}|${lang}|${i}`, platform: platform as PlatformId, lang, text: op.text }));
+  }
+  const code = new Map(
+    targets.map((t) => [
+      t.key,
+      [
+        ...codeItems(t, g.recent),
+        ...factProblems(t.text, t.lang, ctx)
+          .filter((p) => p.kind !== "color")
+          .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: p.kind === "offer" ? `“${p.text}” isn't an offer you set.` : `Size ${p.text} isn't one of the product's sizes.` })),
+      ],
+    ]),
+  );
+  let ai: Map<string, ReviewItem[]> | null = null;
+  let model = "";
+  let unavailable: PostReview["unavailable"] = null;
+  let capScope: PostReview["capScope"] = null;
+  try {
+    const r = targets.length ? await reviewTexts(rt, ref, facts, targets, g.brain) : null;
+    ai = r?.items ?? new Map();
+    model = r?.model ?? "";
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    unavailable = fallbackFor(e) ?? "failed";
+    capScope = capScopeOf(e);
+  }
+  const itemsOf = (key: string): ReviewItem[] => {
+    const c = code.get(key) ?? [];
+    const fromAi = ai?.get(key);
+    // The AI's items replace code's language item (they already hold the script check); copy and facts stay code's.
+    return fromAi ? [...fromAi, ...c.filter((x) => x.kind !== "language")] : c;
+  };
+  const versions: PostAi["versions"] = {};
+  const picked: ReviewItem[] = [];
+  const texts: Record<string, Record<string, string>> = {};
+  for (const [platform, v] of Object.entries(w.versions)) {
+    const captions: Record<string, CaptionSet> = {};
+    for (const [lang, set] of Object.entries(v?.captions ?? {})) {
+      // Rank: passes everything; then fits the post's angle; then the fewest failures; ties keep the model's best.
+      const rank = set.options.map((_, i) => {
+        const its = itemsOf(`${platform}|${lang}|${i}`);
+        const fails = its.filter((x) => x.status === "fail");
+        return [fails.length ? 1 : 0, fails.some((x) => x.kind === "angle") ? 1 : 0, fails.length, i === set.best ? 0 : 1];
+      });
+      const order = set.options.map((_, i) => i).sort((a, b) => {
+        for (let k = 0; k < 4; k++) if (rank[a][k] !== rank[b][k]) return rank[a][k] - rank[b][k];
+        return a - b;
+      });
+      const best = order.length ? order[0] : set.best;
+      captions[lang] = { ...set, best };
+      if (set.options[best]) {
+        picked.push(...itemsOf(`${platform}|${lang}|${best}`));
+        (texts[platform] ??= {})[lang] = set.options[best].text;
+      }
+    }
+    versions[platform as PlatformId] = { hashtags: v!.hashtags, captions };
+  }
+  const review = buildReview(picked, { by: ai ? "ai" : "rules", at: o.now, tries: o.tries, textHash: captionsHash(texts), model, unavailable, capScope });
+  return { versions, review };
 }
 
-/** Which failures fall back to the simple version (the job still ends "done" with the reason shown). */
-export function fallbackFor(e: unknown): AiFallback | null {
-  if (!(e instanceof AiError)) return null;
-  if (e.kind === "cap") return "cap";
-  if (e.kind === "refused") return "refused";
-  if (e.kind === "unavailable") return "unavailable";
-  if (e.kind === "schema" || e.kind === "truncated") return "failed";
-  return null;
-}
-
-/** Writes one post's captions. `final`: a passing outage on this try falls back instead of throwing (no try left). */
+/** Writes one post's captions. `final`: a passing outage on this try falls back instead of throwing (no try left).
+ *  A3: every version goes through the reviewer; a failing one is written again with the reasons (at most
+ *  MAX_REGENERATIONS times); what is saved carries its review, score and "needs a person" flag. An Autopilot
+ *  pre-write is then scheduled when the gate passes, else sent to a person with the reasons. */
 export async function writePost(
-  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter">,
+  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"] },
   ref: { workspaceId: string; memberId: string | null; runId: string | null },
   postId: string,
   o: { final: boolean; brief?: string; via?: "ai" | "autopilot"; progress?: (pct: number) => Promise<void> },
 ): Promise<WriteOutcome> {
   const loaded = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     if (!(await mayEdit(s, ref.memberId))) throw new PostTextError("You can't change posts any more. Ask the owner.");
-    return loadPostFacts(s, postId);
+    return { ...(await loadPostFacts(s, postId)), gate: await loadGate(s, postId) };
   });
   if (!nextStatus(loaded.status, "save")) throw new PostTextError("This post is already out, so it can't be changed.");
   const facts = { ...loaded.facts, brief: o.brief ?? "" };
   if (!facts.platforms.length) throw new PostTextError("The post isn't on any platform yet.");
-  await o.progress?.(20);
+  await o.progress?.(15);
+  const cref = { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId };
   let ai: PostAi;
   let fixes: string[] = [];
+  let review: PostReview | null = null;
+  let tries = 0;
   try {
-    const w = await writeCaptions(rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId }, facts, loaded.brain);
+    let last: { w: Written; review: PostReview } | null = null;
+    let feedback: string[] = [];
+    for (;;) {
+      tries++;
+      let w: Written;
+      try {
+        w = await writeCaptions(rt, cref, facts, loaded.brain, { feedback });
+      } catch (e) {
+        // A regeneration that can't run (budget, outage) keeps the last version and its review.
+        if (last) {
+          tries--;
+          break;
+        }
+        throw e;
+      }
+      await o.progress?.(Math.min(70, 15 + tries * 20));
+      const r = await reviewOptions(rt, cref, facts, w, loaded.gate, { now: rt.clock.now(), tries });
+      last = { w: { ...w, versions: r.versions }, review: r.review };
+      if (!r.review.needsPerson || r.review.by !== "ai" || tries > MAX_REGENERATIONS) break;
+      feedback = r.review.reasons;
+    }
+    const w = last!.w;
+    review = last!.review;
     ai = { runId: ref.runId, promptVersion: CAPTION_PROMPT_VERSION, model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
     fixes = w.fixes;
   } catch (e) {
@@ -153,14 +214,54 @@ export async function writePost(
     ai = standIn(facts, { at: rt.clock.now().toISOString(), fallback, capScope: capScopeOf(e), runId: ref.runId });
   }
   await o.progress?.(80);
-  await withWorkspace(rt.db, ref.workspaceId, (s) => saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via: o.via ?? "ai" }));
-  return { postId, fallback: ai.fallback, fixes, model: ai.model, provider: ai.provider };
+  const via = o.via ?? "ai";
+  const gate = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    await saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via });
+    // The stored review must be of what was saved: a person's words kept meanwhile (or the simple version) get code's
+    // checks now, and the AI review again when they send it.
+    const saved = await loadGate(s, postId);
+    const fresh: PostReview =
+      review && review.textHash === captionsHash(saved.captions)
+        ? review
+        : { ...(await reviewLoaded(null, cref, saved, { now: rt.clock.now(), tries })), unavailable: ai.fallback ?? "off", ...(ai.capScope ? { capScope: ai.capScope } : {}) };
+    const stored = await storeGate(s, postId, rt.clock.now(), await ruleGate(s, postId), fresh);
+    return { review: fresh, score: stored.score };
+  });
+  let autopilot: WriteOutcome["autopilot"] = null;
+  if (via === "autopilot") {
+    autopilot = await withWorkspace(rt.db, ref.workspaceId, (s) => handOn(s, postId, gate.review, gate.score, rt.clock.now()));
+    if (autopilot && !autopilot.auto) await rt.notifier?.notify(ref.workspaceId, { kind: "approval_waiting", postId }).catch(() => {});
+  }
+  return { postId, fallback: ai.fallback, fixes, model: ai.model, provider: ai.provider, score: gate.score, needsPerson: gate.review.needsPerson, tries, autopilot };
+}
+
+/** (A3) Autopilot hands a pre-written draft on: scheduled by itself when the gate and its rules pass on every platform
+ *  (the real score, the AI reviewer's verdict, the daily cap), otherwise sent for approval with the reason. A post a
+ *  person already moved on (not a draft any more) is left alone. */
+export async function handOn(s: ScopedTx, postId: string, review: PostReview, score: number, now: Date): Promise<{ auto: boolean; reason: string } | null> {
+  await postsRepo.lock(s, postId);
+  const r = await postsRepo.get(s, postId);
+  if (!r || r.status !== "draft") return null;
+  const hard = hardFailures(await ruleGate(s, postId));
+  const input = await autopilotInput(s, postId, review, score);
+  if (!input) return null;
+  const d = hard.length ? { auto: false, reason: `Fix first: ${hard[0]}` } : await autopilotCheck(s, input.post, input);
+  const to = nextStatus(r.status as PostStatus, d.auto ? "autoApprove" : "submit");
+  if (!to) return null;
+  await postsRepo.update(s, postId, { status: to, changesRequested: false });
+  if (d.auto) {
+    await postsRepo.addApproval(s, { postId, memberId: null, action: "auto_approve", via: "autopilot", at: now });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.auto_approved", targetType: "post", targetId: postId, detail: { what: `Autopilot approved “${r.title}” (quality ${score})` } });
+  } else {
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `Autopilot sent “${r.title}” for approval: ${d.reason}` } });
+  }
+  return d;
 }
 
 /** The simple version for a post (AI off, over budget, down or refused). */
 export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; capScope?: CapScope | null; runId?: string | null }): PostAi {
   return simplePostAi(
-    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, platforms: f.platforms, defaultLanguage: f.languages[0], brandHashtags: f.brandHashtags },
+    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, platforms: f.platforms, defaultLanguage: f.languages[0], languages: f.languages, brandHashtags: f.brandHashtags },
     f.region,
     (id) => registry.manifest(id),
     meta,

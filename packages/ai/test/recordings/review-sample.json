@@ -1,0 +1,119 @@
+{
+  "key": "post.review@review-1:5b6c23cd74d8e919bc662e0f",
+  "task": "post.review",
+  "promptVersion": "review-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "captions": {
+      "c1": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c2": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [
+            "We can't wait to start seeing your photos wearing it!"
+          ],
+          "reason": "The caption implies customers will share photos of themselves wearing the tunic, which the facts do not mention.",
+          "status": "fail"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c3": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [
+            "Nothing makes us happier than seeing it out in the world on our customers."
+          ],
+          "reason": "The caption implies customers are already wearing the tunic, which the facts do not mention.",
+          "status": "fail"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "",
+          "status": "pass"
+        }
+      },
+      "c4": {
+        "angle": {
+          "reason": "",
+          "status": "pass"
+        },
+        "claims": {
+          "quotes": [],
+          "reason": "",
+          "status": "pass"
+        },
+        "tone": {
+          "reason": "",
+          "status": "pass"
+        },
+        "safety": {
+          "reason": "",
+          "status": "pass"
+        },
+        "language": {
+          "reason": "The caption is written in English, but it should be written in Bangla.",
+          "status": "fail"
+        }
+      }
+    }
+  },
+  "usage": {
+    "inputTokens": 550,
+    "cachedTokens": 1980,
+    "cacheWriteTokens": 0,
+    "outputTokens": 1203,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 677
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T18:48:13.529Z"
+}

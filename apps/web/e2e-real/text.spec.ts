@@ -42,7 +42,7 @@ test("Write with AI: an idea post gets captions in English and Bangla, options t
     await expect(caption).not.toHaveValue(before);
     await expect(caption).toHaveValue(/\p{Script=Bengali}/u);
     await page.getByRole("button", { name: "Save" }).first().click();
-    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
     await page.reload();
     await page.getByRole("tablist", { name: "Caption language" }).getByRole("tab", { name: /বাংলা/ }).click();
     await expect(page.getByRole("group", { name: "Caption options from the AI" }).getByText("In use")).toBeVisible();
@@ -120,11 +120,49 @@ test("under the AI budget: a rewrite chip uses the simple version and says so, w
     await expect(page.getByText(/AI rewrote it/)).toHaveCount(0);
     // Write it under the day's cap (after saving the change): the editor names today's budget, not the month's.
     await page.getByRole("button", { name: "Save" }).first().click();
-    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Write with AI" }).click();
     await expect(page.getByText(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/This month's AI budget/)).toHaveCount(0);
+    // A3 fix: the simple version fills every caption language (not only the default one), with hashtags.
+    await page.getByRole("tablist", { name: "Caption language" }).getByRole("tab", { name: /Español/ }).click();
+    await expect(page.getByRole("textbox", { name: "Caption" })).not.toHaveValue("");
+    await expect(page.getByRole("button", { name: /^Remove #/ }).first()).toBeVisible();
   } finally {
     await testPost(page, "/v1/test/ai/caps", {});
+  }
+});
+
+test("A3: the AI review shows after writing; Check with AI flags a claim the business info doesn't back; a rewrite locks the caption", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["Office-to-evening top"]}`);
+  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Office-to-evening top");
+  await page.getByRole("button", { name: /Write (with AI|again)/ }).click();
+  await expect(page.getByRole("button", { name: "Write again" })).toBeEnabled({ timeout: 30_000 });
+  const review = page.getByRole("region", { name: "Quality check" });
+  await expect(review.getByRole("heading", { name: "AI review" })).toBeVisible();
+
+  // A person writes a claim the brain doesn't back: it never blocks, but the reviewer asks a person to look.
+  const caption = page.getByRole("textbox", { name: "Caption" });
+  await caption.fill("Georgette Party Top for evenings out. We can't wait to start seeing your photos wearing it! Shop now.");
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Check with AI" }).click();
+  await expect(review.getByText("Needs a person")).toBeVisible({ timeout: 20_000 });
+  await expect(review.getByRole("list", { name: "AI review checks" })).toContainText("Only claims your business info backs");
+
+  // A rewrite chip: the caption and Save wait for the answer (typed text is never overwritten).
+  expect((await testPost(page, "/v1/test/ai/delay", { ms: 2_000 })).ok()).toBe(true);
+  try {
+    await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: /Shorter/ }).click();
+    await expect(page.getByText("Locked while the AI rewrites")).toBeVisible();
+    await expect(caption).toHaveAttribute("readonly", "");
+    await expect(page.getByRole("button", { name: "Save" }).first()).toBeDisabled();
+    await expect(page.getByText(/AI rewrote it \(shorter\)/)).toBeVisible({ timeout: 20_000 });
+    await expect(caption).not.toHaveAttribute("readonly", "");
+  } finally {
+    await testPost(page, "/v1/test/ai/delay", { ms: 0 });
   }
 });

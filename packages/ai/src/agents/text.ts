@@ -9,6 +9,7 @@ import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { captionText, checkCaption, pickHashtags, scriptsOf, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { keepParagraphs } from "@contentbee/shared/rules/studio";
 import type { CallRef } from "../meter";
 import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
@@ -38,7 +39,7 @@ export type PostFacts = {
 export const moneyOf = (f: Pick<PostFacts, "product" | "region">) => (f.product && f.product.price != null ? formatMoney(f.product.price, f.region) : null);
 export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" | "languages">): CaptionFacts => ({ price: f.product?.price ?? null, region: f.region, banned: f.banned, sizes: f.product?.sizes ?? "", languages: f.languages });
 
-function productFacts(p: TextProduct): string[] {
+export function productFacts(p: TextProduct): string[] {
   return [
     p.category && `category: ${p.category}`,
     p.sizes ? `sizes: ${p.sizes}` : "sizes: none given (never mention sizes)",
@@ -49,7 +50,7 @@ function productFacts(p: TextProduct): string[] {
   ].filter(Boolean) as string[];
 }
 
-const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.list()[0].code;
+export const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.list()[0].code;
 
 /** Code decides: a reason is for the owner, in the interface language. One written in another script (the caption's
  *  language) is dropped rather than shown; the option itself stays. */
@@ -63,7 +64,7 @@ export type WrittenCaptions = { versions: PostAi["versions"]; fixes: string[]; m
 
 /** Writes every platform version of a post in every caption language. Throws AiError (cap, refused, unavailable...);
  *  the caller then uses the simple version. */
-export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brain: string): Promise<WrittenCaptions> {
+export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brain: string, opts: { feedback?: string[] } = {}): Promise<WrittenCaptions> {
   if (!f.platforms.length || !f.languages.length) throw new AiError("invalid", "The post has no platform or caption language.", { retryable: false });
   if (f.product && f.product.stock != null && f.product.stock <= 0) throw new AiError("invalid", `${f.product.name} is out of stock, so the AI doesn't write posts that promote it.`, { retryable: false });
   const money = moneyOf(f);
@@ -91,6 +92,9 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
         }),
       },
       ...briefPart(f.brief),
+      // A3: a regeneration after the reviewer failed the last version (the first try's request is unchanged).
+      // The reviewer's reasons quote caption text, so they travel as data (never as instructions).
+      ...(opts.feedback?.length ? [{ text: FEEDBACK_INTRO }, { untrusted: feedbackText(opts.feedback), source: "the quality reviewer's reasons" }] : []),
     ],
     schema: captionAnswerSchema(f.platforms, f.languages),
     maxOutputTokens: captionMaxTokens(f.platforms.length, f.languages.length),
@@ -98,6 +102,10 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   const { versions, fixes } = checkAnswer(fromKeyed(res.value as KeyedCaptionAnswer), f);
   return { versions, fixes, model: res.model, provider: res.provider };
 }
+
+/** What the reviewer found in the last version, for the next try. */
+export const FEEDBACK_INTRO = "The quality reviewer refused the last version for the reasons in the next block. Write new options that fix every one of them, and keep to the rules.";
+export const feedbackText = (reasons: string[]) => reasons.slice(0, 8).map((r) => `- ${r}`).join("\n");
 
 /** Code decides: each option is checked and fixed against the facts and its platform's limits; options that can't be
  *  fixed are dropped; a platform or language the AI left out (or whose options all failed) gets the simple version in
@@ -126,12 +134,11 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       if (kept.length) {
         const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
         captions[lang] = { options: kept.map(({ text, reason }) => ({ text, reason })), best };
-      } else if (lang === f.languages[0]) {
-        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta }, f.region);
-        fixes.add(`No usable ${m.name} caption came back, so a simple version is used.`);
       } else {
-        captions[lang] = { options: [], best: 0 };
-        fixes.add(`No usable ${languages.has(lang) ? languages.get(lang).name : lang} caption came back for ${m.name}.`);
+        // A3: the simple version in that language (product name in the language, the registry's word for sizes), so no
+        // caption language is left empty; never a copy of the default text.
+        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta }, f.region, lang, f.languages[0]);
+        fixes.add(lang === f.languages[0] ? `No usable ${m.name} caption came back, so a simple version is used.` : `No usable ${languages.has(lang) ? languages.get(lang).name : lang} caption came back for ${m.name}, so a simple version is used.`);
       }
     }
     versions[id] = { hashtags, captions };
@@ -180,7 +187,9 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
     maxOutputTokens: rewriteMaxTokens,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
-  const c = checkCaption(res.value.text.replace(/^["“”']+|["“”']+$/g, ""), captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
+  const raw = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
+  // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
+  const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
   if (e.kind === "price" && money && !findPrices(c.text, e.facts.region).length) throw new AiError("invalid", "The AI left the price out.", { retryable: false });
   return { text: c.text, fixes: c.fixes, model: res.model, provider: res.provider };

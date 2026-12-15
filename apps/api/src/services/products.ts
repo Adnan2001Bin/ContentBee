@@ -25,6 +25,7 @@ export function toProduct(r: Row, photos: mediaRepo.MediaRow[] = []): Product {
     sizes: r.sizes,
     stock: r.stock,
     color: r.color,
+    ...(r.colorName ? { colorName: r.colorName } : {}),
     shape: r.shape,
     tags: r.tags,
     confirmedTags: r.confirmedTags,
@@ -40,7 +41,7 @@ export function toProduct(r: Row, photos: mediaRepo.MediaRow[] = []): Product {
 /** Page fields → row fields (stored as given, like the mock). A price that was never typed is stored as unknown (null). */
 function toRow(p: Partial<ProductInput>): productsRepo.ProductPatch {
   const row: productsRepo.ProductPatch = {};
-  for (const k of ["category", "sizes", "stock", "color", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku"] as const) {
+  for (const k of ["category", "sizes", "stock", "color", "colorName", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku"] as const) {
     if (p[k] !== undefined) (row as Record<string, unknown>)[k] = typeof p[k] === "string" ? (p[k] as string).trim() : p[k];
   }
   if (p.name !== undefined) row.name = p.name.trim();

@@ -41,3 +41,24 @@ export const BRAIN = renderBrain({
   banned: ["cheap"],
   products: [{ name: "Breezy Cotton Tunic", category: "Tops", price: 54, stock: 12, sizes: "S, M, L", tags: ["cotton", "summer"], description: "A light cotton tunic with a relaxed fit.", promote: true }],
 });
+
+/** (A3) The reviewer's fixed sample for the @live suite and its recorded test: four options for this post on one
+ *  platform: a clean one, one that invents customers' photos, one that invents "out in the world" stories, and a Bangla
+ *  caption written in English (code's script check). */
+export const REVIEW_TARGETS = [
+  { key: "clean", platform: "facebook" as const, lang: "en", text: "This weekend, meet the Breezy Cotton Tunic: light cotton with a relaxed fit, in S, M and L. $54. Shop now." },
+  { key: "photos", platform: "facebook" as const, lang: "en", text: "The Breezy Cotton Tunic is here for your weekend. We can't wait to start seeing your photos wearing it! $54. Shop now." },
+  { key: "world", platform: "facebook" as const, lang: "en", text: "Light, easy, made for warm days. Nothing makes us happier than seeing it out in the world on our customers. Breezy Cotton Tunic, $54." },
+  { key: "wrongLang", platform: "facebook" as const, lang: "bn", text: "Breezy Cotton Tunic for the weekend. Light cotton, $54. Shop now." },
+];
+
+/** (A3) A thank-you post with two options: one only sells (off the angle); the thank-you one also says "every message
+ *  means a lot", which the brain doesn't back. */
+export const REVIEW_NOW = new Date("2026-12-16T10:00:00Z");
+export const THANKS_FACTS: PostFacts = { ...POST_FACTS, title: "Thank you for 1,000 followers", platforms: ["facebook"], languages: ["en"] };
+export const THANKS_WRITTEN = {
+  versions: { facebook: { hashtags: ["#FashionStore"], captions: { en: { options: [{ text: "Breezy Cotton Tunic, light cotton in S, M and L. $54. Shop now.", reason: "" }, { text: "Thank you for being here! 1,000 of you now follow our little boutique, and every message means a lot. Here's to many more light, easy days together.", reason: "" }], best: 0 } } } },
+  fixes: [] as string[],
+  model: "",
+  provider: "",
+};

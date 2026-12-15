@@ -120,6 +120,11 @@ describe("mock ↔ contract parity (B6 posts, planning, automation)", () => {
     expect(written.ai!.versions[written.platforms[0]]!.captions.en.options.length).toBe(3);
     const swapped = ContentItemSchema.parse(await mockApi.posts.useOption(idea.id, { platform: written.platforms[0], lang: "en", index: 2 }));
     expect(swapped.versions![written.platforms[0]]!.captions.en).toBe(written.ai!.versions[written.platforms[0]]!.captions.en.options[2].text);
+    // A3: the stand-in fills every caption language; the gate's review in the server's shape.
+    for (const l of Object.keys(written.captions)) expect(written.ai!.versions[written.platforms[0]]!.captions[l]?.options.length, l).toBeGreaterThan(0);
+    const reviewed = ContentItemSchema.parse(await mockApi.posts.review(idea.id));
+    expect(reviewed.review?.textHash).toBeTruthy();
+    expect(reviewed.score).toBeGreaterThan(0);
   });
 
   it("campaigns, research, automation and video", async () => {

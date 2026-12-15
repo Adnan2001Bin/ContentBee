@@ -301,6 +301,9 @@ export const postRoutes = [
   defineRoute({ id: "posts.generate", area: "posts", method: "POST", path: "/v1/posts/:id/generate", access: "edit", accepted: true, in: GenerateInputSchema, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 30, window: "1 minute" } }),
   /** (A2) Puts one of the AI's caption options in a platform version's caption (approvals; the editor saves it). */
   defineRoute({ id: "posts.useOption", area: "posts", method: "POST", path: "/v1/posts/:id/use-option", access: "edit", in: UseOptionInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  /** (A3) Runs the quality gate on the saved post now: the rules, the fact rules and the AI reviewer (code's checks only
+   *  when the AI is off, over budget or down). Stores the run and answers the post with its score and review. 20 s at most. */
+  defineRoute({ id: "posts.review", area: "posts", method: "POST", path: "/v1/posts/:id/review", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "conflict", "rate_limited"], limit: { max: 30, window: "1 minute" } }),
   /** A new AI background (stand-in: the next one); the product itself never changes. */
   defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", out: z.number().int(), errors: [...POST_GONE, "conflict"] }),
 ] as const;

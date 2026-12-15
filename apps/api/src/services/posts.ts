@@ -4,19 +4,19 @@
 import { automationRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { autopilotDecision, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import {
-  combinedGrid, gateFor, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
+  combinedGrid, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
 import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
 import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { finishedJob, PostTextError, startJob, writePostSimple } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, finishedJob, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
+import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import { aiOn, textEditResult } from "./ai";
-import type { AutomationRules, ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
+import type { ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -95,6 +95,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     metrics: m ? { reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, engagementRate: m.engagementRate } : null,
     version: r.version,
     ...(r.ai ? { ai: r.ai as PostAi } : {}),
+    ...(q?.review ? { review: q.review as PostReview } : {}),
   };
 }
 
@@ -165,13 +166,11 @@ async function productOf(s: ScopedTx, id: string | null): Promise<Product | null
 /** The latest stored run; a post never checked gets the live gate of its first platform (nothing stored). */
 export function qualityChecks(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<QualityCheck[]> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    const h = await here(s, deps);
-    const r = await found(s, id);
+    await found(s, id);
     const run = (await postsRepo.latestQuality(s, [id])).get(id);
     if (run) return (run.checks as QualityCheck[]).map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
-    const item = await one(h, r);
-    if (!item.platforms.length) return [];
-    const [first] = gateFor(item, { manifest: (p) => registry.manifest(p), product: await productOf(s, r.productId), workspace: h.ws });
+    const [first] = await ruleGate(s, id);
+    if (!first) return [];
     return first.checks.map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
   });
 }
@@ -279,11 +278,6 @@ export function save(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft,
   });
 }
 
-function rulesOf(row: automationRepo.RulesRow | null): Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay"> {
-  if (!row) return RECOMMENDED_RULES;
-  return { formats: { ...RECOMMENDED_RULES.formats, ...(row.formats as AutomationRules["formats"]) }, minScore: row.minScore, alwaysAsk: row.alwaysAsk, maxPerDay: row.maxPerDay };
-}
-
 /** Saves (kept even when the gate refuses, like the editor expects), then runs the shared quality gate: a failed check
  *  refuses with the checks; otherwise review, or straight onto the schedule when Autopilot passes it on every platform. */
 export async function submit(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
@@ -300,25 +294,25 @@ async function submitPost(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: D
     move(r, "submit");
     await applyDraft(h, r, d, "submit", expected);
   });
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+  // 1. The hard rules and the fact rules (code): a failure refuses, the draft stays saved.
+  const g = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const r = await found(s, id);
     const item = await one(h, r);
-    const product = await productOf(s, r.productId);
-    const gate = gateFor(item, { manifest: (p) => registry.manifest(p), product, workspace: h.ws });
-    const problem = submitProblem(gate, item.captions, (p) => registry.manifest(p).name);
+    const problem = submitProblem(await ruleGate(s, id), item.captions, (p) => registry.manifest(p).name);
     // The draft is saved even so; `version` lets the tab keep editing it without a stale If-Match.
     if (problem) throw new HttpError("invalid", problem, { version: String(r.version) });
-    const score = Math.min(...gate.map((g) => g.score));
-    await postsRepo.addQuality(s, {
-      postId: id,
-      ranAt: h.now,
-      score,
-      checks: gate[0].checks.map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) })),
-      blocking: false,
-    });
-
-    const auto = await autopilotPasses(h, { ...item, score }, rulesOf(await automationRepo.rules(s)));
+    return loadGate(s, id);
+  });
+  // 2. The AI reviewer (outside any transaction; a quick call). Code's checks only when the AI can't.
+  const review = await gateReview(deps, ctx, g);
+  // 3. One score with reasons, stored; Autopilot decides on it.
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    const { score } = await storeGate(s, id, h.now, await ruleGate(s, id), review);
+    const input = await autopilotInput(s, id, review, score);
+    const auto = input ? (await autopilotCheck(s, input.post, input)).auto : false;
     const status = move(r, auto ? "autoApprove" : "submit");
     await postsRepo.update(s, id, { status, score, changesRequested: false });
     await audit(s, ctx, "post.submitted", `Sent “${r.title}” for approval`, { type: "post", id });
@@ -330,18 +324,28 @@ async function submitPost(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: D
   });
 }
 
-/** Every platform of the post is on Autopilot and passes the rules, and none is over its daily cap that day. */
-async function autopilotPasses(h: Here, item: ContentItem, rules: Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay">): Promise<boolean> {
-  if (!item.platforms.length) return false;
-  for (const id of item.platforms) {
-    const d = autopilotDecision(item, { id, name: registry.manifest(id).name }, h.ws.modes[id], rules);
-    if (!d.auto) return false;
-  }
-  const day = item.scheduledAt.slice(0, 10);
-  const from = toInstant(h, `${day}T00:00`);
-  const to = toInstant(h, `${day}T23:59`);
-  const sameDay = (await postsRepo.list(h.s, { from, to, statuses: ["approved", "scheduled", "publishing", "published"] })).filter((p) => p.id !== item.id);
-  return item.platforms.every((pl) => sameDay.filter((p) => p.versions.some((v) => v.platform === pl)).length < rules.maxPerDay);
+/** (A3) The review for the gate: the stored one when it is the AI's and the captions haven't changed since; otherwise the
+ *  AI reviewer now (20 s), or code's checks only when the AI is off, over budget or down. */
+async function gateReview(deps: ServiceDeps, ctx: WorkspaceCtx, g: GateLoad): Promise<PostReview> {
+  if (g.latest?.by === "ai" && reviewFresh(g.latest, g.captions)) return g.latest;
+  return reviewLoaded(aiOn(deps) ? deps.ai : null, { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) }, g, { now: deps.clock.now(), tries: g.latest?.tries ?? 0, signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) });
+}
+const REVIEW_TIMEOUT_MS = 20_000;
+
+/** (A3) Runs the gate on the saved post (the editor's "Check with AI", and Telegram after a change): stores the run and
+ *  the score; the status doesn't change. */
+export async function review(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<ContentItem> {
+  const g = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const r = await found(s, id);
+    if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new HttpError("conflict", refusal(r.status as PostStatus, "save"));
+    return loadGate(s, id);
+  });
+  const rv = await gateReview(deps, ctx, g);
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    await storeGate(s, id, h.now, await ruleGate(s, id), rv);
+    return one(h, await found(s, id));
+  });
 }
 
 export type RewriteInput = { text: string; kind: RewriteKind; productId: string | null; source?: string; lang?: string; platform?: PlatformId };

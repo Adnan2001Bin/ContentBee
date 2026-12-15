@@ -5,6 +5,7 @@ import type { AiConfig, Clock } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
 import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
 import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
+import { fakeReviewAnswer } from "./agents/reviewer";
 import { Meter, type AiEvents, type AiNotifier, type Caps } from "./meter";
 import { AnthropicLlm } from "./providers/anthropic";
 import { FakeLlm, type FakeHandler } from "./providers/fake";
@@ -20,13 +21,15 @@ export type AiRuntime = Runner & {
   queue: AiQueue;
   fetchPage: PageFetcher;
   events: AiEvents | null;
+  /** In-app + Telegram notices (A3: a pre-written post Autopilot sent to a person). */
+  notifier: AiNotifier | null;
 };
 
 export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined> };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {
@@ -40,7 +43,7 @@ export function providerFor(cfg: AiConfig, env: Record<string, string | undefine
 
 export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): AiRuntime {
   const meter = new Meter({ db: deps.db, clock: deps.clock, caps, notifier: deps.notifier ?? null, events: deps.events ?? null });
-  return { provider, meter, db: deps.db, clock: deps.clock, queue: deps.queue, fetchPage: deps.fetchPage ?? safePageFetcher(), events: deps.events ?? null };
+  return { provider, meter, db: deps.db, clock: deps.clock, queue: deps.queue, fetchPage: deps.fetchPage ?? safePageFetcher(), events: deps.events ?? null, notifier: deps.notifier ?? null };
 }
 
 /** null when AI is off. */
