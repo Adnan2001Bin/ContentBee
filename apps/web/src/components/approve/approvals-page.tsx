@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { studioArt } from "@/components/studio/post-editor";
+import { CaptionOptions } from "@/components/studio/caption-options";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,7 +21,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useAccounts, useCampaigns, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
@@ -180,6 +181,16 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
     onSuccess: () => { onDone(); toast("Moved back to review", { icon: <Undo2 className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
+  // A2: swap the caption for another of the AI's options with one tap (the same save as the editor's).
+  const canEdit = useCan("edit");
+  const [optPf, setOptPf] = useState<PlatformId>(p.platforms[0]);
+  const use = useMutation({
+    mutationFn: (index: number) => api.posts.useOption(p.id, { platform: optPf, lang, index }),
+    onSuccess: () => { onDone(); toast("Caption changed", { icon: <Check className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const optSet = p.ai?.versions[optPf]?.captions[lang];
+  const optCurrent = p.versions?.[optPf]?.captions[lang] ?? p.captions[lang] ?? "";
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
     onSuccess: (s) => { setSeed(s); onDone(); toast("New image made", { description: product ? "Same product, new background." : undefined, icon: <Sparkles className="size-4" /> }); },
@@ -255,6 +266,15 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
               );
             })}
           </div>
+          {optSet && optSet.options.length > 1 && canEdit && ["review", "draft", "approved", "scheduled"].includes(p.status) && (
+            <details className="mt-3 rounded-md bg-sunken p-3.5">
+              <summary className="cursor-pointer text-sm font-semibold">Other captions the AI wrote ({optSet.options.length})</summary>
+              {p.platforms.length > 1 && (
+                <Segmented label="Options for" size="sm" className="mt-2" value={optPf} onChange={setOptPf} options={p.platforms.map((pid) => ({ value: pid, label: <><PlatformIcon id={pid} size="sm" />{registry.manifest(pid).name}</> }))} />
+              )}
+              <div className="mt-2"><CaptionOptions set={optSet} current={optCurrent} lang={lang} disabled={use.isPending} onUse={(i) => use.mutate(i)} /></div>
+            </details>
+          )}
         </div>
         <div className="flex flex-col gap-3">
           <div className="rounded-md bg-sunken p-3.5">

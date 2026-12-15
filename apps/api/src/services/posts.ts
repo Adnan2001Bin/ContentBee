@@ -9,7 +9,12 @@ import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/s
 import {
   combinedGrid, gateFor, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
-import { rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
+import type { PostAi } from "@contentbee/shared/rules/captions";
+import { findPrices } from "@contentbee/shared/rules/quality";
+import type { LanguageCode } from "@contentbee/shared/markets/types";
+import { finishedJob, PostTextError, startJob, writePostSimple } from "@contentbee/ai";
+import { aiOn, textEdit } from "./ai";
 import type { AutomationRules, ContentItem, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -87,6 +92,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(media.length ? { media: media.map(toImageRef) } : {}),
     metrics: m ? { reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, engagementRate: m.engagementRate } : null,
     version: r.version,
+    ...(r.ai ? { ai: r.ai as PostAi } : {}),
   };
 }
 
@@ -336,13 +342,72 @@ async function autopilotPasses(h: Here, item: ContentItem, rules: Pick<Automatio
   return item.platforms.every((pl) => sameDay.filter((p) => p.versions.some((v) => v.platform === pl)).length < rules.maxPerDay);
 }
 
-export function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: { text: string; kind: RewriteKind; productId: string | null; source?: string }): Promise<string> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export type RewriteInput = { text: string; kind: RewriteKind; productId: string | null; source?: string; lang?: string; platform?: PlatformId };
+
+/** The rewrite chips and Translate (A2): the text engine when the AI is on; the rule-based stand-in when it is off, over
+ *  budget, down or its answer fails the checks (the text is never left broken). */
+export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: RewriteInput): Promise<string> {
+  const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const product = input.productId ? await productOf(s, input.productId) : null;
     if (input.productId && !product) throw new HttpError("not_found", "That product no longer exists.");
     const price = product && product.priceKnown !== false ? formatMoney(product.price, h.ws.region) : null;
-    return rewriteText(input.text, input.kind, { price, region: h.ws.region, source: input.source });
+    return { h, price, standIn: rewriteText(input.text, input.kind, { price, region: h.ws.region, source: input.source }) };
+  });
+  if (!aiOn(deps)) return prep.standIn;
+  const { h, price } = prep;
+  const lang = input.lang && h.ws.languages.captions.includes(input.lang as LanguageCode) ? input.lang : h.ws.languages.default;
+  // Nothing for the AI to do: no price to add (or it is there already), or nothing to translate from.
+  if (input.kind === "price" && (!price || findPrices(input.text, h.ws.region).length)) return prep.standIn;
+  if (input.kind === "translate" && (!input.source?.trim() || !input.lang)) return prep.standIn;
+  const edited = await textEdit(deps, ctx, { kind: input.kind, text: input.text, source: input.source, lang, productId: input.productId, platforms: input.platform ? [input.platform] : enabledIds() });
+  return edited ?? prep.standIn;
+}
+
+/** (A2) "Write it": the text engine writes the post as a job (202); with the AI off, the simple version is written at
+ *  once and the job is already finished. */
+export async function generate(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, brief?: string) {
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const r = await found(s, id);
+    move(r, "save");
+    if (!r.versions.length) throw new HttpError("invalid", "Pick at least one platform first.", { platforms: "required" });
+    const p = r.productId ? await productsRepo.get(s, r.productId) : null;
+    if (p && p.stock <= 0) throw new HttpError("invalid", `${p.name} is out of stock, so the AI doesn't write posts that promote it.`, { productId: "out_of_stock" });
+  });
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  if (!aiOn(deps)) {
+    try {
+      const out = await writePostSimple(deps.db, deps.clock.now(), ref, id);
+      return finishedJob({ db: deps.db, clock: deps.clock }, ref, "post.generate", { postId: id }, out);
+    } catch (e) {
+      if (e instanceof PostTextError) throw new HttpError("conflict", e.message);
+      throw e;
+    }
+  }
+  return startJob(deps.ai, ref, "post.generate", { postId: id, ...(brief?.trim() ? { brief: brief.trim() } : {}) }, id);
+}
+
+/** (A2) Puts one of the AI's caption options in a platform version's caption (approvals; the editor saves it itself). */
+export function useOption(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, input: { platform: PlatformId; lang: string; index: number }): Promise<ContentItem> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    await postsRepo.lock(s, id);
+    const r = await found(s, id);
+    const status = move(r, "save");
+    const option = (r.ai as PostAi | null)?.versions[input.platform]?.captions[input.lang]?.options[input.index];
+    if (!option || !r.versions.some((v) => v.platform === input.platform)) throw new HttpError("invalid", "That caption option isn't there any more. Reload the post.", { index: "unknown" });
+    await postsRepo.setVersions(
+      s,
+      id,
+      r.versions.map((v) =>
+        v.platform === input.platform
+          ? { platform: v.platform, captions: { ...(v.captions as Record<string, string>), [input.lang]: option.text }, hashtags: v.hashtags, ratio: v.ratio || defaultRatio(registry.manifest(input.platform)) }
+          : { platform: v.platform, captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio },
+      ),
+    );
+    await postsRepo.update(s, id, { status });
+    await audit(s, ctx, "post.option_used", `Picked another AI caption for “${r.title}” (${registry.manifest(input.platform).name})`, { type: "post", id });
+    return one(h, await found(s, id));
   });
 }
 

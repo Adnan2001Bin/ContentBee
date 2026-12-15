@@ -2,7 +2,7 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspaces } from "../schema";
+import { campaigns, platformDataRequests, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -114,6 +114,30 @@ export function duePosts(s: SystemTx, now: Date, limit = 500): Promise<DuePost[]
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
         or(isNull(campaigns.id), eq(campaigns.paused, false)),
         sql`not exists (select 1 from ${publishJobs} j where j.workspace_id = ${posts.workspaceId} and j.post_id = ${posts.id} and j.state in ('queued', 'publishing'))`,
+      ),
+    )
+    .orderBy(asc(posts.scheduledAt), asc(posts.id))
+    .limit(limit);
+}
+
+/** (A2) Idea posts Autopilot writes ahead of time: never written by the AI yet, due in (now, until], on at least one
+ *  platform the workspace runs on Autopilot, in active workspaces that are not paused. Ids only. */
+export function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200): Promise<DuePost[]> {
+  return s.tx
+    .select({ workspaceId: posts.workspaceId, postId: posts.id })
+    .from(posts)
+    .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
+    .where(
+      and(
+        eq(posts.status, "idea"),
+        isNull(posts.deletedAt),
+        isNull(posts.ai),
+        gt(posts.scheduledAt, now),
+        lte(posts.scheduledAt, until),
+        eq(workspaces.status, "active"),
+        eq(workspaces.pausedForever, false),
+        or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
+        sql`exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = ${posts.workspaceId} and v.post_id = ${posts.id} and m.mode = 'autopilot')`,
       ),
     )
     .orderBy(asc(posts.scheduledAt), asc(posts.id))

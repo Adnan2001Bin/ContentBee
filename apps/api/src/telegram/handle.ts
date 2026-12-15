@@ -9,6 +9,7 @@ import { formatMoney } from "@contentbee/shared/rules/format";
 import { inSentence } from "@contentbee/shared/rules/region";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
+import { textEdit } from "../services/ai";
 import {
   AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions,
 } from "@contentbee/shared/rules/telegram";
@@ -336,11 +337,14 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     if (ins.kind === "translate") {
       const lang = languages.get(ins.lang);
       if (!ins.known) return sayHere(who, { text: `${lang.native} isn't one of your caption languages yet. Add it in the app (Business brain → Brand kit), then I can write it.` });
-      const cap = item.captions[ins.lang] || rewrite(base, "translate", { price, region, source: base });
+      // A2: the text engine translates; the rule-based stand-in when the AI is off, over budget or down.
+      const cap = item.captions[ins.lang] || (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: ins.lang, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region, source: base });
       await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [ins.lang]: cap }));
       return sayHere(who, { text: `✏️ Here it is in ${lang.native}:\n“${cap}”`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
     }
-    const cap = ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), base);
+    // A2: the typed change goes to the text engine as the person wrote it; parseInstruction's rules are the fallback.
+    const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms });
+    const cap = byAi ?? (ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), base));
     await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
     return sayHere(who, { text: `${ins.kind === "append" ? changeIntro([], false) : changeIntro(ins.steps, !!price)}\n“${cap}”`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
   } catch (e) {

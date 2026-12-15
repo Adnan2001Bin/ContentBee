@@ -127,7 +127,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.create({start,brief,productId,date})` | `POST /v1/posts` | edit | `Idempotency-Key` header (stored in `posts.idempotency_key`; the same key returns the first post) |
 | `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language, `media` as ready media ids; `ContentItem.version` is the counter the web client sends back |
 | `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the page's sentence and `fields.version` (the draft is saved even so, so the tab keeps editing without a stale `If-Match`); else `review`, or `scheduled` when every platform is on Autopilot and `autopilotDecision` passes within the daily cap |
-| `posts.rewrite({text,kind,productId,source})` | `POST /v1/posts/rewrite` | edit | stand-in (`lib/studio.ts`); AI in Phase 4 |
+| `posts.rewrite({text,kind,productId,source,lang?,platform?})` | `POST /v1/posts/rewrite` | edit | the text engine since A2 (checked, cached 24 h); the rule-based stand-in (`rules/studio.ts`) on any AI error or with AI off |
 | `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | stand-in picks the next background; usage counted |
 | `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
 | `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |
@@ -245,4 +245,10 @@ Without a Meta app configured, both webhooks answer `404`. `GET /v1/public/media
 | `POST /v1/onboarding/read-website` (`onboarding.readWebsite`) | edit | `{ url }` → **202** with the job (`AiJobSchema`). 20 an hour per person. A bad address is `invalid`. |
 | `GET /v1/ai/jobs/:id` (`ai.job`) | member | Status, progress, result once done, the failure sentence. |
 | `GET /v1/ai/usage` (`ai.usage`) | manage | This month's and today's spend against the caps (micro-dollars), by task. |
+
+### A2 additions: the text engine
+| Route | Access | Notes |
+|---|---|---|
+| `POST /v1/posts/:id/generate` (`posts.generate`) | edit | `{ brief? }` → **202** with the job (`post.generate`): captions for every platform version and caption language, 3 options each, saved in `posts.ai` (`ContentItem.ai`). 30 a minute. AI off → an already finished job with the simple version. Out-of-stock product → `invalid`; locked post → `conflict`. |
+| `POST /v1/posts/:id/use-option` (`posts.useOption`) | edit | `{ platform, lang, index }` → the post with that option in that platform's caption. A missing option is `invalid`. |
 The contract's `accepted: true` makes a route answer 202 (schema registered for 202).

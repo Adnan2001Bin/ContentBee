@@ -41,6 +41,8 @@ const BODY: Record<string, unknown> = {
   "posts.reschedule": { at: "2026-04-09T12:00" },
   "posts.generateWeek": { date: "2026-04-13" },
   "posts.rewrite": { text: "Hello", kind: "shorter", productId: null },
+  "posts.generate": {},
+  "posts.useOption": { platform: "facebook", lang: "en", index: 0 },
   "campaigns.propose": { type: "Sale", name: "Spring", goal: "", start: "2026-04-10", end: "2026-04-12", productIds: [], platforms: ["facebook"] },
   "campaigns.update": { paused: true },
   "research.toggleIdea": { idea: "not in the research" },

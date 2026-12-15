@@ -2,7 +2,8 @@
    start a new post, AI rewrites and new images, and the video studio (make, edit, render, use). */
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
-import { planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { defaultRatio, planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { simplePostAi } from "@contentbee/shared/rules/captions";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
@@ -86,14 +87,61 @@ export const studioPostApi = {
       addAudit(me().name, "web", `Started “${p.title}” in the studio`);
       return p;
     }),
-  /** AI rewrite chips. Translate copies the meaning of the default-language caption into the chosen language. */
-  rewrite: (input: { text: string; kind: RewriteKind; productId: string | null; source?: string }) =>
+  /** AI rewrite chips. Translate copies the meaning of the default-language caption into the chosen language. `lang` and
+   *  `platform` tell the real text engine the caption's language and limit; the mock's stand-in doesn't need them. */
+  rewrite: (input: { text: string; kind: RewriteKind; productId: string | null; source?: string; lang?: string; platform?: PlatformId }) =>
     authWrite(() => {
       const db = getDb();
       const product = input.productId ? db.products.find((x) => x.id === input.productId) : undefined;
       const out = rewrite(input.text, input.kind, { price: product ? formatMoney(product.price, db.workspace.region) : null, region: db.workspace.region, source: input.source });
       return out;
     }, "The AI couldn't rewrite that right now. Your text is unchanged."),
+  /** (A2) "Write it": the demo writes the rule-based options (the mock never calls a model) for every platform version
+   *  in the default language, the first pre-selected, and the post becomes a draft. The real API runs the text engine. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the brief is for the real text engine; the stand-in writes from the facts
+  generate: (id: string, _opts?: { brief?: string }) =>
+    authWrite(() => {
+      const db = getDb();
+      const p = findPost(id);
+      if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
+      const product = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
+      if (product && product.stock <= 0) throw new ApiError(`${product.name} is out of stock, so the AI doesn't write posts that promote it.`, "invalid");
+      const ws = db.workspace;
+      const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
+      const ai = simplePostAi(
+        { title: p.title, product: product ? { name: product.name, sizes: product.sizes } : null, money, cta: ws.brand.ctas[0] ?? "", platforms: p.platforms, defaultLanguage: ws.languages.default, brandHashtags: ws.brand.hashtags },
+        ws.region,
+        (pid) => registry.manifest(pid),
+        { at: new Date().toISOString(), fallback: null },
+      );
+      p.ai = ai;
+      p.versions = Object.fromEntries(
+        p.platforms.map((pid) => {
+          const v = ai.versions[pid]!;
+          const set = v.captions[ws.languages.default];
+          const captions = { ...p.captions, [ws.languages.default]: set.options[set.best].text };
+          return [pid, { captions, hashtags: v.hashtags, ratio: p.versions?.[pid]?.ratio || defaultRatio(registry.manifest(pid)) }];
+        }),
+      );
+      p.captions = { ...p.versions[p.platforms[0]]!.captions };
+      if (p.status === "idea") p.status = "draft";
+      addAudit(me().name, "web", `The AI wrote captions for “${p.title}”`);
+      return p;
+    }, "The AI couldn't write this post right now. Try again in a moment."),
+  /** (A2) Puts one of the AI's caption options in a platform version's caption. */
+  useOption: (id: string, input: { platform: PlatformId; lang: string; index: number }) =>
+    write(() => {
+      const p = findPost(id);
+      if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
+      const option = p.ai?.versions[input.platform]?.captions[input.lang]?.options[input.index];
+      if (!option || !p.platforms.includes(input.platform)) throw new ApiError("That caption option isn't there any more. Reload the post.", "invalid");
+      const v = p.versions?.[input.platform] ?? { captions: { ...p.captions }, hashtags: [], ratio: defaultRatio(registry.manifest(input.platform)) };
+      p.versions = { ...p.versions, [input.platform]: { ...v, captions: { ...v.captions, [input.lang]: option.text } } };
+      if (input.platform === p.platforms[0]) p.captions = { ...p.versions[input.platform]!.captions };
+      if (p.status === "idea") p.status = "draft";
+      addAudit(me().name, "web", `Picked another AI caption for “${p.title}”`);
+      return p;
+    }),
   /** A new AI background for the image. The product itself is never changed. */
   newImage: (id: string) =>
     authWrite(() => {

@@ -1,10 +1,10 @@
 /* The background worker (jobs.md §2–§3): BullMQ workers for publishing (5 at a time, one per account), metrics, the
    scheduler tick (30 s) and the reaper (60 s), daily token health (03:00 UTC), hourly maintenance (media cleanup, old
-   Telegram update ids) and, with a Telegram bot configured, the reports tick (15 min) and Telegram notices. Postgres is
+   Telegram update ids, and (A2) Autopilot's captions for idea posts due within 48 hours) and, with a Telegram bot configured, the reports tick (15 min) and Telegram notices. Postgres is
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
    again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, startAiWorker } from "@contentbee/ai";
+import { BullAiQueue, createAi, prewriteSweep, startAiWorker } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -60,6 +60,8 @@ export function startWorker(config: Config): WorkerHandle {
           log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done");
           const pruned = await withSystem(system.db, (s) => systemRepo.pruneTelegramUpdates(s, new Date(clock.now().getTime() - 7 * 864e5)));
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
+          // A2: Autopilot writes idea posts due in the next 48 hours (drafts with captions; never sent or approved here).
+          if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "autopilot prewrite failed"), { started: 0 }))) }, "autopilot prewrite");
         },
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),

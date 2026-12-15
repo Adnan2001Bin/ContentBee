@@ -99,6 +99,8 @@ import {
   VideoMakeInputSchema,
   VideoPatchSchema,
   VideoProjectSchema,
+  UseOptionInputSchema,
+  GenerateInputSchema,
 } from "./schemas";
 
 /** Emails sent on someone's behalf (invites, resends): security.md §5. */
@@ -290,8 +292,14 @@ export const postRoutes = [
   defineRoute({ id: "posts.restore", area: "posts", method: "POST", path: "/v1/posts/:id/restore", access: "edit", out: ContentItemSchema, errors: [...POST_GONE] }),
   /** Idea posts for the week holding `date` (planner stand-in). */
   defineRoute({ id: "posts.generateWeek", area: "posts", method: "POST", path: "/v1/posts/generate-week", access: "edit", in: GenerateWeekInputSchema, out: z.array(ContentItemSchema), errors: [...U, "invalid"] }),
-  /** AI rewrite chips (stand-in until Phase 4). */
+  /** AI rewrite chips and Translate (A2: the text engine; the rule-based stand-in when the AI is off, over budget or
+   *  down). Synchronous, 20 s at most. */
   defineRoute({ id: "posts.rewrite", area: "posts", method: "POST", path: "/v1/posts/rewrite", access: "edit", in: RewriteInputSchema, out: z.string(), errors: [...U, "invalid", "not_found"] }),
+  /** (A2) "Write it": the text engine writes the post's captions per platform version and caption language (3 options
+   *  each, the best pre-selected) as a job (202 + `ai.job`); the simple version when the AI can't. */
+  defineRoute({ id: "posts.generate", area: "posts", method: "POST", path: "/v1/posts/:id/generate", access: "edit", accepted: true, in: GenerateInputSchema, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 30, window: "1 minute" } }),
+  /** (A2) Puts one of the AI's caption options in a platform version's caption (approvals; the editor saves it). */
+  defineRoute({ id: "posts.useOption", area: "posts", method: "POST", path: "/v1/posts/:id/use-option", access: "edit", in: UseOptionInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
   /** A new AI background (stand-in: the next one); the product itself never changes. */
   defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", out: z.number().int(), errors: [...POST_GONE, "conflict"] }),
 ] as const;

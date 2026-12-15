@@ -40,6 +40,8 @@ import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from 
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
+import { CaptionOptions } from "./caption-options";
+import { fallbackText } from "@contentbee/shared/rules/captions";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
 
 const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
@@ -67,7 +69,8 @@ export function PostEditor({ postId }: { postId: string }) {
     );
   }
   if (!post.data || !ws.data || !products.data || !fmt) return <EditorSkeleton />;
-  return <Editor key={`${post.data.id}:${post.data.status}`} p={post.data} ws={ws.data} products={products.data} fmt={fmt} />;
+  // A new set of AI captions (Write it) starts the editor again from the saved post.
+  return <Editor key={`${post.data.id}:${post.data.status}:${post.data.ai?.at ?? ""}`} p={post.data} ws={ws.data} products={products.data} fmt={fmt} />;
 }
 
 function EditorSkeleton() {
@@ -156,13 +159,26 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     onError: (e) => { toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
   });
   const ai = useMutation({
-    mutationFn: (kind: RewriteKind) => api.posts.rewrite({ text: cap, kind, productId: p.productId, source: versions[plat]!.captions[defLang] }),
+    mutationFn: (kind: RewriteKind) => api.posts.rewrite({ text: cap, kind, productId: p.productId, source: versions[plat]!.captions[defLang], lang, platform: plat }),
     onSuccess: (text, kind) => {
       setUndo({ text: cap, lang, plat, label: REWRITES.find((r) => r.kind === kind)!.label });
       setCap(text);
     },
     onError: (e) => toast.error(e.message),
   });
+  // A2: the text engine writes every platform version in every caption language (3 options each, the best one in).
+  const write = useMutation({
+    mutationFn: () => api.posts.generate(p.id),
+    onSuccess: (item) => {
+      qc.setQueryData(["posts", "one", p.id], item);
+      refresh();
+      if (item.ai?.fallback) toast(fallbackText(item.ai.fallback), { icon: <Sparkles className="size-4" /> });
+      else toast("The AI wrote the captions", { description: "Three options per platform and language. The best one is in.", icon: <Sparkles className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const options = p.ai?.versions[plat]?.captions[lang];
+  const noWords = !included.some((pid) => versions[pid]?.captions[defLang]?.trim());
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
     onSuccess: (s) => { setSeed(s); if (media.length) { setMedia([]); touch(); } toast("New background made", { description: product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> }); },
@@ -245,6 +261,12 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
       {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
+      {!locked && noWords && (
+        <Alert tone="brand" icon={<Sparkles />} action={<Button size="sm" variant="ink" onClick={() => write.mutate()} loading={write.isPending}><Sparkles aria-hidden />Write it</Button>}>
+          This post has no words yet. The AI can write it for every platform and caption language, from your product facts.
+        </Alert>
+      )}
+      {p.ai?.fallback && <Alert tone="warn" icon={<Sparkles />}>{fallbackText(p.ai.fallback)}</Alert>}
 
       {/* platform versions */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line">
@@ -288,7 +310,14 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
         <Card pad="lg" className={cn("flex flex-col gap-4", mView === "preview" && "max-md:hidden")} aria-labelledby="words-h" role="region">
           <div className="flex items-center justify-between">
             <h2 id="words-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={1} />Words</h2>
-            <Badge tone="ai"><Sparkles aria-hidden />AI draft</Badge>
+            <div className="flex items-center gap-2">
+              {p.ai && !p.ai.fallback ? <Badge tone="ai"><Sparkles aria-hidden />AI draft</Badge> : null}
+              {!noWords && (
+                <Button size="sm" variant="quiet" onClick={() => write.mutate()} loading={write.isPending} disabled={locked || dirty} title={dirty ? "Save your changes first" : undefined}>
+                  <Sparkles aria-hidden />{p.ai ? "Write again" : "Write with AI"}
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="tablist" aria-label="Caption language" className="flex flex-wrap gap-1">
@@ -334,11 +363,23 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             </div>
             {undo && undo.plat === plat && undo.lang === lang && (
               <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                <Sparkles className="size-3.5 text-ai" aria-hidden />AI rewrote it ({undo.label.toLowerCase()}).
+                <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.label.startsWith("Option ") ? `${undo.label} is in.` : `AI rewrote it (${undo.label.toLowerCase()}).`}
                 <Button size="sm" variant="quiet" onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
               </div>
             )}
           </div>
+          {options && options.options.length > 0 && (
+            <details className="group rounded-md" open={options.options.length > 1}>
+              <summary className="cursor-pointer text-sm font-semibold">Caption options ({options.options.length})<span className="ml-1 font-normal text-muted-foreground">for {m.name} in {L.native}</span></summary>
+              <div className="mt-2">
+                <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || ai.isPending}
+                  onUse={(i) => { setUndo({ text: cap, lang, plat, label: `Option ${i + 1}` }); setCap(options.options[i].text); }} />
+              </div>
+            </details>
+          )}
+          {p.ai && p.ai.fixes.length > 0 && (
+            <p className="text-xs text-muted-foreground"><ShieldCheck className="mr-1 inline size-3.5" aria-hidden />Checked before you saw it: {p.ai.fixes.slice(0, 3).join(" ")}</p>
+          )}
           <HashtagInput tags={v.hashtags} onChange={(t) => setV(plat, (x) => ({ ...x, hashtags: t }))} advised={m.text.hashtagsAdvised ?? 3} platform={m.name} disabled={locked} />
         </Card>
 

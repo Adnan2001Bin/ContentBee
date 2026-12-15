@@ -362,6 +362,19 @@ const posts: Posts = {
   /** One key per click: a retried request (slow network) can't make a second post. */
   create: async (input) => seen(await wcall<ContentItem>("posts.create", { body: input, headers: { "idempotency-key": newKey() } })),
   rewrite: (input) => wcall<string>("posts.rewrite", { body: input }),
+  /** (A2) The text engine runs as a job: start it, wait for it (the job route, like onboarding's website reading), then
+   *  read the written post, so the page gets the same shape as the mock. */
+  generate: async (id, opts) => {
+    type Job = Awaited<ReturnType<MockApi["ai"]["job"]>>;
+    let job = await wcall<Job>("posts.generate", { params: { id }, body: opts?.brief?.trim() ? { brief: opts.brief.trim() } : {} });
+    for (let i = 0; i < 90 && (job.status === "queued" || job.status === "running"); i++) {
+      await new Promise((r) => setTimeout(r, i < 5 ? 400 : 1000));
+      job = await wcall<Job>("ai.job", { params: { id: job.id } });
+    }
+    if (job.status !== "done") throw new ApiError(job.error ?? "The AI is still writing. Check the post again in a minute.", "network");
+    return seen(await wcall<ContentItem>("posts.get", { params: { id } }));
+  },
+  useOption: async (id, input) => seen(await wcall<ContentItem>("posts.useOption", { params: { id }, body: input })),
   /** The server saves the new image seed, which counts as one edit: the next save expects that version. If another tab
    *  wrote in between, the server is further ahead and the save still gets its conflict. */
   newImage: async (id) => {

@@ -5,6 +5,7 @@ import type { FeatureSwitches } from "../platforms/registry";
 import type { Format, PlatformId } from "../platforms/types";
 import type { BrandColor } from "../rules/brand-colors";
 import type { Availability, ProductAi } from "../rules/product-ai";
+import type { PostAi } from "../rules/captions";
 
 export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
 export type DateOnly = string; // "YYYY-MM-DD"
@@ -197,6 +198,8 @@ export type ContentItem = {
   metrics: PostMetricsSummary | null;
   /** The real API's edit counter: the studio sends it back (If-Match) so two tabs can't overwrite each other. */
   version?: number;
+  /** (A2) The text engine's caption options for this post (per platform and language), when it wrote them. */
+  ai?: PostAi;
 };
 
 export type PostVersion = { captions: Captions; hashtags: string[]; ratio: string };

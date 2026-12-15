@@ -1,0 +1,146 @@
+/* The text engine on a real database (A2, TEST_INFRA=1): a post.generate job writes every platform version in two
+   caption languages (one non-Latin) through the state machine (idea → draft), meters the call in ai_usage, writes an
+   audit row and a live event; a person's words written meanwhile are never overwritten; a reached cap or an outage on
+   the last try leaves the simple version (no failed job); a member who lost the right to edit stops the job; Autopilot's
+   sweep writes only idea posts on Autopilot platforms. */
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { FakeClock } from "@contentbee/config";
+import { aiRepo, auditRepo, postsRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
+import { workspacePlatformModes, members } from "@contentbee/db/schema";
+import type { LiveEvent } from "@contentbee/shared/contract";
+import type { PostAi } from "@contentbee/shared/rules/captions";
+import { eq } from "drizzle-orm";
+import { runJob, runQueued, startJob } from "../jobs";
+import { prewriteSweep } from "../prewrite";
+import { fakeAi, TEST_CAPS } from "../testing";
+
+const run = process.env.TEST_INFRA === "1";
+const NOW = "2026-04-06T15:00:00Z";
+
+describe.skipIf(!run)("text engine on the database (A2)", () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDatabase(inject("dbTemplate"));
+  });
+  afterAll(async () => db?.drop());
+
+  async function world(caps = TEST_CAPS) {
+    const ws = await makeWorkspace(db.db, { captionLanguages: ["en", "bn"], defaultLanguage: "en" });
+    const owner = await makeMember(db.db, ws.id, "owner");
+    const product = await makeProduct(db.db, ws.id, { name: "Breezy Cotton Tunic", price: 54, priceKnown: true, sizes: "S, M, L", stock: 5, names: { bn: "ব্রিজি কটন টিউনিক" } });
+    const post = await makePost(db.db, ws.id, "idea", { productId: product.id, platforms: ["facebook", "instagram"], scheduledAt: new Date("2026-04-07T15:00:00Z") });
+    const events: LiveEvent[] = [];
+    const ai = fakeAi({ db: db.db, clock: new FakeClock(NOW), caps: { ...caps }, events: { emit: async (_w, e) => void events.push(e) } });
+    const ref = { workspaceId: ws.id, memberId: owner.id };
+    const read = () => withWorkspace(db.db, ws.id, (s) => postsRepo.get(s, post.id));
+    return { ws, owner, product, post, ai, ref, events, read };
+  }
+
+  it("an idea post becomes a draft with captions in two languages (one non-Latin), prices only from the product", async () => {
+    const w = await world();
+    const job = await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect(r.status).toBe("draft");
+    const ai = r.ai as PostAi;
+    expect(ai).toMatchObject({ runId: job.id, promptVersion: "caption-1", provider: "fake", fallback: null });
+    for (const v of r.versions) {
+      const caps = v.captions as Record<string, string>;
+      expect(caps.en).toContain("Breezy Cotton Tunic");
+      expect(caps.bn).toMatch(/\p{Script=Bengali}/u);
+      for (const t of [caps.en, caps.bn]) for (const m of t.matchAll(/\$\s?(\d+)/g)) expect(m[1]).toBe("54");
+      expect(v.ratio).not.toBe("");
+      expect(v.hashtags.length).toBeGreaterThan(0);
+      // The caption in the box is the pre-selected (best) option.
+      const set = ai.versions[v.platform as "facebook"]!.captions.en;
+      expect(caps.en).toBe(set.options[set.best].text);
+    }
+    const usage = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.usageRows(s));
+    expect(usage).toHaveLength(1);
+    expect(usage[0]).toMatchObject({ task: "post.generate", status: "recorded", memberId: w.owner.id, runId: job.id });
+    const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
+    expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", targetId: w.post.id });
+    expect(w.events).toContainEqual({ type: "post.updated", postId: w.post.id });
+    expect(w.events).toContainEqual({ type: "ai.done", jobId: job.id });
+  });
+
+  it("words a person saved while the model was writing are kept; only empty captions are filled", async () => {
+    const w = await world();
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    w.ai.fake.delayMs = 300;
+    const running = runQueued(w.ai, w.ai.memQueue.drain());
+    await new Promise((r) => setTimeout(r, 100));
+    // The person saves their own English caption on Facebook (and clears Instagram's) while the model writes.
+    await withWorkspace(db.db, w.ws.id, async (s) => {
+      await postsRepo.setVersions(s, w.post.id, [
+        { platform: "facebook", captions: { en: "My own words." }, hashtags: [], ratio: "" },
+        { platform: "instagram", captions: {}, hashtags: [], ratio: "" },
+      ]);
+      await postsRepo.update(s, w.post.id, { status: "draft" });
+    });
+    expect(await running).toEqual(["done"]);
+    const r = (await w.read())!;
+    const fb = r.versions.find((v) => v.platform === "facebook")!.captions as Record<string, string>;
+    const ig = r.versions.find((v) => v.platform === "instagram")!.captions as Record<string, string>;
+    expect(fb.en).toBe("My own words.");
+    expect(fb.bn).toMatch(/\p{Script=Bengali}/u);
+    expect(ig.en).toContain("Breezy Cotton Tunic");
+  });
+
+  it("a reached cap leaves the simple version (job done, the reason saved, no model call)", async () => {
+    const w = await world({ monthlyUsd: 0.000001, dailyUsd: 3, globalMonthlyUsd: 30 });
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect((r.ai as PostAi).fallback).toBe("cap");
+    const en = (r.versions[0].captions as Record<string, string>).en;
+    expect(en).toMatch(/^Breezy Cotton Tunic ✨ Sizes S, M, L\./);
+    expect(en).toMatch(/54/);
+    expect(w.ai.fake.calls).toHaveLength(0);
+  });
+
+  it("an outage retries while tries are left, then the simple version on the last one", async () => {
+    const w = await world();
+    w.ai.fake.failNext("unavailable", "unavailable");
+    await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    const [ref] = w.ai.memQueue.drain();
+    await expect(runJob(w.ai, ref, { final: false })).rejects.toMatchObject({ kind: "unavailable" });
+    expect((await w.read())!.status).toBe("idea");
+    expect(await runJob(w.ai, ref, { final: true })).toBe("done");
+    expect(((await w.read())!.ai as PostAi).fallback).toBe("unavailable");
+  });
+
+  it("a member who can no longer edit stops the job before any call", async () => {
+    const w = await world();
+    const editor = await makeMember(db.db, w.ws.id, "editor");
+    await startJob(w.ai, { workspaceId: w.ws.id, memberId: editor.id }, "post.generate", { postId: w.post.id }, w.post.id);
+    await withSystem(db.db, (s) => s.tx.update(members).set({ role: "approver" }).where(eq(members.id, editor.id)));
+    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["failed"]);
+    expect(w.ai.fake.calls).toHaveLength(0);
+    expect((await w.read())!.status).toBe("idea");
+  });
+
+  it("Autopilot's sweep writes idea posts due within 48 hours on Autopilot platforms only, as ContentBee", async () => {
+    const w = await world();
+    const later = await makePost(db.db, w.ws.id, "idea", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-20T15:00:00Z") });
+    const draft = await makePost(db.db, w.ws.id, "draft", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-07T10:00:00Z") });
+    // No Autopilot yet: nothing.
+    expect((await prewriteSweep(w.ai, db.db)).started).toBe(0);
+    await withSystem(db.db, (s) => s.tx.insert(workspacePlatformModes).values({ workspaceId: w.ws.id, platform: "instagram", mode: "autopilot" }));
+    expect((await prewriteSweep(w.ai, db.db)).started).toBe(1);
+    const refs = w.ai.memQueue.drain();
+    expect(await runQueued(w.ai, refs)).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect(r.status).toBe("draft");
+    expect(((await w.read())!.ai as PostAi).fallback).toBeNull();
+    const usage = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.usageRows(s));
+    expect(usage[0].memberId).toBeNull();
+    const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
+    expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "autopilot", actorMemberId: null });
+    // Written once: the next sweep leaves it (and never touched the later idea or the draft).
+    expect((await prewriteSweep(w.ai, db.db)).started).toBe(0);
+    const untouched = await withWorkspace(db.db, w.ws.id, async (s) => [await postsRepo.get(s, later.id), await postsRepo.get(s, draft.id)]);
+    expect(untouched.map((p) => p!.ai)).toEqual([null, null]);
+  });
+});

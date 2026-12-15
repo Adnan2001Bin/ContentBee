@@ -440,6 +440,20 @@ export const QualityCheckSchema = z.object({ label: z.string(), status: z.enum([
 export const PostVersionSchema = z.object({ captions: CaptionsSchema, hashtags: z.array(z.string()), ratio: z.string() });
 const MetricsSchema = z.object({ reach: z.number(), likes: z.number(), comments: z.number(), saves: z.number(), shares: z.number(), engagementRate: z.number() });
 
+/** (A2) What the text engine left on a post: caption options per platform and language (code-checked), how they were
+ *  made, and whether the simple (rule-based) version was used. */
+const CaptionSetSchema = z.object({ options: z.array(z.object({ text: z.string(), reason: z.string() })), best: z.number().int().min(0) });
+export const PostAiSchema = z.object({
+  runId: z.string().nullable(),
+  promptVersion: z.string(),
+  model: z.string(),
+  provider: z.string(),
+  at: z.string(),
+  fallback: z.enum(["off", "cap", "unavailable", "refused", "failed"]).nullable(),
+  fixes: z.array(z.string()),
+  versions: z.partialRecord(PlatformIdSchema, z.object({ hashtags: z.array(z.string()), captions: z.record(z.string(), CaptionSetSchema) })),
+});
+
 export const ContentItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -464,6 +478,7 @@ export const ContentItemSchema = z.object({
   media: z.array(ImageRefSchema).optional(),
   metrics: MetricsSchema.nullable(),
   version: z.number().int().optional(),
+  ai: PostAiSchema.optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -505,9 +520,21 @@ export const PostDraftSchema = z
 export const CreatePostInputSchema = z
   .object({ start: z.enum(["ai", "product", "blank"]), brief: z.string().max(500).optional(), productId: z.uuid().optional(), date: DateOnly.optional() })
   .strict();
+/** `lang`: the caption's language (Translate: the language to write; A2). Without it the default language. */
 export const RewriteInputSchema = z
-  .object({ text: z.string().max(5000), kind: z.enum(["shorter", "price", "pro", "emoji", "translate"]), productId: z.uuid().nullable(), source: z.string().max(5000).optional() })
+  .object({
+    text: z.string().max(5000),
+    kind: z.enum(["shorter", "price", "pro", "emoji", "translate"]),
+    productId: z.uuid().nullable(),
+    source: z.string().max(5000).optional(),
+    lang: z.string().min(2).max(12).optional(),
+    platform: PlatformIdSchema.optional(),
+  })
   .strict();
+/** (A2) "Write it": an optional brief (what the person typed on the new-post page). */
+export const GenerateInputSchema = z.object({ brief: z.string().max(500).optional() }).strict();
+/** (A2) Puts one of the AI's caption options in the caption of a platform version. */
+export const UseOptionInputSchema = z.object({ platform: PlatformIdSchema, lang: z.string().min(2).max(12), index: z.number().int().min(0).max(9) }).strict();
 
 export const CampaignSchema = z.object({
   id: z.string(),

@@ -113,6 +113,13 @@ describe("mock ↔ contract parity (B6 posts, planning, automation)", () => {
     const made = ContentItemSchema.parse(await mockApi.posts.create({ start: "blank" }));
     ContentItemSchema.parse(await mockApi.posts.save(made.id, { title: "Hello", platforms: made.platforms, versions: {}, scheduledAt: made.scheduledAt }));
     ContentItemSchema.array().parse(await mockApi.posts.generateWeek(made.scheduledAt.slice(0, 10)));
+    // A2: Write it (the stand-in's options) and swapping an option, in the server's shape.
+    const idea = posts.find((p) => p.status === "idea" && p.productId)!;
+    const written = ContentItemSchema.parse(await mockApi.posts.generate(idea.id));
+    expect(written.status).toBe("draft");
+    expect(written.ai!.versions[written.platforms[0]]!.captions.en.options.length).toBe(3);
+    const swapped = ContentItemSchema.parse(await mockApi.posts.useOption(idea.id, { platform: written.platforms[0], lang: "en", index: 2 }));
+    expect(swapped.versions![written.platforms[0]]!.captions.en).toBe(written.ai!.versions[written.platforms[0]]!.captions.en.options[2].text);
   });
 
   it("campaigns, research, automation and video", async () => {

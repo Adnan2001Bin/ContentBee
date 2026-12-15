@@ -1,0 +1,232 @@
+/* The text agent (A2, specs/ai/architecture.md §3): captions per platform version and caption language (3 options,
+   the best pre-selected), and caption edits (rewrite chips, Translate, typed changes on Telegram). It returns values
+   only; the services save them with the member's role. Code decides: every answer is parsed with Zod, then checked and
+   fixed by shared/rules/captions.ts (prices only from the product, no invented offers or sizes, banned words, the
+   platform's limit and hashtag count from its manifest). */
+import { languages } from "@contentbee/shared/markets/languages";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
+import { captionText, checkCaption, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { findPrices } from "@contentbee/shared/rules/quality";
+import { formatMoney } from "@contentbee/shared/rules/format";
+import type { CallRef } from "../meter";
+import { briefPart, CAPTION_PROMPT_VERSION, CaptionAnswerSchema, captionInput, captionMaxTokens, captionSystem, type CaptionAnswer } from "../prompts/caption";
+import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
+import { textOf } from "../providers/fake";
+import { callLlm, type Runner } from "../run";
+import { AiError, type LlmRequest } from "../types";
+
+export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number };
+
+/** Everything the text agent needs about one post (built by the caller inside withWorkspace). */
+export type PostFacts = {
+  title: string;
+  format: Format;
+  pillar: string;
+  brief: string;
+  campaign: { name: string; goal: string; step: string | null } | null;
+  product: TextProduct | null;
+  region: { currency: string; locale: string };
+  banned: string[];
+  brandHashtags: string[];
+  cta: string;
+  /** Caption languages, the default first. */
+  languages: string[];
+  platforms: PlatformId[];
+};
+
+export const moneyOf = (f: Pick<PostFacts, "product" | "region">) => (f.product && f.product.price != null ? formatMoney(f.product.price, f.region) : null);
+export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" | "languages">): CaptionFacts => ({ price: f.product?.price ?? null, region: f.region, banned: f.banned, sizes: f.product?.sizes ?? "", languages: f.languages });
+
+function productFacts(p: TextProduct): string[] {
+  return [
+    p.category && `category: ${p.category}`,
+    p.sizes ? `sizes: ${p.sizes}` : "sizes: none given (never mention sizes)",
+    p.color && `colour: ${p.color}`,
+    p.tags.length ? `tags: ${[...p.tags].sort().join(", ")}` : "",
+    p.description && `description: ${p.description.trim().slice(0, 400)}`,
+    p.stock > 0 ? "in stock" : "out of stock",
+  ].filter(Boolean) as string[];
+}
+
+const uiLanguage = () => languages.uiLanguages()[0]?.code ?? languages.list()[0].code;
+
+export type WrittenCaptions = { versions: PostAi["versions"]; fixes: string[]; model: string; provider: string };
+
+/** Writes every platform version of a post in every caption language. Throws AiError (cap, refused, unavailable...);
+ *  the caller then uses the simple version. */
+export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brain: string): Promise<WrittenCaptions> {
+  if (!f.platforms.length || !f.languages.length) throw new AiError("invalid", "The post has no platform or caption language.", { retryable: false });
+  if (f.product && f.product.stock <= 0) throw new AiError("invalid", `${f.product.name} is out of stock, so the AI doesn't write posts that promote it.`, { retryable: false });
+  const money = moneyOf(f);
+  const manifests = f.platforms.map((id) => registry.manifest(id));
+  const res = await callLlm(rt, ref, {
+    task: "post.generate",
+    promptVersion: CAPTION_PROMPT_VERSION,
+    model: "writer",
+    effort: "low",
+    system: captionSystem(),
+    brain,
+    cache: "short",
+    input: [
+      {
+        text: captionInput({
+          title: f.title,
+          format: f.format,
+          pillar: f.pillar,
+          brief: f.brief,
+          campaign: f.campaign,
+          product: f.product ? { name: f.product.name, names: f.product.names, facts: productFacts(f.product), price: money } : null,
+          platforms: manifests.map((m) => ({ manifest: m, hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
+          languages: f.languages,
+          uiLanguage: uiLanguage(),
+        }),
+      },
+      ...briefPart(f.brief),
+    ],
+    schema: CaptionAnswerSchema,
+    maxOutputTokens: captionMaxTokens(f.platforms.length, f.languages.length),
+  });
+  const { versions, fixes } = checkAnswer(res.value, f);
+  return { versions, fixes, model: res.model, provider: res.provider };
+}
+
+/** Code decides: each option is checked and fixed against the facts and its platform's limits; options that can't be
+ *  fixed are dropped; a platform or language the AI left out (or whose options all failed) gets the simple version in
+ *  the default language. */
+export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi["versions"]; fixes: string[] } {
+  const money = moneyOf(f);
+  const facts = captionFacts(f);
+  const fixes = new Set<string>();
+  const versions: PostAi["versions"] = {};
+  const norm = (x: string) => x.trim().toLowerCase();
+  for (const id of f.platforms) {
+    const m = registry.manifest(id);
+    const av = a.versions.find((v) => norm(v.platform) === id) ?? a.versions[f.platforms.indexOf(id)] ?? a.versions[0];
+    const hashtags = pickHashtags(av?.hashtags ?? [], f.brandHashtags, m);
+    const captions: Record<string, CaptionSet> = {};
+    for (const lang of f.languages) {
+      const al = av?.languages.find((l) => norm(l.language) === lang);
+      const kept: { text: string; reason: string; from: number }[] = [];
+      (al?.options ?? []).slice(0, 3).forEach((o, i) => {
+        const c = checkCaption(captionText(o), facts, { max: m.text.maxCaption, hashtags, money });
+        c.fixes.forEach((x) => fixes.add(x));
+        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: o.reason.trim().slice(0, 200), from: i });
+      });
+      if (kept.length) {
+        const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
+        captions[lang] = { options: kept.map(({ text, reason }) => ({ text, reason })), best };
+      } else if (lang === f.languages[0]) {
+        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta }, f.region);
+        fixes.add(`No usable ${m.name} caption came back, so a simple version is used.`);
+      } else {
+        captions[lang] = { options: [], best: 0 };
+        fixes.add(`No usable ${languages.has(lang) ? languages.get(lang).name : lang} caption came back for ${m.name}.`);
+      }
+    }
+    versions[id] = { hashtags, captions };
+  }
+  return { versions, fixes: [...fixes] };
+}
+
+/* ---------- edits: rewrite chips, Translate, typed changes ---------- */
+
+export type EditInput = {
+  kind: EditKind;
+  /** The caption to change (for Translate: the caption in the target language, often empty). */
+  text: string;
+  /** Translate: the default-language caption to translate from. */
+  source?: string;
+  /** Typed changes: what the person asked for. */
+  instruction?: string;
+  /** The language of the result. */
+  lang: string;
+  /** The tightest limit of the post's platforms (caption plus hashtags). */
+  max: number;
+  hashtags?: string[];
+  facts: Pick<PostFacts, "product" | "region" | "banned" | "languages">;
+};
+
+/** One edited caption, checked like a generated one. Throws AiError; the caller falls back to the stand-in. */
+export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain: string, opts: { signal?: AbortSignal } = {}): Promise<{ text: string; fixes: string[]; model: string; provider: string }> {
+  const money = moneyOf(e.facts);
+  const caption = e.kind === "translate" ? (e.source ?? "") : e.text;
+  if (!caption.trim()) throw new AiError("invalid", "There is no caption to change yet.", { retryable: false });
+  const input: LlmRequest<RewriteAnswer>["input"] = [
+    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null }) },
+    { untrusted: caption.slice(0, 5000), source: e.kind === "translate" ? "the caption to translate" : "the current caption" },
+    ...(e.kind === "instruction" && e.instruction ? [{ untrusted: e.instruction.slice(0, 1000), source: "the person's request" }] : []),
+  ];
+  const res = await callLlm(rt, ref, {
+    task: "post.rewrite",
+    promptVersion: REWRITE_PROMPT_VERSION,
+    model: "fast",
+    effort: "low",
+    system: rewriteSystem(),
+    brain,
+    cache: "short",
+    input,
+    schema: RewriteAnswerSchema,
+    maxOutputTokens: rewriteMaxTokens,
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  const c = checkCaption(res.value.text.replace(/^["“”']+|["“”']+$/g, ""), captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
+  if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
+  if (e.kind === "price" && money && !findPrices(c.text, e.facts.region).length) throw new AiError("invalid", "The AI left the price out.", { retryable: false });
+  return { text: c.text, fixes: c.fixes, model: res.model, provider: res.provider };
+}
+
+/* ---------- fake answers (FakeLlm handlers, specs/ai/testing.md §2) ---------- */
+
+const line = (t: string, label: string) => t.match(new RegExp(`^${label}: (.*)$`, "m"))?.[1]?.trim() ?? null;
+
+/** Deterministic, built from the input: each caption carries the product name (in the language when the owner gave
+ *  one), the given price and the language's native name, so tests see facts and languages flow through. The third
+ *  option invents a discount, which code must remove. */
+export function fakeCaptionAnswer(req: LlmRequest<unknown>): CaptionAnswer {
+  const t = textOf(req);
+  const name = line(t, "Product") ?? line(t, "Post") ?? "Post";
+  const price = line(t, "Price to use, exactly as written");
+  const platforms = [...t.matchAll(/^- id "([^"]+)"/gm)].map((m) => m[1]);
+  const langs = [...t.matchAll(/^- "([^"]+)": /gm)].map((m) => m[1]);
+  return {
+    versions: platforms.map((platform) => ({
+      platform,
+      hashtags: ["newin", "shoplocal", "style"],
+      languages: langs.map((language) => {
+        const native = languages.has(language) ? languages.get(language).native : language;
+        const local = t.match(new RegExp(`^Product name in [^:]*\\(${native}\\): (.*)$`, "m"))?.[1] ?? name;
+        return {
+          language,
+          options: [
+            { hook: `${local} ✨`, body: `${native}. ${price ? `${price}.` : ""}`.trim(), cta: "→", reason: "Leads with the product." },
+            { hook: `${local}?`, body: `${native}: ${platform}.`, cta: "→", reason: "Opens with a question." },
+            { hook: `${local}!`, body: `${native}. 20% off today only.`, cta: "→", reason: "Creates urgency." },
+          ],
+          best: 1,
+        };
+      }),
+    })),
+  };
+}
+
+/** Deterministic edits that keep the facts: shorter keeps the first sentence, price adds the given price, Translate
+ *  marks the language's native name, a typed change asking for "shorter" shortens, any other adds the request in brackets. */
+export function fakeRewriteAnswer(req: LlmRequest<unknown>): RewriteAnswer {
+  const t = textOf(req);
+  const task = line(t, "Task") ?? "";
+  const lang = line(t, "Language of the result") ?? "";
+  const price = line(t, "Price, exactly as written");
+  const parts = req.input.filter((p): p is { untrusted: string; source: string } => "untrusted" in p);
+  const caption = parts[0]?.untrusted ?? "";
+  const ask = parts.find((p) => p.source === "the person's request")?.untrusted ?? "";
+  const first = caption.split(/(?<=[.!?…।])\s+/u)[0] ?? caption;
+  if (task.startsWith("Make it shorter")) return { text: first };
+  if (task.startsWith("Add the price")) return { text: price ? `${caption.trim()} ${price}.` : caption };
+  if (task.startsWith("Make it calmer")) return { text: caption.replace(/\p{Extended_Pictographic}️?/gu, "").replace(/!+/g, ".").replace(/\s{2,}/g, " ").trim() };
+  if (task.startsWith("Add two or three")) return { text: `${caption.trim()} ✨` };
+  if (task.startsWith("Translate")) return { text: `${lang.match(/\(([^)]+)\)$/)?.[1] ?? lang}: ${caption.trim()}` };
+  // A typed request: "shorter" keeps the first sentence (like a model would shorten); anything else is added in brackets.
+  if (/\bshort/i.test(ask)) return { text: first };
+  return { text: `${caption.trim()} (${ask.trim()})` };
+}

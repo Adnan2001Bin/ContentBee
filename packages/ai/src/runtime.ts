@@ -4,6 +4,7 @@
 import type { AiConfig, Clock } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
 import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
+import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
 import { Meter, type AiEvents, type AiNotifier, type Caps } from "./meter";
 import { AnthropicLlm } from "./providers/anthropic";
 import { FakeLlm, type FakeHandler } from "./providers/fake";
@@ -25,7 +26,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {

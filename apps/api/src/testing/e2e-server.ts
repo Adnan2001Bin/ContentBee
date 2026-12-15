@@ -13,7 +13,7 @@
      (only in this script).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { runJob } from "@contentbee/ai";
-import { fakeAi, TEST_CAPS } from "@contentbee/ai/testing";
+import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
 import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
@@ -78,6 +78,12 @@ async function main() {
   app.post("/v1/test/ai/caps", async (req) => {
     Object.assign(aiCaps, TEST_CAPS, req.body as Partial<typeof aiCaps>);
     return { ...aiCaps };
+  });
+  // The next AI calls fail like this (A2 fallback tests): "unavailable", "refused", "schema", ...
+  app.post("/v1/test/ai/fail-next", async (req) => {
+    const b = req.body as { failures: FakeFailure[] };
+    ai.fake.failNext(...b.failures);
+    return { ok: true };
   });
   app.post("/v1/test/platform/fail-next", async (req) => {
     const b = req.body as { platform: string; class?: string };

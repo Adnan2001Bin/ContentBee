@@ -15,6 +15,8 @@ import type {
   RejectInputSchema,
   RescheduleInputSchema,
   RewriteInputSchema,
+  UseOptionInputSchema,
+  GenerateInputSchema,
   ToggleIdeaInputSchema,
   VideoMakeInputSchema,
   VideoPatchSchema,
@@ -26,6 +28,7 @@ import * as automation from "../services/automation";
 import type { ServiceDeps } from "../services/common";
 import * as planning from "../services/planning";
 import * as posts from "../services/posts";
+import { aiHttpError } from "../services/ai";
 
 type In<S extends z.ZodType> = z.infer<S>;
 const ws = (c: Ctx) => c as WorkspaceCtx;
@@ -71,6 +74,14 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "posts.generateWeek": (ctx, { body }) => planning.generateWeek(d, ws(ctx), (body as In<typeof GenerateWeekInputSchema>).date),
     "posts.rewrite": (ctx, { body }) => posts.rewrite(d, ws(ctx), body as In<typeof RewriteInputSchema>),
     "posts.newImage": (ctx, { params }) => posts.newImage(d, ws(ctx), params.id),
+    "posts.generate": async (ctx, { params, body }) => {
+      try {
+        return await posts.generate(d, ws(ctx), params.id, (body as In<typeof GenerateInputSchema> | undefined)?.brief);
+      } catch (e) {
+        throw aiHttpError(e);
+      }
+    },
+    "posts.useOption": (ctx, { params, body }) => posts.useOption(d, ws(ctx), params.id, body as In<typeof UseOptionInputSchema>),
 
     "campaigns.list": (ctx) => planning.listCampaigns(d, ws(ctx)),
     "campaigns.get": (ctx, { params }) => planning.getCampaign(d, ws(ctx), params.id),

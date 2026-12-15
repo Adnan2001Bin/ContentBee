@@ -14,8 +14,10 @@ import { AI_PER_WORKSPACE, type AiJobRef } from "./queue";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
 import { PageError } from "./web";
+import { PostTextError, writePost } from "./post-text";
+import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 
-export type AiJobKind = "website.read";
+export type AiJobKind = "website.read" | "post.generate";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -51,7 +53,7 @@ export async function jobView(db: AiRuntime["db"], workspaceId: string, id: stri
   return r ? toJobView(r) : null;
 }
 
-type Handler = (rt: AiRuntime, run: AiRunRow, progress: (pct: number) => Promise<void>) => Promise<{ output: unknown; model?: string; provider?: string; promptVersion?: string }>;
+type Handler = (rt: AiRuntime, run: AiRunRow, progress: (pct: number) => Promise<void>, final: boolean) => Promise<{ output: unknown; model?: string; provider?: string; promptVersion?: string }>;
 
 const HANDLERS: Record<AiJobKind, Handler> = {
   "website.read": async (rt, run, progress) => {
@@ -63,11 +65,18 @@ const HANDLERS: Record<AiJobKind, Handler> = {
     const r = await readWebsite(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id }, { page, brain: brain.text, options });
     return { output: r.suggestion, model: r.model, provider: r.provider, promptVersion: WEBSITE_PROMPT_VERSION };
   },
+  // A2: the post's captions per platform and language (the simple version when the AI can't), saved on the post.
+  "post.generate": async (rt, run, progress, final) => {
+    const { postId, brief, via } = run.input as { postId: string; brief?: string; via?: "ai" | "autopilot" };
+    const out = await writePost(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, postId, { final, brief: brief ?? "", via: via ?? "ai", progress });
+    await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
+    return { output: out, model: out.model, provider: out.provider, promptVersion: CAPTION_PROMPT_VERSION };
+  },
 };
 
 /** The sentence a person reads when a job fails. */
 export function failureText(e: unknown): string {
-  if (e instanceof PageError) return e.message;
+  if (e instanceof PageError || e instanceof PostTextError) return e.message;
   if (e instanceof AiError) {
     if (e.kind === "cap") return e.message || capMessage("month");
     if (e.kind === "refused") return "The AI couldn't use this. Fill in the answers yourself.";
@@ -99,7 +108,7 @@ export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolea
   try {
     const handler = HANDLERS[run.task as AiJobKind];
     if (!handler) throw new AiError("invalid", `Unknown AI job ${run.task}`, { retryable: false });
-    const out = await handler(rt, run, progress);
+    const out = await handler(rt, run, progress, opts.final);
     await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, run.id, { output: out.output, ...(out.model ? { model: out.model } : {}), ...(out.provider ? { provider: out.provider } : {}), ...(out.promptVersion ? { promptVersion: out.promptVersion } : {}), at: rt.clock.now() }));
     await emit({ type: "ai.done", jobId: run.id });
     return "done";

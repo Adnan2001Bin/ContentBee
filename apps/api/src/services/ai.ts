@@ -2,7 +2,12 @@
    state. The AI only suggests; these services return suggestions and the person confirms them through the normal
    routes with their own role. Without AI (AI_PROVIDER=off) every route keeps its rule-based stand-in. */
 import { createHash } from "node:crypto";
-import { AiError, PHOTO_PROMPT_VERSION, PageError, normalizeUrl, finishedJob, jobView, readProductPhoto, startJob, type AiRuntime, type ImageInput, type PhotoSuggestion } from "@contentbee/ai";
+import {
+  AiError, PHOTO_PROMPT_VERSION, PageError, REWRITE_PROMPT_VERSION, editCaption, finishedJob, jobView, loadBrain, normalizeUrl, readProductPhoto, startJob, toTextProduct,
+  type AiRuntime, type EditKind, type ImageInput, type PhotoSuggestion,
+} from "@contentbee/ai";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { aiRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { capMessage, capPeriods } from "@contentbee/shared/rules/ai";
 import { HttpError } from "../errors";
@@ -119,4 +124,47 @@ export async function usage(deps: ServiceDeps, ctx: WorkspaceCtx) {
       tasks: await aiRepo.byTask(s, p.monthStart),
     };
   });
+}
+
+/* ---------- caption edits (A2): rewrite chips, Translate, typed changes on Telegram ---------- */
+
+/** Identical edits are answered from the cache for a day (same text, kind, language, product, brain and prompt). */
+const EDIT_CACHE_MS = 24 * 3_600_000;
+/** A quick call: the page (or the bot) waits for it, so it gives up after 20 s and the stand-in answers. */
+const EDIT_TIMEOUT_MS = 20_000;
+
+export type TextEditInput = { kind: EditKind; text: string; source?: string; instruction?: string; lang: string; productId: string | null; platforms: PlatformId[]; hashtags?: string[] };
+
+/** One caption edit by the text engine, checked by code. Null when the AI is off, over budget (the owners get the
+ *  100% notice), down, too slow, or its answer failed the checks: the caller then uses the rule-based stand-in. */
+export async function textEdit(deps: ServiceDeps, ctx: WorkspaceCtx, e: TextEditInput): Promise<string | null> {
+  if (!aiOn(deps)) return null;
+  const ai = deps.ai;
+  const now = deps.clock.now();
+  const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const brain = await loadBrain(s);
+    const p = e.productId ? await productsRepo.get(s, e.productId) : null;
+    const hash = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.source ?? "", e.instruction ?? "", e.lang, e.productId ?? "", [...e.platforms].sort(), e.hashtags ?? []])).digest("hex").slice(0, 32);
+    const key = `rewrite:${hash}:${brain.version}:${REWRITE_PROMPT_VERSION}:${ai.provider.modelFor("fast")}`;
+    return { brain, product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
+  });
+  if (prep.hit) return prep.hit;
+  const d = prep.brain.data;
+  const ids = e.platforms.filter((p) => registry.has(p));
+  const max = Math.min(...(ids.length ? ids : registry.enabled().map((m) => m.id)).map((id) => registry.manifest(id).text.maxCaption));
+  try {
+    const r = await editCaption(
+      ai,
+      { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) },
+      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])] } },
+      prep.brain.text,
+      { signal: AbortSignal.timeout(EDIT_TIMEOUT_MS) },
+    );
+    const at = deps.clock.now();
+    await withWorkspace(deps.db, ctx.workspaceId, (s) => aiRepo.cachePut(s, prep.key, r.text, new Date(at.getTime() + EDIT_CACHE_MS), at));
+    return r.text;
+  } catch (err) {
+    if (err instanceof AiError) return null;
+    throw err;
+  }
 }

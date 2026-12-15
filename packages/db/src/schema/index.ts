@@ -611,6 +611,8 @@ export const posts = pgTable(
     hasVideo: boolean().notNull().default(false),
     imageSeed: integer(),
     variantB: jsonb(),
+    /** (A2) The text engine's caption options per platform and language, how they were made (shared/rules/captions.ts PostAi). */
+    ai: jsonb(),
     /** Optimistic lock (If-Match). */
     version: integer().notNull().default(1),
     /** Idempotency-Key of the request that made it (posts.create): a repeated key returns this post. */

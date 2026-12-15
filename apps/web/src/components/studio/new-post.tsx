@@ -35,7 +35,12 @@ export function NewPost() {
   }, []);
 
   const create = useMutation({
-    mutationFn: (s: Start) => api.posts.create({ start: s, brief, productId: productId ?? undefined, date }),
+    mutationFn: async (s: Start) => {
+      const p = await api.posts.create({ start: s, brief, productId: productId ?? undefined, date });
+      if (s === "blank") return p;
+      // A2: the text engine writes it (every platform and caption language); the first draft stays if it can't.
+      return api.posts.generate(p.id, { brief: s === "ai" ? brief : undefined }).catch(() => p);
+    },
     onSuccess: (p) => { router.replace(`/app/studio/${p.id}`); toast(start === "blank" ? "New post started" : "The AI wrote a first draft", { icon: <Sparkles className="size-4" /> }); },
     onError: (e) => setError(e.message),
   });

@@ -2,8 +2,9 @@
 /* Post details from the calendar: preview per platform, quality score, move (keyboard-friendly), delete with Undo,
    approve, and a link to the studio. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Info, Move, PenLine, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Info, Move, PenLine, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
@@ -17,7 +18,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { useAccounts, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useCan, useWorkspace } from "@/lib/api/hooks";
 import { postArt, type ArtProduct } from "@/lib/product-art";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { useMediaQuery } from "@/lib/use-media";
@@ -71,6 +72,19 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   const caption = (captionLang && p.captions[captionLang]) || Object.values(p.captions).find(Boolean) || "";
   const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
 
+  const router = useRouter();
+  const canEdit = useCan("edit");
+  // A2: an idea post (no words yet) gets "Write it": the text engine writes it, then the editor opens.
+  const write = useMutation({
+    mutationFn: () => api.posts.generate(p.id),
+    onSuccess: (item) => {
+      refresh();
+      onClose();
+      toast(item.ai?.fallback ? "A simple version was written" : "The AI wrote the post", { description: "Check it in the editor, then send it for approval.", icon: <Sparkles className="size-4" /> });
+      router.push(`/app/studio/${p.id}`);
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const approve = useMutation({
     mutationFn: () => api.posts.approve(p.id),
     onSuccess: () => { refresh(); onClose(); toast(`Approved · ${fmt.when(p.scheduledAt)}`, { icon: <Check className="size-4" /> }); },
@@ -143,6 +157,9 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending}><Trash2 aria-hidden />Delete</Button>}
         {p.status === "review" && !p.changesRequested && !p.issues?.length && (
           <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending}><Check aria-hidden />Approve</Button>
+        )}
+        {!locked && canEdit && !caption.trim() && (
+          <Button variant="ghost" onClick={() => write.mutate()} loading={write.isPending}><Sparkles aria-hidden />Write it</Button>
         )}
         <Button variant="ink" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit in studio</Link></Button>
       </SheetFooter>
