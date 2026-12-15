@@ -136,12 +136,14 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 ### B11 · Billing, usage and email
 *(Runs after Phase 4, decided 2026-12-15: it waits for a payment provider to approve the company anyway, and it can then price the plans and credits on the real AI costs measured in Phase 4.)*
 - **Needs**: Phase 4 done (AI usage is already metered per workspace there); a billing sandbox account (owner track §9).
+- **AI limits (owner, 2026-12-15)**: replace Phase 4's env caps with plan limits; add upgrades and top-up packs (images, videos, posts; one-time; plan credits used first; unused top-ups carry over); keep a hidden safety cap per workspace (`ai/providers.md` §8).
 - **Do**: *(B0)* a `BillingProvider` interface, implemented first for the provider that approves the company (Paddle or Polar: you apply to both, see `backend/architecture.md` §7) (plans, trial, change plan, cancel, invoices, payment method through its hosted pages, webhooks), usage and video credits with limits enforced on the server, email notifications (invites, verification, failures, weekly report) using the notification settings.
-- **Done when**: the billing e2e tests pass in the provider's test mode, and webhook tests cover payment success, failure and cancellation.
+- **At the limit** *(decided 2026-12-15)*: plan limits replace the Phase 4 env caps (a hidden safety cap per workspace stays). At 80% a notice in the app and on Telegram; at 100% AI generation stops with three choices: **upgrade** (new limits at once, difference charged pro-rata), **buy a top-up pack** (one-time extra credits for AI images, videos or posts; plan credits are used first; unused top-ups carry over to the next month; each pack priced above its real AI cost measured in Phase 4) or **wait** for the monthly reset. The free fallbacks (templates, rule-based captions and planner) keep working, and approved scheduled posts always publish.
+- **Done when**: the billing e2e tests pass in the provider's test mode, and webhook tests cover payment success, failure and cancellation, and tests cover the limit choices: upgrade, top-up purchase (ledger, carry-over, plan credits used first) and reset.
 
 ### B12 · Production readiness + Meta App Review
 *(Moved to the very end, decided 2026-12-13: B12 is the last chunk of the project. It runs only after every other planned chunk (Phases 3–6, whichever the owner includes before launch) is done and the launch gate passes. Until then everything is built and tested locally, with a tunnel for the Meta OAuth callback and the billing webhooks.)*
-- **Launch gate (must all be true before B12 starts)**: every unit, integration and e2e suite is green in CI on `main`; the `@live` suites pass on the local machine (Meta test Page + Instagram, Telegram test bot, billing sandbox, AI providers); the full-journey e2e passes on the real API; no open known follow-ups marked as blocking in STATUS.md; Meta business verification is done; the owner says go.
+- **Launch gate (must all be true before B12 starts)**: every unit, integration and e2e suite is green in CI on `main`; the `@live` suites pass on the local machine (Meta test Page + Instagram, Telegram test bot, billing sandbox, AI providers); the full-journey e2e passes on the real API; no open known follow-ups marked as blocking in STATUS.md; the Remotion licence re-checked (free only up to 3 people); Meta business verification is done; the owner says go.
 - **Do**: staging and production deployments *(B0)* (two VPSs with Docker Compose, hardening, deploy with rollback; Postgres and Redis stay on the VPS at first), backups to R2 and a restore test, error tracking and uptime alerts, rate limiting, security headers, a secrets review, a dependency audit, data export and account deletion, a load test of the publishing queue, mobile Lighthouse. Then record the Meta App Review screencast and submit the permissions (business verification must already be done).
 - **Done when**: staging passes the full journey e2e, a security review is done, App Review is submitted, and after approval production is switched on for real customers.
 
@@ -157,11 +159,11 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 
 ### A0 · AI plan + decisions (no code)
 - **Deliver**: `specs/ai/`, these chunks, provider choices in `DECISIONS.md`, the A1+ prompt in `PROMPTS.md`.
-- **Done when**: the owner approves the plan and picks the options in `ai/providers.md`.
+- **Done when**: the owner approves the plan and picks the options in `ai/providers.md`. *(Done 2026-12-15: choices and conditions in `ai/providers.md` §0.)*
 
 ### A1 · AI foundation + business brain
 - **Read**: `ai/README.md`, `ai/architecture.md` §1–§8, §13–§14, `ai/providers.md`, `ai/testing.md`, `backend/jobs.md`, `backend/security.md`
-- **Needs**: `ANTHROPIC_API_KEY` in `.env` with a spend limit on the Console (owner track §11).
+- **Needs**: `ANTHROPIC_API_KEY` in `.env` with a ~$35 monthly spend limit on the Console (owner track §11). Testing runs every task on Claude Haiku 5.5 (models from env).
 - **Do**: `packages/ai` with `LlmProvider` (Anthropic adapter: structured outputs, effort, prompt caching, refusal fallback) and fakes + `RecordedLlm`; `prices.ts`, the meter (reserve → record) with daily, monthly and global caps, 80%/100% notices, `ai.usage`; tables `ai_usage`, `ai_runs`, `ai_cache`, `workspaces.brain_version`; the BullMQ `ai` queue with idempotency and SSE `ai.*` events; the brain block builder; **real product photo reading** (`products.analysePhoto` with the media id, never price/stock/sizes/SKU) and optional website reading in onboarding (profile suggestions the owner confirms).
 - **Done when**: onboarding and the product sheet read real photos on the real API (fakes in CI, `@live` by hand), every call writes `ai_usage`, a reached cap answers `plan_limit`, and the mock is unchanged.
 
@@ -193,13 +195,14 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 ### A7 · Image engine
 - **Read**: `ai/architecture.md` §3, §10 (images), `ai/providers.md` §3, `docs/architecture.html` §9B, `packages/media`
 - **Needs**: `GEMINI_API_KEY` and `CUTOUT_API_KEY` with spending limits (owner track §11).
-- **Do**: `ImageProvider` + `CutoutProvider` adapters and fakes; cut-outs cached per photo; scenes; a template renderer (brand fonts, colours, logo, price, text) for composed images and tip/quote/price cards; every ratio from the manifest; "Another image" in the app and on Telegram; the product-area check; media saved through `packages/media`.
+- **First**: a side-by-side test on 10 real product photos (clothing, shiny/glass, hair/fur edges): composed (A) vs Photoroom (B), shown to the owner with cost per image (budget max $3); **the owner picks the default** before the rest is finished.
+- **Do**: `ImageProvider` + `CutoutProvider` adapters (composed and Photoroom, switchable, Photoroom possible as a premium option) and fakes; cut-outs cached per photo; scenes made around the product (cut-out as reference, matching angle, light and perspective), the original cut-out pasted back on top, soft contact shadow and light/colour match; a template renderer (brand fonts, colours, logo, price, text) for composed images and tip/quote/price cards; every ratio from the manifest; "Another image" in the app and on Telegram; the product-area check; template cards as the free fallback (cap reached, AI failed, image rejected by the gate); every image through the gate and approval; media saved through `packages/media`.
 - **Done when**: a product post gets a branded image in each needed ratio on the real API, the product pixels are unchanged (tested), and the e2e tests pass on fakes.
 
 ### A8 · Video engine
 - **Read**: `ai/providers.md` §4, `docs/architecture.html` §9C, `backend/jobs.md` (media queue)
 - **Needs**: the licensed music set; Remotion licence confirmed (owner track §11).
-- **Do**: the storyboard from the text engine (scenes, on-screen text, timing, transitions, music mood); `VideoRenderer` (Remotion templates, FFmpeg fallback) in the worker; 9:16 MP4 + cover, sized per platform; subtitles from scene text; render progress over SSE; the video studio and "Use video" on the real API.
+- **Do**: the storyboard from the text engine (scenes, on-screen text, timing, transitions, music mood); `VideoRenderer` (Remotion templates; a simple FFmpeg-only renderer with zoom, slide, fade and captions as the fallback if Remotion fails or its licence becomes a problem) in the worker; every video through the gate and approval; 9:16 MP4 + cover, sized per platform; subtitles from scene text; render progress over SSE; the video studio and "Use video" on the real API.
 - **Done when**: a 15-second product video renders on the local worker from real photos, plays in the studio and passes the platform checks; tests on the fake renderer pass.
 
 ### A9 · Learning loop
@@ -207,8 +210,9 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 - **Do**: lessons from edits and rejection reasons (`brain_lessons`, with evidence and Undo); insight explanations written by the AI from B10's numbers (labels unchanged: verified at 5+ posts a side); the strategy agent reads insights and lessons (with the existing Undo / Bring it back); a small experiment per week (hook style, time, format) labelled as an experiment; pgvector + Voyage only if a workspace's history outgrows the prompt.
 - **Done when**: an undone lesson or insight stops affecting the next plan (tested), and the analytics page and weekly report show AI explanations on the real API.
 
-### A10 · Phase 4 check
-- **Do**: the full-journey e2e with AI on the real API (fakes in CI) and once live (`@live`, budget set by the owner); golden quality cases; a simulated month on the demo seed to measure real cost per task and per workspace (replace the estimates in `ai/providers.md` §6); the cache hit rate; follow-ups recorded.
+### A10 · Phase 4 check + OpenAI adapter
+- **Needs**: `OPENAI_API_KEY` in `.env` with a spend limit (owner track §11).
+- **Do**: the **OpenAI adapter** for production (owner's choice) behind `LlmProvider`, with a search source for research on OpenAI's side (its own search tool or a separate search API, checked in current docs), compared with Claude on the golden cases and recorded; the full-journey e2e with AI on the real API (fakes in CI) and once live (`@live`, budget set by the owner); golden quality cases; a simulated month on the demo seed to measure real cost per task and per workspace on the production provider (replace the estimates in `ai/providers.md` §6); the cache hit rate; follow-ups recorded.
 - **Done when**: all suites are green, the live journey passes, and the measured cost table is ready for B11 pricing.
 
 ## Phase 5: More platforms

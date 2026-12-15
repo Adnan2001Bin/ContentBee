@@ -1,6 +1,6 @@
 # Phase 4: AI agents (plan)
 
-Status: **A0 in review (2026-12-15)**. Written in chunk A0 (no code). The owner approves the plan and picks the options in [providers.md](providers.md) before A1 starts.
+Status: **A0 done (2026-12-15)**: the owner chose the options with conditions ([providers.md](providers.md) §0): Claude Haiku 5.5 for testing and OpenAI for production, composed images (with a 10-photo test against Photoroom in A7), Remotion video with an FFmpeg fallback, caps $15/month and $3/day per workspace and $30/month in total.
 
 Phase 4 replaces the rule-based stand-ins (`shared/rules/studio.ts`, `product-ai.ts`, `campaign-plan.ts`, the planner and research in `apps/api/src/services/planning.ts`, `analysePhoto` in `products.ts`, `parseInstruction` in `shared/rules/telegram.ts`, the rule insights in `shared/rules/analytics.ts`) with real AI behind provider interfaces. Everything is built and tested locally; B11 billing comes after Phase 4 and B12 production is the last chunk of the project.
 
@@ -35,13 +35,14 @@ Ordered so that a real result shows up as early as possible: first a real captio
 | A7 | Image engine | Branded product images: real cut-out on a new scene, template cards, every ratio |
 | A8 | Video engine | Rendered 9:16 product videos from an AI storyboard |
 | A9 | Learning loop | Lessons from edits and rejections, insights that change the next plan (with Undo) |
-| A10 | Phase 4 check | Full journey with real AI (`@live`), measured cost per workspace for B11 pricing |
+| A10 | Phase 4 check + OpenAI adapter | Full journey with real AI (`@live`), the OpenAI adapter for production compared on the same cases, measured cost per workspace for B11 pricing |
 
 The roadmap order in the blueprint was brain → research → strategy → text → image → video → quality gate → learning. A0 moves **text** and the **quality gate** forward: a caption on a real product post is the soonest useful result (the planner already makes idea posts), and Autopilot must not publish AI text before the AI reviewer exists. Telegram chat comes after strategy because "create a post about the sale" needs the text engine and the planner.
 
 ## What the owner must do (keys go only in `.env`, never in chat or git)
 Listed in [../owner-track.md](../owner-track.md) §11. In short:
-- **Before A1**: an Anthropic Console account with billing, a **monthly spend limit** set in the Console, and `ANTHROPIC_API_KEY` in `.env`.
+- **Before A1**: an Anthropic Console account with billing, a **monthly spend limit of about $35** set in the Console, and `ANTHROPIC_API_KEY` in `.env` (Phase 4 testing on Haiku 5.5 is estimated at ~$10–15 of Claude in total, providers.md §0).
+- **Before A10**: an OpenAI API account with a spend limit and `OPENAI_API_KEY` in `.env` (production text provider).
 - **Before A7**: a Google AI Studio (Gemini API) key with a budget alert (`GEMINI_API_KEY`) and a background-removal key (Photoroom or fal, `CUTOUT_API_KEY`), each with its own spending limit.
 - **Before A8**: the music library (a small set of royalty-free tracks with a licence that allows use in customers' social videos); confirm the team is still 3 people or fewer for Remotion's free licence (otherwise the Automators licence, $100/month minimum).
 - **Optional, A9**: a Voyage AI key (`VOYAGE_API_KEY`) only if long-term memory search is turned on.

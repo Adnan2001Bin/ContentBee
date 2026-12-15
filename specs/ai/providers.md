@@ -1,6 +1,35 @@
 # AI providers, models and cost (A0)
 
-Status: **options for the owner to choose (2026-12-15)**. Prices were read on 2026-12-15 from the providers' own pages where possible (Anthropic model list and pricing, Google AI Studio pricing, OpenAI pricing, Black Forest Labs pricing, Photoroom API pricing, Remotion licence FAQ, Voyage pricing); figures from third-party roundups are marked *(roundup)*. Prices change: the price table in code (`packages/ai/src/prices.ts`, A1) is data that is updated by hand, and A10 re-measures real costs.
+Status: **chosen by the owner 2026-12-15** (see §0; the option tables below are kept for the record). Prices were read on 2026-12-15 from the providers' own pages where possible (Anthropic model list and pricing, Google AI Studio pricing, OpenAI pricing, Black Forest Labs pricing, Photoroom API pricing, Remotion licence FAQ, Voyage pricing); figures from third-party roundups are marked *(roundup)*. Prices change: the price table in code (`packages/ai/src/prices.ts`, A1) is data that is updated by hand, and A10 re-measures real costs.
+
+## 0. Chosen by the owner (2026-12-15)
+| Area | Choice | Conditions |
+|---|---|---|
+| Text, planning, vision, research | **Testing (Phase 4, local): Claude Haiku 5.5 for every task** (`AI_MODEL_WRITER=AI_MODEL_FAST=claude-haiku-5-5`), with Claude's web search tool. **Production: OpenAI**. | Built behind `LlmProvider`, so production is an env switch to the OpenAI adapter (built and compared in A10 with the same golden cases). Production research needs a search source on OpenAI's side (its own search tool or a separate search API): checked and chosen in A10, before B11 prices plans. Sonnet/Opus stay available by env if a test shows Haiku is not good enough. |
+| Images | **A: compose ourselves** | (1) The real product pixels are never generated or changed: after the scene is made, the original cut-out is pasted back on top, so the product is always 100% the real photo. (2) The scene is made **around** the product (its angle, light direction and perspective; the cut-out is given to the image model as the reference), not as a separate background, with a soft contact shadow and a light colour/light match so it doesn't look pasted on. (3) A7 starts with a side-by-side test on 10 real product photos (clothing, shiny/glass, hair/fur edges): A vs Photoroom (B), shown to the owner with cost per image; **the owner picks the default after seeing them; test budget max $3**. (4) A and Photoroom both sit behind the same image interface, so the owner can switch later or offer Photoroom as a premium option. (5) Templates only (D, no AI) is the free fallback when the cap is reached, the AI fails, or the quality check rejects the image. (6) Every image goes through the quality gate and approval before posting. |
+| Video | **A: Remotion** | (1) Behind the `VideoRenderer` interface. (2) A simple FFmpeg-only renderer (zoom, slide, fade, captions) is kept as the fallback if Remotion fails or the licence becomes a problem. (3) Remotion is free while the company has 3 people or fewer; above that the company licence costs $0.01 per video with a $100/month minimum; **re-check the licence before B12**. (4) Every video goes through the quality gate and approval before posting. |
+| Cost caps | **$15/month and $3/day per workspace; $30/month total for all workspaces while testing locally** | All limits from `.env`. A monthly spend limit on each AI provider's console, a little above the total. 80%: notice in the app and on Telegram. 100%: AI stops with a clear message; the free fallbacks (templates, rule-based captions and planner) keep working, and approved scheduled posts still publish (publishing uses no AI). B11 replaces the caps with plan limits, upgrades and top-up packs (§8). |
+| Memory | No vector store at first (recommended option A in §5) | pgvector + Voyage only in A9 if needed. |
+
+### Claude budget for testing (Haiku 5.5, $0.10 / $0.50 per 1M tokens for prompts up to 100K tokens)
+With Haiku the tokens are tiny; **web searches ($10 per 1,000) are most of the Claude bill**.
+
+| Unit (Haiku 5.5) | Estimate |
+|---|---|
+| Captions for one post (2 platforms × 2 languages × 3 options) | ~$0.002 |
+| Rewrite chip, photo reading, reviewer, Telegram message | ~$0.0005–0.001 each |
+| Week or campaign plan | ~$0.005 |
+| Research run | ~$0.04 with 3 searches (dev setting) · ~$0.09 with 8 |
+
+| Phase 4 testing (A1–A10, all local) | Estimate |
+|---|---|
+| Building and clicking through (≈1,500 caption sets, 500 rewrites, 300 photos, 60 research runs at 3 searches, 150 plans, 500 Telegram messages, 1,000 reviews) | ~$7 |
+| Recording responses for the tests (by hand, once per prompt change) | ~$2 |
+| `@live` suites (each chunk, a few runs; each run stops above `AI_LIVE_MAX_USD`) | ~$2 |
+| A10 simulated month on the demo seed | ~$2 |
+| **Total Claude for the whole of Phase 4** | **~$10–15** (about $3–5 a month) |
+
+Recommended: **set the Anthropic Console monthly spend limit to $35** (a little above the $30 total cap), and `AI_RESEARCH_MAX_SEARCHES=3` in `.env` while testing. Images (Gemini, cut-outs, Photoroom) are billed by those providers, not Claude: the A7 comparison is capped at $3, and normal A7–A10 image testing is estimated at another $3–5.
 
 Every choice sits behind an interface (architecture.md §2), so a later switch is an adapter plus env, not a rewrite.
 
@@ -85,6 +114,9 @@ Assumptions: the brain block ~5k tokens (cached), 2 platforms × 2 caption langu
 ## 7. Cost limits (recommended defaults, all in env; B11 later ties them to plans)
 - `AI_MONTHLY_CAP_USD=15` per workspace (hard stop for the calendar month in the workspace's time zone).
 - `AI_DAILY_CAP_USD=3` per workspace (a runaway loop can't spend the month in a day).
-- `AI_GLOBAL_MONTHLY_CAP_USD=100` across all workspaces while testing locally.
+- `AI_GLOBAL_MONTHLY_CAP_USD=30` across all workspaces while testing locally (owner, 2026-12-15; raised by the owner when needed).
 - On each provider's console: a monthly spend limit a little above the global cap (owner track §11).
-- At 80% of a cap: an in-app notice and a Telegram notice to the owner; at 100%: AI actions answer `plan_limit` with a clear message, and the rule-based stand-ins keep the planner and rewrite chips working.
+- At 80% of a cap: an in-app notice and a Telegram notice to the owner; at 100%: AI actions answer `plan_limit` with a clear message, the free fallbacks keep working (template images, rule-based captions, planner and rewrite chips), and approved scheduled posts still publish.
+
+## 8. Note for B11 (owner, 2026-12-15)
+Replace these env caps with plan limits; add upgrades and **top-up packs** (images, videos, posts; one-time purchases; plan credits are used first; unused top-ups carry over); keep a hidden safety cap per workspace (the env cap stays as that guard).

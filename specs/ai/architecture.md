@@ -1,6 +1,6 @@
 # AI architecture (A0 plan)
 
-Status: **plan, in review (2026-12-15)**. Built chunk by chunk in A1–A10. Library calls are checked in their current docs (Context7 / the provider's docs) in the chunk that installs them.
+Status: **approved with the owner's choices 2026-12-15** (providers.md §0). Built chunk by chunk in A1–A10. Library calls are checked in their current docs (Context7 / the provider's docs) in the chunk that installs them.
 
 ## 1. Where the code lives
 A new **server-only** package `packages/ai` (like `packages/engine`), used by the API (quick calls such as a rewrite chip) and the worker (jobs). The web app never imports it.
@@ -37,7 +37,7 @@ interface CutoutProvider { cutout(photo: MediaRef): Promise<{ png: Buffer; mask:
 interface VideoRenderer { render(req: { template: string; scenes: VideoScene[]; brand: BrandKit; music?: TrackRef; ratio: "9:16" | "4:5" | "1:1" }, onProgress: (pct: number) => void): Promise<{ mp4: Buffer; cover: Buffer; seconds: number }> }
 type Usage = { inputTokens?: number; cachedTokens?: number; outputTokens?: number; searches?: number; images?: number; renders?: number; costMicros: number };
 ```
-The Anthropic adapter uses the official TypeScript SDK (`@anthropic-ai/sdk`): structured outputs (`output_config.format`, parsed with Zod), adaptive thinking with `effort`, prompt caching on the brain block, the `web_search` / `web_fetch` server tools, server-side refusal fallbacks, and the SDK's own retries (`maxRetries: 2`). The model ids come from env, never from code paths (`AI_MODEL_WRITER=claude-sonnet-5-5`, `AI_MODEL_FAST=claude-haiku-5-5`).
+The Anthropic adapter uses the official TypeScript SDK (`@anthropic-ai/sdk`): structured outputs (`output_config.format`, parsed with Zod), adaptive thinking with `effort`, prompt caching on the brain block, the `web_search` / `web_fetch` server tools, server-side refusal fallbacks, and the SDK's own retries (`maxRetries: 2`). The model ids come from env, never from code paths (testing: `AI_MODEL_WRITER=claude-haiku-5-5`, `AI_MODEL_FAST=claude-haiku-5-5`). An **OpenAI adapter** behind the same interface is built in A10 for production (owner's choice), with its own search source.
 
 ## 3. Agents and what they replace
 | Agent (chunk) | Called by | Input | Output (Zod) | Replaces |
@@ -48,7 +48,7 @@ The Anthropic adapter uses the official TypeScript SDK (`@anthropic-ai/sdk`): st
 | Research (A4) | weekly schedule, `research.run` | brain, region and market pack (calendar, sources), own analytics, last report | top opportunity with ideas, findings with evidence, competitor notes, content mix | the copied last-week report |
 | Strategy (A5) | `generateWeek`, `campaigns.propose`, `fillSlots` | research, insights, best-time grid, products in stock, campaigns, posting limits | slots: when, platforms, pillar, format, topic, products, why | `planWeek`, `campaign-plan.ts` |
 | Chat (A6) | Telegram text messages | the member's message, the post it replies to, brain, the member's allowed actions | a reply and at most one action (tool call) | `parseInstruction` (kept as fallback) |
-| Image (A7) | `posts.newImage`, generation | product photos, brand kit, ratio, concept | scene prompt + layout choice → composed image per ratio | the placeholder image picker |
+| Image (A7) | `posts.newImage`, generation | product photos, brand kit, ratio, concept | scene prompt + layout choice → composed image per ratio: cut-out → scene made around it (cut-out as the reference, matching angle, light and perspective) → **original cut-out pasted back on top** → soft contact shadow and light/colour match of the surroundings → brand template; Photoroom as the second adapter (owner picks the default after A7's 10-photo test); template card as the free fallback | the placeholder image picker |
 | Video (A8) | `video.render` job | products, template, title, brand | storyboard (scenes, on-screen text, timing, transitions, music mood) → MP4 + cover | `planScenes`, the render simulation |
 | Learning (A9) | metric rebuild, edits, rejections | rollups, insights, edits and rejection reasons | lessons (short rules with evidence) and insight explanations | rule insight text only |
 
@@ -79,8 +79,9 @@ Agents never write to the database themselves. They return values; the services 
 | Network, 429, 5xx | SDK retries (2), then the job retries with backoff 30 s / 2 min / 10 min (same classes as the publish engine) |
 | Schema failure | One repair try, then a second try on the writer model if the fast model was used, then fail with a message |
 | Refusal (`stop_reason: refusal`) | Server-side fallback model; if the chain refuses, the item is flagged "needs a person" with the reason |
-| Provider down or cap reached | Planner, research and rewrite chips fall back to the rule-based stand-ins, marked "simple version (AI unavailable)"; caption generation, images and videos fail visibly with Retry |
-| Image provider down | The second adapter if configured (FLUX.2 or Photoroom), else a template card |
+| Provider down or cap reached | Planner, research, captions and rewrite chips fall back to the rule-based stand-ins (rule-based captions from the product facts), marked "simple version (AI unavailable)"; images fall back to template cards; videos to the FFmpeg templates; approved scheduled posts still publish |
+| Image provider down, cap reached, or the image fails the quality check | The other image adapter if the owner turned it on, else a template card (free, no AI) |
+| Remotion fails | The FFmpeg-only renderer (zoom, slide, fade, captions) |
 | Partial output (`max_tokens`) | Retry once with a larger limit; never save a cut answer |
 
 ## 8. Usage meter and the hard cost cap
@@ -102,7 +103,7 @@ The research agent returns each finding with its evidence; **code** sets the lab
 2. **Fact rules (new, code)**: no discount, "% off", "free", "limited stock" or similar unless the campaign or product says so (patterns per caption language come with the language registry; the reviewer double-checks); sizes and colours only from the product.
 3. **AI reviewer** (fast model): tone vs the brand tone key, claims not backed by the brain, sensitive or unsafe content, wrong language, near copy of a recent post (code first: word-shingle similarity over the last 30 captions; the reviewer only explains).
 4. **Score** 0–100 with reasons, same shape the UI shows today. Fail → regenerate with the reasons (max 2 tries) → still failing: the post goes to the person with the reasons; Autopilot never publishes it.
-5. **Images**: the product area of a composed image is compared with the cut-out (pixel difference inside the mask must be ~0, since it is pasted, not redrawn); text overlays checked for contrast and safe zones per ratio.
+5. **Images and videos**: the product area of a composed image is compared with the cut-out (pixel difference inside the mask must be 0, since the original is pasted back on top); text overlays checked for contrast and safe zones per ratio; videos checked for length, size and ratio per platform. Every image and video goes through the gate and approval (or Autopilot rules) before posting.
 
 ## 11. Languages
 - Captions are written directly in each caption language (not translated from English) from the registry (`code`, `name`, `native`, `rtl`); the default language is written first and the others keep the same facts. Bangla works now; scripts and fonts of other market packs come with the pack.

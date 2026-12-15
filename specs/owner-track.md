@@ -90,9 +90,10 @@ Your company is in Bangladesh. Stripe does not accept Bangladesh-registered busi
 
 ## 11. AI providers (Phase 4; A0 plan, see `ai/README.md`)
 Keys go **only in `.env`**, never in chat, screenshots or git. Set a spending limit on every provider account before putting its key in `.env`.
-- [ ] **Before A1 — Anthropic (Claude):** sign up at the Claude Console (console.anthropic.com) with the company email, add billing, set a **monthly spend limit** (start with about $50 while testing), create an API key named "ContentBee dev" and put it in `.env` as `ANTHROPIC_API_KEY`.
+- [ ] **Before A1 — Anthropic (Claude):** sign up at the Claude Console (console.anthropic.com) with the company email, add billing, set a **monthly spend limit of $35** (a little above the $30 total AI cap; Phase 4 testing on Haiku 5.5 is estimated at ~$10–15 in total), create an API key named "ContentBee dev" and put it in `.env` as `ANTHROPIC_API_KEY`.
+- [ ] **Before A10 — OpenAI (production text provider):** an OpenAI API account with billing and a monthly spend limit; `OPENAI_API_KEY` in `.env`.
 - [ ] **Before A7 — Google Gemini API (images):** in Google AI Studio create a key with billing on a Cloud project, add a budget alert (about $20), put it in `.env` as `GEMINI_API_KEY`.
-- [ ] **Before A7 — background removal:** a Photoroom API account (Basic plan, $0.02 an image) or fal, with a spending limit; `CUTOUT_API_KEY` in `.env`.
+- [ ] **Before A7 — background removal:** a Photoroom API account (its sandbox gives 1,000 free watermarked editing calls a month, enough for the A7 comparison; paid: Basic $0.02 a cut-out, Plus $0.10 an edited image) with a spending limit; `CUTOUT_API_KEY` / `PHOTOROOM_API_KEY` in `.env`.
 - [ ] **Before A8 — music:** choose 10–20 royalty-free tracks (calm, upbeat, elegant, playful) whose licence allows use in customers' social media videos; keep the licence files. Confirm the team is 3 people or fewer (Remotion's free licence); if not, buy Remotion for Automators.
 - [ ] **Optional, A9 — Voyage AI:** only if long-term memory search is turned on (`VOYAGE_API_KEY`).
 
