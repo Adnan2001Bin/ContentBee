@@ -7,7 +7,7 @@ import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
 
-export const CAPTION_PROMPT_VERSION = "caption-1";
+export const CAPTION_PROMPT_VERSION = "caption-2";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -38,6 +38,39 @@ export const CaptionAnswerSchema = z.object({
     .describe("one entry per platform given, in the same order"),
 });
 export type CaptionAnswer = z.infer<typeof CaptionAnswerSchema>;
+
+const LangSetSchema = z.object({
+  options: z.array(OptionSchema).describe("exactly three different options"),
+  best: z.number().describe("the index (0, 1 or 2) of the option most likely to work best"),
+});
+const PlatformSetSchema = (langs: string[]) =>
+  z.object({
+    hashtags: z.array(z.string()).describe("search words for this platform without the brand's own hashtags, as many as asked"),
+    languages: z.object(Object.fromEntries(langs.map((l) => [l, LangSetSchema]))).strict(),
+  });
+
+/** The schema the model answers in: one required key per platform id and per language code, so strict structured
+ *  output can't leave a platform or a language out (a free array let the model stop after the first one). Built from
+ *  the post's platforms and languages (registry ids), never fixed names. */
+export function captionAnswerSchema(platforms: string[], langs: string[]) {
+  return z.object({ versions: z.object(Object.fromEntries(platforms.map((p) => [p, PlatformSetSchema(langs)]))).strict() });
+}
+export type KeyedCaptionAnswer = { versions: Record<string, { hashtags: string[]; languages: Record<string, z.infer<typeof LangSetSchema>> }> };
+
+/** The keyed answer in the list shape code checks. */
+export function fromKeyed(a: KeyedCaptionAnswer): CaptionAnswer {
+  return {
+    versions: Object.entries(a.versions).map(([platform, v]) => ({
+      platform,
+      hashtags: v.hashtags,
+      languages: Object.entries(v.languages).map(([language, set]) => ({ language, ...set })),
+    })),
+  };
+}
+/** The list shape as the keyed answer (the fake builds the list). */
+export function toKeyed(a: CaptionAnswer): KeyedCaptionAnswer {
+  return { versions: Object.fromEntries(a.versions.map((v) => [v.platform, { hashtags: v.hashtags, languages: Object.fromEntries(v.languages.map(({ language, ...set }) => [language, set])) }])) };
+}
 
 export const langLabel = (code: string) => (languages.has(code) ? `${languages.get(code).name} (${languages.get(code).native})` : code);
 

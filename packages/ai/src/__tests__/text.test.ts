@@ -8,7 +8,7 @@ import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
 import { checkAnswer, editCaption, fakeCaptionAnswer, writeCaptions, type PostFacts } from "../agents/text";
 import type { Meter } from "../meter";
-import { CaptionAnswerSchema, captionInput, captionSystem } from "../prompts/caption";
+import { captionAnswerSchema, captionInput, captionSystem, fromKeyed } from "../prompts/caption";
 import { RewriteAnswerSchema, rewriteInput, rewriteSystem } from "../prompts/rewrite";
 import { FakeLlm } from "../providers/fake";
 import { fakeHandlers } from "../runtime";
@@ -66,7 +66,7 @@ describe("writeCaptions on FakeLlm", () => {
   });
 
   it("an invented price is replaced by the product's price; a missing platform or language gets the simple version", () => {
-    const a = fakeCaptionAnswer({ task: "post.generate", model: "writer", system: "", input: [{ text: captionInput({ title: "T", format: "image", pillar: "", brief: "", campaign: null, product: { name: "Tunic", names: {}, facts: [], price: "$54" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en"], uiLanguage: "en" }) }], schema: CaptionAnswerSchema, maxOutputTokens: 100 });
+    const a = fromKeyed(fakeCaptionAnswer({ task: "post.generate", model: "writer", system: "", input: [{ text: captionInput({ title: "T", format: "image", pillar: "", brief: "", campaign: null, product: { name: "Tunic", names: {}, facts: [], price: "$54" }, platforms: [{ manifest: registry.manifest("facebook"), hashtags: 2 }], languages: ["en"], uiLanguage: "en" }) }], schema: captionAnswerSchema(["facebook"], ["en"]), maxOutputTokens: 100 }));
     a.versions[0].languages[0].options[0].body = "Only $19 today.";
     const r = checkAnswer(a, POST_FACTS);
     expect(r.versions.facebook!.captions.en.options[0].text).toContain("$54");
@@ -146,7 +146,7 @@ describe("prompts: registries only, valid for strict JSON modes", () => {
     expect(rewriteInput({ kind: "translate", lang: "bn", max: 100, price: null, product: null })).toContain(languages.get("bn").native);
   });
   it("answer schemas use only what both providers' strict modes accept (no numeric, length or item-count limits)", () => {
-    for (const s of [CaptionAnswerSchema, RewriteAnswerSchema]) {
+    for (const s of [captionAnswerSchema(["facebook", "instagram"], ["en", "bn"]), RewriteAnswerSchema]) {
       const js = JSON.stringify(strictJsonSchema(s));
       for (const k of ["minimum", "maximum", "minLength", "maxLength", "maxItems", "oneOf", "multipleOf"]) expect(js).not.toContain(`"${k}"`);
       expect(js).not.toMatch(/"minItems":\s*[2-9]/);

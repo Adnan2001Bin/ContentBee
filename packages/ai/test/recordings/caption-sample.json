@@ -1,0 +1,133 @@
+{
+  "key": "post.generate@caption-2:329c94329b33e6dcfb5cd05e",
+  "task": "post.generate",
+  "promptVersion": "caption-2",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "versions": {
+      "facebook": {
+        "hashtags": [
+          "summertop",
+          "cottontunic"
+        ],
+        "languages": {
+          "en": {
+            "options": [
+              {
+                "hook": "Ready for warm days with something light to wear?",
+                "body": "The Breezy Cotton Tunic is made of soft cotton with a relaxed fit. Available in S, M and L for $54.",
+                "cta": "Shop now",
+                "reason": "A question opens the post and invites the reader to picture the tunic on a summer day."
+              },
+              {
+                "hook": "Comfort that feels effortless, every day.",
+                "body": "Our Breezy Cotton Tunic has a light cotton feel and a relaxed fit that moves with you. Sizes S, M and L, priced at $54.",
+                "cta": "Message us to order",
+                "reason": "It leads with the comfort benefit that suits customers who like simple, easy style."
+              },
+              {
+                "hook": "We wanted a tunic we could wear all day without thinking twice.",
+                "body": "So we made the Breezy Cotton Tunic in light cotton with a relaxed fit. It comes in S, M and L for $54.",
+                "cta": "Shop now",
+                "reason": "A short story about why the tunic was made gives the post a personal feel."
+              }
+            ],
+            "best": 0
+          },
+          "bn": {
+            "options": [
+              {
+                "hook": "গরমের দিনে হালকা কিছু পরতে চান?",
+                "body": "ব্রিজি কটন টিউনিক নরম সুতির কাপড়ে তৈরি, আরামদায়ক রিল্যাক্সড ফিটে। সাইজ S, M ও L, দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "প্রশ্ন দিয়ে শুরু হওয়ায় পাঠক গরমের দিনে টিউনিকটি কল্পনা করতে পারেন।"
+              },
+              {
+                "hook": "সহজ আরাম, প্রতিদিনের জন্য।",
+                "body": "আমাদের ব্রিজি কটন টিউনিক হালকা সুতির অনুভূতি আর রিল্যাক্সড ফিট দেয়। সাইজ S, M ও L, দাম $54।",
+                "cta": "অর্ডার করতে মেসেজ করুন",
+                "reason": "আরামের সুবিধা দিয়ে শুরু, যা সহজ স্টাইল পছন্দ করা ক্রেতাদের কাছে আকর্ষণীয়।"
+              },
+              {
+                "hook": "এমন একটি টিউনিক চেয়েছিলাম যা সারাদিন পরতে স্বস্তি লাগে।",
+                "body": "তাই হালকা সুতির কাপড়ে ব্রিজি কটন টিউনিক তৈরি করেছি। এটি S, M ও L সাইজে পাওয়া যায়, দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "একটি ছোট গল্প পোস্টটিকে ব্যক্তিগত ও আন্তরিক করে তোলে।"
+              }
+            ],
+            "best": 0
+          }
+        }
+      },
+      "instagram": {
+        "hashtags": [
+          "summerfashion",
+          "cottontops",
+          "everydaystyle",
+          "relaxedfit"
+        ],
+        "languages": {
+          "en": {
+            "options": [
+              {
+                "hook": "Ready for warm days with something light to wear?",
+                "body": "The Breezy Cotton Tunic is made of soft cotton with a relaxed fit. Available in S, M and L for $54.",
+                "cta": "Shop now",
+                "reason": "A question opens the post and invites the reader to picture the tunic on a summer day."
+              },
+              {
+                "hook": "Comfort that feels effortless, every day.",
+                "body": "Our Breezy Cotton Tunic has a light cotton feel and a relaxed fit that moves with you. Sizes S, M and L, priced at $54.",
+                "cta": "Message us to order",
+                "reason": "It leads with the comfort benefit that suits customers who like simple, easy style."
+              },
+              {
+                "hook": "We wanted a tunic we could wear all day without thinking twice.",
+                "body": "So we made the Breezy Cotton Tunic in light cotton with a relaxed fit. It comes in S, M and L for $54.",
+                "cta": "Shop now",
+                "reason": "A short story about why the tunic was made gives the post a personal feel."
+              }
+            ],
+            "best": 0
+          },
+          "bn": {
+            "options": [
+              {
+                "hook": "গরমের দিনে হালকা কিছু পরতে চান?",
+                "body": "ব্রিজি কটন টিউনিক নরম সুতির কাপড়ে তৈরি, আরামদায়ক রিল্যাক্সড ফিটে। সাইজ S, M ও L, দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "প্রশ্ন দিয়ে শুরু হওয়ায় পাঠক গরমের দিনে টিউনিকটি কল্পনা করতে পারেন।"
+              },
+              {
+                "hook": "সহজ আরাম, প্রতিদিনের জন্য।",
+                "body": "আমাদের ব্রিজি কটন টিউনিক হালকা সুতির অনুভূতি আর রিল্যাক্সড ফিট দেয়। সাইজ S, M ও L, দাম $54।",
+                "cta": "অর্ডার করতে মেসেজ করুন",
+                "reason": "আরামের সুবিধা দিয়ে শুরু, যা সহজ স্টাইল পছন্দ করা ক্রেতাদের কাছে আকর্ষণীয়।"
+              },
+              {
+                "hook": "এমন একটি টিউনিক চেয়েছিলাম যা সারাদিন পরতে স্বস্তি লাগে।",
+                "body": "তাই হালকা সুতির কাপড়ে ব্রিজি কটন টিউনিক তৈরি করেছি। এটি S, M ও L সাইজে পাওয়া যায়, দাম $54।",
+                "cta": "এখনই কিনুন",
+                "reason": "একটি ছোট গল্প পোস্টটিকে ব্যক্তিগত ও আন্তরিক করে তোলে।"
+              }
+            ],
+            "best": 0
+          }
+        }
+      }
+    }
+  },
+  "usage": {
+    "inputTokens": 316,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 1951,
+    "outputTokens": 1995,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 1273
+  },
+  "citations": [],
+  "recordedAt": "2026-12-15T16:14:21.659Z"
+}

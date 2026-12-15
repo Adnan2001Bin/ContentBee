@@ -62,7 +62,7 @@ describe.skipIf(!run)("A2: the text engine through the API", () => {
     expect(job.status).toBe("done");
     const p = await get(t.as("editor"), t.idea.id);
     expect(p.status).toBe("draft");
-    expect(p.ai).toMatchObject({ promptVersion: "caption-1", provider: "fake", fallback: null });
+    expect(p.ai).toMatchObject({ promptVersion: "caption-2", provider: "fake", fallback: null });
     for (const id of ["facebook", "instagram"] as const) {
       const v = p.versions![id]!;
       expect(v.captions.en).toContain("Breezy Cotton Tunic");

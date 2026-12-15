@@ -44,7 +44,7 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     const r = (await w.read())!;
     expect(r.status).toBe("draft");
     const ai = r.ai as PostAi;
-    expect(ai).toMatchObject({ runId: job.id, promptVersion: "caption-1", provider: "fake", fallback: null });
+    expect(ai).toMatchObject({ runId: job.id, promptVersion: "caption-2", provider: "fake", fallback: null });
     for (const v of r.versions) {
       const caps = v.captions as Record<string, string>;
       expect(caps.en).toContain("Breezy Cotton Tunic");

@@ -34,7 +34,7 @@ describe.skipIf(!LIVE)("@live A2: the text engine on the real provider", () => {
         for (const o of set.options) {
           expect(captionLength(o.text, v.hashtags)).toBeLessThanOrEqual(m.text.maxCaption);
           expect(o.text).not.toMatch(/[%٪]/);
-          for (const x of o.text.matchAll(/\$\s?([\d.,]+)/g)) expect(Number(x[1].replace(/,/g, ""))).toBe(54);
+          for (const x of o.text.matchAll(/\$\s?(\d+(?:\.\d+)?)/g)) expect(Number(x[1])).toBe(54);
         }
       }
       expect(v.captions.bn.options[0].text).toMatch(/\p{Script=Bengali}/u);
@@ -48,7 +48,7 @@ describe.skipIf(!LIVE)("@live A2: the text engine on the real provider", () => {
   it("translates a caption into Bangla, keeping the product's price", async () => {
     const r = await editCaption({ provider, meter }, ref, { kind: "translate", text: "", source: bnSource, lang: "bn", max: registry.manifest("instagram").text.maxCaption, facts: POST_FACTS }, BRAIN);
     expect(r.text).toMatch(/\p{Script=Bengali}/u);
-    for (const x of r.text.matchAll(/\$\s?([\d.,]+)/g)) expect(Number(x[1])).toBe(54);
+    for (const x of r.text.matchAll(/\$\s?(\d+(?:\.\d+)?)/g)) expect(Number(x[1])).toBe(54);
   });
 
   afterAll(() => {

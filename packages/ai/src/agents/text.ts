@@ -10,7 +10,7 @@ import { captionText, checkCaption, pickHashtags, simpleOptions, type CaptionFac
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import type { CallRef } from "../meter";
-import { briefPart, CAPTION_PROMPT_VERSION, CaptionAnswerSchema, captionInput, captionMaxTokens, captionSystem, type CaptionAnswer } from "../prompts/caption";
+import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
@@ -84,10 +84,10 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
       },
       ...briefPart(f.brief),
     ],
-    schema: CaptionAnswerSchema,
+    schema: captionAnswerSchema(f.platforms, f.languages),
     maxOutputTokens: captionMaxTokens(f.platforms.length, f.languages.length),
   });
-  const { versions, fixes } = checkAnswer(res.value, f);
+  const { versions, fixes } = checkAnswer(fromKeyed(res.value as KeyedCaptionAnswer), f);
   return { versions, fixes, model: res.model, provider: res.provider };
 }
 
@@ -183,7 +183,10 @@ const line = (t: string, label: string) => t.match(new RegExp(`^${label}: (.*)$`
 /** Deterministic, built from the input: each caption carries the product name (in the language when the owner gave
  *  one), the given price and the language's native name, so tests see facts and languages flow through. The third
  *  option invents a discount, which code must remove. */
-export function fakeCaptionAnswer(req: LlmRequest<unknown>): CaptionAnswer {
+export function fakeCaptionAnswer(req: LlmRequest<unknown>): KeyedCaptionAnswer {
+  return toKeyed(fakeCaptionList(req));
+}
+function fakeCaptionList(req: LlmRequest<unknown>): CaptionAnswer {
   const t = textOf(req);
   const name = line(t, "Product") ?? line(t, "Post") ?? "Post";
   const price = line(t, "Price to use, exactly as written");
