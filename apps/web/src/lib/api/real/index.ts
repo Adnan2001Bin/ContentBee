@@ -190,7 +190,7 @@ const clients: MockApi["clients"] = {
 /* ---------- B4 ---------- */
 
 /** Product fields the API takes (the id is in the path). Photos go as media ids, in order. */
-const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown"] as const;
+const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "colorName", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown"] as const;
 const productBody = (p: Partial<Product>) => ({
   ...Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && (PRODUCT_FIELDS as readonly string[]).includes(k))),
   ...(p.images ? { images: p.images.map((im) => im.id) } : {}),

@@ -100,6 +100,23 @@ describe("composeApi", () => {
   });
 });
 
+describe("real products (A3)", () => {
+  it("sends the colour word the AI read with the product (A3 browser test: it was dropped)", async () => {
+    activeWorkspace.set("11111111-1111-4111-8111-111111111111");
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return json(404, {});
+    }));
+    const input = { name: "Tee", category: "Top", price: 25, sizes: "S-L", color: "#3669B2", colorName: "mid blue", shape: "top", tags: [], confirmedTags: [] };
+    await realApi.products!.create(input as unknown as Parameters<NonNullable<typeof realApi.products>["create"]>[0]).catch(() => {});
+    await realApi.products!.update("p1", { colorName: "navy" }).catch(() => {});
+    expect(bodies[0]).toMatchObject({ color: "#3669B2", colorName: "mid blue" });
+    expect(bodies[1]).toEqual({ colorName: "navy" });
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("real media upload (B5)", () => {
   it("starts, PUTs the file straight to storage with the signed headers, then completes", async () => {
     activeWorkspace.set("11111111-1111-4111-8111-111111111111");
