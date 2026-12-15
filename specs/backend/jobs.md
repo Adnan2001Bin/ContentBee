@@ -33,7 +33,7 @@ Job ids are deterministic (`pub-<publishJobId>-<seq>`, `metrics-<jobId>-<window>
 | `reaper` | 60 s | reclaim expired leases (§4.4), fail stuck `scanning` media |
 | `tokens:daily` | 24 h (03:00 UTC) | token health for every connected account, refresh those inside the warning window |
 | `metrics:weekly` | 24 h | schedule the weekly account and post metric pulls and rollups |
-| `reports:tick` | 15 min | per workspace, when its local time crosses the report hour (from the automation rule's `report` text, default 21:00; up to 3 h late): daily Telegram report; on the region's first day of the week: weekly report. Once per link per day (`telegram_links.reports_sent`). B9: runs on the `notify` queue's job scheduler |
+| `reports:tick` | 15 min | per workspace, when its local time crosses the report hour (from the automation rule's `report` text, default 21:00; up to 3 h late): daily Telegram report; on the region's first day of the week: weekly report. Once per link per day (`telegram_links.reports_sent`). The same tick sends "going out within the hour" reminders for scheduled/approved posts (once per member and post; a new time reminds again). B9: runs on the `notify` queue's job scheduler |
 | `maintenance:daily` | 24 h | cleanup, retention, backups check |
 Metric windows after publishing (1 h, 24 h, 7 d) are **delayed jobs** created when a job reaches `published`; if Redis was empty, the daily rebuild re-creates missing ones from `post_metrics`.
 
@@ -90,7 +90,7 @@ Manual **Retry** (`publishing.retry`) starts a new attempt on the same job (smal
 - **metrics:** windows 1 h / 24 h / 7 d, then weekly. Each `adapter.metrics()` call respects the platform bucket. Results insert `post_metrics` (unique per job+window, so repeats are harmless), then roll up (`analytics_rollups`, `best_time_grid`) in the same job. The pinned-clock e2e uses seeded metrics.
 - **tokens:** daily health check; refresh inside the warning window; a failed refresh marks `needs_reconnect` and notifies once (not daily).
 - **notify:** fan-out of one domain event to Telegram, in-app notification, SSE and email, each respecting `member_prefs` and quiet hours; failures in one channel never block another.
-  B9: Telegram notices (`approval_waiting`, `published`, `publish_failed`, `reconnect` at 7 and 1 days left and when ended) are sent by the engine's `Notifier` right after the transaction commits (in the API for submit and "publish now", in the worker for the publish job and token health), not through a BullMQ job yet. Quiet hours send silently (no sound) instead of holding the message. A chat that blocked the bot (403) is unlinked and the member gets an in-app notification.
+  B9: Telegram notices (`posts_planned`, `approval_waiting`, `published`, `publish_delayed` on a job's first automatic retry, `publish_failed`, `reconnect` at 7 and 1 days left and when ended) are sent by the engine's `Notifier` right after the transaction commits (in the API for submit and "publish now", in the worker for the publish job and token health), not through a BullMQ job yet. Quiet hours send silently (no sound) instead of holding the message. A chat that blocked the bot (403) is unlinked and the member gets an in-app notification.
 - **email:** outbox pattern (`email_outbox`), so a crash cannot lose or double-send a message.
 
 ## 7. Live updates

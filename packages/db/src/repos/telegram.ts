@@ -1,7 +1,7 @@
 /* Telegram (B9, data-model.md §3.9): one-time link codes, the chat links of members, and the message log of what the
    bot sent and received. All of it belongs to one workspace; the webhook finds the workspace first with the named
    system queries (systemRepo.telegram*), then works here. */
-import { and, count, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, isNull, like, lt, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { approvals, members, telegramLinkCodes, telegramLinks, telegramMessages } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -132,6 +132,16 @@ export async function openPreviews(s: ScopedTx, postId: string): Promise<Message
     .select()
     .from(telegramMessages)
     .where(and(eq(telegramMessages.workspaceId, s.workspaceId), eq(telegramMessages.postId, postId), eq(telegramMessages.kind, "preview"), isNull(telegramMessages.done)));
+}
+
+/** Whether this member was already reminded about a post since `since` (the "going out soon" reminder, once). */
+export async function remindedSince(s: ScopedTx, memberId: string, postId: string, since: Date): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: telegramMessages.id })
+    .from(telegramMessages)
+    .where(and(eq(telegramMessages.workspaceId, s.workspaceId), eq(telegramMessages.memberId, memberId), eq(telegramMessages.linkPostId, postId), like(telegramMessages.text, "⏰%"), gte(telegramMessages.at, since)))
+    .limit(1);
+  return !!row;
 }
 
 /* ---------- reports ---------- */

@@ -493,6 +493,8 @@ async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorC
       });
       out.publish.push({ ref: { workspaceId: ws, jobId: job.id, seq }, delayMs: plan.delayMs });
       out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "queued", step: 0 });
+      // Told once per job (its first automatic retry), not on every try.
+      if (tries === 1 && plan.action === "retry") out.notices.push({ kind: "publish_delayed", postId: job.postId, platform: job.platform, retryAt: new Date(h.now.getTime() + plan.delayMs), reason });
       return "retry";
     }
     await publishingRepo.update(s, job.id, { ...base, state: "failed", step, note: reason, finishedAt: h.now, checkpoint: { ...c, tries } });

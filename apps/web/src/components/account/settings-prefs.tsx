@@ -28,8 +28,9 @@ import { Section, useSaveWorkspace, useSettings } from "./settings-page";
 type Prefs = Awaited<ReturnType<typeof api.settings.get>>;
 const CHANNELS = [{ id: "telegram", label: "Telegram", icon: Send }, { id: "email", label: "Email", icon: Mail }, { id: "inapp", label: "In-app", icon: Bell }] as const;
 const EVENTS = [
+  { group: "Planning", items: [["posts_planned", "New posts were planned"]] },
   { group: "Approvals", items: [["approval_waiting", "A post needs my approval"], ["changes_requested", "Changes were requested on a post"], ["others_decided", "Someone else approved or rejected"]] },
-  { group: "Publishing", items: [["published", "A post was published"], ["publish_failed", "A post failed"], ["reconnect", "An account needs reconnecting"]] },
+  { group: "Publishing", items: [["post_soon", "A post goes out within the hour"], ["published", "A post was published"], ["publish_delayed", "A post is delayed"], ["publish_failed", "A post failed"], ["reconnect", "An account needs reconnecting"]] },
   { group: "Learning", items: [["weekly_report", "Weekly report"], ["learned", "The AI learned something new"], ["daily_summary", "Daily summary"]] },
   { group: "Team", items: [["joined_left", "Someone joined or left"], ["role_changed", "A role was changed"]] },
 ] as const;

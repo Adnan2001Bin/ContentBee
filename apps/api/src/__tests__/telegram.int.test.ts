@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auditRepo, notificationsRepo, prefsRepo, schema, withWorkspace } from "@contentbee/db";
 import { makeAccount, makePost } from "@contentbee/db/testing";
+import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { ContentItemSchema, TelegramLinkCodeSchema, TelegramMessageSchema, TelegramStatusSchema } from "@contentbee/shared/contract";
 import { reportsTick, type InlineButton } from "@contentbee/telegram";
 import { eq } from "drizzle-orm";
@@ -409,6 +410,65 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(log.map((m: { kind: string }) => m.kind)).toEqual(["system", "bot", "me", "bot"]);
       // another member sees only their own chat
       expect((await t.as("owner").get("/v1/telegram/messages")).json()).toEqual([]);
+    });
+  });
+
+  describe("planning and schedule notices", () => {
+    it("new posts planned: told to the others who can edit, not to who pressed the button or to approvers", async () => {
+      resetLinkTries();
+      const t = await team();
+      for (const r of ["owner", "editor", "approver"] as Role[]) await link(t, r);
+      h.tg.clear();
+      const made = await t.as("editor").post("/v1/posts/generate-week", { date: "2026-04-13" });
+      expect(made.statusCode, made.body).toBe(200);
+      const n = made.json().length;
+      expect(n).toBeGreaterThan(0);
+      await expect.poll(() => lastText(t.chat.owner)).toMatch(new RegExp(`^🗓 ContentBee planned ${n === 1 ? "a new post" : `${n} new posts`} for the week of (April 13|13 April)\\.`)); // in the workspace's own date style
+      expect(lastText(t.chat.owner)).toContain("Open the plan: http://app.test/app/calendar");
+      expect(h.tg.to(t.chat.editor)).toHaveLength(0);
+      expect(h.tg.to(t.chat.approver)).toHaveLength(0);
+      // turned off → nothing
+      await t.as("owner").put("/v1/settings/notify", { key: "posts_planned", channel: "telegram", on: false });
+      h.tg.clear();
+      await t.as("editor").post("/v1/posts/generate-week", { date: "2026-04-20" });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(h.tg.to(t.chat.owner)).toHaveLength(0);
+    });
+
+    it("a post delayed by a platform error is told once, with the time of the next try", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      await makeAccount(h.db.db, t.ws.id, "facebook", { status: "connected", tokenExpiresAt: new Date("2026-06-01T00:00:00Z") });
+      const p = await makePost(h.db.db, t.ws.id, "scheduled", { platforms: ["facebook"], scheduledAt: new Date("2026-04-07T18:00:00Z") });
+      h.tg.clear();
+      mockControls.failNext.push("facebook:transient", "facebook:transient");
+      try {
+        expect((await t.as("owner").post(`/v1/posts/${p.id}/publish-now`, {}, { headers: { "idempotency-key": `tg-delay-${p.id}` } })).statusCode).toBe(200);
+        await work(t.ws.id);
+      } finally {
+        mockControls.reset();
+      }
+      const delayed = h.tg.to(t.chat.owner).filter((m) => m.text.startsWith("⏳"));
+      expect(delayed).toHaveLength(1); // two failed tries, one message
+      expect(delayed[0].text).toMatch(new RegExp(`^⏳ “${p.title}” is delayed on Facebook\\. .+ Trying again at \\d`));
+    });
+
+    it("a post going out within the hour gets one reminder; a later time is not reminded yet", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      await link(t, "viewer");
+      const soon = await makePost(h.db.db, t.ws.id, "scheduled", { platforms: ["facebook"], scheduledAt: new Date(h.clock.now().getTime() + 30 * 60_000) });
+      const later = await makePost(h.db.db, t.ws.id, "scheduled", { platforms: ["facebook"], scheduledAt: new Date(h.clock.now().getTime() + 3 * 3600_000) });
+      h.tg.clear();
+      await reportsTick(h.bot!);
+      const reminders = (chat: number) => h.tg.to(chat).filter((m) => m.text.startsWith("⏰"));
+      expect(reminders(t.chat.owner).map((m) => m.text)).toEqual([expect.stringMatching(new RegExp(`^⏰ “${soon.title}” goes out at .+ on Facebook\\.`))]);
+      expect(reminders(t.chat.viewer)).toHaveLength(1);
+      expect(reminders(t.chat.owner).some((m) => m.text.includes(later.title))).toBe(false);
+      await reportsTick(h.bot!);
+      expect(reminders(t.chat.owner)).toHaveLength(1);
     });
   });
 

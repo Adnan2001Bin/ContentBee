@@ -24,6 +24,11 @@ export type Notice =
   | { kind: "approval_waiting"; postId: string }
   | { kind: "published"; postId: string }
   | { kind: "publish_failed"; postId: string }
+  /** The first automatic retry of a platform's publish: it goes out later than planned. */
+  | { kind: "publish_delayed"; postId: string; platform: string; retryAt: Date; reason: string }
+  /** New idea posts were added to the plan (week planner, a campaign, filled slots). `by` = who or what made them;
+   *  `exceptMemberId` = the person who pressed the button (they are looking at it already). */
+  | { kind: "posts_planned"; count: number; what: string; by: string; link: string; exceptMemberId?: string | null }
   /** An account needs a new login: `daysLeft` > 0 = it ends soon, absent = it has ended (or was removed). */
   | { kind: "reconnect"; platform: string; daysLeft?: number };
 

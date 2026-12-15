@@ -125,12 +125,13 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 - **Done when**: the shared plug-in contract suite passes for `facebook` and `instagram` with recorded responses, and a live test on a test Page and a test Instagram account publishes each format and reads its metrics.
 
 ### B9 · Telegram bot
-- **Do**: bot webhook with a secret, linking by code, per-member chat links, notifications (waiting for approval, published, failed, login ending), preview messages with Approve / Reject / Edit / Another image / Change time buttons that call the same API as the app, typed instructions (rule-based now, AI in Phase 4), daily and weekly reports, role checks.
+- **Do**: bot webhook with a secret, linking by code, per-member chat links, notifications (new posts planned, waiting for approval, going out within the hour, delayed, published, failed, login ending), preview messages with Approve / Reject / Edit / Another image / Change time buttons that call the same API as the app, typed instructions (rule-based now, AI in Phase 4), daily and weekly reports, role checks.
 - **Done when**: a real test bot approves, rejects and edits a post that the app then shows, and the tests cover unlinked chats, wrong roles and repeated button taps.
 
 ### B10 · Analytics ingestion and reports
 - **Do**: metric collection jobs at 1 h, 24 h and 7 days after publishing, then weekly; aggregates for 7, 30 and 90 days; the best-time grid per platform; insights stored with evidence (stand-in rules until Phase 4); CSV export from the server; a PDF weekly report.
-- **Done when**: the analytics e2e tests pass on the real API with seeded metrics, and the live Meta test account's numbers show up.
+- **Telegram**: the daily and weekly Telegram reports (built in B9) show real reach, engagement and the best post from the collected metrics.
+- **Done when**: the analytics e2e tests pass on the real API with seeded metrics, and the live Meta test account's numbers show up (in the app and in the Telegram reports).
 
 ### B11 · Billing, usage and email
 - **Do**: *(B0)* a `BillingProvider` interface, implemented first for the provider that approves the company (Paddle or Polar: you apply to both, see `backend/architecture.md` §7) (plans, trial, change plan, cancel, invoices, payment method through its hosted pages, webhooks), usage and video credits with limits enforced on the server, email notifications (invites, verification, failures, weekly report) using the notification settings.
@@ -145,6 +146,7 @@ B0 plan & decisions ─► B1 monorepo + infra ─► B2 database ─► B3 auth
 ## Phase 4: AI agents (to be detailed in A0)
 Starts after B11 and is built and tested locally (B12 production comes last, after every phase). Its first chunk, **A0 · AI plan + decisions (no code)**, splits this phase into chunks, picks the AI providers and models, and sets the cost limits per workspace, replacing the stand-ins behind `LlmProvider` / `ImageProvider`. Order:
 Business brain → research agent → strategy/calendar → text engine → image engine → video engine → quality gate → learning loop.
+**Telegram with the AI** (in the text-engine chunk or its own chunk, decided in A0): people talk to ContentBee in normal messages in the bot chat ("why this post?", "make it sound like last week's", "what should we post about the sale?"). The AI answers and acts only through the same API actions the member's role allows (security.md §9). The rule-based parser stays as the fallback. When the AI drafts posts by itself, the "new posts planned" notice (B9) tells the team.
 
 ## Phase 5: More platforms
 One plug-in per chunk, following the checklist in `specs/platforms/plugin-contract.md`. A suggested order is TikTok → YouTube → LinkedIn → Threads → Pinterest → X, adjusted by customer demand.

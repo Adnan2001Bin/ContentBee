@@ -9,6 +9,8 @@ import type { Campaign, ContentItem, ResearchReport, SequenceStep } from "@conte
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
+import { regionFmt } from "@contentbee/shared/rules/region";
+import { tell } from "./telegram";
 import { createIdeas, enabledIds, here, one, planningGrid, slots, toWall, type Here } from "./posts";
 
 const CAMPAIGN_GONE = "That campaign no longer exists.";
@@ -70,8 +72,9 @@ export function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInp
 }
 
 /** The campaign as a draft with one idea post per slot, in one transaction. */
-export function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput & { proposals?: ProposedPost[] }): Promise<Campaign> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput & { proposals?: ProposedPost[] }): Promise<Campaign> {
+  let made = 0;
+  const camp = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const products = await checkCampaign(h, input);
     const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products) }, await planningGrid(s));
@@ -82,10 +85,12 @@ export function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input: Camp
       { name: input.name.trim(), status: "draft", startDate: input.start, endDate: input.end, goal: input.goal, platforms: input.platforms, sequence: plan.map((p) => p.step), coverProductId: input.productIds[0] },
       input.productIds,
     );
-    await createIdeas(h, campaignIdeas(input, c.id, plan), ctx.member.id);
+    made = (await createIdeas(h, campaignIdeas(input, c.id, plan), ctx.member.id)).length;
     await audit(s, ctx, "campaign.created", `Created campaign “${c.name}” with ${plan.length} posts`, { type: "campaign", id: c.id });
     return campaignView(h, c.id);
   });
+  tell(deps, ctx.workspaceId, { kind: "posts_planned", count: made, what: `for the campaign “${camp.name}”`, by: ctx.member.label, link: `/app/campaigns/${camp.id}`, exceptMemberId: ctx.member.id });
+  return camp;
 }
 
 export type CampaignPatch = Partial<Pick<Campaign, "name" | "goal" | "start" | "end" | "paused">>;
@@ -129,8 +134,9 @@ export function duplicateCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: stri
 }
 
 /** "Fill empty slots with AI": an idea post for every slot without one. Answers how many were added. */
-export function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
+  let name = "";
+  const n = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const c = await campaignsRepo.get(s, id);
     if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
@@ -145,22 +151,30 @@ export function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Pro
     );
     await createIdeas(h, ideas, ctx.member.id);
     await audit(s, {}, "campaign.filled", `Drafted ${ideas.length} posts for “${c.name}”`, { type: "campaign", id }, "ai");
+    name = c.name;
     return ideas.length;
   });
+  tell(deps, ctx.workspaceId, { kind: "posts_planned", count: n, what: `for the campaign “${name}”`, by: "ContentBee", link: `/app/campaigns/${id}`, exceptMemberId: ctx.member.id });
+  return n;
 }
 
 /* ---------- the week planner ---------- */
 
 /** "Generate next week": idea posts at the best free hours of the week holding `date`. */
-export function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<ContentItem[]> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<ContentItem[]> {
+  let week = "";
+  const out = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, stock: p.stock, promote: p.promote }));
     const specs = planWeek({ date, weekStart: h.ws.region.weekStart, now: h.nowWall, posts: await slots(h), products, grid: await planningGrid(s) });
     const made = await createIdeas(h, specs, ctx.member.id);
-    await audit(s, {}, "posts.planned", `Planned ${made.length} posts for the week of ${weekDates(date, h.ws.region.weekStart)[0]}`, undefined, "ai");
+    const first = weekDates(date, h.ws.region.weekStart)[0];
+    await audit(s, {}, "posts.planned", `Planned ${made.length} posts for the week of ${first}`, undefined, "ai");
+    week = regionFmt(h.ws.region, h.nowWall).date(`${first}T12:00`, { day: "numeric", month: "long" });
     return Promise.all(made.map((r) => one(h, r)));
   });
+  tell(deps, ctx.workspaceId, { kind: "posts_planned", count: out.length, what: `for the week of ${week}`, by: "ContentBee", link: "/app/calendar", exceptMemberId: ctx.member.id });
+  return out;
 }
 
 /* ---------- research ---------- */

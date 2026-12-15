@@ -198,6 +198,21 @@ export class Bot implements Notifier {
           res.push(await this.say(p, c, { text: `⚠️ “${post.title}” didn't post on ${names}. ${post.failReason ?? ""}`.trim(), postId: post.id, buttons, link: { href: "/app/queue?tab=failed", label: "Open the queue" } }));
         }
       }
+      if (n.kind === "publish_delayed") {
+        const post = await postsRepo.get(s, n.postId);
+        if (!post || post.status === "published") return [];
+        const at = p.fmt.time(instantToWallTime(n.retryAt, p.tz));
+        const text = `⏳ “${post.title}” is delayed on ${platformNames([n.platform])}. ${n.reason} Trying again at ${at}.`;
+        for (const c of await this.chatsFor(s, "publish_delayed")) res.push(await this.say(p, c, { text, linkPostId: post.id, link: { href: "/app/queue?tab=publishing", label: "Open the queue" } }));
+      }
+      if (n.kind === "posts_planned") {
+        if (n.count < 1) return [];
+        const text = `🗓 ${n.by} planned ${n.count === 1 ? "a new post" : `${n.count} new posts`} ${n.what}. They're ideas for now: open them to write and send for approval.`;
+        for (const c of await this.chatsFor(s, "posts_planned", "edit")) {
+          if (c.memberId === n.exceptMemberId) continue;
+          res.push(await this.say(p, c, { text, link: { href: n.link, label: "Open the plan" } }));
+        }
+      }
       if (n.kind === "reconnect") {
         const name = platformNames([n.platform]);
         const text = n.daysLeft

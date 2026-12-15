@@ -5,6 +5,7 @@ import { postsRepo, telegramRepo, withWorkspace, type ScopedTx } from "@contentb
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { LINK_CODE_MINUTES, newLinkCode } from "@contentbee/shared/rules/telegram";
 import type { TelegramMessage, WallTime } from "@contentbee/shared/types";
+import type { Notice } from "@contentbee/engine";
 import { place, type Chat } from "@contentbee/telegram";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -13,6 +14,12 @@ import { view } from "./workspace";
 
 export const hashCode = (code: string) => createHash("sha256").update(`tg-link:${code}`).digest("hex");
 export const botLink = (username: string, code?: string) => `https://t.me/${username}${code ? `?start=${code}` : ""}`;
+
+/** Hands a notice to the bot after the change is committed; never fails the request. */
+export function tell(deps: ServiceDeps, workspaceId: string, notice: Notice) {
+  if (!deps.bot) return;
+  void deps.bot.notify(workspaceId, notice).catch(() => {});
+}
 
 const NOT_SET_UP = "Telegram isn't set up on this server yet.";
 
