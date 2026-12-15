@@ -27,9 +27,13 @@ function extendBack(values: number[], n: number, drop: number) {
   return out;
 }
 
-export function periodResults(period: Period): PeriodResults {
+export function periodResults(period: Period, platforms?: PlatformId[]): PeriodResults {
   const a = getDb().analytics;
-  const ids = Object.keys(a.reach) as PlatformId[];
+  const all = Object.keys(a.reach) as PlatformId[];
+  const ids = platforms?.length ? all.filter((id) => platforms.includes(id)) : all;
+  // Counts follow the chosen platforms' share of reach (the fixture's KPIs are for every platform).
+  const total = (list: PlatformId[]) => list.reduce((n, id) => n + a.reach[id]!.reduce((x, y) => x + y, 0), 0);
+  const share = ids.length === all.length ? 1 : total(ids) / (total(all) || 1);
   const reach: PeriodResults["reach"] = {};
   const engagement: PeriodResults["engagement"] = {};
   let points: string[];
@@ -57,7 +61,8 @@ export function periodResults(period: Period): PeriodResults {
   }
   const kpis = a.kpis.map((k) => {
     const s = SCALE[period][k.key];
-    const value = k.unit === "percent" ? r1(k.value * s.k) : Math.round(k.value * s.k);
+    const part = k.unit === "percent" || k.key === "posts_published" ? 1 : share;
+    const value = k.unit === "percent" ? r1(k.value * s.k) : Math.round(k.value * s.k * part);
     const delta = { ...k.delta, value: k.delta.unit === "count" ? Math.round(k.delta.value * s.d) : r1(k.delta.value * s.d) };
     const spark = period === 7 ? k.spark.slice(-4) : period === 30 ? k.spark.slice(-5) : extendBack(k.spark, 5, 0.05);
     return { ...k, value, delta, spark };
@@ -66,8 +71,8 @@ export function periodResults(period: Period): PeriodResults {
 }
 
 export const analyticsExtraApi = {
-  period: (period: Period) =>
-    read("page", () => periodResults(period), () => ({ period, kpis: [], points: [], step: "week" as const, reach: {}, engagement: {}, markers: [], updatedAt: nowWall() })),
+  period: (period: Period, platforms?: PlatformId[]) =>
+    read("page", () => periodResults(period, platforms), () => ({ period, kpis: [], points: [], step: "week" as const, reach: {}, engagement: {}, markers: [], updatedAt: nowWall() })),
   /** New workspaces: how far into the first week they are. */
   firstWeek: () =>
     read("shell", () => {
@@ -78,9 +83,9 @@ export const analyticsExtraApi = {
       return { day: Math.min(7, Math.max(1, days)), published: pub.length };
     }, () => ({ day: 1, published: 0 })),
   /** (B10) The shown period as a CSV file (the server makes the same file on the real API). */
-  exportCsv: async (period: Period) => {
-    const platforms = registry.enabled().map((m) => ({ id: m.id, name: m.name }));
-    const csv = await read("page", () => resultsCsv(periodResults(period), platforms), () => "");
+  exportCsv: async (period: Period, only?: PlatformId[]) => {
+    const platforms = registry.enabled().filter((m) => !only?.length || only.includes(m.id)).map((m) => ({ id: m.id, name: m.name }));
+    const csv = await read("page", () => resultsCsv(periodResults(period, only), platforms), () => "");
     return { blob: new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }), filename: `contentbee-results-${period}-days-${nowWall().slice(0, 10)}.csv` };
   },
   /** (B10) The weekly report as a PDF (built in the browser with the same builder the server uses). */

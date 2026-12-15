@@ -484,7 +484,7 @@ type Download = { blob: Blob; filename: string };
  *  from the overview it is showing. */
 const analytics: Analytics = {
   get: () => wcall("analytics.get"),
-  period: (period) => wcall("analytics.period", { query: { period } }),
+  period: (period, platforms) => wcall("analytics.period", { query: { period, platform: platforms?.length ? platforms : undefined } }),
   firstWeek: () => wcall("analytics.firstWeek"),
   weeklyReport: () => wcall("analytics.weeklyReport"),
   undoInsight: async (index, undone = true) => {
@@ -492,7 +492,7 @@ const analytics: Analytics = {
     if (!ins?.id) throw new ApiError("That insight is gone.", "not_found");
     return wcall("analytics.undoInsight", { params: { id: ins.id }, body: { undone } });
   },
-  exportCsv: (period) => wcall<Download>("analytics.exportCsv", { query: { period } }),
+  exportCsv: (period, platforms) => wcall<Download>("analytics.exportCsv", { query: { period, platform: platforms?.length ? platforms : undefined } }),
   reportPdf: () => wcall<Download>("analytics.reportPdf"),
 };
 

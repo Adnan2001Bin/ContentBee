@@ -21,6 +21,10 @@ test.describe("analytics (real API)", () => {
     await expect(kpi(page, "Reach")).not.toHaveText(month);
     await page.getByRole("radiogroup", { name: "Period" }).getByRole("radio", { name: "90 days" }).click();
     await expect(page.getByRole("img", { name: /Reach per week, last 90 days/ })).toBeVisible();
+    // A platform filter asks the server for that platform's numbers, KPIs included.
+    const both = await kpi(page, "Reach").innerText();
+    await page.getByRole("button", { name: /Facebook/, pressed: false }).click();
+    await expect(kpi(page, "Reach")).not.toHaveText(both);
     // The best-time grid and the insights come from the server too.
     await expect(page.getByRole("img", { name: /When Instagram followers are online/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Why\? / }).first()).toBeVisible();

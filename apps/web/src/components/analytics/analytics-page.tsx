@@ -43,7 +43,8 @@ export function AnalyticsPage() {
   const enabled = registry.enabled();
   const [heatPf, setHeatPf] = useState<PlatformId>(enabled.find((m) => m.id === "instagram")?.id ?? enabled[0].id);
   const [why, setWhy] = useState<number | null>(null);
-  const res = useQuery({ queryKey: ["analytics", "period", period], queryFn: () => api.analytics.period(period), placeholderData: keepPreviousData });
+  const picked = [...sel].sort();
+  const res = useQuery({ queryKey: ["analytics", "period", period, picked], queryFn: () => api.analytics.period(period, picked), placeholderData: keepPreviousData });
   const base = useQuery({ queryKey: ["analytics"], queryFn: api.analytics.get });
   const first = useQuery({ queryKey: ["analytics", "first-week"], queryFn: api.analytics.firstWeek });
   const undo = useMutation({
@@ -64,7 +65,7 @@ export function AnalyticsPage() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const exportCsv = useMutation({
-    mutationFn: () => api.analytics.exportCsv(period),
+    mutationFn: () => api.analytics.exportCsv(period, picked),
     onSuccess: (f) => { save(f); toast("Results exported", { description: f.filename, icon: <Download className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });

@@ -26,7 +26,7 @@ describe.skipIf(!run)("analytics (B10)", () => {
     const a = AnalyticsSchema.parse(res.json());
     expect(a.kpis.map((k) => k.key)).toEqual(["reach", "engagement_rate", "link_clicks", "followers_gained", "posts_published"]);
     expect(a.weeks).toHaveLength(8);
-    expect(a.weeks.at(-1)).toBe("2026-04-06");
+    expect(a.weeks.at(-1)).toBe("2026-03-30"); // the last full week: today (6 April) starts a new one
     // The fixture's weeks (Feb 9 – Mar 30) line up with the seeded account days, to within rounding.
     for (const p of ["facebook", "instagram"] as const) {
       const fixture = F.analytics.reach[p]!;

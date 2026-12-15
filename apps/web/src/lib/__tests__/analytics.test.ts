@@ -39,6 +39,16 @@ describe("analytics periods", () => {
     expect(r.kpis.find((k) => k.key === "posts_published")!.value).toBeGreaterThan(60);
   });
 
+  it("a platform filter keeps only its series and its share of the counts", async () => {
+    const all = await api.analytics.period(30);
+    const fb = await api.analytics.period(30, ["facebook"]);
+    expect(Object.keys(fb.reach)).toEqual(["facebook"]);
+    const reach = (r: typeof all) => r.kpis.find((k) => k.key === "reach")!.value;
+    expect(reach(fb)).toBeGreaterThan(0);
+    expect(reach(fb)).toBeLessThan(reach(all));
+    expect(fb.kpis.find((k) => k.key === "engagement_rate")!.value).toBe(all.kpis.find((k) => k.key === "engagement_rate")!.value);
+  });
+
   it("every series matches its labels for each period", async () => {
     for (const p of [7, 30, 90] as const) {
       const r = await api.analytics.period(p);

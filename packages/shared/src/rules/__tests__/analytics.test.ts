@@ -61,21 +61,21 @@ describe("period results", () => {
     expect(k.posts_published).toMatchObject({ value: 60, delta: { value: 30, unit: "count" } });
     expect(r.step).toBe("week");
     expect(r.points).toHaveLength(5);
-    expect(r.points.at(-1)).toBe("2026-04-06"); // a Monday
+    expect(r.points.at(-1)).toBe("2026-03-30"); // the last full week (today is a Monday)
     expect(r.reach.instagram).toHaveLength(5);
   });
 
   it("uses days for 7, 13 weeks for 90, and honours the week start", () => {
-    expect(periodPoints(7, today, "monday").map((p) => p.label)).toEqual(Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)));
+    expect(periodPoints(7, today, "monday").map((p) => p.label)).toEqual(Array.from({ length: 7 }, (_, i) => addDays(today, i - 7)));
     expect(periodPoints(90, today, "monday")).toHaveLength(13);
-    expect(periodPoints(30, today, "sunday").at(-1)!.label).toBe("2026-04-05");
+    expect(periodPoints(30, today, "sunday").at(-1)!.label).toBe("2026-03-29");
   });
 
   it("filters by platform and places campaign markers on their point", () => {
     const rows = [...days("instagram", today, 40), ...days("facebook", today, 40, 3000)];
     const r = periodResults({ period: 30, today, weekStart: "monday", days: rows, platforms: ["facebook"], markers: [{ day: "2026-03-25", label: "Spring" }, { day: "2025-01-01", label: "Old" }], updatedAt: today });
     expect(Object.keys(r.reach)).toEqual(["facebook"]);
-    expect(r.markers).toEqual([{ index: 2, label: "Spring" }]); // the week of 23 March
+    expect(r.markers).toEqual([{ index: 3, label: "Spring" }]); // the week of 23 March
   });
 
   it("shows nothing until a week of data, and counts the first week", () => {
@@ -159,7 +159,7 @@ describe("weekly report, CSV and PDF", () => {
     expect(lines[0]).toBe('"Metric","Value","Change","Change unit"');
     expect(lines[1]).toBe(`"'=HYPERLINK()","7000","25","percent"`);
     expect(lines).toContain('"Day","Instagram reach","Instagram engagement rate (%)"');
-    expect(lines.at(-1)).toBe(`"${today}","1000","5"`);
+    expect(lines.at(-1)).toBe(`"${addDays(today, -1)}","1000","5"`); // the last full day
   });
 
   it("makes a one-page PDF, dropping what the standard font can't draw", async () => {

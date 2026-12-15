@@ -6,7 +6,7 @@ export type CallArgs = {
   /** Values for `:params` in the path. */
   params?: Record<string, string | number>;
   /** Query string for GET and DELETE. */
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Record<string, string | number | boolean | readonly string[] | undefined>;
   /** JSON body for POST, PUT and PATCH. */
   body?: unknown;
   /** Use this workspace instead of the active one (switching checks the new one before it becomes active). */
@@ -33,7 +33,10 @@ export function buildUrl(baseUrl: string, route: Pick<RouteDef, "path">, args: C
     return encodeURIComponent(String(v));
   });
   const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(args.query ?? {})) if (v !== undefined) qs.set(k, String(v));
+  for (const [k, v] of Object.entries(args.query ?? {})) {
+    if (Array.isArray(v)) for (const one of v) qs.append(k, one); // repeated key: the server reads a list
+    else if (v !== undefined) qs.set(k, String(v));
+  }
   const q = qs.toString();
   return `${baseUrl.replace(/\/$/, "")}${path}${q ? `?${q}` : ""}`;
 }

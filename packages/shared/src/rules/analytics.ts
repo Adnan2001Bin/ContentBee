@@ -141,10 +141,11 @@ export type PeriodInput = {
 
 /** The points of a period: days for 7, week starts for 30 (5) and 90 (13). Each point covers [from, to]. */
 export function periodPoints(period: Period, today: DateOnly, weekStart: WorkspaceRegion["weekStart"]): { label: DateOnly; from: DateOnly; to: DateOnly }[] {
-  if (period === 7) return Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((d) => ({ label: d, from: d, to: d }));
+  // The chart ends at the last complete day or week: today and this week are still filling up and would show a false drop.
+  if (period === 7) return Array.from({ length: 7 }, (_, i) => addDays(today, i - 7)).map((d) => ({ label: d, from: d, to: d }));
   const n = period === 30 ? 5 : 13;
-  const thisWeek = weekDates(today, weekStart)[0];
-  return Array.from({ length: n }, (_, i) => addDays(thisWeek, -7 * (n - 1 - i))).map((w) => ({ label: w, from: w, to: addDays(w, 6) }));
+  const lastWeek = addDays(weekDates(today, weekStart)[0], -7);
+  return Array.from({ length: n }, (_, i) => addDays(lastWeek, -7 * (n - 1 - i))).map((w) => ({ label: w, from: w, to: addDays(w, 6) }));
 }
 
 export function periodResults(input: PeriodInput): PeriodResults {
