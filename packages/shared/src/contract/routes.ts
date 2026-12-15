@@ -5,6 +5,13 @@ import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
   AcceptInviteInputSchema,
+  AnalyticsSchema,
+  FirstWeekSchema,
+  InsightSchema,
+  InsightUndoInputSchema,
+  PeriodQuerySchema,
+  PeriodResultsSchema,
+  WeeklyReportSchema,
   AddAccountInputSchema,
   AddAccountOutSchema,
   CompleteConnectInputSchema,
@@ -368,3 +375,20 @@ export const telegramRoutes = [
 ] as const;
 
 export const b9Routes: readonly RouteDef[] = [...telegramRoutes];
+
+/* B10: analytics, read from the rollups the worker builds from collected metrics. The CSV and the weekly PDF are made
+   on the server (the workspace comes from X-Workspace, so the page downloads them with fetch). */
+export const analyticsRoutes = [
+  /** The overview: last 30 days' KPIs, 8 weeks per platform, reach by format and pillar, insights, best-time grid. */
+  defineRoute({ id: "analytics.get", area: "analytics", method: "GET", path: "/v1/analytics", access: "member", out: AnalyticsSchema, errors: [...U] }),
+  /** One period (7, 30 or 90 days), optionally for some platforms only, with the change against the period before. */
+  defineRoute({ id: "analytics.period", area: "analytics", method: "GET", path: "/v1/analytics/period", access: "member", in: PeriodQuerySchema, out: PeriodResultsSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "analytics.firstWeek", area: "analytics", method: "GET", path: "/v1/analytics/first-week", access: "member", out: FirstWeekSchema, errors: [...U] }),
+  defineRoute({ id: "analytics.weeklyReport", area: "analytics", method: "GET", path: "/v1/analytics/weekly-report", access: "member", out: WeeklyReportSchema, errors: [...U] }),
+  /** Undo (or bring back) the plan change an insight suggested. */
+  defineRoute({ id: "analytics.undoInsight", area: "analytics", method: "PUT", path: "/v1/analytics/insights/:id/undone", access: "edit", in: InsightUndoInputSchema, out: InsightSchema, errors: [...U, "not_found"] }),
+  defineRoute({ id: "analytics.exportCsv", area: "analytics", method: "GET", path: "/v1/analytics/export.csv", access: "member", file: true, in: PeriodQuerySchema, out: z.unknown(), errors: [...U, "invalid"], limit: { max: 30, window: "10 minutes" } }),
+  defineRoute({ id: "analytics.reportPdf", area: "analytics", method: "GET", path: "/v1/analytics/weekly-report.pdf", access: "member", file: true, out: z.unknown(), errors: [...U], limit: { max: 30, window: "10 minutes" } }),
+] as const;
+
+export const b10Routes: readonly RouteDef[] = [...analyticsRoutes];

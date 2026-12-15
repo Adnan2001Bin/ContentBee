@@ -144,13 +144,20 @@ export function onHold(s: ScopedTx, platform: string): Promise<JobRow[]> {
   return s.tx.select().from(publishJobs).where(and(mine(s), eq(publishJobs.platform, platform), eq(publishJobs.state, "reconnect")));
 }
 
-/** One metric window of a published job (unique per job + window, so a repeat is harmless). Returns false when it was already there. */
+/** One metric window of a published job (unique per job + window, so a repeat is harmless). Returns false when it was already there (the weekly window is updated instead). */
 export async function addMetrics(s: ScopedTx, m: { jobId: string; window: string; takenAt: Date; reach: number; likes: number; comments: number; saves: number; shares: number; clicks: number; raw: unknown }): Promise<boolean> {
   const engaged = m.likes + m.comments + m.saves + m.shares;
+  const rate = m.reach ? Math.round((engaged / m.reach) * 10_000) / 100 : 0;
   const rows = await s.tx
     .insert(postMetrics)
-    .values({ id: uuidv7(), workspaceId: s.workspaceId, ...m, engagementRate: m.reach ? Math.round((engaged / m.reach) * 10_000) / 100 : 0 })
+    .values({ id: uuidv7(), workspaceId: s.workspaceId, ...m, engagementRate: rate })
     .onConflictDoNothing()
     .returning({ id: postMetrics.id });
-  return rows.length > 0;
+  if (rows.length || m.window !== "weekly") return rows.length > 0;
+  // (B10) The weekly pull repeats: the row keeps the newest numbers.
+  await s.tx
+    .update(postMetrics)
+    .set({ takenAt: m.takenAt, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: m.clicks, engagementRate: rate, raw: m.raw })
+    .where(and(eq(postMetrics.workspaceId, s.workspaceId), eq(postMetrics.jobId, m.jobId), eq(postMetrics.window, "weekly")));
+  return true;
 }

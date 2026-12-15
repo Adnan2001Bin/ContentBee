@@ -91,6 +91,17 @@ describe.skipIf(!ready)("@live Meta Graph API on the owner's test Page and Insta
     expect(q?.used).toBeGreaterThanOrEqual(0);
   });
 
+  // (B10) Read only: yesterday's account numbers. Test accounts with no followers really are all 0s (checked by hand
+  // against the raw Graph answers on 2026-12-15), so this checks the shape, not the size.
+  it("account metrics: yesterday's numbers for the Page and the Instagram account", async () => {
+    const to = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+    const from = new Date(to.getTime() - 864e5);
+    const page = await facebook.accountMetrics!(fb(), from, to);
+    const insta = await instagram.accountMetrics!(ig(), from, to);
+    console.log("live account metrics", JSON.stringify({ facebook: page, instagram: insta }));
+    for (const m of [page, insta]) for (const k of ["followers", "reach", "engagement", "linkClicks"] as const) expect(m[k]).toBeGreaterThanOrEqual(0);
+  });
+
   it("the Page token is healthy", async () => {
     expect((await facebook.refresh(fb())).state).toBe("ok");
   });

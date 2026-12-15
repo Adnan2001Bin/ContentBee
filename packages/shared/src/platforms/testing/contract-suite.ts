@@ -155,5 +155,13 @@ export function pluginContract(s: ContractSetup) {
       expect(result.ok).toBe(true);
       if (result.ok) expect((await a.metrics(result.publishId, s.account())).reach).toBeGreaterThan(0);
     });
+
+    it("returns a day of account metrics when it has them", async () => {
+      const a = s.make();
+      if (!a.accountMetrics) return;
+      const from = new Date("2026-12-01T00:00:00Z");
+      const m = await a.accountMetrics(s.account(), from, new Date(from.getTime() + 864e5));
+      for (const k of ["followers", "reach", "engagement", "linkClicks"] as const) expect(m[k]).toBeGreaterThanOrEqual(0);
+    });
   });
 }

@@ -7,7 +7,7 @@
    - Tests use it for the role matrix, mock parity and API contract checks. */
 import type { Role } from "../types";
 import type { Action } from "../rules/roles";
-import { b3Routes, b4Routes, b5Routes, b6Routes, b7Routes, b9Routes } from "./routes";
+import { b3Routes, b4Routes, b5Routes, b6Routes, b7Routes, b9Routes, b10Routes } from "./routes";
 import type { RouteAccess, RouteDef } from "./define";
 
 export * from "./errors";
@@ -17,7 +17,7 @@ export * from "./routes";
 export * from "./events";
 
 /** Every endpoint. */
-export const routes: readonly RouteDef[] = [...b3Routes, ...b4Routes, ...b5Routes, ...b6Routes, ...b7Routes, ...b9Routes];
+export const routes: readonly RouteDef[] = [...b3Routes, ...b4Routes, ...b5Routes, ...b6Routes, ...b7Routes, ...b9Routes, ...b10Routes];
 
 export const routeById = (id: string) => routes.find((r) => r.id === id);
 export const routeAreas = () => [...new Set(routes.map((r) => r.area))];

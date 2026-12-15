@@ -1,7 +1,7 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
-   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram.
+   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -477,8 +477,27 @@ const publishing: Publishing = {
   retry: (jobId, opts = {}) => wcall<PublishJob>("publishing.retry", { params: { id: jobId }, body: opts.smallerImage ? { smallerImage: true } : {} }),
 };
 
+type Analytics = MockApi["analytics"];
+type Download = { blob: Blob; filename: string };
+
+/** (B10) Read from the server's rollups. Insights are undone by id: the page passes the position, so the id comes
+ *  from the overview it is showing. */
+const analytics: Analytics = {
+  get: () => wcall("analytics.get"),
+  period: (period) => wcall("analytics.period", { query: { period } }),
+  firstWeek: () => wcall("analytics.firstWeek"),
+  weeklyReport: () => wcall("analytics.weeklyReport"),
+  undoInsight: async (index, undone = true) => {
+    const ins = (await wcall<Awaited<ReturnType<Analytics["get"]>>>("analytics.get")).insights[index];
+    if (!ins?.id) throw new ApiError("That insight is gone.", "not_found");
+    return wcall("analytics.undoInsight", { params: { id: ins.id }, body: { undone } });
+  },
+  exportCsv: (period) => wcall<Download>("analytics.exportCsv", { query: { period } }),
+  reportPdf: () => wcall<Download>("analytics.reportPdf"),
+};
+
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics,
 };

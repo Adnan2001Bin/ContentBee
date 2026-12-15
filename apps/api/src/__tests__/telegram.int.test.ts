@@ -4,7 +4,8 @@
    simultaneous taps, roles on Telegram, unlinking in the app, a blocked bot, the chat log, the test message, and the
    daily and weekly reports. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditRepo, notificationsRepo, prefsRepo, schema, withWorkspace } from "@contentbee/db";
+import { analyticsRepo, auditRepo, notificationsRepo, prefsRepo, publishingRepo, schema, withWorkspace } from "@contentbee/db";
+import { rebuildAnalytics } from "@contentbee/engine";
 import { makeAccount, makePost } from "@contentbee/db/testing";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { ContentItemSchema, TelegramLinkCodeSchema, TelegramMessageSchema, TelegramStatusSchema } from "@contentbee/shared/contract";
@@ -492,6 +493,33 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(mine.find((x) => x.startsWith("📊 Your week"))).toMatch(/people reached/);
       await reportsTick(h.bot!);
       expect(h.tg.to(t.chat.owner).filter((m) => m.text.startsWith("🌙"))).toHaveLength(1);
+    });
+
+    it("(B10) the reports show collected reach, engagement and the best post", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.insert(schema.automationRules).values({ workspaceId: t.ws.id, report: "Daily at 15:00 on Telegram" }).onConflictDoUpdate({ target: schema.automationRules.workspaceId, set: { report: "Daily at 15:00 on Telegram" } }));
+      // Two weeks of account numbers and one measured post yesterday.
+      const made = await makePost(h.db.db, t.ws.id, "published", { platforms: ["facebook"], title: "Scarf colours of the week", scheduledAt: new Date("2026-04-05T18:00:00Z") });
+      await withWorkspace(h.db.db, t.ws.id, async (s) => {
+        for (let i = 1; i <= 14; i++) {
+          const day = new Date(Date.parse("2026-04-06T00:00:00Z") - i * 864e5).toISOString().slice(0, 10);
+          await analyticsRepo.upsertAccountDay(s, { platform: "facebook", day, followers: 1000 + (14 - i) * 5, reach: i <= 7 ? 2000 : 1000, engagement: i <= 7 ? 100 : 40, linkClicks: 10 });
+        }
+        const job = (await publishingRepo.insert(s, { postId: made.id, platform: "facebook", socialAccountId: null, idempotencyKey: `b10-${made.id}`, postVersionHash: "", runAt: new Date("2026-04-05T18:00:00Z") }))!;
+        await publishingRepo.update(s, job.id, { state: "published", step: 6, finishedAt: new Date("2026-04-05T18:00:00Z") });
+        await publishingRepo.addMetrics(s, { jobId: job.id, window: "24h", takenAt: new Date("2026-04-06T18:00:00Z"), reach: 1500, likes: 180, comments: 10, saves: 5, shares: 5, clicks: 0, raw: {} });
+      });
+      await rebuildAnalytics(h.engine.e, t.ws.id);
+      h.tg.clear();
+      await reportsTick(h.bot!);
+      const mine = h.tg.to(t.chat.owner).map((m) => m.text);
+      expect(mine.find((x) => x.startsWith("🌙 Today in short"))).toContain("👀 2,000 people reached yesterday · 5% engagement");
+      const week = mine.find((x) => x.startsWith("📊 Your week"))!;
+      expect(week).toContain("👀 14K people reached (+100%)");
+      expect(week).toContain("💬 5% engagement (+1 pts)");
+      expect(week).toContain("🏆 Best post: “Scarf colours of the week” (13.3% engagement)");
     });
   });
 });

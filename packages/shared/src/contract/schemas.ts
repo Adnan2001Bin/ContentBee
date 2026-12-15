@@ -5,7 +5,8 @@ import { z } from "zod";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { POST_STATUSES } from "../types";
-import type { AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
+import type { PeriodResults } from "../rules/analytics";
+import type { Analytics, AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
 
 export const RoleSchema = z.enum(["owner", "editor", "approver", "viewer"]);
 export const InviteRoleSchema = z.enum(["editor", "approver", "viewer"]);
@@ -655,3 +656,45 @@ export const TelegramLinkCodeSchema = z.object({ code: z.string(), expiresAt: Wa
 export const TelegramStatusSchema = z.object({ linked: z.boolean(), bot: z.string().nullable() });
 
 export type _TelegramMessageOk = Assignable<TelegramMessage, z.infer<typeof TelegramMessageSchema>>;
+
+/* ---------- B10: analytics ---------- */
+const NumbersByPlatform = z.partialRecord(PlatformIdSchema, z.array(z.number()));
+export const KpiSchema = z.object({
+  key: z.enum(["reach", "engagement_rate", "link_clicks", "followers_gained", "posts_published"]),
+  label: z.string(),
+  value: z.number(),
+  unit: z.enum(["count", "percent", "signed"]),
+  delta: z.object({ value: z.number(), unit: z.enum(["percent", "points", "count"]) }),
+  up: z.boolean(),
+  spark: z.array(z.number()),
+});
+export const InsightSchema = z.object({ id: z.string().optional(), label: z.enum(["verified", "estimated", "ai"]), title: z.string(), evidence: z.string(), change: z.string(), undone: z.boolean().optional() });
+export const AnalyticsSchema = z.object({
+  kpis: z.array(KpiSchema),
+  weeks: z.array(z.string()),
+  reach: NumbersByPlatform,
+  engagement: NumbersByPlatform,
+  markers: z.array(z.object({ index: z.number().int(), label: z.string() })),
+  byFormat: z.array(z.object({ key: z.string(), value: z.number() })),
+  byPillar: z.array(z.object({ key: z.string(), value: z.number() })),
+  insights: z.array(InsightSchema),
+  bestTime: z.partialRecord(PlatformIdSchema, z.array(z.array(z.number()))),
+});
+export const PeriodSchema = z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)]));
+export const PeriodQuerySchema = z.object({ period: PeriodSchema.default(30), platform: z.union([PlatformIdSchema, z.array(PlatformIdSchema)]).optional() });
+export const PeriodResultsSchema = z.object({
+  period: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+  kpis: z.array(KpiSchema),
+  points: z.array(z.string()),
+  step: z.enum(["week", "day"]),
+  reach: NumbersByPlatform,
+  engagement: NumbersByPlatform,
+  markers: z.array(z.object({ index: z.number().int(), label: z.string() })),
+  updatedAt: z.string(),
+});
+export const FirstWeekSchema = z.object({ day: z.number().int(), published: z.number().int() });
+export const WeeklyReportSchema = z.object({ title: z.string(), lines: z.array(z.string()) });
+export const InsightUndoInputSchema = z.object({ undone: z.boolean() });
+
+export type _AnalyticsOk = Assignable<Analytics, z.infer<typeof AnalyticsSchema>>;
+export type _PeriodResultsOk = Assignable<PeriodResults, z.infer<typeof PeriodResultsSchema>>;

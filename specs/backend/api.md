@@ -169,11 +169,13 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 ### 2.8 Analytics (B10)
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `analytics.get()` / `period(7\|30\|90)` | `GET /v1/analytics?period=30&platform=` | any | from rollups |
-| `analytics.firstWeek()` | `GET /v1/analytics/first-week` | any | |
-| `analytics.weeklyReport()` | `GET /v1/analytics/weekly-report` | any | |
-| `analytics.undoInsight(i, undone)` | `PUT /v1/insights/:id/undone` `{undone}` | edit | changes the plan inputs |
-| *(export)* CSV | `GET /v1/analytics/export.csv?period` | any | server-generated (the mock's CSV is client-side); PDF weekly report added in B10 |
+| `analytics.get()` | `GET /v1/analytics` | any | B10 ✓: last 30 days' KPIs, 8 weeks per platform (reach in thousands, engagement %), campaign markers, reach by format and pillar (× the average post, last 90 days), insights (with `id`), best-time grid. `kpis: []` until 7 days of data (the page shows the first-week card) |
+| `analytics.period(7\|30\|90)` | `GET /v1/analytics/period?period=30&platform=` | any | days for 7, week starts for 30 (5) and 90 (13) in the region's week; change vs the period before (percent, points for engagement, a count for posts); `platform` repeatable; another period → `invalid` |
+| `analytics.firstWeek()` | `GET /v1/analytics/first-week` | any | `{day 1–7, published}` |
+| `analytics.weeklyReport()` | `GET /v1/analytics/weekly-report` | any | the last 7 full days (not today) vs the 7 before; the same lines as the PDF and the Telegram weekly report |
+| `analytics.undoInsight(i, undone)` | `PUT /v1/analytics/insights/:id/undone` `{undone}` | edit | the real client resolves the position to the id from the overview; audited ("Undid the plan change …"); kept across rebuilds |
+| `analytics.exportCsv(period)` | `GET /v1/analytics/export.csv?period=&platform=` | any | a download (`file` route: `content-disposition: attachment`, `cache-control: private, no-store`, UTF-8 BOM); raw numbers; cells starting `= + - @` quoted with `'`. 30 per 10 min per person |
+| `analytics.reportPdf()` | `GET /v1/analytics/weekly-report.pdf` | any | one A4 page (pdf-lib, standard font: Latin only until market packs bring fonts). 30 per 10 min per person |
 
 ### 2.9 Telegram (B9)
 | Mock call | Endpoint | Role | Notes |
@@ -223,7 +225,7 @@ Every route is a `defineRoute` in `packages/shared/src/contract/routes.ts` (meth
 1. ~~`accounts.add` takes the whole account in the mock; real takes `pendingId + externalId`~~ done in B7: the page passes the pick's `id` and `pendingId` with the rest; the mock ignores them.
 2. ~~`billing.get` returns plans for the public pricing page; add `plans.list` (public) (B4).~~ Done in B4.
 3. Telegram is a simulator in the mock; in real mode the page becomes link status + message log + test message (B9). The simulator stays for the demo.
-4. `analytics` CSV is client-built today; it moves to the server in B10.
+4. ~~`analytics` CSV is client-built today~~: done in B10 (server CSV and PDF; the mock builds the same files with the same shared code).
 5. ~~`workspace.get()` bundles the brand kit~~: the server includes it (B3/B4); `PATCH /v1/workspace` `brand` saves it, so no separate brand-kit route was needed.
 6. ~~Studio `posts.save` + `submit` must be one-version-checked (`If-Match`)~~ done in B6 (a missing `If-Match` = last write wins, like the mock).
 

@@ -86,6 +86,12 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
         // Ids are uuids; anything else cannot exist (and must not reach SQL as a bad cast).
         if (params.id !== undefined && !isUuid(params.id)) throw new HttpError("not_found", "That no longer exists.");
         const out = await handlers[route.id](req.ctx!, { body: req.body, query: req.query, params, reply });
+        if (route.file) {
+          // A download (CSV, PDF): private, never cached by a shared cache, never sniffed as something else.
+          const f = out as { body: Buffer; mime: string; filename: string };
+          const name = f.filename.replace(/[^A-Za-z0-9._-]/g, "_");
+          return reply.header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("content-disposition", `attachment; filename="${name}"`).type(f.mime).send(f.body);
+        }
         if (!route.redirect) return out;
         // A redirect route may answer with the file itself (public media links streamed for a tunnel).
         if (out && typeof out === "object" && "body" in out && Buffer.isBuffer((out as { body: unknown }).body)) {

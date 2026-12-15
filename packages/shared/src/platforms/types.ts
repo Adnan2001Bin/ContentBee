@@ -130,6 +130,9 @@ export type PublishErrorClass = "transient" | "permanent" | "auth" | "unknown";
 export type PublishState = "processing" | "published" | "failed";
 
 export type PostMetrics = { reach: number; likes: number; comments: number; shares: number; saves: number };
+/** (B10) One day of the whole account: people reached, interactions, link or button clicks, and the follower count at
+ *  the end of the day. 0 = the platform didn't say (too few followers, a metric it doesn't have). */
+export type AccountMetrics = { followers: number; reach: number; engagement: number; linkClicks: number };
 
 export interface PlatformAdapter {
   manifest: PlatformManifest;
@@ -148,6 +151,9 @@ export interface PlatformAdapter {
   publish(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<PublishResult>;
   status(publishId: string, account?: ConnectedAccount): Promise<PublishState>;
   metrics(postRef: string, account?: ConnectedAccount): Promise<PostMetrics>;
+  /** (B10) The account's numbers for one day [from, to) (the workspace's local day). Platforms without account
+   *  insights leave it out; the rollups then use the posts' own numbers. */
+  accountMetrics?(account: ConnectedAccount, from: Date, to: Date): Promise<AccountMetrics>;
   /** For platforms with no idempotency key: after a crash between "publish called" and "result saved", finds the post we
    *  already made for this job (null = it was not made, so publishing again is safe). jobs.md §4.3. */
   findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<Extract<PublishResult, { ok: true }> | null>;

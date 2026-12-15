@@ -1,6 +1,7 @@
 /* The schedules (jobs.md §3): the tick that finds due posts, the reaper that takes back jobs from a dead worker, the
    daily token health check and the metric windows. Cross-workspace queries run as cb_system and return ids only; the
    work itself runs inside each workspace (cb_app). */
+import { rebuildIn } from "./analytics";
 import { accountsRepo, automationRepo, notificationsRepo, postsRepo, publishingRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { accountCanPost, TOKEN_WARN_DAYS } from "@contentbee/shared/rules/publishing";
@@ -126,7 +127,7 @@ export async function tokenHealth(e: Engine): Promise<{ refreshed: number; ended
   return r;
 }
 
-/** One metric window of a published job (B10 rolls them up into analytics). The 24-hour window also fills the queue
+/** One metric window of a published job, then the analytics rebuild (B10). The 24-hour window also fills the queue
  *  page's "first results" line. */
 export async function collectMetrics(e: Engine, ref: MetricsRef): Promise<boolean> {
   return withWorkspace(e.db, ref.workspaceId, async (s) => {
@@ -141,6 +142,8 @@ export async function collectMetrics(e: Engine, ref: MetricsRef): Promise<boolea
       const n = new Intl.NumberFormat(w?.locale || "en");
       await publishingRepo.update(s, job.id, { firstResults: `${n.format(m.reach)} reach · ${n.format(m.likes)} likes` });
     }
+    // (B10) Rollups, best time and insights follow every new number (cheap at this size; jobs.md §6).
+    if (added) await rebuildIn(s, h.now);
     if (added) await e.events.emit(ref.workspaceId, { type: "job.updated", jobId: job.id, postId: job.postId, state: job.state, step: job.step }).catch(() => {});
     return added;
   });

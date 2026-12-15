@@ -4,6 +4,7 @@
    yesterday's news at breakfast), and the weekly report on the first day of the workspace's week. The day already
    sent is kept on the link, so restarts and overlapping ticks never send twice. */
 import { automationRepo, postsRepo, systemRepo, telegramRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { analyticsPlace, weeklyReportFor } from "@contentbee/engine";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import type { WallTime } from "@contentbee/shared/types";
 import { place, platformNames, type Bot, type Outgoing, type Place } from "./bot";
@@ -97,27 +98,21 @@ export async function dailyText(p: Place): Promise<string> {
     .sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime())
     .slice(0, 2);
   const nextText = next.map((x) => p.fmt.when(toWall(p, x.scheduledAt!))).join(", ") || "nothing scheduled";
-  return `🌙 Today in short:\n📣 ${plural(published.length, "post")} published\n✅ ${viaTelegram} approved on Telegram\n⏳ ${waiting.length} waiting for you\n⏭️ Next: ${nextText}`;
+  // Reach and engagement of the last full day the platforms have numbers for (yesterday).
+  const place = await analyticsPlace(p.s, wallTimeToInstant(p.nowWall, p.tz));
+  const yesterday = place.days.filter((d) => d.day === addDays(today, -1));
+  const reach = yesterday.reduce((n, d) => n + d.reach, 0);
+  const rate = reach ? (yesterday.reduce((n, d) => n + d.engagementRate * d.reach, 0) / reach) : 0;
+  const results = reach ? [`👀 ${p.fmt.number(reach)} people reached yesterday · ${p.fmt.percent(rate)} engagement`] : [];
+  return [`🌙 Today in short:`, `📣 ${plural(published.length, "post")} published`, ...results, `✅ ${viaTelegram} approved on Telegram`, `⏳ ${waiting.length} waiting for you`, `⏭️ Next: ${nextText}`].join("\n");
 }
 
-/** The last seven days: posts published, people reached so far, the best post, and what waits. */
+/** The weekly report (the same lines as the app and the PDF: posts, reach and engagement against the week before, the
+ *  best post, what was learned, what is planned), plus what waits for the reader. */
 export async function weeklyText(p: Place): Promise<string> {
-  const today = p.nowWall.slice(0, 10);
-  const from = wallTimeToInstant(`${addDays(today, -7)}T00:00`, p.tz);
-  const to = wallTimeToInstant(`${today}T00:00`, p.tz);
-  const published = await postsRepo.list(p.s, { statuses: ["published"], from, to });
-  const metrics = await postsRepo.latestMetrics(p.s, published.map((x) => x.id));
-  const reach = [...metrics.values()].reduce((n, m) => n + (m.reach ?? 0), 0);
-  const best = [...published].sort((a, b) => (metrics.get(b.id)?.reach ?? 0) - (metrics.get(a.id)?.reach ?? 0))[0];
+  const { report } = await weeklyReportFor(p.s, await analyticsPlace(p.s, wallTimeToInstant(p.nowWall, p.tz)));
   const waiting = await postsRepo.list(p.s, { statuses: ["review"] });
-  const lines = [
-    `📊 Your week at ${p.name}:`,
-    `📣 ${plural(published.length, "post")} published`,
-    `👀 ${p.fmt.number(reach)} people reached so far`,
-    ...(best && metrics.get(best.id) ? [`🏆 Best: “${best.title}” (${p.fmt.number(metrics.get(best.id)!.reach ?? 0)} reached)`] : []),
-    `⏳ ${waiting.length} waiting for you`,
-  ];
-  return lines.join("\n");
+  return [`📊 Your week at ${p.name}:`, ...report.lines, `⏳ ${waiting.length} waiting for you`].join("\n");
 }
 
 const toWall = (p: Place, d: Date) => instantToWallTime(d, p.tz);

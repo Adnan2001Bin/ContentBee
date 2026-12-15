@@ -23,6 +23,7 @@ import { b5Handlers } from "./routes/b5";
 import { b6Handlers } from "./routes/b6";
 import { b7Handlers } from "./routes/b7";
 import { b9Handlers } from "./routes/b9";
+import { b10Handlers } from "./routes/b10";
 import { eventRoutes } from "./routes/events";
 import { metaWebhookRoutes } from "./routes/meta-webhooks";
 import { telegramWebhookRoutes } from "./telegram/webhook";
@@ -110,7 +111,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   app.auth = auth;
   await authRoutes(app, { auth, appOrigin });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...(core.extra?.handlers ?? {}) };
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });

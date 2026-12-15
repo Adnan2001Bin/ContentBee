@@ -2,7 +2,9 @@
    (specs/backend/data-model.md §5). Ids are deterministic (seedId) and the seed replaces its own rows, so it can run
    again. Plus three client workspaces (the agency view) owned by the same user. */
 import * as F from "@contentbee/shared/fixtures";
+import { dailyRollups, mondayDow, weeklyRollups, type AccountDay, type MetricPost } from "@contentbee/shared/rules/analytics";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import type { ContentItem, PostVersion } from "@contentbee/shared/types";
 import { inArray } from "drizzle-orm";
@@ -324,17 +326,25 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   await tx.insert(t.insights).values(
     a.insights.map((x, i) => ({ id: seedId(NS, `insight:${i}`), workspaceId: ws, position: i, label: x.label, title: x.title, evidence: x.evidence, change: x.change, undone: x.undone ?? false, createdAt: at(F.DEMO_NOW) })),
   );
-  const rollups = Object.entries(a.reach).flatMap(([platform, reach]) =>
-    a.weeks.map((week, i) => ({
-      workspaceId: ws,
-      platform,
-      grain: "week",
-      periodStart: week,
-      reach: Math.round((reach?.[i] ?? 0) * 1000),
-      engagementRate: a.engagement[platform as keyof typeof a.engagement]?.[i] ?? 0,
-    })),
-  );
-  if (rollups.length) await tx.insert(t.analyticsRollups).values(rollups);
+  // (B10) Half a year of the accounts' daily numbers shaped like the demo charts, and the rollups built from them and
+  // the post metrics above with the same shared rules the worker uses (so a rebuild on the real API keeps them).
+  const accountDays = demoAccountDays(w.region.weekStart);
+  if (accountDays.length) await tx.insert(t.accountMetricsDaily).values(accountDays.map((d) => ({ workspaceId: ws, ...d })));
+  const metricPosts: MetricPost[] = jobs
+    .filter((j) => j.state === "published")
+    .map((j) => {
+      const post = postById.get(j.postId)!;
+      const wall = j.startedAt ?? post.scheduledAt;
+      const m = post.metrics && jobs.find((x) => x.postId === post.id && x.state === "published") === j ? post.metrics : null;
+      return { postId: post.id, title: post.title, platform: j.platform, format: post.format, pillar: post.pillar, day: wall.slice(0, 10), hour: Number(wall.slice(11, 13)), dow: mondayDow(wall.slice(0, 10)), reach: m?.reach ?? 0, likes: m?.likes ?? 0, comments: m?.comments ?? 0, shares: m?.shares ?? 0, saves: m?.saves ?? 0, clicks: 0 };
+    });
+  const days = dailyRollups(metricPosts, accountDays);
+  const rollupRows = [...days.map((d) => ({ ...d, grain: "day" })), ...weeklyRollups(days, w.region.weekStart).map((d) => ({ ...d, grain: "week" }))];
+  if (rollupRows.length) {
+    await tx.insert(t.analyticsRollups).values(
+      rollupRows.map((r) => ({ workspaceId: ws, platform: r.platform, grain: r.grain, periodStart: r.day, reach: r.reach, engagementRate: r.engagementRate, linkClicks: r.linkClicks, followersGained: r.followersGained, postsPublished: r.postsPublished })),
+    );
+  }
   const grid = Object.entries(a.bestTime).flatMap(([platform, days]) =>
     (days ?? []).flatMap((hours, dow) => hours.map((score, hour) => ({ workspaceId: ws, platform, dow, hour, score: Math.round(score), computedAt: at(F.DEMO_NOW) }))),
   );
@@ -512,4 +522,41 @@ function versionRows(ws: string, p: ContentItem): (typeof t.postVersions.$inferI
     const v: PostVersion | undefined = p.versions?.[platform];
     return { workspaceId: ws, postId: DEMO.postId(p.id), platform, position, captions: v?.captions ?? p.captions, hashtags: v?.hashtags ?? [], ratio: v?.ratio ?? "" };
   });
+}
+
+/** Share of a week's reach on each day, Monday first (the demo's weekends are busier). */
+const DAY_SHARE = [0.12, 0.13, 0.14, 0.14, 0.15, 0.17, 0.15];
+/** Demo days of account numbers: 26 weeks up to yesterday. */
+const DEMO_WEEKS = 26;
+
+/** Daily account numbers per demo platform that add up to the fixture's weekly reach and engagement (earlier weeks
+ *  fall back 4% a week), with followers growing by a few a day up to the account's follower count today. */
+export function demoAccountDays(weekStart: "monday" | "sunday" | "saturday"): AccountDay[] {
+  const a = F.analytics;
+  const today = F.DEMO_NOW.slice(0, 10);
+  const first = weekDates(addDays(today, -7 * (DEMO_WEEKS - 1)), weekStart)[0];
+  const out: AccountDay[] = [];
+  for (const [platform, weekly] of Object.entries(a.reach)) {
+    const rates = a.engagement[platform as keyof typeof a.engagement] ?? [];
+    const acc = F.accounts.find((x) => x.platform === platform);
+    const days: AccountDay[] = [];
+    for (let day = first; day < today; day = addDays(day, 1)) {
+      const week = weekDates(day, weekStart)[0];
+      const i = a.weeks.indexOf(week);
+      const back = Math.round((Date.parse(a.weeks[0]) - Date.parse(week)) / (7 * 864e5));
+      const k = i >= 0 ? weekly![i] : week > a.weeks.at(-1)! ? weekly!.at(-1)! * 1.03 : weekly![0] * Math.pow(0.96, back);
+      const er = i >= 0 ? rates[i] : week > a.weeks.at(-1)! ? rates.at(-1)! : rates[0] * Math.pow(0.97, back);
+      const dow = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+      const reach = Math.round(k * 1000 * DAY_SHARE[dow]);
+      days.push({ platform, day, followers: 0, reach, engagement: Math.round((reach * er) / 100), linkClicks: Math.round(reach * 0.025) });
+    }
+    // Followers: the account's count yesterday, a few fewer each day before.
+    let followers = acc?.followers ?? 2000;
+    for (let i = days.length - 1; i >= 0; i--) {
+      days[i].followers = followers;
+      followers -= 4 + (i % 4);
+    }
+    out.push(...days);
+  }
+  return out;
 }

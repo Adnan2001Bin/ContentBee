@@ -79,7 +79,7 @@ A **sign-up** creates the user and an empty workspace in status `setup` (the onb
 | `research_findings` | `id, report_id, workspace_id, label, topic, title, detail, source, confidence` | `ResearchFinding` |
 | `research_competitors` | `id, report_id, workspace_id, name, handle, posts_per_week, formats, themes, followers, engagement_rate` | `Competitor` |
 | `research_plan_items` | `(workspace_id, key) pk, post_id` — what the owner put in the plan | `ResearchReport.inPlan` |
-| `insights` | `id, workspace_id, label, title, evidence, change, undone, source jsonb, created_at` | `Insight` |
+| `insights` | `id, workspace_id, label, title, evidence, change, undone, source jsonb, created_at` (B10: rule insights carry `source {kind: "rules", key}` and are replaced as a set by the rebuild; others, seeded or from Phase 4's learning agent, are kept) | `Insight` |
 
 Seasonal events are **not stored**: they come from the market pack's holiday rules (`shared/markets/holidays.ts`) at read time.
 
@@ -103,10 +103,12 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 ### 3.8 Learning
 | Table | Columns | Mock type |
 |---|---|---|
-| `post_metrics` | `id, workspace_id, job_id, taken_at, window ('1h'\|'24h'\|'7d'\|'weekly'), reach, likes, comments, saves, shares, clicks, engagement_rate, raw jsonb`; `unique (job_id, window)` | `PostMetricsSummary` |
+| `post_metrics` | `id, workspace_id, job_id, taken_at, window ('1h'\|'24h'\|'7d'\|'weekly'), reach, likes, comments, saves, shares, clicks, engagement_rate, raw jsonb`; `unique (job_id, window)` (B10: the `weekly` row is updated with each weekly pull) | `PostMetricsSummary` |
 | `account_metrics_daily` | `(workspace_id, platform, day) pk, followers, reach, engagement, link_clicks` | analytics |
 | `analytics_rollups` | `(workspace_id, platform, grain ('day'\|'week'), period_start) pk, reach, engagement_rate, link_clicks, followers_gained, posts_published` | `Analytics` KPIs, series |
 | `best_time_grid` | `(workspace_id, platform, dow, hour) pk, score 0–100, computed_at` | `bestTime` (7 × 24) |
+
+*B10:* the worker rebuilds `analytics_rollups`, `best_time_grid` and the rule insights from `post_metrics` + `account_metrics_daily`; the API only reads them. Day rows are keyed by the workspace's local day; week rows by the region's first weekday. The demo seed writes 26 weeks of account days shaped like the fixture charts and computes its rollups with the same shared functions, so a rebuild keeps them.
 
 ### 3.9 Telegram
 | Table | Columns | Mock type |

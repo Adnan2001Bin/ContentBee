@@ -4,7 +4,7 @@
    so a run after a crash reuses it, and `findExisting` sees a PUBLISHED container (jobs.md §4.3). The live daily
    allowance comes from `content_publishing_limit` (Meta's pages say 50 or 100; the API's `quota_total` decides). */
 import { validateAgainstManifest } from "@contentbee/shared/platforms/validate";
-import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PreparedMedia, PublishContext, PublishResult } from "@contentbee/shared/platforms/types";
+import type { AccountMetrics, ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PreparedMedia, PublishContext, PublishResult } from "@contentbee/shared/platforms/types";
 import { failureFrom } from "./errors";
 import type { Graph } from "./graph";
 import { connectUrl, finishLogin, tokenStatus, type MetaLoginConfig } from "./login";
@@ -152,6 +152,22 @@ export function createInstagramAdapter(graph: Graph, login: MetaLoginConfig, man
       // Carousels ("albums") have no insights: the counts on the media itself.
       const m = await graph.get<{ like_count?: number; comments_count?: number }>(postRef, { fields: "like_count,comments_count" }, token).catch(() => ({}) as { like_count?: number; comments_count?: number });
       return { reach: 0, likes: m.like_count ?? 0, comments: m.comments_count ?? 0, shares: 0, saves: 0 };
+    },
+
+    /** Account insights for one day (Graph v27): people reached and total interactions (`total_value`), plus the
+     *  follower count. Instagram has no website-click metric any more, so link clicks stay 0. */
+    async accountMetrics(account, from, to): Promise<AccountMetrics> {
+      const token = tokenOf(account);
+      const range = { period: "day", metric_type: "total_value", since: Math.floor(from.getTime() / 1000), until: Math.floor(to.getTime() / 1000) };
+      const values = await graph
+        .get<{ data: { name: string; total_value?: { value: number }; values?: { value: number }[] }[] }>(`${account.id}/insights`, { metric: "reach,total_interactions", ...range }, token)
+        .then((r) => Object.fromEntries(r.data.map((d) => [d.name, d.total_value?.value ?? (d.values ?? []).reduce((n, v) => n + (v.value ?? 0), 0)])) as Record<string, number>)
+        .catch(() => ({}) as Record<string, number>);
+      const followers = await graph
+        .get<{ followers_count?: number }>(account.id, { fields: "followers_count" }, token)
+        .then((r) => r.followers_count ?? 0)
+        .catch(() => 0);
+      return { followers, reach: values.reach ?? 0, engagement: values.total_interactions ?? 0, linkClicks: 0 };
     },
   };
 }

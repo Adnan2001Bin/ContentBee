@@ -58,6 +58,9 @@ interface PlatformAdapter {
   publish(post, account, jobKey): Promise<PublishResult>;            // idempotent: the same jobKey never posts twice
   status(publishId): Promise<"processing" | "published" | "failed">;
   metrics(postRef): Promise<PostMetrics>;
+  /** (B10, optional) One local day of the whole account: followers at the end of the day, people reached,
+   *  interactions, link/button clicks (0 = not given). Missing = rollups use the posts' own numbers. */
+  accountMetrics?(account, from: Date, to: Date): Promise<AccountMetrics>;
   findExisting?(post, account, jobKey, ctx?): Promise<PublishResult | null>; // (B7) platforms without an idempotency key
   // (B8) optional, for platforms that upload first and publish later (Instagram containers, Facebook Reels):
   upload?(post, prepared, account, jobKey): Promise<UploadResult>;   // → { ok, upload: { ref, parts? } }; the engine saves it in the checkpoint

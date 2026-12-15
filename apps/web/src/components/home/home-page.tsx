@@ -60,7 +60,7 @@ export function HomePage() {
         sub={sub}
         actions={ws.data && fmt ? <PauseControl ws={ws.data} fmt={fmt} /> : <Button variant="ghost" disabled><Pause aria-hidden />Pause</Button>}
       />
-      {ob.data?.draft && !empty && (
+      {ob.data?.draft && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tint-2 bg-brand-tint px-4 py-3 text-sm">
           <Sparkles className="size-4 text-brand-text" aria-hidden />
           <span className="flex-1"><b>Finish setting up.</b> You stopped at step {ob.data.draft.step} of 7.</span>

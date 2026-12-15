@@ -47,7 +47,7 @@ export function createHttpClient(opts: HttpClientOptions) {
       const route = find(id);
       if (!route) throw new Error(`Unknown route "${id}". Add it to shared/contract before calling it.`);
 
-      const headers: Record<string, string> = { ...(args.headers ?? {}), accept: "application/json" };
+      const headers: Record<string, string> = { ...(args.headers ?? {}), accept: route.file ? "*/*" : "application/json" };
       const ws = args.workspace ?? opts.workspaceId();
       if (ws) headers["x-workspace"] = ws;
       // Every change carries the CSRF header (security.md §4); the browser adds the Origin.
@@ -76,6 +76,11 @@ export function createHttpClient(opts: HttpClientOptions) {
       }
 
       if (res.status === 204) return undefined as T;
+      // (B10) A download: the file and the name the server gave it.
+      if (route.file) {
+        const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "download";
+        return { blob: await res.blob(), filename: name } as T;
+      }
       return route.out.parse(await res.json()) as T;
     },
   };

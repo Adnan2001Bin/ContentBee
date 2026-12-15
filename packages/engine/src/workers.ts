@@ -4,6 +4,7 @@ import { Worker, type ConnectionOptions, type Job } from "bullmq";
 import type { Engine } from "./deps";
 import { runPublishJob } from "./publish";
 import { BullJobQueue, QUEUE, type MetricsRef, type PublishRef } from "./queue";
+import { metricsSweep } from "./analytics";
 import { collectMetrics, reap, tick, tokenHealth } from "./scheduler";
 
 export type Schedules = {
@@ -13,6 +14,9 @@ export type Schedules = {
   reaperMs?: number;
   /** Token health, as a cron pattern in UTC (default 03:00 daily). false = off (e2e: the demo's token ends stay). */
   tokens?: string | false;
+  /** (B10) The daily metrics sweep (account days, missing and weekly windows, analytics rebuild), as a cron pattern in
+   *  UTC (default 04:30 daily). false = off. */
+  metricsSweep?: string | false;
   /** Maintenance work (media cleanup) and how often (default hourly). */
   maintenance?: { everyMs?: number; run: () => Promise<unknown> };
   /** (B9) The Telegram reports tick (default every 15 minutes), on the `notify` queue. */
@@ -34,7 +38,7 @@ export async function startWorkers(e: Engine, bull: { connection: ConnectionOpti
   };
 
   add(QUEUE.publish, (job) => runPublishJob(e, job.data as PublishRef), 5);
-  add(QUEUE.metrics, (job) => collectMetrics(e, job.data as MetricsRef), 3);
+  add(QUEUE.metrics, (job) => (job.name === "sweep" ? metricsSweep(e) : collectMetrics(e, job.data as MetricsRef)), 3);
   add(QUEUE.scheduler, async (job) => (job.name === "reaper" ? reap(e) : tick(e)), 1);
   add(QUEUE.tokens, () => tokenHealth(e), 1);
   if (schedules.maintenance) add(QUEUE.maintenance, () => schedules.maintenance!.run(), 1);
@@ -46,6 +50,9 @@ export async function startWorkers(e: Engine, bull: { connection: ConnectionOpti
   const tokens = queue.queue(QUEUE.tokens);
   if (schedules.tokens === false) await tokens.removeJobScheduler("tokens-daily").catch(() => {});
   else await tokens.upsertJobScheduler("tokens-daily", { pattern: schedules.tokens ?? "0 3 * * *", tz: "UTC" }, { name: "daily", opts: { removeOnComplete: true, removeOnFail: 100 } });
+  const metrics = queue.queue(QUEUE.metrics);
+  if (schedules.metricsSweep === false) await metrics.removeJobScheduler("metrics-weekly").catch(() => {});
+  else await metrics.upsertJobScheduler("metrics-weekly", { pattern: schedules.metricsSweep ?? "30 4 * * *", tz: "UTC" }, { name: "sweep", opts: { removeOnComplete: true, removeOnFail: 100 } });
   if (schedules.maintenance) {
     await queue.queue(QUEUE.maintenance).upsertJobScheduler("maintenance-media", { every: schedules.maintenance.everyMs ?? 60 * 60_000 }, { name: "media-cleanup", opts: { removeOnComplete: true, removeOnFail: 100 } });
   }

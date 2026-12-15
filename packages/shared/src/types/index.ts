@@ -233,7 +233,8 @@ export type Kpi = {
   spark: number[];
 };
 /** `undone`: the owner reversed the plan change this insight made. */
-export type Insight = { label: ResearchLabel; title: string; evidence: string; change: string; undone?: boolean };
+/** `id`: the real API's row id (the mock has none: it uses the position). */
+export type Insight = { id?: string; label: ResearchLabel; title: string; evidence: string; change: string; undone?: boolean };
 export type Analytics = {
   kpis: Kpi[];
   /** Week start dates. */

@@ -1,5 +1,6 @@
 /* @contentbee/engine: the publishing engine (B7). See specs/backend/jobs.md. */
 export * from "./accounts";
+export * from "./analytics";
 export * from "./adapters";
 export * from "./crypto";
 export * from "./deps";

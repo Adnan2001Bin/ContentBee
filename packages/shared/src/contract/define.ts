@@ -33,6 +33,8 @@ export type RouteDef<
   workspaceFrom?: "query";
   /** Answers with a redirect (302) instead of JSON. */
   redirect?: true;
+  /** (B10) Answers with a file download (CSV, PDF): the handler returns `{ body, mime, filename }`. */
+  file?: true;
   /** Body (POST/PUT/PATCH) or query (GET/DELETE) schema. */
   in?: In;
   out: Out;

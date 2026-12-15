@@ -2,7 +2,7 @@
 /* Analytics & learning (wireframe 17): period + platform filters, KPIs, reach / engagement over time, what the AI
    learned (Why? drawer with Undo), top posts and best time to post. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarDays, Download, Eye, Sparkles, Undo2 } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarDays, Download, Eye, FileText, Sparkles, Undo2 } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useState } from "react";
@@ -18,7 +18,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
-import { api, type Period, type PeriodResults } from "@/lib/api";
+import { api, type Period } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { addDays, inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { Kpi } from "@contentbee/shared/types";
@@ -56,17 +56,23 @@ export function AnalyticsPage() {
   const toggle = (id: PlatformId) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n.size === enabled.length ? new Set() : n; });
   const data = res.data;
 
-  const exportCsv = (d: PeriodResults, f: RegionFmt) => {
-    const rows = [["Metric", "Value", "Change"], ...d.kpis.map((k) => [k.label, kpiValue(k, f), kpiDelta(k, f)]), [], ["Date", ...enabled.map((m) => `${m.name} reach (thousands)`), ...enabled.map((m) => `${m.name} engagement rate (%)`)],
-      ...d.points.map((p, i) => [p, ...enabled.map((m) => String(d.reach[m.id]?.[i] ?? "")), ...enabled.map((m) => String(d.engagement[m.id]?.[i] ?? ""))])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const save = (f: { blob: Blob; filename: string }) => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `contentbee-results-${period}-days.csv`;
+    a.href = URL.createObjectURL(f.blob);
+    a.download = f.filename;
     a.click();
-    URL.revokeObjectURL(a.href);
-    toast("Results exported", { description: a.download, icon: <Download className="size-4" /> });
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  const exportCsv = useMutation({
+    mutationFn: () => api.analytics.exportCsv(period),
+    onSuccess: (f) => { save(f); toast("Results exported", { description: f.filename, icon: <Download className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const reportPdf = useMutation({
+    mutationFn: () => api.analytics.reportPdf(),
+    onSuccess: (f) => { save(f); toast("Weekly report ready", { description: f.filename, icon: <FileText className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
 
   const head = (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -75,7 +81,10 @@ export function AnalyticsPage() {
         <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Analytics &amp; learning</h1>
         <p className="mt-1 text-muted-foreground">How your posts did, and what the AI learned.</p>
       </div>
-      <Button variant="ghost" disabled={!data?.kpis.length || !fmt} onClick={() => data && fmt && exportCsv(data, fmt)}><Download aria-hidden />Export</Button>
+      <div className="flex gap-2">
+        <Button variant="ghost" disabled={!data?.kpis.length || reportPdf.isPending} onClick={() => reportPdf.mutate()}><FileText aria-hidden />Weekly report</Button>
+        <Button variant="ghost" disabled={!data?.kpis.length || exportCsv.isPending} onClick={() => exportCsv.mutate()}><Download aria-hidden />Export</Button>
+      </div>
     </div>
   );
 

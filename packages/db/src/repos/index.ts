@@ -1,6 +1,7 @@
 /* Repositories. Each takes a ScopedTx (from withWorkspace) as its first argument. More areas arrive with their chunks (api.md). */
 export * as accountsRepo from "./accounts";
 export * as auditRepo from "./audit";
+export * as analyticsRepo from "./analytics";
 export * as automationRepo from "./automation";
 export * as campaignsRepo from "./campaigns";
 export * as mediaRepo from "./media";

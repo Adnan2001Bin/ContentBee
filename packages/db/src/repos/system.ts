@@ -240,3 +240,13 @@ export async function workspacesWithTelegram(s: SystemTx): Promise<string[]> {
     .where(and(isNull(telegramLinks.revokedAt), eq(workspaces.status, "active")));
   return rows.map((r) => r.workspaceId);
 }
+
+/** Active workspaces with a connected account (the daily metrics sweep: account days, weekly post pulls, rebuild). */
+export async function workspacesWithAccounts(s: SystemTx): Promise<string[]> {
+  const rows = await s.tx
+    .selectDistinct({ workspaceId: socialAccounts.workspaceId })
+    .from(socialAccounts)
+    .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
+    .where(and(isNull(socialAccounts.disconnectedAt), eq(workspaces.status, "active")));
+  return rows.map((r) => r.workspaceId);
+}

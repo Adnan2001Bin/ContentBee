@@ -1,4 +1,4 @@
-import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PublishErrorClass, PublishResult, PublishState, TokenStatus } from "../types";
+import type { AccountMetrics, ConnectedAccount, PlatformAdapter, PlatformManifest, PostMetrics, PublishErrorClass, PublishResult, PublishState, TokenStatus } from "../types";
 import { OAUTH_DENIED_CODE, PermissionDeniedError, SIMULATED_LOGIN_HOST } from "../errors";
 import { validateAgainstManifest } from "../validate";
 
@@ -127,6 +127,12 @@ export function createMockAdapter(manifest: PlatformManifest, opts: MockAdapterO
       const at = publishedAt.get(publishId);
       if (at == null) return "failed";
       return now() - at < mockControls.processingMs ? "processing" : "published";
+    },
+    async accountMetrics(account, from): Promise<AccountMetrics> {
+      // Steady made-up numbers: a little more reach at the weekend, followers growing by a few a day.
+      const day = Math.floor(from.getTime() / 864e5);
+      const reach = 900 + (hash(`${account.id}:${day}`) % 700) + ([0, 6].includes(from.getUTCDay()) ? 250 : 0);
+      return { followers: 1200 + (day % 1000) * 3, reach, engagement: Math.round(reach * 0.05), linkClicks: Math.round(reach * 0.02) };
     },
     async metrics(postRef): Promise<PostMetrics> {
       const reach = 800 + (hash(postRef) % 5200);

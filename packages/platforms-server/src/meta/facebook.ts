@@ -10,7 +10,7 @@
                video: Upload /{page}/video_stories start → rupload, Publish /{page}/video_stories finish
    Facebook has no idempotency key, so after a crash `findExisting` looks for the post we made (jobs.md §4.3). */
 import { validateAgainstManifest } from "@contentbee/shared/platforms/validate";
-import type { ConnectedAccount, PlatformAdapter, PlatformManifest, PlatformPost, PostMetrics, PreparedMedia, PublishContext, PublishResult } from "@contentbee/shared/platforms/types";
+import type { AccountMetrics, ConnectedAccount, PlatformAdapter, PlatformManifest, PlatformPost, PostMetrics, PreparedMedia, PublishContext, PublishResult } from "@contentbee/shared/platforms/types";
 import { failureFrom } from "./errors";
 import type { Graph } from "./graph";
 import { connectUrl, finishLogin, tokenStatus, type MetaLoginConfig } from "./login";
@@ -213,6 +213,22 @@ export function createFacebookAdapter(graph: Graph, login: MetaLoginConfig, mani
         shares: counts.shares?.count ?? 0,
         saves: 0,
       };
+    },
+
+    /** Page insights for one day (Graph v27): unique media viewers, post engagements, new follows and CTA/contact
+     *  clicks, plus the follower count. Small Pages (under 100 likes) get no insights: those stay 0. */
+    async accountMetrics(account, from, to): Promise<AccountMetrics> {
+      const token = tokenOf(account);
+      const metric = "page_total_media_view_unique,page_post_engagements,page_total_actions";
+      const values = await graph
+        .get<{ data: { name: string; values?: { value: number }[] }[] }>(`${page(account)}/insights`, { metric, period: "day", since: Math.floor(from.getTime() / 1000), until: Math.floor(to.getTime() / 1000) }, token)
+        .then((r) => Object.fromEntries(r.data.map((d) => [d.name, (d.values ?? []).reduce((n, v) => n + (typeof v.value === "number" ? v.value : 0), 0)])) as Record<string, number>)
+        .catch(() => ({}) as Record<string, number>);
+      const followers = await graph
+        .get<{ followers_count?: number }>(page(account), { fields: "followers_count" }, token)
+        .then((r) => r.followers_count ?? 0)
+        .catch(() => 0);
+      return { followers, reach: values.page_total_media_view_unique ?? 0, engagement: values.page_post_engagements ?? 0, linkClicks: values.page_total_actions ?? 0 };
     },
   };
 }
