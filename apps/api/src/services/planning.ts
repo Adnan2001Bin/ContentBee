@@ -3,8 +3,8 @@
    the A4 research agent as a job (packages/ai research-run.ts), with the code-made simple version when the AI can't. */
 import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
-import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
-import { findingOfferProblem } from "@contentbee/shared/rules/research";
+import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, campaignStatusOn, findingOfferProblem, liveCampaigns, offerIdeaFits } from "@contentbee/shared/rules/research";
 import { campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, inStock, planWeek, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -22,11 +22,13 @@ const CAMPAIGN_GONE = "That campaign no longer exists.";
 
 /* ---------- campaigns ---------- */
 
-function toCampaign(r: campaignsRepo.CampaignWithProducts, stats?: campaignsRepo.CampaignStats): Campaign {
+/** (A4 fix) The status follows the dates (`campaignStatusOn`): a draft until it starts, active while it runs, then
+ *  finished. */
+function toCampaign(r: campaignsRepo.CampaignWithProducts, today: string, stats?: campaignsRepo.CampaignStats): Campaign {
   return {
     id: r.id,
     name: r.name,
-    status: r.status as Campaign["status"],
+    status: campaignStatusOn({ status: r.status, start: r.startDate, end: r.endDate }, today),
     start: r.startDate,
     end: r.endDate,
     goal: r.goal,
@@ -45,13 +47,14 @@ function toCampaign(r: campaignsRepo.CampaignWithProducts, stats?: campaignsRepo
 async function campaignView(h: Here, id: string): Promise<Campaign> {
   const c = await campaignsRepo.get(h.s, id);
   if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
-  return toCampaign(c, (await campaignsRepo.stats(h.s)).get(id));
+  return toCampaign(c, h.nowWall.slice(0, 10), (await campaignsRepo.stats(h.s)).get(id));
 }
 
 export function listCampaigns(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Campaign[]> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const today = (await here(s, deps)).nowWall.slice(0, 10);
     const stats = await campaignsRepo.stats(s);
-    return (await campaignsRepo.list(s)).map((c) => toCampaign(c, stats.get(c.id)));
+    return (await campaignsRepo.list(s)).map((c) => toCampaign(c, today, stats.get(c.id)));
   });
 }
 
@@ -238,6 +241,19 @@ export async function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx) {
   return startJob(deps.ai, ref, "research.run", { via: "manual" }, "run");
 }
 
+const OTHER_OFFER = "This idea is a different offer from the one you set. Set that offer in a campaign first.";
+
+/** (A4 fix) The offer the owner set through a campaign running now or starting soon (not paused), or null. */
+async function setOffer(h: Here): Promise<{ text: string; campaignId: string } | null> {
+  const today = h.nowWall.slice(0, 10);
+  const live = liveCampaigns(
+    (await campaignsRepo.list(h.s)).map((c) => ({ id: c.id, name: c.name, goal: c.goal, status: c.status, start: c.startDate, end: c.endDate, paused: c.paused })),
+    today,
+    addDays(today, CAMPAIGN_LOOKAHEAD_DAYS),
+  );
+  return campaignOffer(live);
+}
+
 /** Adds (or takes back) the idea post for a finding or an idea chip. Answers whether it is in the plan now. */
 async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string, opts: { finding?: boolean } = {}): Promise<boolean> {
   const plan = await researchRepo.planItems(h.s);
@@ -251,10 +267,14 @@ async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string
   }
   // A3 fix: research never plans an offer or a giveaway nobody set.
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
-  const problem = opts.finding ? findingOfferProblem(title) : ideaOfferProblem(title);
+  // (A4 fix) An offer the owner set in a live campaign backs ideas that use that offer (only it); the idea post joins
+  // that campaign, so the writer gets the offer's facts.
+  const offer = await setOffer(h);
+  const problem = opts.finding ? findingOfferProblem(title, offer?.text ?? "") : (ideaOfferProblem(title, { offers: offer?.text ?? "" }) ?? (offerIdeaFits(title, offer?.text) ? null : OTHER_OFFER));
   if (problem) throw new HttpError("invalid", problem, { idea: "offer" });
   const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
-  const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research" }], ctx.member.id);
+  const campaignId = offer && !opts.finding && isOfferText(title) ? offer.campaignId : null;
+  const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research", ...(campaignId ? { campaignId } : {}) }], ctx.member.id);
   await researchRepo.addPlanItem(h.s, key, post.id);
   await audit(h.s, ctx, "research.planned", `Added “${title}” to the plan`, { type: "post", id: post.id });
   return true;
@@ -284,7 +304,8 @@ export function addTopIdeas(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<numbe
     const h = await here(s, deps);
     const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
     const plan = await researchRepo.planItems(s);
-    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i));
+    const offer = (await setOffer(h))?.text ?? "";
+    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offer }) && offerIdeaFits(i, offer));
     for (const i of todo) await togglePlan(h, ctx, `idea:${i}`, i);
     return todo.length;
   });

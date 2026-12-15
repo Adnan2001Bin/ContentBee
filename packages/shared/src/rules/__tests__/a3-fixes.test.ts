@@ -4,7 +4,7 @@
    in the interface language. */
 import { describe, expect, it } from "vitest";
 import { registry } from "../../platforms/registry";
-import { ctasFor, inInterfaceLanguage, likelyLanguage, simpleCaption, simplePostAi } from "../captions";
+import { ctasFor, inInterfaceLanguage, likelyLanguage, simpleCaption, simpleOptions, simplePostAi } from "../captions";
 import { factChecks, factContext, factProblems, GIVEAWAY_MISSING, giveawayProblem, ideaOfferProblem, isGiveawayText, needsGiveawayDetails, plannable } from "../facts";
 import { approvalTimePassed, campaignIdeas, campaignProblem, fillSlotIdeas, submitOutcome, waitingForApproval } from "../posts";
 import { audienceCopy, gateHeadline, triesText } from "../review";
@@ -162,5 +162,20 @@ describe("reasons in the interface language", () => {
     expect(inInterfaceLanguage("Este pie de foto es para los clientes que buscan un look fácil", "en")).toBe(false);
     expect(inInterfaceLanguage("This one leads with the product and keeps it short.", "en")).toBe(true);
     expect(inInterfaceLanguage("এটি ছোট এবং পরিষ্কার", "en")).toBe(false);
+  });
+});
+
+describe("(A4 re-test) the simple version's calmer option never joins two sentences", () => {
+  const region = { currency: "USD", locale: "en-US" } as never;
+  const fbm = registry.manifest("facebook");
+  const opts = (p: Parameters<typeof simpleOptions>[0], lang = "en") => simpleOptions(p, region, lang, "en", fbm).options.map((o) => o.text);
+  it("the name ends its own sentence whatever follows (a capital, a price, a lowercase size, another script)", () => {
+    const scarf = { title: "Scarf", product: { name: "Chiffon Wrap Scarf", sizes: "One size" }, money: "$25", cta: "Message us to order" };
+    expect(opts(scarf)[1]).toBe("Chiffon Wrap Scarf. One size. $25. Message us to order");
+    expect(opts({ ...scarf, product: { ...scarf.product, sizes: "" } })[1]).toBe("Chiffon Wrap Scarf. $25. Message us to order");
+    expect(opts({ ...scarf, product: { name: "Chiffon Wrap Scarf", sizes: "one size fits most" } })[1]).toMatch(/^Chiffon Wrap Scarf\. One size fits most\./);
+    const bn = opts({ ...scarf, product: { name: "শিফন স্কার্ফ", sizes: "One size" } }, "bn")[1];
+    expect(bn).toMatch(/^শিফন স্কার্ফ। ফ্রি সাইজ।/);
+    for (const t of opts(scarf)) expect(t).not.toMatch(/Scarf One size/);
   });
 });

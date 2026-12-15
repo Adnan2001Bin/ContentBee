@@ -13,7 +13,7 @@ import type {
 
 import { ApiError, authWrite, instant, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
-import { campaignPlanApi, postPlanApi, researchApi } from "./planning";
+import { campaignPlanApi, postPlanApi, researchApi, withStatus } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
@@ -200,12 +200,12 @@ export const mockApi = {
   media: mediaApi,
 
   campaigns: {
-    list: () => read("page", () => getDb().campaigns, () => []),
+    list: () => read("page", () => getDb().campaigns.map(withStatus), () => []),
     get: (id: string) =>
       read("page", () => {
         const c = getDb().campaigns.find((x) => x.id === id);
         if (!c) throw new ApiError("That campaign no longer exists.", "not_found");
-        return c;
+        return withStatus(c);
       }, () => {
         throw new ApiError("That campaign no longer exists.", "not_found");
       }),

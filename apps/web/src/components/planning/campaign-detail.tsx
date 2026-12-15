@@ -113,6 +113,7 @@ export function CampaignDetail({ id }: { id: string }) {
             <Badge tone={st.tone} dot>{st.label}</Badge>
             {c.paused && <Badge tone="warn" dot>Paused</Badge>}
             {c.status === "active" && <span className="text-sm text-muted-foreground">Day {day} of {total}</span>}
+            {c.status === "draft" && <span className="text-sm text-muted-foreground" data-testid="campaign-starts">Goes live on {fmt.date(c.start, { day: "numeric", month: "long" })}</span>}
           </div>
           <h1 className="type-page-title">{c.name}</h1>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">

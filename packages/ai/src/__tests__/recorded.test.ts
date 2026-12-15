@@ -13,7 +13,7 @@ import { reviewOptions } from "../post-text";
 import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
 import { runResearch } from "../agents/research";
-import { RecordedSearch } from "../search";
+import { RecordedSearch, recordedPages } from "../search";
 import { isGiveawayText, isOfferText } from "@contentbee/shared/rules/facts";
 
 const DIR = fileURLToPath(new URL("../../test/recordings", import.meta.url));
@@ -111,8 +111,10 @@ describe("AI reviewer on recorded answers", () => {
 describe("research agent on a recorded run", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const search = new RecordedSearch(fileURLToPath(new URL("../../test/search/research-search-sample.json", import.meta.url)));
+  // (A4 fix) The live pages our reader opened in that run, replayed.
+  const checkPage = recordedPages(fileURLToPath(new URL("../../test/search/research-pages-sample.json", import.meta.url)));
   it("code decides: labels from evidence it can read back, sources among the results, no ISO dates, no offer ideas", async () => {
-    const r = await runResearch({ provider, meter, search, researchMaxSearches: 3 }, { workspaceId: "w", memberId: null }, RESEARCH_FACTS, RESEARCH_BRAIN);
+    const r = await runResearch({ provider, meter, search, researchMaxSearches: 3, checkPage }, { workspaceId: "w", memberId: null }, RESEARCH_FACTS, RESEARCH_BRAIN);
     const d = r.draft;
     expect(r.searches).toBe(3);
     expect(d.findings.length).toBeGreaterThanOrEqual(4);
@@ -124,6 +126,15 @@ describe("research agent on a recorded run", () => {
     }
     // The holidays come from the market's calendar (VERIFIED); the business's own verified result too.
     expect(d.findings.filter((f) => f.topic === "Seasonal").every((f) => f.label === "verified")).toBe(true);
+    // (A4 fix) VERIFIED from the web only with the quote found on the live page; anything else at most ESTIMATED.
+    for (const f of d.findings) {
+      const web = (f.sources ?? []).filter((s) => s.kind === "web");
+      if (f.label === "verified" && web.length && f.sources!.every((s) => s.kind === "web")) expect(web.some((s) => s.check === "found" && s.quote)).toBe(true);
+      if (web.length && web.every((s) => s.check !== "found") && f.sources!.every((s) => s.kind === "web")) expect(f.label).not.toBe("verified");
+      // Nothing out of season for a northern December.
+      expect(`${f.title} ${f.detail}`).not.toMatch(/\bsummer\b/i);
+    }
+    expect(r.pagesChecked).toBeLessThanOrEqual(5);
     // A web finding has a source code read back, so it is never a bare AI suggestion.
     expect(d.findings.filter((f) => f.sources?.some((s) => s.kind === "web")).every((f) => f.label !== "ai")).toBe(true);
     for (const i of d.top.ideas) expect(isGiveawayText(i) || isOfferText(i)).toBe(false);

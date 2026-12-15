@@ -5,7 +5,8 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
-export type Page = { url: string; title: string; description: string; text: string };
+/** `published` (A4 fix): the page's own published date (YYYY-MM-DD) from its metadata, JSON-LD or <time>, when given. */
+export type Page = { url: string; title: string; description: string; text: string; published?: string | null };
 export type PageFetcher = (url: string) => Promise<Page>;
 
 export class PageError extends Error {
@@ -51,7 +52,8 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
-export type FetchDeps = { fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>; timeoutMs?: number };
+/** `maxText`: characters of text kept (default 12,000 for the model; research's quote check keeps the whole page). */
+export type FetchDeps = { fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]>; timeoutMs?: number; maxText?: number };
 
 const defaultResolve = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
 
@@ -90,7 +92,7 @@ export function safePageFetcher(deps: FetchDeps = {}): PageFetcher {
       const type = res.headers.get("content-type") ?? "";
       if (!/text\/html|text\/plain|application\/xhtml/i.test(type)) throw new PageError("That address isn't a web page.");
       const html = await readCapped(res);
-      return toPage(u.toString(), html);
+      return toPage(u.toString(), html, deps.maxText);
     }
     throw new PageError("That website sends us around in circles.");
   };
@@ -111,18 +113,38 @@ async function readCapped(res: Response): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_BYTES));
 }
 
+const NAMED: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—", hellip: "…", laquo: "«", raquo: "»", eacute: "é", egrave: "è", aacute: "á", oacute: "ó", uacute: "ú", iacute: "í", ntilde: "ñ", uuml: "ü", ouml: "ö", auml: "ä", szlig: "ß", ccedil: "ç" };
 const decode = (s: string) =>
-  s
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)));
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+    }
+    return NAMED[e.toLowerCase()] ?? m;
+  });
+
+/** (A4 fix) The page's own published date: JSON-LD `datePublished`, the article/og meta tags, `itemprop` or a
+ *  `<time datetime>`; YYYY-MM-DD, or null when the page gives none (or a date that can't be right). */
+export function publishedDate(html: string, today = new Date()): string | null {
+  const tries = [
+    html.match(/"datePublished"\s*:\s*"([^"]{8,40})"/i)?.[1],
+    html.match(/<meta[^>]+(?:property|name)=["'](?:article:published_time|og:published_time|datePublished|date|pubdate|dc\.date|dcterms\.created)["'][^>]*content=["']([^"']{8,40})["']/i)?.[1],
+    html.match(/<meta[^>]+content=["']([^"']{8,40})["'][^>]*(?:property|name)=["'](?:article:published_time|og:published_time|datePublished)["']/i)?.[1],
+    html.match(/itemprop=["']datePublished["'][^>]*(?:content|datetime)=["']([^"']{8,40})["']/i)?.[1],
+    html.match(/<time[^>]+datetime=["']([^"']{8,40})["']/i)?.[1],
+  ];
+  for (const t of tries) {
+    const m = t?.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) continue;
+    const y = Number(m[1]);
+    const d = `${m[1]}-${m[2]}-${m[3]}`;
+    if (y >= 1995 && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && Date.parse(`${d}T00:00:00Z`) <= today.getTime() + 864e5) return d;
+  }
+  return null;
+}
 
 /** HTML → the page's title, meta description and readable text. */
-export function toPage(url: string, html: string): Page {
+export function toPage(url: string, html: string, maxText = MAX_TEXT): Page {
   const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const description = decode(html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i)?.[1] ?? html.match(/<meta[^>]+property=["']og:description["'][^>]*content=["']([^"']*)["']/i)?.[1] ?? "").trim().slice(0, 400);
   const text = decode(
@@ -136,6 +158,6 @@ export function toPage(url: string, html: string): Page {
     .replace(/\s*\n\s*/g, "\n")
     .replace(/\n{2,}/g, "\n")
     .trim()
-    .slice(0, MAX_TEXT);
-  return { url, title, description, text };
+    .slice(0, maxText);
+  return { url, title, description, text, published: publishedDate(html) };
 }

@@ -90,7 +90,8 @@ export function readResults(blocks: readonly Anthropic.ContentBlock[]): SearchRe
     if (b.type === "web_fetch_tool_result" && b.content.type === "web_fetch_result") {
       const doc = b.content.content;
       const text = doc.source.type === "text" ? doc.source.data : "";
-      const r = get(b.content.url, doc.title ?? "", pageDate(b.content.retrieved_at));
+      // (A4 fix) `retrieved_at` is when the tool read the page, not when it was published: never shown as its date.
+      const r = get(b.content.url, doc.title ?? "");
       if (text.trim()) r.quotes.push(text.replace(/\s+/g, " ").trim().slice(0, FETCH_TEXT_CHARS));
     }
   }

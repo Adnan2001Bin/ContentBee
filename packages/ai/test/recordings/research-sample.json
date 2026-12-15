@@ -1,142 +1,163 @@
 {
-  "key": "research.run@research-1:faa8a51adc0e0e5520b5c4f0",
+  "key": "research.run@research-2:0ccb6ea21055e8e13fa58878",
   "task": "research.run",
-  "promptVersion": "research-1",
+  "promptVersion": "research-2",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
     "top": {
-      "title": "Make short Reels of your products, since Reels reach about twice as many people as photo posts.",
+      "title": "Feature the Tie-dye Scarf and Linen Midi Dress as easy gift ideas before Christmas.",
       "ideas": [
-        "Midi dress styled two ways",
-        "Tunic with linen pants",
-        "Tie-dye scarf tying tutorial",
-        "Behind the scenes of a dress fitting"
+        "Scarf as a gift, short reel",
+        "Midi dress for holiday dinners",
+        "Gift wrap and styling tips"
       ],
       "evidence": [
         {
-          "ref": "I1",
-          "quote": ""
+          "ref": "H1",
+          "quote": "",
+          "attributedTo": ""
         }
       ],
       "label": "verified"
     },
     "findings": [
       {
-        "topic": "Audience",
-        "title": "Reels have reached more people than photo posts for this business.",
-        "detail": "Short videos of the Linen Midi Dress and Breezy Cotton Tunic are worth trying most often this month.",
-        "evidence": [
-          {
-            "ref": "I1",
-            "quote": ""
-          }
-        ],
-        "label": "verified"
-      },
-      {
-        "topic": "Trends",
-        "title": "Midi-length linen dresses are described as a 2026 essential.",
-        "detail": "This supports featuring the Linen Midi Dress in posts and showing how to wear it.",
-        "evidence": [
-          {
-            "ref": "S9",
-            "quote": "Midi-length linen dresses are a 2026 essential"
-          }
-        ],
-        "label": "verified"
-      },
-      {
-        "topic": "Trends",
-        "title": "Soft neutral colors are named as trending for 2026.",
-        "detail": "Posts that show the dress or tunic in beige, sand or white can match this mood.",
-        "evidence": [
-          {
-            "ref": "S8",
-            "quote": "Beige and sand tones · Olive green · Soft pastels · Classic white · Earthy browns"
-          }
-        ],
-        "label": "verified"
-      },
-      {
-        "topic": "Trends",
-        "title": "Bold prints are described as back in fashion.",
-        "detail": "The Tie-dye Scarf can be shown as an easy way to add a bold print to an outfit.",
-        "evidence": [
-          {
-            "ref": "S3",
-            "quote": "Bold prints are back, too."
-          }
-        ],
-        "label": "verified"
-      },
-      {
-        "topic": "Trends",
-        "title": "Shoppers are described as becoming more selective about fabric quality.",
-        "detail": "Posts can highlight the feel and quality of the linen and cotton pieces rather than only trend words.",
-        "evidence": [
-          {
-            "ref": "S2",
-            "quote": "Fabric quality matters more than trend language"
-          }
-        ],
-        "label": "verified"
-      },
-      {
         "topic": "Seasonal",
-        "title": "Christmas Day is on December 25, 2026, a time for gift ideas.",
-        "detail": "A short gift guide with the Tie-dye Scarf and other pieces can suit posts before the holiday.",
+        "title": "Christmas is close, so gift ideas suit the next posts.",
+        "detail": "Christmas Day falls on December 25, 2026, so posts that show scarves and dresses as gifts fit the coming days.",
         "evidence": [
           {
             "ref": "H1",
-            "quote": ""
+            "quote": "",
+            "attributedTo": ""
           }
         ],
-        "label": "verified"
+        "label": "verified",
+        "fitsBusiness": true,
+        "fitsSeason": true
       },
       {
         "topic": "Seasonal",
-        "title": "New Year's Day is on January 1, 2027, with the theme of new looks.",
-        "detail": "Posts about fresh outfits for the new year can feature the Linen Midi Dress and Breezy Cotton Tunic.",
+        "title": "New Year is a good moment for new-look posts.",
+        "detail": "New Year's Day falls on January 1, 2027, so styling posts for new-year outfits could be worth trying after Christmas.",
         "evidence": [
           {
             "ref": "H2",
-            "quote": ""
+            "quote": "",
+            "attributedTo": ""
           }
         ],
-        "label": "verified"
+        "label": "verified",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Audience",
+        "title": "Reels have reached more people than photo posts for this business.",
+        "detail": "Based on a small number of posts, short reels may be worth trying for styling clips of the Linen Midi Dress and Breezy Cotton Tunic.",
+        "evidence": [
+          {
+            "ref": "I1",
+            "quote": "",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Trends",
+        "title": "Scarves are a bold winter accessory this season.",
+        "detail": "Scarves are seen as more than warm wear, so the Tie-dye Scarf can be shown as a styling piece.",
+        "evidence": [
+          {
+            "ref": "S1",
+            "quote": "Scarves, gloves, and hats are no longer just for warmth",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Trends",
+        "title": "Scarf styles are a leading winter trend.",
+        "detail": "Posts that style the Tie-dye Scarf with winter outfits fit what fashion pages are highlighting now.",
+        "evidence": [
+          {
+            "ref": "S2",
+            "quote": "This is the year of the scarf, and these styles are leading the charge.",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Trends",
+        "title": "Knit and sweater dresses are featured in winter guides.",
+        "detail": "Midi dresses can be shown with layers for cold days, which suits the Linen Midi Dress styling posts.",
+        "evidence": [
+          {
+            "ref": "S6",
+            "quote": "Knit and sweater dresses feature heavily across winter 2026 style guides",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Trends",
+        "title": "Comfort is a key winter theme in the US market.",
+        "detail": "Posts that focus on comfortable, easy pieces like the Breezy Cotton Tunic may connect with this interest.",
+        "evidence": [
+          {
+            "ref": "S1",
+            "quote": "In the US fashion market, winter 2026 trends are strongly influenced by comfort, sustainability, and digital culture.",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
       }
     ],
     "competitors": [],
     "mix": [
       {
-        "pillar": "Reels and short videos",
-        "percent": 40
-      },
-      {
-        "pillar": "Product styling",
-        "percent": 25
-      },
-      {
         "pillar": "Gift ideas",
+        "percent": 30
+      },
+      {
+        "pillar": "Reel styling clips",
+        "percent": 30
+      },
+      {
+        "pillar": "Scarf and layering tips",
         "percent": 20
       },
       {
-        "pillar": "Colors and trends",
-        "percent": 15
+        "pillar": "New year looks",
+        "percent": 20
       }
     ]
   },
   "usage": {
-    "inputTokens": 1800,
-    "cachedTokens": 2289,
-    "cacheWriteTokens": 0,
-    "outputTokens": 2036,
+    "inputTokens": 1781,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 2753,
+    "outputTokens": 3213,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 1221
+    "costMicros": 2129
   },
   "citations": [],
-  "recordedAt": "2026-12-15T21:56:05.599Z"
+  "recordedAt": "2026-12-15T23:02:39.243Z"
 }

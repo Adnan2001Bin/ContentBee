@@ -151,13 +151,20 @@ export function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200)
 /** (A4) Active, unpaused workspaces with their week start, time zone and when their latest research report was made
  *  (null: none yet). The weekly research sweep decides from these in code (the region's week-start day, local time).
  *  Ids and region only. */
-export function researchCandidates(s: SystemTx, now: Date, limit = 500): Promise<{ workspaceId: string; timezone: string | null; weekStart: string | null; lastAt: Date | null }[]> {
+/** Days without a member's visit after which the weekly research skips a workspace (A4 fix: a dormant workspace
+ *  doesn't spend AI money; Run again still works and the sweep picks it up after the next visit). */
+export const RESEARCH_ACTIVE_DAYS = 14;
+
+export function researchCandidates(s: SystemTx, now: Date, limit = 500): Promise<{ workspaceId: string; timezone: string | null; weekStart: string | null; lastAt: Date | null; active: boolean }[]> {
+  const since = new Date(now.getTime() - RESEARCH_ACTIVE_DAYS * 864e5);
   return s.tx
     .select({
       workspaceId: workspaces.id,
       timezone: workspaces.timezone,
       weekStart: workspaces.weekStart,
       lastAt: sql<Date | null>`(select max(r.created_at) from ${researchReports} r where r.workspace_id = "workspaces"."id")`.mapWith((v: string | Date | null) => (v ? new Date(v) : null)),
+      // A member visited lately (last_active_at), or the workspace is new.
+      active: sql<boolean>`(${workspaces.createdAt} >= ${since.toISOString()}::timestamptz or exists (select 1 from ${members} m where m.workspace_id = "workspaces"."id" and m.status = 'active' and m.last_active_at >= ${since.toISOString()}::timestamptz))`,
     })
     .from(workspaces)
     .where(and(eq(workspaces.status, "active"), eq(workspaces.pausedForever, false), or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now))))

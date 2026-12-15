@@ -1,5 +1,5 @@
 /* The latest research report with its findings and competitors, and what the owner put in the plan. */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { researchCompetitors, researchFindings, researchPlanItems, researchReports } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -69,6 +69,8 @@ export async function save(s: ScopedTx, r: NewReport): Promise<string> {
 }
 
 /** (A4) Run again without a new report (the AI couldn't, this week's AI report stays): marked as run now, and why. */
-export async function markFallback(s: ScopedTx, id: string, fallback: string | null, at: Date): Promise<void> {
-  await s.tx.update(researchReports).set({ updatedAt: at, fallback }).where(and(eq(researchReports.workspaceId, s.workspaceId), eq(researchReports.id, id)));
+/** Marks why the last run couldn't write a new report; the kept report's time stays (A4 fix: "Updated" is when the
+ *  report was written, not when a run failed to replace it). */
+export async function markFallback(s: ScopedTx, id: string, fallback: string | null): Promise<void> {
+  await s.tx.update(researchReports).set({ fallback, updatedAt: sql`${researchReports.updatedAt}` }).where(and(eq(researchReports.workspaceId, s.workspaceId), eq(researchReports.id, id)));
 }

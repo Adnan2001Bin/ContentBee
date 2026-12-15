@@ -1,5 +1,5 @@
 import { languages } from "./languages";
-import type { Language, MarketId, MarketPack, WorkspaceRegion } from "./types";
+import type { Language, MarketId, MarketPack, RegionSeasons, WorkspaceRegion } from "./types";
 
 /* Market packs are plug-ins, like platforms. Global is the default; local packs are added when there are clients there. */
 const PACKS: MarketPack[] = [
@@ -15,13 +15,13 @@ const PACKS: MarketPack[] = [
     researchSources: ["Google Trends (workspace region)", "Public competitor profiles"],
     includes: ["Captions in 7 languages", "Any currency for your products", "International holiday calendar", "Card payments"],
     regions: [
-      { country: "United States", timezone: "America/Chicago", currency: "USD", locale: "en-US", timeFormat: "24-hour", weekStart: "monday" },
-      { country: "United Kingdom", timezone: "Europe/London", currency: "GBP", locale: "en-GB", timeFormat: "24-hour", weekStart: "monday" },
-      { country: "Canada", timezone: "America/Toronto", currency: "CAD", locale: "en-CA", timeFormat: "12-hour", weekStart: "sunday" },
-      { country: "Australia", timezone: "Australia/Sydney", currency: "AUD", locale: "en-AU", timeFormat: "12-hour", weekStart: "monday" },
-      { country: "Germany", timezone: "Europe/Berlin", currency: "EUR", locale: "de-DE", timeFormat: "24-hour", weekStart: "monday" },
-      { country: "Spain", timezone: "Europe/Madrid", currency: "EUR", locale: "es-ES", timeFormat: "24-hour", weekStart: "monday" },
-      { country: "Mexico", timezone: "America/Mexico_City", currency: "MXN", locale: "es-MX", timeFormat: "12-hour", weekStart: "sunday" },
+      { country: "United States", timezone: "America/Chicago", currency: "USD", locale: "en-US", timeFormat: "24-hour", weekStart: "monday", seasons: "north" },
+      { country: "United Kingdom", timezone: "Europe/London", currency: "GBP", locale: "en-GB", timeFormat: "24-hour", weekStart: "monday", seasons: "north" },
+      { country: "Canada", timezone: "America/Toronto", currency: "CAD", locale: "en-CA", timeFormat: "12-hour", weekStart: "sunday", seasons: "north" },
+      { country: "Australia", timezone: "Australia/Sydney", currency: "AUD", locale: "en-AU", timeFormat: "12-hour", weekStart: "monday", seasons: "south" },
+      { country: "Germany", timezone: "Europe/Berlin", currency: "EUR", locale: "de-DE", timeFormat: "24-hour", weekStart: "monday", seasons: "north" },
+      { country: "Spain", timezone: "Europe/Madrid", currency: "EUR", locale: "es-ES", timeFormat: "24-hour", weekStart: "monday", seasons: "north" },
+      { country: "Mexico", timezone: "America/Mexico_City", currency: "MXN", locale: "es-MX", timeFormat: "12-hour", weekStart: "sunday", seasons: "north" },
     ],
   },
   {
@@ -82,7 +82,16 @@ export const markets = {
   },
   /** The countries a business can choose, from every enabled pack (the region service, api.md §2.2 regions.list). */
   regions(): WorkspaceRegion[] {
-    return markets.enabled().flatMap((p) => p.regions.map((r) => ({ market: p.id, ...r })));
+    return markets.enabled().flatMap((p) => p.regions.map(({ seasons: _s, ...r }) => ({ market: p.id, ...r })));
+  },
+  /** (A4 fix) Which seasons a country has, from its pack's region: "north" or "south" of the equator, or "none" (no
+   *  winter/summer worth naming). Null when no enabled pack knows the country (research then checks no season words). */
+  seasonsFor(country: string): RegionSeasons | null {
+    for (const p of markets.enabled()) {
+      const r = p.regions.find((x) => x.country === country);
+      if (r) return r.seasons ?? null;
+    }
+    return null;
   },
   /** The region for a country, or null if no enabled pack offers it. */
   regionFor(country: string): WorkspaceRegion | null {

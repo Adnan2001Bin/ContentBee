@@ -143,7 +143,11 @@ export type Campaign = {
 export type ResearchLabel = "verified" | "estimated" | "ai";
 /** (A4) A source behind a finding: a web page (URL, title, date and the quoted text code found in it), the workspace's
  *  own analytics, or the market pack's holiday calendar. Shown in the Why? drawer. */
-export type ResearchSource = { kind: "web" | "own" | "calendar"; title: string; url?: string; date?: string | null; quote?: string };
+/** `check` (A4 fix, web only): what code saw when it opened the live page itself: the quoted words `found` on it, the page
+ *  read but the words `not_found`, the page `unreachable`, or `not_checked` (over the run's page budget). `date`: the
+ *  page's own published date when it gives one, else the search's, else null. `quote` only when found. */
+export type ResearchSource = { kind: "web" | "own" | "calendar"; title: string; url?: string; date?: string | null; quote?: string; check?: ResearchCheck };
+export type ResearchCheck = "found" | "not_found" | "unreachable" | "not_checked";
 export type ResearchFinding = {
   id: string;
   label: ResearchLabel;

@@ -2,12 +2,14 @@
    hand-written HTTP answers), the metering of searches, and code deciding labels, sources, competitors, ideas and mix. */
 import { describe, expect, it } from "vitest";
 import type { Meter } from "../meter";
-import { fakeResearchAnswer, handleOf, runResearch, toDraft, type ResearchFacts } from "../agents/research";
+import { checkPages, citedUrls, fakeResearchAnswer, handleOf, runResearch, toDraft, type ResearchFacts } from "../agents/research";
 import { AnthropicSearch, pageDate, readResults } from "../providers/anthropic-search";
 import { FakeLlm } from "../providers/fake";
 import { researchInput, searchBrief, ResearchAnswerSchema } from "../prompts/research";
 import { fakeHandlers } from "../runtime";
-import { callSearch, cleanResults, FakeSearch, fakeResults, RecordedSearch } from "../search";
+import { callSearch, cleanResults, FakeSearch, fakeResults, RecordedSearch, recordedPages } from "../search";
+import { publishedDate, safePageFetcher, toPage } from "../web";
+import { RESEARCH_PAGE_CHECKS } from "@contentbee/shared/rules/research";
 import { researchDue, weekStartInstant } from "../research-run";
 import { AiError, type Usage } from "../types";
 
@@ -40,14 +42,21 @@ const FACTS: ResearchFacts = {
   campaigns: [],
   offer: null,
   lastMix: [],
+  seasons: "north",
+  season: "winter",
+  farHolidays: ["Black Friday", "Valentine’s Day"],
 };
 
 describe("the research agent on FakeLlm + FakeSearch", () => {
   it("searches at most AI_RESEARCH_MAX_SEARCHES times in the region, meters the searches, and code sets every label", async () => {
     const search = new FakeSearch();
     const { meter, log } = memMeter();
-    const r = await runResearch({ provider: new FakeLlm(fakeHandlers()), meter, search, researchMaxSearches: 3 }, ref, FACTS, "BRAIN");
+    const r = await runResearch({ provider: new FakeLlm(fakeHandlers()), meter, search, researchMaxSearches: 3, checkPage: search.readPage }, ref, FACTS, "BRAIN");
     expect(search.calls).toHaveLength(1);
+    // (A4 fix) The quoted pages were opened by our own reader (once each), and the brief names the season.
+    expect(search.opened).toEqual(["https://trends.example.org/linen-2026", "https://news.example.com/holiday-gifting"]);
+    expect(r.pagesChecked).toBe(2);
+    expect(search.calls[0].brief).toMatch(/it is winter there/);
     expect(search.calls[0]).toMatchObject({ maxSearches: 3, location: { country: "US", timezone: "America/Chicago" }, language: "en" });
     // Search + analysis: two reservations; the search's reservation covers every allowed search at $0.01.
     expect(log.reserved).toHaveLength(2);
@@ -55,14 +64,19 @@ describe("the research agent on FakeLlm + FakeSearch", () => {
     expect(log.recorded[0].searches).toBe(2);
     expect(r.searches).toBe(2);
     const d = r.draft;
-    // S1's quote is in the source with its number: VERIFIED, with the source's URL, date and quote.
+    // S1's quote is on the live page with its number, first-hand: VERIFIED, with the source's URL, date and quote.
     const s1 = d.findings.find((f) => f.title.startsWith("Searches for linen dresses rose 40%"))!;
     expect(s1.label).toBe("verified");
-    expect(s1.sources?.[0]).toMatchObject({ kind: "web", url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: "Searches for linen dresses rose 40% in the last four weeks." });
-    // S2's "quote" is not in the source: lowered to ESTIMATED; no quote shown.
+    expect(s1.sources?.[0]).toMatchObject({ kind: "web", url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: "Searches for linen dresses rose 40% in the last four weeks.", check: "found" });
+    expect(s1.basis).toBe("Quoted from trends.example.org: we opened the page and found these words, with the figure, on it.");
+    // S2's "quote" is not on the live page: lowered to ESTIMATED; no quote shown; the basis says so.
     const s2 = d.findings.find((f) => f.title.startsWith("Gift guides are up 75%"))!;
     expect(s2.label).toBe("estimated");
+    expect(s2.sources?.[0]).toMatchObject({ check: "not_found" });
     expect(s2.sources?.[0].quote).toBeUndefined();
+    expect(s2.basis).toMatch(/couldn't find the quoted words/);
+    // (A4 fix) A summer trend in a northern December and a finding the model says doesn't fit the business are dropped.
+    expect(d.findings.some((f) => /Summer beach|Nail art/.test(f.title))).toBe(false);
     // Own verified result and a holiday of the calendar: VERIFIED; no evidence: AI SUGGESTION though "verified" was proposed.
     expect(d.findings.find((f) => f.topic === "Audience")!.label).toBe("verified");
     expect(d.findings.find((f) => f.topic === "Seasonal")!.label).toBe("verified");
@@ -85,7 +99,7 @@ describe("the research agent on FakeLlm + FakeSearch", () => {
   });
 
   it("an offer finding is kept only when the business set an offer", () => {
-    const a = { top: { title: "Gifts", ideas: ["Gift guide"], evidence: [], label: "ai" as const }, findings: [{ topic: "Trends" as const, title: "Run a 20% off weekend sale", detail: "Discounts sell.", evidence: [], label: "ai" as const }], competitors: [], mix: [] };
+    const a = { top: { title: "Gifts", ideas: ["Gift guide"], evidence: [], label: "ai" as const }, findings: [{ topic: "Trends" as const, title: "Run a 20% off weekend sale", detail: "Discounts sell.", evidence: [], label: "ai" as const, fitsBusiness: true, fitsSeason: true }], competitors: [], mix: [] };
     expect(toDraft(a, { results: [], insights: [], holidays: [], f: FACTS }).findings).toEqual([]);
     expect(toDraft(a, { results: [], insights: [], holidays: [], f: { ...FACTS, offer: "Winter sale: 20% off" } }).findings).toHaveLength(1);
   });
@@ -176,7 +190,8 @@ describe("the Claude search adapter (hand-written HTTP answers, no network)", ()
     const r = readResults(blocks as never);
     expect(r).toEqual([
       { url: "https://a.example/linen", title: "Linen is back", date: "2026-12-10", quotes: ["Linen searches rose 40% this month."] },
-      { url: "https://b.example/gifts", title: "Gifts", date: "2026-12-15", quotes: ["Shoppers start with gift guides."] },
+      // The fetch's retrieved_at is when the tool read the page, not a published date (A4 fix).
+      { url: "https://b.example/gifts", title: "Gifts", date: null, quotes: ["Shoppers start with gift guides."] },
     ]);
     expect(JSON.stringify(r)).not.toContain("Linen is trending.");
     expect(pageDate("3 days ago")).toBeNull();
@@ -236,5 +251,95 @@ describe("the weekly schedule (region's week start, local time)", () => {
   it("handleOf reads a social handle or the site's host", () => {
     expect(handleOf("https://www.instagram.com/rival.shop/")).toBe("@rival.shop");
     expect(handleOf("https://shop.example.com/about")).toBe("shop.example.com");
+  });
+});
+
+describe("(A4 fix) quotes are checked on the live page by our own reader", () => {
+  const answer = (refs: string[]) => ({
+    top: { title: "Gifts", ideas: [], evidence: [], label: "ai" as const },
+    findings: refs.map((r, i) => ({ topic: "Trends" as const, title: `Finding ${i}`, detail: "", evidence: [{ ref: r, quote: "Some quoted words here.", attributedTo: "" }], label: "verified" as const, fitsBusiness: true, fitsSeason: true })),
+    competitors: [],
+    mix: [],
+  });
+  const results = Array.from({ length: 8 }, (_, i) => ({ url: `https://s${i + 1}.example/p` }));
+
+  it("opens at most RESEARCH_PAGE_CHECKS pages a run, each once, the top's and the first findings' first", async () => {
+    const urls = citedUrls(answer(["S1", "S2", "S2", "S3", "S4", "S5", "S6", "S7"]), results);
+    expect(urls).toHaveLength(RESEARCH_PAGE_CHECKS);
+    expect(urls).toEqual(["https://s1.example/p", "https://s2.example/p", "https://s3.example/p", "https://s4.example/p", "https://s5.example/p"]);
+    // A page that can't be read is "unreachable" (no throw); no reader: nothing opened.
+    const pages = await checkPages(async (u) => { if (u.includes("s2")) throw new Error("down"); return { url: u, title: "", description: "", text: "t", published: "2026-12-01" }; }, urls);
+    expect(pages.map((p) => p.text)).toEqual(["t", null, "t", "t", "t"]);
+    expect(await checkPages(null, urls)).toEqual([]);
+  });
+
+  it("without a page reader nothing is VERIFIED from the web (the search engine's copy is not enough)", async () => {
+    const search = new FakeSearch();
+    const r = await runResearch({ provider: new FakeLlm(fakeHandlers()), meter: memMeter().meter, search, researchMaxSearches: 3, checkPage: null }, ref, FACTS, "BRAIN");
+    const s1 = r.draft.findings.find((f) => f.title.startsWith("Searches for linen dresses rose 40%"))!;
+    expect(s1.label).toBe("estimated");
+    expect(s1.sources?.[0]).toMatchObject({ check: "not_checked" });
+    expect(s1.basis).toMatch(/didn't open this page/);
+  });
+
+  it("a second-hand figure (the model's attributedTo or 'according to …') is ESTIMATED", () => {
+    const results1 = [{ id: "S1", url: "https://blog.example.com/stats", title: "Stats", date: null, text: "" }];
+    const pages = [{ url: "https://blog.example.com/stats", text: "According to Ofcom, 89% of adults use social media.", published: null }];
+    const a = { top: { title: "x", ideas: [], evidence: [], label: "ai" as const }, findings: [{ topic: "Audience" as const, title: "89% of adults use social media", detail: "", evidence: [{ ref: "S1", quote: "According to Ofcom, 89% of adults use social media.", attributedTo: "Ofcom" }], label: "verified" as const, fitsBusiness: true, fitsSeason: true }], competitors: [], mix: [] };
+    const d = toDraft(a, { results: results1, insights: [], holidays: [], f: FACTS, pages });
+    expect(d.findings[0].label).toBe("estimated");
+    expect(d.findings[0].basis).toMatch(/credits the figure to Ofcom/);
+  });
+
+  it("relevance: another season, a far-away holiday, or a finding the model says doesn't fit is dropped; the top falls back", () => {
+    const f = (title: string, extra: Partial<{ fitsBusiness: boolean; fitsSeason: boolean }> = {}) => ({ topic: "Trends" as const, title, detail: "", evidence: [], label: "ai" as const, fitsBusiness: true, fitsSeason: true, ...extra });
+    const a = { top: { title: "Summer linen is the trend", ideas: ["Summer beach reel", "Coat styling reel"], evidence: [], label: "ai" as const }, findings: [f("Summer dresses trend"), f("Black Friday traffic peaks"), f("Nail art reels", { fitsBusiness: false }), f("Last year's trend", { fitsSeason: false }), f("Layering looks for cold days")], competitors: [], mix: [] };
+    const d = toDraft(a, { results: [], insights: [], holidays: [], f: FACTS });
+    expect(d.findings.map((x) => x.title)).toEqual(["Layering looks for cold days"]);
+    expect(d.top.title).toBe("Layering looks for cold days");
+    // In a southern market it is summer in December: the same finding fits.
+    expect(toDraft(a, { results: [], insights: [], holidays: [], f: { ...FACTS, seasons: "south", season: "summer" } }).findings.map((x) => x.title)).toContain("Summer dresses trend");
+  });
+
+  it("with an offer set, ideas may use that offer (no other, no giveaway)", () => {
+    const a = { top: { title: "Winter sale week", ideas: ["Winter sale lookbook", "Free shipping weekend", "Giveaway: win a coat", "Coat styling reel"], evidence: [], label: "ai" as const }, findings: [], competitors: [], mix: [] };
+    expect(toDraft(a, { results: [], insights: [], holidays: [], f: FACTS }).top.ideas).toEqual(["Coat styling reel"]);
+    expect(toDraft(a, { results: [], insights: [], holidays: [], f: { ...FACTS, offer: "Winter sale: 20% off coats" } }).top.ideas).toEqual(["Winter sale lookbook", "Coat styling reel"]);
+  });
+});
+
+describe("(A4 fix) the page reader: published date, whole text for the check, recorded pages", () => {
+  it("reads the published date from JSON-LD, meta tags or <time>, never a future or nonsense date", () => {
+    const now = new Date("2026-12-16T00:00:00Z");
+    expect(publishedDate('<script type="application/ld+json">{"datePublished": "2026-12-02T08:00:00Z"}</script>', now)).toBe("2026-12-02");
+    expect(publishedDate('<meta property="article:published_time" content="2026-11-28T10:00:00+00:00">', now)).toBe("2026-11-28");
+    expect(publishedDate('<meta content="2026-11-27" name="datePublished">', now)).toBe("2026-11-27");
+    expect(publishedDate('<p>Posted <time datetime="2026-10-01">Oct 1</time></p>', now)).toBe("2026-10-01");
+    expect(publishedDate('<time datetime="2031-01-01">later</time>', now)).toBeNull();
+    expect(publishedDate("<p>No date</p>", now)).toBeNull();
+    expect(toPage("u", "<title>T</title><p>Don&rsquo;t miss &#x201C;this&#x201D; &amp; that</p>").text).toBe("Don’t miss “this” & that");
+  });
+
+  it("keeps the whole page for the quote check when asked (the model's copy stays short)", async () => {
+    const long = `<p>${"word ".repeat(5_000)}The quote at the end.</p>`;
+    const html = async () => new Response(long, { status: 200, headers: { "content-type": "text/html" } });
+    const full = await safePageFetcher({ resolve: async () => ["93.184.216.34"], fetch: html as typeof fetch, maxText: 400_000 })("https://a.example/x");
+    expect(full.text).toContain("The quote at the end.");
+    const short = await safePageFetcher({ resolve: async () => ["93.184.216.34"], fetch: html as typeof fetch })("https://a.example/x");
+    expect(short.text).not.toContain("The quote at the end.");
+  });
+
+  it("recordedPages replays saved pages; a page saved as unreadable stays unreadable", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const file = join(mkdtempSync(join(tmpdir(), "cb-pages-")), "p.json");
+    const rec = recordedPages(file, { record: async (u) => { if (u.includes("down")) throw new Error("x"); return { url: u, title: "T", description: "", text: "Live text", published: "2026-12-01" }; } });
+    expect((await rec("https://a.example/1")).text).toBe("Live text");
+    await expect(rec("https://down.example/1")).rejects.toThrow();
+    const replay = recordedPages(file);
+    expect(await replay("https://a.example/1")).toMatchObject({ text: "Live text", published: "2026-12-01" });
+    await expect(replay("https://down.example/1")).rejects.toThrow();
+    await expect(replay("https://never.example/1")).rejects.toThrow();
   });
 });

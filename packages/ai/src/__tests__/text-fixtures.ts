@@ -110,5 +110,9 @@ export const RESEARCH_FACTS: ResearchFacts = {
   offer: null,
   lastMix: [],
   fmtDate: (date) => formatCaptionDate(date, "en", "US", { day: "numeric", month: "long", year: "numeric" }),
+  // (A4 fix) The pack's seasons for the US and the calendar's holidays outside the 60-day look-ahead.
+  seasons: "north",
+  season: "winter",
+  farHolidays: ["Valentine’s Day", "International Women’s Day", "Earth Day", "Mother’s Day", "Father’s Day", "Halloween", "Black Friday"],
 };
 export const RESEARCH_BRAIN = "Business: a women's clothing boutique in Austin, Texas. Tone: warm and simple.";

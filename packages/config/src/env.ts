@@ -72,6 +72,9 @@ const EnvSchema = z.object({
   AI_GLOBAL_MONTHLY_CAP_USD: z.coerce.number().min(0).max(1_000_000).default(30),
   /** Research (A4): web searches per run. */
   AI_RESEARCH_MAX_SEARCHES: z.coerce.number().int().min(0).max(20).default(3),
+  /** (A4 fix) The weekly research in the worker: on/off. Default on in production, off in development and tests (a
+   *  local worker never spends AI money on every seeded workspace unless asked). Run again always works. */
+  AI_RESEARCH_AUTORUN: z.enum(["on", "off"]).optional(),
 
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
@@ -121,6 +124,8 @@ export type AiConfig = {
   models: { writer: string; fast: string; fallback?: string };
   caps: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
   researchMaxSearches: number;
+  /** (A4 fix) Whether the worker runs the weekly research by itself (AI_RESEARCH_AUTORUN). */
+  researchAutorun: boolean;
 };
 
 export type TokenKey = { id: string; key: Buffer };
@@ -190,6 +195,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     models: { writer: e.AI_MODEL_WRITER ?? "fake-writer", fast: e.AI_MODEL_FAST ?? "fake-fast", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) },
     caps: { monthlyUsd: e.AI_MONTHLY_CAP_USD, dailyUsd: e.AI_DAILY_CAP_USD, globalMonthlyUsd: e.AI_GLOBAL_MONTHLY_CAP_USD },
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
+    researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
   };
   return {
     env: e.NODE_ENV,

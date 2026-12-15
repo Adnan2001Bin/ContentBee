@@ -58,6 +58,8 @@ type MarketPack = {
 
 Holiday calendars live in `packages/shared/src/markets/holidays.ts`: each calendar is a list of rules (a fixed date or the nth weekday of a month, with an optional list of countries). `holidaysBetween(region, from, to)` returns the dated holidays; the country comes from the region locale.
 
+(A4 fix) Each region of a pack says which **seasons** it has (`regions[].seasons`: `north`, `south` or `none` near the equator; `markets.seasonsFor(country)`), so research can tell a summer trend in a northern December from one in Sydney. The words for the seasons and the phrases that credit a figure to someone else ("according to …") are per language in the registry (`LanguageFacts.seasons`, `LanguageFacts.attribution`); a language a pack adds brings its own.
+
 Adding a pack means adding data and fonts, plus a payment-provider adapter if needed. No page or agent code changes, because they only read the region, the registry and the pack.
 
 ## What reads what

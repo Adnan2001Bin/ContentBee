@@ -1,7 +1,8 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
-import { ideaOfferProblem, plannable } from "@contentbee/shared/rules/facts";
-import { findingOfferProblem } from "@contentbee/shared/rules/research";
+import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
+import { addDays } from "@contentbee/shared/rules/region";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, campaignStatusOn, findingOfferProblem, liveCampaigns, offerIdeaFits } from "@contentbee/shared/rules/research";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
   bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
@@ -43,6 +44,15 @@ const nextSlot = (offset: number): WallTime => researchSlot(nowWall(), offset, b
 /** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. */
 const withEvents = (r: ResearchReport): ResearchReport => sharedWithEvents(r, getDb().workspace.region, nowWall().slice(0, 10));
 
+/** (A4 fix) A campaign's status follows its dates, like the real API (`campaignStatusOn`). */
+export const withStatus = (c: Campaign): Campaign => ({ ...c, status: campaignStatusOn(c, nowWall().slice(0, 10)) });
+
+/** The offer a campaign running now or starting soon (not paused) sets, or null. */
+function setOffer() {
+  const today = nowWall().slice(0, 10);
+  return campaignOffer(liveCampaigns(getDb().campaigns, today, addDays(today, CAMPAIGN_LOOKAHEAD_DAYS)));
+}
+
 function togglePlan(key: string, title: string, productId: string | null = null, format: Format = "carousel", finding = false): boolean {
   const db = getDb();
   const plan = (db.research.inPlan ??= {});
@@ -56,9 +66,12 @@ function togglePlan(key: string, title: string, productId: string | null = null,
   }
   // A3 fix: research never plans an offer or a giveaway nobody set.
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
-  const problem = finding ? findingOfferProblem(title) : ideaOfferProblem(title);
+  // (A4 fix) The offer a live campaign sets backs ideas that use it (only it); the idea joins that campaign.
+  const offer = setOffer();
+  const problem = finding ? findingOfferProblem(title, offer?.text ?? "") : (ideaOfferProblem(title, { offers: offer?.text ?? "" }) ?? (offerIdeaFits(title, offer?.text) ? null : "This idea is a different offer from the one you set. Set that offer in a campaign first."));
   if (problem) throw new ApiError(problem, "invalid");
-  const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research" });
+  const campaignId = offer && !finding && isOfferText(title) ? offer.campaignId : null;
+  const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research", ...(campaignId ? { campaignId } : {}) });
   db.posts.push(post);
   plan[key] = post.id;
   addAudit(me().name, "web", `Added “${title}” to the plan`);
@@ -90,7 +103,8 @@ export const researchApi = {
   addTopIdeas: () =>
     write(() => {
       const plan = (getDb().research.inPlan ??= {});
-      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i));
+      const offer = setOffer()?.text ?? "";
+      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offer }) && offerIdeaFits(i, offer));
       todo.forEach((i) => togglePlan(`idea:${i}`, i));
       return todo.length;
     }),
@@ -176,7 +190,7 @@ export const campaignPlanApi = {
       db.campaigns.unshift(campaign);
       db.posts.push(...campaignIdeas(input, id, plan).map(ideaPost));
       addAudit(me().name, "web", `Created campaign “${campaign.name}” with ${plan.length} posts`);
-      return campaign;
+      return withStatus(campaign);
     }),
   update: (id: string, patch: Partial<Pick<Campaign, "name" | "goal" | "start" | "end" | "paused">>) =>
     write(() => {
@@ -187,7 +201,7 @@ export const campaignPlanApi = {
       if (end < start) throw new ApiError("The end date must be on or after the start date.", "invalid");
       Object.assign(c, patch);
       addAudit(me().name, "web", patch.paused != null ? `${patch.paused ? "Paused" : "Resumed"} campaign “${c.name}”` : `Edited campaign “${c.name}”`);
-      return c;
+      return withStatus(c);
     }),
   duplicate: (id: string) =>
     write(() => {
@@ -195,7 +209,7 @@ export const campaignPlanApi = {
       const copy: Campaign = { ...structuredClone(c), id: nextId("camp"), name: `${c.name} (copy)`, status: "draft", ...duplicateDates(c, nowWall().slice(0, 10)), published: 0, reach: 0, clicks: 0, paused: false };
       getDb().campaigns.unshift(copy);
       addAudit(me().name, "web", `Duplicated campaign “${c.name}”`);
-      return copy;
+      return withStatus(copy);
     }),
   /** "Fill empty slots with AI": writes an idea post for every slot that has none. Returns how many were added. */
   fillSlots: (id: string) =>

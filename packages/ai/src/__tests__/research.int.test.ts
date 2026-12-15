@@ -7,11 +7,11 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { FakeClock } from "@contentbee/config";
 import { aiRepo, auditRepo, notificationsRepo, researchRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
-import { insights, workspacePlatformModes } from "@contentbee/db/schema";
+import { campaigns, insights, workspacePlatformModes } from "@contentbee/db/schema";
 import { uuidv7 } from "@contentbee/config";
 import { runQueued, startJob } from "../jobs";
 import { prewriteSweep } from "../prewrite";
-import { researchSimple, researchSweep } from "../research-run";
+import { loadResearch, researchSimple, researchSweep } from "../research-run";
 import { fakeAi, TEST_CAPS } from "../testing";
 import type { AiNotifier } from "../meter";
 
@@ -26,8 +26,8 @@ describe.skipIf(!run)("research job on the database (A4)", () => {
   });
   afterAll(async () => db?.drop());
 
-  async function world(o: { caps?: typeof TEST_CAPS; weekStart?: string; timezone?: string } = {}) {
-    const ws = await makeWorkspace(db.db, { weekStart: o.weekStart ?? "monday", timezone: o.timezone ?? "UTC" });
+  async function world(o: { caps?: typeof TEST_CAPS; weekStart?: string; timezone?: string; createdAt?: Date } = {}) {
+    const ws = await makeWorkspace(db.db, { weekStart: o.weekStart ?? "monday", timezone: o.timezone ?? "UTC", ...(o.createdAt ? { createdAt: o.createdAt } : {}) });
     const owner = await makeMember(db.db, ws.id, "owner");
     await makeProduct(db.db, ws.id, { name: "Linen Dress", price: 60, priceKnown: true, stock: 4 });
     await makeProduct(db.db, ws.id, { name: "Sold Out Scarf", price: 20, priceKnown: true, stock: 0 });
@@ -110,6 +110,57 @@ describe.skipIf(!run)("research job on the database (A4)", () => {
     expect(w.ai.memQueue.drain().some((r) => r.workspaceId === w.ws.id)).toBe(false);
     expect(again.started).toBeGreaterThanOrEqual(0);
     expect((await latest(w.ws.id))?.madeBy).toBe("ai");
+  });
+
+  it("(A4 fix) quotes are checked on the live page: the cited pages are opened by our reader, the verified one shows its check", async () => {
+    const w = await world();
+    await startJob(w.ai, w.ref, "research.run", { via: "manual" }, "run");
+    await runQueued(w.ai, w.ai.memQueue.drain());
+    expect(w.ai.fakeSearch!.opened).toEqual(["https://trends.example.org/linen-2026", "https://news.example.com/holiday-gifting"]);
+    const r = (await latest(w.ws.id))!;
+    expect(r.findings.find((f) => f.title.startsWith("Searches for linen dresses rose 40%"))!.sources).toEqual([expect.objectContaining({ check: "found" })]);
+    expect(r.findings.find((f) => f.title.startsWith("Gift guides are up 75%"))!.sources).toEqual([expect.objectContaining({ check: "not_found" })]);
+    // Out of season (summer in a northern spring) and not fitting the business: dropped.
+    expect(r.findings.some((f) => /Summer beach|Nail art/.test(f.title))).toBe(false);
+  });
+
+  it("(A4 fix) a campaign created as a draft that starts soon gives research its offer; a paused or finished one doesn't", async () => {
+    const w = await world();
+    const add = (name: string, goal: string, start: string, end: string, paused = false) =>
+      withSystem(db.db, (s) => s.tx.insert(campaigns).values({ id: uuidv7(), workspaceId: w.ws.id, name, status: "draft", startDate: start, endDate: end, goal, platforms: ["instagram"], sequence: [], paused }));
+    await add("Old sale", "10% off", "2026-03-01", "2026-03-20");
+    await add("Paused promo", "Half price", "2026-04-01", "2026-04-30", true);
+    let l = await withWorkspace(db.db, w.ws.id, (s) => loadResearch(s, new Date(NOW)));
+    expect(l.facts.offer).toBeNull();
+    expect(l.facts.campaigns).toEqual([]);
+    await add("Spring sale", "20% off linen", "2026-04-10", "2026-04-20");
+    l = await withWorkspace(db.db, w.ws.id, (s) => loadResearch(s, new Date(NOW)));
+    expect(l.facts.offer).toBe("Spring sale: 20% off linen");
+    expect(l.facts.campaigns).toEqual([{ name: "Spring sale", goal: "20% off linen", when: "starts April 10" }]);
+    expect(l.facts).toMatchObject({ seasons: "north", season: "spring" });
+    expect(l.facts.farHolidays).toContain("Christmas");
+    expect(l.facts.farHolidays).not.toContain("Mother’s Day");
+  });
+
+  it("(A4 fix) a kept report keeps its time; the weekly sweep skips a workspace nobody visited lately", async () => {
+    const w = await world();
+    await startJob(w.ai, w.ref, "research.run", { via: "manual" }, "run");
+    await runQueued(w.ai, w.ai.memQueue.drain());
+    const first = (await latest(w.ws.id))!;
+    w.ai.fake.failNext("invalid");
+    await startJob(w.ai, w.ref, "research.run", { via: "again" }, "run");
+    await runQueued(w.ai, w.ai.memQueue.drain());
+    const kept = (await latest(w.ws.id))!;
+    expect(kept).toMatchObject({ id: first.id, fallback: "failed" });
+    expect(kept.updatedAt.getTime()).toBe(first.updatedAt.getTime());
+
+    const dormant = await world({ createdAt: new Date("2025-01-01T00:00:00Z") });
+    const visited = await world({ createdAt: new Date("2025-01-01T00:00:00Z") });
+    await makeMember(db.db, visited.ws.id, "editor", { lastActiveAt: new Date("2026-04-01T12:00:00Z") });
+    await researchSweep(w.ai, db.db);
+    const refs = w.ai.memQueue.drain();
+    expect(refs.some((r) => r.workspaceId === dormant.ws.id)).toBe(false);
+    expect(refs.some((r) => r.workspaceId === visited.ws.id)).toBe(true);
   });
 
   it("(bug 1) an Autopilot pre-write that can't run tells the team once, with the reason and a link", async () => {

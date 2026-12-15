@@ -115,7 +115,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [date, setDate] = useState(p.scheduledAt.slice(0, 10));
   const [hour, setHour] = useState(Number(p.scheduledAt.slice(11, 13)));
   /** `simple`: the rewrite used the rule-based version instead of the AI (and why), so it isn't called an AI rewrite. */
-  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; kind?: RewriteKind; simple?: string | null } | null>(null);
+  // `clean` (A4 fix): the edit count right after the chip's change when the editor had nothing unsaved before it, so
+  // Undo with no other change since puts the editor back to "saved" (Write again works again).
+  const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; kind?: RewriteKind; simple?: string | null; clean?: number | null } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
   const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
   const [slide, setSlide] = useState(0);
@@ -132,7 +134,10 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const v = versions[plat]!;
   const cap = v.captions[lang] ?? "";
   const money = product ? fmt.money(product.price) : null;
-  const touch = () => { setDirty(true); setSavedAt(null); };
+  const edits = useRef(0);
+  const touch = () => { edits.current++; setDirty(true); setSavedAt(null); };
+  /** The `clean` mark for an Undo of the change about to be made (null when there were unsaved changes already). */
+  const cleanMark = () => (dirty ? null : edits.current + 1);
   const setV = (pid: PlatformId, fn: (x: PostVersion) => PostVersion) => { setVersions((all) => ({ ...all, [pid]: fn(all[pid]!) })); touch(); };
   const setCap = (text: string, l = lang, pid = plat) => setV(pid, (x) => ({ ...x, captions: { ...x.captions, [l]: text } }));
 
@@ -192,7 +197,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     mutationFn: (v: { kind: RewriteKind; text: string; lang: LanguageCode; plat: PlatformId }) => api.posts.rewrite({ text: v.text, kind: v.kind, productId: p.productId, source: versions[v.plat]!.captions[defLang], lang: v.lang, platform: v.plat }),
     onSuccess: (r, v) => {
       const label = REWRITES.find((x) => x.kind === v.kind)!.label;
-      setUndo({ text: v.text, lang: v.lang, plat: v.plat, label, kind: v.kind, simple: r.fallback ? simpleEditText(label, r.fallback, r.capScope) : null });
+      setUndo({ text: v.text, lang: v.lang, plat: v.plat, label, kind: v.kind, simple: r.fallback ? simpleEditText(label, r.fallback, r.capScope) : null, clean: cleanMark() });
       setCap(r.text, v.lang, v.plat);
     },
     onError: (e) => toast.error(e.message),
@@ -441,7 +446,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {undo && undo.plat === plat && undo.lang === lang && (
               <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status">
                 <Sparkles className="size-3.5 text-ai" aria-hidden />{undo.simple ?? (undo.label.startsWith("Option ") ? `${undo.label} is in.` : undo.kind === "translate" ? `AI translated it into ${languages.get(undo.lang).name}.` : `AI rewrote it (${undo.label.toLowerCase()}).`)}
-                <Button size="sm" variant="quiet" disabled={busy} onClick={() => { setCap(undo.text, undo.lang, undo.plat); setUndo(null); }}><Undo2 aria-hidden />Undo</Button>
+                <Button size="sm" variant="quiet" disabled={busy} onClick={() => { const back = undo.clean != null && undo.clean === edits.current; setCap(undo.text, undo.lang, undo.plat); setUndo(null); if (back) setDirty(false); }}><Undo2 aria-hidden />Undo</Button>
               </div>
             )}
           </div>
@@ -450,7 +455,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               <summary className="cursor-pointer text-sm font-semibold">Caption options ({options.options.length})<span className="ml-1 font-normal text-muted-foreground">for {m.name} in {L.native}</span></summary>
               <div className="mt-2">
                 <CaptionOptions set={options} current={cap} lang={lang} disabled={locked || busy}
-                  onUse={(i) => { setUndo({ text: cap, lang, plat, label: `Option ${i + 1}` }); setCap(options.options[i].text); }} />
+                  onUse={(i) => { setUndo({ text: cap, lang, plat, label: `Option ${i + 1}`, clean: cleanMark() }); setCap(options.options[i].text); }} />
               </div>
             </details>
           )}

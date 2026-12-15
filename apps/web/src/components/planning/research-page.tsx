@@ -21,13 +21,15 @@ import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { useMediaQuery } from "@/lib/use-media";
-import { RESEARCH_FALLBACK_TEXT } from "@contentbee/shared/rules/research";
-import type { ResearchLabel as Label, ResearchReport, ResearchSource } from "@contentbee/shared/types";
+import { howSure, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
+import type { ResearchCheck, ResearchReport, ResearchSource } from "@contentbee/shared/types";
 
-const HOW_SURE: Record<Label, string> = {
-  verified: "Verified means we counted real numbers from a source we can name. You can check it yourself.",
-  estimated: "Estimated means we counted a sample, so the real number could be a bit higher or lower.",
-  ai: "AI suggestion means this is an idea, not a measured fact. Try it and we will measure how it does.",
+/** (A4 fix) What code saw when it opened a web source itself. */
+const CHECKED: Record<ResearchCheck, string> = {
+  found: "We found these words on the page.",
+  not_found: "We opened the page but couldn’t find the quoted words on it.",
+  unreachable: "We couldn’t open the page to check it.",
+  not_checked: "We didn’t open this page to check it.",
 };
 
 export function ResearchPage() {
@@ -43,19 +45,28 @@ export function ResearchPage() {
 
   const runSteps = useMemo(() => {
     const country = fmt ? fmt.region.country : "your region";
-    return [`Reading trends in ${country}`, "Looking for similar businesses", "Reading your results", "Writing findings"];
+    // (A4 fix) The first step says only that the run started: when the AI is off the answer comes back at once and no
+    // "reading trends" step is shown for work that never happened.
+    return ["Starting this week’s research", `Reading trends in ${country}`, "Looking for similar businesses", "Reading your results", "Writing findings"];
   }, [fmt]);
   const step = useSteps(runSteps.length, 900, running);
 
-  // The run starts right away (a job on the server) while the steps play; the result shows once both are done.
+  // The run starts right away (a job on the server) while the steps play. An AI report shows once the steps are done;
+  // a run that didn't write one (AI off, budget, failure) shows at once and says so.
   const run = useMutation({
-    mutationFn: async () => (await Promise.all([api.research.run(), new Promise((ok) => setTimeout(ok, runSteps.length * 900))]))[0],
+    mutationFn: async () => {
+      const t0 = Date.now();
+      const data = await api.research.run();
+      const left = runSteps.length * 900 - (Date.now() - t0);
+      if (!data.fallback && left > 0) await new Promise((ok) => setTimeout(ok, left));
+      return data;
+    },
     onSuccess: (data) => {
-      const before = new Set((qc.getQueryData<ResearchReport>(qk.research)?.findings ?? []).map((f) => f.title));
-      const changed = data.findings.filter((f) => !before.has(f.title)).length;
+      const before = qc.getQueryData<ResearchReport>(qk.research);
+      const t = researchRunToast(before ?? null, data);
       qc.setQueryData(qk.research, data);
-      setFlash(changed > 0);
-      toast(`Research updated · ${changed ? `${changed} ${changed === 1 ? "finding" : "findings"} changed` : "no findings changed"}`, { icon: <Telescope className="size-4" /> });
+      setFlash(t.changed > 0);
+      toast(t.text, { icon: <Telescope className="size-4" /> });
     },
     onError: (e) => toast.error(e.message),
     onSettled: () => setRunning(false),
@@ -315,7 +326,7 @@ function WhySheet({ id, report, mult, fmtDate, eventCampaignName, onClose, onUse
               </ul>
             </div>
           )}
-          <div className="rounded-md bg-sunken p-4 text-sm"><b>How sure are we?</b><p className="mt-1 text-muted-foreground">{HOW_SURE[label]}</p>{basis && <p className="mt-1" data-testid="research-basis">{basis}</p>}</div>
+          <div className="rounded-md bg-sunken p-4 text-sm"><b>How sure are we?</b><p className="mt-1 text-muted-foreground">{howSure(label, checked)}</p>{basis && <p className="mt-1" data-testid="research-basis">{basis}</p>}</div>
           <div>
             <div className="mb-2 text-sm font-semibold">Sources</div>
             {checked ? (
@@ -328,6 +339,7 @@ function WhySheet({ id, report, mult, fmtDate, eventCampaignName, onClose, onUse
                         {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold break-words text-brand-text hover:underline">{s.title}</a> : <b>{s.title}</b>}
                         <span className="block text-xs text-muted-foreground">{[s.url ? hostOf(s.url) : "", s.date ? fmtDate(s.date) : s.kind === "web" ? "Date not given" : ""].filter(Boolean).join(" · ")}</span>
                         {s.quote && <q className="mt-1 block text-xs text-muted-foreground italic">{s.quote}</q>}
+                        {s.kind === "web" && s.check && <span className="mt-1 block text-xs text-muted-foreground" data-testid="source-check">{CHECKED[s.check]}</span>}
                       </span>
                     </li>
                   ))}

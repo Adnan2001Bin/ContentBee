@@ -12,7 +12,7 @@
 import type { PlatformId, PlatformManifest } from "../platforms/types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
-import { rewrite } from "./studio";
+import { calmer, rewrite } from "./studio";
 import { allowedSizes, asciiDigits, isOfferText, PERCENT, sizesIn, wordHit } from "./facts";
 import { allLanguageFacts } from "../markets/language-facts";
 import type { CapScope } from "./ai";
@@ -197,6 +197,12 @@ const upper = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
  *  call to action from the registry, with the product's name in that language when the owner gave one. A language with
  *  no template leaves that part out. */
 export function simpleCaption(p: StandInPost, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): string {
+  const { head, rest } = simpleParts(p, lang, defaultLanguage, m);
+  return [`${head} ✨`, ...rest].join(" ").trim();
+}
+
+/** The simple caption's parts: the name (or title) that opens it, and the sentences after it. */
+function simpleParts(p: StandInPost, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): { head: string; rest: string[] } {
   const other = !!lang && !!defaultLanguage && lang !== defaultLanguage;
   // No language given (older callers): the default language, else the interface language, from the registry.
   const code = lang ?? defaultLanguage ?? languages.uiLanguages()[0]?.code ?? "";
@@ -204,14 +210,25 @@ export function simpleCaption(p: StandInPost, lang?: string, defaultLanguage?: s
   const brand = ctasFor(p.ctas?.length ? p.ctas : [p.cta], m)[0];
   const cta = other ? (f?.simple.cta ?? "") : (brand ?? f?.simple.cta ?? "");
   const name = other ? p.product?.names?.[lang!]?.trim() || p.product?.name : p.product?.name;
-  if (p.product) return [`${name} ✨`, sizesLine(p.product.sizes, code || undefined, !other), p.money ? `${p.money}.` : "", cta].filter(Boolean).join(" ");
-  return [`${p.title} ✨`, cta].filter(Boolean).join(" ").trim();
+  if (p.product) return { head: name ?? "", rest: [sizesLine(p.product.sizes, code || undefined, !other), p.money ? `${p.money}.` : "", cta].filter(Boolean) };
+  return { head: p.title, rest: [cta].filter(Boolean) };
+}
+
+/** (A4 fix) The calmer simple option: the name ends its own sentence instead of the emoji ("Chiffon Wrap Scarf. One
+ *  size."), so removing the emoji never joins two sentences, whatever the next one starts with (a digit, a currency
+ *  sign, a script without capitals). */
+function calmSimple(p: StandInPost, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): string {
+  const { head, rest } = simpleParts(p, lang, defaultLanguage, m);
+  const h = head.trim();
+  // The sentence end the other parts use (a script's own full stop, e.g. "।"), else ".".
+  const end = /[.!?।。؟]$/u.test(h) || !rest.length ? "" : (rest.map((r) => r.match(/[।。]$/u)?.[0]).find(Boolean) ?? ".");
+  return calmer([`${h}${end}`, ...rest].join(" ").trim());
 }
 
 /** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. */
 export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): CaptionSet {
   const base = simpleCaption(p, lang, defaultLanguage, m);
-  const texts = [base, rewrite(base, "pro", { price: p.money, region }), rewrite(base, "emoji", { price: p.money, region })];
+  const texts = [base, calmSimple(p, lang, defaultLanguage, m), rewrite(base, "emoji", { price: p.money, region })];
   const options = [...new Set(texts)].map((text) => ({ text, reason: "Simple version from your product facts." }));
   return { options, best: 0 };
 }

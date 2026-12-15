@@ -13,6 +13,8 @@ const ctx: EvidenceContext = {
     { url: "https://shop.example.org/", title: "A competitor", date: null, text: "New arrivals every week" },
   ],
   holidays: [{ id: "h-mothers", name: "Mother's Day", date: "2027-05-09" }],
+  // (A4 fix) The live page code opened itself (the search's copy alone never verifies).
+  pages: [{ url: "https://example.com/trends/linen", text: "Linen is back. Searches for linen shirts rose 40% in November, the report says. Cotton stays the top fabric.", published: "2026-12-09" }],
 };
 
 describe("labelFor: code sets the label from the evidence", () => {
@@ -79,10 +81,10 @@ describe("quotes, numbers and sources", () => {
       ctx,
     );
     expect(s).toEqual([
-      { kind: "web", title: "Linen is back", url: ctx.results[0].url, date: "December 10, 2026", quote: "Searches for linen shirts rose 40% in November" },
+      { kind: "web", title: "Linen is back", url: ctx.results[0].url, date: "2026-12-09", quote: "Searches for linen shirts rose 40% in November", check: "found" },
       { kind: "own", title: "Your results: Reels get 2× the reach of your other posts" },
     ]);
-    expect(sourceLine(s, "verified")).toBe("Linen is back · example.com · December 10, 2026 (+1 more)");
+    expect(sourceLine(s, "verified")).toBe("Linen is back · example.com · 2026-12-09 (+1 more)");
     expect(sourceLine([], "ai")).toBe("AI suggestion");
   });
   it("basis and confidence", () => {

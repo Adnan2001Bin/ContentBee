@@ -74,8 +74,12 @@ test.describe("post editor", () => {
     await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: "Shorter" }).click();
     await expect(page.getByText(/AI rewrote it \(shorter\)/)).toBeVisible();
     await expect(cap).not.toHaveValue(before);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(cap).toHaveValue(before);
+    // (A4 re-test) Undo with nothing else changed puts the editor back to saved: Write again works without a Save.
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Write again|Write with AI/ })).toBeEnabled();
 
     await page.getByRole("textbox", { name: "Add a hashtag" }).fill("cotton tunic");
     await page.getByRole("textbox", { name: "Add a hashtag" }).press("Enter");

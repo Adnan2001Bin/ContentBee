@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { costMicros, estimateInputTokens, estimateMicros } from "./prices";
+import { PageError, type Page, type PageFetcher } from "./web";
 import type { CallRef, Meter } from "./meter";
 import { AiError, type AiTask, type Usage } from "./types";
 
@@ -84,7 +85,10 @@ export function cleanResults(results: SearchResult[]): SearchResult[] {
 export class FakeSearch implements SearchProvider {
   readonly name = "fake";
   readonly calls: SearchRequest[] = [];
+  /** Pages the research opened to check quotes (URLs). */
+  readonly opened: string[] = [];
   private fail: "unavailable" | "invalid" | null = null;
+  private last: SearchResult[] = [];
 
   constructor(private readonly answer?: (req: SearchRequest) => SearchResult[]) {}
 
@@ -105,10 +109,20 @@ export class FakeSearch implements SearchProvider {
       throw new AiError(kind, kind === "unavailable" ? "The search service is busy." : "The search service refused the request.", { model: "fake-fast", retryable: kind === "unavailable" });
     }
     const results = this.answer ? this.answer(req) : fakeResults(req);
+    this.last = results;
     const searches = Math.min(req.maxSearches, 2);
     const base = { inputTokens: Math.ceil(req.brief.length / 3) + 3_000 * searches, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 300, searches, images: 0, renders: 0 };
     return { results, usage: { ...base, costMicros: costMicros("fake-fast", base) }, model: "fake-fast", provider: this.name };
   }
+
+  /** (A4 fix) The live page of a result the last search returned (its quotes as the page's text, its date as the
+   *  published date); any other URL can't be opened. A PageFetcher for research's quote checks. */
+  readonly readPage: PageFetcher = async (url) => {
+    this.opened.push(url);
+    const r = this.last.find((x) => x.url === url);
+    if (!r) throw new PageError("We couldn't open that website.");
+    return { url, title: r.title, description: "", text: `${r.title}\n${r.quotes.join("\n")}`, published: r.date };
+  };
 }
 
 export function fakeResults(req: SearchRequest): SearchResult[] {
@@ -153,4 +167,30 @@ export class RecordedSearch implements SearchProvider {
     writeFileSync(this.file, `${JSON.stringify([...this.byKey.values()], null, 2)}\n`);
     return res;
   }
+}
+
+/** (A4 fix) Replays pages research opened in a recorded run (no network): `{url, text|null, published}` by URL; a
+ *  page missing from the file can't be opened. With `record`, a real reader answers and the file is saved. */
+export function recordedPages(file: string, opts: { record?: PageFetcher } = {}): PageFetcher {
+  type Saved = { url: string; title: string; text: string | null; published: string | null };
+  const saved = new Map<string, Saved>((existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Saved[]) : []).map((p) => [p.url, p]));
+  const save = () => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify([...saved.values()], null, 2)}\n`);
+  };
+  return async (url): Promise<Page> => {
+    let hit = saved.get(url);
+    if (!hit && opts.record) {
+      try {
+        const p = await opts.record(url);
+        hit = { url, title: p.title, text: p.text, published: p.published ?? null };
+      } catch {
+        hit = { url, title: "", text: null, published: null };
+      }
+      saved.set(url, hit);
+      save();
+    }
+    if (!hit || hit.text == null) throw new PageError("We couldn't open that website.");
+    return { url, title: hit.title, description: "", text: hit.text, published: hit.published };
+  };
 }

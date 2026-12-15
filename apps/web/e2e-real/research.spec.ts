@@ -18,8 +18,18 @@ test("research: Run again writes a new report; Why? shows sources with link, dat
   const sources = page.getByRole("list", { name: "Sources" });
   await expect(sources.getByRole("link", { name: /Linen searches rise/ })).toHaveAttribute("href", "https://trends.example.org/linen-2026");
   await expect(sources.getByText(/rose 40% in the last four weeks/)).toBeVisible();
-  await expect(page.getByTestId("research-basis")).toContainText("Quoted from trends.example.org");
+  await expect(page.getByTestId("research-basis")).toContainText("Quoted from trends.example.org: we opened the page and found these words");
+  // (A4 fix) Our own reader opened the live page; "How sure" says what was really done.
+  await expect(sources.getByTestId("source-check")).toHaveText("We found these words on the page.");
+  await expect(page.getByText(/opened the page ourselves and found these exact words/)).toBeVisible();
   await page.getByRole("button", { name: "Close" }).first().click();
+  // A quote that isn't on the live page is ESTIMATED and says so.
+  await page.getByRole("button", { name: /^Why\? Gift guides are up 75%/ }).click();
+  await expect(page.getByRole("list", { name: "Sources" }).getByTestId("source-check")).toHaveText("We opened the page but couldn’t find the quoted words on it.");
+  await expect(page.getByText(/counted real numbers/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Close" }).first().click();
+  // Out of season or not for this business: not shown.
+  await expect(page.getByRole("list", { name: "Findings" })).not.toContainText(/Summer beach|Nail art/);
   // An idea from the AI has no source; the competitor's public page is ESTIMATED.
   await page.getByRole("button", { name: /^Why\? Behind-the-scenes/ }).click();
   await expect(page.getByText("No source: this is the AI's idea.")).toBeVisible();

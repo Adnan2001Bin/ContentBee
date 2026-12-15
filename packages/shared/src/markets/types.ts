@@ -40,6 +40,9 @@ export type WorkspaceLanguages = {
   perPlatform?: Partial<Record<PlatformId, LanguageCode>>;
 };
 
+/** "north"/"south": the hemisphere's seasons; "none": no winter/summer worth naming (near the equator). */
+export type RegionSeasons = "north" | "south" | "none";
+
 export type PaymentMethodId = "card" | "local_wallet" | "upi" | "bank_transfer";
 export type HolidayCalendarId = "international" | "bd" | "in" | "gulf";
 
@@ -59,6 +62,7 @@ export type MarketPack = {
   rules?: string[];
   /** What the pack adds, in plain words (for Settings → Region & languages). */
   includes: string[];
-  /** The countries a business can pick when this pack is on ("Where do you sell?"): currency, time zone and formats follow. */
-  regions: Omit<WorkspaceRegion, "market">[];
+  /** The countries a business can pick when this pack is on ("Where do you sell?"): currency, time zone and formats follow.
+   *  `seasons` (A4 fix): which half of the world's seasons the country has (research checks season words with it). */
+  regions: (Omit<WorkspaceRegion, "market"> & { seasons?: RegionSeasons })[];
 };

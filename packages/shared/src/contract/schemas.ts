@@ -606,7 +606,7 @@ export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z
 
 const LabelSchema = z.enum(["verified", "estimated", "ai"]);
 /** (A4) A finding's source: a web page with its URL, date and the quoted text, own analytics, or the holiday calendar. */
-export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional() });
+export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional(), check: z.enum(["found", "not_found", "unreachable", "not_checked"]).optional() });
 export const ResearchReportSchema = z.object({
   week: z.number().int(),
   updatedAt: WallTimeSchema,

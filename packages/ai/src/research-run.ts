@@ -7,11 +7,10 @@
 import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
-import { offerBacked } from "@contentbee/shared/rules/facts";
 import { dayKey, formatCaptionDate, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { addDays } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
-import { researchWeek, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, liveCampaigns, researchWeek, seasonOn, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
 import type { ResearchFallback, ResearchLabel } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { runResearch, type ResearchFacts } from "./agents/research";
@@ -41,8 +40,21 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
   // Products that may be promoted: not out of stock (unknown stock is fine), and not switched off for the AI.
   const products = d.products.filter((p) => p.stock !== 0 && p.promote !== false).map((p) => p.name);
-  const campaigns = (await campaignsRepo.list(s)).filter((c) => (c.status === "active" || c.status === "scheduled") && c.endDate >= today).map((c) => ({ name: c.name, goal: c.goal }));
-  const offerCampaign = campaigns.find((c) => offerBacked({ offers: `${c.name} · ${c.goal}` }));
+  // (A4 fix) Campaigns running now or starting within CAMPAIGN_LOOKAHEAD_DAYS (status from their dates), not paused;
+  // the offer one of them sets is the only offer research may use.
+  const live = liveCampaigns(
+    (await campaignsRepo.list(s)).map((c) => ({ id: c.id, name: c.name, goal: c.goal, status: c.status, start: c.startDate, end: c.endDate, paused: c.paused })),
+    today,
+    addDays(today, CAMPAIGN_LOOKAHEAD_DAYS),
+  );
+  const fmtLong = (date: string) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long" });
+  const campaigns = live.map((c) => ({ name: c.name, goal: c.goal, when: c.start > today ? `starts ${fmtLong(c.start)}` : `until ${fmtLong(c.end)}` }));
+  const offer = campaignOffer(live);
+  // (A4 fix) The season where the market is (the pack's region), and the calendar's holidays outside the look-ahead.
+  const seasons = markets.seasonsFor(region.country);
+  const season = seasonOn(today, seasons);
+  const near = new Set(holidays.map((h) => h.id));
+  const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))];
   const last = await researchRepo.latest(s);
   const lastMix = ((last?.mix as { pillar: string; percent: number }[] | undefined) ?? []).filter((m) => m && typeof m.pillar === "string");
   const facts: ResearchFacts = {
@@ -57,8 +69,11 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
     holidays,
     products,
     campaigns,
-    offer: offerCampaign ? `${offerCampaign.name}${offerCampaign.goal ? `: ${offerCampaign.goal}` : ""}` : null,
+    offer: offer?.text ?? null,
     lastMix,
+    seasons,
+    season,
+    farHolidays,
     fmtDate: (date) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long", year: "numeric" }),
   };
   const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc) };
@@ -88,7 +103,7 @@ async function saveDraft(s: ScopedTx, draft: ResearchDraft, meta: { by: "ai" | "
 export async function researchFallback(s: ScopedTx, l: Loaded, fallback: ResearchFallback, now: Date, runId: string | null): Promise<ResearchOutcome> {
   const week = researchWeek(l.facts.today);
   if (l.last && l.last.madeBy === "ai" && l.last.week === week) {
-    await researchRepo.markFallback(s, l.last.id, fallback, now);
+    await researchRepo.markFallback(s, l.last.id, fallback);
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", targetType: "research", targetId: l.last.id, detail: { what: "Ran this week's research again: the AI couldn't, so this week's report stays" } });
     return { by: "ai", fallback, searches: 0, week, findings: l.last.findings.length, model: "", provider: "stand-in" };
   }
@@ -147,13 +162,15 @@ export function researchDue(now: Date, w: { timezone: string | null; weekStart: 
   return !w.lastAt || w.lastAt.getTime() < start.getTime();
 }
 
-/** The weekly sweep (the worker's hourly maintenance): one `research.run` job per due workspace, as ContentBee. */
+/** The weekly sweep (the worker's hourly maintenance): one `research.run` job per due workspace, as ContentBee. Only
+ *  workspaces a member visited lately (or new ones) are caught up (A4 fix: a dormant workspace spends nothing); the
+ *  worker runs it only with AI_RESEARCH_AUTORUN on (default in production). */
 export async function researchSweep(rt: AiRuntime, systemDb: Db, opts: { limit?: number } = {}): Promise<{ started: number }> {
   const now = rt.clock.now();
   const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
   let started = 0;
   for (const w of all) {
-    if (!researchDue(now, w)) continue;
+    if (!w.active || !researchDue(now, w)) continue;
     const week = dayKey(weekStartInstant(now, w.timezone || "UTC", w.weekStart || "monday"), w.timezone || "UTC");
     await startJob(rt, { workspaceId: w.workspaceId, memberId: null }, "research.run", { week, via: "schedule" }, `week:${week}`);
     started++;
@@ -166,7 +183,7 @@ export async function researchSweepOff(db: Db, systemDb: Db, now: Date, opts: { 
   const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
   let made = 0;
   for (const w of all) {
-    if (!researchDue(now, w)) continue;
+    if (!w.active || !researchDue(now, w)) continue;
     await researchSimple(db, now, w.workspaceId);
     made++;
   }

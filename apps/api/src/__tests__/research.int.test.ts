@@ -4,7 +4,10 @@
    run it. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runQueued } from "@contentbee/ai";
-import { AiJobSchema, ResearchReportSchema } from "@contentbee/shared/contract";
+import { uuidv7 } from "@contentbee/config";
+import { researchRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { campaigns as campaignsT } from "@contentbee/db/schema";
+import { AiJobSchema, CampaignSchema, ResearchReportSchema } from "@contentbee/shared/contract";
 import { Agent, makeHarness, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
@@ -50,13 +53,42 @@ describe.skipIf(!run)("research through the API (A4)", () => {
     const r = ResearchReportSchema.parse((await a.get("/v1/research")).json());
     expect(r).toMatchObject({ by: "ai", fallback: null, searches: 2 });
     const verified = r.findings.find((f) => f.label === "verified" && f.sources?.some((s) => s.kind === "web"))!;
-    expect(verified.sources![0]).toMatchObject({ url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: expect.stringContaining("40%") });
-    expect(verified.basis).toMatch(/Quoted from trends\.example\.org/);
+    // (A4 fix) Verified only because our own reader found the quote on the live page.
+    expect(verified.sources![0]).toMatchObject({ url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: expect.stringContaining("40%"), check: "found" });
+    expect(verified.basis).toBe("Quoted from trends.example.org: we opened the page and found these words, with the figure, on it.");
+    const notOnPage = r.findings.find((f) => f.sources?.some((s) => s.check === "not_found"))!;
+    expect(notOnPage.label).toBe("estimated");
     expect(r.findings.some((f) => f.label === "ai" && !f.sources?.length)).toBe(true);
     expect(r.competitors).toEqual([expect.objectContaining({ name: "Rival Boutique", label: "estimated", url: "https://www.facebook.com/example.rival.boutique" })]);
     expect(r.top.ideas.some((i) => /giveaway/i.test(i))).toBe(false);
     // A finding's figure is a statistic, not an offer: it can go in the plan.
     expect((await a.post(`/v1/research/findings/${verified.id}/plan`)).json()).toBe(true);
+  });
+
+  it("(A4 fix) a campaign's status follows its dates; its offer backs research ideas that use it, which join the campaign", async () => {
+    const t = await team(h, who);
+    const a = t.as("owner");
+    const today = new Date(h.clock.now().getTime()).toISOString().slice(0, 10);
+    const day = (n: number) => new Date(Date.parse(`${today}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+    const add = (name: string, goal: string, start: string, end: string) =>
+      withSystem(h.db.db, async (s) => (await s.tx.insert(campaignsT).values({ id: uuidv7(), workspaceId: t.ws.id, name, status: "draft", startDate: start, endDate: end, goal, platforms: ["instagram"], sequence: [] }).returning())[0]);
+    const running = await add("Winter sale", "20% off coats", day(-1), day(10));
+    const later = await add("Spring drop", "New arrivals", day(30), day(40));
+    const done = await add("Old sale", "10% off", day(-30), day(-20));
+    const list = (await a.get("/v1/campaigns")).json() as unknown[];
+    const status = (id: string) => CampaignSchema.parse(list.find((c) => (c as { id: string }).id === id)).status;
+    expect([status(running.id), status(later.id), status(done.id)]).toEqual(["active", "draft", "finished"]);
+
+    await withWorkspace(h.db.db, t.ws.id, (s) =>
+      researchRepo.save(s, { week: 1, region: "United States", top: { label: "ai", title: "Winter sale week", ideas: ["Winter sale lookbook", "Free shipping weekend"], source: "", sources: [], basis: "" }, mix: [], madeBy: "ai", fallback: null, searches: 0, runId: null, sources: [], findings: [], competitors: [], at: h.clock.now() }),
+    );
+    // The set offer backs the idea that uses it; the post joins the campaign. Another offer stays refused.
+    expect((await a.post("/v1/research/ideas/plan", { idea: "Winter sale lookbook" })).json()).toBe(true);
+    const posts = (await a.get(`/v1/posts?campaignId=${running.id}`)).json() as { title: string }[];
+    expect(posts.map((p) => p.title)).toContain("Winter sale lookbook");
+    const other = await a.post("/v1/research/ideas/plan", { idea: "Free shipping weekend" });
+    expect(other.statusCode).toBe(422);
+    expect(other.body).toMatch(/different offer/);
   });
 
   it("a viewer can't run it", async () => {

@@ -8,8 +8,9 @@ import type { Meter } from "../meter";
 import { usd } from "../prices";
 import { RecordedLlm } from "../providers/recorded";
 import { AnthropicSearch } from "../providers/anthropic-search";
-import { RecordedSearch, type SearchProvider } from "../search";
-import { providerFor } from "../runtime";
+import { RecordedSearch, recordedPages, type SearchProvider } from "../search";
+import { CHECK_PAGE_TEXT, providerFor } from "../runtime";
+import { safePageFetcher, type PageFetcher } from "../web";
 import { NO_USAGE, addUsage, type LlmProvider, type Usage } from "../types";
 
 /** The root .env, read without printing anything (values stay in this process). */
@@ -45,7 +46,7 @@ export const meter = {
 export function liveProvider(): { provider: LlmProvider; label: string } {
   const e = process.env;
   const kind = (e.AI_PROVIDER as AiConfig["provider"] | undefined) ?? (e.ANTHROPIC_API_KEY ? "anthropic" : "openai");
-  const cfg = { provider: kind, apiKey: kind === "openai" ? e.OPENAI_API_KEY : e.ANTHROPIC_API_KEY, models: { writer: e.AI_MODEL_WRITER || "claude-haiku-5-5", fast: e.AI_MODEL_FAST || "claude-haiku-5-5", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) }, caps: { monthlyUsd: 1, dailyUsd: 1, globalMonthlyUsd: 1 }, researchMaxSearches: 1 } satisfies AiConfig;
+  const cfg = { provider: kind, apiKey: kind === "openai" ? e.OPENAI_API_KEY : e.ANTHROPIC_API_KEY, models: { writer: e.AI_MODEL_WRITER || "claude-haiku-5-5", fast: e.AI_MODEL_FAST || "claude-haiku-5-5", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) }, caps: { monthlyUsd: 1, dailyUsd: 1, globalMonthlyUsd: 1 }, researchMaxSearches: 1, researchAutorun: false } satisfies AiConfig;
   const p = providerFor(cfg, { ...process.env, AI_LIVE: "1" });
   if (!p) throw new Error("No live provider configured.");
   const provider = e.AI_RECORD === "1" ? new RecordedLlm([], { record: { provider: p, dir: fileURLToPath(new URL("../../test/recordings/live", import.meta.url)) } }) : p;
@@ -59,4 +60,11 @@ export function liveSearch(): SearchProvider | null {
   if (!e.ANTHROPIC_API_KEY || (e.AI_PROVIDER && e.AI_PROVIDER !== "anthropic")) return null;
   const s = new AnthropicSearch({ apiKey: e.ANTHROPIC_API_KEY, model: e.AI_MODEL_FAST || "claude-haiku-5-5" });
   return e.AI_RECORD === "1" ? new RecordedSearch(fileURLToPath(new URL("../../test/recordings/live/research-search.json", import.meta.url)), { record: s }) : s;
+}
+
+/** (A4 fix) Our own safe page reader for the quote checks ($0; real HTTP). AI_RECORD=1 saves what it read to
+ *  test/recordings/live/research-pages.json so the recorded test replays the same pages. */
+export function livePages(): PageFetcher {
+  const read = safePageFetcher({ maxText: CHECK_PAGE_TEXT, timeoutMs: 8_000 });
+  return process.env.AI_RECORD === "1" ? recordedPages(fileURLToPath(new URL("../../test/recordings/live/research-pages.json", import.meta.url)), { record: read }) : read;
 }

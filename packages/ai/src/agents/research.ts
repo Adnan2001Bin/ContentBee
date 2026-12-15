@@ -3,8 +3,12 @@
    that turns the sources, the business's own results (B10 insights), the market pack's holidays, its products and
    campaigns into the weekly report. Code decides afterwards: references are resolved to evidence, labels are set by
    `labelFor` (lowered, never raised), sources shown only when code can read them back, competitors kept only when
-   their own public page is among the results (ESTIMATED at best), ideas pass A3's offer rule, the mix adds up to 100. */
-import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, labelFor, lowerLabel, normalizeMix, normalizeUrl, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
+   their own public page is among the results (ESTIMATED at best), ideas pass A3's offer rule, the mix adds up to 100.
+   (A4 fix) A web quote counts only when code finds it on the LIVE page, read by our own safe page reader (at most
+   RESEARCH_PAGE_CHECKS pages a run, $0), with the claim's figure in it, first-hand; findings about another season, a
+   far-away holiday or that the model itself says don't fit the business are dropped. */
+import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, offSeason, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
+import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { ResearchLabel, ResearchSource } from "@contentbee/shared/types";
 import type { CallRef, Meter } from "../meter";
 import { RESEARCH_PROMPT_VERSION, ResearchAnswerSchema, researchInput, researchMaxTokens, researchSystem, searchBrief, type ResearchAnswer } from "../prompts/research";
@@ -12,6 +16,7 @@ import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { callSearch, type SearchProvider, type SearchResult } from "../search";
 import { AiError, type LlmRequest } from "../types";
+import type { PageFetcher } from "../web";
 
 export type ResearchFacts = {
   today: string;
@@ -29,16 +34,22 @@ export type ResearchFacts = {
   /** A date (YYYY-MM-DD) as the interface language writes it for the region (Intl, code). */
   fmtDate?: (date: string) => string;
   products: string[];
-  campaigns: { name: string; goal: string }[];
+  /** Campaigns running now or starting soon (`when`: "from 20 December", written by code). */
+  campaigns: { name: string; goal: string; when?: string }[];
   offer: string | null;
   lastMix: { pillar: string; percent: number }[];
+  /** (A4 fix) Which seasons the market has (pack region), and the season now in words ("winter"). */
+  seasons?: RegionSeasons | null;
+  season?: string | null;
+  /** (A4 fix) The calendar's holidays that are not within the look-ahead (a finding about one is dropped). */
+  farHolidays?: string[];
 };
 
-export type ResearchRun = { draft: ResearchDraft; searches: number; model: string; provider: string; searchFailed: boolean };
+export type ResearchRun = { draft: ResearchDraft; searches: number; model: string; provider: string; searchFailed: boolean; pagesChecked: number };
 
 /** Runs the search and the analysis. Throws AiError (a cap before any call, or the analysis failing). A search that
  *  fails (not a cap) leaves the analysis to the business's own data. */
-export async function runResearch(rt: Runner & { search: SearchProvider | null; researchMaxSearches: number }, ref: CallRef, f: ResearchFacts, brain: string, opts: { signal?: AbortSignal } = {}): Promise<ResearchRun> {
+export async function runResearch(rt: Runner & { search: SearchProvider | null; researchMaxSearches: number; checkPage?: PageFetcher | null }, ref: CallRef, f: ResearchFacts, brain: string, opts: { signal?: AbortSignal } = {}): Promise<ResearchRun> {
   let results: SearchResult[] = [];
   let searches = 0;
   let searchFailed = false;
@@ -46,7 +57,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
     try {
       const s = await callSearch(rt as { search: SearchProvider; meter: Meter }, ref, {
         task: "research.run",
-        brief: searchBrief({ business: f.business, country: f.country, products: f.products, holidays: f.holidays.map((h) => `${h.name} (${h.date})`), today: f.today }),
+        brief: searchBrief({ business: f.business, country: f.country, products: f.products, holidays: f.holidays.map((h) => `${h.name} (${h.date})`), today: f.today, season: f.season ?? null }),
         maxSearches: rt.researchMaxSearches,
         location: { ...(f.countryCode ? { country: f.countryCode } : {}), ...(f.timezone ? { timezone: f.timezone } : {}) },
         language: f.language,
@@ -76,6 +87,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
           today: f.today,
           ...(f.fmtDate ? { todayText: f.fmtDate(f.today) } : {}),
           country: f.country,
+          season: f.season ?? null,
           uiLanguage: f.uiLanguage,
           insights: insights.map((x, i) => ({ ref: `I${i + 1}`, title: x.title, evidence: x.evidence, label: x.label })),
           holidays: holidays.map((h, i) => ({ ref: `H${i + 1}`, name: h.name, when: f.fmtDate ? f.fmtDate(h.date) : h.date, idea: h.idea })),
@@ -92,21 +104,52 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
     maxOutputTokens: researchMaxTokens,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
-  const draft = toDraft(res.value, { results: sources.map(({ ref: id, r }) => ({ id, url: r.url, title: r.title, date: r.date, text: r.quotes.join("\n") })), insights, holidays, f });
-  return { draft, searches, model: res.model, provider: res.provider, searchFailed };
+  const read = sources.map(({ ref: id, r }) => ({ id, url: r.url, title: r.title, date: r.date, text: r.quotes.join("\n") }));
+  // (A4 fix) Open the cited pages ourselves (live, not the search engine's copy) to check the quotes.
+  const pages = await checkPages(rt.checkPage ?? null, citedUrls(res.value, read), opts.signal);
+  const draft = toDraft(res.value, { results: read, insights, holidays, f, pages });
+  return { draft, searches, model: res.model, provider: res.provider, searchFailed, pagesChecked: pages.length };
 }
 
-type Ctx = { results: (WebResult & { id: string })[]; insights: ResearchFacts["insights"]; holidays: ResearchFacts["holidays"]; f: ResearchFacts };
+/** The web pages the answer quotes, in the order they matter (the top opportunity, then the findings), at most
+ *  RESEARCH_PAGE_CHECKS. */
+export function citedUrls(a: ResearchAnswer, results: readonly { url: string }[]): string[] {
+  const out: string[] = [];
+  for (const e of [...a.top.evidence, ...a.findings.flatMap((x) => x.evidence)]) {
+    const id = e.ref.trim().toUpperCase();
+    const r = id.startsWith("S") ? results[Number(id.slice(1)) - 1] : undefined;
+    if (r && e.quote.trim() && !out.some((u) => normalizeUrl(u) === normalizeUrl(r.url))) out.push(r.url);
+    if (out.length >= RESEARCH_PAGE_CHECKS) break;
+  }
+  return out;
+}
+
+/** Reads each page with our own safe page reader (in parallel; a page that fails is "unreachable"). */
+export async function checkPages(read: PageFetcher | null, urls: readonly string[], signal?: AbortSignal): Promise<PageCheck[]> {
+  if (!read || signal?.aborted) return [];
+  return Promise.all(
+    urls.slice(0, RESEARCH_PAGE_CHECKS).map(async (url) => {
+      try {
+        const p = await read(url);
+        return { url, text: p.text, published: p.published ?? null };
+      } catch {
+        return { url, text: null, published: null };
+      }
+    }),
+  );
+}
+
+type Ctx = { results: (WebResult & { id: string })[]; insights: ResearchFacts["insights"]; holidays: ResearchFacts["holidays"]; f: ResearchFacts; pages?: PageCheck[] };
 
 /** The answer as a report draft, decided by code (exported for the tests). */
 export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
-  const ctx: EvidenceContext = { insights: c.insights, results: c.results, holidays: c.holidays };
+  const ctx: EvidenceContext = { insights: c.insights, results: c.results, holidays: c.holidays, pages: c.pages ?? [] };
   const resolve = (refs: ResearchAnswer["top"]["evidence"]): Evidence[] => {
     const out: Evidence[] = [];
     for (const e of refs) {
       const id = e.ref.trim().toUpperCase();
       const n = Number(id.slice(1)) - 1;
-      if (id.startsWith("S") && c.results[n]) out.push({ kind: "web", url: c.results[n].url, quote: e.quote });
+      if (id.startsWith("S") && c.results[n]) out.push({ kind: "web", url: c.results[n].url, quote: e.quote, ...(e.attributedTo?.trim() ? { attributedTo: e.attributedTo.trim() } : {}) });
       else if (id.startsWith("I") && c.insights[n]) out.push({ kind: "own", insightId: c.insights[n].id });
       else if (id.startsWith("H") && c.holidays[n]) out.push({ kind: "calendar", holidayId: c.holidays[n].id });
     }
@@ -114,12 +157,16 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   };
   // A claim's offer words are checked like A3's ideas: none unless the business set an offer.
   const allowed = (t: string) => !findingOfferProblem(t, c.f.offer ?? "");
+  // (A4 fix) Relevance by code: no other season than the market's (product names don't count), no far-away holiday.
+  const near = c.holidays.map((h) => h.name);
+  const fitsNow = (t: string) => !offSeason(t, c.f.today, c.f.seasons ?? null, c.f.products) && !farHoliday(t, near, c.f.farHolidays ?? []);
 
   const findings: ResearchDraftFinding[] = [];
   for (const x of a.findings) {
     const title = x.title.replace(/\s+/g, " ").trim().slice(0, 160);
     const detail = x.detail.replace(/\s+/g, " ").trim().slice(0, 400);
     if (!title || !allowed(`${title} ${detail}`)) continue;
+    if (x.fitsBusiness === false || x.fitsSeason === false || !fitsNow(`${title} ${detail}`)) continue;
     const evidence = resolve(x.evidence);
     let label = labelFor(evidence, ctx, { claim: `${title} ${detail}`, proposed: x.label });
     // Competitor findings are about public pages: ESTIMATED at best.
@@ -143,12 +190,13 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
 
   const topEvidence = resolve(a.top.evidence);
   const topTitle = a.top.title.replace(/\s+/g, " ").trim().slice(0, 200);
-  const topOk = topTitle && allowed(topTitle);
+  const topOk = topTitle && allowed(topTitle) && fitsNow(topTitle);
   const fallbackTop = findings[0];
   const topLabel = topOk ? labelFor(topEvidence, ctx, { claim: topTitle, proposed: a.top.label }) : (fallbackTop?.label ?? "ai");
   const topSources = topOk ? sourcesFor(topEvidence, ctx) : (fallbackTop?.sources ?? []);
   // Idea chips become idea posts: the planner's rule applies (an offer or giveaway idea needs its campaign first).
-  const ideas = cleanIdeas(a.top.ideas);
+  // (A4 fix) With an offer set, ideas may use that offer (only it); the season rule applies to ideas too.
+  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, c.f.offer);
   const top = {
     label: topLabel,
     title: topOk ? topTitle : (fallbackTop?.title ?? "Show your products in use this week."),
@@ -176,9 +224,10 @@ export function handleOf(url: string): string {
 /* ---------- fake answer (FakeLlm handler) ---------- */
 
 /** Deterministic and built from the input: the top opportunity quotes the first source exactly (VERIFIED when its
- *  number is in the quote), one finding quotes words that are not in the source (code lowers it), one stands on the
- *  first own result, one on the first holiday, a competitor from the third source, and one idea proposes a giveaway
- *  (code drops it when no offer is set). */
+ *  number is on the live page), one finding quotes words that are not in the source (code lowers it), one stands on the
+ *  first own result, one on the first holiday, a summer trend and a nail-art one (code drops both outside summer / as
+ *  not fitting), a competitor from the third source, and one idea proposes a giveaway (code drops it when no offer is
+ *  set). */
 export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   const t = textOf(req);
   const firstQuote = (id: string) => {
@@ -187,13 +236,16 @@ export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   };
   const has = (id: string) => new RegExp(`^- ${id}[: (]`, "m").test(t);
   const findings: ResearchAnswer["findings"] = [];
-  if (has("S1")) findings.push({ topic: "Trends", title: firstQuote("S1").replace(/\.$/, ""), detail: "Show the fabric up close in a short video.", evidence: [{ ref: "S1", quote: firstQuote("S1") }], label: "verified" });
-  if (has("S2")) findings.push({ topic: "Trends", title: "Gift guides are up 75% this month", detail: "A gift guide post can help.", evidence: [{ ref: "S2", quote: "Gift guides are up 75% this month." }], label: "verified" });
-  if (has("I1")) findings.push({ topic: "Audience", title: "Your audience responds to this", detail: "Keep doing it.", evidence: [{ ref: "I1", quote: "" }], label: "verified" });
-  if (has("H1")) findings.push({ topic: "Seasonal", title: "A holiday is coming", detail: "Plan a post for it.", evidence: [{ ref: "H1", quote: "" }], label: "verified" });
-  findings.push({ topic: "Trends", title: "Behind-the-scenes posts feel personal", detail: "An idea worth trying.", evidence: [], label: "verified" });
+  if (has("S1")) findings.push({ topic: "Trends", title: firstQuote("S1").replace(/\.$/, ""), detail: "Show the fabric up close in a short video.", evidence: [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  if (has("S2")) findings.push({ topic: "Trends", title: "Gift guides are up 75% this month", detail: "A gift guide post can help.", evidence: [{ ref: "S2", quote: "Gift guides are up 75% this month.", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  if (has("I1")) findings.push({ topic: "Audience", title: "Your audience responds to this", detail: "Keep doing it.", evidence: [{ ref: "I1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  if (has("H1")) findings.push({ topic: "Seasonal", title: "A holiday is coming", detail: "Plan a post for it.", evidence: [{ ref: "H1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  // Out of season for a market in its winter or spring (code drops it), and one the model itself says doesn't fit.
+  findings.push({ topic: "Trends", title: "Summer beach looks are trending", detail: "Show light outfits for hot days.", evidence: [], label: "ai", fitsBusiness: true, fitsSeason: true });
+  findings.push({ topic: "Trends", title: "Nail art reels get saved", detail: "Close-ups of nail designs.", evidence: [], label: "ai", fitsBusiness: false, fitsSeason: true });
+  findings.push({ topic: "Trends", title: "Behind-the-scenes posts feel personal", detail: "An idea worth trying.", evidence: [], label: "verified", fitsBusiness: true, fitsSeason: true });
   return {
-    top: { title: has("S1") ? firstQuote("S1").replace(/\.$/, "") : "Show your products in use", ideas: ["Fabric close-up video", "Giveaway: win a dress", "How to style it"], evidence: has("S1") ? [{ ref: "S1", quote: firstQuote("S1") }] : [], label: "verified" },
+    top: { title: has("S1") ? firstQuote("S1").replace(/\.$/, "") : "Show your products in use", ideas: ["Fabric close-up video", "Giveaway: win a dress", "How to style it"], evidence: has("S1") ? [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }] : [], label: "verified" },
     findings,
     competitors: has("S3") ? [{ name: "Rival Boutique", sourceRef: "S3", formats: "Try-on videos", themes: "New arrivals", postsPerWeek: 1 }] : [{ name: "Made Up Shop", sourceRef: "S9", formats: "Reels", themes: "Sales", postsPerWeek: 7 }],
     mix: [

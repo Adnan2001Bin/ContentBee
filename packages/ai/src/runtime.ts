@@ -30,9 +30,12 @@ export type AiRuntime = Runner & {
   search: SearchProvider | null;
   /** (A4) Searches allowed per research run (AI_RESEARCH_MAX_SEARCHES). */
   researchMaxSearches: number;
+  /** (A4 fix) Our own safe page reader for research's quote checks (whole page text, published date; $0, no paid
+   *  tool): a web quote is VERIFIED only when found on the live page. Null: no page is opened (nothing verified). */
+  checkPage: PageFetcher | null;
 };
 
-export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number };
+export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
@@ -56,6 +59,9 @@ export function searchFor(cfg: AiConfig, provider: LlmProvider): SearchProvider 
   return null;
 }
 
+/** Characters of a page's text kept for research's quote check (the reader's 1 MB cap still applies). */
+export const CHECK_PAGE_TEXT = 400_000;
+
 export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): AiRuntime {
   const meter = new Meter({ db: deps.db, clock: deps.clock, caps, notifier: deps.notifier ?? null, events: deps.events ?? null });
   return {
@@ -69,6 +75,7 @@ export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): A
     notifier: deps.notifier ?? null,
     search: deps.search ?? null,
     researchMaxSearches: deps.researchMaxSearches ?? 3,
+    checkPage: deps.checkPage !== undefined ? deps.checkPage : safePageFetcher({ maxText: CHECK_PAGE_TEXT }),
   };
 }
 

@@ -6,12 +6,13 @@
 import { z } from "zod";
 import { langLabel } from "./caption";
 
-export const RESEARCH_PROMPT_VERSION = "research-1";
+export const RESEARCH_PROMPT_VERSION = "research-2";
 
 const Label = z.enum(["verified", "estimated", "ai"]);
 const EvidenceRef = z.object({
   ref: z.string().describe('one id from the input: "S1" (a web source), "I1" (one of the business\'s own results) or "H1" (a holiday)'),
   quote: z.string().describe("for a web source: the exact words from that source that support the claim, copied character for character (at most 2 sentences); otherwise an empty string"),
+  attributedTo: z.string().describe("for a web source whose quote credits the figure to another organisation (a survey, a regulator, another site): that organisation's name; an empty string when the figure is the page's own or there is no figure"),
 });
 
 export const ResearchAnswerSchema = z.object({
@@ -29,6 +30,8 @@ export const ResearchAnswerSchema = z.object({
         detail: z.string().describe("one or two sentences: what it means for the business's posts"),
         evidence: z.array(EvidenceRef),
         label: Label,
+        fitsBusiness: z.boolean().describe("true only if it is about this business's kind of products and customers"),
+        fitsSeason: z.boolean().describe("true only if it fits the market's current season and the coming weeks"),
       }),
     )
     .describe("4 to 8 findings, the most useful first"),
@@ -55,6 +58,8 @@ export function researchSystem(): string {
     '- Every finding points at its evidence: the ids it stands on and, for a web source, the exact words from that source (copied, not paraphrased). A finding without evidence is fine, but then its label is "ai".',
     '- Labels: "verified" only for a number or fact quoted exactly from a source, one of the business\'s own verified results, or a holiday on its date; "estimated" for partial evidence (a competitor\'s public page, a quote without the exact number, own results on few posts); "ai" for your own ideas. When unsure, choose the lower label. Code checks every label against the evidence and lowers any it can\'t confirm.',
     "- Competitors: only from their own public pages among the sources; describe what is publicly visible (formats, themes, how often they post). Never guess followers, engagement or private numbers.",
+    "- Relevance: every finding must fit this business (its kind of products and customers) and the market's season and the coming weeks (the input gives today's date and the season). Leave out trends for another season, another kind of business or product (for example a beauty or nail-art trend for a clothing shop), and holidays that are months away. Another business's news, award or press is not a finding. Set fitsBusiness and fitsSeason honestly; code drops findings that don't fit.",
+    '- Figures: "verified" needs the number in the claim to be in the quote, said by the page itself. When the quote credits the figure to someone else ("according to …", "a survey by …"), name them in attributedTo; such a figure is "estimated" unless the source is that organisation\'s own page. A claim with no number from one source is "estimated" at best.',
     "- Never promise reach, sales or results. Say what is worth trying.",
     "- Offers: never suggest a discount, sale, giveaway, contest, free item or limited-time offer unless the input says the business has set one; then only that one.",
     "- Holidays, seasons and customs come only from the holiday list and the sources; never assume a country's holidays or seasons that are not given. Write a date as the input writes it, never as digits like 2026-12-25.",
@@ -70,12 +75,14 @@ export type ResearchInput = {
   todayText?: string;
   /** The country's name in English (from the region's locale) and the region's description. */
   country: string;
+  /** (A4 fix) The market's season now (from the pack's region and today's date), when it has one. */
+  season?: string | null;
   uiLanguage: string;
   insights: { ref: string; title: string; evidence: string; label: string }[];
   /** `when`: the date as the interface language writes it (code formats it; the model copies it). */
   holidays: { ref: string; name: string; when: string; idea: string }[];
   products: string[];
-  campaigns: { name: string; goal: string }[];
+  campaigns: { name: string; goal: string; when?: string }[];
   /** An offer the business set (a campaign's or a product's), or null. */
   offer: string | null;
   lastMix: { pillar: string; percent: number }[];
@@ -88,9 +95,10 @@ export function researchInput(p: ResearchInput): string {
   return [
     `Today: ${p.todayText ?? p.today}`,
     `Market: ${p.country}`,
+    p.season ? `Season in the market now: ${p.season}` : "",
     `Interface language (write every text in it): ${langLabel(p.uiLanguage)}`,
     p.products.length ? `Products that can be promoted: ${p.products.join("; ")}` : "No products listed.",
-    p.campaigns.length ? `Active campaigns: ${p.campaigns.map((c) => `${c.name}${c.goal ? ` (goal: ${c.goal})` : ""}`).join("; ")}` : "No active campaign.",
+    p.campaigns.length ? `Campaigns (running or starting soon): ${p.campaigns.map((c) => `${c.name}${c.goal ? ` (goal: ${c.goal})` : ""}${c.when ? `, ${c.when}` : ""}`).join("; ")}` : "No active campaign.",
     p.offer ? `Offer set by the business (the only one you may mention): ${p.offer}` : "No offer is set: suggest no discount, sale, giveaway, contest or free item.",
     p.lastMix.length ? `Last week's content mix: ${p.lastMix.map((m) => `${m.pillar} ${m.percent}%`).join(", ")}` : "",
     "The business's own results:",
@@ -105,13 +113,13 @@ export function researchInput(p: ResearchInput): string {
 }
 
 /** The brief the search gets (our own words, from the workspace's facts; no personal data). */
-export function searchBrief(p: { business: string; country: string; products: string[]; holidays: string[]; today: string }): string {
+export function searchBrief(p: { business: string; country: string; products: string[]; holidays: string[]; today: string; season?: string | null }): string {
   return [
-    `Find this week's social media opportunities for a small business in ${p.country}. Today is ${p.today}.`,
+    `Find this week's social media opportunities for a small business in ${p.country}. Today is ${p.today}${p.season ? `; it is ${p.season} there` : ""}.`,
     `The business: ${p.business}`,
     p.products.length ? `Its products: ${p.products.slice(0, 6).join(", ")}.` : "",
     p.holidays.length ? `Coming dates in its market: ${p.holidays.slice(0, 4).join(", ")}.` : "",
-    "Look for: current trends and what people in that market are talking about for this kind of business, and the public social pages of one or two similar local businesses (what and how often they post).",
+    "Look for: current trends for this season and the coming weeks and what people in that market are talking about for this kind of business (its products, not other kinds of products), and the public social pages of one or two similar local businesses (what and how often they post). Prefer pages that give figures with their own source.",
   ]
     .filter(Boolean)
     .join("\n");

@@ -56,7 +56,11 @@ test.describe("research", () => {
     await expect(sources.getByRole("link", { name: "Mother’s Day searches" })).toHaveAttribute("href", "https://trends.example/mothers-day");
     await expect(sources.getByText(/trends\.example · /)).toBeVisible();
     await expect(sources.getByText(/rose 2\.6× in the last 7 days/)).toBeVisible();
-    await expect(page.getByTestId("research-basis")).toHaveText("Quoted from trends.example.");
+    await expect(page.getByTestId("research-basis")).toHaveText("Quoted from trends.example: we opened the page and found these words, with the figure, on it.");
+    // (A4 fix) What code saw on the live page, and "How sure" true to the source (no "we counted" for a web quote).
+    await expect(sources.getByTestId("source-check")).toHaveText("We found these words on the page.");
+    await expect(page.getByText(/opened the page ourselves and found these exact words/)).toBeVisible();
+    await expect(page.getByText(/counted real numbers/)).toHaveCount(0);
   });
 
   test("forced error and empty states", async ({ page }) => {

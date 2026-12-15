@@ -105,7 +105,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 ### 2.4 Planning (B6)
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `campaigns.list()` / `get(id)` | `GET /v1/campaigns` / `GET /v1/campaigns/:id` | any | derived counts |
+| `campaigns.list()` / `get(id)` | `GET /v1/campaigns` / `GET /v1/campaigns/:id` | any | derived counts; (A4 fix) `status` from the dates (`campaignStatusOn`: draft before the start, active to the end, then finished) |
 | `campaigns.propose(input)` | `POST /v1/campaigns/propose` | edit | pure planner (`campaign-plan.ts`), nothing saved |
 | `campaigns.create(input, proposals?)` | `POST /v1/campaigns` | edit | creates the campaign + idea posts in one transaction |
 | `campaigns.update(id, patch)` | `PATCH /v1/campaigns/:id` | edit | `paused` holds the campaign's posts |
@@ -259,6 +259,8 @@ The contract's `accepted: true` makes a route answer 202 (schema registered for 
 | `POST /v1/posts/:id/review` (`posts.review`) | edit | Runs the gate on the saved post now (hard rules, fact rules, AI reviewer; code's checks only when the AI is off, over budget or down), stores the run, answers the post. The status doesn't change; the score doesn't bump the version. 30 a minute; 20 s at most. Published/publishing post → `conflict`. |
 
 Changed: `posts.submit` refuses hard-rule and fact-rule failures (an offer the business never set, a size the product doesn't have) as before (`invalid` with `version`); the AI reviewer never refuses a person's submit, it sets `review.needsPerson` with reasons. Autopilot (submit and the pre-write) schedules only when every platform passes the rules with the real score, the review doesn't need a person, and AI text was checked by the AI reviewer. `ContentItem.review` (`PostReviewSchema`: `by ai|rules, checks, items, needsPerson, reasons, tries, textHash, model, promptVersion, unavailable, capScope`) comes from the latest quality run. `Product.colorName` (optional) is the colour the AI read, in words.
+
+A4 browser-test fixes (2026-12-16): `ResearchSource.check` (`found | not_found | unreachable | not_checked`, web sources: what code saw on the live page it opened) and `date` = the page's own published date when given; `research.toggleIdea` / `addTopIdeas` accept ideas that use the offer a live campaign sets (only that offer; another → `invalid` "a different offer"), and the idea post joins that campaign; a kept report's `updatedAt` is when it was written.
 
 A3 browser-test fixes (2026-12-16): `ContentItem.giveaway` / `PostDraft.giveaway` (`{prize, howToEnter, endsOn}` or null; incomplete → `invalid` with `giveaway: "incomplete"`); `CampaignInput.giveaway` (`{prize, howToEnter}`, required for type Giveaway; its posts get it with the campaign's end as `endsOn`). `posts.generate` on a giveaway post without details → `invalid` (`giveaway: "missing"`, message `GIVEAWAY_MISSING`). `research.toggleFinding` / `research.toggleIdea` refuse an offer or giveaway idea nobody set (`invalid`); `research.addTopIdeas` skips them; `campaigns.fillSlots` leaves giveaway slots empty unless the campaign's posts carry a giveaway. `posts.counts.waiting` = in review without changes asked for. `posts.review` reuses remembered verdicts for unchanged captions.
 

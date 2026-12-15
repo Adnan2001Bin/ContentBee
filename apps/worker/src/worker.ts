@@ -63,14 +63,16 @@ export function startWorker(config: Config): WorkerHandle {
           // A2: Autopilot writes idea posts due in the next 48 hours (drafts with captions; never sent or approved here).
           if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "autopilot prewrite failed"), { started: 0 }))) }, "autopilot prewrite");
           // A4: the weekly research on each region's week-start day (the simple version when the AI is off).
-          if (ai) log.info({ ...(await researchSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { started: 0 }))) }, "weekly research");
+          // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself.
+          if (ai && !config.ai.researchAutorun) log.debug("weekly research: autorun off (AI_RESEARCH_AUTORUN)");
+          else if (ai) log.info({ ...(await researchSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { started: 0 }))) }, "weekly research");
           else log.info({ ...(await researchSweepOff(app.db, system.db, clock.now()).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { made: 0 }))) }, "weekly research (simple)");
         },
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),
     });
     if (ai) aiWorker = startAiWorker(ai, { connection });
-    log.info({ now: clock.now().toISOString(), ai: ai ? config.ai.provider : "off" }, "worker started");
+    log.info({ now: clock.now().toISOString(), ai: ai ? config.ai.provider : "off", researchAutorun: config.ai.researchAutorun }, "worker started");
   })();
   ready.catch((err) => log.error({ err }, "worker could not start"));
 

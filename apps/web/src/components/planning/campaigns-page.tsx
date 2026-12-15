@@ -174,7 +174,7 @@ function CampaignCard({ c, i, products, posts, fmt }: { c: Campaign; i: number; 
       <span className="flex flex-col justify-center gap-3 border-line bg-sunken/50 p-5 max-md:border-t md:border-l">
         {c.status === "draft" ? (
           <>
-            <span className="text-sm text-muted-foreground">Not started yet. {c.slots} slots planned, {empty} still empty.</span>
+            <span className="text-sm text-muted-foreground">{fmt ? `Starts ${fmt.date(c.start, { day: "numeric", month: "short" })}` : "Not started yet"}. {c.slots} slots planned, {empty} still empty.</span>
             <span className="inline-flex h-8 items-center gap-1 self-start rounded-sm bg-ink px-3 text-sm font-semibold text-paper">Finish draft</span>
           </>
         ) : (
