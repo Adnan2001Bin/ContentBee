@@ -43,8 +43,8 @@ export function ResearchPage() {
 
   const runSteps = useMemo(() => {
     const country = fmt ? fmt.region.country : "your region";
-    return [`Reading trends in ${country}`, `Checking ${r?.competitors.length || 3} competitors`, "Reading your results", "Writing findings"];
-  }, [fmt, r?.competitors.length]);
+    return [`Reading trends in ${country}`, "Looking for similar businesses", "Reading your results", "Writing findings"];
+  }, [fmt]);
   const step = useSteps(runSteps.length, 900, running);
 
   // The run starts right away (a job on the server) while the steps play; the result shows once both are done.
@@ -154,7 +154,13 @@ export function ResearchPage() {
         <div className={cn("transition-opacity duration-300", running && "opacity-45")}>
           {r.fallback && (
             <Alert tone="warn" icon={<CloudOff />} className="mb-4" data-testid="research-fallback">
-              {r.by === "ai" ? "The AI couldn’t run the research again just now, so this is still this week’s report. Try Run again later." : RESEARCH_FALLBACK_TEXT[r.fallback]}
+              {r.by === "ai"
+                ? r.fallback === "off"
+                  ? "The AI is off, so this is still this week’s report."
+                  : r.fallback === "cap"
+                    ? "The AI budget is used up, so this is still this week’s report."
+                    : "The AI couldn’t run the research again just now, so this is still this week’s report. Try Run again later."
+                : RESEARCH_FALLBACK_TEXT[r.fallback]}
             </Alert>
           )}
           <section className="grid overflow-hidden rounded-xl border border-line bg-surface shadow-sm lg:grid-cols-[1fr_340px]" aria-label="Top opportunity">
