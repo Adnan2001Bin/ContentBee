@@ -93,7 +93,8 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
           return reply.header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("content-disposition", `attachment; filename="${name}"`).type(f.mime).send(f.body);
         }
         if (route.accepted) return reply.code(202).send(out);
-        if (!route.redirect) return out;
+        // A bare string (posts.rewrite) is JSON like every other answer; Fastify would send it as text/plain.
+        if (!route.redirect) return typeof out === "string" ? reply.type("application/json; charset=utf-8").send(JSON.stringify(out)) : out;
         // A redirect route may answer with the file itself (public media links streamed for a tunnel).
         if (out && typeof out === "object" && "body" in out && Buffer.isBuffer((out as { body: unknown }).body)) {
           const f = out as { body: Buffer; mime: string };

@@ -133,7 +133,8 @@ describe.skipIf(!run)("A2: the text engine through the API", () => {
       // The chips still work: the rule-based stand-in answers.
       const r = await t.as("owner").post("/v1/posts/rewrite", { text: "Breezy Cotton Tunic. Light and soft. Shop now!", kind: "shorter", productId: null });
       expect(r.statusCode).toBe(200);
-      expect(r.body).toBe(rewrite("Breezy Cotton Tunic. Light and soft. Shop now!", "shorter", { price: null, region: { currency: "USD", locale: "en-US" } }));
+      expect(r.headers["content-type"]).toMatch(/^application\/json/);
+      expect(r.json()).toBe(rewrite("Breezy Cotton Tunic. Light and soft. Shop now!", "shorter", { price: null, region: { currency: "USD", locale: "en-US" } }));
     } finally {
       await capped.close();
     }
@@ -155,10 +156,10 @@ describe.skipIf(!run)("A2: the text engine through the API", () => {
     const a = t.as("editor");
     const r1 = await a.post("/v1/posts/rewrite", { text: "Breezy Cotton Tunic ✨ Light. Shop now!", kind: "pro", productId: t.product.id, lang: "en", platform: "instagram" });
     expect(r1.statusCode, r1.body).toBe(200);
-    expect(r1.body).not.toMatch(/✨|!/);
+    expect(r1.json()).not.toMatch(/✨|!/);
     const r2 = await a.post("/v1/posts/rewrite", { text: "", kind: "translate", productId: t.product.id, source: "Breezy Cotton Tunic. Only $54. Shop now.", lang: "bn" });
-    expect(r2.body).toMatch(/^বাংলা: /);
-    expect(prices(r2.body)).toEqual([54]);
+    expect(r2.json()).toMatch(/^বাংলা: /);
+    expect(prices(r2.json())).toEqual([54]);
     expect((await usage(h, t.ws.id)).map((u) => u.task)).toEqual(["post.rewrite", "post.rewrite"]);
     // The same request again comes from the cache (no new call).
     await a.post("/v1/posts/rewrite", { text: "Breezy Cotton Tunic ✨ Light. Shop now!", kind: "pro", productId: t.product.id, lang: "en", platform: "instagram" });
@@ -166,7 +167,7 @@ describe.skipIf(!run)("A2: the text engine through the API", () => {
     // The model refuses: the stand-in answers.
     h.ai!.fake.failNext("refused");
     const r3 = await a.post("/v1/posts/rewrite", { text: "Breezy Cotton Tunic. Light and soft. Shop now!", kind: "shorter", productId: null, lang: "en" });
-    expect(r3.body).toBe(rewrite("Breezy Cotton Tunic. Light and soft. Shop now!", "shorter", { price: null, region: { currency: "USD", locale: "en-US" } }));
+    expect(r3.json()).toBe(rewrite("Breezy Cotton Tunic. Light and soft. Shop now!", "shorter", { price: null, region: { currency: "USD", locale: "en-US" } }));
   });
 
   describe("Telegram typed changes", () => {
