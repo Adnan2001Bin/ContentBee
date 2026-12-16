@@ -321,7 +321,9 @@ export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPos
         const swap = pool.find((p) => (uses.get(p.id) ?? 0) === least) ?? pool[0];
         const re = new RegExp(product.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
         title = title.replace(re, swap.name);
-        why = why.replace(re, swap.name);
+        // A reason that speaks of the old pick without its full name ("features the dress") can't be fixed by a
+        // swap: code's reason stands in.
+        why = why.search(re) >= 0 ? why.replace(re, swap.name) : "";
         product = swap;
       }
       uses.set(product.id, (uses.get(product.id) ?? 0) + 1);
@@ -333,7 +335,10 @@ export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPos
     const ev = evidenceText(f, x.basis, [f.campaign.name, f.campaign.goal, f.campaign.offer ?? "", f.fmtDate(f.campaign.start), f.fmtDate(f.campaign.end), ...(product ? [product.name] : [])]);
     const cleaned = cleanWhy(why, { ...f, offers: offers.map((o) => ({ text: o, campaignId: f.campaign.id ?? "" })) }, ev, { format, productWords: productWordsFor(why, product, products) });
     // The rule planner's reason already carries code's note; the AI's gets it added.
-    const reason = cleaned ? joinWhy(cleaned, [f.slotNotes?.[i], f.timeNote]) : (base.why ?? stepWhy(base.step, f.campaign.name, product?.name ?? null));
+    // A showcase's rule reason names the rule planner's product: when the AI's product differs, it is made again for it.
+    const sameProduct = (product?.id ?? null) === (base.productId ?? null);
+    const ruleWhy = base.why && (sameProduct || base.step !== "Showcase") ? base.why : joinWhy(stepWhy(base.step, f.campaign.name, base.step === "Showcase" ? (product?.name ?? null) : null), [f.slotNotes?.[i], f.timeNote]);
+    const reason = cleaned ? joinWhy(cleaned, [f.slotNotes?.[i], f.timeNote]) : ruleWhy;
     byIndex.set(i, { ...base, productId: product?.id ?? base.productId, title, format, why: reason, by: "ai", fallback: null });
   }
   return f.slots.map((s, i) => byIndex.get(i) ?? s);

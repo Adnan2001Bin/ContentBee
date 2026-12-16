@@ -234,6 +234,24 @@ describe("(A5 re-test) the campaign plan: products in season and in turn, code's
     expect(Math.abs(counts[0] - counts[1])).toBeLessThanOrEqual(1);
     expect(plan[2].why).toMatch(/Moved to Monday because Sunday already has 2 posts\./);
   });
+  it("(A5 re-test 2) a reason never names another product than its post's", () => {
+    // Browser re-test: the showcase kept the rule planner's reason ("Shows the Cotton Printed Scarf…") on a tunic post,
+    // and a swapped last chance kept the AI's "features the dress".
+    const answer = { slots: slots.map((s, i) => {
+      const scarfFirst = slots.findIndex((x) => x.productId === "p-scarf");
+      const pick = s.step === "Showcase" ? (slots[i].productId === "p-coat" ? "P2" : "P1") : s.step === "Last chance" ? "P3" : i === scarfFirst ? "P2" : "P1";
+      const why = s.step === "Showcase" ? "A 300% jump nobody measured." : s.step === "Last chance" ? "The closing post features the dress." : "Fits this point of the campaign.";
+      return { slot: `S${i + 1}`, product: pick, format: "image", title: `${s.step} post`, why, basis: [] };
+    }) };
+    const plan = toCampaignPlan(answer, f);
+    const names: Record<string, string> = { "p-coat": "Wool Coat", "p-scarf": "Knit Scarf", "p-dress": "Linen Sundress" };
+    for (const p of plan) {
+      for (const [id, name] of Object.entries(names)) if (id !== p.productId) expect(p.why).not.toContain(name);
+      expect(p.why).not.toMatch(/the dress/);
+    }
+    const show = plan.filter((p) => p.step === "Showcase" && p.productId);
+    for (const p of show) expect(p.why).toContain(names[p.productId!]);
+  });
 });
 
 describe("(A5 re-test) research: a VERIFIED label covers only what the evidence measured", () => {
