@@ -99,7 +99,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `onboarding.toneSamples(starterId, country, product?)` | `GET /v1/onboarding/tone-samples?starter&country&product?&price?` | any | a fixed example per tone about the business's own first product (price only if given) or a neutral placeholder without a price |
 | `onboarding.analysePhotos(starterId)` / `recognisePhotos(...)` | `POST /v1/onboarding/analyse-photos` `{starterId, groups?, offset}` | edit | stand-in (`shared/rules/onboarding-content.ts`); never a price |
 | `onboarding.saveDraft(d)` / `autosave(d)` | `PUT /v1/onboarding/draft` | edit | whole draft, last write wins; debounced by the client |
-| `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | B4: the shared rule-based stand-in (the workspace's own week if it has one); B6 makes real posts |
+| `onboarding.firstPlan(d)` | `POST /v1/onboarding/first-plan` | edit | B4: the shared rule-based stand-in (the workspace's own week if it has one); B6 makes real posts; (A5 re-test) with the AI on, the strategy agent plans from the draft (rule planner as fallback, `fallback` on each item); the plan is kept with the draft and `finish` writes exactly it (products linked by draft key, pillar, reason) |
 | `onboarding.finish(d)` | `POST /v1/onboarding/finish` | manage | one transaction: workspace fields, region, languages, brand kit, products (also the kept example products), modes; deletes the draft; sets `active`. Accounts (B8), Telegram (B9), logo file (B5) and first-plan posts (B6) join later |
 
 ### 2.4 Planning (B6)

@@ -149,6 +149,18 @@ test.describe("campaigns", () => {
     const plan = d.getByRole("list", { name: "Proposed posts" });
     await expect(plan).toBeVisible({ timeout: 10_000 });
     await expect(plan.getByRole("listitem")).toHaveCount(6);
+    // (A5 re-test) Each step keeps its date: a post swaps only with another post of the same step.
+    const items = plan.getByRole("listitem");
+    await expect(items.nth(1).getByRole("button", { name: /^Swap .* launch post before it$/ })).toBeDisabled();
+    await expect(items.nth(1).getByRole("button", { name: /^Swap .* launch post after it$/ })).toBeDisabled();
+    const title = (i: number) => items.nth(i).locator(".truncate").first();
+    const [a, b] = [await title(2).textContent(), await title(3).textContent()];
+    // The date and time stay with the step (the format moves with the post).
+    const when = (await items.nth(2).locator(".text-muted-foreground").first().textContent())!.split(" · ").slice(0, 2).join(" · ");
+    await items.nth(3).getByRole("button", { name: /^Swap .* showcase post before it$/ }).click();
+    await expect(title(2)).toHaveText(b!);
+    await expect(title(3)).toHaveText(a!);
+    await expect(items.nth(2).locator(".text-muted-foreground").first()).toContainText(when);
     await plan.getByRole("button", { name: /^Remove/ }).last().click();
     await expect(plan.getByRole("listitem")).toHaveCount(5);
     await d.getByRole("button", { name: "Create 5 posts" }).click();

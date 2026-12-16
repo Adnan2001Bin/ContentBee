@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { langLabel } from "./caption";
 
-export const RESEARCH_PROMPT_VERSION = "research-2";
+export const RESEARCH_PROMPT_VERSION = "research-3";
 
 const Label = z.enum(["verified", "estimated", "ai"]);
 const EvidenceRef = z.object({
@@ -61,6 +61,7 @@ export function researchSystem(): string {
     "- Relevance: every finding must fit this business (its kind of products and customers) and the market's season and the coming weeks (the input gives today's date and the season). Leave out trends for another season, another kind of business or product (for example a beauty or nail-art trend for a clothing shop), and holidays that are months away. Another business's news, award or press is not a finding. Set fitsBusiness and fitsSeason honestly; code drops findings that don't fit.",
     '- Figures: "verified" needs the number in the claim to be in the quote, said by the page itself. When the quote credits the figure to someone else ("according to …", "a survey by …"), name them in attributedTo; such a figure is "estimated" unless the source is that organisation\'s own page. A claim with no number from one source is "estimated" at best.',
     "- Never promise reach, sales or results. Say what is worth trying.",
+    "- People: a finding says only what its evidence measured. The business's own results show when and which posts reached people, never why, on what device or how they shop: never write that customers love, prefer, want, shop or scroll, nor anything about phones or other devices, unless a source says exactly that.",
     "- Offers: never suggest a discount, sale, giveaway, contest, free item or limited-time offer unless the input says the business has set one; then only that one.",
     "- Holidays, seasons and customs come only from the holiday list and the sources; never assume a country's holidays or seasons that are not given. Write a date as the input writes it, never as digits like 2026-12-25.",
     "- Post ideas must suit the business and its products; keep each idea to a few words.",

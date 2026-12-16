@@ -1,7 +1,7 @@
 {
-  "key": "plan.week@strategy-1:e44af9fdd7155230c83551b8",
+  "key": "plan.week@strategy-2:d8eb6ebc0d3e5d8387654a18",
   "task": "plan.week",
-  "promptVersion": "strategy-1",
+  "promptVersion": "strategy-2",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
@@ -14,105 +14,92 @@
         ],
         "pillar": "Product",
         "format": "reel",
-        "topic": "Wool Wrap Coat styled for a winter evening out",
+        "topic": "Wool Wrap Coat for cold Austin evenings",
         "product": "P1",
-        "why": "Wool coat searches rose 40% in four weeks, and our own reels reached twice the people of our photos.",
+        "why": "Wool coat searches rose 40% in the last four weeks, and reels reached twice as many people as photos in your last 12 posts.",
         "basis": [
           "F1",
           "I1"
         ]
       },
       {
+        "day": "D1",
+        "platforms": [
+          "facebook"
+        ],
+        "pillar": "Behind the scenes",
+        "format": "video",
+        "topic": "Unpacking this week's new arrivals",
+        "product": "",
+        "why": "Behind the scenes is 30% of the content mix, so this video shows the shop's week.",
+        "basis": []
+      },
+      {
         "day": "D2",
         "platforms": [
+          "facebook",
           "instagram"
         ],
         "pillar": "Styling",
-        "format": "carousel",
-        "topic": "Three ways to wear the Chunky Knit Sweater",
-        "product": "P3",
-        "why": "Styling makes up 30% of the content mix and this fits the winter season.",
+        "format": "image",
+        "topic": "Tie-dye Scarf with a simple winter outfit",
+        "product": "P2",
+        "why": "Styling is 30% of the content mix, and this scarf adds colour to a plain winter outfit.",
         "basis": []
       },
       {
         "day": "D3",
         "platforms": [
-          "facebook"
+          "facebook",
+          "instagram"
+        ],
+        "pillar": "Behind the scenes",
+        "format": "story",
+        "topic": "Wrapping orders in the shop before Christmas",
+        "product": "",
+        "why": "Behind the scenes is 30% of the content mix, and this story shows the team's pre-Christmas work.",
+        "basis": []
+      },
+      {
+        "day": "D4",
+        "platforms": [
+          "facebook",
+          "instagram"
         ],
         "pillar": "Product",
-        "format": "image",
-        "topic": "Tie-dye Scarf as a thoughtful winter gift",
-        "product": "P2",
-        "why": "Gift sets are popular before Christmas, according to several shops this month.",
+        "format": "carousel",
+        "topic": "Chunky Knit Sweater as a warm gift idea",
+        "product": "P3",
+        "why": "Gift sets look popular before Christmas (F2, estimated), so a knitwear piece fits a gift-minded post.",
         "basis": [
           "F2"
         ]
       },
       {
-        "day": "D4",
-        "platforms": [
-          "instagram"
-        ],
-        "pillar": "Behind the scenes",
-        "format": "story",
-        "topic": "Wrapping gift orders by hand in the shop",
-        "product": "",
-        "why": "Behind the scenes makes up 30% of the content mix, and it suits the gift season.",
-        "basis": []
-      },
-      {
-        "day": "D5",
+        "day": "D6",
         "platforms": [
           "facebook",
           "instagram"
         ],
-        "pillar": "Behind the scenes",
-        "format": "image",
-        "topic": "A warm note from our team on Christmas Day",
-        "product": "",
-        "why": "Christmas Day falls on this date, and behind the scenes is 30% of the content mix.",
-        "basis": [
-          "H1"
-        ]
-      },
-      {
-        "day": "D6",
-        "platforms": [
-          "facebook"
-        ],
         "pillar": "Styling",
-        "format": "video",
-        "topic": "Layering a scarf over a knit sweater",
-        "product": "P2",
-        "why": "Styling makes up 30% of the content mix and fits the winter season.",
+        "format": "image",
+        "topic": "Layering the Wool Wrap Coat over a knit",
+        "product": "P1",
+        "why": "Styling is 30% of the content mix, and this look shows the coat worn over a sweater.",
         "basis": []
-      },
-      {
-        "day": "D7",
-        "platforms": [
-          "instagram"
-        ],
-        "pillar": "Product",
-        "format": "reel",
-        "topic": "Chunky Knit Sweater for cozy days at home",
-        "product": "P3",
-        "why": "Product makes up 40% of the content mix, and our own reels reached twice the people of our photos.",
-        "basis": [
-          "I1"
-        ]
       }
     ]
   },
   "usage": {
-    "inputTokens": 681,
-    "cachedTokens": 0,
-    "cacheWriteTokens": 1422,
-    "outputTokens": 725,
+    "inputTokens": 698,
+    "cachedTokens": 1563,
+    "cacheWriteTokens": 0,
+    "outputTokens": 1777,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 609
+    "costMicros": 974
   },
   "citations": [],
-  "recordedAt": "2026-12-16T01:04:20.483Z"
+  "recordedAt": "2026-12-16T01:58:37.357Z"
 }

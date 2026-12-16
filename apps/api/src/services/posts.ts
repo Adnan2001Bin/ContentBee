@@ -1,7 +1,8 @@
 /* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
-import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { gridsWithStart } from "@contentbee/shared/markets/best-times";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -48,9 +49,12 @@ export const toInstant = (h: Pick<Here, "tz">, wall: WallTime) => wallTimeToInst
 export const toWall = (h: Pick<Here, "tz">, d: Date) => instantToWallTime(d, h.tz);
 export const enabledIds = () => registry.enabled().map((m) => m.id);
 
-/** The planning grid: the mean of the workspace's best-time grids (none yet = the planner's default hours). */
+/** The planning grid: the mean of the workspace's best-time grids; (A5 re-test) a platform without its own data yet
+ *  uses the starting guess for the business's category and region (markets/best-times.ts). */
 export async function planningGrid(s: ScopedTx): Promise<number[][] | undefined> {
-  return combinedGrid(await automationRepo.bestTimes(s));
+  const w = await workspacesRepo.getCurrent(s);
+  const { grids } = gridsWithStart(await automationRepo.bestTimes(s), enabledIds(), w?.category ?? "", w?.regionCountry ?? "");
+  return combinedGrid(grids);
 }
 
 /** Every live post's wall time (what the planner needs to find free hours). */

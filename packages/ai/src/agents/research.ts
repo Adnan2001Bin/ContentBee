@@ -7,7 +7,7 @@
    (A4 fix) A web quote counts only when code finds it on the LIVE page, read by our own safe page reader (at most
    RESEARCH_PAGE_CHECKS pages a run, $0), with the claim's figure in it, first-hand; findings about another season, a
    far-away holiday or that the model itself says don't fit the business are dropped. */
-import { audienceWord } from "@contentbee/shared/rules/facts";
+import { audienceWord, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
 import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, numbersIn, offSeason, rejectedOf, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { ResearchLabel, ResearchSource } from "@contentbee/shared/types";
@@ -165,6 +165,12 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   const near = c.holidays.map((h) => h.name);
   const fitsNow = (t: string) => !offSeason(t, c.f.today, c.f.seasons ?? null, c.f.products) && !farHoliday(t, near, c.f.farHolidays ?? []);
 
+  // (A5 re-test) What a finding's evidence measured, as text: the quotes, the own results' titles and evidence, the
+  // holidays. A sentence about people may only say what is in it (no device, motive or way of shopping it doesn't name).
+  const measured = (ev: Evidence[]) =>
+    ev
+      .map((e) => (e.kind === "web" ? e.quote : e.kind === "own" ? ((i) => (i ? `${i.title} ${i.evidence}` : ""))(c.insights.find((i) => i.id === e.insightId)) : e.kind === "calendar" ? (c.holidays.find((h) => h.id === e.holidayId)?.name ?? "") : ""))
+      .join(" · ");
   const findings: ResearchDraftFinding[] = [];
   for (const x of a.findings) {
     const title = x.title.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -186,6 +192,12 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
       if (x.topic === "Audience" || audienceWord(title)) continue;
       text = detail.split(/(?<=[.!?])\s+/).filter((t) => t && !audienceWord(t)).join(" ");
     }
+    // (A5 re-test) Whatever the label, a label covers only what the evidence measured: a title that says more about
+    // people than that is dropped, and such a sentence leaves the detail ("Your customers shop on their phones in the
+    // evening" on "posts at 20:00 reach more people").
+    const ev = measured(evidence);
+    if (unbackedPeopleClaim(title, ev)) continue;
+    text = text.split(/(?<=[.!?])\s+/).filter((t) => t && !unbackedPeopleClaim(t, ev)).join(" ");
     // (A5 fix) An AI suggestion shows no source as backing it.
     const sources = label === "ai" ? [] : sourcesFor(evidence, ctx);
     findings.push({ label, topic: x.topic, title, detail: text, source: sourceLine(sources, label), confidence: confidenceFor(label), sources, basis: basisFor(evidence, ctx, label, `${title} ${text}`), evidence, ...(rejected.length ? { rejected } : {}) });
@@ -209,7 +221,7 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   const topFirst = topTitle ? labelFor(topEvidence, ctx, { claim: topTitle, proposed: a.top.label }) : "ai";
   // (A5 fix) A top claim whose figure rests on a quote its page didn't hold is not shown; nor one about customers
   // without evidence.
-  const topRejected = topFirst === "ai" && (rejectedOf(topEvidence, ctx).length > 0 && numbersIn(topTitle).length > 0 || !!audienceWord(topTitle));
+  const topRejected = (topFirst === "ai" && (rejectedOf(topEvidence, ctx).length > 0 && numbersIn(topTitle).length > 0 || !!audienceWord(topTitle))) || !!unbackedPeopleClaim(topTitle, measured(topEvidence));
   const topOk = topTitle && allowed(topTitle) && fitsNow(topTitle) && !topRejected;
   const fallbackTop = findings[0];
   const topLabel = topOk ? topFirst : (fallbackTop?.label ?? "ai");

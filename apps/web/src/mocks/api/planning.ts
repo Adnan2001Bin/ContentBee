@@ -1,10 +1,10 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
-import type { PlanBy, PlanFallback } from "@contentbee/shared/rules/strategy";
+import { countText, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
 import { addDays } from "@contentbee/shared/rules/region";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFitsAny } from "@contentbee/shared/rules/research";
-import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { proposeSequence, type BusySlot, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
   bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
   withEvents as sharedWithEvents, type CampaignInput, type IdeaSpec,
@@ -146,7 +146,7 @@ export const postPlanApi = {
       const db = getDb();
       const made = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid() }).map(ideaPost);
       db.posts.push(...made);
-      addAudit("ContentBee", "web", `Planned ${made.length} posts for the week of ${weekDates(date, db.workspace.region.weekStart)[0]}`);
+      addAudit("ContentBee", "web", `Planned ${countText(made.length, { one: "post", other: "posts" })} for the week of ${weekDates(date, db.workspace.region.weekStart)[0]}`);
       return { posts: made, by: "rules", fallback: null, paused: false };
     }, "The AI couldn't plan the week right now. Nothing was changed."),
 };
@@ -159,20 +159,22 @@ function checkInput(input: CampaignInput) {
 }
 
 const inStock = (ids: string[]) => sharedInStock(ids, getDb().products);
+/** (A5 re-test) Every post on the calendar as the limits count it (day, hour, platforms). */
+const busySlots = (): BusySlot[] => getDb().posts.filter((p) => p.scheduledAt).map((p) => ({ date: p.scheduledAt.slice(0, 10), hour: Number(p.scheduledAt.slice(11, 13)), platforms: p.platforms }));
 
 export const campaignPlanApi = {
   /** The AI's proposed sequence for a new campaign (step 3 of the drawer). */
   propose: (input: CampaignInput) =>
     authWrite(() => {
       checkInput(input);
-      return proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10) }, bestGrid());
+      return proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
     }, "The AI couldn't plan this campaign right now. Try again."),
   /** Saves the campaign as a draft with one idea post per slot (the owner may have removed or reordered proposals). */
   create: (input: CampaignInput, proposals?: ProposedPost[]) =>
     write(() => {
       checkInput(input);
       const db = getDb();
-      const plan = proposals?.length ? proposals : proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10) }, bestGrid());
+      const plan = proposals?.length ? proposals : proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
       const id = nextId("camp");
       const campaign: Campaign = {
         id,
@@ -192,7 +194,7 @@ export const campaignPlanApi = {
       };
       db.campaigns.unshift(campaign);
       db.posts.push(...campaignIdeas(input, id, plan).map(ideaPost));
-      addAudit(me().name, "web", `Created campaign “${campaign.name}” with ${plan.length} posts`);
+      addAudit(me().name, "web", `Created campaign “${campaign.name}” with ${countText(plan.length, { one: "post", other: "posts" })}`);
       return withStatus(campaign);
     }),
   update: (id: string, patch: Partial<Pick<Campaign, "name" | "goal" | "start" | "end" | "paused">>) =>
@@ -219,9 +221,9 @@ export const campaignPlanApi = {
     authWrite(() => {
       const db = getDb();
       const c = findCampaign(id);
-      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null).map(ideaPost);
+      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null, { busy: busySlots() }).map(ideaPost);
       db.posts.push(...made);
-      addAudit("ContentBee", "web", `Drafted ${made.length} posts for “${c.name}”`);
+      addAudit("ContentBee", "web", `Drafted ${countText(made.length, { one: "post", other: "posts" })} for “${c.name}”`);
       return made.length;
     }, "The AI couldn't write the posts right now. Try again."),
 };

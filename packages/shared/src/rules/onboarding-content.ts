@@ -10,6 +10,11 @@ import { formatMoney } from "./format";
 import { aboutText, audienceText, initialsOf } from "./onboarding";
 import { aiFilledFields, colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
 import { plannable } from "./facts";
+import { markets } from "../markets/registry";
+import { startingGrid, startingTimeNote } from "../markets/best-times";
+import { offSeasonProduct } from "./research";
+import { bestFreeHour } from "./posts";
+import { weekWhy } from "./strategy";
 import type { BusinessStarter, Captions, OnboardingData, OnboardingDraft, PlanItem, Product, PublishMode, StarterProduct, Workspace } from "../types";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
@@ -96,8 +101,15 @@ export function recognisePhotoGroups(k: Starter, groups: PhotoGroup[], offset: n
 
 /* ---------- first plan ---------- */
 const DEFAULT_IDEAS = ["New in", "Customer favourite", "Behind the scenes", "How to use it", "Order online", "Thank you"];
-const PLAN_TIMES = ["09:00", "12:30", "19:00", "20:30"];
-const PLAN_FORMATS: Format[] = ["image", "carousel", "reel", "image", "story"];
+/** More general ideas, so a business with no products yet still gets a post a day. */
+const SPARE_IDEAS = ["Meet the team", "A look at our week", "Answering a common question", "What's new this week", "Where to find us"];
+const PLAN_FORMATS: Format[] = ["image", "carousel", "reel", "image", "story", "carousel", "reel"];
+/** (A5 re-test) The first week's pillars, one a day, so the week isn't all product posts. */
+const FIRST_PILLARS = ["Product", "Behind the scenes", "Product", "Tips", "Product", "Customer", "Product"] as const;
+/** How a product post of the first week is titled, in turn (no two titles alike). */
+const PRODUCT_TITLES = [(n: string) => `Meet the ${n}`, (n: string) => `${n} up close`, (n: string) => `Why people pick the ${n}`, (n: string) => `The ${n}, in detail`];
+/** The pillar of a business type's own post idea, read from its words (the ideas are the registry's English text). */
+const ideaPillar = (t: string) => (/behind|kitchen|studio|making|how we/i.test(t) ? "Behind the scenes" : /tip|how to|guide|choose/i.test(t) ? "Tips" : /customer|review|favourite|thank/i.test(t) ? "Customer" : "Product");
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 /** What the planner may reuse from the workspace: its scheduled posts and products (the demo business's own week). */
@@ -106,18 +118,33 @@ export type PlanCatalogue = {
   products: Pick<Product, "id" | "name" | "color" | "shape">[];
 };
 
-/** The first week of posts (rule-based stand-in for the planner). `today` is the workspace date; `now` (the workspace's
- *  wall time) leaves out slots already in the past, so the count the owner sees is the number of posts finishing makes. */
+/** The first week of posts (the rule planner; the real API asks the strategy agent first, A5 re-test). `today` is the
+ *  workspace date; `now` (the workspace's wall time) leaves out slots already in the past, so the count the owner sees
+ *  is the number of posts finishing makes. */
 export function firstPlanFor(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue, now?: string): PlanItem[] {
-  const all = weekPlan(d, k, today, catalogue);
+  const all = weekPlan(d, k, today, catalogue, now);
   return now ? all.filter((i) => i.scheduledAt >= now) : all;
 }
 
-function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue): PlanItem[] {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+/** The platforms the first week posts on: the ones the owner connected, else every enabled one. */
+export function firstPlanPlatforms(d: Pick<OnboardingDraft, "accounts">): PlatformId[] {
   const enabled = registry.enabled().map((p) => p.id);
   const picked = enabled.filter((id) => d.accounts[id]);
-  const platforms = picked.length ? picked : enabled;
+  return picked.length ? picked : enabled;
+}
+
+/** The draft's products the first week may show: named, not out of stock; (A5 re-test) out-of-season ones only when
+ *  nothing else is (the market pack's seasons for the draft's country). */
+export function firstPlanProducts(d: Pick<OnboardingDraft, "products" | "country">, today: string): OnboardingDraft["products"] {
+  const named = d.products.filter((p) => p.name.trim() && p.availability !== "out");
+  const seasons = markets.seasonsFor(d.country);
+  const inSeason = named.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasons));
+  return inSeason.length ? inSeason : named;
+}
+
+function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: PlanCatalogue, now?: string): PlanItem[] {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+  const platforms = firstPlanPlatforms(d);
   const untouched = k.fromCatalogue && d.products.every((p) => p.catalogueId);
   if (untouched) {
     const week = catalogue.posts
@@ -131,31 +158,63 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
     // A new workspace has no week of its own yet: make one from the example products below.
     if (week.length) return week;
   }
-  const prods = d.products.filter((p) => p.name.trim());
+  // (A5 re-test) One post a day, varied pillars, the draft's products linked (in season, in turn), unique titles, at
+  // the starting-guess best time for the business type and region (no own data yet), each with why it's there.
+  const prods = firstPlanProducts(d, today);
   // A3 fix: the first week has no campaign or offer yet, so ideas that announce an offer or a giveaway are left out
   // (DECISIONS 2026-12-16: the planner never plans an offer the owner didn't set).
   const fromKind = (k.posts ?? DEFAULT_IDEAS).filter((t) => plannable(t));
-  const ideas = fromKind.length ? fromKind : DEFAULT_IDEAS.filter((t) => plannable(t));
-  return days.flatMap((day, i) =>
-    (i % 3 === 1 ? [0, 1] : [0]).map((j) => {
-      const n = i * 2 + j;
-      const pr = prods.length ? prods[n % prods.length] : null;
-      let format = PLAN_FORMATS[n % PLAN_FORMATS.length];
-      let on = platforms.filter((id, xi) => (n + xi) % 3 !== 2 && registry.manifest(id).formats.includes(format));
-      if (!on.length) {
-        format = "image";
-        on = platforms.filter((id) => registry.manifest(id).formats.includes(format));
-      }
-      return {
-        id: `plan-${n}`,
-        title: ideas[n % ideas.length] + (pr && n % 2 === 0 ? `: ${pr.name}` : ""),
-        platforms: on,
-        format,
-        scheduledAt: `${day}T${PLAN_TIMES[(n + j) % PLAN_TIMES.length]}`,
-        product: pr && pr.shape ? { name: pr.name, color: pr.color, shape: pr.shape } : null,
-      };
-    }),
-  );
+  const allIdeas = fromKind.length ? fromKind : DEFAULT_IDEAS.filter((t) => plannable(t));
+  const ideas = allIdeas.filter((t) => ideaPillar(t) !== "Product");
+  const grid = startingGrid(d.starterId, d.country);
+  const note = startingTimeNote(d.starterId);
+  const seen = new Set<string>();
+  let p = 0;
+  let idea = 0;
+  const out: PlanItem[] = [];
+  days.forEach((day, i) => {
+    let pillar: string = FIRST_PILLARS[i % FIRST_PILLARS.length];
+    let title: string;
+    let pr: (typeof prods)[number] | null = null;
+    if (pillar !== "Product" && idea < ideas.length) {
+      title = ideas[idea++];
+      pillar = ideaPillar(title);
+    } else if (prods.length) {
+      pr = prods[p % prods.length];
+      title = PRODUCT_TITLES[Math.floor(p / prods.length) % PRODUCT_TITLES.length](pr.name.trim());
+      p++;
+      pillar = "Product";
+    } else {
+      // No product to show: the business type's other ideas, then the general ones.
+      const pool = [...allIdeas, ...DEFAULT_IDEAS, ...SPARE_IDEAS];
+      title = pool.find((t) => !seen.has(t.toLowerCase()) && !ideas.slice(idea).includes(t)) ?? pool.find((t) => !seen.has(t.toLowerCase())) ?? "";
+      if (!title) return;
+      pillar = ideaPillar(title);
+    }
+    if (seen.has(title.toLowerCase())) return;
+    seen.add(title.toLowerCase());
+    let format = PLAN_FORMATS[i % PLAN_FORMATS.length];
+    let on = platforms.filter((id) => registry.manifest(id).formats.includes(format));
+    if (!on.length) {
+      format = "image";
+      on = platforms.filter((id) => registry.manifest(id).formats.includes(format));
+    }
+    const past = now && day === now.slice(0, 10) ? Array.from({ length: Number(now.slice(11, 13)) + 1 }, (_, h) => h) : [];
+    const hour = bestFreeHour(grid, day, past);
+    out.push({
+      id: `plan-${i}`,
+      title,
+      platforms: on,
+      format,
+      scheduledAt: `${day}T${String(hour).padStart(2, "0")}:00`,
+      product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? "box" } : null,
+      productKey: pr?.key ?? null,
+      pillar,
+      why: `${weekWhy(pillar, pr?.name.trim() ?? null)} ${note}`,
+      by: "rules",
+    });
+  });
+  return out;
 }
 
 /* ---------- finish ---------- */

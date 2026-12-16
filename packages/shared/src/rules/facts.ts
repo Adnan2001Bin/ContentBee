@@ -209,6 +209,53 @@ export const audienceWord = (text: string): string | null => {
   return null;
 };
 
+/** (A5 re-test) What a sentence says about people (customers, people in general, or a device they use) that the
+ *  evidence doesn't back: the first device or motive word ("phones", "because", "shop", "after work"; registry
+ *  `devices` / `motives`, every language) that the evidence text doesn't hold, or null. Own results measure when posts
+ *  reach people, never why, how or on what device: "Your customers shop on their phones in the evening" is not backed
+ *  by "posts at 20:00 reach more people". A sentence about nobody passes. */
+export function unbackedPeopleClaim(sentence: string, evidence: string): string | null {
+  const all = allLanguageFacts();
+  const aboutPeople = all.some((f) => !!wordHit(sentence, f.audience) || !!wordHit(sentence, f.people) || !!wordHit(sentence, f.devices));
+  if (!aboutPeople) return null;
+  for (const f of all)
+    for (const w of [...f.devices, ...f.motives]) {
+      const hit = wordHit(sentence, [w]);
+      if (hit && !wordHit(evidence, [w])) return hit;
+    }
+  return null;
+}
+
+/** (A5 re-test) A post format a text names that isn't `format` (registry `formats`, every language), or null. A video
+ *  word fits a reel or a story too, and a photo word a carousel; a sentence that also names the post's own format (a
+ *  comparison) passes. */
+export function otherFormatIn(text: string, format: string): string | null {
+  const fits = (k: string) => k === format || (k === "video" && (format === "reel" || format === "story")) || (k === "image" && format === "carousel");
+  let own = false;
+  let other: string | null = null;
+  for (const f of allLanguageFacts())
+    for (const [k, words] of Object.entries(f.formats)) {
+      const hit = words && wordHit(text, words);
+      if (!hit) continue;
+      if (fits(k)) own = true;
+      else other ??= hit;
+    }
+  return own ? null : other;
+}
+
+/** (A5 re-test) A colour word in a text (any language's colour words) that the product's own words (name, colour
+ *  name, tags, description) don't use, or null: a plan may not rename a product's colour ("Ochre" for a mustard
+ *  scarf). */
+export function foreignColorWord(text: string, productWords: string): string | null {
+  for (const f of allLanguageFacts())
+    for (const k of COLOR_KEYS)
+      for (const w of f.colors[k] ?? []) {
+        const hit = wordHit(text, [w]);
+        if (hit && !wordHit(productWords, [w])) return hit;
+      }
+  return null;
+}
+
 export type FactProblem = { kind: "offer" | "size" | "color"; text: string; giveaway?: boolean };
 
 /** What one caption (in `lang`) says that the context doesn't back. */

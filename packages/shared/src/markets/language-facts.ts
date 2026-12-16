@@ -6,6 +6,7 @@
    They come with the language registry like names and scripts do: a language a market pack adds brings its own list.
    The AI reviewer double-checks what a list can't see (a claim worded another way). Lowercase; matched as whole words
    (a short ending such as a plural or a gender ending is allowed, see `wordHit` in rules/facts.ts). */
+import type { Format } from "../platforms/types";
 import type { LanguageCode } from "./types";
 
 export const COLOR_KEYS = ["black", "white", "grey", "red", "pink", "orange", "yellow", "green", "blue", "purple", "brown", "beige", "gold", "silver"] as const;
@@ -41,6 +42,18 @@ export type LanguageFacts = {
   /** (A5 fix) Words for the business's customers or audience ("customers", "shoppers", "followers"): research must not
    *  state how they behave without evidence, so an unbacked finding that does is dropped or loses that sentence. */
   audience: string[];
+  /** (A5 re-test) Words for people in general ("people", "users", "they"): a sentence about them is checked like one
+   *  about customers (below). */
+  people: string[];
+  /** (A5 re-test) Devices ("phone", "laptop"): own results show when posts reach people, never on what device, so a
+   *  sentence naming one needs evidence that names it. */
+  devices: string[];
+  /** (A5 re-test) Words that say why people do something or how they behave ("because", "love", "shop", "online",
+   *  "after work"): in a sentence about customers, people or devices, each must be in the cited evidence. */
+  motives: string[];
+  /** (A5 re-test) How the language names each post format ("reel", "carousel"): a planned post's reason may not name a
+   *  format the post isn't. */
+  formats: Partial<Record<Format, string[]>>;
   /** (A5 fix) Offers that carry their own value ("free shipping", "buy one get one", "2x1"): with a percentage or an
    *  amount, these make an explicit offer. A campaign named "Holiday Sale" with no value is not an offer. */
   valueOffers: string[];
@@ -58,8 +71,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     offers: ["sale", "on sale", "discount", "discounted", "free", "freebie", "deal", "deals", "bogo", "buy one get one", "clearance", "promo", "promo code", "coupon", "voucher", "limited stock", "limited time", "limited offer", "only today", "today only", "while stocks last", "half price", "special price", "cheapest", "free shipping", "free delivery", "price drop", "markdown"],
     notOffers: ["free size", "feel free", "free to", "hands-free", "stress-free", "worry-free", "carefree", "free time", "free spirit"],
     colors: {
-      black: ["black"], white: ["white"], grey: ["grey", "gray", "charcoal"], red: ["red", "burgundy", "maroon"], pink: ["pink", "blush"], orange: ["orange"], yellow: ["yellow", "mustard"],
-      green: ["green", "olive", "sage"], blue: ["blue", "navy", "denim"], purple: ["purple", "violet", "lilac", "lavender"], brown: ["brown", "tan", "chocolate", "camel"], beige: ["beige", "cream", "ivory", "nude"], gold: ["gold", "golden"], silver: ["silver"],
+      black: ["black"], white: ["white"], grey: ["grey", "gray", "charcoal"], red: ["red", "burgundy", "maroon", "crimson", "scarlet"], pink: ["pink", "blush", "fuchsia", "magenta"], orange: ["orange", "rust", "terracotta", "coral"], yellow: ["yellow", "mustard", "ochre"],
+      green: ["green", "olive", "sage", "khaki", "emerald"], blue: ["blue", "navy", "denim", "teal", "turquoise", "indigo"], purple: ["purple", "violet", "lilac", "lavender", "mauve", "plum"], brown: ["brown", "tan", "chocolate", "camel", "taupe"], beige: ["beige", "cream", "ivory", "nude"], gold: ["gold", "golden"], silver: ["silver"],
     },
     sizes: "Sizes",
     giveaways: ["giveaway", "giveaways", "contest", "sweepstakes", "raffle", "enter to win", "chance to win", "win a", "win one"],
@@ -69,6 +82,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "One size.", cta: "Message us for details." },
     oneSizeWords: ["one size", "one-size", "onesize", "free size", "os"],
     audience: ["customers", "customer", "audience", "followers", "shoppers", "shopper", "buyers", "consumers", "clients"],
+    people: ["people", "users", "fans", "everyone", "they", "visitors", "viewers"],
+    devices: ["phone", "phones", "mobile", "mobiles", "smartphone", "smartphones", "laptop", "laptops", "computer", "computers", "tablet", "tablets", "desktop", "app"],
+    motives: ["because", "love", "loves", "prefer", "prefers", "want", "wants", "enjoy", "enjoys", "like to", "likes to", "shop", "shops", "shopping", "buy", "buys", "buying", "browse", "browses", "browsing", "scroll", "scrolls", "scrolling", "online", "active", "commute", "commuting", "after work", "lunch break", "relax", "relaxing", "bored", "busy", "free time", "at home", "in bed"],
+    formats: { image: ["photo", "photos", "image", "images", "picture", "pictures"], carousel: ["carousel", "carousels", "swipe"], video: ["video", "videos"], reel: ["reel", "reels"], story: ["story post", "story posts", "as a story", "in a story"], text: ["text post", "text posts"] },
     valueOffers: ["free shipping", "free delivery", "free gift", "bogo", "buy one get one", "half price", "2 for 1", "two for one"],
     seasons: { winter: ["winter", "wintry", "wintertime"], spring: ["spring", "springtime"], summer: ["summer", "summertime", "summery"], autumn: ["autumn", "autumnal", "fall season", "fall collection", "fall fashion", "fall look", "fall trend"] },
     attribution: { before: ["according to", "data from", "figures from", "research from", "research by", "a survey by", "a survey from", "a study by", "a study from", "a report by", "a report from", "survey by", "study by", "report by", "reported by", "cited by", "source:"], after: [], own: ["our", "we", "us"] },
@@ -88,6 +105,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "Talla única.", cta: "Escríbenos para más detalles." },
     oneSizeWords: ["talla única", "talla unica"],
     audience: ["clientes", "cliente", "audiencia", "seguidores", "compradores", "consumidores", "público"],
+    people: ["gente", "personas", "usuarios", "fans", "todos"],
+    devices: ["móvil", "móviles", "celular", "celulares", "teléfono", "teléfonos", "smartphone", "portátil", "ordenador", "computadora", "tableta", "app"],
+    motives: ["porque", "aman", "encanta", "encantan", "prefieren", "quieren", "disfrutan", "compran", "comprar", "navegan", "en línea", "activos", "activas", "después del trabajo", "aburridos", "ocupados", "en casa"],
+    formats: { image: ["foto", "fotos", "imagen", "imágenes"], carousel: ["carrusel", "carruseles"], video: ["vídeo", "vídeos", "video", "videos"], reel: ["reel", "reels"], story: ["en una story", "en stories", "una story"], text: ["publicación de texto"] },
     valueOffers: ["envío gratis", "envio gratis", "2x1", "mitad de precio", "regalo gratis"],
     seasons: { winter: ["invierno", "invernal"], spring: ["primavera", "primaveral"], summer: ["verano", "veraniego", "veraniega"], autumn: ["otoño", "otoñal"] },
     attribution: { before: ["según", "de acuerdo con", "datos de", "un estudio de", "una encuesta de", "un informe de", "fuente:"], after: [], own: ["nuestro", "nuestra", "nuestros", "nuestras"] },
@@ -107,6 +128,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "Taille unique.", cta: "Écrivez-nous pour en savoir plus." },
     oneSizeWords: ["taille unique"],
     audience: ["clients", "clientes", "client", "audience", "abonnés", "acheteurs", "consommateurs"],
+    people: ["gens", "personnes", "utilisateurs", "fans", "tout le monde"],
+    devices: ["téléphone", "téléphones", "portable", "portables", "mobile", "smartphone", "ordinateur", "tablette", "appli"],
+    motives: ["parce que", "car ils", "adorent", "aiment", "préfèrent", "veulent", "achètent", "acheter", "naviguent", "en ligne", "actifs", "actives", "après le travail", "occupés", "à la maison"],
+    formats: { image: ["photo", "photos", "image", "images"], carousel: ["carrousel", "carrousels"], video: ["vidéo", "vidéos"], reel: ["reel", "reels"], story: ["en story", "une story", "en stories"], text: ["publication texte"] },
     valueOffers: ["livraison gratuite", "livraison offerte", "cadeau offert", "moitié prix", "1 acheté 1 offert", "2 pour 1"],
     seasons: { winter: ["hiver", "hivernal", "hivernale"], spring: ["printemps", "printanier", "printanière"], summer: ["l'été", "cet été", "en été", "d'été", "estival", "estivale"], autumn: ["automne", "automnal", "automnale"] },
     attribution: { before: ["selon", "d'après", "une étude de", "un sondage de", "un rapport de", "les chiffres de", "source :"], after: [], own: ["notre", "nos"] },
@@ -126,6 +151,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "Einheitsgröße.", cta: "Schreib uns für mehr Infos." },
     oneSizeWords: ["einheitsgröße", "einheitsgrösse"],
     audience: ["kunden", "kundinnen", "zielgruppe", "follower", "käufer", "käuferinnen", "verbraucher"],
+    people: ["leute", "menschen", "nutzer", "fans", "alle"],
+    devices: ["handy", "handys", "smartphone", "smartphones", "telefon", "laptop", "computer", "tablet", "app"],
+    motives: ["weil", "lieben", "bevorzugen", "wollen", "mögen", "kaufen", "einkaufen", "shoppen", "surfen", "scrollen", "online", "aktiv", "nach der arbeit", "mittagspause", "beschäftigt", "zu hause"],
+    formats: { image: ["foto", "fotos", "bild", "bilder"], carousel: ["karussell", "karussells"], video: ["video", "videos"], reel: ["reel", "reels"], story: ["als story", "in der story", "in stories"], text: ["textbeitrag"] },
     valueOffers: ["kostenloser versand", "versandkostenfrei", "gratis versand", "halber preis", "2 für 1"],
     seasons: { winter: ["winter", "winterlich"], spring: ["frühling", "frühjahr", "frühlingshaft"], summer: ["sommer", "sommerlich"], autumn: ["herbst", "herbstlich"] },
     attribution: { before: ["laut", "nach angaben von", "daten von", "einer studie von", "einer umfrage von", "einem bericht von", "quelle:"], after: ["zufolge"], own: ["unser", "unsere", "unserer", "unseren", "unserem"] },
@@ -145,6 +174,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "Tamanho único.", cta: "Fale connosco para mais detalhes." },
     oneSizeWords: ["tamanho único", "tamanho unico"],
     audience: ["clientes", "cliente", "público", "seguidores", "compradores", "consumidores"],
+    people: ["pessoas", "gente", "usuários", "utilizadores", "fãs", "todos"],
+    devices: ["celular", "celulares", "telemóvel", "telemóveis", "telefone", "smartphone", "computador", "portátil", "tablet", "app"],
+    motives: ["porque", "amam", "adoram", "preferem", "querem", "gostam de", "compram", "comprar", "navegam", "online", "ativos", "ativas", "depois do trabalho", "ocupados", "em casa"],
+    formats: { image: ["foto", "fotos", "imagem", "imagens"], carousel: ["carrossel", "carrosséis"], video: ["vídeo", "vídeos"], reel: ["reel", "reels"], story: ["nos stories", "em story", "um story"], text: ["post de texto"] },
     valueOffers: ["frete grátis", "entrega grátis", "metade do preço", "leve 2 pague 1", "brinde grátis"],
     seasons: { winter: ["inverno", "invernal"], spring: ["primavera", "primaveril"], summer: ["verão", "veraneio"], autumn: ["outono", "outonal"] },
     attribution: { before: ["segundo", "de acordo com", "dados da", "dados do", "um estudo da", "um estudo do", "uma pesquisa da", "uma pesquisa do", "fonte:"], after: [], own: ["nosso", "nossa", "nossos", "nossas"] },
@@ -164,6 +197,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "Taglia unica.", cta: "Scrivici per maggiori dettagli." },
     oneSizeWords: ["taglia unica"],
     audience: ["clienti", "cliente", "pubblico", "follower", "acquirenti", "consumatori"],
+    people: ["persone", "gente", "utenti", "fan", "tutti"],
+    devices: ["telefono", "telefoni", "cellulare", "cellulari", "smartphone", "computer", "portatile", "tablet", "app"],
+    motives: ["perché", "amano", "adorano", "preferiscono", "vogliono", "comprano", "comprare", "navigano", "online", "attivi", "attive", "dopo il lavoro", "occupati", "a casa"],
+    formats: { image: ["foto", "immagine", "immagini"], carousel: ["carosello", "caroselli"], video: ["video"], reel: ["reel"], story: ["nelle storie", "in una storia", "nelle stories"], text: ["post di testo"] },
     valueOffers: ["spedizione gratuita", "consegna gratuita", "metà prezzo", "2x1", "omaggio gratuito"],
     seasons: { winter: ["inverno", "invernale"], spring: ["primavera", "primaverile"], summer: ["estate", "estivo", "estiva"], autumn: ["autunno", "autunnale"] },
     attribution: { before: ["secondo", "dati di", "uno studio di", "un sondaggio di", "un rapporto di", "fonte:"], after: [], own: ["nostro", "nostra", "nostri", "nostre"] },
@@ -183,6 +220,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "One size.", cta: "Stuur ons een bericht voor meer info." },
     oneSizeWords: ["one size", "één maat", "een maat"],
     audience: ["klanten", "klant", "publiek", "volgers", "kopers", "consumenten"],
+    people: ["mensen", "gebruikers", "fans", "iedereen"],
+    devices: ["telefoon", "telefoons", "mobiel", "smartphone", "laptop", "computer", "tablet", "app"],
+    motives: ["omdat", "houden van", "geven de voorkeur", "willen", "kopen", "winkelen", "scrollen", "online", "actief", "na het werk", "lunchpauze", "druk", "thuis"],
+    formats: { image: ["foto", "foto's", "afbeelding", "afbeeldingen"], carousel: ["carrousel", "carrousels"], video: ["video", "video's"], reel: ["reel", "reels"], story: ["als story", "in een story", "in stories"], text: ["tekstbericht"] },
     valueOffers: ["gratis verzending", "gratis bezorging", "halve prijs", "1+1 gratis", "2 voor 1"],
     seasons: { winter: ["winter", "winters"], spring: ["lente", "voorjaar"], summer: ["zomer", "zomers"], autumn: ["herfst", "najaar"] },
     attribution: { before: ["volgens", "cijfers van", "onderzoek van", "een studie van", "een enquête van", "bron:"], after: [], own: ["ons", "onze"] },
@@ -202,6 +243,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     simple: { oneSize: "ফ্রি সাইজ।", cta: "বিস্তারিত জানতে মেসেজ করুন।" },
     oneSizeWords: ["ফ্রি সাইজ", "ওয়ান সাইজ"],
     audience: ["গ্রাহক", "গ্রাহকরা", "ক্রেতা", "ক্রেতারা", "অনুসারী", "দর্শক"],
+    people: ["মানুষ", "লোকজন", "ব্যবহারকারী", "সবাই"],
+    devices: ["ফোন", "মোবাইল", "স্মার্টফোন", "ল্যাপটপ", "কম্পিউটার", "ট্যাবলেট", "অ্যাপ"],
+    motives: ["কারণ", "ভালোবাসে", "পছন্দ করে", "চায়", "কেনে", "কেনাকাটা", "অনলাইনে", "সক্রিয়", "অফিসের পরে", "ব্যস্ত", "বাসায়"],
+    formats: { image: ["ছবি"], carousel: ["ক্যারোসেল"], video: ["ভিডিও"], reel: ["রিল"], story: ["স্টোরি"], text: ["লেখা পোস্ট"] },
     valueOffers: ["ফ্রি ডেলিভারি", "বিনামূল্যে ডেলিভারি", "অর্ধেক দাম"],
     seasons: { winter: ["শীত", "শীতকাল", "শীতের"], spring: ["বসন্ত", "বসন্তকাল"], summer: ["গ্রীষ্ম", "গ্রীষ্মকাল", "গরমকাল"], autumn: ["শরৎ", "শরৎকাল", "হেমন্ত"] },
     attribution: { before: [], after: ["অনুযায়ী", "মতে"], own: ["আমাদের"] },

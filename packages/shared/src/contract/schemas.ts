@@ -418,6 +418,11 @@ export const PlanItemSchema = z.object({
   format: z.string(),
   scheduledAt: WallTimeSchema,
   product: z.object({ name: z.string(), color: z.string(), shape: z.string() }).nullable(),
+  productKey: z.string().nullable().optional(),
+  pillar: z.string().optional(),
+  why: z.string().optional(),
+  by: z.enum(["ai", "rules"]).optional(),
+  fallback: z.enum(["off", "cap", "failed"]).nullable().optional(),
 });
 export const SavedOutSchema = z.object({ saved: z.literal(true) });
 export const FinishOutSchema = z.object({ next: z.literal("/app") });

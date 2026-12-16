@@ -82,7 +82,7 @@ export const markets = {
   },
   /** The countries a business can choose, from every enabled pack (the region service, api.md §2.2 regions.list). */
   regions(): WorkspaceRegion[] {
-    return markets.enabled().flatMap((p) => p.regions.map(({ seasons: _s, ...r }) => ({ market: p.id, ...r })));
+    return markets.enabled().flatMap((p) => p.regions.map(({ seasons: _s, weekend: _w, ...r }) => ({ market: p.id, ...r })));
   },
   /** (A4 fix) Which seasons a country has, from its pack's region: "north" or "south" of the equator, or "none" (no
    *  winter/summer worth naming). Null when no enabled pack knows the country (research then checks no season words). */

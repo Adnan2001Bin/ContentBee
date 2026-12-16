@@ -1,31 +1,37 @@
 {
-  "key": "research.run@research-2:0ccb6ea21055e8e13fa58878",
+  "key": "research.run@research-3:c823ff4727ec35b2053062cd",
   "task": "research.run",
-  "promptVersion": "research-2",
+  "promptVersion": "research-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
     "top": {
-      "title": "Feature the Tie-dye Scarf and Linen Midi Dress as easy gift ideas before Christmas.",
+      "title": "Make Reels this week that show gift ideas and winter layering for the Linen Midi Dress and Tie-dye Scarf, ahead of Christmas Day on December 25, 2026.",
       "ideas": [
-        "Scarf as a gift, short reel",
-        "Midi dress for holiday dinners",
-        "Gift wrap and styling tips"
+        "Tie-dye Scarf gift guide Reel",
+        "Linen Midi Dress with a cozy cardigan",
+        "Ankle boots styling video",
+        "New year, new looks wardrobe refresh"
       ],
       "evidence": [
+        {
+          "ref": "I1",
+          "quote": "",
+          "attributedTo": ""
+        },
         {
           "ref": "H1",
           "quote": "",
           "attributedTo": ""
         }
       ],
-      "label": "verified"
+      "label": "estimated"
     },
     "findings": [
       {
         "topic": "Seasonal",
-        "title": "Christmas is close, so gift ideas suit the next posts.",
-        "detail": "Christmas Day falls on December 25, 2026, so posts that show scarves and dresses as gifts fit the coming days.",
+        "title": "Christmas Day on December 25, 2026 is a good moment for gift ideas.",
+        "detail": "With Christmas Day 11 days away, posts that suggest gifts from the boutique's range, such as the Tie-dye Scarf, fit the coming weeks.",
         "evidence": [
           {
             "ref": "H1",
@@ -39,8 +45,8 @@
       },
       {
         "topic": "Seasonal",
-        "title": "New Year is a good moment for new-look posts.",
-        "detail": "New Year's Day falls on January 1, 2027, so styling posts for new-year outfits could be worth trying after Christmas.",
+        "title": "New Year's Day on January 1, 2027 suits posts about new looks.",
+        "detail": "The holiday calendar lists New Year's Day with the theme 'New year, new looks', which fits the Linen Midi Dress and Breezy Cotton Tunic for the start of the year.",
         "evidence": [
           {
             "ref": "H2",
@@ -53,9 +59,39 @@
         "fitsSeason": true
       },
       {
+        "topic": "Trends",
+        "title": "Winter layering of a linen midi dress is shown as a styling idea.",
+        "detail": "A source suggests layering a linen midi dress for winter, so posts could show the Linen Midi Dress with a cardigan and boots.",
+        "evidence": [
+          {
+            "ref": "S8",
+            "quote": "or layer it with a cozy cardigan and ankle boots in winter",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
+        "topic": "Trends",
+        "title": "Layering cotton and linen is described as something to do all year.",
+        "detail": "A source says to layer cotton and linen all year, which supports showing the Breezy Cotton Tunic and Linen Midi Dress layered in cooler weather.",
+        "evidence": [
+          {
+            "ref": "S3",
+            "quote": "Layer cotton and linen all year",
+            "attributedTo": ""
+          }
+        ],
+        "label": "estimated",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
         "topic": "Audience",
-        "title": "Reels have reached more people than photo posts for this business.",
-        "detail": "Based on a small number of posts, short reels may be worth trying for styling clips of the Linen Midi Dress and Breezy Cotton Tunic.",
+        "title": "Reels reached about twice as many people as photo posts in the business's own results.",
+        "detail": "Over 8 weeks, Reels reached about 2× more people than photo posts, so Reels are worth trying for the holiday and New Year posts.",
         "evidence": [
           {
             "ref": "I1",
@@ -63,67 +99,7 @@
             "attributedTo": ""
           }
         ],
-        "label": "estimated",
-        "fitsBusiness": true,
-        "fitsSeason": true
-      },
-      {
-        "topic": "Trends",
-        "title": "Scarves are a bold winter accessory this season.",
-        "detail": "Scarves are seen as more than warm wear, so the Tie-dye Scarf can be shown as a styling piece.",
-        "evidence": [
-          {
-            "ref": "S1",
-            "quote": "Scarves, gloves, and hats are no longer just for warmth",
-            "attributedTo": ""
-          }
-        ],
-        "label": "estimated",
-        "fitsBusiness": true,
-        "fitsSeason": true
-      },
-      {
-        "topic": "Trends",
-        "title": "Scarf styles are a leading winter trend.",
-        "detail": "Posts that style the Tie-dye Scarf with winter outfits fit what fashion pages are highlighting now.",
-        "evidence": [
-          {
-            "ref": "S2",
-            "quote": "This is the year of the scarf, and these styles are leading the charge.",
-            "attributedTo": ""
-          }
-        ],
-        "label": "estimated",
-        "fitsBusiness": true,
-        "fitsSeason": true
-      },
-      {
-        "topic": "Trends",
-        "title": "Knit and sweater dresses are featured in winter guides.",
-        "detail": "Midi dresses can be shown with layers for cold days, which suits the Linen Midi Dress styling posts.",
-        "evidence": [
-          {
-            "ref": "S6",
-            "quote": "Knit and sweater dresses feature heavily across winter 2026 style guides",
-            "attributedTo": ""
-          }
-        ],
-        "label": "estimated",
-        "fitsBusiness": true,
-        "fitsSeason": true
-      },
-      {
-        "topic": "Trends",
-        "title": "Comfort is a key winter theme in the US market.",
-        "detail": "Posts that focus on comfortable, easy pieces like the Breezy Cotton Tunic may connect with this interest.",
-        "evidence": [
-          {
-            "ref": "S1",
-            "quote": "In the US fashion market, winter 2026 trends are strongly influenced by comfort, sustainability, and digital culture.",
-            "attributedTo": ""
-          }
-        ],
-        "label": "estimated",
+        "label": "verified",
         "fitsBusiness": true,
         "fitsSeason": true
       }
@@ -132,32 +108,32 @@
     "mix": [
       {
         "pillar": "Gift ideas",
-        "percent": 30
+        "percent": 35
       },
       {
-        "pillar": "Reel styling clips",
-        "percent": 30
+        "pillar": "Winter layering",
+        "percent": 25
       },
       {
-        "pillar": "Scarf and layering tips",
-        "percent": 20
+        "pillar": "New year, new looks",
+        "percent": 25
       },
       {
-        "pillar": "New year looks",
-        "percent": 20
+        "pillar": "Fabric and style tips",
+        "percent": 15
       }
     ]
   },
   "usage": {
-    "inputTokens": 1781,
+    "inputTokens": 1862,
     "cachedTokens": 0,
-    "cacheWriteTokens": 2753,
-    "outputTokens": 3213,
+    "cacheWriteTokens": 2839,
+    "outputTokens": 2847,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 2129
+    "costMicros": 1965
   },
   "citations": [],
-  "recordedAt": "2026-12-15T23:02:39.243Z"
+  "recordedAt": "2026-12-16T01:59:43.055Z"
 }

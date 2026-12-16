@@ -18,6 +18,7 @@ import type { RegionSeasons } from "../markets/types";
 import type { Campaign, ResearchCheck, ResearchFallback, ResearchLabel, ResearchReport, ResearchSource } from "../types";
 import { explicitOffer, ideaOfferProblem, isOfferText, offerBacked, plannable, wordHit } from "./facts";
 import { PLANNER_PILLARS } from "./posts";
+import { normalizePillar } from "./strategy";
 
 export const LABEL_RANK: Record<ResearchLabel, number> = { ai: 0, estimated: 1, verified: 2 };
 const BY_RANK: ResearchLabel[] = ["ai", "estimated", "verified"];
@@ -350,7 +351,8 @@ export function sourceLine(sources: readonly ResearchSource[], label: ResearchLa
 export function normalizeMix(mix: readonly { pillar: string; percent: number }[]): { pillar: string; percent: number }[] {
   const seen = new Map<string, number>();
   for (const m of mix) {
-    const name = m.pillar.trim().slice(0, 40);
+    // (A5 re-test) The registry's pillar names and case ("styling" → "Styling").
+    const name = m.pillar.trim() ? normalizePillar(m.pillar) : "";
     if (!name || !(m.percent > 0)) continue;
     seen.set(name, (seen.get(name) ?? 0) + m.percent);
   }

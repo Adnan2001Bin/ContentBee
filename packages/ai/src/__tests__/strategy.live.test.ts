@@ -3,7 +3,7 @@
    One week plan and one campaign plan; what comes back goes through the same code as production. The cost is
    printed. AI_RECORD=1 saves the answers for the recorded test. */
 import { describe, expect, it } from "vitest";
-import { isGiveawayText, isOfferText } from "@contentbee/shared/rules/facts";
+import { isGiveawayText, isOfferText, otherFormatIn } from "@contentbee/shared/rules/facts";
 import { offSeason } from "@contentbee/shared/rules/research";
 import { stepFitsDate } from "@contentbee/shared/rules/strategy";
 import { planCampaignAi, planWeekAi } from "../agents/strategy";
@@ -37,6 +37,16 @@ describe.skipIf(!LIVE)("@live A5: the strategy agent plans a week and a campaign
       if (x.productId) expect(STRATEGY_WEEK.products.map((p) => p.id)).toContain(x.productId);
     }
     expect(Math.max(...perDay.values())).toBeLessThanOrEqual(2);
+    // (A5 re-test) Spread over the week, pillars as the registry writes them, reasons that fit the format and say
+    // nothing about devices.
+    expect(perDay.size).toBeGreaterThanOrEqual(Math.min(r.value.length, STRATEGY_WEEK.days.length));
+    for (const x of r.value) {
+      expect(x.pillar?.charAt(0)).toBe(x.pillar?.charAt(0).toUpperCase());
+      expect(otherFormatIn(x.plan!.why, x.format)).toBeNull();
+      expect(x.plan!.why).not.toMatch(/\b(phone|phones|mobile)\b/i);
+      // No own data yet: the starting-guess time, said in the reason.
+      expect(x.plan!.why).toMatch(/we'll learn yours/);
+    }
   });
 
   it("a campaign: code's steps and dates kept, the owner's '25% off?' note is not an offer, a why per slot", async () => {

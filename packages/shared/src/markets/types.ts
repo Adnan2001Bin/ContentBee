@@ -63,6 +63,8 @@ export type MarketPack = {
   /** What the pack adds, in plain words (for Settings → Region & languages). */
   includes: string[];
   /** The countries a business can pick when this pack is on ("Where do you sell?"): currency, time zone and formats follow.
-   *  `seasons` (A4 fix): which half of the world's seasons the country has (research checks season words with it). */
-  regions: (Omit<WorkspaceRegion, "market"> & { seasons?: RegionSeasons })[];
+   *  `seasons` (A4 fix): which half of the world's seasons the country has (research checks season words with it).
+   *  `weekend` (A5 re-test): its weekend days as best-time grid indexes (0 = Monday … 6 = Sunday; Saturday and Sunday
+   *  when not set), for the starting-guess posting times (markets/best-times.ts). */
+  regions: (Omit<WorkspaceRegion, "market"> & { seasons?: RegionSeasons; weekend?: number[] })[];
 };

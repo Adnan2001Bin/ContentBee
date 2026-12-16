@@ -14,10 +14,10 @@
    id, and findings whose quote wasn't on the cited page are never given (A5 fix). */
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMATS, type Format, type PlatformId } from "@contentbee/shared/platforms/types";
-import { audienceWord, isOfferText, offerBacked, plannable } from "@contentbee/shared/rules/facts";
+import { audienceWord, foreignColorWord, isOfferText, offerBacked, otherFormatIn, plannable, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
 import { bestFreeHour, combinedGrid, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { farHoliday, findingOfferProblem, numbersIn, offerForIdea, offerIdeaFits, offSeason, type SetOffer } from "@contentbee/shared/rules/research";
-import { stepWhy, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
+import { normalizePillar, stepWhy, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { Giveaway, ResearchLabel, WallTime } from "@contentbee/shared/types";
@@ -45,8 +45,10 @@ export type StrategyFacts = {
   /** Best-time grids per platform ([Mon..Sun][0..23]); empty: no data yet. */
   grids: Partial<Record<string, number[][]>>;
   mix: { pillar: string; percent: number }[];
-  /** Products that may be promoted (stock not 0, promote not off) and fit the season. */
-  products: { id: string; name: string; category: string }[];
+  /** Products that may be promoted (stock not 0, promote not off) and fit the season. `words` (A5 re-test): the
+   *  product's own words (name, colour name, tags, description), the only source of its colour; `offSeason`: out of
+   *  season now (a campaign's owner-picked product; in-season ones are preferred). */
+  products: { id: string; name: string; category: string; words?: string; offSeason?: boolean }[];
   insights: { id: string; label: ResearchLabel; title: string; evidence: string }[];
   /** VERIFIED and ESTIMATED findings only (never AI suggestions or unconfirmed quotes). */
   findings: { id: string; label: ResearchLabel; title: string; detail: string }[];
@@ -56,6 +58,9 @@ export type StrategyFacts = {
   farHolidays: string[];
   campaigns: { id: string; name: string; start: string; end: string; offer: string | null }[];
   offers: SetOffer[];
+  /** (A5 re-test) Set when the times come from the starting guess (no own best-time data yet): the sentence every
+   *  planned post's reason gets ("The time is a common good time for clothing shops; we'll learn yours…"). */
+  timeNote?: string | null;
 };
 
 export type WeekFacts = StrategyFacts & {
@@ -68,6 +73,9 @@ export type CampaignFacts = StrategyFacts & {
   campaign: { id: string | null; name: string; type: string; goal: string; start: string; end: string; platforms: PlatformId[]; offer: string | null; giveaway: Giveaway | null; notes: string };
   /** The rule planner's slots (code's steps, dates and hours): the AI fills what each is about. */
   slots: ProposedPost[];
+  /** (A5 re-test) What each slot's reason must keep saying about where code put it (moved for the limits), parallel to
+   *  `slots`; empty when it went where it wanted. */
+  slotNotes?: string[];
 };
 
 export type PlanResult<T> = { value: T; model: string; provider: string };
@@ -131,7 +139,7 @@ function evidenceText(f: StrategyFacts, basis: readonly string[], extra: string[
 /** A reason as code lets it through: each sentence keeps only figures from the evidence it cites, no offer nobody set
  *  (with offers set, only one of them), no other season, and no claim about customers without an own result. Null when
  *  nothing is left. */
-export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products">, evidence: { text: string; own: boolean }): string | null {
+export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products">, evidence: { text: string; own: boolean }, post: { format?: string; productWords?: string } = {}): string | null {
   const allowed = new Set(numbersIn(evidence.text));
   const offers = f.offers.map((o) => o.text);
   const names = f.products.map((p) => p.name);
@@ -146,6 +154,13 @@ export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" 
       if (findingOfferProblem(s, offers.join(" · "))) return false;
       if (offSeason(s, f.today, f.seasons, names)) return false;
       if (!evidence.own && audienceWord(s)) return false;
+      // (A5 re-test) Even with an own result, a sentence about people keeps only what the evidence measured: no device,
+      // motive or behaviour ("shop on their phones", "because") the cited evidence doesn't name.
+      if (unbackedPeopleClaim(s, evidence.text)) return false;
+      // (A5 re-test) The reason fits the post's format (no reel in the reason of an image post).
+      if (post.format && otherFormatIn(s, post.format)) return false;
+      // (A5 re-test) A product's colour comes only from the product.
+      if (post.productWords != null && foreignColorWord(s, post.productWords)) return false;
       return true;
     });
   const out = keep.join(" ").slice(0, 240).trim();
@@ -177,66 +192,149 @@ export function topicOk(t: string, f: Pick<StrategyFacts, "offers" | "today" | "
 
 const clip = (t: string, n: number) => t.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, n).trim();
 
-/** The week plan as idea posts, decided by code (exported for the tests). */
+/** (A5 re-test) A reason with what code must add (a moved post, a starting-guess time), at most `max` characters: the
+ *  main reason is cut at a sentence end to make room; an addition that still doesn't fit is left out. */
+export function joinWhy(main: string, extras: (string | null | undefined)[], max = 300): string {
+  const add = extras.filter((x): x is string => !!x && !!x.trim());
+  let out = main.trim();
+  for (const x of add) {
+    if (out.length + 1 + x.length <= max) {
+      out = `${out} ${x}`;
+      continue;
+    }
+    const room = max - 1 - x.length;
+    const cut = out.split(/(?<=[.!?])\s+/).reduce((acc, sentence) => (acc.length + (acc ? 1 : 0) + sentence.length <= room ? (acc ? `${acc} ${sentence}` : sentence) : acc), "");
+    if (cut.length >= 8) out = `${cut} ${x}`;
+  }
+  return out.slice(0, max);
+}
+
+/** The words a title or reason may take a product's colour from: those of the products it names or links. */
+function productWordsFor(text: string, linked: StrategyFacts["products"][number] | null, all: StrategyFacts["products"]): string | undefined {
+  const named = all.filter((p) => p.name && text.toLowerCase().includes(p.name.toLowerCase()));
+  const list = [...(linked ? [linked] : []), ...named];
+  return list.length ? list.map((p) => p.words ?? p.name).join(" · ") : undefined;
+}
+
+type WeekCandidate = { day: number; holiday: boolean; topic: string; platforms: PlatformId[]; product: StrategyFacts["products"][number] | null; pillar: string; format: Format; why: string; basis: string[] };
+
+/** The week plan as idea posts, decided by code (exported for the tests). (A5 re-test) Posts spread over the week: a
+ *  day gets a second new post only when every other day with room has one (a post about a holiday keeps its day);
+ *  pillars take the registry's names; a title may not rename a product's colour. */
 export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
   const products = f.products.slice(0, 16);
-  const room = new Map(f.days.map((d) => [d.date, d.room]));
-  const taken = new Map<string, number[]>();
-  for (const e of f.existing) taken.set(e.date, [...(taken.get(e.date) ?? []), e.hour]);
+  const mixNames = f.mix.map((m) => m.pillar);
   const seen = new Set(f.existing.map((e) => e.title.toLowerCase()));
-  const out: IdeaSpec[] = [];
+  // 1. What the AI proposed that passes code's checks (the day still has to exist and have room).
+  const cands: WeekCandidate[] = [];
   for (const x of a.slots) {
-    if (out.length >= f.maxNew) break;
     const n = Number(x.day.trim().toUpperCase().replace(/^D/, "")) - 1;
     const day = f.days[n];
-    if (!day || (room.get(day.date) ?? 0) <= 0) continue;
+    if (!day || day.room <= 0) continue;
     const asked = x.platforms.map((p) => p.trim().toLowerCase()).filter((p): p is PlatformId => f.platforms.includes(p as PlatformId));
     const platforms = asked.length ? [...new Set(asked)] : f.platforms;
     const topic = clip(x.topic, 100);
     if (!topicOk(topic, f) || seen.has(topic.toLowerCase())) continue;
     const pn = Number(x.product.trim().toUpperCase().replace(/^P/, "")) - 1;
     const product = x.product.trim() && products[pn] ? products[pn] : null;
-    const grid = combinedGrid(Object.fromEntries(platforms.map((p) => [p, f.grids[p]]).filter(([, g]) => g)) as Partial<Record<PlatformId, number[][]>>) ?? combinedGrid(f.grids as Partial<Record<PlatformId, number[][]>>);
+    const words = productWordsFor(topic, product, products);
+    if (words != null && foreignColorWord(topic, words)) continue;
+    seen.add(topic.toLowerCase());
+    cands.push({ day: n, holiday: x.basis.some((b) => /^H\d+$/i.test(b.trim())), topic, platforms, product, pillar: normalizePillar(x.pillar, mixNames), format: fitFormat(x.format, platforms), why: x.why, basis: x.basis });
+  }
+  // 2. Days: spread over the week (existing posts count).
+  const count = f.days.map((d) => f.existing.filter((e) => e.date === d.date).length);
+  const room = f.days.map((d) => d.room);
+  const taken = new Map<string, number[]>();
+  for (const e of f.existing) taken.set(e.date, [...(taken.get(e.date) ?? []), e.hour]);
+  const out: IdeaSpec[] = [];
+  const nearestEmpty = (from: number) => {
+    let best = -1;
+    for (let i = 0; i < f.days.length; i++) if (room[i] > 0 && count[i] === 0 && (best < 0 || Math.abs(i - from) < Math.abs(best - from))) best = i;
+    return best;
+  };
+  for (const c of cands) {
+    if (out.length >= f.maxNew) break;
+    let n = c.day;
+    if (room[n] <= 0 || (count[n] > 0 && !c.holiday)) {
+      const e = nearestEmpty(n);
+      if (e >= 0) n = e;
+      else if (room[n] <= 0) {
+        // Every day has a post: the least full day with room, nearest first.
+        let best = -1;
+        for (let i = 0; i < f.days.length; i++) if (room[i] > 0 && (best < 0 || count[i] < count[best] || (count[i] === count[best] && Math.abs(i - c.day) < Math.abs(best - c.day)))) best = i;
+        if (best < 0) break;
+        n = best;
+      }
+    }
+    const day = f.days[n];
+    const grid = combinedGrid(Object.fromEntries(c.platforms.map((p) => [p, f.grids[p]]).filter(([, g]) => g)) as Partial<Record<PlatformId, number[][]>>) ?? combinedGrid(f.grids as Partial<Record<PlatformId, number[][]>>);
     // Today: only hours still ahead count as free.
     const past = day.date === f.nowWall.slice(0, 10) ? Array.from({ length: Number(f.nowWall.slice(11, 13)) + 1 }, (_, h) => h) : [];
     const hour = bestFreeHour(grid, day.date, [...(taken.get(day.date) ?? []), ...past]);
     const at = `${day.date}T${pad(hour)}:00`;
     if (at <= f.nowWall) continue;
     // An offer topic joins the campaign whose offer it uses, so the writer gets that offer's facts.
-    const offer = isOfferText(topic) ? offerForIdea(topic, f.offers) : null;
-    const pillar = clip(x.pillar, 40) || "Product";
-    const ev = evidenceText(f, x.basis, product ? [product.name] : []);
-    const why = cleanWhy(x.why, f, ev) ?? weekWhy(pillar, product?.name ?? null);
-    out.push({ title: topic, at, productId: product?.id ?? null, format: fitFormat(x.format, platforms), platforms, pillar, ...(offer ? { campaignId: offer.campaignId } : {}), plan: { why, by: "ai" } });
-    room.set(day.date, (room.get(day.date) ?? 0) - 1);
+    const offer = isOfferText(c.topic) ? offerForIdea(c.topic, f.offers) : null;
+    const ev = evidenceText(f, c.basis, c.product ? [c.product.name] : []);
+    const why = joinWhy(cleanWhy(c.why, f, ev, { format: c.format, productWords: productWordsFor(c.why, c.product, products) }) ?? weekWhy(c.pillar, c.product?.name ?? null), [f.timeNote]);
+    out.push({ title: c.topic, at, productId: c.product?.id ?? null, format: c.format, platforms: c.platforms, pillar: c.pillar, ...(offer ? { campaignId: offer.campaignId } : {}), plan: { why, by: "ai" } });
+    room[n]--;
+    count[n]++;
     taken.set(day.date, [...(taken.get(day.date) ?? []), hour]);
-    seen.add(topic.toLowerCase());
   }
   return out;
 }
 
 /** A campaign's slots with what the AI made of them, decided by code (exported for the tests). A slot the AI left out
- *  or whose answer doesn't pass keeps the rule planner's version. */
+ *  or whose answer doesn't pass keeps the rule planner's version. (A5 re-test) Products: in-season ones first and in
+ *  turn (a product is used again only when every in-season one has its turn); an out-of-season pick of the owner's at
+ *  most once, on a showcase. Titles keep the product's own colour, reasons the slot's format and code's notes. */
 export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPost[] {
   const products = f.products.slice(0, 16);
+  const inSeason = products.filter((p) => !p.offSeason);
+  const pool = inSeason.length ? inSeason : products;
+  const uses = new Map<string, number>();
+  let offUsed = 0;
   // A title may use the campaign's own name and goal (the quality gate reads them the same way), never another offer.
   const own = `${f.campaign.name} · ${f.campaign.goal}`;
   const offers = f.campaign.offer ? [f.campaign.offer] : offerBacked({ offers: own }) ? [own] : [];
   const done = new Set<number>();
   const byIndex = new Map<number, ProposedPost>();
-  for (const x of a.slots) {
-    const i = Number(x.slot.trim().toUpperCase().replace(/^S/, "")) - 1;
+  const answers = [...a.slots].map((x) => ({ x, i: Number(x.slot.trim().toUpperCase().replace(/^S/, "")) - 1 })).sort((p, q) => p.i - q.i);
+  for (const { x, i } of answers) {
     const base = f.slots[i];
     if (!base || done.has(i)) continue;
     done.add(i);
-    const title = clip(x.title, 120);
+    let title = clip(x.title, 120);
     // The campaign's own name is a name ("Summer sale" may say summer), like a product's.
     if (!topicOk(title, { ...f, products: [...f.products, { id: "", name: f.campaign.name, category: "" }] }, { offers, giveaway: f.campaign.giveaway })) continue;
     const pn = Number(x.product.trim().toUpperCase().replace(/^P/, "")) - 1;
-    const product = x.product.trim() && products[pn] ? products[pn] : null;
+    let product = x.product.trim() && products[pn] ? products[pn] : null;
+    let why = x.why;
+    if (product) {
+      const least = Math.min(...pool.map((p) => uses.get(p.id) ?? 0));
+      // Balanced: a product may lead the least-used one by two uses at most (so the AI's title about it rarely has to
+      // change); an out-of-season pick only once, on a showcase, after every in-season product had a turn.
+      const fits = product.offSeason && inSeason.length ? base.step === "Showcase" && offUsed === 0 && least > 0 : (uses.get(product.id) ?? 0) <= least + 1;
+      if (!fits) {
+        const swap = pool.find((p) => (uses.get(p.id) ?? 0) === least) ?? pool[0];
+        const re = new RegExp(product.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+        title = title.replace(re, swap.name);
+        why = why.replace(re, swap.name);
+        product = swap;
+      }
+      uses.set(product.id, (uses.get(product.id) ?? 0) + 1);
+      if (product.offSeason && inSeason.length) offUsed++;
+    }
+    const words = productWordsFor(title, product, products);
+    if (words != null && foreignColorWord(title, words)) continue;
+    const format = fitFormat(x.format, f.campaign.platforms, base.format);
     const ev = evidenceText(f, x.basis, [f.campaign.name, f.campaign.goal, f.campaign.offer ?? "", f.fmtDate(f.campaign.start), f.fmtDate(f.campaign.end), ...(product ? [product.name] : [])]);
-    const why = cleanWhy(x.why, { ...f, offers: offers.map((o) => ({ text: o, campaignId: f.campaign.id ?? "" })) }, ev) ?? base.why ?? stepWhy(base.step, f.campaign.name, product?.name ?? null);
-    byIndex.set(i, { ...base, productId: product?.id ?? base.productId, title, format: fitFormat(x.format, f.campaign.platforms, base.format), why, by: "ai", fallback: null });
+    const cleaned = cleanWhy(why, { ...f, offers: offers.map((o) => ({ text: o, campaignId: f.campaign.id ?? "" })) }, ev, { format, productWords: productWordsFor(why, product, products) });
+    // The rule planner's reason already carries code's note; the AI's gets it added.
+    const reason = cleaned ? joinWhy(cleaned, [f.slotNotes?.[i], f.timeNote]) : (base.why ?? stepWhy(base.step, f.campaign.name, product?.name ?? null));
+    byIndex.set(i, { ...base, productId: product?.id ?? base.productId, title, format, why: reason, by: "ai", fallback: null });
   }
   return f.slots.map((s, i) => byIndex.get(i) ?? s);
 }

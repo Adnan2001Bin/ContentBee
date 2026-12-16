@@ -107,8 +107,10 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   const remove = useMutation({
     mutationFn: () => api.posts.remove(p.id),
     onSuccess: ({ post, index }) => {
-      refresh();
+      // (A5 re-test) The post is gone: close first and drop its own query, so nothing asks for it again (a 404).
       onClose();
+      qc.removeQueries({ queryKey: ["posts", "one", p.id] });
+      void qc.invalidateQueries({ queryKey: ["posts"], predicate: (q) => !(q.queryKey[1] === "one" && q.queryKey[2] === p.id) });
       toast("Post deleted", { action: { label: "Undo", onClick: () => void api.posts.restore(post, index).then(refresh) } });
     },
     onError: (e) => toast.error(e.message),

@@ -8,7 +8,7 @@ import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/cam
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFits, offerIdeaFitsAny, type SetOffer } from "@contentbee/shared/rules/research";
 import { campaignGiveaway, campaignIdeas, campaignProblem, duplicateDates, inStock, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
-import { stepFitsDate } from "@contentbee/shared/rules/strategy";
+import { countText, stepFitsDate } from "@contentbee/shared/rules/strategy";
 import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import type { Campaign, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
@@ -18,7 +18,7 @@ import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { tell } from "./telegram";
-import { createIdeas, enabledIds, here, planningGrid, toWall, type Here } from "./posts";
+import { createIdeas, enabledIds, here, planningGrid, toInstant, toWall, type Here } from "./posts";
 
 const CAMPAIGN_GONE = "That campaign no longer exists.";
 
@@ -108,7 +108,9 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
     const h = await here(s, deps);
     const products = await checkCampaign(h, input);
     const today = h.nowWall.slice(0, 10);
-    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products), today }, await planningGrid(s));
+    // (A5 re-test) Without a plan from the client, the rule planner's, with the posts already planned counted.
+    const busy = input.proposals?.length ? [] : (await postsRepo.list(s, { from: toInstant(h, `${addDays(input.start, -3)}T00:00`), to: toInstant(h, `${addDays(input.end, 1)}T00:00`) })).filter((p) => p.scheduledAt).map((p) => { const w = toWall(h, p.scheduledAt!); return { date: w.slice(0, 10), hour: Number(w.slice(11, 13)), platforms: p.versions.map((v) => v.platform) }; });
+    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products), today, nowWall: h.nowWall, busy, platforms: input.platforms }, await planningGrid(s));
     if (plan.some((p) => p.productId && !products.some((x) => x.id === p.productId))) throw new HttpError("invalid", "One of these products no longer exists.", { proposals: "unknown" });
     const problem = proposalProblem(plan, input, products, today);
     if (problem) throw new HttpError("invalid", problem, { proposals: "invalid" });
@@ -118,7 +120,7 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
       input.productIds,
     );
     made = (await createIdeas(h, campaignIdeas(input, c.id, plan), ctx.member.id)).length;
-    await audit(s, ctx, "campaign.created", `Created campaign “${c.name}” with ${plan.length} posts`, { type: "campaign", id: c.id });
+    await audit(s, ctx, "campaign.created", `Created campaign “${c.name}” with ${countText(plan.length, { one: "post", other: "posts" })}`, { type: "campaign", id: c.id });
     await plannedInApp(s, { count: made, what: `for the campaign “${c.name}”`, link: `/app/campaigns/${c.id}`, exceptMemberId: ctx.member.id }, deps.clock.now());
     return campaignView(h, c.id);
   });

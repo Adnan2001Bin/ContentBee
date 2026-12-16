@@ -2,6 +2,7 @@
    the whole request, so the recorded test and the @live recorder must send exactly this). */
 import type { ResearchFacts } from "../agents/research";
 import type { CampaignFacts, StrategyFacts, WeekFacts } from "../agents/strategy";
+import { gridsWithStart, startingGrid, startingTimeNote } from "@contentbee/shared/markets/best-times";
 import { proposeSequence } from "@contentbee/shared/rules/campaign-plan";
 import { formatCaptionDate } from "@contentbee/shared/rules/format";
 import type { PostFacts } from "../agents/text";
@@ -132,7 +133,9 @@ const STRATEGY_BASE: StrategyFacts = {
   fmtDate: fmtStrategy,
   weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
   platforms: ["facebook", "instagram"],
-  grids: {},
+  // (A5 re-test) No own best-time data yet: the starting guess for a clothing shop, as loadStrategy gives it.
+  grids: gridsWithStart({}, ["facebook", "instagram"], "fashion", "United States").grids,
+  timeNote: startingTimeNote("fashion"),
   mix: [{ pillar: "Product", percent: 40 }, { pillar: "Styling", percent: 30 }, { pillar: "Behind the scenes", percent: 30 }],
   products: [
     { id: "p-coat", name: "Wool Wrap Coat", category: "Outerwear" },
@@ -159,5 +162,5 @@ export const STRATEGY_WEEK: WeekFacts = {
 export const STRATEGY_CAMPAIGN: CampaignFacts = {
   ...STRATEGY_BASE,
   campaign: { id: null, name: "Winter coat week", type: "New arrivals", goal: "Show the new coats", start: "2026-12-18", end: "2026-12-23", platforms: ["instagram"], offer: null, giveaway: null, notes: "Show the coats outdoors. Maybe 25% off?" },
-  slots: proposeSequence({ type: "New arrivals", name: "Winter coat week", start: "2026-12-18", end: "2026-12-23", products: [{ id: "p-coat", name: "Wool Wrap Coat" }, { id: "p-sweater", name: "Chunky Knit Sweater" }], today: "2026-12-16" }, undefined),
+  slots: proposeSequence({ type: "New arrivals", name: "Winter coat week", start: "2026-12-18", end: "2026-12-23", products: [{ id: "p-coat", name: "Wool Wrap Coat" }, { id: "p-sweater", name: "Chunky Knit Sweater" }], today: "2026-12-16" }, startingGrid("fashion", "United States")),
 };

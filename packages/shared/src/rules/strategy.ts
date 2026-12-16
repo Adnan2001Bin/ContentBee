@@ -86,3 +86,24 @@ export function stepFitsDate(step: SequenceStep, date: string, start: string, en
   if (step === "Last chance") return date === end;
   return date >= start && date <= end;
 }
+
+/** (A5 re-test) "1 post", "3 posts": the plural form from Intl.PluralRules in the interface language (`forms` holds
+ *  the word per plural category; "other" is required). */
+export function countText(n: number, forms: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }, locale = "en"): string {
+  const cat = new Intl.PluralRules(locale).select(n);
+  return `${n} ${forms[cat] ?? forms.other}`;
+}
+
+/** (A5 re-test) The content pillars the planners use, with their names and case (the rule planner's mix, campaign and
+ *  offer posts). The research mix may add its own. */
+export const CONTENT_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Tips", "Promotion", "Campaign"] as const;
+
+/** (A5 re-test) A pillar as the registry writes it ("styling" → "Styling"; the mix's own names count too); an unknown
+ *  one gets a capital first letter. Empty: "Product". */
+export function normalizePillar(raw: string, extra: readonly string[] = []): string {
+  const t = raw.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, 40).trim();
+  if (!t) return "Product";
+  const known = [...CONTENT_PILLARS, ...extra];
+  const hit = known.find((k) => k.toLocaleLowerCase() === t.toLocaleLowerCase());
+  return hit ?? t.charAt(0).toLocaleUpperCase() + t.slice(1);
+}

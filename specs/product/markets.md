@@ -62,6 +62,8 @@ Holiday calendars live in `packages/shared/src/markets/holidays.ts`: each calend
 
 Adding a pack means adding data and fonts, plus a payment-provider adapter if needed. No page or agent code changes, because they only read the region, the registry and the pack.
 
+**Weekend and starting-guess times (A5 re-test).** A region may give its `weekend` (day numbers, Monday = 0; default Saturday and Sunday). Until a workspace has its own best-time data, planning uses a starting guess per business category (`shared/markets/best-times.ts`: weekday and weekend hours), turned onto the region's weekend, and every reason says it is a starting guess.
+
 ## What reads what
 | Part | Reads |
 |---|---|

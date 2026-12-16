@@ -51,6 +51,9 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your first week is ready" })).toBeVisible({ timeout: 15_000 });
+  // (A5 re-test) Telegram wasn't linked, so the plan doesn't promise it.
+  await expect(page.getByText("Each one waits for your approval in ContentBee before it goes out.")).toBeVisible();
+  await expect(page.getByText(/comes to you on Telegram/)).toHaveCount(0);
   await page.getByRole("link", { name: "Go to my dashboard" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), Lena$/ })).toBeVisible();
 
@@ -59,6 +62,11 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   expect(after.workspace).toMatchObject({ status: "active", name: "Park Plants" });
   const products = await (await page.request.get("/v1/products", { headers: { "x-workspace": after.workspace.id } })).json();
   expect(products.length).toBeGreaterThan(0);
+  // (A5 re-test) The first week came from the strategy agent: each post says why, some show a product, pillars vary.
+  const posts = await (await page.request.get("/v1/posts", { headers: { "x-workspace": after.workspace.id } })).json();
+  expect(posts.length).toBeGreaterThan(0);
+  for (const p of posts) expect(p.plan?.why?.length ?? 0).toBeGreaterThan(8);
+  expect(posts.some((p: { productId: string | null }) => p.productId)).toBe(true);
 });
 
 test("a taken email is refused on sign-up", async ({ page }) => {

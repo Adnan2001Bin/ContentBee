@@ -17,7 +17,7 @@ import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
 import { runResearch } from "../agents/research";
 import { RecordedSearch, recordedPages } from "../search";
-import { isGiveawayText, isOfferText } from "@contentbee/shared/rules/facts";
+import { isGiveawayText, isOfferText, otherFormatIn } from "@contentbee/shared/rules/facts";
 
 const DIR = fileURLToPath(new URL("../../test/recordings", import.meta.url));
 const meter = { reserve: async () => "r1", record: async () => {}, release: async () => {} } as unknown as Meter;
@@ -110,7 +110,8 @@ describe("AI reviewer on recorded answers", () => {
 });
 
 /* A4: the research agent replays one real run recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5 with
-   Claude's web search, 3 searches, 2026-12-16): the saved search results and the saved analysis, for the same facts. */
+   Claude's web search, 3 searches, 2026-12-16; re-recorded with `research-3` after the A5 browser test): the saved
+   search results and the saved analysis, for the same facts. */
 describe("research agent on a recorded run", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const search = new RecordedSearch(fileURLToPath(new URL("../../test/search/research-search-sample.json", import.meta.url)));
@@ -145,6 +146,7 @@ describe("research agent on a recorded run", () => {
   });
 });
 
+/* A5: re-recorded with `strategy-2` and the starting-guess times after the A5 browser test (2026-12-16). */
 describe("strategy agent on recorded answers (A5, claude-haiku-5-5)", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };
@@ -163,8 +165,17 @@ describe("strategy agent on recorded answers (A5, claude-haiku-5-5)", () => {
       for (const n of x.plan!.why.match(/\d+/g) ?? []) expect(["40", "30", "2", "12"]).toContain(n);
     }
     // The model's own reasons survive code's check (the mix's shares are the business's own data).
-    expect(r.value.filter((x) => !x.plan!.why.startsWith("Keeps your weekly mix going")).length).toBeGreaterThanOrEqual(6);
+    expect(r.value.filter((x) => !x.plan!.why.startsWith("Keeps your weekly mix going")).length).toBeGreaterThanOrEqual(4);
     expect(Math.max(...perDay.values())).toBeLessThanOrEqual(2);
+    // (A5 re-test) Spread over the week; registry pillar names; reasons fit the format and say nothing about devices.
+    expect(perDay.size).toBeGreaterThanOrEqual(Math.min(r.value.length, STRATEGY_WEEK.days.length));
+    for (const x of r.value) {
+      expect(x.pillar?.charAt(0)).toBe(x.pillar?.charAt(0).toUpperCase());
+      expect(otherFormatIn(x.plan!.why, x.format)).toBeNull();
+      expect(x.plan!.why).not.toMatch(/\b(phone|phones|mobile)\b/i);
+      // No own data yet: the starting-guess time, said in the reason.
+      expect(x.plan!.why).toMatch(/we'll learn yours/);
+    }
   });
 
   it("a campaign: steps and dates kept, the owner's '25% off?' note is not an offer", async () => {

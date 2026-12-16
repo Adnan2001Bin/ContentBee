@@ -514,4 +514,18 @@ export type DraftProduct = {
 };
 
 /** One post of the first plan shown at the end of onboarding. */
-export type PlanItem = { id: string; title: string; platforms: PlatformId[]; format: Format; scheduledAt: WallTime; product: { name: string; color: string; shape: string } | null };
+export type PlanItem = {
+  id: string;
+  title: string;
+  platforms: PlatformId[];
+  format: Format;
+  scheduledAt: WallTime;
+  product: { name: string; color: string; shape: string } | null;
+  /** (A5 re-test) The draft product the post is about (finishing links the post to it), its pillar, why it was planned,
+   *  and who planned it (the strategy agent, or the rule planner with why it stood in). */
+  productKey?: string | null;
+  pillar?: string;
+  why?: string;
+  by?: "ai" | "rules";
+  fallback?: "off" | "cap" | "failed" | null;
+};

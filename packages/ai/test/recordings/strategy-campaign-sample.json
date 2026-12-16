@@ -1,7 +1,7 @@
 {
-  "key": "plan.campaign@strategy-1:2cd93323cca6ea3567c596b8",
+  "key": "plan.campaign@strategy-2:9f0814b805a465943bcd2af3",
   "task": "plan.campaign",
-  "promptVersion": "strategy-1",
+  "promptVersion": "strategy-2",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
@@ -10,71 +10,67 @@
         "slot": "S1",
         "product": "P1",
         "format": "image",
-        "title": "A first look at our new winter coats",
-        "why": "Teaser before the launch, opening the Winter coat week campaign with the coat pillar of the product mix.",
+        "title": "A first look at the Wool Wrap Coat",
+        "why": "Product posts are 40% of the mix, and the wool coat search trend backs a teaser for this coat.",
         "basis": [
-          "F1"
+          "F1",
+          "F2"
         ]
       },
       {
         "slot": "S2",
         "product": "P1",
         "format": "reel",
-        "title": "Wool Wrap Coat: the new arrival is here",
-        "why": "Launch day of the campaign; a reel shows the coat in motion, and reels reached twice the people of photos in our last 12 posts.",
+        "title": "The new coats are here",
+        "why": "Reels reached 2× more people than photos in our last 12 posts, so a reel suits the launch day.",
         "basis": [
-          "I1",
-          "C1"
+          "I1"
         ]
       },
       {
         "slot": "S3",
         "product": "P3",
         "format": "image",
-        "title": "Chunky Knit Sweater, layered for the cold",
-        "why": "Showcase of a second product, matching the product share of the mix and the winter season.",
+        "title": "Chunky Knit Sweater styled for winter",
+        "why": "Styling posts are 30% of the mix, and this one shows the knitwear as part of winter outfits.",
         "basis": []
       },
       {
         "slot": "S4",
-        "product": "P2",
-        "format": "image",
-        "title": "Tie-dye Scarf to finish a winter look",
-        "why": "Accessory showcase pairing with the coats, adding variety of products within the styling pillar.",
+        "product": "P1",
+        "format": "carousel",
+        "title": "Wool Wrap Coat from every side",
+        "why": "Product posts are 40% of the mix, and a carousel lets people see the coat's details.",
         "basis": []
       },
       {
         "slot": "S5",
-        "product": "P1",
-        "format": "carousel",
-        "title": "Behind the scenes: choosing our winter coats",
-        "why": "Behind-the-scenes post from the mix, showing how the new coats were picked for the season.",
-        "basis": [
-          "F1"
-        ]
+        "product": "P2",
+        "format": "image",
+        "title": "Behind the scenes: picking the Tie-dye Scarf",
+        "why": "Behind the scenes posts are 30% of the mix, and this one shows how we chose our accessories.",
+        "basis": []
       },
       {
         "slot": "S6",
-        "product": "P3",
+        "product": "P1",
         "format": "story",
-        "title": "Last days to see the new winter arrivals",
-        "why": "Reminder on the last day of the campaign, featuring the sweater in a quick story.",
-        "basis": [
-          "C1"
-        ]
+        "title": "Last days to see the new coats",
+        "why": "The reminder before the campaign ends keeps the coats in view, as the content mix's product share asks.",
+        "basis": []
       }
     ]
   },
   "usage": {
-    "inputTokens": 823,
-    "cachedTokens": 0,
-    "cacheWriteTokens": 1280,
-    "outputTokens": 510,
+    "inputTokens": 840,
+    "cachedTokens": 1421,
+    "cacheWriteTokens": 0,
+    "outputTokens": 496,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 498
+    "costMicros": 347
   },
   "citations": [],
-  "recordedAt": "2026-12-16T01:04:24.796Z"
+  "recordedAt": "2026-12-16T01:58:40.769Z"
 }

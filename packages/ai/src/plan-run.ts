@@ -14,20 +14,21 @@ import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { promotable } from "@contentbee/shared/rules/brand-kit";
-import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { proposeSlots, type BusySlot, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { gridsWithStart, startingTimeNote } from "@contentbee/shared/markets/best-times";
 import { explicitOffer, giveawaySet } from "@contentbee/shared/rules/facts";
-import { formatCaptionDate, instantToWallTime, wallTimeToInstant, dayKey } from "@contentbee/shared/rules/format";
+import { formatCaptionDate, formatTime, instantToWallTime, wallTimeToInstant, dayKey } from "@contentbee/shared/rules/format";
 import { campaignGiveaway, combinedGrid, fillSlotIdeas, ideaFields, inStock, planWeek, type CampaignInput, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct, seasonOn } from "@contentbee/shared/rules/research";
-import { PLAN_MAX_PER_DAY, PLAN_MAX_PER_WEEK, PLAN_LAST_HOUR, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
+import { countText, PLAN_MAX_PER_DAY, PLAN_MAX_PER_WEEK, PLAN_LAST_HOUR, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import { can } from "@contentbee/shared/rules/roles";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import type { Giveaway, ResearchLabel, Role, SequenceStep, WallTime } from "@contentbee/shared/types";
 import { fallbackOfPlan, planCampaignAi, planWeekAi, type CampaignFacts, type StrategyFacts, type WeekFacts } from "./agents/strategy";
 import { uiLanguage } from "./agents/text";
-import { loadBrain } from "./brain";
+import { loadBrain, renderBrain } from "./brain";
 import type { AiNotifier } from "./meter";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
@@ -57,7 +58,12 @@ type Loaded = {
   pausedUntil: WallTime | null;
   pausedForever: boolean;
   fmtShort: (date: string) => string;
+  /** (A5 re-test) How a moved post's reason writes a date and an hour. */
+  fmt: { date: (d: string) => string; time: (h: number) => string };
 };
+
+/** A product's own words: the only source of its colour in a plan (A5 re-test). */
+export const productWords = (p: { name: string; colorName?: string | null; tags?: string[] | null; description?: string | null }) => [p.name, p.colorName ?? "", ...(p.tags ?? []), p.description ?? ""].filter(Boolean).join(" · ");
 
 export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   const w = await workspacesRepo.getCurrent(s);
@@ -74,12 +80,16 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   // Products that may be promoted (stock not 0, promote not off); (A5 fix) out-of-season ones only when nothing else is.
   const promo = products.filter((p) => promotable({ stock: p.stock, promote: p.promote }));
   const inSeason = promo.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasons));
-  const pick = (inSeason.length ? inSeason : promo).map((p) => ({ id: p.id, name: p.name, category: p.category }));
-  const grids = await automationRepo.bestTimes(s);
+  const pick = (inSeason.length ? inSeason : promo).map((p) => ({ id: p.id, name: p.name, category: p.category, words: productWords(p) }));
   const accounts = (await accountsRepo.list(s)).map((a) => a.platform);
   const enabled = registry.enabled().map((m) => m.id);
   const connected = enabled.filter((id) => accounts.includes(id));
   const platforms = (connected.length ? connected : enabled) as PlatformId[];
+  // (A5 re-test) Platforms without their own best-time data yet use the starting guess for the business's category and
+  // region (markets/best-times.ts), and every planned post's reason says so.
+  const start = gridsWithStart(await automationRepo.bestTimes(s), platforms, w.category ?? "", region.country);
+  const grids = start.grids as Partial<Record<string, number[][]>>;
+  const timeNote = start.guessed.length ? startingTimeNote(w.category ?? "") : null;
   // This week's research: only VERIFIED and ESTIMATED findings are evidence; AI suggestions are unproven ideas; a
   // finding whose quote wasn't on the cited page is never used (A5 fix).
   const last = await researchRepo.latest(s);
@@ -128,6 +138,7 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
       farHolidays,
       campaigns: live.map((c) => ({ id: c.id, name: c.name, start: c.start, end: c.end, offer: offers.find((o) => o.campaignId === c.id)?.text ?? null })),
       offers,
+      timeNote,
     },
     brain: brain.text,
     region,
@@ -138,6 +149,7 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
     pausedUntil,
     pausedForever: !!w.pausedForever,
     fmtShort: (date: string) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long" }),
+    fmt: { date: fmtDate, time: (h: number) => formatTime(wallTimeToInstant(`${today}T${pad(h)}:00`, tz), region) },
   };
 }
 
@@ -198,7 +210,7 @@ async function weekContext(s: ScopedTx, now: Date, date: string): Promise<WeekCt
     return { date: d, room: Math.max(0, PLAN_MAX_PER_DAY - taken), ...(taken >= PLAN_MAX_PER_DAY ? { why: "full" } : {}) };
   });
   const promo = l.facts.products.map((p) => ({ id: p.id, name: p.name, stock: null, promote: true }));
-  const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid }).filter((x) => !blocked(x.at));
+  const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined }).filter((x) => !blocked(x.at));
   return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0] };
 }
 
@@ -234,7 +246,7 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   const now = d.now();
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages }, specs, ref.memberId);
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "posts.planned", detail: { what: `Planned ${rows.length} posts for the week of ${ctx.first}${by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : ""}` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "posts.planned", detail: { what: `Planned ${countText(rows.length, { one: "post", other: "posts" })} for the week of ${ctx.first}${by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : ""}` } });
     await plannedInApp(s, { count: rows.length, what, link: "/app/calendar", exceptMemberId: ref.memberId }, now);
     return rows;
   });
@@ -246,19 +258,32 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
 
 const offerOf = (name: string, goal: string) => (explicitOffer(`${name} · ${goal}`) ? `${name}${goal ? `: ${goal}` : ""}` : null);
 
-/** The campaign's products for the agent: the owner's picks that aren't out of stock, in-season ones first. */
+/** The campaign's products for the agent: the owner's picks that aren't out of stock, in-season ones first, each
+ *  marked when it is out of season now (A5 re-test: in-season ones are preferred, products balanced across slots). */
 function campaignProducts(l: Loaded, ids: string[]): StrategyFacts["products"] {
   const list = inStock(ids, l.products).map((p) => l.products.find((x) => x.id === p.id)!);
-  const off = (p: (typeof list)[number]) => offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, l.facts.today, l.facts.seasons);
-  return [...list.filter((p) => !off(p)), ...list.filter(off)].map((p) => ({ id: p.id, name: p.name, category: p.category }));
+  const off = (p: (typeof list)[number]) => !!offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, l.facts.today, l.facts.seasons);
+  return [...list.filter((p) => !off(p)), ...list.filter(off)].map((p) => ({ id: p.id, name: p.name, category: p.category, words: productWords(p), offSeason: off(p) }));
 }
 
-async function fillCampaign(d: PlanDeps, ref: PlanRef, l: Loaded, c: CampaignFacts["campaign"], productIds: string[], slots: ProposedPost[]): Promise<{ plan: ProposedPost[]; by: PlanBy; fallback: PlanFallback | null; model: string; provider: string }> {
+/** (A5 re-test) Every post on the calendar from `from` to `to` (dates), with its hour and platforms: the limits count
+ *  them when a campaign's posts are placed. */
+async function busyBetween(s: ScopedTx, tz: string, from: string, to: string, except?: string): Promise<BusySlot[]> {
+  const rows = await postsRepo.list(s, { from: wallTimeToInstant(`${from}T00:00`, tz), to: wallTimeToInstant(`${addDays(to, 1)}T00:00`, tz) });
+  return rows
+    .filter((p) => p.scheduledAt && p.id !== except)
+    .map((p) => {
+      const wall = instantToWallTime(p.scheduledAt!, tz);
+      return { date: wall.slice(0, 10), hour: Number(wall.slice(11, 13)), platforms: p.versions.map((v) => v.platform) };
+    });
+}
+
+async function fillCampaign(d: PlanDeps, ref: PlanRef, l: Loaded, c: CampaignFacts["campaign"], productIds: string[], slots: ProposedPost[], slotNotes: string[]): Promise<{ plan: ProposedPost[]; by: PlanBy; fallback: PlanFallback | null; model: string; provider: string }> {
   const rules = (fallback: PlanFallback | null) => slots.map((x) => ({ ...x, by: "rules" as const, fallback }));
   if (!d.rt) return { plan: rules("off"), by: "rules", fallback: "off", model: "", provider: "stand-in" };
   if (!slots.length) return { plan: [], by: "rules", fallback: null, model: "", provider: "stand-in" };
   try {
-    const facts: CampaignFacts = { ...l.facts, products: campaignProducts(l, productIds), campaign: c, slots };
+    const facts: CampaignFacts = { ...l.facts, products: campaignProducts(l, productIds), campaign: c, slots, slotNotes };
     const res = await planCampaignAi(d.rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId ?? null, jobId: ref.runId ?? null }, facts, l.brain);
     const ai = res.value.some((x) => x.by === "ai");
     // Slots the AI's answer didn't pass keep the rule planner's version (and say so).
@@ -273,12 +298,16 @@ async function fillCampaign(d: PlanDeps, ref: PlanRef, l: Loaded, c: CampaignFac
 /** A new campaign's plan (nothing saved): code lays out the slots (steps lined up with the dates, best free hours), the
  *  strategy agent fills what each is about. The API checked the input before the job started. */
 export async function proposeRun(d: PlanDeps, ref: PlanRef, input: CampaignInput, progress: (pct: number) => Promise<void> = async () => {}): Promise<ProposeOutcome> {
-  const l = await withWorkspace(d.db, ref.workspaceId, (s) => loadStrategy(s, d.now()));
+  const { l, busy } = await withWorkspace(d.db, ref.workspaceId, async (s) => {
+    const l = await loadStrategy(s, d.now());
+    return { l, busy: await busyBetween(s, l.tz, addDays(input.start, -3), input.end) };
+  });
   await progress(15);
   const products = campaignProducts(l, input.productIds);
-  const slots = proposeSequence({ type: input.type, name: input.name.trim(), start: input.start, end: input.end, products, today: l.facts.today }, l.grid);
+  const planned = proposeSlots({ type: input.type, name: input.name.trim(), start: input.start, end: input.end, products, today: l.facts.today, nowWall: l.facts.nowWall, busy, platforms: input.platforms, fmt: l.fmt, timeNote: l.facts.timeNote }, l.grid);
+  const slots = planned.map((x) => x.post);
   const campaign = { id: null, name: input.name.trim(), type: input.type, goal: input.goal, start: input.start, end: input.end, platforms: input.platforms, offer: offerOf(input.name, input.goal), giveaway: campaignGiveaway(input), notes: input.notes ?? "" };
-  const r = await fillCampaign(d, ref, l, campaign, input.productIds, slots);
+  const r = await fillCampaign(d, ref, l, campaign, input.productIds, slots, planned.map((x) => x.note));
   return { by: r.by, fallback: r.fallback, proposals: r.plan, model: r.model, provider: r.provider };
 }
 
@@ -291,6 +320,8 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
     if (!c) return null;
     const posts = await postsRepo.list(s, { campaignId });
     const giveaway = (posts.find((p) => p.giveaway)?.giveaway as Giveaway | null | undefined) ?? null;
+    const busy = await busyBetween(s, l.tz, addDays(c.startDate, -3), c.endDate);
+    const off = new Set(campaignProducts(l, c.productIds).filter((p) => p.offSeason).map((p) => p.id));
     const ideas = fillSlotIdeas(
       { id: c.id, name: c.name, start: c.startDate, end: c.endDate, sequence: c.sequence as SequenceStep[], platforms: c.platforms as PlatformId[], productIds: c.productIds },
       posts.map((p) => ({ step: p.step as SequenceStep | null })),
@@ -298,6 +329,7 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
       l.facts.today,
       l.grid,
       giveaway,
+      { busy, offSeason: (id) => off.has(id), fmt: l.fmt, timeNote: l.facts.timeNote },
     );
     return { l, c, ideas, giveaway };
   });
@@ -306,7 +338,7 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
   const { l, c, ideas, giveaway } = loaded;
   const slots: ProposedPost[] = ideas.map((x) => ({ step: x.step!, date: x.at.slice(0, 10), hour: Number(x.at.slice(11, 13)), productId: x.productId, title: x.title, format: x.format, why: x.plan?.why ?? "" }));
   const campaign = { id: c.id, name: c.name, type: "Something else", goal: c.goal, start: c.startDate, end: c.endDate, platforms: c.platforms as PlatformId[], offer: offerOf(c.name, c.goal), giveaway: giveawaySet(giveaway) ? giveaway : null, notes: "" };
-  const r = await fillCampaign(d, ref, l, campaign, c.productIds, slots);
+  const r = await fillCampaign(d, ref, l, campaign, c.productIds, slots, ideas.map((x) => x.note ?? ""));
   const specs: IdeaSpec[] = ideas.map((x, i) => {
     const p = r.plan[i] ?? slots[i];
     return { ...x, title: p.title, productId: p.productId, format: p.format, at: `${p.date}T${pad(p.hour)}:00`, plan: { why: p.why ?? x.plan?.why ?? "", by: p.by ?? "rules", fallback: p.by === "ai" ? null : r.fallback } };
@@ -316,10 +348,97 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
   const what = `for the campaign “${c.name}”`;
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: l.tz, captionLanguages: l.captionLanguages }, specs, ref.memberId);
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "campaign.filled", targetType: "campaign", targetId: c.id, detail: { what: `Drafted ${rows.length} posts for “${c.name}”${r.by === "ai" ? " with the AI" : ""}` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "campaign.filled", targetType: "campaign", targetId: c.id, detail: { what: `Drafted ${countText(rows.length, { one: "post", other: "posts" })} for “${c.name}”${r.by === "ai" ? " with the AI" : ""}` } });
     await plannedInApp(s, { count: rows.length, what, link: `/app/campaigns/${c.id}`, exceptMemberId: ref.memberId }, now);
     return rows;
   });
   await tellPlanned(d, ref, { count: made.length, what, link: `/app/campaigns/${c.id}` });
   return { by: r.by, fallback: r.fallback, postIds: made.map((x) => x.id), count: made.length, model: r.model, provider: r.provider };
+}
+
+/* ---------- (A5 re-test) the first week, at the end of onboarding ---------- */
+
+/** What onboarding knows when it plans the first week (the workspace isn't written yet: everything comes from the
+ *  draft). Products are the draft's, by their draft key. */
+export type FirstWeekInput = {
+  name: string;
+  category: string;
+  about: string;
+  audience: string;
+  city: string;
+  region: WorkspaceRegion;
+  captionLanguages: string[];
+  tone: string;
+  products: { key: string; name: string; category: string; tags: string[]; description: string; colorName: string }[];
+  platforms: PlatformId[];
+  nowWall: WallTime;
+};
+
+/** The facts and the brain for the first week's plan: 7 days from today, one post a day at most (the owner starts
+ *  small), the starting-guess best times for the business type and region, the market's holidays and season. */
+export function firstWeekFacts(i: FirstWeekInput): { facts: WeekFacts; brain: string } {
+  const ui = uiLanguage();
+  const cc = countryCode(i.region);
+  const today = i.nowWall.slice(0, 10);
+  const seasons = markets.seasonsFor(i.region.country);
+  const fmtDate = (date: string) => formatCaptionDate(date, ui, cc, { weekday: "long", day: "numeric", month: "long" });
+  const { grids } = gridsWithStart({}, i.platforms, i.category, i.region.country);
+  const holidays = holidaysBetween(i.region, today, addDays(today, 30)).map((h) => ({ id: h.id, name: h.name, date: h.date }));
+  const near = new Set(holidays.map((h) => h.id));
+  const days = Array.from({ length: 7 }, (_, n) => addDays(today, n)).map((date) => (`${date}T${pad(PLAN_LAST_HOUR)}:00` <= i.nowWall ? { date, room: 0, why: "in the past" } : { date, room: 1 }));
+  const facts: WeekFacts = {
+    today,
+    nowWall: i.nowWall,
+    uiLanguage: ui,
+    country: i.region.country,
+    seasons,
+    season: seasonOn(today, seasons),
+    fmtDate,
+    weekdays: Array.from({ length: 7 }, (_, d) => formatCaptionDate(`2026-01-${pad(5 + d)}`, ui, cc, { weekday: "long" })),
+    platforms: i.platforms,
+    grids,
+    mix: [],
+    products: i.products.map((p) => ({ id: p.key, name: p.name, category: p.category, words: productWords(p) })),
+    insights: [],
+    findings: [],
+    ideas: [],
+    holidays,
+    farHolidays: [...new Set(holidaysBetween(i.region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))],
+    campaigns: [],
+    offers: [],
+    timeNote: startingTimeNote(i.category),
+    days,
+    existing: [],
+    maxNew: days.filter((d) => d.room > 0).length,
+  };
+  const brain = renderBrain({
+    name: i.name,
+    category: i.category,
+    about: i.about,
+    audience: i.audience,
+    city: i.city,
+    country: i.region.country,
+    delivery: [],
+    ordersByInbox: false,
+    website: "",
+    hours: "",
+    currency: i.region.currency,
+    locale: i.region.locale,
+    captionLanguages: i.captionLanguages,
+    defaultLanguage: i.captionLanguages[0] ?? "en",
+    tone: i.tone,
+    hashtags: [],
+    ctas: [],
+    banned: [],
+    products: i.products.map((p) => ({ name: p.name, category: p.category, price: null, stock: null, sizes: "", tags: p.tags, description: p.description, promote: true })),
+  });
+  return { facts, brain };
+}
+
+/** The first week planned by the strategy agent (metered like any plan). The specs' `productId` is the draft
+ *  product's key. Throws AiError (a cap before the call, a failure after the runner's retries). */
+export async function firstWeekAi(rt: AiRuntime, ref: PlanRef, i: FirstWeekInput): Promise<{ specs: IdeaSpec[]; model: string; provider: string }> {
+  const { facts, brain } = firstWeekFacts(i);
+  const res = await planWeekAi(rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId ?? null, jobId: ref.runId ?? null }, facts, brain);
+  return { specs: res.value, model: res.model, provider: res.provider };
 }

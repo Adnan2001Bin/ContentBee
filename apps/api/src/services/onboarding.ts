@@ -11,10 +11,14 @@ import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { aiFilledFields } from "@contentbee/shared/rules/product-ai";
+import { createHash } from "node:crypto";
+import { AiError, firstWeekAi, type FirstWeekInput } from "@contentbee/ai";
+import { audienceText, aboutText } from "@contentbee/shared/rules/onboarding";
 import {
-  analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type SampleProduct, type RecognisedProduct, type Starter,
+  analyseStarterPhotos, finishFromDraft, firstPlanFor, firstPlanPlatforms, firstPlanProducts, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type SampleProduct, type RecognisedProduct, type Starter,
 } from "@contentbee/shared/rules/onboarding-content";
 import type { OnboardingDraft, PlanItem } from "@contentbee/shared/types";
+import type { IdeaSpec } from "@contentbee/shared/rules/posts";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { aiOn, readPhotos } from "./ai";
@@ -35,7 +39,8 @@ export function get(deps: ServiceDeps, ctx: WorkspaceCtx) {
     const row = await onboardingRepo.get(s);
     const { steps, tones, pages, telegramCode, who, ages } = F.onboarding;
     // A new workspace starts with an empty row ({}): no draft yet.
-    const data = row?.data as Partial<OnboardingDraft> | undefined;
+    // (A5 re-test) The stored first plan stays on the server.
+    const { firstPlan: _plan, ...data } = (row?.data ?? {}) as Partial<OnboardingDraft> & { firstPlan?: unknown };
     return { steps, tones, pages, telegramCode, who, ages, starters: starters(), draft: data?.starterId ? (data as OnboardingDraft) : null };
   });
 }
@@ -81,19 +86,36 @@ export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input:
 
 export function saveDraft(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ saved: true }> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    await onboardingRepo.save(s, d.step, d);
+    // (A5 re-test) Keep the first plan the owner was shown (finishing uses it while the draft still matches it).
+    const kept = ((await onboardingRepo.get(s))?.data as { firstPlan?: StoredPlan } | undefined)?.firstPlan;
+    await onboardingRepo.save(s, d.step, kept ? { ...d, firstPlan: kept } : d);
     return { saved: true as const };
   });
 }
 
-/** The first week of posts (rule-based stand-in; B6 makes them real posts). Starts today in the workspace's time zone. */
-export function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<PlanItem[]> {
+/** (A5 re-test) The first plan shown at the end of onboarding, kept with the draft so finishing writes exactly it:
+ *  `key` is what it was planned from (the draft's business type, country, products, platforms and languages, and the
+ *  day); a draft that changed since gets a new plan. */
+type StoredPlan = { key: string; items: PlanItem[] };
+
+function planKey(d: OnboardingDraft, today: string): string {
+  const what = { starter: d.starterId, country: d.country, captions: d.captions, accounts: Object.keys(d.accounts).filter((k) => d.accounts[k as PlatformId]).sort(), products: d.products.map((p) => [p.key, p.name, p.category, p.availability, p.tags]), today };
+  return createHash("sha256").update(JSON.stringify(what)).digest("hex").slice(0, 24);
+}
+
+/** The first week of posts: (A5 re-test) planned by the strategy agent when the AI is on (from the draft: its business
+ *  type, products, region and season, the platforms connected, the starting-guess best times), else by the rule
+ *  planner, which also stands in when the AI is over budget, failing or plans nothing. Starts today in the workspace's
+ *  time zone; slots already past are left out, so the count shown is what finishing creates. The plan is kept with the
+ *  draft for finishing. */
+export async function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<PlanItem[]> {
   const k = starter(d.starterId);
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+  const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
-    const tz = (markets.regionFor(d.country) ?? (w ? regionOf(w) : markets.regions()[0])).timezone;
+    const region = markets.regionFor(d.country) ?? (w ? regionOf(w) : markets.regions()[0]);
     const now = deps.clock.now();
-    const today = instantToWallTime(now, tz).slice(0, 10);
+    const nowWall = instantToWallTime(now, region.timezone);
+    const today = nowWall.slice(0, 10);
     const posts = await postsRepo.list(s, { from: now, to: new Date(now.getTime() + 8 * 864e5) });
     const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, color: p.color, shape: p.shape }));
     const catalogue = {
@@ -104,14 +126,69 @@ export function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDra
           title: p.title,
           platforms: p.versions.map((v) => v.platform as PlatformId),
           format: p.format as Format,
-          scheduledAt: instantToWallTime(p.scheduledAt!, tz),
+          scheduledAt: instantToWallTime(p.scheduledAt!, region.timezone),
           productId: p.productId,
         })),
       products,
     };
-    // Slots already past today are left out, so the count shown is what finishing creates.
-    return firstPlanFor(d, k, today, catalogue, instantToWallTime(now, tz));
+    return { region, nowWall, today, rules: firstPlanFor(d, k, today, catalogue, nowWall) };
   });
+  let items = prep.rules.map((x) => ({ ...x, ...(x.by ? { fallback: aiOn(deps) ? null : ("off" as const) } : {}) }));
+  // The demo business's own week (its catalogue left as it is) stays as it is; any other first week asks the AI.
+  const own = prep.rules.length > 0 && prep.rules.every((x) => !x.by);
+  if (aiOn(deps) && !own) {
+    try {
+      const plan = await firstWeekAi(deps.ai, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, firstWeekInput(d, k, prep.region, prep.nowWall));
+      if (plan.specs.length) items = plan.specs.map((x, i) => planItem(x, i, d));
+      else items = prep.rules.map((x) => ({ ...x, fallback: "failed" as const }));
+    } catch (e) {
+      if (!(e instanceof AiError)) throw e;
+      items = prep.rules.map((x) => ({ ...x, fallback: e.kind === "cap" ? ("cap" as const) : ("failed" as const) }));
+    }
+  }
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const row = await onboardingRepo.get(s);
+    const stored: StoredPlan = { key: planKey(d, prep.today), items };
+    await onboardingRepo.save(s, row?.step ?? d.step, { ...((row?.data as object | undefined) ?? d), firstPlan: stored });
+  });
+  return items;
+}
+
+/** What the strategy agent knows about the business while it is being set up. */
+function firstWeekInput(d: OnboardingDraft, k: Starter, region: ReturnType<typeof regionOf>, nowWall: string): FirstWeekInput {
+  const allowed = new Set(languages.captionLanguages().map((l) => l.code));
+  const captions = d.captions.filter((c) => allowed.has(c));
+  return {
+    name: d.name.trim() || k.name,
+    category: d.starterId,
+    about: [aboutText(d), typeof (d as { about?: unknown }).about === "string" ? String((d as { about?: string }).about) : ""].filter(Boolean).join(" "),
+    audience: audienceText(d, F.onboarding.ages),
+    city: d.city.trim(),
+    region,
+    captionLanguages: captions.length ? captions : ["en"],
+    tone: d.tone,
+    products: firstPlanProducts(d, nowWall.slice(0, 10)).map((p) => ({ key: p.key, name: p.name.trim(), category: p.category, tags: p.tags, description: p.description, colorName: p.ai?.colorName ?? "" })),
+    platforms: firstPlanPlatforms(d),
+    nowWall,
+  };
+}
+
+/** A planned idea as the onboarding preview shows it (`productId` holds the draft product's key). */
+function planItem(x: IdeaSpec, i: number, d: OnboardingDraft): PlanItem {
+  const pr = x.productId ? d.products.find((p) => p.key === x.productId) : null;
+  return {
+    id: `plan-${i}`,
+    title: x.title,
+    platforms: x.platforms ?? firstPlanPlatforms(d),
+    format: x.format,
+    scheduledAt: x.at,
+    product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? "box" } : null,
+    productKey: pr?.key ?? null,
+    pillar: x.pillar ?? "Product",
+    why: x.plan?.why ?? "",
+    by: "ai",
+    fallback: null,
+  };
 }
 
 /** Writes the answers into the workspace and makes it active, in one transaction, with the first week as idea posts (B6).
@@ -170,8 +247,13 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     }
 
     // Products: the ones the owner added, and the example products they kept unless the workspace already has them.
-    const have = new Set((await productsRepo.list(s)).map((p) => p.name.toLowerCase()));
-    for (const { key: _key, images, availability, ...p } of r.products) {
+    // (A5 re-test) Each draft product's key → its product, so the first week's posts link to them.
+    const existing = await productsRepo.list(s);
+    const have = new Set(existing.map((p) => p.name.toLowerCase()));
+    const byKey = new Map<string, string>();
+    for (const { key, images, availability, ...p } of r.products) {
+      const same = existing.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+      if (same) byKey.set(key, same.id);
       if (have.has(p.name.toLowerCase())) continue;
       have.add(p.name.toLowerCase());
       const photos = await usable(s, (images ?? []).map((im) => im.id), "image");
@@ -185,6 +267,7 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
         sku: p.sku ?? "",
         availability,
       });
+      byKey.set(key, made.id);
       // The original photos stay with the product as references for the image agent (DECISIONS 2026-12-12).
       await mediaRepo.setProductPhotos(s, made.id, (images ?? []).map((im) => im.id).filter((id) => photos.has(id)));
     }
@@ -194,20 +277,27 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     const today = h.nowWall.slice(0, 10);
     const live = await postsRepo.list(s);
     const prods = await productsRepo.list(s);
-    const plan = firstPlanFor(d, starter(d.starterId), today, {
-      posts: live.filter((p) => p.scheduledAt && p.versions.length).map((p) => ({ id: p.id, title: p.title, platforms: p.versions.map((v) => v.platform as PlatformId), format: p.format as Format, scheduledAt: toWall(h, p.scheduledAt!), productId: p.productId })),
-      products: prods.map((p) => ({ id: p.id, name: p.name, color: p.color, shape: p.shape })),
-    }, h.nowWall);
+    // (A5 re-test) The plan the owner was shown (the AI's or the rule planner's) while the draft still matches it;
+    // otherwise the rule planner's, made now.
+    const stored = ((await onboardingRepo.get(s))?.data as { firstPlan?: StoredPlan } | undefined)?.firstPlan;
+    const plan =
+      stored && stored.key === planKey(d, today)
+        ? stored.items.filter((i) => i.scheduledAt >= h.nowWall)
+        : firstPlanFor(d, starter(d.starterId), today, {
+            posts: live.filter((p) => p.scheduledAt && p.versions.length).map((p) => ({ id: p.id, title: p.title, platforms: p.versions.map((v) => v.platform as PlatformId), format: p.format as Format, scheduledAt: toWall(h, p.scheduledAt!), productId: p.productId })),
+            products: prods.map((p) => ({ id: p.id, name: p.name, color: p.color, shape: p.shape })),
+          }, h.nowWall);
     const fresh = plan.filter((i) => !live.some((p) => p.id === i.id));
     await createIdeas(
       h,
       fresh.map((i) => ({
         title: i.title,
         at: i.scheduledAt,
-        productId: (i.product && prods.find((p) => p.name === i.product!.name)?.id) ?? null,
+        productId: (i.productKey && byKey.get(i.productKey)) || (i.product && prods.find((p) => p.name === i.product!.name)?.id) || null,
         format: i.format as Format,
         platforms: i.platforms,
-        pillar: "Product",
+        pillar: i.pillar ?? "Product",
+        ...(i.why ? { plan: { why: i.why.slice(0, 300), by: i.by ?? "rules", fallback: i.fallback ?? null } } : {}),
       })),
       ctx.member.id,
     );

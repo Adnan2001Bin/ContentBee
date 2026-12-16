@@ -113,10 +113,16 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
     if (step === 2) { setPlan([]); resetPropose(); }
     setStep(step + 1);
   };
+  /** (A5 re-test, DECISIONS) Each step stays on its date with its role (a launch on the start date, a last chance on
+   *  the end date), so a post moves only among posts of the same step: it swaps places with the nearest one before or
+   *  after it (its product, title, format and reason go with it; the dates and times stay). */
+  const sameStep = (i: number, dir: -1 | 1) => {
+    for (let j = i + dir; j >= 0 && j < plan.length; j += dir) if (plan[j].step === plan[i].step) return j;
+    return -1;
+  };
   const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= plan.length) return;
-    // the dates and steps stay in order (a launch stays on the start date); the posts swap places
+    const j = sameStep(i, dir);
+    if (j < 0) return;
     setPlan((ps) => {
       const out = [...ps];
       const a = { ...out[i] }, b = { ...out[j] };
@@ -238,15 +244,15 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
             </div>
           ) : (
             <>
-              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Reorder or remove posts. Nothing goes out until you approve it.{plan.some((p) => p.by === "rules" && p.fallback) && <> {planFallbackText(plan.find((p) => p.fallback)!.fallback!)}</>}</Alert>
+              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Each step keeps its date. Swap posts of the same step, or remove posts. Nothing goes out until you approve it.{plan.some((p) => p.by === "rules" && p.fallback) && <> {planFallbackText(plan.find((p) => p.fallback)!.fallback!)}</>}</Alert>
               <ol className="flex flex-col gap-2" aria-label="Proposed posts">
                 {plan.map((p, i) => {
                   const prod = pickable.find((x) => x.id === p.productId);
                   return (
                     <li key={`${p.step}-${p.title}-${i}`} className="flex animate-in items-center gap-2.5 rounded-md border border-line bg-surface p-2 fill-mode-both duration-300 fade-in slide-in-from-bottom-1" style={{ animationDelay: `${i * 40}ms` }}>
                       <span className="flex flex-col">
-                        <Button variant="quiet" size="icon-xs" aria-label={`Move “${p.title}” up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden /></Button>
-                        <Button variant="quiet" size="icon-xs" aria-label={`Move “${p.title}” down`} disabled={i === plan.length - 1} onClick={() => move(i, 1)}><ArrowDown aria-hidden /></Button>
+                        <Button variant="quiet" size="icon-xs" aria-label={`Swap “${p.title}” with the ${p.step.toLowerCase()} post before it`} title={sameStep(i, -1) < 0 ? `No earlier ${p.step.toLowerCase()} post to swap with` : undefined} disabled={sameStep(i, -1) < 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden /></Button>
+                        <Button variant="quiet" size="icon-xs" aria-label={`Swap “${p.title}” with the ${p.step.toLowerCase()} post after it`} title={sameStep(i, 1) < 0 ? `No later ${p.step.toLowerCase()} post to swap with` : undefined} disabled={sameStep(i, 1) < 0} onClick={() => move(i, 1)}><ArrowDown aria-hidden /></Button>
                       </span>
                       <span className={cn("min-w-[84px] rounded-[6px] px-1.5 py-1 text-center text-[11px] font-bold", STEP_TONE[p.step])}>{p.step}</span>
                       {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}

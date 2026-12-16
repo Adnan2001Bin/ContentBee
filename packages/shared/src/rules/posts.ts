@@ -5,7 +5,7 @@ import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
 import { holidaysBetween } from "../markets/holidays";
-import { bestHour, daysBetween, mondayIndex, proposeSequence, type CampaignType, type ProposedPost } from "./campaign-plan";
+import { bestHour, daysBetween, mondayIndex, placeNote, placeStep, productsForSteps, type BusySlot, type CampaignType, type ProposedPost } from "./campaign-plan";
 import { alignCampaignDates, stepWhy, weekWhy, PLAN_MAX_PER_DAY, type PostPlan } from "./strategy";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
@@ -106,7 +106,7 @@ export function combinedGrid(grids: Partial<Record<PlatformId, number[][]>>): nu
   return Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => all.reduce((s, g) => s + (g[d]?.[h] ?? 0), 0) / all.length));
 }
 
-export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null; plan?: PostPlan | null };
+export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null; plan?: PostPlan | null; /** (A5 re-test) Where code put a campaign slot (for the AI's reason). */ note?: string };
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
@@ -136,7 +136,7 @@ const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.schedu
 export const PLANNER_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"] as const;
 
 /** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
-export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][] }): IdeaSpec[] {
+export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][]; timeNote?: string }): IdeaSpec[] {
   const days = weekDates(i.date, i.weekStart);
   const stock = i.products.filter(promotable);
   const pillars = PLANNER_PILLARS;
@@ -152,7 +152,8 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
     const title = product ? (pillar === "Styling" ? `3 ways to wear the ${product.name}` : `${product.name}: ${pillar.toLowerCase()} post`) : `${pillar} post`;
     // A3 fix: never an offer or a giveaway nobody set (a product's name could read like one).
     if (!plannable(title)) return;
-    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: weekWhy(pillar, product?.name ?? null), by: "rules" } });
+    // (A5 re-test) A time from the starting guess (no own data yet) says so.
+    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: [weekWhy(pillar, product?.name ?? null), i.timeNote ?? ""].filter(Boolean).join(" "), by: "rules" } });
   });
   return made;
 }
@@ -240,44 +241,48 @@ export function fillSlotIdeas(
   grid?: number[][],
   /** (A3 fix) The giveaway the campaign's other posts carry, if any: new slots get it too. */
   giveaway?: Giveaway | null,
+  /** (A5 re-test) The posts already on the calendar (every post: the limits count them), which products are out of
+   *  season now, and how a moved post's reason writes a date and an hour. */
+  more: { busy?: BusySlot[]; offSeason?: (id: string) => boolean; fmt?: { date: (d: string) => string; time: (h: number) => string }; timeNote?: string | null } = {},
 ): IdeaSpec[] {
-  const plan = proposeSequence({ type: "Something else", name: c.name, start: c.start, end: c.end, products: inStock(c.productIds, products) }, grid);
+  const stocked = inStock(c.productIds, products).map((p) => ({ ...p, offSeason: more.offSeason?.(p.id) ?? false }));
+  const picks = productsForSteps(c.sequence, stocked);
   const used = new Map<string, number>();
   posts.forEach((p) => p.step && used.set(p.step, (used.get(p.step) ?? 0) + 1));
   // (A5 fix) Each slot's date lines up with the campaign's dates (launch on the start date, last chance on the end date,
   // teaser the day before). A teaser or launch whose day has passed stays empty (too late); a later step in the past
-  // moves to the next free day while the campaign still runs.
+  // moves to the nearest day ahead while the campaign still runs. (A5 re-test) The limits apply as in proposeSequence.
   const dates = alignCampaignDates(c.sequence, c.start, c.end);
-  const taken = new Set<string>();
+  const busy: BusySlot[] = [...(more.busy ?? [])];
+  const from = addDays(today, 1);
   const made: IdeaSpec[] = [];
   c.sequence.forEach((step, i) => {
     const left = used.get(step) ?? 0;
     if (left > 0) return void used.set(step, left - 1);
-    let date = dates[i];
+    const date = dates[i];
     if (!date) return;
-    if (date <= today) {
-      if (step === "Teaser" || step === "Launch") return;
-      date = addDays(today, 1);
-      while (taken.has(date) && date < c.end) date = addDays(date, 1);
-      if (date > c.end) return;
-    }
-    taken.add(date);
-    const product = plan[i % plan.length]?.productId ?? null;
+    if (date <= today && (step === "Teaser" || step === "Launch")) return;
+    const at = placeStep(step, date < from ? from : date, { start: c.start, end: c.end, today: from, grid, busy, platforms: c.platforms });
+    if (!at) return;
+    const product = picks[i]?.id ?? null;
     const name = products.find((p) => p.id === product)?.name ?? c.name;
     const title = step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`;
     // A3 fix: a slot that would announce a giveaway or an offer nobody set stays empty.
     if (!plannable(title, { offers: [c.name, step].join(" · "), giveaway })) return;
+    busy.push({ date: at.date, hour: at.hour, platforms: c.platforms });
+    const note = date < from ? "" : placeNote(at, more.fmt);
     made.push({
       title,
       ...(giveaway ? { giveaway } : {}),
-      at: `${date}T${pad(bestHour(grid, date))}:00`,
+      at: `${at.date}T${pad(at.hour)}:00`,
       productId: product,
       format: step === "Showcase" ? "carousel" : "story",
       platforms: c.platforms,
       campaignId: c.id,
       step,
       pillar: "Campaign",
-      plan: { why: stepWhy(step, c.name, step === "Showcase" ? name : null), by: "rules" },
+      plan: { why: [stepWhy(step, c.name, step === "Showcase" ? name : null), note, more.timeNote].filter(Boolean).join(" "), by: "rules" },
+      ...(note ? { note } : {}),
     });
   });
   return made;
