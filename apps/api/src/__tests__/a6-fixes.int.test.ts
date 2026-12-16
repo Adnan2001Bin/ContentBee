@@ -269,10 +269,13 @@ describe.skipIf(!run)("A6 browser-test fixes", () => {
       const t = await team();
       await link(t, "owner");
       await reviewPost(t, "Linen Shirt in the sun");
-      await say(t, "owner", "which posts are coming up?");
+      await say(t, "owner", "tell me about my posts");
       const text = lastText(t, "owner");
       expect(text).not.toMatch(/\bP\d\b|\(P\d\)|post 2|sales|I'll look/i);
       expect(text).toMatch(/Your posts:\n• “Linen Shirt in the sun” · /);
+      // (A6 real-bot test) "which posts are coming up?" is a list code writes, with the status
+      await say(t, "owner", "which posts are coming up?");
+      expect(lastText(t, "owner")).toMatch(/^Coming up \(1 post\):\n• “Linen Shirt in the sun” · .+ · waiting for approval/);
     });
   });
 });

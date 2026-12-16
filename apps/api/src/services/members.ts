@@ -1,6 +1,8 @@
 /* The team (api.md §2.2): list, invite, resend, change role, remove, transfer ownership, unlink Telegram.
    Every function runs inside the caller's workspace; the route already checked the role. */
-import { membersRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { membersRepo, telegramRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { uiLanguage } from "@contentbee/ai";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { uuidv7 } from "@contentbee/config";
 import { can, roleLabel } from "@contentbee/shared/rules/roles";
 import type { Member, Role } from "@contentbee/shared/types";
@@ -130,17 +132,23 @@ export async function transferOwnership(deps: ServiceDeps, ctx: WorkspaceCtx, id
   });
 }
 
-/** Unlinks a member's Telegram. The owner can unlink anyone; anyone can unlink themself. */
+/** Unlinks a member's Telegram. The owner can unlink anyone; anyone can unlink themself. (A6 real-bot test) The chat
+ *  hears that it is no longer linked, after the commit and best effort: a failed send never fails the unlink. */
 export async function unlinkTelegram(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Member> {
   if (id !== ctx.member.id && !can(ctx.member.role, "manage")) throw new HttpError("permission_denied", "Only the owner can unlink someone else's Telegram.");
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+  const { view: done, told } = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const m = await membersRepo.get(s, id);
     if (!m || m.status === "removed") throw new HttpError("not_found", GONE);
+    const link = await telegramRepo.linkOf(s, id);
+    let told: { chatId: number; workspace: string } | null = null;
     if (await membersRepo.unlinkTelegram(s, id, deps.clock.now())) {
       const member = await viewOne(s, id);
       await audit(s, ctx, "member.telegram_unlinked", `Unlinked Telegram for ${member.name}`, { type: "member", id });
+      if (link) told = { chatId: link.tgChatId, workspace: (await workspacesRepo.getCurrent(s))?.name ?? "" };
     }
-    return viewOne(s, id);
+    return { view: await viewOne(s, id), told };
   });
+  if (told && deps.bot) void deps.bot.d.client.send({ chatId: told.chatId, text: chatTexts(uiLanguage()).unlinked(told.workspace) }).catch(() => {});
+  return done;
 }
 

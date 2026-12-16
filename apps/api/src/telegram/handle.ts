@@ -17,7 +17,7 @@ import {
 import { languages } from "@contentbee/shared/markets/languages";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import type { ContentItem, Role, TelegramButton, WallTime } from "@contentbee/shared/types";
-import { mayUse, parseCallback, place, platformNames, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
+import { keyboard, mayUse, parseCallback, place, platformNames, textWithLink, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "../services/common";
@@ -161,11 +161,20 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
 
   const { member, chat, row, b } = ready;
   const ctx = asCtx(workspaceId, member, req);
-  const clear = () => (row.tgMessageId ? bot.d.client.clearButtons(chatId, row.tgMessageId).catch(() => {}) : Promise.resolve());
+  // (A6 real-bot test) A tapped text message keeps what happened in the chat ("Undone…", "Kept 18:00", "Cancelled…"):
+  // its words get the result line and its buttons go (a link button stays). A preview (often a photo) only loses its
+  // buttons; what happened follows as the next message.
+  const clear = async (done?: string) => {
+    if (!row.tgMessageId) return;
+    const cleared = () => bot.d.client.clearButtons(chatId, row.tgMessageId!).catch(() => {});
+    if (row.kind === "preview" || !done) return cleared();
+    const link = (row.link as { href: string; label: string } | null) ?? null;
+    await bot.d.client.editText(chatId, row.tgMessageId, `${textWithLink(row.text, link, bot.d.appOrigin)}\n\n${done}`, keyboard(row.id, [], chat.role, link, bot.d.appOrigin)).catch(cleared);
+  };
   try {
     const r = await act(deps, bot, ctx, chat, row, b);
     await withWorkspace(deps.db, workspaceId, (s) => telegramRepo.setDone(s, row.id, { tone: r.tone, text: r.done, at: deps.clock.now().toISOString() }));
-    await clear();
+    await clear(r.done);
     await answer(r.toast ?? r.done);
     await bot.deliver(r.out);
     if (r.after) await r.after();
@@ -174,7 +183,7 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
     if (msg) {
       // The app said no (already approved there, a time in the past…): the buttons go, the reason stays.
       await withWorkspace(deps.db, workspaceId, (s) => telegramRepo.setDone(s, row.id, { tone: "no", text: `⚠️ ${msg}`, at: deps.clock.now().toISOString() }));
-      await clear();
+      await clear(`⚠️ ${msg}`);
       await answer(msg);
       return;
     }
@@ -251,7 +260,9 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     case "time": {
       const item = await posts.reschedule(deps, ctx, needPost(), b.value as WallTime, "telegram");
       const label = await inWs(deps, ws, async (p) => p.fmt.when(item.scheduledAt));
-      return { tone: "ok", done: `🕒 ${label}`, out: [] };
+      // (A6 real-bot test) "↩️ Keep …" after a move says it was kept; a picked time says where it moved.
+      const kept = b.label.startsWith(t.keep("").trim());
+      return { tone: "ok", done: kept ? t.kept(label) : t.movedTo(label), out: [] };
     }
     case "undo": {
       const before = row.undo as Record<string, string> | null;

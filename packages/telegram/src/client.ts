@@ -22,6 +22,8 @@ export interface BotClient {
   send(m: SendInput): Promise<{ messageId: number }>;
   /** Removes the buttons under a message (after a tap). */
   clearButtons(chatId: number, messageId: number): Promise<void>;
+  /** (A6 real-bot test) Replaces a text message's words and buttons (after a tap: what happened stays in the chat). */
+  editText(chatId: number, messageId: number, text: string, buttons?: InlineButton[][]): Promise<void>;
   /** The small toast Telegram shows after a tap (it must be answered, or the button keeps spinning). */
   answer(callbackQueryId: string, text?: string): Promise<void>;
   setWebhook(url: string, secret: string): Promise<void>;
@@ -45,6 +47,11 @@ export class TelegramError extends Error {
   }
   get blocked() {
     return this.code === 403;
+  }
+  /** (A6 real-bot test) The chat can't get messages any more: blocked, a deactivated account, or a chat Telegram doesn't
+   *  know ("chat not found", e.g. a made-up chat id in seed data). */
+  get gone() {
+    return this.blocked || (this.code === 400 && /chat not found|user not found|peer_id_invalid|user is deactivated|bot was kicked/i.test(this.description));
   }
   /** "message is not modified" and "message to edit not found" are harmless when clearing buttons. */
   get harmless() {
@@ -117,6 +124,14 @@ export class HttpBotClient implements BotClient {
     }
   }
 
+  async editText(chatId: number, messageId: number, text: string, buttons: InlineButton[][] = []) {
+    try {
+      await this.call("editMessageText", { chat_id: chatId, message_id: messageId, text: cut(text, TEXT_MAX), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: buttons } });
+    } catch (e) {
+      if (!(e instanceof TelegramError && e.harmless)) throw e;
+    }
+  }
+
   async answer(callbackQueryId: string, text?: string) {
     await this.call("answerCallbackQuery", { callback_query_id: callbackQueryId, ...(text ? { text: cut(text, 200) } : {}) });
   }
@@ -143,26 +158,32 @@ export class HttpBotClient implements BotClient {
 export class FakeTelegram implements BotClient {
   readonly sent: (SendInput & { messageId: number })[] = [];
   readonly cleared: { chatId: number; messageId: number }[] = [];
+  /** Messages whose text was replaced (after a tap). */
+  readonly edited: { chatId: number; messageId: number; text: string; buttons: InlineButton[][] }[] = [];
   readonly answers: { id: string; text?: string }[] = [];
   readonly webhooks: { url: string; secret: string }[] = [];
   /** Chats that were shown "typing…". */
   readonly typings: number[] = [];
   private next = 1000;
-  private failures: number[] = [];
+  private failures: { code: number; description?: string }[] = [];
 
-  failNext(code: number) {
-    this.failures.push(code);
+  /** The next send fails with this Bot API error (403 = blocked; 400 "Bad Request: chat not found" = no such chat). */
+  failNext(code: number, description?: string) {
+    this.failures.push({ code, ...(description ? { description } : {}) });
   }
 
   async send(m: SendInput) {
-    const code = this.failures.shift();
-    if (code) throw new TelegramError(code, code === 403 ? "Forbidden: bot was blocked by the user" : "Bad Request");
+    const f = this.failures.shift();
+    if (f) throw new TelegramError(f.code, f.description ?? (f.code === 403 ? "Forbidden: bot was blocked by the user" : "Bad Request"));
     const messageId = this.next++;
     this.sent.push({ ...m, messageId });
     return { messageId };
   }
   async clearButtons(chatId: number, messageId: number) {
     this.cleared.push({ chatId, messageId });
+  }
+  async editText(chatId: number, messageId: number, text: string, buttons: InlineButton[][] = []) {
+    this.edited.push({ chatId, messageId, text, buttons });
   }
   async answer(id: string, text?: string) {
     this.answers.push({ id, ...(text ? { text } : {}) });
@@ -186,6 +207,7 @@ export class FakeTelegram implements BotClient {
   clear() {
     this.sent.length = 0;
     this.cleared.length = 0;
+    this.edited.length = 0;
     this.answers.length = 0;
     this.typings.length = 0;
   }

@@ -9,10 +9,10 @@ import { z } from "zod";
 import type { LlmFunction } from "../types";
 import { langLabel } from "./caption";
 
-export const CHAT_PROMPT_VERSION = "chat-2";
+export const CHAT_PROMPT_VERSION = "chat-3";
 
 /** The actions a member can ask for in a normal message (render.ts maps each to the role it needs). */
-export const CHAT_TOOLS = ["edit_post", "new_image", "create_post", "change_time", "explain", "report"] as const;
+export const CHAT_TOOLS = ["edit_post", "new_image", "create_post", "change_time", "explain", "report", "list_posts"] as const;
 export type ChatTool = (typeof CHAT_TOOLS)[number];
 
 /** Why the agent answers without an action. */
@@ -41,6 +41,7 @@ export const ChatArgs = {
   }),
   explain: z.object({ post: PostRef }),
   report: z.object({ period: z.enum(["today", "week"]).describe('"today" for how today went, "week" for the last week') }),
+  list_posts: z.object({ which: z.enum(["coming", "waiting"]).describe('"waiting" for the posts waiting for approval, "coming" for the next posts in the plan') }),
   reply: z.object({
     kind: z.enum(REPLY_KINDS).describe(
       '"clarify" to ask what they mean, "automation" for pausing, approval rules, Autopilot or asking for new content, "approve_or_reject" when they want to approve or reject a post, "not_possible" when none of your functions can do it, "other" for anything else',
@@ -57,6 +58,7 @@ const DESCRIPTIONS: Record<ChatTool | "reply", string> = {
   change_time: "Move a post to another time or day.",
   explain: "Say why a post was planned and how it scored (ContentBee answers from what it stored).",
   report: "Say how the posts did (ContentBee answers from its own numbers).",
+  list_posts: "List the next posts in the plan, or the ones waiting for approval (ContentBee writes the list with titles, times and status).",
   reply: "Answer without doing anything: ask which post or what they mean, point to the buttons or the app, or say what you can't do.",
 };
 
@@ -78,6 +80,8 @@ export function chatSystem(): string {
     "- One thing per message: when the member asks for several things, call the function for the first one only.",
     "- The functions you are given are exactly what this member's role allows. Never act for another role and never pretend to have done something: ContentBee does the action and tells the member what happened.",
     "- Posts are listed with ids P1, P2…; use only these ids. When the input marks P1 as the post the member is looking at, a message like \"make it shorter\" or \"post it at 9 pm\" is about P1. When it isn't clear which post they mean, pass an empty post id (ContentBee then asks with buttons).",
+    "- The list is not every post: it has the post the member is looking at, the posts ContentBee found by the message's words (marked \"matches the message\") and the next ones. A post named by a description (\"the thank-you post\", \"Sunday's post\") is usually a matching one. When none fits, pass an empty post id; never say a post doesn't exist, isn't in the plan or can't be found.",
+    "- A question about which posts are coming up or waiting goes to `list_posts`; never list posts yourself.",
     "- Approving and rejecting are done with the buttons under a post: call `reply` with kind \"approve_or_reject\".",
     "- Automation settings (pausing posting, approval rules, Autopilot, asking for new content) stay in the app: call `reply` with kind \"automation\".",
     "- A question about why a post was planned goes to `explain`; a question about results (\"how did last week go?\") goes to `report`. Never write numbers, results, reasons or facts about the business yourself.",
@@ -89,7 +93,7 @@ export function chatSystem(): string {
   ].join("\n");
 }
 
-export type ChatPromptPost = { ref: string; title: string; when: string; status: string; platforms: string; focus: boolean };
+export type ChatPromptPost = { ref: string; title: string; when: string; status: string; platforms: string; focus: boolean; match?: boolean };
 
 export type ChatPromptInput = {
   uiLanguage: string;
@@ -112,7 +116,7 @@ export function chatInput(p: ChatPromptInput): string {
     ...p.calendar.map((d) => `- ${d}`),
     `Caption languages: ${p.captionLanguages.map((l) => `${l.code} = ${langLabel(l.code)}${l.default ? " (default)" : ""}`).join("; ")}`,
     p.posts.length ? "Posts the member can see:" : "Posts the member can see: none right now.",
-    ...p.posts.map((x) => `- ${x.ref}${x.focus ? " (the post the member is looking at)" : ""} · “${x.title}” · ${x.when} · ${x.status} · ${x.platforms}`),
+    ...p.posts.map((x) => `- ${x.ref}${x.focus ? " (the post the member is looking at)" : ""} · “${x.title}” · ${x.when} · ${x.status} · ${x.platforms}${x.match ? " · matches the message" : ""}`),
     p.products.length ? `Products: ${p.products.map((x) => `${x.ref} ${x.name}`).join("; ")}` : "Products: none.",
   ].join("\n");
 }

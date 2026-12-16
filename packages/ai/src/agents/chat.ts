@@ -5,14 +5,15 @@
    the target post isn't clear, code asks with buttons instead of guessing. Agents never act: the API's Telegram
    service runs the action through the same services as the buttons. */
 import { inInterfaceLanguage } from "@contentbee/shared/rules/captions";
-import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { chatTexts, claimsNotFound } from "@contentbee/shared/rules/telegram-chat";
 import type { CallRef } from "../meter";
 import { CHAT_PROMPT_VERSION, CHAT_TOOLS, ChatAnswerSchema, ChatArgs, captionSource, chatFunctions, chatInput, chatMaxTokens, chatSystem, MESSAGE_SOURCE, type ChatAnswer, type ChatTool, type ReplyKind } from "../prompts/chat";
 import { callLlm, type Runner } from "../run";
 import type { LlmPart, LlmRequest } from "../types";
 
 /** A post the member may act on, as code listed it (P1 is the one they are looking at when `focus`). */
-export type ChatPost = { ref: string; id: string; title: string; when: string; day: string | null; status: string; platforms: string; focus: boolean; caption?: string };
+/** `match`: (A6 real-bot test) code found the message's words in its title, product, pillar, step or day. */
+export type ChatPost = { ref: string; id: string; title: string; when: string; day: string | null; status: string; platforms: string; focus: boolean; match?: boolean; caption?: string };
 
 export type ChatFacts = {
   uiLanguage: string;
@@ -28,6 +29,9 @@ export type ChatFacts = {
   posts: ChatPost[];
   products: { ref: string; id: string; name: string }[];
   message: string;
+  /** (A6 real-bot test) Code's search of every post the member can see: the words it looked for, how many posts
+   *  matched and how many it searched. Not shown to the model (the matching posts are marked in `posts`). */
+  search?: { words: string[]; matched: number; total: number };
 };
 
 export type ChatAction =
@@ -36,15 +40,19 @@ export type ChatAction =
   | { tool: "create_post"; topic: string; productId: string | null; day: string | null; time: string | null }
   | { tool: "change_time"; postId: string; day: string | null; time: string }
   | { tool: "explain"; postId: string }
-  | { tool: "report"; period: "today" | "week" };
+  | { tool: "report"; period: "today" | "week" }
+  | { tool: "list_posts"; which: "coming" | "waiting" };
 
 export type ChatDecision =
   /** `focus`: the action is about the post the member is looking at (or needs no post). */
   | { kind: "act"; action: ChatAction; focus: boolean }
-  /** The tool needs a post and the model didn't say which: code asks with a button per candidate. */
-  | { kind: "ask_post"; tool: Exclude<ChatTool, "create_post" | "report">; action: Record<string, unknown>; candidates: string[] }
-  /** `posts`: the listed posts the answer is about (code shows their titles and times). */
-  | { kind: "reply"; reason: ReplyKind; text: string; posts?: string[] }
+  /** The tool needs a post and the model didn't say which: code asks with a button per candidate (the posts that
+   *  match the message first).
+   *  `noMatch`: the message named a post by words no post has (code then says so honestly). */
+  | { kind: "ask_post"; tool: Exclude<ChatTool, "create_post" | "report" | "list_posts">; action: Record<string, unknown>; candidates: string[]; noMatch?: boolean }
+  /** `posts`: the listed posts the answer is about (code shows their titles, times and status). `noMatch`: the model
+   *  said a post isn't there, which code never lets it say (code answers with the closest posts instead). */
+  | { kind: "reply"; reason: ReplyKind; text: string; posts?: string[]; noMatch?: boolean }
   /** The model called a tool the member's role doesn't allow (never acted on). */
   | { kind: "refused"; tool: string };
 
@@ -92,10 +100,13 @@ export function cleanReply(text: string, ui: string, context: string): string {
 export function toDecision(a: ChatAnswer, f: ChatFacts): ChatDecision {
   const context = chatInput(promptOf(f));
   const call = a.call;
-  if (!call) return { kind: "reply", reason: "other", text: cleanReply(a.text, f.uiLanguage, context) };
+  const notFound = { kind: "reply", reason: "clarify", text: "", noMatch: true } as const;
+  if (!call) return claimsNotFound(a.text, f.uiLanguage) ? notFound : { kind: "reply", reason: "other", text: cleanReply(a.text, f.uiLanguage, context) };
   if (call.name === "reply") {
     const r = ChatArgs.reply.safeParse(call.args);
     if (!r.success) return { kind: "reply", reason: "clarify", text: "" };
+    // (A6 real-bot test) "I can't find a thank-you post in your plan": the model only saw some posts, so it never says that.
+    if (claimsNotFound(r.data.text, f.uiLanguage)) return notFound;
     // (A6 fix) Posts by ref only among the listed ones, at most 3; code writes their titles and times.
     const posts = [...new Set(r.data.posts.map((x) => f.posts.find((p) => p.ref === x.trim().toUpperCase())?.id).filter((x): x is string => !!x))].slice(0, 3);
     return { kind: "reply", reason: r.data.kind, text: cleanReply(r.data.text, f.uiLanguage, context), ...(posts.length ? { posts } : {}) };
@@ -104,8 +115,12 @@ export function toDecision(a: ChatAnswer, f: ChatFacts): ChatDecision {
   const tool = call.name as ChatTool;
   if (!f.tools.includes(tool)) return { kind: "refused", tool };
   const postOf = (ref: string) => f.posts.find((p) => p.ref === ref.trim().toUpperCase()) ?? null;
-  const ask = (t: Exclude<ChatTool, "create_post" | "report">, action: Record<string, unknown>): ChatDecision =>
-    f.posts.length ? { kind: "ask_post", tool: t, action, candidates: f.posts.slice(0, 3).map((p) => p.id) } : { kind: "reply", reason: "not_possible", text: "" };
+  const matched = f.posts.filter((p) => p.match);
+  const noMatch = !!f.search?.words.length && !matched.length;
+  const ask = (t: Exclude<ChatTool, "create_post" | "report" | "list_posts">, action: Record<string, unknown>): ChatDecision =>
+    f.posts.length
+      ? { kind: "ask_post", tool: t, action, candidates: (matched.length ? matched : f.posts).slice(0, 3).map((p) => p.id), ...(noMatch ? { noMatch } : {}) }
+      : { kind: "reply", reason: "not_possible", text: "" };
   const clarify: ChatDecision = { kind: "reply", reason: "clarify", text: "" };
   switch (tool) {
     case "edit_post": {
@@ -145,6 +160,10 @@ export function toDecision(a: ChatAnswer, f: ChatFacts): ChatDecision {
       const r = ChatArgs.report.safeParse(call.args);
       return r.success ? { kind: "act", action: { tool, period: r.data.period }, focus: true } : clarify;
     }
+    case "list_posts": {
+      const r = ChatArgs.list_posts.safeParse(call.args);
+      return { kind: "act", action: { tool, which: r.success ? r.data.which : "coming" }, focus: true };
+    }
   }
 }
 
@@ -155,7 +174,7 @@ function promptOf(f: ChatFacts) {
     now: f.now,
     calendar: f.calendar,
     captionLanguages: f.captionLanguages,
-    posts: f.posts.map(({ ref, title, when, status, platforms, focus }) => ({ ref, title, when, status, platforms, focus })),
+    posts: f.posts.map(({ ref, title, when, status, platforms, focus, match }) => ({ ref, title, when, status, platforms, focus, ...(match ? { match } : {}) })),
     products: f.products.map(({ ref, name }) => ({ ref, name })),
   };
 }
@@ -200,14 +219,16 @@ export function fakeChatAnswer(req: LlmRequest<unknown>): ChatAnswer {
   const ctx = req.input.map((p) => ("text" in p ? p.text : "")).join("\n");
   const offered = new Set((req.functions ?? []).map((f) => f.name));
   const t = msg.toLowerCase();
-  const posts = [...ctx.matchAll(/^- (P\d+)( \(the post the member is looking at\))? · “(.+?)”/gm)].map((m) => ({ ref: m[1], focus: !!m[2], title: m[3] }));
-  const named = posts.find((p) => t.includes(p.title.toLowerCase()));
-  const post = named?.ref ?? posts.find((p) => p.focus)?.ref ?? "";
+  const posts = [...ctx.matchAll(/^- (P\d+)( \(the post the member is looking at\))? · “(.+?)”.*?( · matches the message)?$/gm)].map((m) => ({ ref: m[1], focus: !!m[2], title: m[3], match: !!m[4] }));
+  // A post named by its title, else the one code found by the message's words (a "the …" description).
+  const named = posts.find((p) => t.includes(p.title.toLowerCase())) ?? (/\bthe [\p{L}-]+ post\b/u.test(t) ? posts.find((p) => p.match) : undefined);
+  const described = /\bthe [\p{L}-]+ post\b/u.test(t) && !/\bthe (new|last|next) post\b/.test(t);
+  const post = named?.ref ?? (described ? "" : posts.find((p) => p.focus)?.ref ?? "");
   const today = /^- (\d{4}-\d{2}-\d{2}) [^\n]*\(today\)/m.exec(ctx)?.[1] ?? "";
   const tomorrow = /^- (\d{4}-\d{2}-\d{2}) [^\n]*\(tomorrow\)/m.exec(ctx)?.[1] ?? "";
   const reply = (kind: ReplyKind, text: string, refs: string[] = []): ChatAnswer => ({ call: { name: "reply", args: { kind, text, posts: refs } }, text: "" });
   const use = (name: string, args: Record<string, unknown>): ChatAnswer => (offered.has(name) ? { call: { name, args }, text: "" } : reply("not_possible", "I can't do that for your role."));
-  const forced = /\bcall (edit_post|new_image|create_post|change_time|explain|report)\b/.exec(t)?.[1];
+  const forced = /\bcall (edit_post|new_image|create_post|change_time|explain|report|list_posts)\b/.exec(t)?.[1];
   if (forced) {
     const args: Record<string, Record<string, unknown>> = {
       edit_post: { post, change: "make it shorter", language: "" },
@@ -216,12 +237,16 @@ export function fakeChatAnswer(req: LlmRequest<unknown>): ChatAnswer {
       change_time: { post, day: "", time: "21:00" },
       explain: { post },
       report: { period: "week" },
+      list_posts: { which: "coming" },
     };
     return { call: { name: forced, args: args[forced] }, text: "" };
   }
   if (/\b(autopilot|pause|automation)\b/.test(t)) return reply("automation", "Automation settings are in the app.");
+  if (/\b(which posts|what posts|coming up)\b/.test(t)) return use("list_posts", { which: /\bwaiting\b/.test(t) ? "waiting" : "coming" });
   // Like the @live model did before the A6 fix: ids in the words and a promise of sales data.
-  if (/\b(which posts|what posts|coming up)\b/.test(t)) return reply("other", "Here are your next posts (P1) and post 2. Send your sales question and I'll look at the results.", posts.slice(0, 2).map((p) => p.ref));
+  if (/\btell me about my posts\b/.test(t)) return reply("other", "Here are your next posts (P1) and post 2 with their times and status. Send your sales question and I'll look at the results.", posts.slice(0, 2).map((p) => p.ref));
+  // Like the real-bot test: a post the model didn't see is "not in your plan".
+  if (/\bnot in my plan\b/.test(t)) return reply("not_possible", "I can't find that post in your plan.");
   if (/\b(approve|reject)\b/.test(t)) return reply("approve_or_reject", "Use the buttons under the post.");
   if (/\bwhy\b/.test(t)) return use("explain", { post });
   if (/\b(how did|report|results)\b/.test(t)) return use("report", { period: /\btoday\b/.test(t) ? "today" : "week" });

@@ -6,7 +6,7 @@
    AI off, over budget or failing, the caller falls back to the rule-based reading (`parseInstruction`). */
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import { AiError, chatTurn, loadBrain, uiLanguage, type ChatAction, type ChatFacts, type ChatPost, type ChatTool } from "@contentbee/ai";
+import { AiError, chatTurn, loadBrain, uiLanguage, type ChatAction, type ChatDecision, type ChatFacts, type ChatPost, type ChatTool } from "@contentbee/ai";
 import { postsRepo, productsRepo, withWorkspace, type membersRepo } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
 import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format";
@@ -14,7 +14,8 @@ import { needsPersonText } from "@contentbee/shared/rules/review";
 import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
-import { CHAT_LIMITS, chatAllowed, chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
+import { waitingForApproval } from "@contentbee/shared/rules/posts";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
 import { HttpError } from "../errors";
@@ -28,8 +29,14 @@ import { beforeActing, runKey } from "./run";
 
 /** A quick call: the member waits for the answer, so the AI gets 20 s before the rule-based reading answers. */
 const CHAT_TIMEOUT_MS = 20_000;
-/** How many posts the agent sees (the one the member looks at first, then the coming ones). */
+/** How many posts the agent sees: the one the member looks at, then (A6 real-bot test) the ones code found by the
+ *  message's words among every post the member can see, then the coming ones. */
 const MAX_POSTS = 8;
+/** At most this many found posts go to the agent (the best matches). */
+const MAX_MATCHES = 4;
+/** A code-written list of posts shows at most this many lines (then "the next 8 of 12" and the calendar link). */
+const LIST_MAX = 8;
+const LIST_DAYS = 14;
 const MAX_PRODUCTS = 20;
 const LIVE = ["idea", "draft", "review", "approved", "scheduled", "failed"];
 
@@ -48,16 +55,43 @@ const STATUS: Record<string, string> = { idea: "idea (no caption yet)", draft: "
 
 const uiOf = () => uiLanguage();
 
+/** The words a post may be named by, for code's search (the region's weekday and month names). */
+function searchable(p: Place, r: postsRepo.PostWithVersions, productName: (id: string | null) => string | null): SearchPost {
+  const wall = r.scheduledAt ? instantToWallTime(r.scheduledAt, p.tz) : null;
+  return {
+    id: r.id,
+    title: r.title,
+    product: productName(r.productId),
+    pillar: r.pillar,
+    step: r.step,
+    weekdays: wall ? [p.fmt.weekday(wall, "long"), p.fmt.weekday(wall, "short")] : [],
+    months: wall ? [p.fmt.date(wall, { month: "long" }), p.fmt.date(wall, { month: "short" })] : [],
+    dayOfMonth: wall ? p.fmt.dayNumber(wall) : null,
+  };
+}
+
+/** Words that never name a post: the interface language's command words and the registry's common words of the
+ *  interface and caption languages. */
+const ignoredWords = (p: Place) => [...chatTexts(uiOf()).searchIgnore, ...[uiOf(), ...p.captionLanguages].flatMap((c) => (languages.has(c) ? (languages.facts(c)?.common ?? []) : []))];
+
 /** Everything the agent may know for this message, read inside the workspace: posts the member can see (P1 = the
  *  one they look at), products that may be promoted, the brain block. */
-async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusId: string | null, message: string): Promise<{ facts: ChatFacts; brain: string }> {
+async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusId: string | null, message: string): Promise<{ facts: ChatFacts; brain: string; states: Map<string, string> }> {
   return withWorkspace(deps.db, workspaceId, async (s) => {
     const p = await place(s, deps.clock);
     const now = deps.clock.now();
     const dayStart = new Date(now.getTime() - 864e5);
     const upcoming = (await postsRepo.list(s, { statuses: LIVE, from: dayStart, to: new Date(now.getTime() + 21 * 864e5) })).filter((x) => x.id !== focusId);
     const focus = focusId ? await postsRepo.get(s, focusId) : null;
-    const rows = [...(focus ? [focus] : []), ...upcoming].slice(0, MAX_POSTS);
+    // (A6 real-bot test) Code searches every post the member can see (not only the nearest), so "the thank-you post"
+    // two weeks out reaches the agent; the prompt stays small (the best few matches).
+    const allProducts = await productsRepo.list(s);
+    const productName = (id: string | null) => (id ? (allProducts.find((x) => x.id === id)?.name ?? null) : null);
+    const visible = await postsRepo.list(s, { statuses: LIVE });
+    const found = matchPosts(message, visible.map((r) => searchable(p, r, productName)), ignoredWords(p));
+    const matchedIds = new Set(found.hits.slice(0, MAX_MATCHES).map((x) => x.id));
+    const matched = found.hits.slice(0, MAX_MATCHES).map((x) => visible.find((r) => r.id === x.id)!).filter((r) => r.id !== focusId);
+    const rows = [...(focus ? [focus] : []), ...matched, ...upcoming.filter((r) => !matchedIds.has(r.id))].slice(0, MAX_POSTS);
     const list: ChatPost[] = rows.map((r, i) => {
       const wall = r.scheduledAt ? instantToWallTime(r.scheduledAt, p.tz) : null;
       const caption = ((r.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
@@ -70,10 +104,11 @@ async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusI
         status: STATUS[r.status] ?? r.status,
         platforms: platformNames(r.versions.map((v) => v.platform)),
         focus: !!focus && r.id === focus.id,
+        ...(matchedIds.has(r.id) ? { match: true } : {}),
         ...(focus && r.id === focus.id ? { caption } : {}),
       };
     });
-    const products = (await productsRepo.list(s)).filter((x) => x.promote !== false && x.stock !== 0).slice(0, MAX_PRODUCTS).map((x, i) => ({ ref: `R${i + 1}`, id: x.id, name: x.name }));
+    const products = allProducts.filter((x) => x.promote !== false && x.stock !== 0).slice(0, MAX_PRODUCTS).map((x, i) => ({ ref: `R${i + 1}`, id: x.id, name: x.name }));
     const today = p.nowWall.slice(0, 10);
     const calendar = Array.from({ length: 14 }, (_, i) => {
       const d = new Date(Date.parse(`${today}T00:00:00Z`) + i * 864e5).toISOString().slice(0, 10);
@@ -82,6 +117,7 @@ async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusI
     const brain = await loadBrain(s);
     return {
       brain: brain.text,
+      states: new Map(rows.map((r) => [r.id, r.status])),
       facts: {
         uiLanguage: uiOf(),
         role: roleLabel(who.member.role as Role),
@@ -94,6 +130,7 @@ async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusI
         posts: list,
         products,
         message,
+        search: { words: found.words, matched: found.hits.length, total: visible.length },
       },
     };
   });
@@ -109,7 +146,7 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
     return true;
   }
   const ctx = asCtx(workspaceId, who.member, req);
-  const { facts, brain } = await loadChat(deps, workspaceId, who, focusId, text);
+  const { facts, brain, states } = await loadChat(deps, workspaceId, who, focusId, text);
   let decision;
   try {
     decision = (await chatTurn(deps.ai, { workspaceId, memberId: who.member.id, requestId: String(req.id) }, facts, brain, { signal: AbortSignal.timeout(CHAT_TIMEOUT_MS) })).decision;
@@ -126,14 +163,15 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
         await say({ text: forbiddenText(role, "edit") });
         return true;
       case "reply":
-        await reply(deps, bot, workspaceId, who, focusId, decision.reason, decision.text, (decision.posts ?? []).map((id) => facts.posts.find((p) => p.id === id)!).filter(Boolean));
+        await reply(deps, bot, workspaceId, who, focusId, decision, facts, states);
         return true;
       case "ask_post": {
         const buttons: TelegramButton[] = decision.candidates.map((id) => {
           const x = facts.posts.find((p) => p.id === id)!;
           return { label: `${x.title.slice(0, 40)} · ${x.when.replace(/ \(.*\)$/, "")}`, action: "confirm", value: JSON.stringify({ ...decision.action, tool: decision.tool, postId: id }) };
         });
-        await say({ text: t.askPost, buttons: [...buttons, { label: t.no, action: "cancel" }] });
+        // (A6 real-bot test) No post has the message's words: say so, never "it isn't in your plan".
+        await say({ text: decision.noMatch ? t.noMatch : t.askPost, buttons: [...buttons, { label: t.no, action: "cancel" }], ...(decision.noMatch ? { link: { href: "/app/calendar", label: t.calendarLink } } : {}) });
         return true;
       }
       case "act": {
@@ -160,12 +198,27 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
   }
 }
 
+/** One post as code writes it in a reply or a list: “Title” · time · status. */
+const postLine = (t: ReturnType<typeof chatTexts>, x: Pick<ChatPost, "title" | "when">, state: string | undefined) => [`“${x.title}”`, x.when.replace(/ \(.*\)$/, ""), state ? (t.status[state] ?? state) : null].filter(Boolean).join(" · ");
+
 /** Answers without an action: code's texts, the model's checked sentence only for "clarify", "not possible", "other",
- *  and (A6 fix) the posts it is about written by code (title and time, never the model's ids). */
-async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, reason: string, text: string, about: ChatPost[] = []) {
+ *  and (A6 fix) the posts it is about written by code (title, time and status, never the model's ids). */
+async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, d: Extract<ChatDecision, { kind: "reply" }>, facts: ChatFacts, states: Map<string, string>) {
   const t = chatTexts(uiOf());
   const role = who.member.role as Role;
+  const { reason, text } = d;
+  const about = (d.posts ?? []).map((id) => facts.posts.find((p) => p.id === id)!).filter(Boolean);
   const out = await inWs(deps, workspaceId, async (p) => {
+    // (A6 real-bot test) The model said a post isn't there, but it saw only some posts: code answers with the closest
+    // (the matching ones, else the next ones) and the calendar; "none mentions" only when code searched them all.
+    if (d.noMatch) {
+      const search = facts.search;
+      const matched = facts.posts.filter((x) => x.match);
+      const closest = (matched.length ? matched : facts.posts.filter((x) => !x.focus)).slice(0, 3);
+      const head = search && search.words.length && !search.matched ? t.noneMatches(search.words.join(" "), search.total) : t.noMatch;
+      const lines = closest.length ? `\n${closest.map((x) => `• ${postLine(t, x, states.get(x.id))}`).join("\n")}` : "";
+      return [await bot.say(p, who.chat, { text: `${head}${lines}`, link: { href: "/app/calendar", label: t.calendarLink } })];
+    }
     if (reason === "automation") return [await bot.say(p, who.chat, { text: t.automation, link: { href: "/app/automation", label: t.automationLink } })];
     if (reason === "approve_or_reject") {
       if (!mayUse(role, "approve")) return [await bot.say(p, who.chat, { text: forbiddenText(role, "approve") })];
@@ -180,7 +233,7 @@ async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who,
     if (reason === "not_possible" && !mayUse(role, "edit")) return [await bot.say(p, who.chat, { text: `${forbiddenText(role, "edit")} ${t.roleCan(role)}` })];
     const own = text.trim();
     const base = reason === "not_possible" ? t.notPossible : t.clarify;
-    const choices = about.length ? `\n\n${t.postChoices(about.map((x) => `“${x.title}” · ${x.when.replace(/ \(.*\)$/, "")}`))}` : "";
+    const choices = about.length ? `\n\n${t.postChoices(about.map((x) => postLine(t, x, states.get(x.id))))}` : "";
     return [await bot.say(p, who.chat, { text: own ? `${own}${choices}\n\n${t.help}` : `${base}${choices}\n\n${t.help}`, ...(about.length === 1 ? { linkPostId: about[0].id } : {}) })];
   });
   await bot.deliver(out);
@@ -199,6 +252,7 @@ export const ChatActionSchema = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("change_time"), postId: Id, day: Day.nullable(), time: Time }),
   z.object({ tool: z.literal("explain"), postId: Id }),
   z.object({ tool: z.literal("report"), period: z.enum(["today", "week"]) }),
+  z.object({ tool: z.literal("list_posts"), which: z.enum(["coming", "waiting"]) }),
 ]);
 
 /** The tap on a chat confirmation: the action is read again and the member's role (read fresh) checked again. */
@@ -263,6 +317,19 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
     }
     case "report":
       return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: a.period === "today" ? await dailyText(p) : await weeklyText(p), link: { href: "/app/analytics", label: t.fullReport } })]);
+    case "list_posts":
+      // (A6 real-bot test) Code writes the list (title · time · status) and says how many there are.
+      return inWs(deps, ws, async (p) => {
+        const now = deps.clock.now();
+        const rows =
+          a.which === "waiting"
+            ? (await postsRepo.list(p.s, { statuses: ["review"] })).filter((x) => waitingForApproval({ status: "review", changesRequested: x.changesRequested }))
+            : await postsRepo.list(p.s, { statuses: LIVE, from: now, to: new Date(now.getTime() + LIST_DAYS * 864e5) });
+        if (!rows.length) return [await bot.say(p, chat, { text: t.listEmpty(a.which), link: { href: "/app/calendar", label: t.calendarLink } })];
+        const shown = rows.slice(0, LIST_MAX);
+        const lines = shown.map((r) => `• ${postLine(t, { title: r.title, when: r.scheduledAt ? p.fmt.when(instantToWallTime(r.scheduledAt, p.tz)) : "no time yet" }, r.status)}`);
+        return [await bot.say(p, chat, { text: `${t.listHead(a.which, shown.length, rows.length)}\n${lines.join("\n")}`, link: a.which === "waiting" ? { href: "/app/approvals", label: t.openInApp } : { href: "/app/calendar", label: t.calendarLink } })];
+      });
   }
 }
 

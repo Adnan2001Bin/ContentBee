@@ -106,6 +106,22 @@ describe("HttpBotClient", () => {
     expect((err as Error).message).not.toContain(TOKEN);
   });
 
+  it("(A6 real-bot test) 'chat not found' and a deactivated account count as a chat that is gone; other 400s don't", () => {
+    expect(new TelegramError(400, "Bad Request: chat not found").gone).toBe(true);
+    expect(new TelegramError(403, "Forbidden: user is deactivated").gone).toBe(true);
+    expect(new TelegramError(403, "Forbidden: bot was blocked by the user").gone).toBe(true);
+    expect(new TelegramError(400, "Bad Request: message is too long").gone).toBe(false);
+    expect(new TelegramError(500, "Internal Server Error").gone).toBe(false);
+  });
+
+  it("(A6 real-bot test) editing a tapped message replaces its words and buttons", async () => {
+    const fetch = vi.fn().mockResolvedValue(ok(true));
+    await new HttpBotClient(TOKEN, { fetch }).editText(7, 9, "Moved.\n\n🕒 Kept 18:00");
+    const [url, init] = fetch.mock.calls[0] as [string, { body: string }];
+    expect(url).toMatch(/\/editMessageText$/);
+    expect(JSON.parse(init.body)).toMatchObject({ chat_id: 7, message_id: 9, text: "Moved.\n\n🕒 Kept 18:00", reply_markup: { inline_keyboard: [] } });
+  });
+
   it("clearing buttons on a message that already has none is fine", async () => {
     const c = new HttpBotClient(TOKEN, { fetch: vi.fn().mockResolvedValue(fail(400, "Bad Request: message is not modified")) });
     await expect(c.clearButtons(1, 2)).resolves.toBeUndefined();

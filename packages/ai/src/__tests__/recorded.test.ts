@@ -192,7 +192,7 @@ describe("strategy agent on recorded answers (A5, claude-haiku-5-5)", () => {
 
 
 /* A6: the chat agent replays real answers recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-16, `chat-1`) for the same facts and messages; code's decisions on them are checked like the live run. */
+   2026-12-16, `chat-3`) for the same facts and messages; code's decisions on them are checked like the live run. */
 describe("chat agent on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
   const ref = { workspaceId: "w", memberId: null };

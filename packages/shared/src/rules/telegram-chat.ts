@@ -87,6 +87,27 @@ export type ChatTexts = {
   noPromise: string[];
   /** (A6 fix) The posts a reply is about, written by code from their titles and times. */
   postChoices: (lines: string[]) => string;
+  /* (A6 real-bot test) */
+  /** A post's status as the member reads it in a list. */
+  status: Record<string, string>;
+  /** Words of a message that never name a post (commands, times of day), skipped by the post search on top of the
+   *  registry's common words of the interface and caption languages. Lowercase. */
+  searchIgnore: string[];
+  /** A model's sentence with one of these (lowercase) claims a post doesn't exist; code never lets it say that. */
+  notFoundClaims: string[];
+  /** Code couldn't tell which post the message means: the closest posts follow (as buttons or lines). */
+  noMatch: string;
+  /** Code searched every post the member can see and none has the message's words (`words` as written there). */
+  noneMatches: (words: string, count: number) => string;
+  calendarLink: string;
+  /** The code-written list of posts: its first line. `shown` of `total` posts. */
+  listHead: (which: "coming" | "waiting", shown: number, total: number) => string;
+  listEmpty: (which: "coming" | "waiting") => string;
+  /** What a tapped message says afterwards (the chat history keeps it). */
+  kept: (time: string) => string;
+  movedTo: (time: string) => string;
+  /** Sent to the chat when the member's Telegram is unlinked in the app. */
+  unlinked: (workspace: string) => string;
 };
 
 const EN: ChatTexts = {
@@ -101,7 +122,7 @@ const EN: ChatTexts = {
   confirm: (title, when, what) => `Do you mean “${title}” (${when})? I'll ${what}.`,
   yes: "✅ Yes, do it",
   no: "✖️ No",
-  cancelled: "Okay, nothing changed.",
+  cancelled: "✖️ Cancelled. Nothing changed.",
   newImageSoon: "Making new images with the AI comes soon. For now you can change the photo in the app.",
   openPost: "Open the post",
   created: (title, when, writing) =>
@@ -161,7 +182,7 @@ const EN: ChatTexts = {
   pickInApp: "Pick a time in the app: there are no good times left today or tomorrow.",
   openInApp: "Open in the app",
   pickingTime: "🕒 Picking a time",
-  undone: "↩️ Back to the earlier version",
+  undone: "↩️ Undone: back to the earlier version",
   retrying: "🔁 Trying again now. I'll tell you how it went.",
   retryingDone: "🔁 Retrying…",
   openQueue: "Open the queue",
@@ -177,6 +198,22 @@ const EN: ChatTexts = {
   fullReport: "Full report",
   noPromise: ["i'll", "i will", "i’ll", "let me", "send me", "send your", "i'm going to", "i’m going to", "i can look", "i can check", "i can send", "i can tell you about sales", "sales", "orders", "revenue", "profit", "income", "conversions"],
   postChoices: (lines) => `Your posts:\n${lines.map((l) => `• ${l}`).join("\n")}`,
+  status: { idea: "idea, no caption yet", draft: "draft", review: "waiting for approval", approved: "approved", scheduled: "scheduled", publishing: "publishing", published: "published", failed: "failed" },
+  searchIgnore: [
+    "post", "posts", "plan", "planned", "calendar", "move", "moving", "put", "make", "change", "schedule", "reschedule", "publish", "set", "please", "can", "could", "would", "will", "want", "one", "ones",
+    "pm", "am", "time", "today", "tomorrow", "tonight", "morning", "afternoon", "evening", "night", "instead", "later", "earlier", "next", "last", "week", "day",
+    "my", "our", "me", "we", "us", "him", "her", "them", "do", "did", "does", "be", "was", "at", "from", "by", "up", "out", "about", "which", "where", "when",
+    "why", "show", "tell", "see", "give", "add", "new", "go", "get", "let", "lets", "let's", "hey", "hi", "ok", "okay", "yes", "no", "not", "just", "now",
+  ],
+  notFoundClaims: ["can't find", "cannot find", "can not find", "couldn't find", "could not find", "can’t find", "couldn’t find", "not in your plan", "isn't in your plan", "isn’t in your plan", "doesn't exist", "doesn’t exist", "does not exist", "no such post", "don't see", "don’t see", "do not see", "don't have a post", "don’t have a post", "there is no post", "there's no post", "there’s no post", "not found"],
+  noMatch: "I couldn't match that to one post. Here are the closest:",
+  noneMatches: (words, count) => `I looked through your ${count} planned post${count === 1 ? "" : "s"} and none mentions “${words}”. The next ones:`,
+  calendarLink: "Open the calendar",
+  listHead: (which, shown, total) => (which === "waiting" ? `Waiting for approval (${shown === total ? total : `${shown} of ${total}`}):` : `Coming up (${shown === total ? `${total} post${total === 1 ? "" : "s"}` : `the next ${shown} of ${total}`}):`),
+  listEmpty: (which) => (which === "waiting" ? "Nothing is waiting for approval right now." : "No posts are planned for the coming days."),
+  kept: (time) => `🕒 Kept ${time}`,
+  movedTo: (time) => `🕒 Moved to ${time}`,
+  unlinked: (workspace) => `🔌 This chat is no longer linked to ${workspace}. Posts won't come here any more. To link it again, open ContentBee → Telegram.`,
 };
 
 const TEXTS: Record<string, ChatTexts> = { en: EN };
@@ -198,3 +235,47 @@ export function chatAllowed(times: number[], now: number, limits: { perMinute: n
   times.push(now);
   return true;
 }
+
+/* ---------- (A6 real-bot test) finding the post a message names, by code ---------- */
+
+/** A post the member can see, with the words it may be named by. `dates`: its weekday and month names (the region's
+ *  locale, long and short) and its day of the month. */
+export type SearchPost = { id: string; title: string; product?: string | null; pillar?: string | null; step?: string | null; weekdays: string[]; months: string[]; dayOfMonth: string | null };
+
+const WORDS = /[\p{L}\p{M}\p{N}]+/gu;
+const wordsOf = (t: string) => (t.toLocaleLowerCase().match(WORDS) ?? []).map((w) => w.normalize("NFC"));
+/** Two words are the same word: equal, or one is the other with a short ending ("thank"/"thanks", "linen"/"linens"). */
+const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && Math.abs(a.length - b.length) <= 3 && (a.startsWith(b) || b.startsWith(a)));
+
+/** The message's words worth searching for: letters only (times and numbers are not names), at least 3 characters,
+ *  without the ignored words. */
+export function searchWords(message: string, ignore: string[]): string[] {
+  const skip = new Set(ignore.map((w) => w.toLocaleLowerCase()));
+  return [...new Set(wordsOf(message).filter((w) => !/^\p{N}+$/u.test(w) && w.length >= 3 && !skip.has(w)))];
+}
+
+/** Posts whose title, product, pillar, campaign step or day match the message's words, best first (a title word counts
+ *  2, a product/pillar/step word or the weekday 1, the month with its day number 2). Ties keep the given order (the
+ *  caller lists posts by time). `words`: what was searched for. */
+export function matchPosts(message: string, posts: SearchPost[], ignore: string[]): { words: string[]; hits: { id: string; score: number }[] } {
+  const words = searchWords(message, ignore);
+  const numbers = new Set((message.match(/\p{N}+/gu) ?? []).map((n) => String(Number(n))));
+  const hit = (field: string | null | undefined) => {
+    const ws = wordsOf(field ?? "");
+    return words.filter((w) => ws.some((x) => sameWord(w, x))).length;
+  };
+  const hits = posts
+    .map((p, i) => {
+      const lower = (xs: string[]) => xs.map((x) => x.toLocaleLowerCase().replace(/\.$/, ""));
+      const weekday = words.some((w) => lower(p.weekdays).includes(w)) ? 1 : 0;
+      const month = words.some((w) => lower(p.months).includes(w)) && !!p.dayOfMonth && numbers.has(String(Number(p.dayOfMonth))) ? 2 : 0;
+      return { id: p.id, i, score: 2 * hit(p.title) + hit(p.product) + hit(p.pillar) + hit(p.step) + weekday + month };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map(({ id, score }) => ({ id, score }));
+  return { words, hits };
+}
+
+/** True when a model's sentence claims a post isn't there (code didn't check that, so it never goes out). */
+export const claimsNotFound = (text: string, ui: string) => chatTexts(ui).notFoundClaims.some((w) => text.toLowerCase().includes(w));

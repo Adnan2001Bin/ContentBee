@@ -112,23 +112,32 @@ export class Bot implements Notifier {
 
   /* ---------- sending (after the commit) ---------- */
 
-  /** Sends stored messages in order. A blocked chat is unlinked; other failures are logged (the log keeps the row). */
+  /** Sends stored messages in order. A chat that can't get messages any more (blocked, deactivated, or a chat Telegram
+   *  doesn't know) is unlinked once and logged at info, and the rest of its messages are skipped; other failures are
+   *  logged (the log keeps the row). */
   async deliver(out: Outgoing[]): Promise<void> {
+    const gone = new Set<string>();
     for (const o of out) {
+      if (gone.has(o.chat.linkId)) continue;
       try {
         const sent = await this.d.client.send({ chatId: o.chat.chatId, text: textWithLink(o.text, o.link, this.d.appOrigin), buttons: keyboard(o.id, o.buttons, o.chat.role, o.link, this.d.appOrigin), silent: o.silent, ...(o.photo ? { photo: o.photo } : {}) });
         await withWorkspace(this.d.db, o.workspaceId, (s) => telegramRepo.setTgMessageId(s, o.id, sent.messageId));
       } catch (err) {
-        if (err instanceof TelegramError && err.blocked) await this.chatGone(o.workspaceId, o.chat).catch((e) => this.log.error({ err: e }, "telegram: could not unlink a blocked chat"));
-        else this.log.warn({ err, workspaceId: o.workspaceId }, "telegram: message not sent");
+        if (err instanceof TelegramError && err.gone) {
+          gone.add(o.chat.linkId);
+          const ended = await this.chatGone(o.workspaceId, o.chat).catch((e) => void this.log.error({ err: e }, "telegram: could not unlink a chat that is gone"));
+          if (ended) this.log.info({ workspaceId: o.workspaceId, memberId: o.chat.memberId, reason: err.description }, "telegram: chat can't get messages; link ended");
+        } else this.log.warn({ err, workspaceId: o.workspaceId }, "telegram: message not sent");
       }
     }
   }
 
-  private async chatGone(workspaceId: string, chat: Chat) {
-    await withWorkspace(this.d.db, workspaceId, async (s) => {
-      if (!(await telegramRepo.revoke(s, chat.linkId, this.d.clock.now()))) return;
+  /** True when this call ended the link (only then is it logged and the member told in the app). */
+  private async chatGone(workspaceId: string, chat: Chat): Promise<boolean> {
+    return withWorkspace(this.d.db, workspaceId, async (s) => {
+      if (!(await telegramRepo.revoke(s, chat.linkId, this.d.clock.now()))) return false;
       await notificationsRepo.add(s, { kind: "telegram_stopped", memberId: chat.memberId, text: "Telegram stopped: the bot was blocked or the chat was deleted. Link it again on the Telegram page.", link: "/app/telegram", at: this.d.clock.now() });
+      return true;
     });
   }
 

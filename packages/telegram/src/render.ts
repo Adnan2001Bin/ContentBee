@@ -35,6 +35,7 @@ export const CHAT_TOOL_ACCESS = {
   change_time: "edit",
   explain: "member",
   report: "member",
+  list_posts: "member",
 } as const satisfies Record<string, Action | "member">;
 export type ChatToolName = keyof typeof CHAT_TOOL_ACCESS;
 

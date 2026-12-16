@@ -98,6 +98,31 @@ describe("code decides", () => {
   });
 });
 
+describe("(A6 real-bot test) posts code found, honest misses, code-written lists", () => {
+  const far = { ref: "P4", id: "00000000-0000-4000-8000-000000000004", title: "Thank you for a wonderful season", when: "Sunday 20 December, 18:00 (2026-12-20 18:00)", day: "2026-12-20", status: "waiting for approval", platforms: "Instagram", focus: false, match: true };
+  it("a post code found is marked in the prompt; asking goes to the found posts first", () => {
+    const f = facts({ posts: [...CHAT_FACTS.posts, far], search: { words: ["thank"], matched: 1, total: 12 }, message: "move the thank-you post to 9 pm" });
+    expect(chatRequest(f, "<b/>").input[0]).toMatchObject({ text: expect.stringContaining("“Thank you for a wonderful season” · Sunday 20 December, 18:00 (2026-12-20 18:00) · waiting for approval · Instagram · matches the message") });
+    expect(chatSystem()).toMatch(/never say a post doesn't exist, isn't in the plan or can't be found/);
+    const d = toDecision({ call: { name: "change_time", args: { post: "", day: "", time: "21:00" } }, text: "" }, f);
+    expect(d).toMatchObject({ kind: "ask_post", candidates: [far.id] });
+    expect(d).not.toHaveProperty("noMatch");
+  });
+  it("no post has the message's words: the question says so (noMatch), with the next posts as candidates", () => {
+    const f = facts({ search: { words: ["giveaway"], matched: 0, total: 12 } });
+    expect(toDecision({ call: { name: "change_time", args: { post: "", day: "", time: "21:00" } }, text: "" }, f)).toMatchObject({ kind: "ask_post", noMatch: true, candidates: CHAT_FACTS.posts.slice(0, 3).map((p) => p.id) });
+  });
+  it("the model never says a post isn't there: code answers instead", () => {
+    expect(toDecision({ call: { name: "reply", args: { kind: "not_possible", text: "I can't find a thank-you post in your plan.", posts: [] } }, text: "" }, facts())).toEqual({ kind: "reply", reason: "clarify", text: "", noMatch: true });
+    expect(toDecision({ call: null, text: "That post doesn't exist." }, facts())).toMatchObject({ noMatch: true });
+  });
+  it("'which posts are coming up?' is a list code writes", async () => {
+    expect(toDecision({ call: { name: "list_posts", args: { which: "waiting" } }, text: "" }, facts())).toEqual({ kind: "act", action: { tool: "list_posts", which: "waiting" }, focus: true });
+    expect(await turn(facts({ message: "which posts are coming up?" }))).toEqual({ kind: "act", action: { tool: "list_posts", which: "coming" }, focus: true });
+    expect(chatFunctions(["explain", "report", "list_posts"]).map((f) => f.name)).toEqual(["explain", "report", "list_posts", "reply"]);
+  });
+});
+
 describe("chatTurn on FakeLlm", () => {
   it("'make it shorter' edits the post the member is looking at", async () => {
     expect(await turn(facts({ message: "make it shorter" }))).toEqual({ kind: "act", action: { tool: "edit_post", postId: CHAT_FACTS.posts[0].id, change: "make it shorter", language: null }, focus: true });
