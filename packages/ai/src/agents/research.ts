@@ -7,7 +7,8 @@
    (A4 fix) A web quote counts only when code finds it on the LIVE page, read by our own safe page reader (at most
    RESEARCH_PAGE_CHECKS pages a run, $0), with the claim's figure in it, first-hand; findings about another season, a
    far-away holiday or that the model itself says don't fit the business are dropped. */
-import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, offSeason, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
+import { audienceWord } from "@contentbee/shared/rules/facts";
+import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, numbersIn, offSeason, rejectedOf, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { ResearchLabel, ResearchSource } from "@contentbee/shared/types";
 import type { CallRef, Meter } from "../meter";
@@ -37,6 +38,8 @@ export type ResearchFacts = {
   /** Campaigns running now or starting soon (`when`: "from 20 December", written by code). */
   campaigns: { name: string; goal: string; when?: string }[];
   offer: string | null;
+  /** (A5 fix) Every explicit offer the owner set (one per campaign, in a fixed order); `offer` is them in one line. */
+  offers?: string[];
   lastMix: { pillar: string; percent: number }[];
   /** (A4 fix) Which seasons the market has (pack region), and the season now in words ("winter"). */
   seasons?: RegionSeasons | null;
@@ -156,7 +159,8 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
     return out;
   };
   // A claim's offer words are checked like A3's ideas: none unless the business set an offer.
-  const allowed = (t: string) => !findingOfferProblem(t, c.f.offer ?? "");
+  const offers = c.f.offers ?? (c.f.offer ? [c.f.offer] : []);
+  const allowed = (t: string) => !findingOfferProblem(t, offers.join(" · "));
   // (A4 fix) Relevance by code: no other season than the market's (product names don't count), no far-away holiday.
   const near = c.holidays.map((h) => h.name);
   const fitsNow = (t: string) => !offSeason(t, c.f.today, c.f.seasons ?? null, c.f.products) && !farHoliday(t, near, c.f.farHolidays ?? []);
@@ -171,8 +175,20 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
     let label = labelFor(evidence, ctx, { claim: `${title} ${detail}`, proposed: x.label });
     // Competitor findings are about public pages: ESTIMATED at best.
     if (x.topic === "Competitors") label = lowerLabel(label, "estimated");
-    const sources = sourcesFor(evidence, ctx);
-    findings.push({ label, topic: x.topic, title, detail, source: sourceLine(sources, label), confidence: confidenceFor(label), sources, basis: basisFor(evidence, ctx, label, `${title} ${detail}`), evidence });
+    // (A5 fix) A quote its page didn't hold backs nothing: the finding is an AI suggestion (the quote and URL are kept
+    // for audit only), and one that states a figure on it is dropped.
+    const rejected = rejectedOf(evidence, ctx);
+    if (label === "ai" && rejected.length && numbersIn(`${title} ${detail}`).length) continue;
+    // (A5 fix) Without evidence, research never says how customers behave: such a title (or an audience finding) is
+    // dropped, and such a sentence leaves the detail.
+    let text = detail;
+    if (label === "ai") {
+      if (x.topic === "Audience" || audienceWord(title)) continue;
+      text = detail.split(/(?<=[.!?])\s+/).filter((t) => t && !audienceWord(t)).join(" ");
+    }
+    // (A5 fix) An AI suggestion shows no source as backing it.
+    const sources = label === "ai" ? [] : sourcesFor(evidence, ctx);
+    findings.push({ label, topic: x.topic, title, detail: text, source: sourceLine(sources, label), confidence: confidenceFor(label), sources, basis: basisFor(evidence, ctx, label, `${title} ${text}`), evidence, ...(rejected.length ? { rejected } : {}) });
     if (findings.length >= 8) break;
   }
 
@@ -190,13 +206,17 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
 
   const topEvidence = resolve(a.top.evidence);
   const topTitle = a.top.title.replace(/\s+/g, " ").trim().slice(0, 200);
-  const topOk = topTitle && allowed(topTitle) && fitsNow(topTitle);
+  const topFirst = topTitle ? labelFor(topEvidence, ctx, { claim: topTitle, proposed: a.top.label }) : "ai";
+  // (A5 fix) A top claim whose figure rests on a quote its page didn't hold is not shown; nor one about customers
+  // without evidence.
+  const topRejected = topFirst === "ai" && (rejectedOf(topEvidence, ctx).length > 0 && numbersIn(topTitle).length > 0 || !!audienceWord(topTitle));
+  const topOk = topTitle && allowed(topTitle) && fitsNow(topTitle) && !topRejected;
   const fallbackTop = findings[0];
-  const topLabel = topOk ? labelFor(topEvidence, ctx, { claim: topTitle, proposed: a.top.label }) : (fallbackTop?.label ?? "ai");
-  const topSources = topOk ? sourcesFor(topEvidence, ctx) : (fallbackTop?.sources ?? []);
+  const topLabel = topOk ? topFirst : (fallbackTop?.label ?? "ai");
+  const topSources = topOk ? (topLabel === "ai" ? [] : sourcesFor(topEvidence, ctx)) : (fallbackTop?.sources ?? []);
   // Idea chips become idea posts: the planner's rule applies (an offer or giveaway idea needs its campaign first).
   // (A4 fix) With an offer set, ideas may use that offer (only it); the season rule applies to ideas too.
-  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, c.f.offer);
+  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, offers);
   const top = {
     label: topLabel,
     title: topOk ? topTitle : (fallbackTop?.title ?? "Show your products in use this week."),
@@ -238,6 +258,8 @@ export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   const findings: ResearchAnswer["findings"] = [];
   if (has("S1")) findings.push({ topic: "Trends", title: firstQuote("S1").replace(/\.$/, ""), detail: "Show the fabric up close in a short video.", evidence: [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("S2")) findings.push({ topic: "Trends", title: "Gift guides are up 75% this month", detail: "A gift guide post can help.", evidence: [{ ref: "S2", quote: "Gift guides are up 75% this month.", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  // (A5 fix) Another quote the live page doesn't hold, without a figure: kept as an AI suggestion with no source.
+  if (has("S2")) findings.push({ topic: "Trends", title: "Gift guides are popular again", detail: "A gift guide post can help.", evidence: [{ ref: "S2", quote: "Gift guides are popular again this season.", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("I1")) findings.push({ topic: "Audience", title: "Your audience responds to this", detail: "Keep doing it.", evidence: [{ ref: "I1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("H1")) findings.push({ topic: "Seasonal", title: "A holiday is coming", detail: "Plan a post for it.", evidence: [{ ref: "H1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   // Out of season for a market in its winter or spring (code drops it), and one the model itself says doesn't fit.

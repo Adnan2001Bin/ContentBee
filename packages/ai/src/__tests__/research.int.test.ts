@@ -48,7 +48,13 @@ describe.skipIf(!run)("research job on the database (A4)", () => {
     const s1 = r.findings.find((f) => f.title.startsWith("Searches for linen dresses rose 40%"))!;
     expect(s1.label).toBe("verified");
     expect(s1.sources).toEqual([expect.objectContaining({ kind: "web", url: "https://trends.example.org/linen-2026", date: "2026-12-10" })]);
-    expect(r.findings.find((f) => f.title.startsWith("Gift guides are up 75%"))!.label).toBe("estimated");
+    // (A5 fix) A figure on a quote the live page doesn't hold: dropped. Without a figure: an AI suggestion with no source,
+    // the quote kept for audit only.
+    expect(r.findings.some((f) => f.title.startsWith("Gift guides are up 75%"))).toBe(false);
+    const unconfirmed = r.findings.find((f) => f.title.startsWith("Gift guides are popular"))!;
+    expect(unconfirmed).toMatchObject({ label: "ai", sources: [], source: "AI suggestion" });
+    expect(unconfirmed.basis).toMatch(/couldn't confirm this on the cited page/);
+    expect(unconfirmed.rejected).toEqual([{ url: "https://news.example.com/holiday-gifting", quote: "Gift guides are popular again this season." }]);
     expect(r.findings.find((f) => f.title.startsWith("Behind-the-scenes"))!.label).toBe("ai");
     expect(r.competitors).toEqual([expect.objectContaining({ name: "Rival Boutique", label: "estimated", url: "https://www.facebook.com/example.rival.boutique", followers: 0 })]);
     expect((r.top as { ideas: string[] }).ideas).not.toContain("Giveaway: win a dress");
@@ -119,7 +125,7 @@ describe.skipIf(!run)("research job on the database (A4)", () => {
     expect(w.ai.fakeSearch!.opened).toEqual(["https://trends.example.org/linen-2026", "https://news.example.com/holiday-gifting"]);
     const r = (await latest(w.ws.id))!;
     expect(r.findings.find((f) => f.title.startsWith("Searches for linen dresses rose 40%"))!.sources).toEqual([expect.objectContaining({ check: "found" })]);
-    expect(r.findings.find((f) => f.title.startsWith("Gift guides are up 75%"))!.sources).toEqual([expect.objectContaining({ check: "not_found" })]);
+    expect(r.findings.find((f) => f.title.startsWith("Gift guides are popular"))!.sources).toEqual([]);
     // Out of season (summer in a northern spring) and not fitting the business: dropped.
     expect(r.findings.some((f) => /Summer beach|Nail art/.test(f.title))).toBe(false);
   });

@@ -125,6 +125,24 @@ const decode = (s: string) =>
 
 /** (A4 fix) The page's own published date: JSON-LD `datePublished`, the article/og meta tags, `itemprop` or a
  *  `<time datetime>`; YYYY-MM-DD, or null when the page gives none (or a date that can't be right). */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** (A5 fix) A "Published/Posted on …" date (never an "updated" one) in the page's visible text (ISO or English month names, the
+ *  wording most templates print), as YYYY-MM-DD; null when there is none. Other languages' wording is a known gap. */
+export function visibleDate(html: string): string | undefined {
+  const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const lead = /(?:published|posted)(?:\s+on)?[:\s]+/i.source;
+  const iso = text.match(new RegExp(`${lead}(\\d{4}-\\d{2}-\\d{2})`, "i"));
+  if (iso) return iso[1];
+  const mdy = text.match(new RegExp(`${lead}([A-Za-z]{3,9})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})`, "i"));
+  const dmy = text.match(new RegExp(`${lead}(\\d{1,2})\\s+([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})`, "i"));
+  const parts = mdy ? { mon: mdy[1], day: mdy[2], year: mdy[3] } : dmy ? { mon: dmy[2], day: dmy[1], year: dmy[3] } : null;
+  if (!parts) return undefined;
+  const m = MONTHS.indexOf(parts.mon.slice(0, 3).toLowerCase());
+  if (m < 0) return undefined;
+  return `${parts.year}-${String(m + 1).padStart(2, "0")}-${parts.day.padStart(2, "0")}`;
+}
+
 export function publishedDate(html: string, today = new Date()): string | null {
   const tries = [
     html.match(/"datePublished"\s*:\s*"([^"]{8,40})"/i)?.[1],
@@ -132,6 +150,11 @@ export function publishedDate(html: string, today = new Date()): string | null {
     html.match(/<meta[^>]+content=["']([^"']{8,40})["'][^>]*(?:property|name)=["'](?:article:published_time|og:published_time|datePublished)["']/i)?.[1],
     html.match(/itemprop=["']datePublished["'][^>]*(?:content|datetime)=["']([^"']{8,40})["']/i)?.[1],
     html.match(/<time[^>]+datetime=["']([^"']{8,40})["']/i)?.[1],
+    // (A5 fix) More places a date is kept when the page draws it in the browser: JSON-LD's upload or creation date,
+    // other meta names, and a visible "Published 12 March 2025" line in the page's own text.
+    html.match(/"(?:uploadDate|dateCreated)"\s*:\s*"([^"]{8,40})"/i)?.[1],
+    html.match(/<meta[^>]+(?:property|name)=["'](?:parsely-pub-date|sailthru\.date|publish[-_]?date|publication[-_]date|citation_publication_date|DC\.date\.issued)["'][^>]*content=["']([^"']{8,40})["']/i)?.[1],
+    visibleDate(html),
   ];
   for (const t of tries) {
     const m = t?.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);

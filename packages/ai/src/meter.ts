@@ -16,7 +16,9 @@ export type Caps = { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: num
 export type AiNotifier = {
   notify(
     workspaceId: string,
-    notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string } | { kind: "approval_waiting"; postId: string } | { kind: "autopilot_failed"; postId: string; reason: string },
+    notice: { kind: "ai_budget"; scope: CapScope; level: NoticeLevel; text: string } | { kind: "approval_waiting"; postId: string } | { kind: "autopilot_failed"; postId: string; reason: string }
+      // (A5) The strategy agent planned posts (the B9 "new posts planned" notice).
+      | { kind: "posts_planned"; count: number; what: string; by: string; link: string; exceptMemberId?: string | null },
   ): Promise<void>;
 };
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };

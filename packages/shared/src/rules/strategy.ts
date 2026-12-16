@@ -1,0 +1,88 @@
+/* Planning rules shared by the strategy agent (A5, specs/ai/architecture.md §19), the rule-based planner (the fallback
+   and the mock) and the API: how a planned post records why it was planned, how a campaign's steps line up with its
+   dates, and the posting limits. Pure: the API, the worker, the mock and the tests share it. Code decides dates, times
+   and limits; the AI only proposes what each slot is about and why. */
+import type { SequenceStep } from "../types";
+import { addDays } from "./region";
+
+/** Who planned a post: the strategy agent, or the rule planner (the AI is off, over budget or failing; and the mock). */
+export type PlanBy = "ai" | "rules";
+/** Why the rule planner stood in for the AI. */
+export type PlanFallback = "off" | "cap" | "failed";
+/** How a planned post was made: the "why" shown with it, who planned it and, for the rule planner, why it stood in. */
+export type PostPlan = { why: string; by: PlanBy; fallback?: PlanFallback | null };
+
+/** At most this many posts a day in a planned week (posts already there count). */
+export const PLAN_MAX_PER_DAY = 2;
+/** At most this many new posts the week plan adds. */
+export const PLAN_MAX_PER_WEEK = 10;
+/** Planned posts go out between these hours (the best-time grid picks the hour inside them). */
+export const PLAN_FIRST_HOUR = 8;
+export const PLAN_LAST_HOUR = 22;
+
+const WHY_OF: Record<PlanFallback, string> = { off: "the AI is off", cap: "the AI budget is used up", failed: "the AI couldn’t plan it just now" };
+
+/** The notice after a plan the rule planner made in the AI's place. */
+export const planFallbackText = (f: PlanFallback) => `Simple plan: ${WHY_OF[f]}, so these posts follow your usual mix and best times.`;
+
+/** The rule planner's "why" for a post of the week. */
+export function weekWhy(pillar: string, product: string | null): string {
+  return product ? `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room, with the ${product} (in stock).` : `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room.`;
+}
+
+/** The rule planner's "why" for a campaign step. */
+export function stepWhy(step: SequenceStep, name: string, product: string | null): string {
+  switch (step) {
+    case "Teaser":
+      return `Builds interest the day before “${name}” starts.`;
+    case "Launch":
+      return `“${name}” starts on this day.`;
+    case "Showcase":
+      return product ? `Shows the ${product} while “${name}” runs.` : `Shows what “${name}” is about while it runs.`;
+    case "Reminder":
+      return `Reminds people that “${name}” is on.`;
+    case "Last chance":
+      return `The last day of “${name}”.`;
+  }
+}
+
+const span = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+
+/** (A5 fix) The date of each step of a campaign, lined up with its dates: the teaser the day before it starts (left out
+ *  when that day has passed), the launch on the start date, the last chance on the end date, and the other steps spread
+ *  in order between them (on the start or end day too when the campaign is short). `null`: the step is left out.
+ *  `today`: nothing goes before it. */
+export function alignCampaignDates(steps: readonly SequenceStep[], start: string, end: string, today?: string): (string | null)[] {
+  const hasLaunch = steps.includes("Launch");
+  const hasLast = steps.includes("Last chance");
+  let lo = hasLaunch ? addDays(start, 1) : start;
+  let hi = hasLast && end > start ? addDays(end, -1) : end;
+  if (lo > hi) {
+    lo = start;
+    hi = end;
+  }
+  const middle = steps.map((s, i) => (s === "Teaser" || s === "Launch" || s === "Last chance" ? -1 : i)).filter((i) => i >= 0);
+  const days = span(lo, hi);
+  return steps.map((s, i) => {
+    let d: string;
+    if (s === "Teaser") d = addDays(start, -1);
+    else if (s === "Launch") d = start;
+    else if (s === "Last chance") d = end;
+    else {
+      const k = middle.indexOf(i);
+      const n = middle.length;
+      d = addDays(lo, n === 1 ? Math.floor(days / 2) : Math.round((k * days) / (n - 1)));
+    }
+    return today && d < today ? null : d;
+  });
+}
+
+/** Whether a planned date fits a step of a campaign (the same rule as `alignCampaignDates`): code refuses a launch
+ *  that isn't on the start date, a last chance that isn't on the end date, a teaser after the start, and any other step
+ *  outside the campaign. */
+export function stepFitsDate(step: SequenceStep, date: string, start: string, end: string): boolean {
+  if (step === "Teaser") return date < start && span(date, start) <= 3;
+  if (step === "Launch") return date === start;
+  if (step === "Last chance") return date === end;
+  return date >= start && date <= end;
+}

@@ -7,7 +7,7 @@ import type { ServiceDeps } from "./common";
 import { tzOf } from "./views";
 
 const VIA = new Set(["web", "telegram", "ai", "autopilot", "system"]);
-const KINDS = new Set(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published"]);
+const KINDS = new Set(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned"]);
 
 export function toAudit(a: auditRepo.AuditRow, tz: string): AuditEvent {
   const what = (a.detail as { what?: unknown }).what;

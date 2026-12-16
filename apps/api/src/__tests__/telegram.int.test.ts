@@ -438,8 +438,8 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       for (const r of ["owner", "editor", "approver"] as Role[]) await link(t, r);
       h.tg.clear();
       const made = await t.as("editor").post("/v1/posts/generate-week", { date: "2026-04-13" });
-      expect(made.statusCode, made.body).toBe(200);
-      const n = made.json().length;
+      expect(made.statusCode, made.body).toBe(202);
+      const n = (made.json().result as { count: number }).count;
       expect(n).toBeGreaterThan(0);
       await expect.poll(() => lastText(t.chat.owner)).toMatch(new RegExp(`^🗓 ContentBee planned ${n === 1 ? "a new post" : `${n} new posts`} for the week of (April 13|13 April)\\.`)); // in the workspace's own date style
       expect(lastText(t.chat.owner)).toContain("Open the plan: http://app.test/app/calendar");

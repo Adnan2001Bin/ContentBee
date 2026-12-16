@@ -10,7 +10,7 @@ import { markets } from "@contentbee/shared/markets/registry";
 import { dayKey, formatCaptionDate, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { addDays } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
-import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, liveCampaigns, researchWeek, seasonOn, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct, researchWeek, seasonOn, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
 import type { ResearchFallback, ResearchLabel } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { runResearch, type ResearchFacts } from "./agents/research";
@@ -38,8 +38,12 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const cc = countryCode(region);
   const holidays = holidaysBetween(region, today, addDays(today, RESEARCH_DAYS_AHEAD)).map((h) => ({ id: h.id, name: h.name, date: h.date, idea: h.idea }));
   const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
-  // Products that may be promoted: not out of stock (unknown stock is fine), and not switched off for the AI.
-  const products = d.products.filter((p) => p.stock !== 0 && p.promote !== false).map((p) => p.name);
+  // Products that may be promoted: not out of stock (unknown stock is fine), and not switched off for the AI. (A5 fix)
+  // Out-of-season ones only when nothing else is (a summer dress in a northern December).
+  const seasonsHere = markets.seasonsFor(region.country);
+  const promo = d.products.filter((p) => p.stock !== 0 && p.promote !== false);
+  const inSeason = promo.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasonsHere));
+  const products = (inSeason.length ? inSeason : promo).map((p) => p.name);
   // (A4 fix) Campaigns running now or starting within CAMPAIGN_LOOKAHEAD_DAYS (status from their dates), not paused;
   // the offer one of them sets is the only offer research may use.
   const live = liveCampaigns(
@@ -49,7 +53,8 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   );
   const fmtLong = (date: string) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long" });
   const campaigns = live.map((c) => ({ name: c.name, goal: c.goal, when: c.start > today ? `starts ${fmtLong(c.start)}` : `until ${fmtLong(c.end)}` }));
-  const offer = campaignOffer(live);
+  // (A5 fix) Only explicit offers count, every one of them (in a fixed order).
+  const offers = campaignOffers(live);
   // (A4 fix) The season where the market is (the pack's region), and the calendar's holidays outside the look-ahead.
   const seasons = markets.seasonsFor(region.country);
   const season = seasonOn(today, seasons);
@@ -69,7 +74,8 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
     holidays,
     products,
     campaigns,
-    offer: offer?.text ?? null,
+    offer: offers.length ? offers.map((o) => o.text).join("; ") : null,
+    offers: offers.map((o) => o.text),
     lastMix,
     seasons,
     season,
@@ -92,7 +98,7 @@ async function saveDraft(s: ScopedTx, draft: ResearchDraft, meta: { by: "ai" | "
     searches: meta.searches,
     runId: meta.runId,
     sources: draft.sources,
-    findings: draft.findings.map((f) => ({ label: f.label, topic: f.topic, title: f.title, detail: f.detail, source: f.source, confidence: f.confidence, sources: f.sources ?? [], basis: f.basis ?? "" })),
+    findings: draft.findings.map((f) => ({ label: f.label, topic: f.topic, title: f.title, detail: f.detail, source: f.source, confidence: f.confidence, sources: f.sources ?? [], basis: f.basis ?? "", rejected: f.rejected ?? [] })),
     competitors: draft.competitors.map((c) => ({ name: c.name, handle: c.handle, postsPerWeek: c.postsPerWeek, formats: c.formats, themes: c.themes, followers: c.followers, engagementRate: c.engagementRate, label: c.label ?? "estimated", basis: c.basis ?? "", url: c.url ?? "" })),
     at: meta.at,
   });

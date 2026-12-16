@@ -18,8 +18,11 @@ import { autopilotFailedInApp, PostTextError, writePost } from "./post-text";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 import { RESEARCH_PROMPT_VERSION } from "./prompts/research";
 import { researchJob } from "./research-run";
+import { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
+import { fillRun, planWeekRun, proposeRun } from "./plan-run";
+import type { CampaignInput } from "@contentbee/shared/rules/posts";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run";
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -85,6 +88,22 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   "research.run": async (rt, run, progress) => {
     const out = await researchJob(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
     return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: RESEARCH_PROMPT_VERSION };
+  },
+  // A5: "Generate next week" with the strategy agent (the rule planner stands in when the AI can't; still a finished job).
+  "plan.week": async (rt, run, progress) => {
+    const { date } = run.input as { date: string };
+    const out = await planWeekRun({ db: rt.db, now: () => rt.clock.now(), rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, date, progress);
+    if (out.count) await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
+    return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: STRATEGY_PROMPT_VERSION };
+  },
+  // A5: a new campaign's proposal (nothing saved) or "Fill empty slots" of a saved one.
+  "plan.campaign": async (rt, run, progress) => {
+    const input = run.input as { mode: "propose"; campaign: CampaignInput } | { mode: "fill"; campaignId: string };
+    const deps = { db: rt.db, now: () => rt.clock.now(), rt, notifier: rt.notifier };
+    const ref = { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id };
+    const out = input.mode === "propose" ? await proposeRun(deps, ref, input.campaign, progress) : await fillRun(deps, ref, input.campaignId, progress);
+    if ("count" in out && out.count) await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
+    return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: STRATEGY_PROMPT_VERSION };
   },
 };
 

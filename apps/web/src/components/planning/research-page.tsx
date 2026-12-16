@@ -290,11 +290,13 @@ function WhySheet({ id, report, mult, fmtDate, eventCampaignName, onClose, onUse
   const top = id === "top" ? report?.top : null;
   const label = f?.label ?? top?.label ?? "ai";
   // (A4) Reports from the research agent carry checked sources and a basis; older ones a one-line source.
-  const checked: ResearchSource[] | undefined = f ? f.sources : top ? top.sources : undefined;
+  // (A5 fix) An AI suggestion shows no source as backing it (older reports may still carry one).
+  const raw: ResearchSource[] | undefined = f ? f.sources : top ? top.sources : undefined;
+  const checked = label === "ai" && raw ? [] : raw;
   const basis = f?.basis ?? top?.basis ?? "";
   const title = f?.title ?? (top ? (checked ? top.title : `Searches are up${mult ? ` ${mult}×` : ""}`) : "");
   const body = f?.detail ?? (top ? (checked ? top.ideas.length ? `Post ideas: ${top.ideas.join(", ")}.` : "" : `${top.title} We compared this week with the 8 weeks before.`) : "");
-  const sources = (f ? [f.source] : top ? [top.source] : []).filter(Boolean);
+  const sources = label === "ai" ? [] : (f ? [f.source] : top ? [top.source] : []).filter(Boolean);
   const used = f ? !!report?.inPlan?.[f.id] : false;
   const change = top
     ? eventCampaignName ? `Your campaign “${eventCampaignName}” already uses this. Adding the ideas puts posts in the coming days.` : "Adding the ideas puts posts in the coming days."

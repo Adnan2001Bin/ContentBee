@@ -187,6 +187,7 @@ export function CampaignDetail({ id }: { id: string }) {
                     <div key={s.post.id}>
                       <PostCard post={s.post} products={prods} when={fmt.when(s.post.scheduledAt)} onClick={() => router.push(`/app/studio/${s.post!.id}`)} aria-label={`${s.post.title}, ${fmt.when(s.post.scheduledAt)}`} />
                       {s.post.note && <p className="mt-1 rounded-sm bg-warn-tint px-2 py-1 text-xs text-warn-ink">{s.post.note}</p>}
+                      {s.post.plan?.why && s.post.status === "idea" && <p className="mt-1 px-1 text-xs text-muted-foreground"><span className="font-semibold text-ink-2">Why: </span>{s.post.plan.why}</p>}
                     </div>
                   ) : c.status === "finished" ? (
                     <div key={`done-${k}`} className="flex items-center gap-2 rounded-md bg-sunken p-2.5 text-sm"><CheckCircle2 className="size-4 text-ok" aria-hidden /><b>{g.step}</b><span className="text-muted-foreground">Published</span></div>

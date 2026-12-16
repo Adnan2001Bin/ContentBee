@@ -6,6 +6,7 @@ import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, Re
 import type { WorkspaceRegion } from "../markets/types";
 import { holidaysBetween } from "../markets/holidays";
 import { bestHour, daysBetween, mondayIndex, proposeSequence, type CampaignType, type ProposedPost } from "./campaign-plan";
+import { alignCampaignDates, stepWhy, weekWhy, PLAN_MAX_PER_DAY, type PostPlan } from "./strategy";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
 import { factContext, giveawayProblem, plannable } from "./facts";
@@ -105,7 +106,7 @@ export function combinedGrid(grids: Partial<Record<PlatformId, number[][]>>): nu
   return Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => all.reduce((s, g) => s + (g[d]?.[h] ?? 0), 0) / all.length));
 }
 
-export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null };
+export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null; plan?: PostPlan | null };
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
@@ -124,6 +125,7 @@ export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatf
     captions: Object.fromEntries(captionLanguages.map((l) => [l, ""])) as Captions,
     metrics: null,
     ...(p.giveaway ? { giveaway: p.giveaway } : {}),
+    ...(p.plan ? { plan: p.plan } : {}),
   };
 }
 
@@ -142,7 +144,7 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
   const made: IdeaSpec[] = [];
   days.forEach((d, idx) => {
     const taken = i.posts.filter((p) => p.scheduledAt.startsWith(d));
-    if (taken.length >= 2) return;
+    if (taken.length >= PLAN_MAX_PER_DAY) return;
     const at = `${d}T${pad(bestFreeHour(i.grid, d, hoursOn(taken, d)))}:00`;
     if (at < i.now) return;
     const product = stock.length ? stock[(idx + made.length) % stock.length] : null;
@@ -150,7 +152,7 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
     const title = product ? (pillar === "Styling" ? `3 ways to wear the ${product.name}` : `${product.name}: ${pillar.toLowerCase()} post`) : `${pillar} post`;
     // A3 fix: never an offer or a giveaway nobody set (a product's name could read like one).
     if (!plannable(title)) return;
-    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar });
+    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: weekWhy(pillar, product?.name ?? null), by: "rules" } });
   });
   return made;
 }
@@ -215,7 +217,18 @@ export const inStock = (ids: string[], products: Pick<Product, "id" | "name" | "
 /** The idea posts of a new campaign (the owner may have removed or reordered proposals). */
 export function campaignIdeas(input: CampaignInput, campaignId: string, plan: ProposedPost[]): IdeaSpec[] {
   const giveaway = campaignGiveaway(input);
-  return plan.map((p) => ({ title: p.title, at: `${p.date}T${pad(p.hour)}:00`, productId: p.productId, format: p.format, platforms: input.platforms, campaignId, step: p.step, pillar: "Campaign", ...(giveaway ? { giveaway } : {}) }));
+  return plan.map((p) => ({
+    title: p.title,
+    at: `${p.date}T${pad(p.hour)}:00`,
+    productId: p.productId,
+    format: p.format,
+    platforms: input.platforms,
+    campaignId,
+    step: p.step,
+    pillar: "Campaign",
+    ...(giveaway ? { giveaway } : {}),
+    ...(p.why ? { plan: { why: p.why.slice(0, 300), by: p.by ?? "rules", ...(p.fallback ? { fallback: p.fallback } : {}) } } : {}),
+  }));
 }
 
 /** "Fill empty slots with AI": an idea for every sequence slot that has no post yet. */
@@ -231,13 +244,24 @@ export function fillSlotIdeas(
   const plan = proposeSequence({ type: "Something else", name: c.name, start: c.start, end: c.end, products: inStock(c.productIds, products) }, grid);
   const used = new Map<string, number>();
   posts.forEach((p) => p.step && used.set(p.step, (used.get(p.step) ?? 0) + 1));
+  // (A5 fix) Each slot's date lines up with the campaign's dates (launch on the start date, last chance on the end date,
+  // teaser the day before). A teaser or launch whose day has passed stays empty (too late); a later step in the past
+  // moves to the next free day while the campaign still runs.
+  const dates = alignCampaignDates(c.sequence, c.start, c.end);
+  const taken = new Set<string>();
   const made: IdeaSpec[] = [];
   c.sequence.forEach((step, i) => {
     const left = used.get(step) ?? 0;
     if (left > 0) return void used.set(step, left - 1);
-    const span = daysBetween(c.start, c.end);
-    let date = addDays(c.start, c.sequence.length === 1 ? 0 : Math.round((i * (span - 1)) / (c.sequence.length - 1)));
-    if (date <= today) date = addDays(today, 1 + made.length);
+    let date = dates[i];
+    if (!date) return;
+    if (date <= today) {
+      if (step === "Teaser" || step === "Launch") return;
+      date = addDays(today, 1);
+      while (taken.has(date) && date < c.end) date = addDays(date, 1);
+      if (date > c.end) return;
+    }
+    taken.add(date);
     const product = plan[i % plan.length]?.productId ?? null;
     const name = products.find((p) => p.id === product)?.name ?? c.name;
     const title = step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`;
@@ -253,6 +277,7 @@ export function fillSlotIdeas(
       campaignId: c.id,
       step,
       pillar: "Campaign",
+      plan: { why: stepWhy(step, c.name, step === "Showcase" ? name : null), by: "rules" },
     });
   });
   return made;

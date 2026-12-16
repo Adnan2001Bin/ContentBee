@@ -1,22 +1,24 @@
-/* Planning (api.md §2.4): campaigns with the rule-based planner, "generate next week", and research with its plan items.
-   The planner is the shared stand-in (shared/rules/campaign-plan.ts, posts.ts) until its Phase 4 agent; research runs
-   the A4 research agent as a job (packages/ai research-run.ts), with the code-made simple version when the AI can't. */
+/* Planning (api.md §2.4): campaigns, "generate next week", and research with its plan items.
+   (A5) "Generate next week", a new campaign's proposal and "Fill empty slots" run the strategy agent as AI jobs
+   (packages/ai plan-run.ts); the rule planner (shared/rules/campaign-plan.ts, posts.ts) stands in when the AI is off
+   (an already finished job), over budget or failing. Research runs the A4 research agent as a job (research-run.ts),
+   with the code-made simple version when the AI can't. */
 import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
-import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, campaignStatusOn, findingOfferProblem, liveCampaigns, offerIdeaFits } from "@contentbee/shared/rules/research";
-import { campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, inStock, planWeek, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
-import { addDays, weekDates } from "@contentbee/shared/rules/region";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFits, offerIdeaFitsAny, type SetOffer } from "@contentbee/shared/rules/research";
+import { campaignGiveaway, campaignIdeas, campaignProblem, duplicateDates, inStock, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
+import { stepFitsDate } from "@contentbee/shared/rules/strategy";
+import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import type { Campaign, ContentItem, Giveaway, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
-import { finishedJob, researchSimple, startJob } from "@contentbee/ai";
+import type { Campaign, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
+import { fillRun, finishedJob, plannedInApp, planWeekRun, proposeRun, researchSimple, startJob, type JobView } from "@contentbee/ai";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
-import { regionFmt } from "@contentbee/shared/rules/region";
 import { tell } from "./telegram";
-import { createIdeas, enabledIds, here, one, planningGrid, slots, toWall, type Here } from "./posts";
+import { createIdeas, enabledIds, here, planningGrid, toWall, type Here } from "./posts";
 
 const CAMPAIGN_GONE = "That campaign no longer exists.";
 
@@ -70,13 +72,33 @@ async function checkCampaign(h: Here, input: CampaignInput) {
   return products;
 }
 
-/** The planner's proposal for a new campaign (nothing saved). */
-export function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput): Promise<ProposedPost[]> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    const h = await here(s, deps);
-    const products = await checkCampaign(h, input);
-    return proposeSequence({ ...input, products: inStock(input.productIds, products) }, await planningGrid(s));
-  });
+const planDeps = (deps: ServiceDeps) => ({ db: deps.db, now: () => deps.clock.now(), rt: deps.ai ?? null, notifier: deps.bot ?? null });
+
+/** (A5) A new campaign's plan by the strategy agent (nothing saved), as an AI job: the input is checked first (422
+ *  right away); AI off: the rule planner's plan as an already finished job. */
+export async function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput): Promise<JobView> {
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => checkCampaign(await here(s, deps), input));
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  const job = { mode: "propose", campaign: input };
+  if (!aiOn(deps)) return finishedJob({ db: deps.db, clock: deps.clock }, ref, "plan.campaign", job, await proposeRun(planDeps(deps), ref, input));
+  return startJob(deps.ai, ref, "plan.campaign", job, "propose");
+}
+
+/** (A5 fix) What's wrong with the plan a client sends back for a new campaign, or null. Code decides: each step on a
+ *  date that fits it (launch on the start date, last chance on the end date, teaser just before), not in the past, at
+ *  a planned hour; products of the campaign that aren't out of stock; no offer the campaign doesn't set. */
+export function proposalProblem(plan: ProposedPost[], input: CampaignInput, products: { id: string; stock: number | null }[], today: string): string | null {
+  // The campaign's own name and goal back its posts' words (A3's gate reads them the same way); nothing else does.
+  const offer = `${input.name} · ${input.goal}`;
+  const giveaway = campaignGiveaway(input);
+  for (const p of plan) {
+    if (p.date < today) return "The campaign can't start in the past.";
+    if (!stepFitsDate(p.step, p.date, input.start, input.end)) return `The ${p.step.toLowerCase()} post must be on a day that fits the campaign's dates.`;
+    if (p.hour < 6 || p.hour > 23) return "Pick a time between 06:00 and 23:00.";
+    if (p.productId && (!input.productIds.includes(p.productId) || products.find((x) => x.id === p.productId)?.stock === 0)) return "A post uses a product that isn't in this campaign or is out of stock.";
+    if (!plannable(p.title, { offers: offer, giveaway }) || (!giveaway && !offerIdeaFits(p.title, offer))) return ideaOfferProblem(p.title, { offers: offer, giveaway }) ?? "A post announces an offer this campaign doesn't set.";
+  }
+  return null;
 }
 
 /** The campaign as a draft with one idea post per slot, in one transaction. */
@@ -85,9 +107,11 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
   const camp = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const products = await checkCampaign(h, input);
-    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products) }, await planningGrid(s));
+    const today = h.nowWall.slice(0, 10);
+    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products), today }, await planningGrid(s));
     if (plan.some((p) => p.productId && !products.some((x) => x.id === p.productId))) throw new HttpError("invalid", "One of these products no longer exists.", { proposals: "unknown" });
-    if (plan.some((p) => p.date < h.nowWall.slice(0, 10))) throw new HttpError("invalid", "The campaign can't start in the past.", { proposals: "past" });
+    const problem = proposalProblem(plan, input, products, today);
+    if (problem) throw new HttpError("invalid", problem, { proposals: "invalid" });
     const c = await campaignsRepo.create(
       s,
       { name: input.name.trim(), status: "draft", startDate: input.start, endDate: input.end, goal: input.goal, platforms: input.platforms, sequence: plan.map((p) => p.step), coverProductId: input.productIds[0] },
@@ -95,6 +119,7 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
     );
     made = (await createIdeas(h, campaignIdeas(input, c.id, plan), ctx.member.id)).length;
     await audit(s, ctx, "campaign.created", `Created campaign “${c.name}” with ${plan.length} posts`, { type: "campaign", id: c.id });
+    await plannedInApp(s, { count: made, what: `for the campaign “${c.name}”`, link: `/app/campaigns/${c.id}`, exceptMemberId: ctx.member.id }, deps.clock.now());
     return campaignView(h, c.id);
   });
   tell(deps, ctx.workspaceId, { kind: "posts_planned", count: made, what: `for the campaign “${camp.name}”`, by: ctx.member.label, link: `/app/campaigns/${camp.id}`, exceptMemberId: ctx.member.id });
@@ -141,50 +166,27 @@ export function duplicateCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: stri
   });
 }
 
-/** "Fill empty slots with AI": an idea post for every slot without one. Answers how many were added. */
-export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
-  let name = "";
-  const n = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    const h = await here(s, deps);
-    const c = await campaignsRepo.get(s, id);
-    if (!c) throw new HttpError("not_found", CAMPAIGN_GONE);
-    const posts = await postsRepo.list(s, { campaignId: id });
-    const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, stock: p.stock }));
-    const ideas = fillSlotIdeas(
-      { id, name: c.name, start: c.startDate, end: c.endDate, sequence: c.sequence as SequenceStep[], platforms: c.platforms as PlatformId[], productIds: c.productIds },
-      posts.map((p) => ({ step: p.step as SequenceStep | null })),
-      products,
-      h.nowWall.slice(0, 10),
-      await planningGrid(s),
-      // A3 fix: new slots carry the giveaway the campaign's other posts have (a giveaway slot without one stays empty).
-      (posts.find((p) => p.giveaway)?.giveaway as Giveaway | null | undefined) ?? null,
-    );
-    await createIdeas(h, ideas, ctx.member.id);
-    await audit(s, {}, "campaign.filled", `Drafted ${ideas.length} posts for “${c.name}”`, { type: "campaign", id }, "ai");
-    name = c.name;
-    return ideas.length;
+/** (A5) "Fill empty slots with AI": the strategy agent drafts an idea post for every slot without one, as an AI job
+ *  (its result says how many were added). AI off: the rule planner's posts as an already finished job. */
+export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<JobView> {
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    if (!(await campaignsRepo.get(s, id))) throw new HttpError("not_found", CAMPAIGN_GONE);
   });
-  tell(deps, ctx.workspaceId, { kind: "posts_planned", count: n, what: `for the campaign “${name}”`, by: "ContentBee", link: `/app/campaigns/${id}`, exceptMemberId: ctx.member.id });
-  return n;
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  const job = { mode: "fill", campaignId: id };
+  if (!aiOn(deps)) return finishedJob({ db: deps.db, clock: deps.clock }, ref, "plan.campaign", job, await fillRun(planDeps(deps), ref, id));
+  return startJob(deps.ai, ref, "plan.campaign", job, `fill:${id}`);
 }
 
 /* ---------- the week planner ---------- */
 
-/** "Generate next week": idea posts at the best free hours of the week holding `date`. */
-export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<ContentItem[]> {
-  let week = "";
-  const out = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
-    const h = await here(s, deps);
-    const products = (await productsRepo.list(s)).map((p) => ({ id: p.id, name: p.name, stock: p.stock, promote: p.promote }));
-    const specs = planWeek({ date, weekStart: h.ws.region.weekStart, now: h.nowWall, posts: await slots(h), products, grid: await planningGrid(s) });
-    const made = await createIdeas(h, specs, ctx.member.id);
-    const first = weekDates(date, h.ws.region.weekStart)[0];
-    await audit(s, {}, "posts.planned", `Planned ${made.length} posts for the week of ${first}`, undefined, "ai");
-    week = regionFmt(h.ws.region, h.nowWall).date(`${first}T12:00`, { day: "numeric", month: "long" });
-    return Promise.all(made.map((r) => one(h, r)));
-  });
-  tell(deps, ctx.workspaceId, { kind: "posts_planned", count: out.length, what: `for the week of ${week}`, by: "ContentBee", link: "/app/calendar", exceptMemberId: ctx.member.id });
-  return out;
+/** (A5) "Generate next week": the strategy agent plans idea posts for the week holding `date`, as an AI job (its result
+ *  holds the new posts' ids). AI off: the rule planner's posts as an already finished job. The team gets the
+ *  "new posts planned" notice either way. */
+export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<JobView> {
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  if (!aiOn(deps)) return finishedJob({ db: deps.db, clock: deps.clock }, ref, "plan.week", { date }, await planWeekRun(planDeps(deps), ref, date));
+  return startJob(deps.ai, ref, "plan.week", { date }, `week:${date}`);
 }
 
 /* ---------- research ---------- */
@@ -243,15 +245,16 @@ export async function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx) {
 
 const OTHER_OFFER = "This idea is a different offer from the one you set. Set that offer in a campaign first.";
 
-/** (A4 fix) The offer the owner set through a campaign running now or starting soon (not paused), or null. */
-async function setOffer(h: Here): Promise<{ text: string; campaignId: string } | null> {
+/** (A4 fix) The offers the owner set through campaigns running now or starting soon (not paused). (A5 fix) Only
+ *  explicit offers count ("20% off coats", not "Holiday Sale"), all of them, in a fixed order. */
+async function setOffers(h: Here): Promise<SetOffer[]> {
   const today = h.nowWall.slice(0, 10);
   const live = liveCampaigns(
     (await campaignsRepo.list(h.s)).map((c) => ({ id: c.id, name: c.name, goal: c.goal, status: c.status, start: c.startDate, end: c.endDate, paused: c.paused })),
     today,
     addDays(today, CAMPAIGN_LOOKAHEAD_DAYS),
   );
-  return campaignOffer(live);
+  return campaignOffers(live);
 }
 
 /** Adds (or takes back) the idea post for a finding or an idea chip. Answers whether it is in the plan now. */
@@ -269,11 +272,13 @@ async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
   // (A4 fix) An offer the owner set in a live campaign backs ideas that use that offer (only it); the idea post joins
   // that campaign, so the writer gets the offer's facts.
-  const offer = await setOffer(h);
-  const problem = opts.finding ? findingOfferProblem(title, offer?.text ?? "") : (ideaOfferProblem(title, { offers: offer?.text ?? "" }) ?? (offerIdeaFits(title, offer?.text) ? null : OTHER_OFFER));
+  const offers = await setOffers(h);
+  const all = offers.map((o) => o.text).join(" · ");
+  const problem = opts.finding ? findingOfferProblem(title, all) : (ideaOfferProblem(title, { offers: all }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text)) ? null : OTHER_OFFER));
   if (problem) throw new HttpError("invalid", problem, { idea: "offer" });
   const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
-  const campaignId = offer && !opts.finding && isOfferText(title) ? offer.campaignId : null;
+  // The idea joins the campaign whose offer it uses (the first that backs it, in a fixed order).
+  const campaignId = !opts.finding && isOfferText(title) ? (offerForIdea(title, offers)?.campaignId ?? null) : null;
   const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research", ...(campaignId ? { campaignId } : {}) }], ctx.member.id);
   await researchRepo.addPlanItem(h.s, key, post.id);
   await audit(h.s, ctx, "research.planned", `Added “${title}” to the plan`, { type: "post", id: post.id });
@@ -304,8 +309,8 @@ export function addTopIdeas(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<numbe
     const h = await here(s, deps);
     const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
     const plan = await researchRepo.planItems(s);
-    const offer = (await setOffer(h))?.text ?? "";
-    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offer }) && offerIdeaFits(i, offer));
+    const offers = (await setOffers(h)).map((o) => o.text);
+    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · ") }) && offerIdeaFitsAny(i, offers));
     for (const i of todo) await togglePlan(h, ctx, `idea:${i}`, i);
     return todo.length;
   });

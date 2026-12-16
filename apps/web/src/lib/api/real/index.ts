@@ -16,6 +16,7 @@ import type {
   PublishJob, QualityCheck, ResearchReport, Role, SocialAccount, TelegramMessage, VideoProject, Workspace,
 } from "@contentbee/shared/types";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import type { PlanBy, PlanFallback } from "@contentbee/shared/rules/strategy";
 import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import type { NotifyPrefs, QuietHours } from "@contentbee/shared/rules/notify";
@@ -348,7 +349,13 @@ const posts: Posts = {
   remove: (id) => wcall<{ post: ContentItem; index: number }>("posts.remove", { params: { id } }),
   /** Undo: the server knows the removed post; the index is the mock's list position (the real list is by time). */
   restore: async (post) => seen(await wcall<ContentItem>("posts.restore", { params: { id: post.id }, body: {} })),
-  generateWeek: async (date) => seenAll(await wcall<ContentItem[]>("posts.generateWeek", { body: { date } })),
+  /** (A5) The strategy agent plans the week as a job: follow it, then read the new posts (same shape as the mock). */
+  generateWeek: async (date) => {
+    type Out = { by: PlanBy; fallback: PlanFallback | null; postIds: string[]; paused: boolean };
+    const out = await followJob<Out>(await wcall<AiJobView>("posts.generateWeek", { body: { date } }), "The AI is still planning. Check the calendar again in a minute.");
+    const posts = await Promise.all((out.postIds ?? []).map((id) => wcall<ContentItem>("posts.get", { params: { id } })));
+    return { posts: seenAll(posts), by: out.by, fallback: out.fallback ?? null, paused: !!out.paused };
+  },
   save: async (id, d) => seen(await wcall<ContentItem>("posts.save", { params: { id }, body: draftBody(d), headers: ifMatch(id) })),
   /** A refused submit still saved the draft: the error carries its new version. */
   submit: async (id, d) => {
@@ -390,14 +397,29 @@ const posts: Posts = {
   },
 };
 
+type AiJobView = Awaited<ReturnType<MockApi["ai"]["job"]>>;
+
+/** (A5) Follows an AI job to its end (once a second, like `posts.generate`) and gives its result. */
+async function followJob<T>(start: AiJobView, still: string): Promise<T> {
+  let job = start;
+  for (let i = 0; i < 120 && (job.status === "queued" || job.status === "running"); i++) {
+    await new Promise((r) => setTimeout(r, i < 5 ? 400 : 1000));
+    job = await wcall<AiJobView>("ai.job", { params: { id: job.id } });
+  }
+  if (job.status !== "done") throw new ApiError(job.error ?? still, job.status === "failed" ? "invalid" : "network");
+  return job.result as T;
+}
+
 const campaigns: MockApi["campaigns"] = {
   list: () => wcall<Campaign[]>("campaigns.list"),
   get: (id) => wcall<Campaign>("campaigns.get", { params: { id } }),
-  propose: (input) => wcall<ProposedPost[]>("campaigns.propose", { body: input }),
+  /** (A5) The strategy agent's plan for a new campaign, as a job (nothing saved). */
+  propose: async (input) => (await followJob<{ proposals: ProposedPost[] }>(await wcall<AiJobView>("campaigns.propose", { body: input }), "The AI is still planning. Try again in a minute.")).proposals,
   create: (input, proposals) => wcall<Campaign>("campaigns.create", { body: { ...input, ...(proposals?.length ? { proposals } : {}) } }),
   update: (id, patch) => wcall<Campaign>("campaigns.update", { params: { id }, body: patch }),
   duplicate: (id) => wcall<Campaign>("campaigns.duplicate", { params: { id }, body: {} }),
-  fillSlots: (id) => wcall<number>("campaigns.fillSlots", { params: { id }, body: {} }),
+  /** (A5) "Fill empty slots" by the strategy agent, as a job: how many posts were added. */
+  fillSlots: async (id) => (await followJob<{ count: number }>(await wcall<AiJobView>("campaigns.fillSlots", { params: { id }, body: {} }), "The AI is still writing. Check the campaign again in a minute.")).count,
 };
 
 const research: MockApi["research"] = {

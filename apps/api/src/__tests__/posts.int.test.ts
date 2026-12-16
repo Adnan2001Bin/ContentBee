@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auditRepo, postsRepo, runSeed, schema, DEMO, SEED_SIGN_IN, withWorkspace } from "@contentbee/db";
 import { makeProduct } from "@contentbee/db/testing";
 import {
-  AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
+  AiJobSchema, AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
 } from "@contentbee/shared/contract";
 import * as F from "@contentbee/shared/fixtures";
 import { Agent, makeHarness, onboardingDraft, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
@@ -110,11 +110,18 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
     });
 
     it("the week planner fills the week with ideas at free hours, never in the past", async () => {
-      const made = (await demo.post("/v1/posts/generate-week", { date: "2026-04-13" })).json().map((p: unknown) => ContentItemSchema.parse(p));
-      expect(made.length).toBeGreaterThan(0);
-      for (const p of made) {
+      // (A5) A job; with the AI off it is already done with the rule planner's posts, and says so.
+      const res = await demo.post("/v1/posts/generate-week", { date: "2026-04-13" });
+      expect(res.statusCode, res.body).toBe(202);
+      const job = AiJobSchema.parse(res.json());
+      expect(job).toMatchObject({ task: "plan.week", status: "done", result: { by: "rules", fallback: "off" } });
+      const ids = (job.result as { postIds: string[] }).postIds;
+      expect(ids.length).toBeGreaterThan(0);
+      for (const id of ids) {
+        const p = ContentItemSchema.parse((await demo.get(`/v1/posts/${id}`)).json());
         expect(p.status).toBe("idea");
         expect(p.scheduledAt > F.DEMO_NOW).toBe(true);
+        expect(p.plan).toMatchObject({ by: "rules", fallback: "off", why: expect.any(String) });
       }
       expect((await audits(DEMO.workspaceId))[0]).toMatch(/^Planned \d+ posts for the week of/);
     });
@@ -272,7 +279,12 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       const a = t.as("editor");
       const prods = [await makeProduct(h.db.db, t.ws.id, { name: "Linen Dress" }), await makeProduct(h.db.db, t.ws.id, { name: "Silk Scarf" })];
       const input = { type: "Sale", name: "Spring Sale", goal: "Clear stock", start: "2026-04-10", end: "2026-04-16", productIds: prods.map((p) => p.id), platforms: ["facebook", "instagram"] };
-      const plan = ProposedPostSchema.array().parse((await a.post("/v1/campaigns/propose", input)).json());
+      const proposed = AiJobSchema.parse((await a.post("/v1/campaigns/propose", input)).json());
+      expect(proposed).toMatchObject({ task: "plan.campaign", status: "done" });
+      const plan = ProposedPostSchema.array().parse((proposed.result as { proposals: unknown }).proposals);
+      // (A5 fix) The steps line up with the campaign's dates.
+      expect(plan.find((p) => p.step === "Launch")?.date).toBe("2026-04-10");
+      expect(plan.find((p) => p.step === "Last chance")?.date).toBe("2026-04-16");
       expect(plan.length).toBeGreaterThan(2);
       expect((await a.get("/v1/campaigns")).json()).toEqual([]);
 
@@ -292,8 +304,13 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       expect(copy).toMatchObject({ name: "Spring Sale (copy)", status: "draft", start: "2026-04-10", productIds: c.productIds });
 
       await a.del(`/v1/posts/${posts[1].id}`);
-      expect((await a.post(`/v1/campaigns/${c.id}/fill-slots`)).json()).toBe(1);
-      expect((await a.post(`/v1/campaigns/${c.id}/fill-slots`)).json()).toBe(0);
+      const filled = async () => (AiJobSchema.parse((await a.post(`/v1/campaigns/${c.id}/fill-slots`)).json()).result as { count: number }).count;
+      expect(await filled()).toBe(1);
+      expect(await filled()).toBe(0);
+      expect((await a.post("/v1/campaigns/00000000-0000-7000-8000-000000000000/fill-slots")).statusCode).toBe(404);
+      // (A5 fix) A plan sent back with a launch off the start date is refused.
+      const moved = plan.map((p) => (p.step === "Launch" ? { ...p, date: "2026-04-12" } : p));
+      expect((await a.post("/v1/campaigns", { ...input, proposals: moved })).statusCode).toBe(422);
       expect((await t.as("viewer").post(`/v1/campaigns/${c.id}/fill-slots`)).statusCode).toBe(403);
     });
   });

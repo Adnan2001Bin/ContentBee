@@ -9,7 +9,7 @@ import { researchInput, searchBrief, ResearchAnswerSchema } from "../prompts/res
 import { fakeHandlers } from "../runtime";
 import { callSearch, cleanResults, FakeSearch, fakeResults, RecordedSearch, recordedPages } from "../search";
 import { publishedDate, safePageFetcher, toPage } from "../web";
-import { RESEARCH_PAGE_CHECKS } from "@contentbee/shared/rules/research";
+import { RESEARCH_PAGE_CHECKS, UNCONFIRMED_BASIS } from "@contentbee/shared/rules/research";
 import { researchDue, weekStartInstant } from "../research-run";
 import { AiError, type Usage } from "../types";
 
@@ -69,12 +69,8 @@ describe("the research agent on FakeLlm + FakeSearch", () => {
     expect(s1.label).toBe("verified");
     expect(s1.sources?.[0]).toMatchObject({ kind: "web", url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: "Searches for linen dresses rose 40% in the last four weeks.", check: "found" });
     expect(s1.basis).toBe("Quoted from trends.example.org: we opened the page and found these words, with the figure, on it.");
-    // S2's "quote" is not on the live page: lowered to ESTIMATED; no quote shown; the basis says so.
-    const s2 = d.findings.find((f) => f.title.startsWith("Gift guides are up 75%"))!;
-    expect(s2.label).toBe("estimated");
-    expect(s2.sources?.[0]).toMatchObject({ check: "not_found" });
-    expect(s2.sources?.[0].quote).toBeUndefined();
-    expect(s2.basis).toMatch(/couldn't find the quoted words/);
+    // (A5 fix) S2's "quote" is not on the live page and the finding states a figure on it: dropped.
+    expect(d.findings.some((f) => f.title.startsWith("Gift guides are up 75%"))).toBe(false);
     // (A4 fix) A summer trend in a northern December and a finding the model says doesn't fit the business are dropped.
     expect(d.findings.some((f) => /Summer beach|Nail art/.test(f.title))).toBe(false);
     // Own verified result and a holiday of the calendar: VERIFIED; no evidence: AI SUGGESTION though "verified" was proposed.
@@ -96,6 +92,31 @@ describe("the research agent on FakeLlm + FakeSearch", () => {
     expect(d.competitors).toEqual([]);
     expect(d.findings.every((f) => f.label === "ai")).toBe(true);
     expect(d.top.label).toBe("ai");
+  });
+
+  it("(A5 fix) a quote its page didn't hold: an AI SUGGESTION with no source (the quote kept for audit), or dropped when it states a figure", () => {
+    const url = "https://news.example.com/velvet";
+    const results = [{ id: "S1", url, title: "Velvet", date: null, text: "Velvet is everywhere this winter." }];
+    const pages = [{ url, text: "A page about something else entirely.", published: null }];
+    const f = (title: string, detail = "Show it in daylight.") => ({ topic: "Trends" as const, title, detail, evidence: [{ ref: "S1", quote: "Velvet is everywhere this winter.", attributedTo: "" }], label: "verified" as const, fitsBusiness: true, fitsSeason: true });
+    const a = { top: { title: "Gifts", ideas: [], evidence: [], label: "ai" as const }, findings: [f("Velvet is everywhere this winter"), f("Velvet searches rose 60%")], competitors: [], mix: [] };
+    const d = toDraft(a, { results, pages, insights: [], holidays: [], f: FACTS });
+    expect(d.findings).toHaveLength(1);
+    const [v] = d.findings;
+    expect(v).toMatchObject({ label: "ai", sources: [], source: "AI suggestion", basis: UNCONFIRMED_BASIS, rejected: [{ url, quote: "Velvet is everywhere this winter." }] });
+  });
+
+  it("(A5 fix) without evidence, research never says how customers behave", () => {
+    const x = (topic: "Trends" | "Audience", title: string, detail: string) => ({ topic, title, detail, evidence: [], label: "ai" as const, fitsBusiness: true, fitsSeason: true });
+    const a = {
+      top: { title: "Gifts", ideas: [], evidence: [], label: "ai" as const },
+      findings: [x("Audience", "Evening posts work best", "Post after dinner."), x("Trends", "Your customers love reels", "Short reels."), x("Trends", "Cosy knits are in", "Your shoppers want layers. Show knits layered over shirts.")],
+      competitors: [],
+      mix: [],
+    };
+    const d = toDraft(a, { results: [], insights: [], holidays: [], f: FACTS });
+    expect(d.findings.map((f) => f.title)).toEqual(["Cosy knits are in"]);
+    expect(d.findings[0].detail).toBe("Show knits layered over shirts.");
   });
 
   it("an offer finding is kept only when the business set an offer", () => {
@@ -317,6 +338,13 @@ describe("(A4 fix) the page reader: published date, whole text for the check, re
     expect(publishedDate('<p>Posted <time datetime="2026-10-01">Oct 1</time></p>', now)).toBe("2026-10-01");
     expect(publishedDate('<time datetime="2031-01-01">later</time>', now)).toBeNull();
     expect(publishedDate("<p>No date</p>", now)).toBeNull();
+    // (A5 fix) The date a client-rendered page keeps elsewhere: JSON-LD's upload date, other meta names, a visible line.
+    expect(publishedDate('<script type="application/ld+json">{"uploadDate":"2026-11-20"}</script>', now)).toBe("2026-11-20");
+    expect(publishedDate('<meta name="parsely-pub-date" content="2026-11-19T07:00:00Z">', now)).toBe("2026-11-19");
+    expect(publishedDate("<div>Published on December 3, 2026 by A. Writer</div>", now)).toBe("2026-12-03");
+    expect(publishedDate("<span>Posted: 4 Nov 2026</span>", now)).toBe("2026-11-04");
+    expect(publishedDate("<span>Last updated 2026-12-01</span>", now)).toBeNull();
+    expect(publishedDate("<span>Published on December 3, 2031</span>", now)).toBeNull();
     expect(toPage("u", "<title>T</title><p>Don&rsquo;t miss &#x201C;this&#x201D; &amp; that</p>").text).toBe("Don’t miss “this” & that");
   });
 

@@ -29,3 +29,6 @@ export { callSearch, cleanResults, type SearchProvider, type SearchRequest, type
 export { RESEARCH_PROMPT_VERSION } from "./prompts/research";
 export { runResearch as runResearchAgent, toDraft, handleOf, type ResearchFacts, type ResearchRun } from "./agents/research";
 export { loadResearch, researchFallback, researchSimple, researchJob, researchSweep, researchSweepOff, researchDue, weekStartInstant, RESEARCH_HOUR, RESEARCH_DAYS_AHEAD, type ResearchOutcome } from "./research-run";
+export { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
+export { planWeekAi, planCampaignAi, toWeekPlan, toCampaignPlan, cleanWhy, fitFormat, topicOk, type StrategyFacts, type WeekFacts, type CampaignFacts } from "./agents/strategy";
+export { loadStrategy, insertIdeas, plannedInApp, planWeekRun, proposeRun, fillRun, type PlanDeps, type PlanRef, type WeekOutcome, type ProposeOutcome, type FillOutcome } from "./plan-run";

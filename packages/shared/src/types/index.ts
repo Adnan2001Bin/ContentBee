@@ -7,6 +7,7 @@ import type { BrandColor } from "../rules/brand-colors";
 import type { Availability, ProductAi } from "../rules/product-ai";
 import type { PostAi } from "../rules/captions";
 import type { PostReview } from "../rules/review";
+import type { PostPlan } from "../rules/strategy";
 
 export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
 export type DateOnly = string; // "YYYY-MM-DD"
@@ -227,6 +228,8 @@ export type ContentItem = {
   review?: PostReview;
   /** (A3 fix) The giveaway the owner set for this post: only then may a caption announce a giveaway. */
   giveaway?: Giveaway | null;
+  /** (A5) Why the planner planned this post, and who planned it (the strategy agent or the rule planner). */
+  plan?: PostPlan | null;
 };
 
 /** A giveaway the owner set (A3 browser-test fix, DECISIONS 2026-12-16): the prize, how people enter and the last day.
@@ -322,7 +325,8 @@ export type AutomationRules = {
 
 export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot" | "system"; what: string };
 
-export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published";
+/** (A5) `posts_planned`: the strategy agent (or the rule planner standing in) planned new idea posts. */
+export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned";
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
 
 /* ---------- video ---------- */

@@ -106,11 +106,11 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
 | `campaigns.list()` / `get(id)` | `GET /v1/campaigns` / `GET /v1/campaigns/:id` | any | derived counts; (A4 fix) `status` from the dates (`campaignStatusOn`: draft before the start, active to the end, then finished) |
-| `campaigns.propose(input)` | `POST /v1/campaigns/propose` | edit | pure planner (`campaign-plan.ts`), nothing saved |
-| `campaigns.create(input, proposals?)` | `POST /v1/campaigns` | edit | creates the campaign + idea posts in one transaction |
+| `campaigns.propose(input)` | `POST /v1/campaigns/propose` | edit | (A5) `202` + `AiJob` `plan.campaign` (mode propose): the strategy agent fills the slots code laid out; result `{by, fallback, proposals}`; nothing saved; AI off → finished job with the rule planner's plan |
+| `campaigns.create(input, proposals?)` | `POST /v1/campaigns` | edit | creates the campaign + idea posts in one transaction; (A5) a sent-back plan is checked by code: steps on dates that fit the campaign (`stepFitsDate`), the campaign's own products not out of stock, no offer the name and goal don't set (422) |
 | `campaigns.update(id, patch)` | `PATCH /v1/campaigns/:id` | edit | `paused` holds the campaign's posts |
 | `campaigns.duplicate(id)` | `POST /v1/campaigns/:id/duplicate` | edit | |
-| `campaigns.fillSlots(id)` | `POST /v1/campaigns/:id/fill-slots` | edit | |
+| `campaigns.fillSlots(id)` | `POST /v1/campaigns/:id/fill-slots` | edit | (A5) `202` + `AiJob` `plan.campaign` (mode fill); result `{by, fallback, postIds, count}`; 404 right away for an unknown campaign |
 | `research.get()` | `GET /v1/research` | any | events from the market pack's holiday rules, linked to a campaign whose name holds the event's name |
 | `research.run()` | `POST /v1/research/run` | edit | A4: `202` + `AiJob` (`research.run`; a repeat while it runs returns it; 6/min; `plan_limit` on a cap); AI off → an already finished job with the simple version. The client follows `ai.job`, then reads `research.get` |
 | `research.toggleFinding(id)` / `toggleIdea(idea)` / `addTopIdeas()` | `POST /v1/research/findings/:id/plan` / `POST /v1/research/ideas/plan` `{idea}` / `POST /v1/research/top-ideas` | edit | toggle → `boolean` (in plan now); creates the idea post or removes it if still an idea; top-ideas → how many were added |
@@ -119,7 +119,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.counts()` | `GET /v1/posts/counts` | any | sidebar badges |
 | `posts.reschedule(id, at)` | `POST /v1/posts/:id/reschedule` | edit | `invalid` for the past; `conflict` for a published/publishing post (the state machine) |
 | `posts.remove(id)` / `restore(post, index)` | `DELETE /v1/posts/:id` → `{post,index}` / `POST /v1/posts/:id/restore` | edit | soft delete (Undo, a second Undo is harmless); `conflict` for published/publishing |
-| `posts.generateWeek(date)` | `POST /v1/posts/generate-week` `{date}` | edit | idea posts from the planner; usage counted |
+| `posts.generateWeek(date)` | `POST /v1/posts/generate-week` `{date}` | edit | (A5) `202` + `AiJob` `plan.week`: idea posts from the strategy agent (rule planner when off/capped/failing); result `{by, fallback, postIds, count, paused}`; each post carries `plan {why, by, fallback?}`; usage metered |
 
 ### 2.5 Studio (B6)
 | Mock call | Endpoint | Role | Notes |

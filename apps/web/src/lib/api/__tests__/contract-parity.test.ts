@@ -112,7 +112,7 @@ describe("mock ↔ contract parity (B6 posts, planning, automation)", () => {
     ApproveManyOutSchema.parse(await mockApi.posts.approveMany(review.map((p) => p.id)));
     const made = ContentItemSchema.parse(await mockApi.posts.create({ start: "blank" }));
     ContentItemSchema.parse(await mockApi.posts.save(made.id, { title: "Hello", platforms: made.platforms, versions: {}, scheduledAt: made.scheduledAt }));
-    ContentItemSchema.array().parse(await mockApi.posts.generateWeek(made.scheduledAt.slice(0, 10)));
+    ContentItemSchema.array().parse((await mockApi.posts.generateWeek(made.scheduledAt.slice(0, 10))).posts);
     // A2: Write it (the stand-in's options) and swapping an option, in the server's shape.
     const idea = posts.find((p) => p.status === "idea" && p.productId)!;
     const written = ContentItemSchema.parse(await mockApi.posts.generate(idea.id));

@@ -2,7 +2,7 @@
    mock API (and later by the backend's planner) so the "new campaign" drawer and the saved slots always agree. */
 import type { Format } from "../platforms/types";
 import type { SequenceStep } from "../types";
-import { addDays } from "./region";
+import { alignCampaignDates, stepWhy, type PlanBy, type PlanFallback } from "./strategy";
 
 export const CAMPAIGN_TYPES = ["Sale", "New arrivals", "Holiday", "Giveaway", "Restock", "Something else"] as const;
 export type CampaignType = (typeof CAMPAIGN_TYPES)[number];
@@ -60,34 +60,62 @@ export type PlanInput = {
   end: string;
   /** Products in stock, in the owner's order. */
   products: { id: string; name: string }[];
+  /** (A5 fix) Today: no post before it (a teaser whose day has passed is left out). */
+  today?: string;
 };
 
-export type ProposedPost = { step: SequenceStep; date: string; hour: number; productId: string | null; title: string; format: Format };
+/** A slot of a campaign's plan. `why` (A5): why this post (the strategy agent's reason, or the rule planner's); `by`:
+ *  who planned it; `fallback`: why the rule planner stood in for the AI. */
+export type ProposedPost = { step: SequenceStep; date: string; hour: number; productId: string | null; title: string; format: Format; why?: string; by?: PlanBy; fallback?: PlanFallback | null };
 
-/** The posts a new campaign gets: the type's sequence, trimmed to one post a day, spread evenly over the dates at each day's best hour. */
-export function proposeSequence(input: PlanInput, bestTime?: number[][]): ProposedPost[] {
-  const days = Math.max(1, daysBetween(input.start, input.end));
-  const steps = [...TEMPLATES[input.type]];
+/** The best free hour of a day (08–22) for a plan, given the hours its other posts on that day already took. */
+function freeHour(grid: number[][] | undefined, date: string, taken: number[]): number {
+  const best = bestHour(grid, date);
+  if (!taken.includes(best)) return best;
+  const row = grid?.[mondayIndex(date)] ?? [];
+  const hours = Array.from({ length: 15 }, (_, i) => i + 8).filter((h) => !taken.includes(h));
+  return hours.sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0) || Math.abs(a - best) - Math.abs(b - best))[0] ?? best;
+}
+
+/** The type's steps for a campaign of `days` days: shorter campaigns drop middle posts (one post a day). */
+export function stepsFor(type: CampaignType, days: number): SequenceStep[] {
+  const steps = [...TEMPLATES[type]];
   while (steps.length > days && steps.length > 2) {
     // drop from the middle so the first and last steps stay
     steps.splice(Math.floor(steps.length / 2), 1);
   }
-  const n = steps.length;
+  return steps;
+}
+
+/** The posts a new campaign gets: the type's sequence, trimmed to one post a day, lined up with the dates (A5 fix: the
+ *  teaser the day before the start, the launch on the start date, the last chance on the end date, the rest in between)
+ *  at each day's best free hour. Each slot says why (the rule planner's reason). */
+export function proposeSequence(input: PlanInput, bestTime?: number[][]): ProposedPost[] {
+  const days = Math.max(1, daysBetween(input.start, input.end));
+  const steps = stepsFor(input.type, days);
+  const dates = alignCampaignDates(steps, input.start, input.end, input.today);
+  const taken = new Map<string, number[]>();
   let showcase = 0;
-  return steps.map((step, i) => {
-    const offset = n === 1 ? 0 : Math.round((i * (days - 1)) / (n - 1));
-    const date = addDays(input.start, offset);
+  const out: ProposedPost[] = [];
+  steps.forEach((step, i) => {
+    const date = dates[i];
+    if (!date) return;
     const product = input.products.length ? input.products[(step === "Showcase" ? showcase++ : i) % input.products.length] : null;
     const formats = FORMAT_FOR[step];
-    return {
+    const hour = freeHour(bestTime, date, taken.get(date) ?? []);
+    taken.set(date, [...(taken.get(date) ?? []), hour]);
+    out.push({
       step,
       date,
-      hour: bestHour(bestTime, date),
+      hour,
       productId: product?.id ?? null,
       title: TITLE_FOR[step](input.name, product?.name ?? input.name),
       format: formats[i % formats.length],
-    };
+      why: stepWhy(step, input.name, step === "Showcase" ? (product?.name ?? null) : null),
+      by: "rules",
+    });
   });
+  return out;
 }
 
 /** Matches a campaign's posts to its sequence slots, in order; posts beyond the sequence are extra slots. */

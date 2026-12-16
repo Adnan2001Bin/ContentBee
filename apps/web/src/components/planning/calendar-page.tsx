@@ -24,6 +24,7 @@ import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWor
 import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { postArt as postArtSrc } from "@/lib/product-art";
 import { addDays, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
+import { planFallbackText } from "@contentbee/shared/rules/strategy";
 import { useMediaQuery } from "@/lib/use-media";
 import { holidaysBetween, type Holiday } from "@contentbee/shared/markets/holidays";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -412,13 +413,17 @@ function GenerateDialog({ date, fmt, onClose }: { date: string | null; fmt: Regi
   const qc = useQueryClient();
   const ws = useWorkspace();
   const langs = (ws.data?.languages.captions ?? []).map((c) => (languages.has(c) ? languages.get(c).name : c));
-  const steps = ["Reading this week’s research", "Checking stock", "Planning the posts", `Writing captions in ${new Intl.ListFormat("en", { type: "conjunction" }).format(langs.length ? langs : ["your languages"])}`, "Picking the best times"];
+  const steps = ["Reading this week’s research", "Checking stock and campaigns", "Planning the posts", `Making post ideas for ${new Intl.ListFormat("en", { type: "conjunction" }).format(langs.length ? langs : ["your languages"])}`, "Picking the best times"];
   const step = useSteps(steps.length, 700, !!date);
   const gen = useMutation({
     mutationFn: (d: string) => api.posts.generateWeek(d),
-    onSuccess: (made) => {
+    onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["posts"] });
-      toast(made.length ? `The week is planned: ${made.length} post ideas for you to review` : "That week already has posts planned", { icon: <Sparkles className="size-4" /> });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      const n = r.posts.length;
+      // (A5) Say who planned it: the AI, or the simple plan standing in (and why); a paused workspace plans nothing.
+      const how = r.by === "rules" && r.fallback ? ` ${planFallbackText(r.fallback)}` : "";
+      toast(n ? `The week is planned: ${n} post ideas for you to review.${how}` : r.paused ? "Posting is paused, so no posts were planned for that week." : "That week already has posts planned", { icon: <Sparkles className="size-4" /> });
       onClose(true);
     },
     onError: (e) => { toast.error(e.message); onClose(false); },

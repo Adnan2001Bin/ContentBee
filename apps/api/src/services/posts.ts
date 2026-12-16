@@ -6,15 +6,16 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import {
-  combinedGrid, ideaFields, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
+  combinedGrid, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
 import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
 import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, insertIdeas, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
+import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -98,6 +99,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(r.ai ? { ai: r.ai as PostAi } : {}),
     ...(q?.review ? { review: q.review as PostReview } : {}),
     ...(r.giveaway ? { giveaway: r.giveaway as Giveaway } : {}),
+    ...(r.plan ? { plan: r.plan as PostPlan } : {}),
   };
 }
 
@@ -115,20 +117,9 @@ function move(r: Pick<PostRow, "status">, event: PostEvent): PostStatus {
 }
 
 /** New idea posts (planner, research, campaigns): one version row per platform with empty captions. */
-export async function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
-  const enabled = enabledIds();
-  const out: PostRow[] = [];
-  for (const spec of specs) {
-    const f = ideaFields(spec, h.ws.languages.captions, enabled);
-    out.push(
-      await postsRepo.create(
-        h.s,
-        { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: toInstant(h, f.scheduledAt), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}) },
-        f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
-      ),
-    );
-  }
-  return out;
+export function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
+  // (A5) One way to make planned posts: the AI layer's, which the strategy agent's jobs use too.
+  return insertIdeas(h.s, { tz: h.tz, captionLanguages: h.ws.languages.captions }, specs, createdBy);
 }
 
 /* ---------- reads ---------- */

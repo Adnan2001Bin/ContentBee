@@ -1,13 +1,17 @@
 /* The facts the text engine and the quality gate read about one post (A2/A3): the post, its product and campaign, the
    brain block; and how an AI failure maps to the simple version's reason. Read inside withWorkspace. */
-import { campaignsRepo, postsRepo, productsRepo, type ScopedTx } from "@contentbee/db";
+import { campaignsRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { markets } from "@contentbee/shared/markets/registry";
+import { dayKey } from "@contentbee/shared/rules/format";
+import { regionOfStored } from "@contentbee/shared/rules/region-guess";
+import { offSeasonWords } from "@contentbee/shared/rules/research";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import type { Giveaway, PostStatus } from "@contentbee/shared/types";
 import { giveawaySet } from "@contentbee/shared/rules/facts";
-import type { PostFacts, TextProduct } from "./agents/text";
+import { tagInSeason, type PostFacts, type TextProduct } from "./agents/text";
 import { loadBrain } from "./brain";
 import { AiError } from "./types";
 
@@ -42,6 +46,13 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
   const campaign = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
   const langs = [...new Set([d.defaultLanguage, ...d.captionLanguages].filter(Boolean))];
   const enabled = enabledIds();
+  // (A5 fix) The post's season: brand hashtags about another season (or only out-of-season products) are left out.
+  const w = await workspacesRepo.getCurrent(s);
+  const region = w ? regionOfStored(w, markets.regions()) : null;
+  const seasons = region ? markets.seasonsFor(region.country) : null;
+  const date = region ? dayKey(r.scheduledAt ?? new Date(), region.timezone) : null;
+  const season = date && seasons ? { date, seasons, offWords: [...offSeasonWords((await productsRepo.list(s)).map((p) => ({ name: p.name, tags: p.tags, category: p.category })), date, seasons)] } : null;
+  const fits = tagInSeason({ season });
   return {
     facts: {
       title: r.title,
@@ -52,7 +63,8 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
       product: product ? toTextProduct(product) : null,
       region: { currency: d.currency, locale: d.locale },
       banned: d.banned,
-      brandHashtags: d.hashtags,
+      brandHashtags: d.hashtags.filter(fits),
+      season,
       cta: d.ctas[0] ?? "",
       ctas: d.ctas,
       audience: d.audience,

@@ -54,7 +54,7 @@ export type NewReport = {
   searches: number;
   runId: string | null;
   sources: unknown;
-  findings: { label: string; topic: string; title: string; detail: string; source: string; confidence: string; sources: unknown; basis: string }[];
+  findings: { label: string; topic: string; title: string; detail: string; source: string; confidence: string; sources: unknown; basis: string; rejected?: unknown }[];
   competitors: { name: string; handle: string; postsPerWeek: number; formats: string; themes: string; followers: number; engagementRate: number; label: string; basis: string; url: string }[];
   at: Date;
 };

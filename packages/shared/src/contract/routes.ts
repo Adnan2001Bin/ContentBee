@@ -88,7 +88,6 @@ import {
   PostCountsSchema,
   PostDraftSchema,
   PostFilterQuerySchema,
-  ProposedPostSchema,
   QualityCheckSchema,
   RejectInputSchema,
   RemovePostOutSchema,
@@ -292,7 +291,9 @@ export const postRoutes = [
   defineRoute({ id: "posts.remove", area: "posts", method: "DELETE", path: "/v1/posts/:id", access: "edit", out: RemovePostOutSchema, errors: [...POST_GONE, "conflict"] }),
   defineRoute({ id: "posts.restore", area: "posts", method: "POST", path: "/v1/posts/:id/restore", access: "edit", out: ContentItemSchema, errors: [...POST_GONE] }),
   /** Idea posts for the week holding `date` (planner stand-in). */
-  defineRoute({ id: "posts.generateWeek", area: "posts", method: "POST", path: "/v1/posts/generate-week", access: "edit", in: GenerateWeekInputSchema, out: z.array(ContentItemSchema), errors: [...U, "invalid"] }),
+  /** (A5) The strategy agent plans the week as an AI job (202 + the job; its result holds the new posts' ids, who
+   *  planned them and why the rule planner stood in). AI off: the rule planner's plan as an already finished job. */
+  defineRoute({ id: "posts.generateWeek", area: "posts", method: "POST", path: "/v1/posts/generate-week", access: "edit", in: GenerateWeekInputSchema, accepted: true, out: AiJobSchema, errors: [...U, "invalid", "plan_limit", "rate_limited"], limit: { max: 6, window: "1 minute" } }),
   /** AI rewrite chips and Translate (A2: the text engine; the rule-based stand-in when the AI is off, over budget or
    *  down). Synchronous, 20 s at most. */
   defineRoute({ id: "posts.rewrite", area: "posts", method: "POST", path: "/v1/posts/rewrite", access: "edit", in: RewriteInputSchema, out: RewriteResultSchema, errors: [...U, "invalid", "not_found"] }),
@@ -312,13 +313,15 @@ export const campaignRoutes = [
   defineRoute({ id: "campaigns.list", area: "campaigns", method: "GET", path: "/v1/campaigns", access: "member", out: z.array(CampaignSchema), errors: [...U] }),
   defineRoute({ id: "campaigns.get", area: "campaigns", method: "GET", path: "/v1/campaigns/:id", access: "member", out: CampaignSchema, errors: [...U, "not_found"] }),
   /** The planner's proposal; nothing is saved. */
-  defineRoute({ id: "campaigns.propose", area: "campaigns", method: "POST", path: "/v1/campaigns/propose", access: "edit", in: CampaignInputSchema, out: z.array(ProposedPostSchema), errors: [...U, "invalid"] }),
+  /** (A5) A new campaign's plan by the strategy agent, as an AI job (the result holds the proposals; nothing saved). */
+  defineRoute({ id: "campaigns.propose", area: "campaigns", method: "POST", path: "/v1/campaigns/propose", access: "edit", in: CampaignInputSchema, accepted: true, out: AiJobSchema, errors: [...U, "invalid", "plan_limit", "rate_limited"], limit: { max: 10, window: "1 minute" } }),
   /** The campaign and its idea posts, in one transaction. */
   defineRoute({ id: "campaigns.create", area: "campaigns", method: "POST", path: "/v1/campaigns", access: "edit", in: CampaignCreateInputSchema, out: CampaignSchema, errors: [...U, "invalid"] }),
   defineRoute({ id: "campaigns.update", area: "campaigns", method: "PATCH", path: "/v1/campaigns/:id", access: "edit", in: CampaignPatchSchema, out: CampaignSchema, errors: [...U, "not_found", "invalid"] }),
   defineRoute({ id: "campaigns.duplicate", area: "campaigns", method: "POST", path: "/v1/campaigns/:id/duplicate", access: "edit", out: CampaignSchema, errors: [...U, "not_found"] }),
   /** Idea posts for every empty slot; answers how many were added. */
-  defineRoute({ id: "campaigns.fillSlots", area: "campaigns", method: "POST", path: "/v1/campaigns/:id/fill-slots", access: "edit", out: z.number().int(), errors: [...U, "not_found"] }),
+  /** (A5) "Fill empty slots" by the strategy agent, as an AI job (the result holds how many posts were added). */
+  defineRoute({ id: "campaigns.fillSlots", area: "campaigns", method: "POST", path: "/v1/campaigns/:id/fill-slots", access: "edit", accepted: true, out: AiJobSchema, errors: [...U, "not_found", "plan_limit", "rate_limited"], limit: { max: 6, window: "1 minute" } }),
 ] as const;
 
 export const researchRoutes = [

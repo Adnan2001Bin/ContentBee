@@ -25,6 +25,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import type { SequenceStep } from "@contentbee/shared/types";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { planFallbackText } from "@contentbee/shared/rules/strategy";
 
 export const TYPE_ICON = { Sale: Tag, "New arrivals": Sparkles, Holiday: CalendarHeart, Giveaway: Gift, Restock: PackageCheck, "Something else": PenLine } as const;
 export const STEP_TONE: Record<SequenceStep, string> = {
@@ -115,12 +116,12 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
   const move = (i: number, dir: -1 | 1) => {
     const j = i + dir;
     if (j < 0 || j >= plan.length) return;
-    // the dates stay in order; the posts swap places
+    // the dates and steps stay in order (a launch stays on the start date); the posts swap places
     setPlan((ps) => {
       const out = [...ps];
       const a = { ...out[i] }, b = { ...out[j] };
-      out[i] = { ...b, date: a.date, hour: a.hour };
-      out[j] = { ...a, date: b.date, hour: b.hour };
+      out[i] = { ...b, date: a.date, hour: a.hour, step: a.step };
+      out[j] = { ...a, date: b.date, hour: b.hour, step: b.step };
       return out;
     });
   };
@@ -223,7 +224,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
               {tried && errors2.platforms && <p role="alert" className="mt-1.5 text-xs font-medium text-danger-ink">{errors2.platforms}</p>}
             </fieldset>
             <Field label="Anything else the AI should know? (optional)" htmlFor={`${id}-notes`}>
-              <Textarea id={`${id}-notes`} rows={3} value={input.notes} placeholder="e.g. 20% off from the second weekend, show the dresses in outdoor photos" onChange={(e) => set({ notes: e.target.value })} />
+              <Textarea id={`${id}-notes`} rows={3} value={input.notes} placeholder="e.g. show the dresses in outdoor photos (put an offer like 20% off in the goal, so posts may use it)" onChange={(e) => set({ notes: e.target.value })} />
             </Field>
           </>
         )}
@@ -237,7 +238,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
             </div>
           ) : (
             <>
-              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Reorder or remove posts. Nothing goes out until you approve it.</Alert>
+              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Reorder or remove posts. Nothing goes out until you approve it.{plan.some((p) => p.by === "rules" && p.fallback) && <> {planFallbackText(plan.find((p) => p.fallback)!.fallback!)}</>}</Alert>
               <ol className="flex flex-col gap-2" aria-label="Proposed posts">
                 {plan.map((p, i) => {
                   const prod = pickable.find((x) => x.id === p.productId);
@@ -253,6 +254,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold">{p.title}</span>
                         <span className="text-xs text-muted-foreground">{fmt ? `${fmt.date(p.date)} · ${fmt.time(`${p.date}T${String(p.hour).padStart(2, "0")}:00`)}` : p.date} · {FORMAT_LABEL[p.format]}</span>
+                        {p.why && <span className="mt-0.5 block text-xs text-muted-foreground"><span className="font-semibold text-ink">Why: </span>{p.why}</span>}
                       </span>
                       <Button variant="quiet" size="icon-sm" aria-label={`Remove “${p.title}”`} disabled={plan.length === 1} onClick={() => setPlan((ps) => ps.filter((_, k) => k !== i))}><X aria-hidden /></Button>
                     </li>

@@ -61,9 +61,21 @@ describe("composeApi", () => {
     expect(out.posts.list()).toBe("mock");
   });
 
-  it("fails at start-up when an area is real but not implemented", () => {
+  it("fails at start-up when an area listed as real is not implemented", () => {
     expect(() => composeApi(mock, {}, { realAreas: "auth" })).toThrow(/auth.*no real implementation/);
-    expect(() => composeApi(mock, {}, { mode: "real" })).toThrow(/no real implementation/);
+  });
+
+  it("(A5 fix) full real mode keeps an unimplemented area on the mock, with a note, instead of crashing", () => {
+    const note = vi.fn();
+    const out = composeApi(mock, { auth: { login: () => "real" } }, { mode: "real" }, note);
+    expect(out.auth.login()).toBe("real");
+    expect(out.posts).toBe(mock.posts);
+    expect(note).toHaveBeenCalledWith(expect.stringMatching(/posts has no real implementation yet/));
+    // The app's real API with the whole mock: only the areas without a real client stay on the mock (billing for now).
+    const all = vi.fn();
+    const app = composeApi(mockApi, realApi, { mode: "real" }, all);
+    for (const area of Object.keys(mockApi)) expect(app[area as keyof typeof app]).toBe((realApi as Record<string, unknown>)[area] ?? mockApi[area as keyof typeof mockApi]);
+    expect(all).toHaveBeenCalledWith(expect.stringMatching(/billing/));
   });
 
   it("the app's api is the mock, area for area, unless the build lists real areas", () => {

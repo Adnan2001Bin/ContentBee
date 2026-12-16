@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   basisFor, campaignOffer, campaignStatusOn, cleanIdeas, creditedTo, farHoliday, howSure, labelFor, liveCampaigns, namesPublisher, offerIdeaFits, offSeason,
-  researchRunToast, seasonOn, sourcesFor, webCheck, type EvidenceContext, type PageCheck,
+  rejectedOf, researchRunToast, seasonOn, sourcesFor, UNCONFIRMED_BASIS, webCheck, type EvidenceContext, type PageCheck,
 } from "../research";
 import { markets } from "../../markets/registry";
 
@@ -43,14 +43,15 @@ describe("the audit's cases (labelFor)", () => {
     expect(label(own, q, claim)).toBe("verified");
   });
 
-  it("phia: the quote was in the search engine's copy but not on the live page → ESTIMATED, never VERIFIED, quote not shown", () => {
+  it("(A5 fix) phia: the quote was in the search engine's copy but not on the live page → AI SUGGESTION, no source shown, the quote kept for audit only", () => {
     const q = "Festive dressing is back in full force…";
     const ctx = web("https://phia.com/blog/holiday-outfits", "Festive dressing is back in full force this December.", "Holiday outfits we love. Sequins, velvet and more.");
-    expect(label(ctx, q, "Festive dressing is back")).toBe("estimated");
-    const [s] = sourcesFor([{ kind: "web", url: ctx.results[0].url, quote: q }], ctx);
-    expect(s).toMatchObject({ check: "not_found" });
-    expect(s.quote).toBeUndefined();
-    expect(basisFor([{ kind: "web", url: ctx.results[0].url, quote: q }], ctx, "estimated", "Festive dressing is back")).toMatch(/opened the page but couldn't find the quoted words/);
+    const ev = [{ kind: "web" as const, url: ctx.results[0].url, quote: q }];
+    expect(label(ctx, q, "Festive dressing is back")).toBe("ai");
+    expect(sourcesFor(ev, ctx)).toEqual([]);
+    expect(rejectedOf(ev, ctx)).toEqual([{ url: ctx.results[0].url, quote: q }]);
+    expect(basisFor(ev, ctx, "ai", "Festive dressing is back")).toBe(UNCONFIRMED_BASIS);
+    expect(UNCONFIRMED_BASIS).toMatch(/couldn't confirm this on the cited page/);
   });
 
   it("Marie Claire: the claim's figure isn't in the quote → ESTIMATED", () => {

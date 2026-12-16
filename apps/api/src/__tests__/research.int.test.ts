@@ -56,8 +56,12 @@ describe.skipIf(!run)("research through the API (A4)", () => {
     // (A4 fix) Verified only because our own reader found the quote on the live page.
     expect(verified.sources![0]).toMatchObject({ url: "https://trends.example.org/linen-2026", date: "2026-12-10", quote: expect.stringContaining("40%"), check: "found" });
     expect(verified.basis).toBe("Quoted from trends.example.org: we opened the page and found these words, with the figure, on it.");
-    const notOnPage = r.findings.find((f) => f.sources?.some((s) => s.check === "not_found"))!;
-    expect(notOnPage.label).toBe("estimated");
+    // (A5 fix) A quote the live page doesn't hold backs nothing: an AI suggestion without a source (never "not_found").
+    expect(r.findings.some((f) => f.sources?.some((s) => s.check === "not_found"))).toBe(false);
+    const notOnPage = r.findings.find((f) => f.title.startsWith("Gift guides are popular"))!;
+    expect(notOnPage).toMatchObject({ label: "ai", sources: [] });
+    expect(notOnPage.basis).toMatch(/couldn't confirm this on the cited page/);
+    expect(JSON.stringify(r)).not.toContain("popular again this season");
     expect(r.findings.some((f) => f.label === "ai" && !f.sources?.length)).toBe(true);
     expect(r.competitors).toEqual([expect.objectContaining({ name: "Rival Boutique", label: "estimated", url: "https://www.facebook.com/example.rival.boutique" })]);
     expect(r.top.ideas.some((i) => /giveaway/i.test(i))).toBe(false);

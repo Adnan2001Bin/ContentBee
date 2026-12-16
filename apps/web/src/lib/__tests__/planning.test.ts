@@ -32,7 +32,9 @@ describe("campaign planning rules", () => {
     const grid = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (h === 19 + (d % 2) ? 90 : 10)));
     const plan = proposeSequence({ type: "Sale", name: "Weekend sale", start: "2026-05-14", end: "2026-05-25", products }, grid);
     expect(plan.map((p) => p.step)).toEqual(["Teaser", "Launch", "Showcase", "Reminder", "Showcase", "Reminder", "Last chance"]);
-    expect(plan[0].date).toBe("2026-05-14");
+    // (A5 fix) The teaser the day before the start, the launch on the start date, the last chance on the end date.
+    expect(plan[0].date).toBe("2026-05-13");
+    expect(plan[1].date).toBe("2026-05-14");
     expect(plan.at(-1)!.date).toBe("2026-05-25");
     expect([...plan].map((p) => p.date)).toEqual([...plan].map((p) => p.date).sort());
     for (const p of plan) expect(p.hour).toBe(bestHour(grid, p.date));
@@ -71,7 +73,9 @@ describe("planning API", () => {
     expect(getDb().posts.length).toBe(before + c.slots);
     expect(posts.every((p) => p.status === "idea" && p.platforms.join() === "instagram")).toBe(true);
     expect(posts.map((p) => p.step)).toEqual(c.sequence);
-    expect(posts.every((p) => p.scheduledAt >= "2026-05-04" && p.scheduledAt < "2026-05-13")).toBe(true);
+    // (A5 fix) The teaser is the day before the start; every other post is inside the campaign.
+    expect(posts.every((p) => (p.step === "Teaser" ? p.scheduledAt.startsWith("2026-05-03") : p.scheduledAt >= "2026-05-04" && p.scheduledAt < "2026-05-13"))).toBe(true);
+    expect(posts.every((p) => p.plan?.why)).toBe(true);
   });
 
   it("refuses campaigns without a name, products, platforms or valid dates", async () => {
@@ -110,8 +114,11 @@ describe("planning API", () => {
   });
 
   it("generating a week adds idea posts inside that week only", async () => {
-    const made = await api.posts.generateWeek("2026-04-13");
+    const { posts: made, by } = await api.posts.generateWeek("2026-04-13");
+    expect(by).toBe("rules");
     expect(made.length).toBeGreaterThan(0);
+    // (A5) Every planned post says why it's there.
+    expect(made.every((p) => p.plan?.why && p.plan.by === "rules")).toBe(true);
     expect(made.every((p) => p.status === "idea" && p.scheduledAt >= "2026-04-13" && p.scheduledAt < "2026-04-20")).toBe(true);
     const perDay = new Map<string, number>();
     getDb().posts.filter((p) => p.scheduledAt >= "2026-04-13" && p.scheduledAt < "2026-04-20").forEach((p) => perDay.set(p.scheduledAt.slice(0, 10), (perDay.get(p.scheduledAt.slice(0, 10)) ?? 0) + 1));

@@ -185,6 +185,30 @@ export function offerBacked(ctx: Pick<FactContext, "offers">): boolean {
   return PERCENT.test(t) || allLanguageFacts().some((f) => !!wordHit(t, f.offers));
 }
 
+/** A money amount: digits next to a currency sign of any script ("$10", "10 €"). */
+const AMOUNT = /\p{Sc}\s?\d|\d\s?\p{Sc}/u;
+
+/** (A5 fix) Whether a text sets an offer with a value: a percentage ("20% off coats"), an offer that carries its own value
+ *  ("free shipping", "buy one get one", "2x1"; registry `valueOffers`), or an amount with an offer word ("$10 off" with
+ *  "deal"…). An offer word alone ("Holiday Sale", "deals") is not: research and the planner count only explicit offers. */
+export function explicitOffer(text: string): boolean {
+  let t = asciiDigits(text);
+  for (const f of allLanguageFacts()) for (const n of f.notOffers) t = t.replace(new RegExp(wordRe(n).source, "giu"), " ");
+  if (PERCENT.test(t)) return true;
+  if (allLanguageFacts().some((f) => !!wordHit(t, f.valueOffers))) return true;
+  return AMOUNT.test(t) && allLanguageFacts().some((f) => !!wordHit(t, f.offers));
+}
+
+/** (A5 fix) The first word for the business's customers or audience in a text ("customers", "shoppers"…; registry
+ *  `audience`), or null: research may only say how they behave with evidence. */
+export const audienceWord = (text: string): string | null => {
+  for (const f of allLanguageFacts()) {
+    const hit = wordHit(text, f.audience);
+    if (hit) return hit;
+  }
+  return null;
+};
+
 export type FactProblem = { kind: "offer" | "size" | "color"; text: string; giveaway?: boolean };
 
 /** What one caption (in `lang`) says that the context doesn't back. */

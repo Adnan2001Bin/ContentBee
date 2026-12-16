@@ -23,9 +23,13 @@ test("research: Run again writes a new report; Why? shows sources with link, dat
   await expect(sources.getByTestId("source-check")).toHaveText("We found these words on the page.");
   await expect(page.getByText(/opened the page ourselves and found these exact words/)).toBeVisible();
   await page.getByRole("button", { name: "Close" }).first().click();
-  // A quote that isn't on the live page is ESTIMATED and says so.
-  await page.getByRole("button", { name: /^Why\? Gift guides are up 75%/ }).click();
-  await expect(page.getByRole("list", { name: "Sources" }).getByTestId("source-check")).toHaveText("We opened the page but couldn’t find the quoted words on it.");
+  // (A5 fix) A quote that isn't on the live page backs nothing: a figure on it is dropped; without one, the finding is
+  // an AI suggestion with no source, and the drawer says we couldn't confirm it.
+  await expect(page.getByRole("list", { name: "Findings" })).not.toContainText("Gift guides are up 75%");
+  await page.getByRole("button", { name: /^Why\? Gift guides are popular again/ }).click();
+  await expect(page.getByText("No source: this is the AI's idea.")).toBeVisible();
+  await expect(page.getByTestId("research-basis")).toHaveText(/couldn't confirm this on the cited page/);
+  await expect(page.getByRole("dialog")).not.toContainText("popular again this season");
   await expect(page.getByText(/counted real numbers/)).toHaveCount(0);
   await page.getByRole("button", { name: "Close" }).first().click();
   // Out of season or not for this business: not shown.

@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { OWNER, logIn } from "./helpers";
 
-/* B6 on the real API: moving a post is saved (not into the past), and "Generate next week" makes real idea posts. */
+/* B6 on the real API: moving a post is saved (not into the past), and "Generate next week" makes real idea posts.
+   A5: the strategy agent (the e2e server's FakeLlm) plans them, each with a "why"; when the AI fails the simple plan
+   stands in and the toast says so. */
 
 test("move a post with the form; it stays moved after a reload", async ({ page }) => {
   await logIn(page, OWNER);
@@ -26,4 +28,23 @@ test("generate next week adds idea posts that are still there after a reload", a
   await page.reload();
   await page.getByRole("radio", { name: "List" }).click();
   await expect(page.getByText("Idea").first()).toBeVisible();
+});
+
+test("(A5) the AI's week plan: each idea says why; a failing AI gives the simple plan and says so", async ({ page }) => {
+  await logIn(page, OWNER);
+  await page.goto("/app/calendar?date=2026-04-20");
+  await page.getByRole("button", { name: "Generate next week" }).click();
+  await expect(page.getByText(/The week is planned: \d+ post ideas for you to review\.$/)).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("radio", { name: "List" }).click();
+  await page.getByRole("button", { name: /^Close-up of the fabric/ }).first().click();
+  await expect(page.getByRole("dialog").getByText(/^Why this post:/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // No offer nobody set, nothing about another season.
+  await expect(page.getByText(/30% off everything|Summer beach looks/)).toHaveCount(0);
+
+  const fail = await page.request.post("/v1/test/ai/fail-next", { data: { failures: ["unavailable"] }, headers: { "x-cb-csrf": "1", origin: new URL(page.url()).origin } });
+  expect(fail.ok()).toBe(true);
+  await page.goto("/app/calendar?date=2026-04-27");
+  await page.getByRole("button", { name: "Generate next week" }).click();
+  await expect(page.getByText(/Simple plan: /)).toBeVisible({ timeout: 10_000 });
 });

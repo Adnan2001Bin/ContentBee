@@ -618,6 +618,8 @@ export const posts = pgTable(
     ai: jsonb(),
     /** (A3 fix) The giveaway the owner set ({prize, howToEnter, endsOn}); only then may a caption announce a giveaway. */
     giveaway: jsonb(),
+    /** (A5) How the planner made this post: {why, by: "ai" | "rules", refs?} (shared/rules/strategy.ts PostPlan). */
+    plan: jsonb(),
     /** Optimistic lock (If-Match). */
     version: integer().notNull().default(1),
     /** Idempotency-Key of the request that made it (posts.create): a repeated key returns this post. */
@@ -809,6 +811,9 @@ export const researchFindings = pgTable(
     /** (A4) The sources code could read back (URL, title, date, quote) and what the label is based on. */
     sources: jsonb().notNull().default([]),
     basis: text().notNull().default(""),
+    /** (A5 fix) Web quotes code could NOT find on the live page they cite ({url, quote}[]): kept for audit only, never
+     *  shown as evidence (the finding is then an AI suggestion, or dropped when it states a figure). */
+    rejected: jsonb().notNull().default([]),
   },
   (t) => [
     index("research_findings_ws_report_idx").on(t.workspaceId, t.reportId, t.position),

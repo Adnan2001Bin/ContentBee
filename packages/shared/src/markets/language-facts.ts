@@ -38,6 +38,12 @@ export type LanguageFacts = {
   /** (A4 fix) Words for the four seasons: research drops a finding about another season than the market's (a summer
    *  trend in December in the north). Which season it is comes from the market pack's region (`seasons`). */
   seasons: Record<Season, string[]>;
+  /** (A5 fix) Words for the business's customers or audience ("customers", "shoppers", "followers"): research must not
+   *  state how they behave without evidence, so an unbacked finding that does is dropped or loses that sentence. */
+  audience: string[];
+  /** (A5 fix) Offers that carry their own value ("free shipping", "buy one get one", "2x1"): with a percentage or an
+   *  amount, these make an explicit offer. A campaign named "Holiday Sale" with no value is not an offer. */
+  valueOffers: string[];
   /** (A4 fix) How a page credits a figure to someone else ("according to Ofcom"): `before` the name ("according to"),
    *  `after` it (German "zufolge"), and the words that make it the page's own ("our survey"). A figure a page credits to
    *  another organisation is second-hand: research can't call it VERIFIED unless that organisation's own page is the
@@ -62,6 +68,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["link in bio", "link in our bio", "link in the bio", "link in profile", "bio link"],
     simple: { oneSize: "One size.", cta: "Message us for details." },
     oneSizeWords: ["one size", "one-size", "onesize", "free size", "os"],
+    audience: ["customers", "customer", "audience", "followers", "shoppers", "shopper", "buyers", "consumers", "clients"],
+    valueOffers: ["free shipping", "free delivery", "free gift", "bogo", "buy one get one", "half price", "2 for 1", "two for one"],
     seasons: { winter: ["winter", "wintry", "wintertime"], spring: ["spring", "springtime"], summer: ["summer", "summertime", "summery"], autumn: ["autumn", "autumnal", "fall season", "fall collection", "fall fashion", "fall look", "fall trend"] },
     attribution: { before: ["according to", "data from", "figures from", "research from", "research by", "a survey by", "a survey from", "a study by", "a study from", "a report by", "a report from", "survey by", "study by", "report by", "reported by", "cited by", "source:"], after: [], own: ["our", "we", "us"] },
   },
@@ -79,6 +87,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["enlace en la bio", "link en la bio", "enlace en bio", "link en bio", "enlace en el perfil"],
     simple: { oneSize: "Talla única.", cta: "Escríbenos para más detalles." },
     oneSizeWords: ["talla única", "talla unica"],
+    audience: ["clientes", "cliente", "audiencia", "seguidores", "compradores", "consumidores", "público"],
+    valueOffers: ["envío gratis", "envio gratis", "2x1", "mitad de precio", "regalo gratis"],
     seasons: { winter: ["invierno", "invernal"], spring: ["primavera", "primaveral"], summer: ["verano", "veraniego", "veraniega"], autumn: ["otoño", "otoñal"] },
     attribution: { before: ["según", "de acuerdo con", "datos de", "un estudio de", "una encuesta de", "un informe de", "fuente:"], after: [], own: ["nuestro", "nuestra", "nuestros", "nuestras"] },
   },
@@ -96,6 +106,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["lien en bio", "lien dans la bio", "lien dans notre bio"],
     simple: { oneSize: "Taille unique.", cta: "Écrivez-nous pour en savoir plus." },
     oneSizeWords: ["taille unique"],
+    audience: ["clients", "clientes", "client", "audience", "abonnés", "acheteurs", "consommateurs"],
+    valueOffers: ["livraison gratuite", "livraison offerte", "cadeau offert", "moitié prix", "1 acheté 1 offert", "2 pour 1"],
     seasons: { winter: ["hiver", "hivernal", "hivernale"], spring: ["printemps", "printanier", "printanière"], summer: ["l'été", "cet été", "en été", "d'été", "estival", "estivale"], autumn: ["automne", "automnal", "automnale"] },
     attribution: { before: ["selon", "d'après", "une étude de", "un sondage de", "un rapport de", "les chiffres de", "source :"], after: [], own: ["notre", "nos"] },
   },
@@ -113,6 +125,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["link in der bio", "link in bio", "link im profil"],
     simple: { oneSize: "Einheitsgröße.", cta: "Schreib uns für mehr Infos." },
     oneSizeWords: ["einheitsgröße", "einheitsgrösse"],
+    audience: ["kunden", "kundinnen", "zielgruppe", "follower", "käufer", "käuferinnen", "verbraucher"],
+    valueOffers: ["kostenloser versand", "versandkostenfrei", "gratis versand", "halber preis", "2 für 1"],
     seasons: { winter: ["winter", "winterlich"], spring: ["frühling", "frühjahr", "frühlingshaft"], summer: ["sommer", "sommerlich"], autumn: ["herbst", "herbstlich"] },
     attribution: { before: ["laut", "nach angaben von", "daten von", "einer studie von", "einer umfrage von", "einem bericht von", "quelle:"], after: ["zufolge"], own: ["unser", "unsere", "unserer", "unseren", "unserem"] },
   },
@@ -130,6 +144,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["link na bio", "link no perfil"],
     simple: { oneSize: "Tamanho único.", cta: "Fale connosco para mais detalhes." },
     oneSizeWords: ["tamanho único", "tamanho unico"],
+    audience: ["clientes", "cliente", "público", "seguidores", "compradores", "consumidores"],
+    valueOffers: ["frete grátis", "entrega grátis", "metade do preço", "leve 2 pague 1", "brinde grátis"],
     seasons: { winter: ["inverno", "invernal"], spring: ["primavera", "primaveril"], summer: ["verão", "veraneio"], autumn: ["outono", "outonal"] },
     attribution: { before: ["segundo", "de acordo com", "dados da", "dados do", "um estudo da", "um estudo do", "uma pesquisa da", "uma pesquisa do", "fonte:"], after: [], own: ["nosso", "nossa", "nossos", "nossas"] },
   },
@@ -147,6 +163,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["link in bio", "link nella bio"],
     simple: { oneSize: "Taglia unica.", cta: "Scrivici per maggiori dettagli." },
     oneSizeWords: ["taglia unica"],
+    audience: ["clienti", "cliente", "pubblico", "follower", "acquirenti", "consumatori"],
+    valueOffers: ["spedizione gratuita", "consegna gratuita", "metà prezzo", "2x1", "omaggio gratuito"],
     seasons: { winter: ["inverno", "invernale"], spring: ["primavera", "primaverile"], summer: ["estate", "estivo", "estiva"], autumn: ["autunno", "autunnale"] },
     attribution: { before: ["secondo", "dati di", "uno studio di", "un sondaggio di", "un rapporto di", "fonte:"], after: [], own: ["nostro", "nostra", "nostri", "nostre"] },
   },
@@ -164,6 +182,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["link in bio", "link in onze bio"],
     simple: { oneSize: "One size.", cta: "Stuur ons een bericht voor meer info." },
     oneSizeWords: ["one size", "één maat", "een maat"],
+    audience: ["klanten", "klant", "publiek", "volgers", "kopers", "consumenten"],
+    valueOffers: ["gratis verzending", "gratis bezorging", "halve prijs", "1+1 gratis", "2 voor 1"],
     seasons: { winter: ["winter", "winters"], spring: ["lente", "voorjaar"], summer: ["zomer", "zomers"], autumn: ["herfst", "najaar"] },
     attribution: { before: ["volgens", "cijfers van", "onderzoek van", "een studie van", "een enquête van", "bron:"], after: [], own: ["ons", "onze"] },
   },
@@ -181,6 +201,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     bioLink: ["বায়োতে লিংক", "বায়োর লিংক"],
     simple: { oneSize: "ফ্রি সাইজ।", cta: "বিস্তারিত জানতে মেসেজ করুন।" },
     oneSizeWords: ["ফ্রি সাইজ", "ওয়ান সাইজ"],
+    audience: ["গ্রাহক", "গ্রাহকরা", "ক্রেতা", "ক্রেতারা", "অনুসারী", "দর্শক"],
+    valueOffers: ["ফ্রি ডেলিভারি", "বিনামূল্যে ডেলিভারি", "অর্ধেক দাম"],
     seasons: { winter: ["শীত", "শীতকাল", "শীতের"], spring: ["বসন্ত", "বসন্তকাল"], summer: ["গ্রীষ্ম", "গ্রীষ্মকাল", "গরমকাল"], autumn: ["শরৎ", "শরৎকাল", "হেমন্ত"] },
     attribution: { before: [], after: ["অনুযায়ী", "মতে"], own: ["আমাদের"] },
   },

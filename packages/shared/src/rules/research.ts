@@ -7,13 +7,16 @@
               itself and found the quoted words on it, (b) the claim states a figure and every number of the claim is in
               the quote, (c) the figure is first-hand: the quote doesn't credit it to another organisation ("according
               to Ofcom") unless that organisation's own page is the source.
-   ESTIMATED  partial evidence: own analytics with 3–4 posts, a competitor's public page, a web source that fails any
-              of (a)–(c) (page not opened, words not on it, no figure, figure missing, second-hand).
-   AI SUGGESTION  everything without evidence. The model may propose a label; code only lowers it. */
+   ESTIMATED  partial evidence: own analytics with 3–4 posts, a competitor's public page, a web source that fails (b)
+              or (c), or whose page couldn't be opened (no figure, figure missing, second-hand, unreachable, not checked).
+   AI SUGGESTION  everything without evidence, and (A5 fix) a web quote code opened the live page for and could NOT find
+              on it: the page doesn't back the claim, so it isn't research. No source is shown as backing it (the quote
+              and URL are kept for audit only); a finding that states a figure on such a quote is dropped.
+   The model may propose a label; code only lowers it. */
 import { allLanguageFacts, type Season } from "../markets/language-facts";
 import type { RegionSeasons } from "../markets/types";
 import type { Campaign, ResearchCheck, ResearchFallback, ResearchLabel, ResearchReport, ResearchSource } from "../types";
-import { ideaOfferProblem, isOfferText, offerBacked, plannable, wordHit } from "./facts";
+import { explicitOffer, ideaOfferProblem, isOfferText, offerBacked, plannable, wordHit } from "./facts";
 import { PLANNER_PILLARS } from "./posts";
 
 export const LABEL_RANK: Record<ResearchLabel, number> = { ai: 0, estimated: 1, verified: 2 };
@@ -183,15 +186,17 @@ function nameIn(words: string[]): string {
 }
 
 /** Why a web quote is or isn't enough for VERIFIED (null: the URL isn't among the results, so it is no evidence). */
-export type WebCheck = { label: ResearchLabel; check: ResearchCheck; why: "ok" | "not_checked" | "unreachable" | "not_found" | "no_figure" | "figure_missing" | "second_hand"; credited?: string };
+export type WebCheck = { label: ResearchLabel; check: ResearchCheck; why: "ok" | "not_checked" | "unreachable" | "not_found" | "no_figure" | "figure_missing" | "second_hand"; credited?: string; quoteFigures?: boolean };
 
 export function webCheck(e: Extract<Evidence, { kind: "web" }>, ctx: EvidenceContext, claim = ""): WebCheck | null {
   const r = resultFor(e.url, ctx);
   if (!r) return null;
   const check = pageCheckOf(e, ctx);
+  // (A5 fix) We opened the page and the quoted words aren't on it: the page doesn't back the claim (an AI suggestion).
+  if (check === "not_found") return { label: "ai", check, why: check };
   if (check !== "found") return { label: "estimated", check, why: check };
   const wanted = numbersIn(claim);
-  if (!wanted.length) return { label: "estimated", check, why: "no_figure" };
+  if (!wanted.length) return { label: "estimated", check, why: "no_figure", quoteFigures: numbersIn(e.quote).length > 0 };
   const said = new Set(numbersIn(e.quote));
   if (!wanted.every((n) => said.has(n))) return { label: "estimated", check, why: "figure_missing" };
   const credited = creditedTo(e.quote, r.url, e.attributedTo);
@@ -239,7 +244,9 @@ export function sourcesFor(evidence: readonly Evidence[], ctx: EvidenceContext):
       const r = resultFor(e.url, ctx);
       if (!r) continue;
       // (A4 fix) A quote is shown only when code found it on the live page; the date is the page's own when it gives one.
+      // (A5 fix) A page that doesn't hold the quoted words is no source at all (kept for audit by `rejectedOf`).
       const check = e.kind === "web" ? pageCheckOf(e, ctx) : undefined;
+      if (check === "not_found") continue;
       const quote = e.kind === "web" && check === "found" ? e.quote.trim().slice(0, 300) : undefined;
       const date = pageFor(r.url, ctx)?.published ?? r.date;
       if (!out.some((s) => s.url === r.url && s.quote === quote)) out.push({ kind: "web", title: r.title || host(r.url), url: r.url, date, ...(quote ? { quote } : {}), ...(check ? { check } : {}) });
@@ -248,10 +255,20 @@ export function sourcesFor(evidence: readonly Evidence[], ctx: EvidenceContext):
   return out;
 }
 
+/** (A5 fix) The web quotes code opened the live page for and could not find on it: stored for audit, never shown as
+ *  evidence. */
+export function rejectedOf(evidence: readonly Evidence[], ctx: EvidenceContext): { url: string; quote: string }[] {
+  return evidence.filter((e): e is Extract<Evidence, { kind: "web" }> => e.kind === "web" && !!resultFor(e.url, ctx) && pageCheckOf(e, ctx) === "not_found").map((e) => ({ url: e.url, quote: e.quote.slice(0, 500) }));
+}
+
+export const AI_IDEA_BASIS = "An idea from the AI, not a measured fact.";
+/** (A5 fix) The basis of a finding whose cited page didn't hold the quoted words. */
+export const UNCONFIRMED_BASIS = "We couldn't confirm this on the cited page, so it's shown as an idea from the AI, not as research.";
+
 /** What the label is based on, in a few words ("Quoted from example.com", "Based on 3 public pages"). Said from the
  *  evidence itself, so it stays true when the agent proposed a lower label than the evidence allows. */
 export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, label: ResearchLabel, claim = ""): string {
-  if (label === "ai") return "An idea from the AI, not a measured fact.";
+  if (label === "ai") return rejectedOf(evidence, ctx).length ? UNCONFIRMED_BASIS : AI_IDEA_BASIS;
   const comp = evidence.filter((e) => e.kind === "competitor" && resultFor(e.url, ctx)) as Extract<Evidence, { kind: "competitor" }>[];
   const own = evidence.find((e): e is Extract<Evidence, { kind: "own" }> => e.kind === "own" && ctx.insights.some((i) => i.id === e.insightId && !i.undone));
   const cal = evidence.find((e) => e.kind === "calendar" && ctx.holidays.some((h) => h.id === e.holidayId));
@@ -266,7 +283,7 @@ export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, la
     const posts = comp.reduce((n, c) => n + (c.posts ?? 0), 0);
     return posts ? `Based on ${posts} public posts on ${comp.length} ${comp.length === 1 ? "page" : "pages"}.` : `Based on ${comp.length} public ${comp.length === 1 ? "page" : "pages"}.`;
   }
-  const web = evidence.filter((e): e is Extract<Evidence, { kind: "web" }> => e.kind === "web" && !!resultFor(e.url, ctx));
+  const web = evidence.filter((e): e is Extract<Evidence, { kind: "web" }> => e.kind === "web" && !!resultFor(e.url, ctx) && pageCheckOf(e, ctx) !== "not_found");
   if (web.length) {
     // (A4 fix) Said from what code itself saw on the live page, the most telling reason first.
     const checks = web.map((e) => ({ e, c: webCheck(e, ctx, claim)! }));
@@ -289,7 +306,10 @@ export function webBasis(h: string, c: WebCheck): string {
     case "figure_missing":
       return `From ${h}: we found the quoted words on the page, but not the figure this finding states.`;
     case "no_figure":
-      return `From ${h}: we found the quoted words on the page, but they give no figure we could check, so this is an estimate.`;
+      // (A5 fix) The quote may hold figures while the finding states none: say which side has no figure.
+      return c.quoteFigures
+        ? `From ${h}: we found the quoted words on the page, but the finding itself states no figure we could check against them, so this is an estimate.`
+        : `From ${h}: we found the quoted words on the page, but they give no figure we could check, so this is an estimate.`;
     case "not_found":
       return `From ${h}: we opened the page but couldn't find the quoted words on it, so this isn't verified.`;
     case "unreachable":
@@ -374,13 +394,18 @@ export function offerIdeaFits(idea: string, offer: string | null | undefined): b
   return [...want.words].every((w) => have.words.has(w)) && [...want.percents].every((p) => have.percents.has(p));
 }
 
-/** The research ideas the planner may make: no offer or giveaway nobody set (A3's rule; with an offer set, only that
- *  offer), no duplicates, short. */
-export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | null = null): string[] {
+/** (A5 fix) Whether an idea fits one of the offers the owner set (each on its own: terms of two offers don't mix). */
+export const offerIdeaFitsAny = (idea: string, offers: readonly string[]): boolean => (isOfferText(idea) ? offers.some((o) => offerIdeaFits(idea, o)) : true);
+
+/** The research ideas the planner may make: no offer or giveaway nobody set (A3's rule; with offers set, only one of
+ *  them), no duplicates, short. */
+export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | readonly string[] | null = null): string[] {
+  const offers = offer == null ? [] : typeof offer === "string" ? [offer] : [...offer];
   const out: string[] = [];
   for (const raw of ideas) {
     const t = raw.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, 80);
-    if (t && plannable(t, { offers: offer ?? "" }) && offerIdeaFits(t, offer) && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+    const ok = offers.length ? offers.some((o) => plannable(t, { offers: o }) && offerIdeaFits(t, o)) : plannable(t) && offerIdeaFits(t, null);
+    if (t && ok && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
     if (out.length >= max) break;
   }
   return out;
@@ -404,11 +429,23 @@ export function liveCampaigns<T extends { status: string; start: string; end: st
   return list.filter((c) => !c.paused && campaignStatusOn(c, today) !== "finished" && c.start <= soon);
 }
 
-/** The offer the owner set through a live campaign (its name and goal say it), or null. */
-export function campaignOffer(list: readonly { id: string; name: string; goal: string }[]): { text: string; campaignId: string } | null {
-  const c = list.find((x) => offerBacked({ offers: `${x.name} · ${x.goal}` }));
-  return c ? { text: `${c.name}${c.goal ? `: ${c.goal}` : ""}`, campaignId: c.id } : null;
+export type SetOffer = { text: string; campaignId: string };
+
+/** (A5 fix) Every offer the owner set through a live campaign: only a campaign whose name or goal states an explicit
+ *  offer with a value ("20% off coats", "free shipping") counts; "Holiday Sale" with the goal "Sell more of these
+ *  products" sets none. Ordered deterministically: the earliest start first, then the name, then the id. */
+export function campaignOffers(list: readonly { id: string; name: string; goal: string; start?: string }[]): SetOffer[] {
+  return list
+    .filter((x) => explicitOffer(`${x.name} · ${x.goal}`))
+    .sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .map((c) => ({ text: `${c.name}${c.goal ? `: ${c.goal}` : ""}`, campaignId: c.id }));
 }
+
+/** The first offer the owner set (see `campaignOffers`), or null. */
+export const campaignOffer = (list: readonly { id: string; name: string; goal: string; start?: string }[]): SetOffer | null => campaignOffers(list)[0] ?? null;
+
+/** (A5 fix) The offer an idea uses, among those set (the first that backs all its offer words), or null. */
+export const offerForIdea = (idea: string, offers: readonly SetOffer[]): SetOffer | null => offers.find((o) => offerIdeaFits(idea, o.text) && offerBacked({ offers: o.text })) ?? null;
 
 /* ---------- relevance: the season and the calendar ---------- */
 
@@ -440,6 +477,37 @@ export function offSeason(text: string, today: string, seasons: RegionSeasons | 
   for (const f of allLanguageFacts()) for (const s of Object.keys(f.seasons) as Season[]) if (wordHit(t, f.seasons[s])) hit.add(s);
   if (!hit.size || hit.has(now) || (soon && hit.has(soon))) return null;
   return [...hit][0];
+}
+
+/** A hashtag's words ("#SummerCollection" → "Summer Collection"). */
+const tagWords = (tag: string) => tag.replace(/^#+/, "").replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/[_-]+/g, " ");
+
+type SeasonProduct = { name: string; tags?: readonly string[]; category?: string };
+const productText = (p: SeasonProduct) => [p.name, ...(p.tags ?? []), p.category ?? ""].join(" · ");
+
+/** (A5 fix) A product is out of season when its name, tags or category name another season than the market's now (or
+ *  the next one): a "Summer Linen Dress" in a northern December. */
+export const offSeasonProduct = (p: SeasonProduct, date: string, seasons: RegionSeasons | null | undefined): boolean => !!offSeason(productText(p), date, seasons);
+
+/** (A5 fix) Words that only out-of-season products use ("linen" when only the summer dress is linen), so a hashtag like
+ *  #LinenSeason is out of season too. Words of 4+ letters; words an in-season product shares don't count. */
+export function offSeasonWords(products: readonly SeasonProduct[], date: string, seasons: RegionSeasons | null | undefined): Set<string> {
+  const words = (p: SeasonProduct) => new Set(fold(productText(p)).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4));
+  const off = new Set<string>();
+  const on = new Set<string>();
+  for (const p of products) for (const w of words(p)) (offSeasonProduct(p, date, seasons) ? off : on).add(w);
+  for (const w of on) off.delete(w);
+  return off;
+}
+
+/** (A5 fix) A hashtag about another season ("#SummerCollection" in a northern December), or one that uses a word only
+ *  out-of-season products use (`offWords`). */
+export function offSeasonTag(tag: string, date: string, seasons: RegionSeasons | null | undefined, offWords: ReadonlySet<string> = new Set()): boolean {
+  if (!seasonOn(date, seasons)) return false;
+  const words = tagWords(tag);
+  if (offSeason(words, date, seasons)) return true;
+  const flatTag = fold(tag.replace(/^#+/, ""));
+  return [...offWords].some((w) => fold(words).split(/[^\p{L}\p{N}]+/u).includes(w) || flatTag.startsWith(w));
 }
 
 /** (A4 fix) A holiday of the market's calendar the text names although it is far away (not within the look-ahead),
@@ -490,7 +558,7 @@ export type StandInInput = {
   fmtDate: (date: string) => string;
 };
 
-export type ResearchDraftFinding = Omit<ResearchReport["findings"][number], "id"> & { evidence: Evidence[] };
+export type ResearchDraftFinding = Omit<ResearchReport["findings"][number], "id"> & { evidence: Evidence[]; rejected?: { url: string; quote: string }[] };
 export type ResearchDraft = {
   week: number;
   region: string;
@@ -508,7 +576,8 @@ export function standInResearch(i: StandInInput): ResearchDraft {
   const ctx: EvidenceContext = { insights: i.insights, results: [], holidays: i.holidays };
   const finding = (topic: ResearchDraftFinding["topic"], title: string, detail: string, evidence: Evidence[]): ResearchDraftFinding => {
     const label = labelFor(evidence, ctx);
-    const sources = sourcesFor(evidence, ctx);
+    // (A5 fix) An AI suggestion shows no source as backing it.
+    const sources = label === "ai" ? [] : sourcesFor(evidence, ctx);
     return { label, topic, title, detail, source: sourceLine(sources, label), confidence: confidenceFor(label), sources, basis: basisFor(evidence, ctx, label), evidence };
   };
   const findings: ResearchDraftFinding[] = [];

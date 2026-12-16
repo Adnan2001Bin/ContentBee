@@ -13,6 +13,8 @@ import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
 import { factContext, offerBacked } from "@contentbee/shared/rules/facts";
 import type { Giveaway } from "@contentbee/shared/types";
+import { offSeasonTag } from "@contentbee/shared/rules/research";
+import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { CallRef } from "../meter";
 import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
@@ -44,6 +46,17 @@ export type PostFacts = {
   /** Caption languages, the default first. */
   languages: string[];
   platforms: PlatformId[];
+  /** (A5 fix) The post's date and the market's seasons: hashtags about another season ("#SummerCollection" in a
+   *  northern December, or a word only out-of-season products use) are left out. Not part of the prompt. */
+  season?: { date: string; seasons: RegionSeasons | null; offWords: string[] } | null;
+};
+
+/** (A5 fix) Whether a hashtag fits the post's season. */
+export const tagInSeason = (f: Pick<PostFacts, "season">) => {
+  const s = f.season;
+  if (!s) return () => true;
+  const off = new Set(s.offWords);
+  return (tag: string) => !offSeasonTag(tag, s.date, s.seasons, off);
 };
 
 export const moneyOf = (f: Pick<PostFacts, "product" | "region">) => (f.product && f.product.price != null ? formatMoney(f.product.price, f.region) : null);
@@ -132,7 +145,8 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
   for (const id of f.platforms) {
     const m = registry.manifest(id);
     const av = a.versions.find((v) => norm(v.platform) === id) ?? a.versions[f.platforms.indexOf(id)] ?? a.versions[0];
-    const hashtags = pickHashtags(av?.hashtags ?? [], f.brandHashtags, m);
+    const fits = tagInSeason(f);
+    const hashtags = pickHashtags((av?.hashtags ?? []).filter(fits), f.brandHashtags.filter(fits), m);
     const captions: Record<string, CaptionSet> = {};
     for (const lang of f.languages) {
       const al = av?.languages.find((l) => norm(l.language) === lang);

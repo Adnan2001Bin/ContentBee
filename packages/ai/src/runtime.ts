@@ -7,6 +7,7 @@ import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
 import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
 import { fakeReviewAnswer } from "./agents/reviewer";
 import { fakeResearchAnswer } from "./agents/research";
+import { fakeCampaignAnswer, fakeWeekAnswer } from "./agents/strategy";
 import { AnthropicSearch } from "./providers/anthropic-search";
 import { FakeSearch, type SearchProvider } from "./search";
 import { Meter, type AiEvents, type AiNotifier, type Caps } from "./meter";
@@ -39,7 +40,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {

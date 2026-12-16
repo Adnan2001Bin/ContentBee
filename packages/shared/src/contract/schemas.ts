@@ -274,7 +274,7 @@ export const DeleteWorkspaceOutSchema = z.object({ deleted: z.string(), now: z.s
 
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published"]),
+  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned"]),
   text: z.string(),
   at: WallTimeSchema,
   read: z.boolean(),
@@ -439,6 +439,9 @@ export const GiveawaySchema = z.object({ prize: z.string().max(200), howToEnter:
 const FormatSchema = z.enum(FORMATS);
 const PostStatusSchema = z.enum(POST_STATUSES);
 const StepSchema = z.enum(["Teaser", "Launch", "Showcase", "Reminder", "Last chance"]);
+const PlanFallbackSchema = z.enum(["off", "cap", "failed"]);
+/** (A5) Why the planner planned a post and who planned it (shared/rules/strategy.ts PostPlan). */
+export const PostPlanSchema = z.object({ why: z.string().max(300), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional() });
 const CaptionsSchema = z.record(z.string(), z.string());
 
 export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
@@ -506,6 +509,7 @@ export const ContentItemSchema = z.object({
   ai: PostAiSchema.optional(),
   review: PostReviewSchema.optional(),
   giveaway: GiveawaySchema.nullable().optional(),
+  plan: PostPlanSchema.nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -599,7 +603,7 @@ export const CampaignInputSchema = z
     giveaway: z.object({ prize: z.string().max(200), howToEnter: z.string().max(500) }).strict().optional(),
   })
   .strict();
-export const ProposedPostSchema = z.object({ step: StepSchema, date: DateOnly, hour: z.number().int().min(0).max(23), productId: z.string().nullable(), title: z.string().max(200), format: FormatSchema });
+export const ProposedPostSchema = z.object({ step: StepSchema, date: DateOnly, hour: z.number().int().min(0).max(23), productId: z.string().nullable(), title: z.string().max(200), format: FormatSchema, why: z.string().max(300).optional(), by: z.enum(["ai", "rules"]).optional(), fallback: PlanFallbackSchema.nullable().optional() });
 /** A new campaign; `proposals` is the plan the owner kept (they may have removed or reordered posts). */
 export const CampaignCreateInputSchema = CampaignInputSchema.extend({ proposals: z.array(ProposedPostSchema.extend({ productId: z.uuid().nullable() }).strict()).max(60).optional() }).strict();
 export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z.string().max(500), start: DateOnly, end: DateOnly, paused: z.boolean() }).partial().strict();

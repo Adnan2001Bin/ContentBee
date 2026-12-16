@@ -1,8 +1,9 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
+import type { PlanBy, PlanFallback } from "@contentbee/shared/rules/strategy";
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
 import { addDays } from "@contentbee/shared/rules/region";
-import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffer, campaignStatusOn, findingOfferProblem, liveCampaigns, offerIdeaFits } from "@contentbee/shared/rules/research";
+import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFitsAny } from "@contentbee/shared/rules/research";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
   bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
@@ -47,11 +48,11 @@ const withEvents = (r: ResearchReport): ResearchReport => sharedWithEvents(r, ge
 /** (A4 fix) A campaign's status follows its dates, like the real API (`campaignStatusOn`). */
 export const withStatus = (c: Campaign): Campaign => ({ ...c, status: campaignStatusOn(c, nowWall().slice(0, 10)) });
 
-/** The offer a campaign running now or starting soon (not paused) sets, or null. */
-function setOffer() {
+/** The offers campaigns running now or starting soon (not paused) set: (A5 fix) explicit ones only, in a fixed order. */
+const setOffers = () => {
   const today = nowWall().slice(0, 10);
-  return campaignOffer(liveCampaigns(getDb().campaigns, today, addDays(today, CAMPAIGN_LOOKAHEAD_DAYS)));
-}
+  return campaignOffers(liveCampaigns(getDb().campaigns, today, addDays(today, CAMPAIGN_LOOKAHEAD_DAYS)));
+};
 
 function togglePlan(key: string, title: string, productId: string | null = null, format: Format = "carousel", finding = false): boolean {
   const db = getDb();
@@ -67,10 +68,11 @@ function togglePlan(key: string, title: string, productId: string | null = null,
   // A3 fix: research never plans an offer or a giveaway nobody set.
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
   // (A4 fix) The offer a live campaign sets backs ideas that use it (only it); the idea joins that campaign.
-  const offer = setOffer();
-  const problem = finding ? findingOfferProblem(title, offer?.text ?? "") : (ideaOfferProblem(title, { offers: offer?.text ?? "" }) ?? (offerIdeaFits(title, offer?.text) ? null : "This idea is a different offer from the one you set. Set that offer in a campaign first."));
+  const offers = setOffers();
+  const all = offers.map((o) => o.text).join(" · ");
+  const problem = finding ? findingOfferProblem(title, all) : (ideaOfferProblem(title, { offers: all }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text)) ? null : "This idea is a different offer from the one you set. Set that offer in a campaign first."));
   if (problem) throw new ApiError(problem, "invalid");
-  const campaignId = offer && !finding && isOfferText(title) ? offer.campaignId : null;
+  const campaignId = !finding && isOfferText(title) ? (offerForIdea(title, offers)?.campaignId ?? null) : null;
   const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research", ...(campaignId ? { campaignId } : {}) });
   db.posts.push(post);
   plan[key] = post.id;
@@ -103,8 +105,8 @@ export const researchApi = {
   addTopIdeas: () =>
     write(() => {
       const plan = (getDb().research.inPlan ??= {});
-      const offer = setOffer()?.text ?? "";
-      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offer }) && offerIdeaFits(i, offer));
+      const offers = setOffers().map((o) => o.text);
+      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · ") }) && offerIdeaFitsAny(i, offers));
       todo.forEach((i) => togglePlan(`idea:${i}`, i));
       return todo.length;
     }),
@@ -137,14 +139,15 @@ export const postPlanApi = {
       addAudit(me().name, "web", `Restored “${post.title}”`);
       return post;
     }),
-  /** "Generate next week": the AI fills every day of the week holding `date` with idea posts at the best times. */
+  /** "Generate next week": idea posts for the week holding `date` at the best times. The mock plans with the rule
+   *  planner (the real API runs the strategy agent, A5), and says who planned them. */
   generateWeek: (date: string) =>
-    authWrite(() => {
+    authWrite((): { posts: ContentItem[]; by: PlanBy; fallback: PlanFallback | null; paused: boolean } => {
       const db = getDb();
       const made = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid() }).map(ideaPost);
       db.posts.push(...made);
       addAudit("ContentBee", "web", `Planned ${made.length} posts for the week of ${weekDates(date, db.workspace.region.weekStart)[0]}`);
-      return made;
+      return { posts: made, by: "rules", fallback: null, paused: false };
     }, "The AI couldn't plan the week right now. Nothing was changed."),
 };
 
@@ -162,14 +165,14 @@ export const campaignPlanApi = {
   propose: (input: CampaignInput) =>
     authWrite(() => {
       checkInput(input);
-      return proposeSequence({ ...input, products: inStock(input.productIds) }, bestGrid());
+      return proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10) }, bestGrid());
     }, "The AI couldn't plan this campaign right now. Try again."),
   /** Saves the campaign as a draft with one idea post per slot (the owner may have removed or reordered proposals). */
   create: (input: CampaignInput, proposals?: ProposedPost[]) =>
     write(() => {
       checkInput(input);
       const db = getDb();
-      const plan = proposals?.length ? proposals : proposeSequence({ ...input, products: inStock(input.productIds) }, bestGrid());
+      const plan = proposals?.length ? proposals : proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10) }, bestGrid());
       const id = nextId("camp");
       const campaign: Campaign = {
         id,

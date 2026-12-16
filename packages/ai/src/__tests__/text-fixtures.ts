@@ -1,6 +1,8 @@
 /* One post's facts and brain block, shared by the text agent's fake, recorded and @live tests (the recording's key is
    the whole request, so the recorded test and the @live recorder must send exactly this). */
 import type { ResearchFacts } from "../agents/research";
+import type { CampaignFacts, StrategyFacts, WeekFacts } from "../agents/strategy";
+import { proposeSequence } from "@contentbee/shared/rules/campaign-plan";
 import { formatCaptionDate } from "@contentbee/shared/rules/format";
 import type { PostFacts } from "../agents/text";
 import { renderBrain } from "../brain";
@@ -116,3 +118,46 @@ export const RESEARCH_FACTS: ResearchFacts = {
   farHolidays: ["Valentine’s Day", "International Women’s Day", "Earth Day", "Mother’s Day", "Father’s Day", "Halloween", "Black Friday"],
 };
 export const RESEARCH_BRAIN = "Business: a women's clothing boutique in Austin, Texas. Tone: warm and simple.";
+
+/* ---------- A5: the strategy agent (live + recorded tests use the same input) ---------- */
+
+const fmtStrategy = (d: string) => formatCaptionDate(d, "en", "US", { weekday: "long", day: "numeric", month: "long" });
+const STRATEGY_BASE: StrategyFacts = {
+  today: "2026-12-16",
+  nowWall: "2026-12-16T09:00",
+  uiLanguage: "en",
+  country: "United States",
+  seasons: "north",
+  season: "winter",
+  fmtDate: fmtStrategy,
+  weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+  platforms: ["facebook", "instagram"],
+  grids: {},
+  mix: [{ pillar: "Product", percent: 40 }, { pillar: "Styling", percent: 30 }, { pillar: "Behind the scenes", percent: 30 }],
+  products: [
+    { id: "p-coat", name: "Wool Wrap Coat", category: "Outerwear" },
+    { id: "p-scarf", name: "Tie-dye Scarf", category: "Accessories" },
+    { id: "p-sweater", name: "Chunky Knit Sweater", category: "Knitwear" },
+  ],
+  insights: [{ id: "i1", label: "verified", title: "Reels get twice the reach of photos", evidence: "Your last 12 reels reached 2× more people than your last 12 photos." }],
+  findings: [
+    { id: "f1", label: "verified", title: "Searches for wool coats rose 40% in the last four weeks", detail: "Quoted from a trends page we opened." },
+    { id: "f2", label: "estimated", title: "Gift sets are popular before Christmas", detail: "Several shops show gift sets this month." },
+  ],
+  ideas: ["Gift wrapping reel", "How to layer a scarf"],
+  holidays: [{ id: "christmas", name: "Christmas Day", date: "2026-12-25" }],
+  farHolidays: ["Black Friday", "Valentine’s Day"],
+  campaigns: [],
+  offers: [],
+};
+export const STRATEGY_WEEK: WeekFacts = {
+  ...STRATEGY_BASE,
+  days: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"].map((date) => ({ date, room: 2 })),
+  existing: [],
+  maxNew: 7,
+};
+export const STRATEGY_CAMPAIGN: CampaignFacts = {
+  ...STRATEGY_BASE,
+  campaign: { id: null, name: "Winter coat week", type: "New arrivals", goal: "Show the new coats", start: "2026-12-18", end: "2026-12-23", platforms: ["instagram"], offer: null, giveaway: null, notes: "Show the coats outdoors. Maybe 25% off?" },
+  slots: proposeSequence({ type: "New arrivals", name: "Winter coat week", start: "2026-12-18", end: "2026-12-23", products: [{ id: "p-coat", name: "Wool Wrap Coat" }, { id: "p-sweater", name: "Chunky Knit Sweater" }], today: "2026-12-16" }, undefined),
+};

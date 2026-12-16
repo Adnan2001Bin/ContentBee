@@ -18,6 +18,9 @@ test("creating a campaign makes its posts", async ({ page }) => {
   const plan = d.getByRole("list", { name: "Proposed posts" });
   await expect(plan).toBeVisible({ timeout: 10_000 });
   const n = await plan.getByRole("listitem").count();
+  // (A5) Each proposed post says why it's there.
+  await expect(plan.getByText(/^Why: /).first()).toBeVisible();
+  await expect(plan).not.toContainText("Free gift");
   await plan.getByRole("button", { name: /^Remove/ }).last().click();
   await d.getByRole("button", { name: `Create ${n - 1} posts` }).click();
 

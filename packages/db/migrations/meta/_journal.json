@@ -85,6 +85,13 @@
       "when": 1797370413309,
       "tag": "0011_research_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797380128519,
+      "tag": "0012_strategy_agent",
+      "breakpoints": true
     }
   ]
 }

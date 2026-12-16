@@ -34,8 +34,8 @@ describe("labelFor: code sets the label from the evidence", () => {
   it("a web quote found in the result with the claim's number is verified (URL compared without scheme, www, tracking or slash)", () => {
     expect(labelFor([{ kind: "web", url: "http://example.com/trends/linen/", quote: "Searches for linen shirts rose 40% in November" }], ctx, { claim: "Linen shirt searches rose 40%" })).toBe("verified");
   });
-  it("a quote that isn't in the page, or lacks the claim's number, is only estimated", () => {
-    expect(labelFor([{ kind: "web", url: "https://example.com/trends/linen", quote: "Searches for linen rose 90%" }], ctx, { claim: "Linen searches rose 90%" })).toBe("estimated");
+  it("(A5 fix) a quote that isn't in the page is an AI suggestion; one that lacks the claim's number is only estimated", () => {
+    expect(labelFor([{ kind: "web", url: "https://example.com/trends/linen", quote: "Searches for linen rose 90%" }], ctx, { claim: "Linen searches rose 90%" })).toBe("ai");
     expect(labelFor([{ kind: "web", url: "https://example.com/trends/linen", quote: "Cotton stays the top fabric" }], ctx, { claim: "Cotton is 3× more popular" })).toBe("estimated");
   });
   it("a URL that was never in the results is no evidence (an invented source)", () => {

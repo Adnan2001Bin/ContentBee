@@ -28,6 +28,7 @@ import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/type
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem } from "@contentbee/shared/types";
 import { fallbackText } from "@contentbee/shared/rules/captions";
+import { planFallbackText } from "@contentbee/shared/rules/strategy";
 import { WriteButton } from "@/components/ui/write-button";
 import { useWritingProgress } from "@/lib/writing";
 
@@ -127,6 +128,12 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
         {p.failReason && <Alert tone={p.status === "reconnect" ? "warn" : "danger"} icon={<AlertTriangle />}>{p.failReason}</Alert>}
         {p.note && <Alert tone="info" icon={<Info />}>{p.note}</Alert>}
+        {/* (A5) Why the planner put this post here (the strategy agent, or the simple plan standing in). */}
+        {p.plan?.why && p.status === "idea" && (
+          <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>
+            <b>Why this post: </b>{p.plan.why}{p.plan.by === "rules" && p.plan.fallback ? <> {planFallbackText(p.plan.fallback)}</> : null}
+          </Alert>
+        )}
         {p.platforms.length > 1 && (
           <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
         )}

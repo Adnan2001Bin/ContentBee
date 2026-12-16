@@ -71,7 +71,7 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "posts.reschedule": (ctx, { params, body }) => posts.reschedule(d, ws(ctx), params.id, (body as In<typeof RescheduleInputSchema>).at),
     "posts.remove": (ctx, { params }) => posts.remove(d, ws(ctx), params.id),
     "posts.restore": (ctx, { params }) => posts.restore(d, ws(ctx), params.id),
-    "posts.generateWeek": (ctx, { body }) => planning.generateWeek(d, ws(ctx), (body as In<typeof GenerateWeekInputSchema>).date),
+    "posts.generateWeek": (ctx, { body }) => planning.generateWeek(d, ws(ctx), (body as In<typeof GenerateWeekInputSchema>).date).catch((e: unknown) => Promise.reject(aiHttpError(e))),
     "posts.rewrite": (ctx, { body }) => posts.rewrite(d, ws(ctx), body as In<typeof RewriteInputSchema>),
     "posts.newImage": (ctx, { params }) => posts.newImage(d, ws(ctx), params.id),
     "posts.generate": async (ctx, { params, body }) => {
@@ -86,11 +86,11 @@ export function b6Handlers(d: ServiceDeps): Handlers {
 
     "campaigns.list": (ctx) => planning.listCampaigns(d, ws(ctx)),
     "campaigns.get": (ctx, { params }) => planning.getCampaign(d, ws(ctx), params.id),
-    "campaigns.propose": (ctx, { body }) => planning.propose(d, ws(ctx), body as In<typeof CampaignInputSchema>),
+    "campaigns.propose": (ctx, { body }) => planning.propose(d, ws(ctx), body as In<typeof CampaignInputSchema>).catch((e: unknown) => Promise.reject(aiHttpError(e))),
     "campaigns.create": (ctx, { body }) => planning.createCampaign(d, ws(ctx), body as In<typeof CampaignCreateInputSchema>),
     "campaigns.update": (ctx, { params, body }) => planning.updateCampaign(d, ws(ctx), params.id, body as In<typeof CampaignPatchSchema>),
     "campaigns.duplicate": (ctx, { params }) => planning.duplicateCampaign(d, ws(ctx), params.id),
-    "campaigns.fillSlots": (ctx, { params }) => planning.fillSlots(d, ws(ctx), params.id),
+    "campaigns.fillSlots": (ctx, { params }) => planning.fillSlots(d, ws(ctx), params.id).catch((e: unknown) => Promise.reject(aiHttpError(e))),
 
     "research.get": (ctx) => planning.research(d, ws(ctx)),
     "research.run": async (ctx) => {

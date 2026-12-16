@@ -1,6 +1,6 @@
 "use client";
 import {
-  Bell, Check, ChevronDown, CircleCheck, CircleX, Clock, Globe, MapPin, Menu, Moon, Pause, Play, Plus, Search, Send, Settings2, Sun,
+  Bell, Check, ChevronDown, CircleCheck, CircleX, Clock, Globe, MapPin, Menu, Moon, Pause, Play, Plus, Search, Send, Settings2, Sparkles, Sun,
   TriangleExclamationPoint, Workflow,
 } from "lucide-react";
 import Link from "next/link";
@@ -156,6 +156,7 @@ const N_META: Record<Notification["kind"], { icon: React.ReactNode; tone: string
   token_expiring: { icon: <TriangleExclamationPoint />, tone: "bg-warn-tint text-warn-ink" },
   publish_failed: { icon: <CircleX />, tone: "bg-danger-tint text-danger-ink" },
   published: { icon: <CircleCheck />, tone: "bg-ok-tint text-ok-ink" },
+  posts_planned: { icon: <Sparkles />, tone: "bg-ai-tint text-ai-ink" },
 };
 
 function NotificationsButton() {
