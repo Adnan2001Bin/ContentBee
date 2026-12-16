@@ -18,7 +18,7 @@ export { writeCaptions, editCaption, checkAnswer, captionFacts, moneyOf, type Po
 export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, capScopeOf, toTextProduct, PostTextError, reviewOptions, handOn, autopilotFailedInApp, MAX_REGENERATIONS, type WriteOutcome } from "./post-text";
 export { REVIEW_PROMPT_VERSION } from "./prompts/review";
 export { reviewTexts, codeItems, toItems, memoryMemo, chainMemo, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget, type ReviewedTargets } from "./agents/reviewer";
-export { loadGate, targetsOf, buildReview, reviewLoaded, dbReviewMemo, REVIEW_MEMO_MS, ruleGate, hardFailures, storeGate, rulesOf, autopilotCheck, autopilotInput, RECENT_CAPTIONS, type GateLoad, type RuleGate, type Rules, type AutopilotPostIn } from "./gate";
+export { loadGate, targetsOf, buildReview, reviewLoaded, NOT_RECHECKED, dbReviewMemo, REVIEW_MEMO_MS, ruleGate, hardFailures, storeGate, rulesOf, autopilotCheck, autopilotInput, RECENT_CAPTIONS, type GateLoad, type RuleGate, type Rules, type AutopilotPostIn } from "./gate";
 export { prewriteSweep, PREWRITE_HOURS } from "./prewrite";
 export { safePageFetcher, normalizeUrl, isPrivateAddress, toPage, PageError, type Page, type PageFetcher } from "./web";
 export { AI_QUEUE, AI_CONCURRENCY, AI_PER_WORKSPACE, AI_RETRY_DELAYS_MS, BullAiQueue, MemoryAiQueue, aiJobId, type AiQueue, type AiJobRef } from "./queue";

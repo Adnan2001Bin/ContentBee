@@ -177,7 +177,7 @@ export function resultsFor(p: AnalyticsPlace, period: Period, platforms?: readon
 }
 
 /** The weekly report: the last 7 full days (today has no numbers yet) against the 7 before, the best post, what was
- *  learned and what is planned. */
+ *  learned in those days (insights made in them, not undone) and what is planned. */
 export async function weeklyReportFor(s: ScopedTx, p: AnalyticsPlace): Promise<{ report: WeeklyReport; week: PeriodResults }> {
   const end = addDays(p.today, -1);
   const week = resultsFor({ ...p, today: end }, 7);
@@ -187,7 +187,9 @@ export async function weeklyReportFor(s: ScopedTx, p: AnalyticsPlace): Promise<{
   const best = posts.sort((a, b) => b.engagementRate - a.engagementRate)[0];
   const failed = (await postsRepo.list(s, { statuses: ["failed"], from: since, to: until })).length;
   const upcoming = (await postsRepo.list(s, { statuses: ["draft", "review", "approved", "scheduled"], from: p.now, to: new Date(p.now.getTime() + 7 * DAY) })).length;
-  const learned = (await analyticsRepo.listInsights(s)).find((i) => !i.undone)?.title ?? null;
+  // (A6 fix) Only what was learned in the report's own week: an older insight (or a demo one from months ago) isn't
+  // news, and a workspace whose first week isn't over has learned nothing yet.
+  const learned = (await analyticsRepo.listInsights(s)).find((i) => !i.undone && i.createdAt >= since && i.createdAt < until)?.title ?? null;
   const range = `${p.fmt.date(addDays(end, -6), { day: "numeric", month: "short" })} – ${p.fmt.date(end, { day: "numeric", month: "short" })}`;
   const report = weeklyReport({
     title: `Your week (${range})`,

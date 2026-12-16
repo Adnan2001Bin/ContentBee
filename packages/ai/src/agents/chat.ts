@@ -5,6 +5,7 @@
    the target post isn't clear, code asks with buttons instead of guessing. Agents never act: the API's Telegram
    service runs the action through the same services as the buttons. */
 import { inInterfaceLanguage } from "@contentbee/shared/rules/captions";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import type { CallRef } from "../meter";
 import { CHAT_PROMPT_VERSION, CHAT_TOOLS, ChatAnswerSchema, ChatArgs, captionSource, chatFunctions, chatInput, chatMaxTokens, chatSystem, MESSAGE_SOURCE, type ChatAnswer, type ChatTool, type ReplyKind } from "../prompts/chat";
 import { callLlm, type Runner } from "../run";
@@ -42,7 +43,8 @@ export type ChatDecision =
   | { kind: "act"; action: ChatAction; focus: boolean }
   /** The tool needs a post and the model didn't say which: code asks with a button per candidate. */
   | { kind: "ask_post"; tool: Exclude<ChatTool, "create_post" | "report">; action: Record<string, unknown>; candidates: string[] }
-  | { kind: "reply"; reason: ReplyKind; text: string }
+  /** `posts`: the listed posts the answer is about (code shows their titles and times). */
+  | { kind: "reply"; reason: ReplyKind; text: string; posts?: string[] }
   /** The model called a tool the member's role doesn't allow (never acted on). */
   | { kind: "refused"; tool: string };
 
@@ -66,11 +68,23 @@ export function readDay(d: string, today: string): string | null {
   return t >= today && t <= addDays(today, 90) ? t : null;
 }
 
-/** Code decides: a free reply keeps only sentences in the interface language whose numbers were in what code gave. */
+/** Internal ids the model may leak into words: "(P1)", "P2", "R3", "post 6", "post #2" (A6 fix: code shows posts by
+ *  their titles and times instead). */
+const REF_IN_TEXT = /\s*\(\s*[PR]\d+(?:\s*(?:,|&|\/|\band\b|\bor\b)\s*[PR]\d+)*\s*\)|\b[PR]\d+\b/g;
+const NUMBERED_POST = /\bposts?\s*#?\s*\d+\b/i;
+
+/** Code decides: a free reply keeps only sentences in the interface language whose numbers were in what code gave,
+ *  without internal ids (a sentence that numbers posts goes), and (A6 fix) without promises or offers of data the app
+ *  doesn't have (the language's `noPromise` words). */
 export function cleanReply(text: string, ui: string, context: string): string {
+  const banned = chatTexts(ui).noPromise;
   const sentences = clip(text, 500).match(/[^.!?。！？]+[.!?。！？]*/gu) ?? [];
-  const kept = sentences.filter((s) => (s.match(/\d+/g) ?? []).every((n) => context.includes(n)));
-  const out = kept.join("").trim();
+  const kept = sentences
+    .map((s) => s.replace(REF_IN_TEXT, "").replace(/\s+([,.!?])/g, "$1"))
+    .filter((s) => s.trim() && !NUMBERED_POST.test(s))
+    .filter((s) => !banned.some((w) => s.toLowerCase().includes(w)))
+    .filter((s) => (s.match(/\d+/g) ?? []).every((n) => context.includes(n)));
+  const out = kept.join("").replace(/\s+/g, " ").trim();
   return out && inInterfaceLanguage(out, ui) ? out : "";
 }
 
@@ -81,7 +95,10 @@ export function toDecision(a: ChatAnswer, f: ChatFacts): ChatDecision {
   if (!call) return { kind: "reply", reason: "other", text: cleanReply(a.text, f.uiLanguage, context) };
   if (call.name === "reply") {
     const r = ChatArgs.reply.safeParse(call.args);
-    return r.success ? { kind: "reply", reason: r.data.kind, text: cleanReply(r.data.text, f.uiLanguage, context) } : { kind: "reply", reason: "clarify", text: "" };
+    if (!r.success) return { kind: "reply", reason: "clarify", text: "" };
+    // (A6 fix) Posts by ref only among the listed ones, at most 3; code writes their titles and times.
+    const posts = [...new Set(r.data.posts.map((x) => f.posts.find((p) => p.ref === x.trim().toUpperCase())?.id).filter((x): x is string => !!x))].slice(0, 3);
+    return { kind: "reply", reason: r.data.kind, text: cleanReply(r.data.text, f.uiLanguage, context), ...(posts.length ? { posts } : {}) };
   }
   if (!(CHAT_TOOLS as readonly string[]).includes(call.name)) return { kind: "reply", reason: "not_possible", text: "" };
   const tool = call.name as ChatTool;
@@ -188,7 +205,7 @@ export function fakeChatAnswer(req: LlmRequest<unknown>): ChatAnswer {
   const post = named?.ref ?? posts.find((p) => p.focus)?.ref ?? "";
   const today = /^- (\d{4}-\d{2}-\d{2}) [^\n]*\(today\)/m.exec(ctx)?.[1] ?? "";
   const tomorrow = /^- (\d{4}-\d{2}-\d{2}) [^\n]*\(tomorrow\)/m.exec(ctx)?.[1] ?? "";
-  const reply = (kind: ReplyKind, text: string): ChatAnswer => ({ call: { name: "reply", args: { kind, text } }, text: "" });
+  const reply = (kind: ReplyKind, text: string, refs: string[] = []): ChatAnswer => ({ call: { name: "reply", args: { kind, text, posts: refs } }, text: "" });
   const use = (name: string, args: Record<string, unknown>): ChatAnswer => (offered.has(name) ? { call: { name, args }, text: "" } : reply("not_possible", "I can't do that for your role."));
   const forced = /\bcall (edit_post|new_image|create_post|change_time|explain|report)\b/.exec(t)?.[1];
   if (forced) {
@@ -203,6 +220,8 @@ export function fakeChatAnswer(req: LlmRequest<unknown>): ChatAnswer {
     return { call: { name: forced, args: args[forced] }, text: "" };
   }
   if (/\b(autopilot|pause|automation)\b/.test(t)) return reply("automation", "Automation settings are in the app.");
+  // Like the @live model did before the A6 fix: ids in the words and a promise of sales data.
+  if (/\b(which posts|what posts|coming up)\b/.test(t)) return reply("other", "Here are your next posts (P1) and post 2. Send your sales question and I'll look at the results.", posts.slice(0, 2).map((p) => p.ref));
   if (/\b(approve|reject)\b/.test(t)) return reply("approve_or_reject", "Use the buttons under the post.");
   if (/\bwhy\b/.test(t)) return use("explain", { post });
   if (/\b(how did|report|results)\b/.test(t)) return use("report", { period: /\btoday\b/.test(t) ? "today" : "week" });

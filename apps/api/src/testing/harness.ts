@@ -12,6 +12,7 @@ import { buildApp, type App, type CoreDeps } from "../app";
 import { MemoryEmailSender } from "../email";
 import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
 import { Bot, FakeTelegram } from "@contentbee/telegram";
+import { MemoryTelegramQueue } from "../telegram/queue";
 
 export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
@@ -19,7 +20,7 @@ export const PASSWORD = "correct horse battery";
 
 /** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
  *  `engine.runAll()` plays the worker. */
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; close: () => Promise<void> };
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; tgQueue: MemoryTelegramQueue | null; close: () => Promise<void> };
 export type TestAi = ReturnType<typeof fakeAi>;
 
 /** The fake bot's webhook secret and username (B9). */
@@ -28,7 +29,7 @@ export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -43,12 +44,15 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   // AI (A1): off unless asked for; on, it is FakeLlm with an in-memory `ai` queue (`runQueued(h.ai, h.ai.memQueue.drain())`
   // plays the worker). Never a paid API in tests.
   const aiOpts = opts.ai === true ? {} : opts.ai || null;
+  // (A6 fix) Without a queue the webhook runs each update inside the request; `{ queue: "memory" }` keeps them for the
+  // test to run (`h.tgQueue.runNext()`), like the `telegram` queue's worker.
+  const tgQueue = typeof opts.telegram === "object" ? new MemoryTelegramQueue() : null;
   const ai = aiOpts ? fakeAi({ db: db.db, clock, events: engine.events, notifier: bot, ...aiOpts }) : null;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS },
   });
   return {
     app,
@@ -60,6 +64,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     tg,
     bot,
     ai,
+    tgQueue,
     close: async () => {
       await app.close();
       await db.drop();

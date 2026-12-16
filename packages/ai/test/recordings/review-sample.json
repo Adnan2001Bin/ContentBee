@@ -1,7 +1,7 @@
 {
-  "key": "post.review@review-2:17929492e3b0ada0bb7911cd",
+  "key": "post.review@review-3:8457b56eca4c39d8d7951757",
   "task": "post.review",
-  "promptVersion": "review-2",
+  "promptVersion": "review-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
@@ -38,7 +38,7 @@
           "quotes": [
             "We can't wait to start seeing your photos wearing it!"
           ],
-          "reason": "The caption mentions customer photos of the tunic, which the facts do not back.",
+          "reason": "The caption expects customer photos of the tunic, which the facts do not back.",
           "status": "fail"
         },
         "tone": {
@@ -61,7 +61,7 @@
         },
         "claims": {
           "quotes": [
-            "seeing it out in the world on our customers"
+            "Nothing makes us happier than seeing it out in the world on our customers"
           ],
           "reason": "The caption implies customers wearing the tunic, which the facts do not back.",
           "status": "fail"
@@ -98,7 +98,7 @@
           "status": "pass"
         },
         "language": {
-          "reason": "The caption is written in English but should be in Bangla.",
+          "reason": "The caption is written in English, but it should be in Bangla.",
           "status": "fail"
         }
       }
@@ -107,13 +107,13 @@
   "usage": {
     "inputTokens": 632,
     "cachedTokens": 0,
-    "cacheWriteTokens": 2334,
-    "outputTokens": 1306,
+    "cacheWriteTokens": 2460,
+    "outputTokens": 1454,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 1008
+    "costMicros": 1098
   },
   "citations": [],
-  "recordedAt": "2026-12-15T20:16:43.117Z"
+  "recordedAt": "2026-12-16T15:11:19.384Z"
 }

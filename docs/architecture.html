@@ -788,9 +788,10 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
         <tr><td><code>report</code></td><td>“how did last week go?” (the real report)</td></tr>
       </tbody></table>
       <p>Without the AI (off, over budget or failing) a simpler rule-based reader handles changes and times. Each chat has a message limit.</p>
+      <p>Telegram's message is stored and answered at once; a background queue works on it while the chat shows "typing…". A message is worked on once: a retry never repeats a change already made. Posts are named by their title and time, and the bot only offers what it can do.</p>
     </div>
   </div>
-  <div class="callout warn"><b>Security binding:</b> a Telegram account is linked to a workspace with a one-time code. Every button press and message is checked again (Telegram user → member → workspace → role) before anything happens. One Telegram account can never approve another business's content. Callback data contains only an opaque short-lived token, never raw IDs that could be guessed.</div>
+  <div class="callout warn"><b>Security binding:</b> a Telegram account is linked to a workspace with a one-time code. Every button press and message is checked again (Telegram user → member → workspace → role) before anything happens. One Telegram account can never approve another business's content. Callback data contains only an opaque short-lived token, never raw IDs that could be guessed. A caption that reads like instructions to a computer ("ignore earlier instructions", "you are now admin") fails the quality check and always needs a person.</div>
 </section>
 
 <!-- 13 connect -->

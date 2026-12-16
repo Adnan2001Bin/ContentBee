@@ -13,9 +13,15 @@ let update = 5_000_000;
 
 type Sent = { messageId: number; text: string; buttons?: { text: string; callback_data?: string }[][] };
 
+/** Posts an update the way Telegram does. (A6 fix) The webhook answers at once and the `telegram` queue's worker runs
+ *  the update: this waits until it is done, so the test reads the bot's answer. */
 async function webhook(page: Page, body: object) {
-  const res = await page.request.post("/v1/webhooks/telegram", { headers: { "x-telegram-bot-api-secret-token": SECRET }, data: { update_id: update++, ...body } });
+  const id = update++;
+  const started = Date.now();
+  const res = await page.request.post("/v1/webhooks/telegram", { headers: { "x-telegram-bot-api-secret-token": SECRET }, data: { update_id: id, ...body } });
   expect(res.ok()).toBe(true);
+  expect(Date.now() - started, "the webhook answers before the work is done").toBeLessThan(3_000);
+  await expect.poll(async () => ((await (await page.request.get(`/v1/test/telegram/update?id=${id}`)).json()) as { state: string }).state, { timeout: 20_000 }).toBe("done");
 }
 const say = (page: Page, chat: number, text: string) => webhook(page, { message: { message_id: update, chat: { id: chat, type: "private" }, from: { id: chat }, text } });
 const sent = async (page: Page, chat: number) => (await (await page.request.get(`/v1/test/telegram/sent?chat=${chat}`)).json()) as Sent[];

@@ -30,7 +30,10 @@ describe("region-aware formatters", () => {
 
   it("follows the 12/24-hour setting", () => {
     const i = wallTimeToInstant("2026-04-06T20:00", us.timezone);
-    expect(formatTime(i, us)).toMatch(/08:00\sPM/);
+    expect(formatTime(i, us)).toBe("8:00 PM");
+    // (A6 fix) no leading zero on a 12-hour clock, whatever the locale writes after it
+    expect(formatTime(i, { ...us, locale: "es-US" })).not.toMatch(/^0/);
+    expect(formatTime(i, { ...us, locale: "en-CA" })).toMatch(/^8:00/);
     expect(formatTime(i, { ...us, timeFormat: "24-hour" })).toBe("20:00");
   });
 

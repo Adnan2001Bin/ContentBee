@@ -10,7 +10,8 @@
      publish there fail; it exists only in this script.
    - Telegram (B9): a fake Bot API in memory with the bot @ContentBeeE2eBot; tests post updates to the real webhook
      (/v1/webhooks/telegram with the secret below) and read what the bot sent with GET /v1/test/telegram/sent?chat=…
-     (only in this script).
+     (only in this script). (A6 fix) The webhook answers at once and the `telegram` queue's worker (this process, the
+     test Redis) runs the update; GET /v1/test/telegram/update?id=… says when it is done.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { fakeHandlers, runJob } from "@contentbee/ai";
 import { resetChatLimits } from "../telegram/chat";
@@ -19,7 +20,7 @@ import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
 import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
-import { createDb, migrateUp, runSeed } from "@contentbee/db";
+import { createDb, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -73,7 +74,8 @@ async function main() {
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789" }, ai, aiCaps },
+    // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
+    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps },
   });
   // AI budget control for the cap tests: set the caps in dollars (restore with the defaults).
   app.post("/v1/test/ai/caps", async (req) => {
@@ -104,6 +106,9 @@ async function main() {
     return { ok: true };
   });
   app.get("/v1/test/telegram/sent", async (req) => tg.to(Number((req.query as { chat?: string }).chat)));
+  // (A6 fix) An update's state after the webhook's quick answer (the tests wait for "done").
+  app.get("/v1/test/telegram/update", async (req) => (await withSystem(db.db, (s) => systemRepo.telegramUpdateState(s, Number((req.query as { id?: string }).id)))) ?? { state: "unknown" });
+  app.get("/v1/test/telegram/typing", async (req) => ({ count: tg.typings.filter((c) => c === Number((req.query as { chat?: string }).chat)).length }));
   // (A6) The per-chat message limit is per process: tests start each from zero.
   app.post("/v1/test/telegram/reset-limits", async () => {
     resetChatLimits();

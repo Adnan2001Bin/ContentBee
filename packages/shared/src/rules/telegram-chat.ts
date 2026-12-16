@@ -32,6 +32,61 @@ export type ChatTexts = {
   roleCan: (role: string) => string;
   explain: (o: { title: string; when: string; plan: PostPlan | null; quality: string }) => string;
   what: Record<"edit_post" | "new_image" | "change_time" | "explain", (o: { change?: string; when?: string }) => string>;
+  /* (A6 fix) Every other bot string of the conversation (linking, taps, the rule-based reading, the queue). */
+  howToLink: string;
+  badCode: string;
+  tooManyCodes: string;
+  privateOnly: string;
+  linkedTo: (names: string) => string;
+  linked: (workspace: string, who: string, role: string) => string;
+  buttonGone: string;
+  notLinked: string;
+  roleCant: (role: string) => string;
+  alreadyAnswered: string;
+  somethingWrong: string;
+  /** The queue gave up on a message before it changed anything. */
+  failed: string;
+  /** A message whose run had started changing something and didn't finish (never run twice). */
+  unfinished: string;
+  confirmed: string;
+  approved: (title: string, when: string, platforms: string) => string;
+  approvedDone: string;
+  rejectWhy: string;
+  rejecting: string;
+  tellWhy: string;
+  rejected: (title: string, reason: string) => string;
+  rejectedDone: (reason: string) => string;
+  editAsk: (title: string) => string;
+  editWaiting: string;
+  editToast: string;
+  newImageLine: (score: string) => string;
+  newImageDone: string;
+  videoInApp: string;
+  videoLink: string;
+  videoDone: string;
+  whenOut: string;
+  pickInApp: string;
+  openInApp: string;
+  pickingTime: string;
+  undone: string;
+  retrying: string;
+  retryingDone: string;
+  openQueue: string;
+  secureLink: string;
+  secureLinkLabel: string;
+  linkSent: string;
+  snoozed: string;
+  nothingWaiting: string;
+  approverOnly: (role: string) => string;
+  pastToday: string;
+  inLanguage: (name: string, caption: string) => string;
+  writingCaption: (title: string) => string;
+  fullReport: string;
+  /** (A6 fix) A model's sentence with one of these (lowercase) is dropped: it promises something code didn't do or
+   *  offers what the app doesn't have (sales or order data). */
+  noPromise: string[];
+  /** (A6 fix) The posts a reply is about, written by code from their titles and times. */
+  postChoices: (lines: string[]) => string;
 };
 
 const EN: ChatTexts = {
@@ -73,6 +128,55 @@ const EN: ChatTexts = {
     change_time: ({ when }) => `move it to ${when ?? ""}`,
     explain: () => "say why it was planned",
   },
+  howToLink: "👋 Hi! I'm the ContentBee bot. To get your posts here, open ContentBee → Telegram, tap “Link Telegram” and send me the code you see there (it looks like BEE-AB12CD).",
+  badCode: "That code didn't work. Codes last 10 minutes and work once. Get a new one in ContentBee → Telegram.",
+  tooManyCodes: "Too many codes that didn't work. Wait 10 minutes, then get a new code in the app.",
+  privateOnly: "I only work in a private chat. Open a chat with me and send your code there.",
+  linkedTo: (names) => `You're linked to ${names}. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
+  linked: (workspace, who, role) => `✅ Linked to ${workspace} as ${who} (${role}). Posts that need you will arrive here. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
+  buttonGone: "That button no longer works.",
+  notLinked: "This chat isn't linked any more. Link it again in the app.",
+  roleCant: (role) => `As ${role.toLowerCase()} you can't do that. Ask the owner.`,
+  alreadyAnswered: "That was already answered.",
+  somethingWrong: "Something went wrong. Try again in a moment.",
+  failed: "Sorry, I couldn't work on your last message. Nothing changed. Try again in a moment.",
+  unfinished: "Sorry, something went wrong while I was working on your last message. Check the post in ContentBee before you try again.",
+  confirmed: "✅ Confirmed",
+  approved: (title, when, platforms) => `👍 Done. “${title}” will publish ${when} on ${platforms}.`,
+  approvedDone: "✅ Approved by you",
+  rejectWhy: "What was wrong? Your answer teaches the AI for next time.",
+  rejecting: "❌ Rejecting… tell me why",
+  tellWhy: "Tell me why",
+  rejected: (title, reason) => `Got it. “${title}” went back with your reason (${reason}). The new version will come here.`,
+  rejectedDone: (reason) => `❌ Rejected: ${reason}`,
+  editAsk: (title) => `Tell me what to change in “${title}”. For example “make it shorter” or “add the price”.`,
+  editWaiting: "✏️ Waiting for your change",
+  editToast: "Type your change",
+  newImageLine: (score) => `New image · same product, new background · Quality ${score}/100`,
+  newImageDone: "🖼 New image made",
+  videoInApp: "Videos are edited in the app.",
+  videoLink: "Open the video studio",
+  videoDone: "🎬 Opening the video studio",
+  whenOut: "When should it go out?",
+  pickInApp: "Pick a time in the app: there are no good times left today or tomorrow.",
+  openInApp: "Open in the app",
+  pickingTime: "🕒 Picking a time",
+  undone: "↩️ Back to the earlier version",
+  retrying: "🔁 Trying again now. I'll tell you how it went.",
+  retryingDone: "🔁 Retrying…",
+  openQueue: "Open the queue",
+  secureLink: "Here is a secure link. It opens the official login page. We never see your password.",
+  secureLinkLabel: "Open secure link",
+  linkSent: "🔗 Link sent",
+  snoozed: "⏰ Reminder snoozed",
+  nothingWaiting: "Nothing is waiting for you right now. I'll message you when there is. 🎉",
+  approverOnly: (role) => `As ${role.toLowerCase()} you can approve or reject, but not change posts. Ask an editor or the owner.`,
+  pastToday: "That time has already passed today. Pick a later time.",
+  inLanguage: (name, caption) => `✏️ Here it is in ${name}:\n“${caption}”`,
+  writingCaption: (title) => `✍️ “${title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ContentBee.`,
+  fullReport: "Full report",
+  noPromise: ["i'll", "i will", "i’ll", "let me", "send me", "send your", "i'm going to", "i’m going to", "i can look", "i can check", "i can send", "i can tell you about sales", "sales", "orders", "revenue", "profit", "income", "conversions"],
+  postChoices: (lines) => `Your posts:\n${lines.map((l) => `• ${l}`).join("\n")}`,
 };
 
 const TEXTS: Record<string, ChatTexts> = { en: EN };

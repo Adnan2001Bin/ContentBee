@@ -102,7 +102,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     stepPhrases: {
       Teaser: ["coming soon", "sneak peek", "almost here", "get ready"],
       Launch: ["now live", "out now", "is here", "are here", "starts today", "launch day", "just launched", "just dropped"],
-      "Last chance": ["last chance", "last day", "final day", "ends today", "ends tonight", "final hours"],
+      "Last chance": ["last chance", "last day", "final day", "ends today", "ends tonight", "final hours", "last reminder", "final reminder", "last call", "final call", "last hours", "final countdown"],
       thanks: ["thank you", "thanks", "thankful", "grateful"],
     },
     attribution: { before: ["according to", "data from", "figures from", "research from", "research by", "a survey by", "a survey from", "a study by", "a study from", "a report by", "a report from", "survey by", "study by", "report by", "reported by", "cited by", "source:"], after: [], own: ["our", "we", "us"] },
@@ -135,7 +135,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     stepPhrases: {
       Teaser: ["muy pronto", "próximamente", "adelanto"],
       Launch: ["ya disponible", "ya está aquí", "ya están aquí", "empieza hoy", "día de lanzamiento"],
-      "Last chance": ["última oportunidad", "último día", "termina hoy", "termina esta noche", "últimas horas"],
+      "Last chance": ["última oportunidad", "último día", "termina hoy", "termina esta noche", "últimas horas", "último recordatorio", "última llamada", "cuenta atrás final"],
       thanks: ["gracias", "agradecidos", "agradecidas"],
     },
     attribution: { before: ["según", "de acuerdo con", "datos de", "un estudio de", "una encuesta de", "un informe de", "fuente:"], after: [], own: ["nuestro", "nuestra", "nuestros", "nuestras"] },

@@ -17,7 +17,7 @@ import { FORMATS, type Format, type PlatformId } from "@contentbee/shared/platfo
 import { audienceWord, foreignColorWord, isOfferText, offerBacked, otherFormatIn, plannable, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
 import { bestFreeHour, combinedGrid, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { farHoliday, findingOfferProblem, numbersIn, offerForIdea, offerIdeaFits, offSeason, type SetOffer } from "@contentbee/shared/rules/research";
-import { normalizePillar, stepWhy, titleFitsStep, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
+import { normalizePillar, productFitsTopic, stepWhy, titleFitsStep, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { Giveaway, ResearchLabel, WallTime } from "@contentbee/shared/types";
@@ -236,11 +236,19 @@ export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
     const topic = clip(x.topic, 100);
     if (!topicOk(topic, f) || seen.has(topic.toLowerCase())) continue;
     const pn = Number(x.product.trim().toUpperCase().replace(/^P/, "")) - 1;
-    const product = x.product.trim() && products[pn] ? products[pn] : null;
+    const pillar = normalizePillar(x.pillar, mixNames);
+    let product = x.product.trim() && products[pn] ? products[pn] : null;
+    let why = x.why;
+    // (A6 fix) A tips, behind-the-scenes or customer post links a product only when its topic is about it (no wool
+    // beanie on a hair-care tips post); a reason that speaks of the dropped product goes too (code's reason stands in).
+    if (product && !productFitsTopic(topic, pillar, product)) {
+      if (why.toLowerCase().includes(product.name.toLowerCase())) why = "";
+      product = null;
+    }
     const words = productWordsFor(topic, product, products);
     if (words != null && foreignColorWord(topic, words)) continue;
     seen.add(topic.toLowerCase());
-    cands.push({ day: n, holiday: x.basis.some((b) => /^H\d+$/i.test(b.trim())), topic, platforms, product, pillar: normalizePillar(x.pillar, mixNames), format: fitFormat(x.format, platforms), why: x.why, basis: x.basis });
+    cands.push({ day: n, holiday: x.basis.some((b) => /^H\d+$/i.test(b.trim())), topic, platforms, product, pillar, format: fitFormat(x.format, platforms), why, basis: x.basis });
   }
   // 2. Days: spread over the week (existing posts count).
   const count = f.days.map((d) => f.existing.filter((e) => e.date === d.date).length);

@@ -1,156 +1,8 @@
 [
   {
-    "key": "chat.reply@chat-1:0ef9b3ed13d83f64d726707e",
+    "key": "chat.reply@chat-2:1c7ad67f64ffdb7474a3a818",
     "task": "chat.reply",
-    "promptVersion": "chat-1",
-    "model": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "answer": {
-      "call": {
-        "name": "change_time",
-        "args": {
-          "post": "P2",
-          "day": "2026-04-09",
-          "time": "19:00"
-        }
-      },
-      "text": ""
-    },
-    "usage": {
-      "inputTokens": 585,
-      "cachedTokens": 2297,
-      "cacheWriteTokens": 0,
-      "outputTokens": 161,
-      "searches": 0,
-      "images": 0,
-      "renders": 0,
-      "costMicros": 162
-    },
-    "citations": [],
-    "recordedAt": "2026-12-16T14:10:39.078Z"
-  },
-  {
-    "key": "chat.reply@chat-1:54b8f60ae50d784df111639a",
-    "task": "chat.reply",
-    "promptVersion": "chat-1",
-    "model": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "answer": {
-      "call": {
-        "name": "change_time",
-        "args": {
-          "post": "P1",
-          "day": "2026-04-07",
-          "time": "21:00"
-        }
-      },
-      "text": ""
-    },
-    "usage": {
-      "inputTokens": 586,
-      "cachedTokens": 2297,
-      "cacheWriteTokens": 0,
-      "outputTokens": 156,
-      "searches": 0,
-      "images": 0,
-      "renders": 0,
-      "costMicros": 160
-    },
-    "citations": [],
-    "recordedAt": "2026-12-16T14:10:30.883Z"
-  },
-  {
-    "key": "chat.reply@chat-1:693f4b6013050828b33738ab",
-    "task": "chat.reply",
-    "promptVersion": "chat-1",
-    "model": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "answer": {
-      "call": {
-        "name": "explain",
-        "args": {
-          "post": "P1"
-        }
-      },
-      "text": ""
-    },
-    "usage": {
-      "inputTokens": 577,
-      "cachedTokens": 2297,
-      "cacheWriteTokens": 0,
-      "outputTokens": 45,
-      "searches": 0,
-      "images": 0,
-      "renders": 0,
-      "costMicros": 104
-    },
-    "citations": [],
-    "recordedAt": "2026-12-16T14:10:31.740Z"
-  },
-  {
-    "key": "chat.reply@chat-1:890226f70c1232a8f561c7f2",
-    "task": "chat.reply",
-    "promptVersion": "chat-1",
-    "model": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "answer": {
-      "call": {
-        "name": "create_post",
-        "args": {
-          "topic": "Wool Scarf post",
-          "product": "R1",
-          "day": "2026-04-10",
-          "time": "18:00"
-        }
-      },
-      "text": ""
-    },
-    "usage": {
-      "inputTokens": 590,
-      "cachedTokens": 2297,
-      "cacheWriteTokens": 0,
-      "outputTokens": 124,
-      "searches": 0,
-      "images": 0,
-      "renders": 0,
-      "costMicros": 144
-    },
-    "citations": [],
-    "recordedAt": "2026-12-16T14:10:37.846Z"
-  },
-  {
-    "key": "chat.reply@chat-1:9d84e0bc4dde2d19894fe4df",
-    "task": "chat.reply",
-    "promptVersion": "chat-1",
-    "model": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "answer": {
-      "call": {
-        "name": "reply",
-        "args": {
-          "kind": "not_possible",
-          "text": "I can't change post captions with your role. Someone with editing rights can make that change in the app."
-        }
-      },
-      "text": ""
-    },
-    "usage": {
-      "inputTokens": 624,
-      "cachedTokens": 0,
-      "cacheWriteTokens": 1454,
-      "outputTokens": 210,
-      "searches": 0,
-      "images": 0,
-      "renders": 0,
-      "costMicros": 350
-    },
-    "citations": [],
-    "recordedAt": "2026-12-16T14:10:42.478Z"
-  },
-  {
-    "key": "chat.reply@chat-1:a13ee276716846f32b6cfd1f",
-    "task": "chat.reply",
-    "promptVersion": "chat-1",
+    "promptVersion": "chat-2",
     "model": "claude-haiku-5-5",
     "provider": "anthropic",
     "answer": {
@@ -167,20 +19,78 @@
     "usage": {
       "inputTokens": 574,
       "cachedTokens": 0,
-      "cacheWriteTokens": 2297,
+      "cacheWriteTokens": 2490,
       "outputTokens": 92,
       "searches": 0,
       "images": 0,
       "renders": 0,
-      "costMicros": 391
+      "costMicros": 415
     },
     "citations": [],
-    "recordedAt": "2026-12-16T14:10:29.506Z"
+    "recordedAt": "2026-12-16T15:11:58.034Z"
   },
   {
-    "key": "chat.reply@chat-1:e09365f5773da410d12716ac",
+    "key": "chat.reply@chat-2:51137ad9e719fb36c410a2d8",
     "task": "chat.reply",
-    "promptVersion": "chat-1",
+    "promptVersion": "chat-2",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "answer": {
+      "call": {
+        "name": "change_time",
+        "args": {
+          "post": "P1",
+          "day": "2026-04-07",
+          "time": "21:00"
+        }
+      },
+      "text": ""
+    },
+    "usage": {
+      "inputTokens": 586,
+      "cachedTokens": 2490,
+      "cacheWriteTokens": 0,
+      "outputTokens": 95,
+      "searches": 0,
+      "images": 0,
+      "renders": 0,
+      "costMicros": 131
+    },
+    "citations": [],
+    "recordedAt": "2026-12-16T15:12:00.401Z"
+  },
+  {
+    "key": "chat.reply@chat-2:1108b0ab6494fc1bdb2bda50",
+    "task": "chat.reply",
+    "promptVersion": "chat-2",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "answer": {
+      "call": {
+        "name": "explain",
+        "args": {
+          "post": "P1"
+        }
+      },
+      "text": ""
+    },
+    "usage": {
+      "inputTokens": 577,
+      "cachedTokens": 2490,
+      "cacheWriteTokens": 0,
+      "outputTokens": 45,
+      "searches": 0,
+      "images": 0,
+      "renders": 0,
+      "costMicros": 106
+    },
+    "citations": [],
+    "recordedAt": "2026-12-16T15:12:01.277Z"
+  },
+  {
+    "key": "chat.reply@chat-2:d727fb3886a1d83f2d544c4c",
+    "task": "chat.reply",
+    "promptVersion": "chat-2",
     "model": "claude-haiku-5-5",
     "provider": "anthropic",
     "answer": {
@@ -194,21 +104,21 @@
     },
     "usage": {
       "inputTokens": 576,
-      "cachedTokens": 2297,
+      "cachedTokens": 2490,
       "cacheWriteTokens": 0,
       "outputTokens": 43,
       "searches": 0,
       "images": 0,
       "renders": 0,
-      "costMicros": 103
+      "costMicros": 104
     },
     "citations": [],
-    "recordedAt": "2026-12-16T14:10:33.542Z"
+    "recordedAt": "2026-12-16T15:12:02.129Z"
   },
   {
-    "key": "chat.reply@chat-1:eb03de5a99a491bff385d6dd",
+    "key": "chat.reply@chat-2:aeca92652258b3e988e7624b",
     "task": "chat.reply",
-    "promptVersion": "chat-1",
+    "promptVersion": "chat-2",
     "model": "claude-haiku-5-5",
     "provider": "anthropic",
     "answer": {
@@ -216,28 +126,31 @@
         "name": "reply",
         "args": {
           "kind": "approve_or_reject",
-          "text": "You can approve or reject this post with the buttons under it. I can't approve posts from this chat."
+          "text": "You can approve or reject this post with the buttons under it.",
+          "posts": [
+            "P1"
+          ]
         }
       },
       "text": ""
     },
     "usage": {
       "inputTokens": 577,
-      "cachedTokens": 2297,
+      "cachedTokens": 2490,
       "cacheWriteTokens": 0,
-      "outputTokens": 100,
+      "outputTokens": 114,
       "searches": 0,
       "images": 0,
       "renders": 0,
-      "costMicros": 131
+      "costMicros": 140
     },
     "citations": [],
-    "recordedAt": "2026-12-16T14:10:34.607Z"
+    "recordedAt": "2026-12-16T15:12:03.154Z"
   },
   {
-    "key": "chat.reply@chat-1:fb07bedeedb20b97dc1fe1e3",
+    "key": "chat.reply@chat-2:76c8f7acbd50a2f2126fdf92",
     "task": "chat.reply",
-    "promptVersion": "chat-1",
+    "promptVersion": "chat-2",
     "model": "claude-haiku-5-5",
     "provider": "anthropic",
     "answer": {
@@ -245,22 +158,114 @@
         "name": "reply",
         "args": {
           "kind": "automation",
-          "text": "Autopilot settings can only be changed in the ContentBee app. Open the app's automation settings to turn it on."
+          "text": "Autopilot and approval settings can't be changed here. Please turn Autopilot on in the ContentBee app.",
+          "posts": []
         }
       },
       "text": ""
     },
     "usage": {
       "inputTokens": 583,
-      "cachedTokens": 2297,
+      "cachedTokens": 2490,
       "cacheWriteTokens": 0,
-      "outputTokens": 141,
+      "outputTokens": 125,
       "searches": 0,
       "images": 0,
       "renders": 0,
-      "costMicros": 152
+      "costMicros": 146
     },
     "citations": [],
-    "recordedAt": "2026-12-16T14:10:36.801Z"
+    "recordedAt": "2026-12-16T15:12:04.328Z"
+  },
+  {
+    "key": "chat.reply@chat-2:3dd78e17fd6360cce32c64af",
+    "task": "chat.reply",
+    "promptVersion": "chat-2",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "answer": {
+      "call": {
+        "name": "create_post",
+        "args": {
+          "topic": "Wool Scarf",
+          "product": "R1",
+          "day": "2026-04-10",
+          "time": "18:00"
+        }
+      },
+      "text": ""
+    },
+    "usage": {
+      "inputTokens": 590,
+      "cachedTokens": 2490,
+      "cacheWriteTokens": 0,
+      "outputTokens": 123,
+      "searches": 0,
+      "images": 0,
+      "renders": 0,
+      "costMicros": 146
+    },
+    "citations": [],
+    "recordedAt": "2026-12-16T15:12:05.429Z"
+  },
+  {
+    "key": "chat.reply@chat-2:b56055411a626706cc83c978",
+    "task": "chat.reply",
+    "promptVersion": "chat-2",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "answer": {
+      "call": {
+        "name": "change_time",
+        "args": {
+          "post": "P2",
+          "day": "2026-04-09",
+          "time": "19:00"
+        }
+      },
+      "text": ""
+    },
+    "usage": {
+      "inputTokens": 585,
+      "cachedTokens": 2490,
+      "cacheWriteTokens": 0,
+      "outputTokens": 178,
+      "searches": 0,
+      "images": 0,
+      "renders": 0,
+      "costMicros": 173
+    },
+    "citations": [],
+    "recordedAt": "2026-12-16T15:12:07.379Z"
+  },
+  {
+    "key": "chat.reply@chat-2:62ef1cca67a103038bbcab7b",
+    "task": "chat.reply",
+    "promptVersion": "chat-2",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "answer": {
+      "call": {
+        "name": "reply",
+        "args": {
+          "kind": "not_possible",
+          "text": "Your role can't change post captions, so I can't make that edit. You can view posts, ask why a post was planned, or check how posts performed.",
+          "posts": []
+        }
+      },
+      "text": ""
+    },
+    "usage": {
+      "inputTokens": 624,
+      "cachedTokens": 0,
+      "cacheWriteTokens": 1647,
+      "outputTokens": 236,
+      "searches": 0,
+      "images": 0,
+      "renders": 0,
+      "costMicros": 387
+    },
+    "citations": [],
+    "recordedAt": "2026-12-16T15:12:11.713Z"
   }
 ]

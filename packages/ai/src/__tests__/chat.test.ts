@@ -80,6 +80,22 @@ describe("code decides", () => {
     expect(cleanReply("Sure. Your post got 4,000 likes!", "en", "no numbers here")).toBe("Sure.");
     expect(cleanReply("¿Cuál de las publicaciones quieres que cambie para ti? Dime y lo hago con gusto.", "en", "")).toBe("");
   });
+  it("(A6 fix) a reply never shows internal ids or numbered posts, never promises or offers data the app doesn't have", () => {
+    expect(cleanReply("Do you mean the linen post (P1)? Or the scarf one P2.", "en", "")).toBe("Do you mean the linen post? Or the scarf one.");
+    expect(cleanReply("I can change post 6 for you. Which one do you mean?", "en", "post 6")).toBe("Which one do you mean?");
+    expect(cleanReply("Send your sales question and I'll look at the results.", "en", "")).toBe("");
+    expect(cleanReply("Happy to help. I will check your orders tomorrow.", "en", "")).toBe("Happy to help.");
+  });
+  it("(A6 fix) a reply's posts are listed ones (by ref, at most 3); code shows them, the model's ids never", () => {
+    const d = toDecision({ call: { name: "reply", args: { kind: "other", text: "These two are next (P1, P2).", posts: ["P1", "p2", "P9", "P1"] } }, text: "" }, facts());
+    expect(d).toEqual({ kind: "reply", reason: "other", text: "These two are next.", posts: [CHAT_FACTS.posts[0].id, CHAT_FACTS.posts[1].id] });
+    expect(toDecision({ call: { name: "reply", args: { kind: "clarify", text: "Which one?", posts: [] } }, text: "" }, facts())).toEqual({ kind: "reply", reason: "clarify", text: "Which one?" });
+  });
+  it("(A6 fix) the prompt asks for post ids in `posts`, never in words, and to offer only what the functions do", () => {
+    const sys = chatRequest(facts(), "brain").system;
+    expect(sys).toMatch(/Never write post ids \(P1…\), product ids \(R1…\) or post numbers in any text/);
+    expect(sys).toMatch(/no sales, orders or revenue data/);
+  });
 });
 
 describe("chatTurn on FakeLlm", () => {

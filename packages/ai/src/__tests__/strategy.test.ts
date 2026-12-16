@@ -188,6 +188,18 @@ describe("(A5 re-test) code's checks on the browser test's sentences", () => {
     expect(plan.map((x) => x.title)).toEqual(["The Knit Scarf up close"]);
     expect(plan[0].plan!.why).toBe("Close-ups show the knit.");
   });
+  it("(A6 browser test) a tips post links a product only when its topic is about it", () => {
+    const plan = toWeekPlan({ slots: [
+      { day: "D4", platforms: [], pillar: "Tips", format: "image", topic: "Hair-care tips for dry winter days", product: "P1", why: "The Wool Coat keeps you warm.", basis: [] },
+      { day: "D5", platforms: [], pillar: "Tips", format: "image", topic: "Three ways to tie a scarf", product: "P2", why: "A styling idea for cold days.", basis: [] },
+      { day: "D6", platforms: [], pillar: "Product", format: "image", topic: "New in this week", product: "P1", why: "Shows the newest piece.", basis: [] },
+    ] }, WEEK);
+    const by = (t: string) => plan.find((x) => x.title.startsWith(t))!;
+    expect(by("Hair-care").productId).toBeNull();
+    expect(by("Hair-care").plan!.why).not.toMatch(/Wool Coat/);
+    expect(by("Three ways").productId).toBe("p-scarf");
+    expect(by("New in").productId).toBe("p-coat");
+  });
   it("pillars take the registry's names and case", () => {
     const plan = toWeekPlan({ slots: [{ day: "D4", platforms: [], pillar: "styling", format: "image", topic: "Layering a scarf", product: "", why: "A styling idea for cold days.", basis: [] }] }, WEEK);
     expect(plan[0].pillar).toBe("Styling");
@@ -262,6 +274,16 @@ describe("(A5 re-test) the campaign plan: products in season and in turn, code's
     const teaser = plan.find((p) => p.step === "Teaser");
     if (teaser) expect(teaser.title).not.toMatch(/last chance/i);
     expect(plan.find((p) => p.step === "Launch")!.title).toBe("Launch post");
+  });
+  it("(A6 browser test) a Reminder titled 'Last reminder: …' keeps the rule planner's slot", () => {
+    const answer = { slots: slots.map((s, i) => ({ slot: `S${i + 1}`, product: "", format: "image", title: s.step === "Reminder" ? "Last reminder: the Winter sale" : `${s.step} post`, why: "Fits this point of the campaign.", basis: [] })) };
+    const plan = toCampaignPlan(answer, f);
+    const reminders = plan.filter((p) => p.step === "Reminder");
+    expect(reminders.length).toBeGreaterThan(0);
+    for (const r of reminders) {
+      expect(r.title).not.toMatch(/last reminder/i);
+      expect(r.by).toBe("rules");
+    }
   });
 });
 

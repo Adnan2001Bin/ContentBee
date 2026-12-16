@@ -52,7 +52,8 @@ async function main() {
   const aiQueue = new BullAiQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
   const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot });
   log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast }, ai ? "AI is on" : "AI is off (stand-ins answer)");
-  const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret } : undefined;
+  // (A6 fix) The webhook answers at once and hands each update to the `telegram` queue; its worker runs in this process.
+  const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret, queue: { bull: { connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }) } } } : undefined;
   const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, ...(telegram ? { telegram } : {}) } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 

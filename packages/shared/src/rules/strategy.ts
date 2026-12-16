@@ -138,6 +138,32 @@ export function filledText(count: number, locale = "en"): string {
  *  offer posts). The research mix may add its own. */
 export const CONTENT_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Tips", "Promotion", "Campaign"] as const;
 
+/** (A6 fix) Pillars about a product (its post shows or styles it, or sells it): any promotable product may be linked. */
+export const PRODUCT_PILLARS = ["Product", "Styling", "Promotion", "Campaign"] as const;
+
+/** Content words of a text: letters only, 3+ long, without the registry's common words of any language. */
+function contentWords(text: string): string[] {
+  const common = new Set(allLanguageFacts().flatMap((f) => f.common));
+  return (text.toLocaleLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []).filter((w) => w.length >= 3 && !common.has(w));
+}
+/** The same word with another ending ("scarf"/"scarves", "wool"/"woollen"): a shared start of 4+ letters that leaves at
+ *  most 2 letters of the shorter word. */
+const sameWord = (a: string, b: string) => {
+  if (a === b) return true;
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n >= 4 && n >= Math.min(a.length, b.length) - 2;
+};
+
+/** (A6 fix) Whether a product may be linked to a post: always on a product pillar; on another pillar (tips, behind the
+ *  scenes, customers, community…) only when the post's topic is about it (a word of its name or category). A hair-care
+ *  tips post isn't about a wool beanie, so it gets no product. Words from any language; common words from the registry. */
+export function productFitsTopic(topic: string, pillar: string, product: { name: string; category?: string | null }): boolean {
+  if ((PRODUCT_PILLARS as readonly string[]).some((p) => p.toLocaleLowerCase() === pillar.trim().toLocaleLowerCase())) return true;
+  const own = contentWords(`${product.name} ${product.category ?? ""}`);
+  return contentWords(topic).some((w) => own.some((o) => sameWord(w, o)));
+}
+
 /** (A5 re-test) A pillar as the registry writes it ("styling" → "Styling"; the mix's own names count too); an unknown
  *  one gets a capital first letter. Empty: "Product". */
 export function normalizePillar(raw: string, extra: readonly string[] = []): string {

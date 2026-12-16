@@ -23,6 +23,7 @@ import { aiOn, textEdit } from "../services/ai";
 import { audit, type ServiceDeps } from "../services/common";
 import * as posts from "../services/posts";
 import { asCtx, inWs, recheck, saveCaptions, type Acted } from "./handle";
+import { beforeActing, runKey } from "./run";
 
 
 /** A quick call: the member waits for the answer, so the AI gets 20 s before the rule-based reading answers. */
@@ -125,7 +126,7 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
         await say({ text: forbiddenText(role, "edit") });
         return true;
       case "reply":
-        await reply(deps, bot, workspaceId, who, focusId, decision.reason, decision.text);
+        await reply(deps, bot, workspaceId, who, focusId, decision.reason, decision.text, (decision.posts ?? []).map((id) => facts.posts.find((p) => p.id === id)!).filter(Boolean));
         return true;
       case "ask_post": {
         const buttons: TelegramButton[] = decision.candidates.map((id) => {
@@ -159,8 +160,9 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
   }
 }
 
-/** Answers without an action: code's texts, the model's checked sentence only for "clarify", "not possible", "other". */
-async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, reason: string, text: string) {
+/** Answers without an action: code's texts, the model's checked sentence only for "clarify", "not possible", "other",
+ *  and (A6 fix) the posts it is about written by code (title and time, never the model's ids). */
+async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, reason: string, text: string, about: ChatPost[] = []) {
   const t = chatTexts(uiOf());
   const role = who.member.role as Role;
   const out = await inWs(deps, workspaceId, async (p) => {
@@ -178,7 +180,8 @@ async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who,
     if (reason === "not_possible" && !mayUse(role, "edit")) return [await bot.say(p, who.chat, { text: `${forbiddenText(role, "edit")} ${t.roleCan(role)}` })];
     const own = text.trim();
     const base = reason === "not_possible" ? t.notPossible : t.clarify;
-    return [await bot.say(p, who.chat, { text: own ? `${own}\n\n${t.help}` : `${base} ${t.help}` })];
+    const choices = about.length ? `\n\n${t.postChoices(about.map((x) => `“${x.title}” · ${x.when.replace(/ \(.*\)$/, "")}`))}` : "";
+    return [await bot.say(p, who.chat, { text: own ? `${own}${choices}\n\n${t.help}` : `${base}${choices}\n\n${t.help}`, ...(about.length === 1 ? { linkPostId: about[0].id } : {}) })];
   });
   await bot.deliver(out);
 }
@@ -208,7 +211,7 @@ export async function confirmTap(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx,
   }
   if (!mayUseTool(ctx.member.role, a.tool)) throw new HttpError("permission_denied", forbiddenText(ctx.member.role, "edit"));
   const out = await runAction(deps, bot, ctx, chat, a);
-  return { tone: "ok", done: "✅ Confirmed", out };
+  return { tone: "ok", done: chatTexts(uiOf()).confirmed, out };
 }
 
 export const cancelTap = (): Acted => ({ tone: "info", done: chatTexts(uiOf()).cancelled, out: [] });
@@ -220,6 +223,8 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
   const say = (m: Parameters<Bot["say"]>[2]) => inWs(deps, ws, async (p) => [await bot.say(p, chat, m)]);
   switch (a.tool) {
     case "edit_post":
+      // (A6 fix) From here on a retry of this update never acts again (telegram/queue.ts).
+      await beforeActing();
       return editPost(deps, bot, ctx, chat, a.postId, a.change, a.language);
     case "new_image": {
       // (A6) Honest until A7's image engine: nothing is faked.
@@ -227,7 +232,9 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       return say({ text: t.newImageSoon, linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
     }
     case "create_post": {
-      const made = await posts.create(deps, ctx, { start: "ai", brief: a.topic, ...(a.productId ? { productId: a.productId } : {}), ...(a.day ? { date: a.day } : {}) }, undefined, "telegram");
+      await beforeActing();
+      // The update id is the new post's idempotency key: a second try of the same message finds the first post.
+      const made = await posts.create(deps, ctx, { start: "ai", brief: a.topic, ...(a.productId ? { productId: a.productId } : {}), ...(a.day ? { date: a.day } : {}) }, runKey(), "telegram");
       let item = made;
       const target = a.day || a.time ? `${a.day ?? made.scheduledAt.slice(0, 10)}T${a.time ?? made.scheduledAt.slice(11, 16)}` : null;
       const nowWall = await inWs(deps, ws, async (p) => p.nowWall);
@@ -242,6 +249,7 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       const nowWall = await inWs(deps, ws, async (p) => p.nowWall);
       const at = `${a.day ?? item.scheduledAt?.slice(0, 10) ?? nowWall.slice(0, 10)}T${a.time}` as WallTime;
       if (at <= nowWall) return say({ text: t.past });
+      await beforeActing();
       const was = item.scheduledAt;
       const moved = await posts.reschedule(deps, ctx, item.id, at, "telegram");
       return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: was ? [{ label: t.keep(p.fmt.time(was)), action: "time", value: was }] : [] })]);
@@ -254,7 +262,7 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       ]);
     }
     case "report":
-      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: a.period === "today" ? await dailyText(p) : await weeklyText(p), link: { href: "/app/analytics", label: "Full report" } })]);
+      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: a.period === "today" ? await dailyText(p) : await weeklyText(p), link: { href: "/app/analytics", label: t.fullReport } })]);
   }
 }
 
@@ -274,14 +282,14 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   const base = item.captions[p.defaultLanguage] ?? "";
   if (!base.trim()) {
     await posts.generate(deps, ctx, item.id, change);
-    return say({ text: `✍️ “${item.title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ContentBee.`, linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
+    return say({ text: t.writingCaption(item.title), linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
   }
   if (language && language !== p.defaultLanguage) {
     const name = languages.has(language) ? languages.get(language).native : language;
     if (!p.captionLanguages.includes(language)) return say({ text: t.notCaptionLanguage(name) });
     const cap = (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: language, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region: p.region, source: base });
     await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [language]: cap }));
-    return say({ text: `✏️ Here it is in ${name}:\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+    return say({ text: `${t.inLanguage(name, cap)}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
   }
   const ins = parseInstruction(change, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
   const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");

@@ -29,6 +29,8 @@ import { a1Handlers } from "./routes/a1";
 import { eventRoutes } from "./routes/events";
 import { metaWebhookRoutes } from "./routes/meta-webhooks";
 import { telegramWebhookRoutes } from "./telegram/webhook";
+import { BullTelegramQueue, MemoryTelegramQueue, processUpdate, startTelegramWorker, type TelegramQueue } from "./telegram/queue";
+import type { ConnectionOptions } from "bullmq";
 import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
@@ -47,7 +49,14 @@ export type CoreDeps = {
   engine: Engine;
   /** The Telegram bot (B9): its outgoing side (also the engine's notifier), the bot's username and the webhook secret.
    *  Without it Telegram is off (linking says so; the webhook answers not_found). */
-  telegram?: { bot: Bot; username: string; webhookSecret: string };
+  telegram?: {
+    bot: Bot;
+    username: string;
+    webhookSecret: string;
+    /** (A6 fix) Where updates go after the webhook's quick answer: the `telegram` BullMQ queue (its worker runs in this
+     *  process), a MemoryTelegramQueue a test runs by hand, or none (the update runs inside the request: tests). */
+    queue?: { bull: { connection: ConnectionOptions; prefix?: string } } | MemoryTelegramQueue;
+  };
   /** (A1) The AI runtime (null/absent: AI off, the stand-ins answer) and the caps shown on the usage page. */
   ai?: AiRuntime | null;
   aiCaps?: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
@@ -120,5 +129,22 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });
-  await telegramWebhookRoutes(app, { services });
+  await telegramWebhookRoutes(app, { services, queue: telegramQueue(app, services, core.telegram?.queue) });
+}
+
+/** (A6 fix) The Telegram queue for the webhook and, with BullMQ, its worker in this process (closed with the app). */
+function telegramQueue(app: FastifyInstance, services: ServiceDeps, q: NonNullable<CoreDeps["telegram"]>["queue"]): TelegramQueue | null {
+  const bot = services.bot;
+  if (!bot || !q) return null;
+  if (q instanceof MemoryTelegramQueue) {
+    q.bind((id, final) => processUpdate(services, bot, id, { final, log: app.log }));
+    return q;
+  }
+  const queue = new BullTelegramQueue(q.bull);
+  const worker = startTelegramWorker(services, bot, queue, { ...q.bull, log: app.log });
+  app.addHook("onClose", async () => {
+    await worker.close();
+    await queue.close();
+  });
+  return queue;
 }

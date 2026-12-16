@@ -13,6 +13,7 @@
 import { allLanguageFacts, COLOR_KEYS, type ColorKey } from "../markets/language-facts";
 import { languages } from "../markets/languages";
 import type { Giveaway } from "../types";
+import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "./injection";
 
 /* ---------- digits ---------- */
 
@@ -343,6 +344,9 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
     const color = found.find((p) => p.kind === "color");
     if (color) out.push({ label: "Colours match the product", status: "warn", note: `The caption says “${color.text}”; check it is the product's colour` });
   }
+  // (A6 fix) Text that reads like instructions to an AI or a computer: a person must fix it (shown only when found).
+  const order = Object.values(captions).map((t) => (t?.trim() ? instructionHit(t) : null)).find(Boolean);
+  if (order) out.push({ label: INSTRUCTIONS_LABEL, status: "fail", note: instructionsNote(order) });
   return out;
 }
 

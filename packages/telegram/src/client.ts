@@ -25,6 +25,12 @@ export interface BotClient {
   /** The small toast Telegram shows after a tap (it must be answered, or the button keeps spinning). */
   answer(callbackQueryId: string, text?: string): Promise<void>;
   setWebhook(url: string, secret: string): Promise<void>;
+  /** (A6 fix) "typing…" in the chat while the bot works on a message (Telegram shows it for about 5 seconds). */
+  typing(chatId: number): Promise<void>;
+  /** Removes the webhook (the real-bot test's clean-up). */
+  deleteWebhook(): Promise<void>;
+  /** Where Telegram sends updates now, and how many wait (never the token). */
+  webhookInfo(): Promise<{ url: string; pending: number; lastError: string | null }>;
 }
 
 /** An error the Bot API returned. `blocked`: the person blocked the bot or deleted the chat (403). */
@@ -118,6 +124,19 @@ export class HttpBotClient implements BotClient {
   async setWebhook(url: string, secret: string) {
     await this.call("setWebhook", { url, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false });
   }
+
+  async typing(chatId: number) {
+    await this.call("sendChatAction", { chat_id: chatId, action: "typing" });
+  }
+
+  async deleteWebhook() {
+    await this.call("deleteWebhook", { drop_pending_updates: false });
+  }
+
+  async webhookInfo() {
+    const r = await this.call<{ url: string; pending_update_count: number; last_error_message?: string }>("getWebhookInfo", {});
+    return { url: r.url, pending: r.pending_update_count, lastError: r.last_error_message ?? null };
+  }
 }
 
 /** Records what the bot did. `failNext(code)` makes the next send fail (403 = blocked). */
@@ -126,6 +145,8 @@ export class FakeTelegram implements BotClient {
   readonly cleared: { chatId: number; messageId: number }[] = [];
   readonly answers: { id: string; text?: string }[] = [];
   readonly webhooks: { url: string; secret: string }[] = [];
+  /** Chats that were shown "typing…". */
+  readonly typings: number[] = [];
   private next = 1000;
   private failures: number[] = [];
 
@@ -149,6 +170,15 @@ export class FakeTelegram implements BotClient {
   async setWebhook(url: string, secret: string) {
     this.webhooks.push({ url, secret });
   }
+  async typing(chatId: number) {
+    this.typings.push(chatId);
+  }
+  async deleteWebhook() {
+    this.webhooks.length = 0;
+  }
+  async webhookInfo() {
+    return { url: this.webhooks.at(-1)?.url ?? "", pending: 0, lastError: null };
+  }
   /** Messages sent to one chat (newest last). */
   to(chatId: number) {
     return this.sent.filter((m) => m.chatId === chatId);
@@ -157,5 +187,6 @@ export class FakeTelegram implements BotClient {
     this.sent.length = 0;
     this.cleared.length = 0;
     this.answers.length = 0;
+    this.typings.length = 0;
   }
 }

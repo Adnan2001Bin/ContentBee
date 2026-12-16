@@ -136,10 +136,18 @@ export const verifications = pgTable(
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
 
-/** Telegram webhook idempotency (kept 7 days). */
+/** Telegram webhook idempotency and hand-off (kept 7 days). (A6 fix) The webhook stores the update and answers at once;
+ *  the `telegram` queue's worker runs it. `state`: queued → done | failed; `stage` says how far a run got (heard: the
+ *  member's message is in the chat log; acting: the action started, so a retry never runs it again). The payload is
+ *  cleared when the update is done. Rows from before 0013 are done. */
 export const telegramUpdates = pgTable("telegram_updates", {
   updateId: bigint({ mode: "number" }).primaryKey(),
   receivedAt: createdAt(),
+  payload: jsonb(),
+  state: text().notNull().default("done"),
+  stage: text(),
+  attempts: integer().notNull().default(0),
+  doneAt: tstz(),
 });
 
 /** Billing webhook idempotency; matched to a workspace in the handler. */

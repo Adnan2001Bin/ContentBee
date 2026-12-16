@@ -25,16 +25,19 @@ import * as posts from "../services/posts";
 import * as pub from "../services/publishing";
 import { hashCode } from "../services/telegram";
 import { cancelTap, chatTyped, confirmTap } from "./chat";
+import { beforeActing, currentRun } from "./run";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { uiLanguage } from "@contentbee/ai";
 
 /* ---------- Telegram's update (only the fields we read) ---------- */
 export type TgUser = { id: number; is_bot?: boolean; first_name?: string; username?: string };
 export type TgMessage = { message_id: number; chat: { id: number; type: string }; from?: TgUser; text?: string; reply_to_message?: { message_id: number } };
 export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?: { id: string; from: TgUser; message?: TgMessage; data?: string } };
 
-export const HOW_TO_LINK = "👋 Hi! I'm the ContentBee bot. To get your posts here, open ContentBee → Telegram, tap “Link Telegram” and send me the code you see there (it looks like BEE-AB12CD).";
-const BAD_CODE = "That code didn't work. Codes last 10 minutes and work once. Get a new one in ContentBee → Telegram.";
-const TOO_MANY = "Too many codes that didn't work. Wait 10 minutes, then get a new code in the app.";
-const HELP = "Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.";
+/** (A6 fix) Every bot string comes from the texts per interface language (shared/rules/telegram-chat.ts; English is
+ *  the only interface language today). */
+const T = () => chatTexts(uiLanguage());
+export const HOW_TO_LINK = chatTexts("en").howToLink;
 
 /* ---------- wrong codes: 5 per Telegram user per 10 minutes (one API instance; B12 moves it to Redis) ---------- */
 const MAX_WRONG_CODES = 5;
@@ -56,7 +59,7 @@ export async function handleUpdate(deps: ServiceDeps, bot: Bot, u: TgUpdate, req
   const m = u.message;
   if (!m?.from || m.from.is_bot || typeof m.text !== "string") return;
   if (m.chat.type !== "private") {
-    await bot.d.client.send({ chatId: m.chat.id, text: "I only work in a private chat. Open a chat with me and send your code there." }).catch(() => {});
+    await bot.d.client.send({ chatId: m.chat.id, text: T().privateOnly }).catch(() => {});
     return;
   }
   const text = m.text.trim();
@@ -65,12 +68,12 @@ export async function handleUpdate(deps: ServiceDeps, bot: Bot, u: TgUpdate, req
   const links = await withSystem(deps.db, (s) => systemRepo.telegramLinksForUser(s, m.from!.id));
   const here = links.filter((l) => l.chatId === m.chat.id);
   if (!here.length) {
-    await bot.d.client.send({ chatId: m.chat.id, text: /^\/start\s+\S/i.test(text) ? BAD_CODE : HOW_TO_LINK }).catch(() => {});
+    await bot.d.client.send({ chatId: m.chat.id, text: /^\/start\s+\S/i.test(text) ? T().badCode : T().howToLink }).catch(() => {});
     return;
   }
   if (/^\/(start|help)\b/i.test(text)) {
     const names = here.map((l) => l.workspaceName).join(", ");
-    await bot.d.client.send({ chatId: m.chat.id, text: `You're linked to ${names}. ${HELP}` }).catch(() => {});
+    await bot.d.client.send({ chatId: m.chat.id, text: T().linkedTo(names) }).catch(() => {});
     return;
   }
   return typed(deps, bot, here, m.chat.id, m.from.id, text, req, m.reply_to_message?.message_id ?? null);
@@ -81,7 +84,7 @@ export async function handleUpdate(deps: ServiceDeps, bot: Bot, u: TgUpdate, req
 async function linkChat(deps: ServiceDeps, bot: Bot, from: TgUser, chatId: number, code: string, req: FastifyRequest) {
   const now = deps.clock.now();
   const say = (text: string) => bot.d.client.send({ chatId, text }).catch(() => {});
-  if (tooManyTries(from.id, now.getTime())) return void (await say(TOO_MANY));
+  if (tooManyTries(from.id, now.getTime())) return void (await say(T().tooManyCodes));
   const workspaceId = await withSystem(deps.db, (s) => systemRepo.telegramCodeWorkspace(s, hashCode(code)));
   const out = workspaceId
     ? await withWorkspace(deps.db, workspaceId, async (s): Promise<Outgoing[] | null> => {
@@ -93,7 +96,7 @@ async function linkChat(deps: ServiceDeps, bot: Bot, from: TgUser, chatId: numbe
         await audit(s, ctx, "member.telegram_linked", `Linked Telegram${from.username ? ` (@${from.username})` : ""}`, { type: "member", id: member.id }, "telegram");
         const p = await place(s, deps.clock);
         const chat: Chat = { linkId: link.id, memberId: member.id, role: member.role, chatId };
-        const res = [await bot.say(p, chat, { kind: "system", text: `✅ Linked to ${p.name} as ${ctx.member.label} (${roleLabel(member.role as Role)}). Posts that need you will arrive here. ${HELP}` })];
+        const res = [await bot.say(p, chat, { kind: "system", text: T().linked(p.name, ctx.member.label, roleLabel(member.role as Role)) })];
         if (mayUse(member.role, "approve")) {
           const waiting = (await postsRepo.list(s, { statuses: ["review"] })).filter((x) => !x.changesRequested).slice(0, 3);
           for (const w of waiting) {
@@ -106,7 +109,7 @@ async function linkChat(deps: ServiceDeps, bot: Bot, from: TgUser, chatId: numbe
     : null;
   if (!out) {
     wrongCode(from.id, now.getTime());
-    return void (await say(BAD_CODE));
+    return void (await say(T().badCode));
   }
   await bot.deliver(out);
 }
@@ -138,20 +141,20 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
   const ref = parseCallback(q.data);
   const chatId = q.message?.chat.id;
   const where = ref ? await withSystem(deps.db, (s) => systemRepo.telegramMessageRef(s, ref.messageId)) : null;
-  if (!ref || !where || chatId === undefined || where.chatId !== chatId) return void (await answer("That button no longer works."));
+  if (!ref || !where || chatId === undefined || where.chatId !== chatId) return void (await answer(T().buttonGone));
   const { workspaceId } = where;
 
   // Who is tapping, the stored message and the button; then the claim (one answer per message).
   type Ready = { kind: "ready"; member: membersRepo.MemberRow; chat: Chat; row: telegramRepo.MessageRow; b: TelegramButton } | { kind: "stop"; text: string };
   const ready = await withWorkspace(deps.db, workspaceId, async (s): Promise<Ready> => {
     const who = await memberOf(s, chatId, q.from.id);
-    if (!who) return { kind: "stop", text: "This chat isn't linked any more. Link it again in the app." };
+    if (!who) return { kind: "stop", text: T().notLinked };
     const row = await telegramRepo.getMessage(s, ref.messageId);
     const b = (row?.buttons as TelegramButton[] | null)?.[ref.index];
-    if (!row || !b) return { kind: "stop", text: "That button no longer works." };
-    if (!mayUse(who.member.role, b.action)) return { kind: "stop", text: `As ${roleLabel(who.member.role as Role).toLowerCase()} you can't do that. Ask the owner.` };
+    if (!row || !b) return { kind: "stop", text: T().buttonGone };
+    if (!mayUse(who.member.role, b.action)) return { kind: "stop", text: T().roleCant(roleLabel(who.member.role as Role)) };
     const claimed = await telegramRepo.claim(s, row.id, { tone: "info", text: "…", at: deps.clock.now().toISOString() });
-    if (!claimed) return { kind: "stop", text: "That was already answered." };
+    if (!claimed) return { kind: "stop", text: T().alreadyAnswered };
     return { kind: "ready", ...who, row, b };
   });
   if (ready.kind === "stop") return void (await answer(ready.text));
@@ -177,7 +180,7 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
     }
     // Something broke on our side: let them tap again.
     await withWorkspace(deps.db, workspaceId, (s) => telegramRepo.setDone(s, row.id, null)).catch(() => {});
-    await answer("Something went wrong. Try again in a moment.");
+    await answer(T().somethingWrong);
     throw e;
   }
 }
@@ -191,6 +194,7 @@ export function inWs<T>(deps: ServiceDeps, workspaceId: string, fn: (p: Place) =
 
 async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, row: telegramRepo.MessageRow, b: TelegramButton): Promise<Acted> {
   const ws = ctx.workspaceId;
+  const t = T();
   const postId = row.postId;
   const needPost = () => {
     if (!postId) throw new HttpError("not_found", "That post no longer exists.");
@@ -200,49 +204,49 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     case "approve": {
       const item = await posts.approve(deps, ctx, needPost(), "telegram");
       const others = await closeOtherPreviews(deps, bot, ws, item.id, row.id, "✅ Approved");
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: `👍 Done. “${item.title}” will publish ${inSentence(p.fmt.when(item.scheduledAt))} on ${platformNames(item.platforms)}.` })]);
-      return { tone: "ok", done: "✅ Approved by you", out, after: others };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.approved(item.title, inSentence(p.fmt.when(item.scheduledAt)), platformNames(item.platforms)) })]);
+      return { tone: "ok", done: t.approvedDone, out, after: others };
     }
     case "reject": {
       const id = needPost();
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: "What was wrong? Your answer teaches the AI for next time.", postId: id, buttons: REASON_BUTTONS })]);
-      return { tone: "info", done: "❌ Rejecting… tell me why", toast: "Tell me why", out };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.rejectWhy, postId: id, buttons: REASON_BUTTONS })]);
+      return { tone: "info", done: t.rejecting, toast: t.tellWhy, out };
     }
     case "reason": {
       const item = await posts.reject(deps, ctx, needPost(), b.value ?? "", "telegram");
       const others = await closeOtherPreviews(deps, bot, ws, item.id, row.id, "❌ Rejected");
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: `Got it. “${item.title}” went back with your reason (${b.value}). The new version will come here.` })]);
-      return { tone: "no", done: `❌ Rejected: ${b.value}`, out, after: others };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.rejected(item.title, b.value ?? "") })]);
+      return { tone: "no", done: t.rejectedDone(b.value ?? ""), out, after: others };
     }
     case "edit":
     case "edit_again": {
       const item = await posts.get(deps, ctx, needPost());
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: `Tell me what to change in “${item.title}”. For example “make it shorter” or “add the price”.`, postId: item.id })]);
-      return { tone: "info", done: "✏️ Waiting for your change", toast: "Type your change", out };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.editAsk(item.title), postId: item.id })]);
+      return { tone: "info", done: t.editWaiting, toast: t.editToast, out };
     }
     case "new_image": {
       const id = needPost();
       const seed = await posts.newImage(deps, ctx, id);
       const out = await inWs(deps, ws, async (p) => {
         const post = await postsRepo.get(p.s, id);
-        const o = await bot.preview(p, chat, id, `New image · same product, new background · Quality ${post?.score ?? "–"}/100`, seed);
+        const o = await bot.preview(p, chat, id, t.newImageLine(String(post?.score ?? "–")), seed);
         return o ? [o] : [];
       });
-      return { tone: "info", done: "🖼 New image made", out };
+      return { tone: "info", done: t.newImageDone, out };
     }
     case "new_video": {
       const id = needPost();
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: "Videos are edited in the app.", link: { href: `/app/studio/${id}/video`, label: "Open the video studio" } })]);
-      return { tone: "info", done: "🎬 Opening the video studio", out };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+      return { tone: "info", done: t.videoDone, out };
     }
     case "change_time": {
       const item = await posts.get(deps, ctx, needPost());
       if (["publishing", "published"].includes(item.status)) throw new HttpError("conflict", "It's already out, so the time can't change.");
       const out = await inWs(deps, ws, async (p) => {
         const options = timeOptions(p.nowWall, item.scheduledAt, (t) => p.fmt.when(t));
-        return [await bot.say(p, chat, options.length ? { text: "When should it go out?", postId: item.id, buttons: options } : { text: "Pick a time in the app: there are no good times left today or tomorrow.", link: { href: `/app/studio/${item.id}`, label: "Open in the app" } })];
+        return [await bot.say(p, chat, options.length ? { text: t.whenOut, postId: item.id, buttons: options } : { text: t.pickInApp, link: { href: `/app/studio/${item.id}`, label: t.openInApp } })];
       });
-      return { tone: "info", done: "🕒 Picking a time", out };
+      return { tone: "info", done: t.pickingTime, out };
     }
     case "time": {
       const item = await posts.reschedule(deps, ctx, needPost(), b.value as WallTime, "telegram");
@@ -253,23 +257,23 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       const before = row.undo as Record<string, string> | null;
       if (!before) throw new HttpError("conflict", "There's nothing to undo.");
       await saveCaptions(deps, ctx, needPost(), () => before);
-      return { tone: "info", done: "↩️ Back to the earlier version", out: [] };
+      return { tone: "info", done: t.undone, out: [] };
     }
     case "retry": {
       const id = needPost();
       const failed = (await pub.jobs(deps, ctx)).filter((j) => j.postId === id && j.state === "failed");
       if (!failed.length) throw new HttpError("conflict", "Nothing failed on this post any more.");
       for (const j of failed) await pub.retry(deps, ctx, j.id, false);
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: "🔁 Trying again now. I'll tell you how it went.", link: { href: "/app/queue", label: "Open the queue" } })]);
-      return { tone: "ok", done: "🔁 Retrying…", out };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.retrying, link: { href: "/app/queue", label: t.openQueue } })]);
+      return { tone: "ok", done: t.retryingDone, out };
     }
     case "reconnect": {
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: "Here is a secure link. It opens the official login page. We never see your password.", link: { href: "/app/accounts", label: "Open secure link" } })]);
-      return { tone: "info", done: "🔗 Link sent", out };
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.secureLink, link: { href: "/app/accounts", label: t.secureLinkLabel } })]);
+      return { tone: "info", done: t.linkSent, out };
     }
     case "remind_later":
       await withWorkspace(deps.db, ws, (s) => audit(s, ctx, "telegram.snoozed", "Snoozed a reconnect reminder", undefined, "telegram"));
-      return { tone: "info", done: "⏰ Reminder snoozed", out: [] };
+      return { tone: "info", done: t.snoozed, out: [] };
     case "open":
       return { tone: "info", done: "", out: [] };
     // (A6) A chat action the member confirms: parsed again, the role checked again, then the same services.
@@ -323,17 +327,22 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
   const workspaceId = target?.workspaceId ?? links[0].workspaceId;
   const sayHere = async (who: { chat: Chat }, m: Parameters<Bot["say"]>[2]) => bot.deliver(await inWs(deps, workspaceId, async (p) => [await bot.say(p, who.chat, m)]));
 
+  // (A6 fix) A retry of a queued update doesn't log the member's message twice.
+  const run = currentRun();
+  const logIt = !run || !run.stage;
   const who = await withWorkspace(deps.db, workspaceId, async (s) => {
     const w = await memberOf(s, chatId, fromId);
-    if (w) await bot.heard(await place(s, deps.clock), w.chat, text, target?.postId ?? null);
+    if (w && logIt) await bot.heard(await place(s, deps.clock), w.chat, text, target?.postId ?? null);
     return w;
   });
-  if (!who) return void (await bot.d.client.send({ chatId, text: HOW_TO_LINK }).catch(() => {}));
+  if (who && logIt) await run?.heard();
+  if (!who) return void (await bot.d.client.send({ chatId, text: T().howToLink }).catch(() => {}));
   // (A6) The chat agent first, with the tools the member's role allows; the rule-based reading below when the AI is
   // off, over budget or failing.
   if (await chatTyped(deps, bot, workspaceId, who, target?.postId ?? null, text, req)) return;
-  if (!target) return sayHere(who, { text: "Nothing is waiting for you right now. I'll message you when there is. 🎉" });
-  if (!mayUse(who.member.role, "edit")) return sayHere(who, { text: `As ${roleLabel(who.member.role as Role).toLowerCase()} you can approve or reject, but not change posts. Ask an editor or the owner.` });
+  const t = T();
+  if (!target) return sayHere(who, { text: t.nothingWaiting });
+  if (!mayUse(who.member.role, "edit")) return sayHere(who, { text: t.approverOnly(roleLabel(who.member.role as Role)) });
 
   const ctx = asCtx(workspaceId, who.member, req);
   try {
@@ -346,26 +355,29 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     const { p, price } = facts;
     const ins = parseInstruction(text, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
     await withWorkspace(deps.db, workspaceId, (s) => audit(s, ctx, "telegram.asked", `Asked for a change on “${item.title}”: “${text.slice(0, 200)}”`, { type: "post", id: item.id }, "telegram"));
-    if (ins.kind === "past") return sayHere(who, { text: "That time has already passed today. Pick a later time." });
+    if (ins.kind === "past") return sayHere(who, { text: t.pastToday });
     if (ins.kind === "time") {
       const was = item.scheduledAt;
+      await beforeActing();
       const moved = await posts.reschedule(deps, ctx, item.id, ins.at, "telegram");
-      return sayHere(who, { text: `🕒 Moved “${moved.title}” to ${p.fmt.when(moved.scheduledAt)}.`, postId: item.id, buttons: [{ label: `↩️ Keep ${p.fmt.time(was)}`, action: "time", value: was }] });
+      return sayHere(who, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: [{ label: t.keep(p.fmt.time(was)), action: "time", value: was }] });
     }
     const region = p.fmt.region;
     const before = { ...item.captions };
     const base = item.captions[p.defaultLanguage] ?? "";
     if (ins.kind === "translate") {
       const lang = languages.get(ins.lang);
-      if (!ins.known) return sayHere(who, { text: `${lang.native} isn't one of your caption languages yet. Add it in the app (Business brain → Brand kit), then I can write it.` });
+      if (!ins.known) return sayHere(who, { text: t.notCaptionLanguage(lang.native) });
+      await beforeActing();
       // A2: the text engine translates; the rule-based stand-in when the AI is off, over budget or down.
       const cap = item.captions[ins.lang] || (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: ins.lang, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region, source: base });
       await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [ins.lang]: cap }));
-      return sayHere(who, { text: `✏️ Here it is in ${lang.native}:\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+      return sayHere(who, { text: `${t.inLanguage(lang.native, cap)}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
     }
     // A2: the typed change goes to the text engine as the person wrote it; parseInstruction's rules are the fallback.
     // A3 fix: "more professional" drops the emoji by code too (the model sometimes kept them).
     const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
+    await beforeActing();
     const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
     const cap = byAi ?? (ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), base));
     await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));

@@ -19,6 +19,7 @@ Built in **B7** (engine with the mock platform), **B8** (real Meta adapters), **
 | `tokens` | daily schedule | check and refresh tokens, mark `needs_reconnect`, notify | 2 | 3 |
 | `notify` | events | Telegram messages, in-app notifications, SSE publish | 5 | 5 |
 | `email` | events | send email via `EmailSender` (outbox) | 3 | 6, exponential up to 1 h |
+| `telegram` (A6 fix) | the bot webhook | one stored Telegram update (`telegram_updates`): the API process's worker runs it through the API's services and sends the replies; job id `tg-<update id>`; retries 2 s → 10 s → 30 s, never after the run marked `acting`; updates still queued after a minute are handed over again | 4 | 4 |
 | `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper | 1 | 1 |
 | `ai` | (Phase 4) research, plan, copy, image | agents | later | later |
 

@@ -5,7 +5,7 @@ import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
 import { HttpBotClient, TelegramError } from "../client";
 import { inQuietHours } from "../bot";
 import { callbackData, keyboard, mayUse, parseCallback, textWithLink } from "../render";
-import { reportTime } from "../reports";
+import { reportTime, waitingText } from "../reports";
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const labels = (rows: ReturnType<typeof keyboard>) => rows.map((r) => r.map((b) => b.text));
@@ -109,5 +109,21 @@ describe("HttpBotClient", () => {
   it("clearing buttons on a message that already has none is fine", async () => {
     const c = new HttpBotClient(TOKEN, { fetch: vi.fn().mockResolvedValue(fail(400, "Bad Request: message is not modified")) });
     await expect(c.clearButtons(1, 2)).resolves.toBeUndefined();
+  });
+});
+
+describe("(A6 fix) what waits for the reader", () => {
+  const tz = "America/Chicago";
+  const at = (wall: string) => new Date(`${wall}:00-05:00`);
+  it("counts like the app (in review, no changes asked) and says which ones' time passed", () => {
+    const rows = [
+      { status: "review", changesRequested: false, scheduledAt: at("2026-04-07T19:00") },
+      { status: "review", changesRequested: true, scheduledAt: at("2026-04-07T19:00") },
+      { status: "review", changesRequested: false, scheduledAt: at("2026-04-01T19:00") },
+      { status: "review", changesRequested: false, scheduledAt: at("2026-03-20T09:00") },
+    ];
+    expect(waitingText(rows, "2026-04-06T10:00", tz)).toBe("⏳ 3 waiting for you · 2 with the time passed: pick a new time in the app");
+    expect(waitingText(rows.slice(0, 2), "2026-04-06T10:00", tz)).toBe("⏳ 1 waiting for you");
+    expect(waitingText([], "2026-04-06T10:00", tz)).toBe("⏳ 0 waiting for you");
   });
 });

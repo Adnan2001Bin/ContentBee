@@ -12,13 +12,14 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { inInterfaceLanguage, likelyLanguage, scriptsOf } from "@contentbee/shared/rules/captions";
 import { audienceCopy, copyItem, scriptCheck, type ReviewItem, type ReviewKind } from "@contentbee/shared/rules/review";
 import { factContext, offerBacked } from "@contentbee/shared/rules/facts";
+import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "@contentbee/shared/rules/injection";
 import { createHash } from "node:crypto";
 import type { CheckStatus } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
 import { REVIEW_PROMPT_VERSION, reviewAnswerSchema, reviewInput, reviewMaxTokens, reviewSystem, type ReviewAnswer, type ReviewVerdicts } from "../prompts/review";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
-import type { LlmRequest } from "../types";
+import { AiError, type LlmRequest } from "../types";
 import { moneyOf, productFacts, uiLanguage, type PostFacts } from "./text";
 
 /** One caption to check. `key` is unique in the call (platform, language and option). */
@@ -28,16 +29,21 @@ export type ReviewedTargets = { items: Map<string, ReviewItem[]>; model: string;
 
 const norm = (t: string) => t.toLowerCase().replace(/[“”"'‘’«»„]/g, "").replace(/\s+/g, " ").trim();
 
-/** Code's own checks of one caption: the script against its language, near copies of recent posts, and (A3 fix) the
- *  brain's customer description copied into the caption (a failing claims item, only when it is copied). */
+/** Code's own checks of one caption: the script against its language, near copies of recent posts, (A3 fix) the
+ *  brain's customer description copied into the caption (a failing claims item, only when it is copied) and (A6 fix)
+ *  text that reads like instructions to an AI or a computer (a failing safety item). */
 export function codeItems(t: ReviewTarget, recent: { title: string; text: string }[], audience = ""): ReviewItem[] {
   const sc = scriptCheck(t.text, t.lang);
   const cp = copyItem(t.text, recent);
   const aud = audience ? audienceCopy(t.text, audience) : null;
+  const order = instructionHit(t.text);
   return [
     { platform: t.platform, lang: t.lang, kind: "language", status: sc.ok ? "pass" : "fail", note: sc.note },
     { platform: t.platform, lang: t.lang, kind: "copy", status: cp.status, note: cp.note },
     ...(aud ? [{ platform: t.platform, lang: t.lang, kind: "claims" as const, status: "fail" as const, note: `“${aud}” describes your customers: that is for the AI to know, not to write in the caption.` }] : []),
+    // (A6 fix) Text that reads like instructions to an AI or a computer is never safe to publish, whatever the model
+    // said: a person must look (Autopilot never publishes it).
+    ...(order ? [{ platform: t.platform, lang: t.lang, kind: "safety" as const, status: "fail" as const, note: `${INSTRUCTIONS_LABEL}: ${instructionsNote(order)}` }] : []),
   ];
 }
 
@@ -113,9 +119,10 @@ export function toItems(t: ReviewTarget, v: ReviewVerdicts): ReviewItem[] {
 }
 
 /** Checks the captions with the AI. Throws AiError (cap, refused, unavailable...); the caller then keeps code's checks.
- *  With a memo, captions already judged with the same facts keep their verdict and only the rest are sent. */
+ *  With a memo, captions already judged with the same facts keep their verdict and only the rest are sent. (A6 fix)
+ *  `rt` null: the memo only (throws when a caption has no remembered verdict). */
 export async function reviewTexts(
-  rt: Runner,
+  rt: Runner | null,
   ref: CallRef,
   f: Pick<PostFacts, "title" | "format" | "pillar" | "campaign" | "product" | "region" | "giveaway">,
   targets: ReviewTarget[],
@@ -140,7 +147,9 @@ export async function reviewTexts(
   const items = new Map<string, ReviewItem[]>();
   let model = "";
   let provider = "";
-  if (todo.length) {
+  // (A6 fix) Without a runner (the AI is off, capped or down) only remembered verdicts count.
+  if (todo.length && !rt) throw new AiError("unavailable", "The AI reviewer can't run now.");
+  if (todo.length && rt) {
     const ids = todo.map((_, i) => `c${i + 1}`);
     const res = await callLlm(rt, ref, {
       task: "post.review",

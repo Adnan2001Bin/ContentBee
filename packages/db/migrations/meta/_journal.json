@@ -92,6 +92,13 @@
       "when": 1797380128519,
       "tag": "0012_strategy_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797433015745,
+      "tag": "0013_telegram_queue",
+      "breakpoints": true
     }
   ]
 }

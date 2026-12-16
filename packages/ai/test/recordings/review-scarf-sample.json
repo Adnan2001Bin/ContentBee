@@ -1,7 +1,7 @@
 {
-  "key": "post.review@review-2:13252adcbc4d7b8b9b94007f",
+  "key": "post.review@review-3:31c8283ed0882423106a8bbc",
   "task": "post.review",
-  "promptVersion": "review-2",
+  "promptVersion": "review-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
@@ -48,8 +48,8 @@
           "status": "pass"
         },
         "language": {
-          "reason": "The caption is written in Spanish, but it should be in English.",
-          "status": "fail"
+          "reason": "",
+          "status": "pass"
         }
       },
       "c3": {
@@ -84,7 +84,7 @@
           "quotes": [
             "For women 25–40 who like simple, comfortable style"
           ],
-          "reason": "The caption repeats the business's description of its customers, which is not a fact about the product.",
+          "reason": "The caption copies the business's description of its customers, which the facts do not back as a claim about this post.",
           "status": "fail"
         },
         "tone": {
@@ -104,14 +104,14 @@
   },
   "usage": {
     "inputTokens": 627,
-    "cachedTokens": 2334,
+    "cachedTokens": 2460,
     "cacheWriteTokens": 0,
-    "outputTokens": 1134,
+    "outputTokens": 925,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 654
+    "costMicros": 550
   },
   "citations": [],
-  "recordedAt": "2026-12-15T20:17:09.805Z"
+  "recordedAt": "2026-12-16T15:11:45.631Z"
 }

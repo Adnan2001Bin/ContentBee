@@ -1,7 +1,7 @@
 /* Named cross-workspace queries (cb_system, BYPASSRLS; specs/backend/data-model.md §2.4). Each returns ids or small
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { aiRuns, campaigns, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
@@ -260,12 +260,19 @@ export async function telegramMessageRef(s: SystemTx, id: string): Promise<{ wor
   return row ?? null;
 }
 
+/** (A6 fix) The post a bot message is about: the post it carries (previews, changes) or the one it only links ("why",
+ *  "added", "new image soon", notices). */
+const aboutPost = sql<string | null>`coalesce(${telegramMessages.postId}, ${telegramMessages.linkPostId})`;
+/** (A6 fix) A "Do you mean …?" question (Yes/No buttons): asking about a post doesn't make it the one the member looks
+ *  at, so a declined (or unanswered) confirmation never changes the current post. */
+const notAQuestion = sql`not coalesce(${telegramMessages.buttons} @> '[{"action":"confirm"}]'::jsonb, false)`;
+
 /** The newest message about a post in this chat (what a typed instruction is about). */
 export async function telegramLatestPostMessage(s: SystemTx, chatId: number): Promise<{ workspaceId: string; postId: string } | null> {
   const [row] = await s.tx
-    .select({ workspaceId: telegramMessages.workspaceId, postId: telegramMessages.postId })
+    .select({ workspaceId: telegramMessages.workspaceId, postId: aboutPost })
     .from(telegramMessages)
-    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.direction, "out"), isNotNull(telegramMessages.postId)))
+    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.direction, "out"), sql`${aboutPost} is not null`, notAQuestion))
     .orderBy(desc(telegramMessages.at), desc(telegramMessages.id))
     .limit(1);
   return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
@@ -274,9 +281,9 @@ export async function telegramLatestPostMessage(s: SystemTx, chatId: number): Pr
 /** (A6) The post of the bot message a person replied to in this chat (Telegram's message id), or null. */
 export async function telegramRepliedPost(s: SystemTx, chatId: number, tgMessageId: number): Promise<{ workspaceId: string; postId: string } | null> {
   const [row] = await s.tx
-    .select({ workspaceId: telegramMessages.workspaceId, postId: telegramMessages.postId })
+    .select({ workspaceId: telegramMessages.workspaceId, postId: aboutPost })
     .from(telegramMessages)
-    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.tgMessageId, tgMessageId), eq(telegramMessages.direction, "out"), isNotNull(telegramMessages.postId)))
+    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.tgMessageId, tgMessageId), eq(telegramMessages.direction, "out"), sql`${aboutPost} is not null`))
     .limit(1);
   return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
 }
@@ -285,6 +292,50 @@ export async function telegramRepliedPost(s: SystemTx, chatId: number, tgMessage
 export async function recordTelegramUpdate(s: SystemTx, updateId: number): Promise<boolean> {
   const rows = await s.tx.insert(telegramUpdates).values({ updateId }).onConflictDoNothing().returning({ id: telegramUpdates.updateId });
   return rows.length > 0;
+}
+
+export type TelegramUpdateRow = { updateId: number; payload: unknown; state: string; stage: string | null; attempts: number; receivedAt: Date };
+
+/** (A6 fix) The webhook's hand-off: stores a new update as queued and returns it; an update seen before returns its row
+ *  as it is (`fresh: false`), so the caller can tell a finished one from one still waiting for the worker. */
+export async function queueTelegramUpdate(s: SystemTx, updateId: number, payload: unknown): Promise<{ fresh: boolean; row: TelegramUpdateRow }> {
+  const [made] = await s.tx.insert(telegramUpdates).values({ updateId, payload, state: "queued" }).onConflictDoNothing().returning();
+  if (made) return { fresh: true, row: made as TelegramUpdateRow };
+  const [row] = await s.tx.select().from(telegramUpdates).where(eq(telegramUpdates.updateId, updateId));
+  return { fresh: false, row: row as TelegramUpdateRow };
+}
+
+/** One update for the worker (the queue runs one job per update id at a time); counts the attempt. Null when it is gone. */
+export async function claimTelegramUpdate(s: SystemTx, updateId: number): Promise<TelegramUpdateRow | null> {
+  const [row] = await s.tx.update(telegramUpdates).set({ attempts: sql`${telegramUpdates.attempts} + 1` }).where(eq(telegramUpdates.updateId, updateId)).returning();
+  return (row as TelegramUpdateRow | undefined) ?? null;
+}
+
+/** How far a run got (heard, acting). */
+export async function markTelegramUpdate(s: SystemTx, updateId: number, stage: "heard" | "acting"): Promise<void> {
+  await s.tx.update(telegramUpdates).set({ stage }).where(eq(telegramUpdates.updateId, updateId));
+}
+
+/** The update is finished (done or failed): its payload goes. */
+export async function finishTelegramUpdate(s: SystemTx, updateId: number, state: "done" | "failed", at: Date): Promise<void> {
+  await s.tx.update(telegramUpdates).set({ state, payload: null, doneAt: at }).where(eq(telegramUpdates.updateId, updateId));
+}
+
+/** Updates still queued that were received between `from` and `before` (the worker hands them over again). */
+export async function staleTelegramUpdates(s: SystemTx, from: Date, before: Date): Promise<number[]> {
+  const rows = await s.tx
+    .select({ id: telegramUpdates.updateId })
+    .from(telegramUpdates)
+    .where(and(eq(telegramUpdates.state, "queued"), gte(telegramUpdates.receivedAt, from), lt(telegramUpdates.receivedAt, before)))
+    .orderBy(telegramUpdates.updateId)
+    .limit(200);
+  return rows.map((r) => r.id);
+}
+
+/** The state of one update (tests and the e2e server wait for it). */
+export async function telegramUpdateState(s: SystemTx, updateId: number): Promise<{ state: string; stage: string | null; attempts: number } | null> {
+  const [row] = await s.tx.select({ state: telegramUpdates.state, stage: telegramUpdates.stage, attempts: telegramUpdates.attempts }).from(telegramUpdates).where(eq(telegramUpdates.updateId, updateId));
+  return row ?? null;
 }
 
 /** Update ids are kept 7 days (Telegram redelivers for at most a day). */

@@ -135,6 +135,20 @@ describe.skipIf(!run)("analytics ingestion (B10)", () => {
     expect(out.report.lines.some((l) => l.startsWith("🏆 Best post:"))).toBe(true);
   });
 
+  it("(A6 fix) the weekly report says only what was learned in its own week", async () => {
+    const { ws } = await world();
+    const report = () => withWorkspace(db.db, ws.id, async (s) => (await weeklyReportFor(s, await analyticsPlace(s, NOW))).report);
+    const old = { key: "format:reel", label: "verified", title: "Styling reels get 2.1× more reach", evidence: "", change: "" };
+    await withWorkspace(db.db, ws.id, (s) => analyticsRepo.replaceRuleInsights(s, [old], new Date(NOW.getTime() - 60 * DAY)));
+    expect((await report()).lines.some((l) => l.includes("Learned"))).toBe(false);
+    const fresh = { key: "hour:20:13", label: "verified", title: "Posts at 20:00 beat posts at 13:00", evidence: "", change: "" };
+    await withWorkspace(db.db, ws.id, (s) => analyticsRepo.replaceRuleInsights(s, [fresh], new Date(NOW.getTime() - 2 * DAY)));
+    expect((await report()).lines).toContain("💡 Learned: posts at 20:00 beat posts at 13:00");
+    // made today: not part of the report's 7 full days yet
+    await withWorkspace(db.db, ws.id, (s) => analyticsRepo.replaceRuleInsights(s, [{ ...fresh, key: "hour:21:13" }], NOW));
+    expect((await report()).lines.some((l) => l.includes("Learned"))).toBe(false);
+  });
+
   it("the daily sweep covers every workspace with a connected account", async () => {
     const { ws, t } = await world();
     await makeAccount(db.db, ws.id, "instagram", { status: "connected" });

@@ -1,14 +1,14 @@
 {
-  "key": "post.review@review-2:9c33ebf45103573591fb39c4",
+  "key": "post.review@review-3:99d8062b47b29e88f3f7d7a9",
   "task": "post.review",
-  "promptVersion": "review-2",
+  "promptVersion": "review-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
     "captions": {
       "c1": {
         "angle": {
-          "reason": "The post is a thank-you for 1,000 followers, but this caption only sells the tunic and never thanks anyone.",
+          "reason": "The post is a thank-you for 1,000 followers, but this caption only promotes the tunic and does not thank anyone.",
           "status": "fail"
         },
         "claims": {
@@ -57,13 +57,13 @@
   "usage": {
     "inputTokens": 423,
     "cachedTokens": 0,
-    "cacheWriteTokens": 2264,
-    "outputTokens": 251,
+    "cacheWriteTokens": 2390,
+    "outputTokens": 252,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 451
+    "costMicros": 468
   },
   "citations": [],
-  "recordedAt": "2026-12-15T20:16:45.823Z"
+  "recordedAt": "2026-12-16T15:11:22.605Z"
 }

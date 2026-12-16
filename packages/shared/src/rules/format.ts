@@ -78,8 +78,11 @@ const hour12 = (r: RegionLike) => r.timeFormat === "12-hour";
    time formatters always return plain spaces. */
 const plainSpaces = (s: string) => s.replace(/[\u2009\u202f]/g, " ");
 
+/** (A6 fix) A 12-hour clock writes the hour as the locale does ("7:00 PM", "7:00 p.m.", never "07:00 p.m."); a 24-hour
+ *  clock keeps two digits ("09:00", "19:00"). */
 export function formatTime(instant: Date | number, r: RegionLike): string {
-  return plainSpaces(new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, hour: "2-digit", minute: "2-digit", hour12: hour12(r) }).format(instant));
+  const h12 = hour12(r);
+  return plainSpaces(new Intl.DateTimeFormat(r.locale, { timeZone: r.timezone, hour: h12 ? "numeric" : "2-digit", minute: "2-digit", hour12: h12 }).format(instant));
 }
 
 /** "Mon, Apr 6" (order follows the locale). */

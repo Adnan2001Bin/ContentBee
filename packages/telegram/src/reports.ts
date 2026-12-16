@@ -6,6 +6,7 @@
 import { automationRepo, postsRepo, systemRepo, telegramRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { analyticsPlace, weeklyReportFor } from "@contentbee/engine";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { approvalTimePassed, waitingForApproval } from "@contentbee/shared/rules/posts";
 import type { WallTime } from "@contentbee/shared/types";
 import { place, platformNames, type Bot, type Outgoing, type Place } from "./bot";
 
@@ -92,7 +93,7 @@ export async function dailyText(p: Place): Promise<string> {
   const to = wallTimeToInstant(`${addDays(today, 1)}T00:00`, p.tz);
   const published = await postsRepo.list(p.s, { statuses: ["published"], from, to });
   const viaTelegram = await telegramRepo.approvalsVia(p.s, "telegram", from, to);
-  const waiting = await postsRepo.list(p.s, { statuses: ["review"] });
+  const waiting = await waitingLine(p);
   const next = (await postsRepo.list(p.s, { statuses: ["scheduled", "approved"], from: wallTimeToInstant(p.nowWall, p.tz) }))
     .filter((x) => x.scheduledAt)
     .sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime())
@@ -104,15 +105,24 @@ export async function dailyText(p: Place): Promise<string> {
   const reach = yesterday.reduce((n, d) => n + d.reach, 0);
   const rate = reach ? (yesterday.reduce((n, d) => n + d.engagementRate * d.reach, 0) / reach) : 0;
   const results = reach ? [`👀 ${p.fmt.number(reach)} people reached yesterday · ${p.fmt.percent(rate)} engagement`] : [];
-  return [`🌙 Today in short:`, `📣 ${plural(published.length, "post")} published`, ...results, `✅ ${viaTelegram} approved on Telegram`, `⏳ ${waiting.length} waiting for you`, `⏭️ Next: ${nextText}`].join("\n");
+  return [`🌙 Today in short:`, `📣 ${plural(published.length, "post")} published`, ...results, `✅ ${viaTelegram} approved on Telegram`, waiting, `⏭️ Next: ${nextText}`].join("\n");
 }
 
 /** The weekly report (the same lines as the app and the PDF: posts, reach and engagement against the week before, the
  *  best post, what was learned, what is planned), plus what waits for the reader. */
 export async function weeklyText(p: Place): Promise<string> {
   const { report } = await weeklyReportFor(p.s, await analyticsPlace(p.s, wallTimeToInstant(p.nowWall, p.tz)));
-  const waiting = await postsRepo.list(p.s, { statuses: ["review"] });
-  return [`📊 Your week at ${p.name}:`, ...report.lines, `⏳ ${waiting.length} waiting for you`].join("\n");
+  return [`📊 Your week at ${p.name}:`, ...report.lines, await waitingLine(p)].join("\n");
 }
+
+/** (A6 fix) What waits for the reader, with the app's one definition (in review, no changes asked; A3 fix): the same
+ *  count as the approvals page, and the ones whose time already passed said apart (they need a new time, not a yes). */
+export function waitingText(rows: { status: string; changesRequested: boolean | null; scheduledAt: Date | null }[], nowWall: WallTime, tz: string): string {
+  const waiting = rows.filter((x) => waitingForApproval({ status: x.status as "review", changesRequested: !!x.changesRequested }));
+  const passed = waiting.filter((x) => x.scheduledAt && approvalTimePassed({ status: "review", scheduledAt: instantToWallTime(x.scheduledAt, tz) }, nowWall)).length;
+  return `⏳ ${waiting.length} waiting for you${passed ? ` · ${passed} with the time passed: pick a new time in the app` : ""}`;
+}
+
+const waitingLine = async (p: Place) => waitingText(await postsRepo.list(p.s, { statuses: ["review"] }), p.nowWall, p.tz);
 
 const toWall = (p: Place, d: Date) => instantToWallTime(d, p.tz);

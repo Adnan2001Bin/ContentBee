@@ -93,18 +93,48 @@ export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad,
   const textHash = captionsHash(g.captions);
   const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience));
   const base = { at: o.now, tries: o.tries ?? 0, textHash };
-  if (!rt) return buildReview(code, { ...base, by: "rules", unavailable: "off" });
+  // The AI's items hold the script check; code's near copies, copied audience text and instructions stay.
+  const merged = (r: { items: Map<string, ReviewItem[]> }) =>
+    targets.flatMap((t) => [...(r.items.get(t.key) ?? code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "language")), ...code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind !== "language")]);
+  if (!rt) return withoutAi(g, code, ref, targets, merged, { ...base, unavailable: "off" }, o.memo ?? null);
   if (!targets.length) return buildReview([], { ...base, by: "ai", model: "" });
   try {
     const r = await reviewTexts(rt, ref, g.facts, targets, g.brain, { ...(o.signal ? { signal: o.signal } : {}), memo: o.memo ?? null });
-    // The AI's items hold the script check; code's near copies and copied audience text stay.
-    const items = targets.flatMap((t) => [...(r.items.get(t.key) ?? code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "language")), ...code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind !== "language")]);
-    return buildReview(items, { ...base, by: "ai", model: r.model });
+    return buildReview(merged(r), { ...base, by: "ai", model: r.model });
   } catch (e) {
     if (!(e instanceof AiError)) throw e;
-    return buildReview(code, { ...base, by: "rules", unavailable: fallbackFor(e) ?? "failed", capScope: capScopeOf(e) });
+    return withoutAi(g, code, ref, targets, merged, { ...base, unavailable: fallbackFor(e) ?? "failed", capScope: capScopeOf(e) }, o.memo ?? null);
   }
 }
+
+/** (A6 fix) The review when the AI reviewer can't run (off, over budget, down). The verdicts it already gave these
+ *  exact captions with the same facts still count (the memo: an Undo back to a reviewed text keeps its review). Else
+ *  code's checks, and an earlier "needs a person" from the AI stays until the AI checks again: a review by code alone
+ *  never clears it (the reason says the AI hasn't checked the new words). */
+async function withoutAi(
+  g: GateLoad,
+  code: ReviewItem[],
+  ref: CallRef,
+  targets: ReviewTarget[],
+  merged: (r: { items: Map<string, ReviewItem[]> }) => ReviewItem[],
+  o: { at: Date; tries: number; textHash: string; unavailable: NonNullable<PostReview["unavailable"]>; capScope?: PostReview["capScope"] },
+  memo: ReviewMemo | null,
+): Promise<PostReview> {
+  if (memo && targets.length) {
+    const r = await reviewTexts(null, ref, g.facts, targets, g.brain, { memo }).catch(() => null);
+    if (r && targets.every((t) => r.items.has(t.key))) return buildReview(merged(r), { at: o.at, tries: o.tries, textHash: o.textHash, by: "ai", model: r.model });
+  }
+  const review = buildReview(code, { at: o.at, tries: o.tries, textHash: o.textHash, by: "rules", unavailable: o.unavailable, ...(o.capScope ? { capScope: o.capScope } : {}) });
+  const prev = g.latest;
+  // The AI's reasons (or ones carried from it before); code's own findings are checked again above.
+  const fromAi = !prev?.needsPerson ? [] : prev.by === "ai" ? prev.reasons : prev.reasons.filter((r) => r.startsWith(NOT_RECHECKED));
+  if (!fromAi.length) return review;
+  const kept = fromAi.map((r) => (r.startsWith(NOT_RECHECKED) ? r : `${NOT_RECHECKED}${r}`));
+  return { ...review, needsPerson: true, reasons: [...review.reasons, ...kept].slice(0, 5) };
+}
+
+/** Starts a reason the AI gave for earlier words that it hasn't checked again. */
+export const NOT_RECHECKED = "Not checked by the AI since: ";
 
 /* ---------- the rule gate (hard rules + fact rules) ---------- */
 

@@ -7,7 +7,7 @@ import { bestHour, placeNote, placeStep, type BusySlot } from "../campaign-plan"
 import { otherProductWords, tagFitsProduct } from "../captions";
 import { combinedGrid, planGrid, planWeek } from "../posts";
 import { offSeasonProduct } from "../research";
-import { filledText, plannedText, titleFitsStep, weekWhy } from "../strategy";
+import { filledText, plannedText, productFitsTopic, titleFitsStep, weekWhy } from "../strategy";
 import { CHAT_LIMITS, chatAllowed, chatTexts } from "../telegram-chat";
 
 describe("plural texts (Intl.PluralRules)", () => {
@@ -97,6 +97,12 @@ describe("a campaign title fits its step's role", () => {
     expect(titleFitsStep("The coats are here", "Launch")).toBe(true);
     expect(titleFitsStep("Something new is coming soon", "Teaser")).toBe(true);
     expect(titleFitsStep("Coming soon: wool coats", "Showcase")).toBe(false);
+    // (A6 browser test) last-chance wording on a Reminder ("Last reminder: …")
+    expect(titleFitsStep("Last reminder: the Winter sale", "Reminder")).toBe(false);
+    expect(titleFitsStep("Final call for the wool coats", "Reminder")).toBe(false);
+    expect(titleFitsStep("Último recordatorio: rebajas de invierno", "Reminder")).toBe(false);
+    expect(titleFitsStep("Last reminder: the Winter sale ends tonight", "Last chance")).toBe(true);
+    expect(titleFitsStep("Don’t miss the wool coats", "Reminder")).toBe(true);
   });
   it("the campaign's own name is a name", () => {
     expect(titleFitsStep("Thank You Week: last day", "Last chance", "Thank You Week")).toBe(true);
@@ -129,5 +135,20 @@ describe("the chat's per-chat limit and texts", () => {
   it("texts come per interface language, English when a language has none", () => {
     expect(chatTexts("en").newImageSoon).toMatch(/comes soon/);
     expect(chatTexts("bn").help).toBe(chatTexts("en").help);
+  });
+});
+
+describe("(A6 browser test) a product fits a non-product post only when its topic is about it", () => {
+  it("checks tips, behind-the-scenes and customer posts by the product's own words; product pillars always fit", () => {
+    const beanie = { name: "Wool Beanie", category: "Accessories" };
+    expect(productFitsTopic("Hair-care tips for dry winter days", "Tips", beanie)).toBe(false);
+    expect(productFitsTopic("How to wash a wool beanie", "Tips", beanie)).toBe(true);
+    expect(productFitsTopic("Caring for your beanies", "Tips", beanie)).toBe(true);
+    expect(productFitsTopic("Three ways to tie a scarf", "Community", { name: "Knit Scarf", category: "Accessories" })).toBe(true);
+    expect(productFitsTopic("Three ways to tie a scarf", "Tips", { name: "Knit Scarves" })).toBe(true);
+    expect(productFitsTopic("Meet the team", "Behind the scenes", beanie)).toBe(false);
+    expect(productFitsTopic("New in this week", "Product", beanie)).toBe(true);
+    expect(productFitsTopic("Cómo lavar un gorro de lana", "Tips", { name: "Gorro de lana" })).toBe(true);
+    expect(productFitsTopic("Consejos para el cabello", "Tips", { name: "Gorro de lana" })).toBe(false);
   });
 });
