@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
-import { RESEARCH_BRAIN, RESEARCH_FACTS } from "./text-fixtures";
+import { RESEARCH_BRAIN, RESEARCH_FACTS, STRATEGY_CAMPAIGN, STRATEGY_WEEK } from "./text-fixtures";
+import { planCampaignAi, planWeekAi } from "../agents/strategy";
+import { offSeason } from "@contentbee/shared/rules/research";
+import { stepFitsDate } from "@contentbee/shared/rules/strategy";
 import { BRAIN, LAST_FACTS, LAST_TARGETS, POST_FACTS, REVIEW_NOW, REVIEW_TARGETS, SCARF_AUDIENCE, SCARF_FACTS, SCARF_TARGETS, THANKS_FACTS, THANKS_WRITTEN } from "./text-fixtures";
 import { codeItems, reviewTexts } from "../agents/reviewer";
 import { reviewOptions } from "../post-text";
@@ -141,3 +144,37 @@ describe("research agent on a recorded run", () => {
     expect(d.mix.reduce((n, m) => n + m.percent, 0)).toBe(100);
   });
 });
+
+describe("strategy agent on recorded answers (A5, claude-haiku-5-5)", () => {
+  const provider = new RecordedLlm(loadRecordings(DIR));
+  const ref = { workspaceId: "w", memberId: null };
+
+  it("a week: code keeps days with room, ≤ 2 a day, products by id, no offer, nothing off-season, a why on every post", async () => {
+    const r = await planWeekAi({ provider, meter }, ref, STRATEGY_WEEK, RESEARCH_BRAIN);
+    expect(r.value.length).toBeGreaterThan(2);
+    const perDay = new Map<string, number>();
+    for (const x of r.value) {
+      perDay.set(x.at.slice(0, 10), (perDay.get(x.at.slice(0, 10)) ?? 0) + 1);
+      expect(x.plan).toMatchObject({ by: "ai" });
+      expect(isOfferText(x.title) || isGiveawayText(x.title)).toBe(false);
+      expect(offSeason(x.title, STRATEGY_WEEK.today, "north")).toBeNull();
+      if (x.productId) expect(STRATEGY_WEEK.products.map((p) => p.id)).toContain(x.productId);
+      // Figures in a reason come from the evidence it cites (40% and 2× are in the inputs).
+      for (const n of x.plan!.why.match(/\d+/g) ?? []) expect(["40", "30", "2", "12"]).toContain(n);
+    }
+    // The model's own reasons survive code's check (the mix's shares are the business's own data).
+    expect(r.value.filter((x) => !x.plan!.why.startsWith("Keeps your weekly mix going")).length).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(2);
+  });
+
+  it("a campaign: steps and dates kept, the owner's '25% off?' note is not an offer", async () => {
+    const r = await planCampaignAi({ provider, meter }, ref, STRATEGY_CAMPAIGN, RESEARCH_BRAIN);
+    expect(r.value).toHaveLength(STRATEGY_CAMPAIGN.slots.length);
+    r.value.forEach((x, i) => {
+      expect(x.date).toBe(STRATEGY_CAMPAIGN.slots[i].date);
+      expect(stepFitsDate(x.step, x.date, "2026-12-18", "2026-12-23")).toBe(true);
+      expect(`${x.title} ${x.why}`).not.toMatch(/25\s?%/);
+    });
+  });
+});
+

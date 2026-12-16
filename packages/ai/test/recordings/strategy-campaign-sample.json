@@ -1,0 +1,80 @@
+{
+  "key": "plan.campaign@strategy-1:2cd93323cca6ea3567c596b8",
+  "task": "plan.campaign",
+  "promptVersion": "strategy-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "slots": [
+      {
+        "slot": "S1",
+        "product": "P1",
+        "format": "image",
+        "title": "A first look at our new winter coats",
+        "why": "Teaser before the launch, opening the Winter coat week campaign with the coat pillar of the product mix.",
+        "basis": [
+          "F1"
+        ]
+      },
+      {
+        "slot": "S2",
+        "product": "P1",
+        "format": "reel",
+        "title": "Wool Wrap Coat: the new arrival is here",
+        "why": "Launch day of the campaign; a reel shows the coat in motion, and reels reached twice the people of photos in our last 12 posts.",
+        "basis": [
+          "I1",
+          "C1"
+        ]
+      },
+      {
+        "slot": "S3",
+        "product": "P3",
+        "format": "image",
+        "title": "Chunky Knit Sweater, layered for the cold",
+        "why": "Showcase of a second product, matching the product share of the mix and the winter season.",
+        "basis": []
+      },
+      {
+        "slot": "S4",
+        "product": "P2",
+        "format": "image",
+        "title": "Tie-dye Scarf to finish a winter look",
+        "why": "Accessory showcase pairing with the coats, adding variety of products within the styling pillar.",
+        "basis": []
+      },
+      {
+        "slot": "S5",
+        "product": "P1",
+        "format": "carousel",
+        "title": "Behind the scenes: choosing our winter coats",
+        "why": "Behind-the-scenes post from the mix, showing how the new coats were picked for the season.",
+        "basis": [
+          "F1"
+        ]
+      },
+      {
+        "slot": "S6",
+        "product": "P3",
+        "format": "story",
+        "title": "Last days to see the new winter arrivals",
+        "why": "Reminder on the last day of the campaign, featuring the sweater in a quick story.",
+        "basis": [
+          "C1"
+        ]
+      }
+    ]
+  },
+  "usage": {
+    "inputTokens": 823,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 1280,
+    "outputTokens": 510,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 498
+  },
+  "citations": [],
+  "recordedAt": "2026-12-16T01:04:24.796Z"
+}

@@ -108,7 +108,8 @@ function common(f: StrategyFacts, products: StrategyFacts["products"]): Strategy
 
 /** The text of the evidence a reason cites (its figures must come from here). */
 function evidenceText(f: StrategyFacts, basis: readonly string[], extra: string[] = []): { text: string; own: boolean; refs: string[] } {
-  const parts: string[] = [...extra];
+  // The content mix is the business's own plan (its shares may be named in any reason).
+  const parts: string[] = [...extra, ...f.mix.map((m) => `${m.pillar} ${m.percent}%`)];
   const refs: string[] = [];
   let own = false;
   for (const raw of basis) {

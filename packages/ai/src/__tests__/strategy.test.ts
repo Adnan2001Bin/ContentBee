@@ -154,6 +154,10 @@ describe("code's checks", () => {
     expect(cleanWhy("Great for a 20% off sale.", BASE, { text: "", own: false })).toBeNull();
     expect(cleanWhy("Summer is the time for linen.", BASE, { text: "", own: false })).toBeNull();
   });
+  it("the content mix's shares may be named in a reason (the business's own plan)", () => {
+    const plan = toWeekPlan({ slots: [{ day: "D4", platforms: [], pillar: "Styling", format: "image", topic: "Layering a scarf", product: "", why: "Styling makes up 30% of the content mix.", basis: [] }] }, { ...WEEK, mix: [{ pillar: "Styling", percent: 30 }] });
+    expect(plan[0].plan!.why).toBe("Styling makes up 30% of the content mix.");
+  });
   it("fitFormat keeps a format every chosen platform takes", () => {
     expect(fitFormat("image", ["instagram"])).toBe("image");
     expect(fitFormat("hologram", ["instagram"])).not.toBe("hologram");

@@ -1,0 +1,118 @@
+{
+  "key": "plan.week@strategy-1:e44af9fdd7155230c83551b8",
+  "task": "plan.week",
+  "promptVersion": "strategy-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "slots": [
+      {
+        "day": "D1",
+        "platforms": [
+          "facebook",
+          "instagram"
+        ],
+        "pillar": "Product",
+        "format": "reel",
+        "topic": "Wool Wrap Coat styled for a winter evening out",
+        "product": "P1",
+        "why": "Wool coat searches rose 40% in four weeks, and our own reels reached twice the people of our photos.",
+        "basis": [
+          "F1",
+          "I1"
+        ]
+      },
+      {
+        "day": "D2",
+        "platforms": [
+          "instagram"
+        ],
+        "pillar": "Styling",
+        "format": "carousel",
+        "topic": "Three ways to wear the Chunky Knit Sweater",
+        "product": "P3",
+        "why": "Styling makes up 30% of the content mix and this fits the winter season.",
+        "basis": []
+      },
+      {
+        "day": "D3",
+        "platforms": [
+          "facebook"
+        ],
+        "pillar": "Product",
+        "format": "image",
+        "topic": "Tie-dye Scarf as a thoughtful winter gift",
+        "product": "P2",
+        "why": "Gift sets are popular before Christmas, according to several shops this month.",
+        "basis": [
+          "F2"
+        ]
+      },
+      {
+        "day": "D4",
+        "platforms": [
+          "instagram"
+        ],
+        "pillar": "Behind the scenes",
+        "format": "story",
+        "topic": "Wrapping gift orders by hand in the shop",
+        "product": "",
+        "why": "Behind the scenes makes up 30% of the content mix, and it suits the gift season.",
+        "basis": []
+      },
+      {
+        "day": "D5",
+        "platforms": [
+          "facebook",
+          "instagram"
+        ],
+        "pillar": "Behind the scenes",
+        "format": "image",
+        "topic": "A warm note from our team on Christmas Day",
+        "product": "",
+        "why": "Christmas Day falls on this date, and behind the scenes is 30% of the content mix.",
+        "basis": [
+          "H1"
+        ]
+      },
+      {
+        "day": "D6",
+        "platforms": [
+          "facebook"
+        ],
+        "pillar": "Styling",
+        "format": "video",
+        "topic": "Layering a scarf over a knit sweater",
+        "product": "P2",
+        "why": "Styling makes up 30% of the content mix and fits the winter season.",
+        "basis": []
+      },
+      {
+        "day": "D7",
+        "platforms": [
+          "instagram"
+        ],
+        "pillar": "Product",
+        "format": "reel",
+        "topic": "Chunky Knit Sweater for cozy days at home",
+        "product": "P3",
+        "why": "Product makes up 40% of the content mix, and our own reels reached twice the people of our photos.",
+        "basis": [
+          "I1"
+        ]
+      }
+    ]
+  },
+  "usage": {
+    "inputTokens": 681,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 1422,
+    "outputTokens": 725,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 609
+  },
+  "citations": [],
+  "recordedAt": "2026-12-16T01:04:20.483Z"
+}
