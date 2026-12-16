@@ -5,7 +5,7 @@ import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
-import { AFTER_CHANGE_BUTTONS, APPROVE_BUTTONS, appendSentence, changeIntro, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
+import { AFTER_CHANGE_BUTTONS, APPROVE_BUTTONS, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { publishPostNow } from "../publishing";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
@@ -219,7 +219,7 @@ export const telegramApi = {
         const was = p.scheduledAt;
         p.scheduledAt = ins.at;
         addAudit(me().name, "telegram", `Moved “${p.title}” to ${fmt().when(ins.at)}`);
-        say({ kind: "bot", postId: p.id, text: `🕒 Moved “${p.title}” to ${fmt().when(ins.at)}.`, buttons: [{ label: `↩️ Keep ${fmt().time(was)}`, action: "time", value: was }] });
+        say({ kind: "bot", postId: p.id, text: `🕒 Moved “${p.title}” to ${fmt().when(ins.at)}.`, buttons: [{ label: `↩️ Keep ${keepWhen(was, ins.at, fmt())}`, action: "time", value: was }] });
         return db.telegram.map(withState);
       }
       if (ins.kind === "translate") {

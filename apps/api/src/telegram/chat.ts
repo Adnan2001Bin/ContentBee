@@ -13,7 +13,7 @@ import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format"
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
-import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, parseInstruction } from "@contentbee/shared/rules/telegram";
+import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
 import { CHAT_LIMITS, chatAllowed, chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
@@ -252,7 +252,7 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       await beforeActing();
       const was = item.scheduledAt;
       const moved = await posts.reschedule(deps, ctx, item.id, at, "telegram");
-      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: was ? [{ label: t.keep(p.fmt.time(was)), action: "time", value: was }] : [] })]);
+      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: was ? [{ label: t.keep(moved.scheduledAt ? keepWhen(was, moved.scheduledAt, p.fmt) : p.fmt.when(was)), action: "time", value: was }] : [] })]);
     }
     case "explain": {
       const item = await posts.get(deps, ctx, a.postId);

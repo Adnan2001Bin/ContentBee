@@ -28,6 +28,12 @@ export const REASON_BUTTONS: TelegramButton[] = REJECT_REASONS.map((r) => ({ lab
 const pad = (n: number) => String(n).padStart(2, "0");
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
 
+/** What the "↩️ Keep …" button under a move names: the old time alone when the move kept the day, else the old day and
+ *  time (a move from Wed 20:00 to Thu 20:00 must not read "Keep 20:00"). */
+export function keepWhen(was: WallTime, to: WallTime, f: { time: (t: WallTime) => string; when: (t: WallTime) => string }): string {
+  return was.slice(0, 10) === to.slice(0, 10) ? f.time(was) : f.when(was);
+}
+
 /** Times "Change time" offers: this evening and tomorrow (still ahead, not the current time), the first marked best.
  *  `label` formats a wall time in the workspace's style. */
 export function timeOptions(nowWall: WallTime, scheduledAt: WallTime | null, label: (t: WallTime) => string): TelegramButton[] {

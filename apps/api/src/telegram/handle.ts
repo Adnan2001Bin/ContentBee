@@ -12,7 +12,7 @@ import { rewrite } from "@contentbee/shared/rules/studio";
 import { textEdit } from "../services/ai";
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import {
-  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions,
+  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions,
 } from "@contentbee/shared/rules/telegram";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -360,7 +360,7 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
       const was = item.scheduledAt;
       await beforeActing();
       const moved = await posts.reschedule(deps, ctx, item.id, ins.at, "telegram");
-      return sayHere(who, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: [{ label: t.keep(p.fmt.time(was)), action: "time", value: was }] });
+      return sayHere(who, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: [{ label: t.keep(keepWhen(was, ins.at, p.fmt)), action: "time", value: was }] });
     }
     const region = p.fmt.region;
     const before = { ...item.captions };

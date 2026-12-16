@@ -1,6 +1,6 @@
 /* B9: the bot's shared rules (also used by the mock): link codes, typed instructions, times offered by Change time. */
 import { describe, expect, it } from "vitest";
-import { appendSentence, changeIntro, newLinkCode, normalizeLinkCode, parseInstruction, timeOptions } from "../telegram";
+import { appendSentence, changeIntro, keepWhen, newLinkCode, normalizeLinkCode, parseInstruction, timeOptions } from "../telegram";
 
 const ctx = { scheduledAt: "2026-04-07T18:00", nowWall: "2026-04-06T15:00", defaultLanguage: "en", captionLanguages: ["en", "es"] };
 
@@ -52,5 +52,15 @@ describe("Change time", () => {
     expect(opts.map((o) => o.value)).toEqual(["2026-04-07T13:00", "2026-04-07T20:30"]);
     expect(opts[0].label).toBe("⭐ 2026-04-07T13:00 (best)");
     expect(opts.every((o) => o.action === "time")).toBe(true);
+  });
+});
+
+describe("the Keep button after a move", () => {
+  const f = { time: (t: string) => t.slice(11), when: (t: string) => `${t.slice(0, 10)} · ${t.slice(11)}` };
+  it("names only the old time when the day stays", () => {
+    expect(keepWhen("2026-04-07T18:00", "2026-04-07T21:00", f)).toBe("18:00");
+  });
+  it("names the old day too when the move changed the day (real-bot test: Wed 20:00 → Thu 20:00 read “Keep 20:00”)", () => {
+    expect(keepWhen("2026-12-23T20:00", "2026-12-17T20:00", f)).toBe("2026-12-23 · 20:00");
   });
 });
