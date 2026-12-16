@@ -292,8 +292,9 @@ export type WeeklyReport = { title: string; lines: string[] };
 /* ---------- approvals and Telegram ---------- */
 export type TelegramAction =
   | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
-  | "reason" | "time" | "retry" | "open";
-/** `value` carries the choice (a reject reason, a wall time) or a link (`open`). */
+  | "reason" | "time" | "retry" | "open" | "confirm" | "cancel";
+/** `value` carries the choice (a reject reason, a wall time), a link (`open`), or (A6) the action a chat message asked
+ *  for, as JSON, that a person confirms with the button (`confirm`; the role is checked again on the tap). */
 export type TelegramButton = { label: string; action: TelegramAction; value?: string };
 export type TelegramMessage = {
   id: string;

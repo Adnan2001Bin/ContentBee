@@ -467,7 +467,7 @@ export const SEASON_LEAD_DAYS = 42;
 /** (A4 fix) The season a text is about when that season isn't the market's now (nor the next one, starting within
  *  SEASON_LEAD_DAYS), and the text names no season that is: a summer trend in a northern December. Product names are
  *  left out ("Summer Linen Dress" is a name). Season words come from the language registry. */
-export function offSeason(text: string, today: string, seasons: RegionSeasons | null | undefined, products: readonly string[] = []): Season | null {
+export function offSeason(text: string, today: string, seasons: RegionSeasons | null | undefined, products: readonly string[] = [], opts: { items?: boolean } = {}): Season | null {
   const now = seasonOn(today, seasons);
   if (!now) return null;
   const ahead = new Date(`${today}T00:00:00Z`);
@@ -477,6 +477,8 @@ export function offSeason(text: string, today: string, seasons: RegionSeasons | 
   for (const p of products) if (p.trim()) t = t.replace(new RegExp(escRe(p.trim()), "giu"), " ");
   const hit = new Set<Season>();
   for (const f of allLanguageFacts()) for (const s of Object.keys(f.seasons) as Season[]) if (wordHit(t, f.seasons[s])) hit.add(s);
+  // (A6 fix) A product's kind can name its season ("Swim Shorts"): read only for products, from the registry's lists.
+  if (opts.items) for (const f of allLanguageFacts()) for (const [s, items] of Object.entries(f.seasonItems ?? {}) as [Season, string[]][]) if (wordHit(t, items)) hit.add(s);
   if (!hit.size || hit.has(now) || (soon && hit.has(soon))) return null;
   return [...hit][0];
 }
@@ -484,12 +486,13 @@ export function offSeason(text: string, today: string, seasons: RegionSeasons | 
 /** A hashtag's words ("#SummerCollection" → "Summer Collection"). */
 const tagWords = (tag: string) => tag.replace(/^#+/, "").replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/[_-]+/g, " ");
 
-type SeasonProduct = { name: string; tags?: readonly string[]; category?: string };
-const productText = (p: SeasonProduct) => [p.name, ...(p.tags ?? []), p.category ?? ""].join(" · ");
+type SeasonProduct = { name: string; tags?: readonly string[]; category?: string; type?: string };
+const productText = (p: SeasonProduct) => [p.name, ...(p.tags ?? []), p.category ?? "", p.type ?? ""].join(" · ");
 
 /** (A5 fix) A product is out of season when its name, tags or category name another season than the market's now (or
- *  the next one): a "Summer Linen Dress" in a northern December. */
-export const offSeasonProduct = (p: SeasonProduct, date: string, seasons: RegionSeasons | null | undefined): boolean => !!offSeason(productText(p), date, seasons);
+ *  the next one): a "Summer Linen Dress" in a northern December. (A6 fix) Or when they name a kind of product that
+ *  belongs to another season (the registry's `seasonItems`): "Swim Shorts" in a northern December. */
+export const offSeasonProduct = (p: SeasonProduct, date: string, seasons: RegionSeasons | null | undefined): boolean => !!offSeason(productText(p), date, seasons, [], { items: true });
 
 /** (A5 fix) Words that only out-of-season products use ("linen" when only the summer dress is linen), so a hashtag like
  *  #LinenSeason is out of season too. Words of 4+ letters; words an in-season product shares don't count. */

@@ -4,6 +4,8 @@
    and limits; the AI only proposes what each slot is about and why. */
 import type { SequenceStep } from "../types";
 import { addDays } from "./region";
+import { allLanguageFacts } from "../markets/language-facts";
+import { wordHit } from "./facts";
 
 /** Who planned a post: the strategy agent, or the rule planner (the AI is off, over budget or failing; and the mock). */
 export type PlanBy = "ai" | "rules";
@@ -25,9 +27,10 @@ const WHY_OF: Record<PlanFallback, string> = { off: "the AI is off", cap: "the A
 /** The notice after a plan the rule planner made in the AI's place. */
 export const planFallbackText = (f: PlanFallback) => `Simple plan: ${WHY_OF[f]}, so these posts follow your usual mix and best times.`;
 
-/** The rule planner's "why" for a post of the week. */
-export function weekWhy(pillar: string, product: string | null): string {
-  return product ? `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room, with the ${product} (in stock).` : `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room.`;
+/** The rule planner's "why" for a post of the week. (A6 fix) "(in stock)" only when the owner set a stock above 0:
+ *  stock that was never set is unknown, and ContentBee never claims what it doesn't know. */
+export function weekWhy(pillar: string, product: string | null, stock?: number | null): string {
+  return product ? `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room, with the ${product}${stock != null && stock > 0 ? " (in stock)" : ""}.` : `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room.`;
 }
 
 /** The rule planner's "why" for a campaign step. */
@@ -92,6 +95,43 @@ export function stepFitsDate(step: SequenceStep, date: string, start: string, en
 export function countText(n: number, forms: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }, locale = "en"): string {
   const cat = new Intl.PluralRules(locale).select(n);
   return `${n} ${forms[cat] ?? forms.other}`;
+}
+
+/** (A6 fix) Whether a campaign post's title fits its step's role: it may not use another step's phrases or a thanks
+ *  ("Thank you" on a Last chance). The campaign's own name is a name and doesn't count. Phrases from the registry. */
+const STEP_PHRASE_FITS: Record<"Teaser" | "Launch" | "Last chance" | "thanks", SequenceStep[]> = {
+  Teaser: ["Teaser"],
+  // A showcase or a reminder may still say the offer is live; a teaser can't yet, and a last chance says it ends.
+  Launch: ["Launch", "Showcase", "Reminder"],
+  "Last chance": ["Last chance"],
+  thanks: [],
+};
+
+export function titleFitsStep(title: string, step: SequenceStep, campaignName = ""): boolean {
+  let t = title;
+  if (campaignName.trim()) t = t.replace(new RegExp(campaignName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"), " ");
+  for (const f of allLanguageFacts()) {
+    const ph = f.stepPhrases;
+    if (!ph) continue;
+    for (const [k, list] of Object.entries(ph) as [keyof typeof STEP_PHRASE_FITS, string[] | undefined][]) if (!STEP_PHRASE_FITS[k].includes(step) && list?.length && wordHit(t, list)) return false;
+  }
+  return true;
+}
+
+/** (A6 fix) The "new posts planned" notice (Telegram and in the app), with the plural rules of the interface language
+ *  (Intl.PluralRules): one post is "it", several are "they". */
+export function plannedText(by: string, count: number, what: string, locale = "en"): string {
+  const one = new Intl.PluralRules(locale).select(count) === "one";
+  return one
+    ? `${by} planned a new post ${what}. It's an idea for now: open it to write it and send it for approval.`
+    : `${by} planned ${count} new posts ${what}. They're ideas for now: open them to write and send for approval.`;
+}
+
+/** (A6 fix) The toast after Fill empty slots, with the same plural rules. */
+export function filledText(count: number, locale = "en"): string {
+  if (!count) return "Every slot already has a post";
+  const one = new Intl.PluralRules(locale).select(count) === "one";
+  return one ? "The AI drafted 1 post. It comes to you for approval." : `The AI drafted ${count} posts. They come to you for approval.`;
 }
 
 /** (A5 re-test) The content pillars the planners use, with their names and case (the rule planner's mix, campaign and

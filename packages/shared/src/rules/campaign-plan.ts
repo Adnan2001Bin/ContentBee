@@ -165,8 +165,10 @@ export type BusySlot = { date: string; hour: number; platforms: readonly string[
 export type Placed = {
   date: string;
   hour: number;
-  /** Where the step wanted to be, when code moved it (a full day, or a taken hour). */
-  from: { date: string; hour: number } | null;
+  /** Where the step wanted to be, when code moved it (a full day, or a taken hour). (A6 fix) `why`: what was wrong with
+   *  the wanted day: it had `count` posts already ("full"), it is already past or outside the step's dates ("past"),
+   *  or every good hour there was taken ("no_hour"). */
+  from: { date: string; hour: number; why?: { kind: "full"; count: number } | { kind: "past" } | { kind: "no_hour" } } | null;
   /** A launch or last chance on a day that already had the most posts a day (its date is the campaign's). */
   over: number | null;
 };
@@ -210,7 +212,11 @@ export function placeStep(step: SequenceStep, date: string, c: { start: string; 
     if (count(d) >= PLAN_MAX_PER_DAY) continue;
     const hour = freeHourFor(c.grid, d, c.busy, c.platforms, after(d));
     if (hour == null) continue;
-    return { date: d, hour, from: d !== date || (hour !== want && taken) ? { date, hour: want } : null, over: null };
+    if (d === date) return { date: d, hour, from: hour !== want && taken ? { date, hour: want } : null, over: null };
+    const n = count(date);
+    const allowed = date >= c.today && stepFitsDate(step, date, c.start, c.end);
+    const why = !allowed ? ({ kind: "past" } as const) : n >= PLAN_MAX_PER_DAY ? ({ kind: "full", count: n } as const) : ({ kind: "no_hour" } as const);
+    return { date: d, hour, from: { date, hour: want, why }, over: null };
   }
   if ((step === "Launch" || step === "Last chance") && date >= c.today) {
     const hour = freeHourFor(c.grid, date, c.busy, c.platforms, after(date));
@@ -223,6 +229,13 @@ export function placeStep(step: SequenceStep, date: string, c: { start: string; 
 export function placeNote(p: Placed, fmt: { date: (d: string) => string; time: (h: number) => string } = { date: (d) => d, time: (h) => `${String(h).padStart(2, "0")}:00` }): string {
   if (p.over != null) return `${fmt.date(p.date)} already had ${p.over} posts; this step belongs on that day, so move one of the others if you'd rather keep to ${PLAN_MAX_PER_DAY} a day.`;
   if (!p.from) return "";
-  if (p.from.date !== p.date) return `Moved to ${fmt.date(p.date)} because ${fmt.date(p.from.date)} already has ${PLAN_MAX_PER_DAY} posts.`;
+  if (p.from.date !== p.date) {
+    // (A6 fix) The real reason, with the real count (it used to say the limit whatever the day had).
+    const w = p.from.why;
+    if (w?.kind === "past") return `Moved to ${fmt.date(p.date)} because ${fmt.date(p.from.date)} is already past.`;
+    if (w?.kind === "no_hour") return `Moved to ${fmt.date(p.date)} because every good hour on ${fmt.date(p.from.date)} already has a post on the same platform.`;
+    const n = w?.kind === "full" ? w.count : PLAN_MAX_PER_DAY;
+    return `Moved to ${fmt.date(p.date)} because ${fmt.date(p.from.date)} already has ${n === 1 ? "1 post" : `${n} posts`}.`;
+  }
   return `Set for ${fmt.time(p.hour)} because ${fmt.time(p.from.hour)} already has a post on the same platform.`;
 }

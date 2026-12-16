@@ -183,3 +183,76 @@ describe("anthropic refusal fallback (client-side; Haiku 5.5 has no server-side 
     expect(JSON.stringify(sent[0].body.tools)).toContain('"max_uses":2');
   });
 });
+
+/* ---------- (A6) neutral functions (tool use): our own definitions, mapped by each adapter ---------- */
+
+const FnSchema = z.object({ call: z.object({ name: z.string(), args: z.unknown() }).nullable(), text: z.string() });
+const FUNCTIONS = [
+  { name: "change_time", description: "Move a post.", parameters: z.object({ post: z.string(), time: z.string() }) },
+  { name: "reply", description: "Answer.", parameters: z.object({ kind: z.enum(["clarify", "other"]), text: z.string() }) },
+];
+const fnReq = (): LlmRequest<z.infer<typeof FnSchema>> => ({ task: "chat.reply", model: "fast", effort: "low", system: "Chat.", brain: "<business_brain/>", input: [{ untrusted: "post it at 9 pm", source: "message" }], schema: FnSchema, functions: FUNCTIONS, maxOutputTokens: 500 });
+
+type FnKind = "call" | "text" | "badArgs";
+function fnFetch(kind: FnKind, provider: "anthropic" | "openai", sent: Sent[]): typeof fetch {
+  return (async (_input: string | URL | Request, init?: RequestInit) => {
+    const reqBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    sent.push({ url: "", body: reqBody, headers: new Headers(init?.headers) });
+    const args = { post: "P1", time: "21:00" };
+    const body =
+      provider === "anthropic"
+        ? {
+            id: "msg_1", type: "message", role: "assistant", model: reqBody.model, stop_sequence: null, stop_details: null,
+            stop_reason: kind === "text" ? "end_turn" : "tool_use",
+            content: kind === "text" ? [{ type: "text", text: "Which post?", citations: null }] : [{ type: "thinking", thinking: "", signature: "x" }, { type: "tool_use", id: "toolu_1", name: "change_time", input: kind === "badArgs" ? "oops" : args }],
+            usage: { input_tokens: 900, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+          }
+        : {
+            id: "resp_1", object: "response", model: reqBody.model, status: "completed", incomplete_details: null,
+            output: kind === "text" ? [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Which post?", annotations: [] }] }] : [{ type: "reasoning", summary: [] }, { type: "function_call", call_id: "call_1", name: "change_time", arguments: kind === "badArgs" ? "{oops" : JSON.stringify(args) }],
+            usage: { input_tokens: 900, input_tokens_details: { cached_tokens: 0 }, output_tokens: 30, total_tokens: 930 },
+          };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+}
+const fnAdapter = (provider: "anthropic" | "openai", kind: FnKind, sent: Sent[]): LlmProvider =>
+  provider === "anthropic"
+    ? new AnthropicLlm({ apiKey: "test-key", models: MODELS, fetch: fnFetch(kind, provider, sent), maxRetries: 0 })
+    : new OpenAiLlm({ apiKey: "test-key", models: { writer: "gpt-6-luna", fast: "gpt-6-luna" }, fetch: fnFetch(kind, provider, sent) });
+
+describe.each(["anthropic", "openai"] as const)("provider contract, functions: %s", (provider) => {
+  it("sends each function as a strict tool, never forces one and allows one call at a time", async () => {
+    const sent: Sent[] = [];
+    await fnAdapter(provider, "call", sent).generate(fnReq());
+    const b = sent[0].body;
+    const tools = b.tools as Record<string, unknown>[];
+    expect(tools.map((t) => t.name)).toEqual(["change_time", "reply"]);
+    expect(tools.every((t) => t.strict === true)).toBe(true);
+    const schema = (provider === "anthropic" ? tools[0].input_schema : tools[0].parameters) as Record<string, unknown>;
+    expect(schema).toMatchObject({ type: "object", additionalProperties: false, required: ["post", "time"] });
+    if (provider === "anthropic") {
+      expect(b.tool_choice).toEqual({ type: "auto", disable_parallel_tool_use: true });
+      expect((b.output_config as Record<string, unknown> | undefined)?.format).toBeUndefined();
+    } else {
+      expect(b.tool_choice).toBe("auto");
+      expect(b.parallel_tool_calls).toBe(false);
+      expect((b.text as Record<string, unknown> | undefined)?.format).toBeUndefined();
+    }
+  });
+
+  it("maps a function call to { call: { name, args } }", async () => {
+    const res = await fnAdapter(provider, "call", []).generate(fnReq());
+    expect(res.value.call).toEqual({ name: "change_time", args: { post: "P1", time: "21:00" } });
+  });
+
+  it("maps a plain text answer to { call: null, text }", async () => {
+    const res = await fnAdapter(provider, "text", []).generate(fnReq());
+    expect(res.value).toEqual({ call: null, text: "Which post?" });
+  });
+
+  it("an argument string that isn't JSON is a schema error (OpenAI); Anthropic's arguments arrive parsed", async () => {
+    const p = fnAdapter(provider, "badArgs", []).generate(fnReq());
+    if (provider === "openai") await expect(p).rejects.toMatchObject({ kind: "schema" });
+    else expect((await p).value.call).toEqual({ name: "change_time", args: "oops" });
+  });
+});

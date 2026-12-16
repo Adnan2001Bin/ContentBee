@@ -82,7 +82,7 @@ function togglePlan(key: string, title: string, productId: string | null = null,
 
 export const researchApi = {
   get: () =>
-    read("page", () => withEvents(getDb().research), () => ({ ...getDb().research, findings: [], competitors: [], events: [], inPlan: {} })),
+    read("page", () => withEvents(getDb().research), () => ({ ...getDb().research, week: 0, findings: [], competitors: [], events: [], inPlan: {} })),
   /** Run the weekly research again (the AI). A forced error leaves last week's results. */
   run: (opts?: { onProgress?: (pct: number) => void }) =>
     authWrite(() => {

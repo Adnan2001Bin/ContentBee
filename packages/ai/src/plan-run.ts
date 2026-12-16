@@ -22,7 +22,7 @@ import { campaignGiveaway, combinedGrid, fillSlotIdeas, ideaFields, inStock, pla
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct, seasonOn } from "@contentbee/shared/rules/research";
-import { countText, PLAN_MAX_PER_DAY, PLAN_MAX_PER_WEEK, PLAN_LAST_HOUR, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
+import { countText, plannedText, PLAN_MAX_PER_DAY, PLAN_MAX_PER_WEEK, PLAN_LAST_HOUR, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import { can } from "@contentbee/shared/rules/roles";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import type { Giveaway, ResearchLabel, Role, SequenceStep, WallTime } from "@contentbee/shared/types";
@@ -80,7 +80,7 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   // Products that may be promoted (stock not 0, promote not off); (A5 fix) out-of-season ones only when nothing else is.
   const promo = products.filter((p) => promotable({ stock: p.stock, promote: p.promote }));
   const inSeason = promo.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasons));
-  const pick = (inSeason.length ? inSeason : promo).map((p) => ({ id: p.id, name: p.name, category: p.category, words: productWords(p) }));
+  const pick = (inSeason.length ? inSeason : promo).map((p) => ({ id: p.id, name: p.name, category: p.category, words: productWords(p), stock: p.stock }));
   const accounts = (await accountsRepo.list(s)).map((a) => a.platform);
   const enabled = registry.enabled().map((m) => m.id);
   const connected = enabled.filter((id) => accounts.includes(id));
@@ -178,7 +178,7 @@ export async function plannedInApp(s: ScopedTx, n: { count: number; what: string
     if (m.status !== "active" || m.id === n.exceptMemberId || !can(m.role as Role, "edit")) continue;
     const prefs = await prefsRepo.get(s, m.id);
     if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).posts_planned?.inapp) continue;
-    await notificationsRepo.add(s, { kind: "posts_planned", memberId: m.id, text: `ContentBee planned ${n.count === 1 ? "a new post" : `${n.count} new posts`} ${n.what}. They're ideas for now: open them to write and send for approval.`, link: n.link, at: now });
+    await notificationsRepo.add(s, { kind: "posts_planned", memberId: m.id, text: plannedText("ContentBee", n.count, n.what), link: n.link, at: now });
     sent++;
   }
   return sent;

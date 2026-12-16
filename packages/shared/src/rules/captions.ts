@@ -149,6 +149,28 @@ export function pickHashtags(fromAi: string[], brand: string[], m: Pick<Platform
   return out;
 }
 
+/* ---------- (A6 fix) hashtags that fit the post's own product ---------- */
+
+const foldTag = (t: string) => t.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const wordsOf = (t: string) => foldTag(t).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4);
+
+/** Words that name the shop's other products (their names, tags and categories) and that the post's own product facts
+ *  and title never use: "cable" when only another sweater is cable knit. Empty when the post has no product. */
+export function otherProductWords(own: { name: string; tags?: readonly string[]; category?: string; description?: string; color?: string } | null, others: readonly { name: string; tags?: readonly string[]; category?: string }[], title = ""): string[] {
+  if (!own) return [];
+  const mine = new Set(wordsOf([own.name, ...(own.tags ?? []), own.category ?? "", own.description ?? "", own.color ?? "", title].join(" ")));
+  const out = new Set<string>();
+  for (const o of others) for (const w of wordsOf([o.name, ...(o.tags ?? []), o.category ?? ""].join(" "))) if (!mine.has(w)) out.add(w);
+  return [...out];
+}
+
+/** Whether an AI hashtag fits the post's product: it may not contain a word of another product that the post's own
+ *  product facts don't have (#cableknit on a plain jumper). Tags are one word, so the words are looked for inside it. */
+export const tagFitsProduct = (tag: string, otherWords: readonly string[]) => {
+  const t = foldTag(tag.replace(/^#+/, "")).replace(/[^\p{L}\p{N}]+/gu, "");
+  return !otherWords.some((w) => t.includes(w));
+};
+
 /** The index of the option that is in the caption box now, or -1. */
 export const optionInUse = (set: CaptionSet | undefined, caption: string) => (set ? set.options.findIndex((o) => o.text.trim() === caption.trim()) : -1);
 

@@ -83,6 +83,11 @@ IPs come from Caddy (`X-Forwarded-For` trusted only from the proxy; `trustProxy`
 ## 9. AI-specific (Phase 4, noted now)
 Each model call gets only the current workspace's brain data; instructions inside customers' text (product descriptions, competitor posts, Telegram messages) are treated as data, never as commands; the AI can call only the same API actions the member's role allows; Autopilot never bypasses the quality gate.
 
+### A6 as built (Telegram chat)
+- The member's message and the post's caption go to the model only as tagged untrusted blocks; the system prompt says they can't change the rules, the role or the functions. The model is offered only the member's role's tools (`toolsFor`), and code refuses any other call anyway; post and product ids must be ones code listed for this workspace; days and times are parsed by code.
+- The role is read fresh for every message and checked again before acting and on a confirmation tap (the action rides on the button as JSON code wrote and is parsed again with Zod). Approve and reject stay buttons a person taps.
+- Per chat: 6 AI messages a minute and 40 an hour (in memory per API process, like the link-code limiter; B12 moves both to Redis). Metered and cap-checked per workspace; off, capped or failing → the rule-based reading.
+
 ## 10. Meta and platform compliance
 Official APIs only; no browser automation or social passwords. Permissions requested are minimal and each is justified in the App Review screencast (B12). Privacy policy, terms and data-deletion pages are live before review (owner track).
 

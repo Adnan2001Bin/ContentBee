@@ -39,6 +39,13 @@ export type LanguageFacts = {
   /** (A4 fix) Words for the four seasons: research drops a finding about another season than the market's (a summer
    *  trend in December in the north). Which season it is comes from the market pack's region (`seasons`). */
   seasons: Record<Season, string[]>;
+  /** (A6 fix) Kinds of products that belong to one season ("swim shorts" in summer, "snow boots" in winter): a
+   *  product whose name, tags, category or type is one of them is off season like one named after the season. Only
+   *  unmistakable items; a language without the list relies on the season words. */
+  seasonItems?: Partial<Record<Season, string[]>>;
+  /** (A6 fix) Phrases that say a campaign step's role ("last chance", "now live") and thanks ("thank you"): a campaign
+   *  post's title may use its own step's phrases, never another step's or a thanks (a Last chance titled "Thank you"). */
+  stepPhrases?: { Teaser?: string[]; Launch?: string[]; "Last chance"?: string[]; thanks?: string[] };
   /** (A5 fix) Words for the business's customers or audience ("customers", "shoppers", "followers"): research must not
    *  state how they behave without evidence, so an unbacked finding that does is dropped or loses that sentence. */
   audience: string[];
@@ -88,6 +95,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     formats: { image: ["photo", "photos", "image", "images", "picture", "pictures"], carousel: ["carousel", "carousels", "swipe"], video: ["video", "videos"], reel: ["reel", "reels"], story: ["story post", "story posts", "as a story", "in a story"], text: ["text post", "text posts"] },
     valueOffers: ["free shipping", "free delivery", "free gift", "bogo", "buy one get one", "half price", "2 for 1", "two for one"],
     seasons: { winter: ["winter", "wintry", "wintertime"], spring: ["spring", "springtime"], summer: ["summer", "summertime", "summery"], autumn: ["autumn", "autumnal", "fall season", "fall collection", "fall fashion", "fall look", "fall trend"] },
+    seasonItems: {
+      summer: ["swim", "swimwear", "swimsuit", "swimsuits", "swim shorts", "swimming trunks", "bikini", "bikinis", "flip-flops", "flip flops", "sandals", "sun hat", "sunhat", "sunscreen", "beach towel", "beachwear"],
+      winter: ["puffer", "parka", "down jacket", "thermal", "thermals", "snow boots", "skiwear", "ski jacket", "ski pants", "mittens", "earmuffs"],
+    },
+    stepPhrases: {
+      Teaser: ["coming soon", "sneak peek", "almost here", "get ready"],
+      Launch: ["now live", "out now", "is here", "are here", "starts today", "launch day", "just launched", "just dropped"],
+      "Last chance": ["last chance", "last day", "final day", "ends today", "ends tonight", "final hours"],
+      thanks: ["thank you", "thanks", "thankful", "grateful"],
+    },
     attribution: { before: ["according to", "data from", "figures from", "research from", "research by", "a survey by", "a survey from", "a study by", "a study from", "a report by", "a report from", "survey by", "study by", "report by", "reported by", "cited by", "source:"], after: [], own: ["our", "we", "us"] },
   },
   es: {
@@ -111,6 +128,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     formats: { image: ["foto", "fotos", "imagen", "imágenes"], carousel: ["carrusel", "carruseles"], video: ["vídeo", "vídeos", "video", "videos"], reel: ["reel", "reels"], story: ["en una story", "en stories", "una story"], text: ["publicación de texto"] },
     valueOffers: ["envío gratis", "envio gratis", "2x1", "mitad de precio", "regalo gratis"],
     seasons: { winter: ["invierno", "invernal"], spring: ["primavera", "primaveral"], summer: ["verano", "veraniego", "veraniega"], autumn: ["otoño", "otoñal"] },
+    seasonItems: {
+      summer: ["bañador", "bañadores", "traje de baño", "bikini", "bikinis", "chanclas", "sandalias", "protector solar", "toalla de playa"],
+      winter: ["plumífero", "parka", "térmica", "térmico", "botas de nieve", "esquí", "manoplas"],
+    },
+    stepPhrases: {
+      Teaser: ["muy pronto", "próximamente", "adelanto"],
+      Launch: ["ya disponible", "ya está aquí", "ya están aquí", "empieza hoy", "día de lanzamiento"],
+      "Last chance": ["última oportunidad", "último día", "termina hoy", "termina esta noche", "últimas horas"],
+      thanks: ["gracias", "agradecidos", "agradecidas"],
+    },
     attribution: { before: ["según", "de acuerdo con", "datos de", "un estudio de", "una encuesta de", "un informe de", "fuente:"], after: [], own: ["nuestro", "nuestra", "nuestros", "nuestras"] },
   },
   fr: {

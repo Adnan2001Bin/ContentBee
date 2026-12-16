@@ -21,7 +21,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
-import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
+import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
+import { planGrid } from "@contentbee/shared/rules/posts";
 import { postArt as postArtSrc } from "@/lib/product-art";
 import { addDays, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
 import { planFallbackText } from "@contentbee/shared/rules/strategy";
@@ -75,9 +76,13 @@ export function CalendarPage() {
   const days = useMemo(() => (fmt ? weekDates(at, fmt.region.weekStart) : []), [fmt, at]);
   const enabled = registry.enabled();
   const soon = registry.comingSoon();
-  const grid = analytics.data?.bestTime.instagram ?? Object.values(analytics.data?.bestTime ?? {})[0];
+  // (A6 fix) One source of truth: the planner's grid (own data, else the starting guess) and its best hour, so the
+  // drawer's "best" matches a planned post's reason.
+  const wsData = ws.data;
+  const gridFor = (platforms: readonly PlatformId[]) => planGrid((analytics.data?.bestTime ?? {}) as Partial<Record<string, number[][]>>, platforms.length ? platforms : enabled.map((m) => m.id), wsData?.category ?? "", fmt?.region.country ?? "");
+  const grid = gridFor([]);
   const score = (date: string, h: number) => grid?.[mondayIndex(date)]?.[h] ?? 50;
-  const bestOf = (date: string) => HOURS.reduce((b, h) => (score(date, h) > score(date, b) ? h : b), 20);
+  const bestOf = (date: string, platforms: readonly PlatformId[] = []) => bestHour(gridFor(platforms), date);
 
   const visible = useMemo(
     () => (posts.data ?? []).filter((p) => p.platforms.some((x) => !off.has(x)) && (!camp || p.campaignId === camp)),
@@ -102,10 +107,12 @@ export function CalendarPage() {
     const when = `${date}T${pad(hour)}:${p.scheduledAt.slice(14, 16) || "00"}`;
     reschedule.mutate({ id, when }, {
       onSuccess: () => {
-        const best = bestOf(date);
-        const s = score(date, hour);
+        const own = gridFor(p.platforms);
+        const sc = (h: number) => own?.[mondayIndex(date)]?.[h] ?? 50;
+        const best = bestOf(date, p.platforms);
+        const s = sc(hour);
         if (withHint && s < 60 && best !== hour) {
-          setHint({ id, date, hour, best, less: Math.round((1 - s / score(date, best)) * 100) });
+          setHint({ id, date, hour, best, less: Math.round((1 - s / Math.max(1, sc(best))) * 100) });
         } else {
           setHint(null);
           toast(`Moved to ${fmt.weekday(date)} ${fmt.time(when)}`);

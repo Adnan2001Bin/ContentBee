@@ -744,7 +744,7 @@ export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAc
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
 
 /* ---------- B9 Telegram ---------- */
-const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open"]);
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel"]);
 export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
 export const TelegramMessageSchema = z.object({
   id: z.string(),

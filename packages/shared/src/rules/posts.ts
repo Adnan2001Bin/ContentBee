@@ -5,6 +5,7 @@ import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
 import { holidaysBetween } from "../markets/holidays";
+import { gridsWithStart } from "../markets/best-times";
 import { bestHour, daysBetween, mondayIndex, placeNote, placeStep, productsForSteps, type BusySlot, type CampaignType, type ProposedPost } from "./campaign-plan";
 import { alignCampaignDates, stepWhy, weekWhy, PLAN_MAX_PER_DAY, type PostPlan } from "./strategy";
 import { formatMoney } from "./format";
@@ -106,6 +107,13 @@ export function combinedGrid(grids: Partial<Record<PlatformId, number[][]>>): nu
   return Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => all.reduce((s, g) => s + (g[d]?.[h] ?? 0), 0) / all.length));
 }
 
+/** (A6 fix) The one planning grid, used by the planner, the campaign planner and the calendar's "best" hour alike:
+ *  the mean of the platforms' grids, each its own data or else the starting guess for the business's category and
+ *  country. So the drawer's best hour and a planned post's reason can't disagree. */
+export function planGrid(own: Partial<Record<string, number[][]>>, platforms: readonly PlatformId[], category: string, country: string): number[][] | undefined {
+  return combinedGrid(gridsWithStart(own, platforms, category, country).grids);
+}
+
 export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null; plan?: PostPlan | null; /** (A5 re-test) Where code put a campaign slot (for the AI's reason). */ note?: string };
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
@@ -153,7 +161,7 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
     // A3 fix: never an offer or a giveaway nobody set (a product's name could read like one).
     if (!plannable(title)) return;
     // (A5 re-test) A time from the starting guess (no own data yet) says so.
-    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: [weekWhy(pillar, product?.name ?? null), i.timeNote ?? ""].filter(Boolean).join(" "), by: "rules" } });
+    made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: [weekWhy(pillar, product?.name ?? null, product?.stock), i.timeNote ?? ""].filter(Boolean).join(" "), by: "rules" } });
   });
   return made;
 }

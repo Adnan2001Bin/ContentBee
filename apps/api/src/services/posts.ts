@@ -2,12 +2,11 @@
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
 import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { gridsWithStart } from "@contentbee/shared/markets/best-times";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import {
-  combinedGrid, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
+  planGrid, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
 import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
 import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
@@ -22,7 +21,7 @@ import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCh
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
-import { audit, type ServiceDeps } from "./common";
+import { audit, type AuditVia, type ServiceDeps } from "./common";
 import { toImageRef } from "./media";
 import { toProduct } from "./products";
 import { view } from "./workspace";
@@ -53,8 +52,7 @@ export const enabledIds = () => registry.enabled().map((m) => m.id);
  *  uses the starting guess for the business's category and region (markets/best-times.ts). */
 export async function planningGrid(s: ScopedTx): Promise<number[][] | undefined> {
   const w = await workspacesRepo.getCurrent(s);
-  const { grids } = gridsWithStart(await automationRepo.bestTimes(s), enabledIds(), w?.category ?? "", w?.regionCountry ?? "");
-  return combinedGrid(grids);
+  return planGrid(await automationRepo.bestTimes(s), enabledIds(), w?.category ?? "", w?.regionCountry ?? "");
 }
 
 /** Every live post's wall time (what the planner needs to find free hours). */
@@ -174,14 +172,14 @@ export function qualityChecks(deps: ServiceDeps, ctx: WorkspaceCtx, id: string):
 
 /* ---------- calendar ---------- */
 
-export function reschedule(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, at: WallTime): Promise<ContentItem> {
+export function reschedule(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, at: WallTime, via: AuditVia = "web"): Promise<ContentItem> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const r = await found(s, id);
     move(r, "reschedule");
     if (at < h.nowWall) throw new HttpError("invalid", "Pick a time in the future.", { at: "past" });
     await postsRepo.update(s, id, { scheduledAt: toInstant(h, at) });
-    await audit(s, ctx, "post.rescheduled", `Moved “${r.title}” to ${at.replace("T", " ")}`, { type: "post", id });
+    await audit(s, ctx, "post.rescheduled", `Moved “${r.title}” to ${at.replace("T", " ")}`, { type: "post", id }, via);
     return one(h, await found(s, id));
   });
 }
@@ -217,7 +215,7 @@ export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promi
 export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[]; giveaway?: Giveaway | null };
 
 /** A new post from the studio's start screen. With an Idempotency-Key a repeated request returns the first post. */
-export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string): Promise<ContentItem> {
+export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string, via: AuditVia = "web"): Promise<ContentItem> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     if (key) {
@@ -232,7 +230,7 @@ export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart,
       { title: start.title, productId: start.productId, format: "image", status: "draft", scheduledAt: toInstant(h, start.at), pillar: start.pillar, createdBy: ctx.member.id, idempotencyKey: key ?? null },
       enabledIds().map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
     );
-    await audit(s, ctx, "post.created", `Started “${row.title}” in the studio`, { type: "post", id: row.id });
+    await audit(s, ctx, "post.created", via === "telegram" ? `Added “${row.title}” from Telegram` : `Started “${row.title}” in the studio`, { type: "post", id: row.id }, via);
     return one(h, row);
   });
 }

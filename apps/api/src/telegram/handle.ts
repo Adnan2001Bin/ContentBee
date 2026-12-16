@@ -24,10 +24,11 @@ import { audit, type ServiceDeps } from "../services/common";
 import * as posts from "../services/posts";
 import * as pub from "../services/publishing";
 import { hashCode } from "../services/telegram";
+import { cancelTap, chatTyped, confirmTap } from "./chat";
 
 /* ---------- Telegram's update (only the fields we read) ---------- */
 export type TgUser = { id: number; is_bot?: boolean; first_name?: string; username?: string };
-export type TgMessage = { message_id: number; chat: { id: number; type: string }; from?: TgUser; text?: string };
+export type TgMessage = { message_id: number; chat: { id: number; type: string }; from?: TgUser; text?: string; reply_to_message?: { message_id: number } };
 export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?: { id: string; from: TgUser; message?: TgMessage; data?: string } };
 
 export const HOW_TO_LINK = "👋 Hi! I'm the ContentBee bot. To get your posts here, open ContentBee → Telegram, tap “Link Telegram” and send me the code you see there (it looks like BEE-AB12CD).";
@@ -72,7 +73,7 @@ export async function handleUpdate(deps: ServiceDeps, bot: Bot, u: TgUpdate, req
     await bot.d.client.send({ chatId: m.chat.id, text: `You're linked to ${names}. ${HELP}` }).catch(() => {});
     return;
   }
-  return typed(deps, bot, here, m.chat.id, m.from.id, text, req);
+  return typed(deps, bot, here, m.chat.id, m.from.id, text, req, m.reply_to_message?.message_id ?? null);
 }
 
 /* ---------- linking ---------- */
@@ -112,7 +113,7 @@ async function linkChat(deps: ServiceDeps, bot: Bot, from: TgUser, chatId: numbe
 
 /* ---------- the member as the services see them ---------- */
 
-function asCtx(workspaceId: string, m: membersRepo.MemberRow, req: FastifyRequest): WorkspaceCtx {
+export function asCtx(workspaceId: string, m: membersRepo.MemberRow, req: FastifyRequest): WorkspaceCtx {
   return { user: { id: m.userId ?? "", name: m.name, email: m.email, emailVerified: true }, req, workspaceId, member: { id: m.id, role: m.role as Role, label: m.name || m.email } };
 }
 
@@ -181,10 +182,10 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
   }
 }
 
-type Acted = { tone: "ok" | "no" | "info"; done: string; toast?: string; out: Outgoing[]; after?: () => Promise<unknown> };
+export type Acted = { tone: "ok" | "no" | "info"; done: string; toast?: string; out: Outgoing[]; after?: () => Promise<unknown> };
 
 /** Stores bot messages in the workspace and returns them for sending. */
-function inWs<T>(deps: ServiceDeps, workspaceId: string, fn: (p: Place) => Promise<T>) {
+export function inWs<T>(deps: ServiceDeps, workspaceId: string, fn: (p: Place) => Promise<T>) {
   return withWorkspace(deps.db, workspaceId, async (s) => fn(await place(s, deps.clock)));
 }
 
@@ -244,7 +245,7 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return { tone: "info", done: "🕒 Picking a time", out };
     }
     case "time": {
-      const item = await posts.reschedule(deps, ctx, needPost(), b.value as WallTime);
+      const item = await posts.reschedule(deps, ctx, needPost(), b.value as WallTime, "telegram");
       const label = await inWs(deps, ws, async (p) => p.fmt.when(item.scheduledAt));
       return { tone: "ok", done: `🕒 ${label}`, out: [] };
     }
@@ -271,6 +272,11 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return { tone: "info", done: "⏰ Reminder snoozed", out: [] };
     case "open":
       return { tone: "info", done: "", out: [] };
+    // (A6) A chat action the member confirms: parsed again, the role checked again, then the same services.
+    case "confirm":
+      return confirmTap(deps, bot, ctx, chat, b.value);
+    case "cancel":
+      return cancelTap();
   }
 }
 
@@ -287,7 +293,7 @@ async function closeOtherPreviews(deps: ServiceDeps, bot: Bot, workspaceId: stri
 }
 
 /** Saves new captions on every platform version (the studio's save, so the same checks apply). */
-async function saveCaptions(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, next: (current: Record<string, string>) => Record<string, string>): Promise<ContentItem> {
+export async function saveCaptions(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, next: (current: Record<string, string>) => Record<string, string>): Promise<ContentItem> {
   const item = await posts.get(deps, ctx, postId);
   const versions = Object.fromEntries(
     item.platforms.map((pf) => {
@@ -300,7 +306,7 @@ async function saveCaptions(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string
 
 /** (A3) The same quality gate as the app after a change from Telegram: the rules, the fact rules and the AI reviewer.
  *  Answers the line for the reply (the score, or why a person must look). A failed check never fails the change. */
-async function recheck(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<string> {
+export async function recheck(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<string> {
   const it = await posts.review(deps, ctx, postId).catch(() => null);
   if (!it) return "";
   const person = needsPersonText(it.review);
@@ -309,8 +315,10 @@ async function recheck(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Pr
 
 /* ---------- typed messages ---------- */
 
-async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLinkHit[], chatId: number, fromId: number, text: string, req: FastifyRequest) {
-  const latest = await withSystem(deps.db, (s) => systemRepo.telegramLatestPostMessage(s, chatId));
+async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLinkHit[], chatId: number, fromId: number, text: string, req: FastifyRequest, replyTo: number | null = null) {
+  // (A6) A reply to one of the bot's post messages is about that post; otherwise the newest post message in the chat.
+  const replied = replyTo ? await withSystem(deps.db, (s) => systemRepo.telegramRepliedPost(s, chatId, replyTo)) : null;
+  const latest = replied && links.some((l) => l.workspaceId === replied.workspaceId) ? replied : await withSystem(deps.db, (s) => systemRepo.telegramLatestPostMessage(s, chatId));
   const target = latest && links.some((l) => l.workspaceId === latest.workspaceId) ? latest : null;
   const workspaceId = target?.workspaceId ?? links[0].workspaceId;
   const sayHere = async (who: { chat: Chat }, m: Parameters<Bot["say"]>[2]) => bot.deliver(await inWs(deps, workspaceId, async (p) => [await bot.say(p, who.chat, m)]));
@@ -321,6 +329,9 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     return w;
   });
   if (!who) return void (await bot.d.client.send({ chatId, text: HOW_TO_LINK }).catch(() => {}));
+  // (A6) The chat agent first, with the tools the member's role allows; the rule-based reading below when the AI is
+  // off, over budget or failing.
+  if (await chatTyped(deps, bot, workspaceId, who, target?.postId ?? null, text, req)) return;
   if (!target) return sayHere(who, { text: "Nothing is waiting for you right now. I'll message you when there is. 🎉" });
   if (!mayUse(who.member.role, "edit")) return sayHere(who, { text: `As ${roleLabel(who.member.role as Role).toLowerCase()} you can approve or reject, but not change posts. Ask an editor or the owner.` });
 
@@ -338,7 +349,7 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     if (ins.kind === "past") return sayHere(who, { text: "That time has already passed today. Pick a later time." });
     if (ins.kind === "time") {
       const was = item.scheduledAt;
-      const moved = await posts.reschedule(deps, ctx, item.id, ins.at);
+      const moved = await posts.reschedule(deps, ctx, item.id, ins.at, "telegram");
       return sayHere(who, { text: `🕒 Moved “${moved.title}” to ${p.fmt.when(moved.scheduledAt)}.`, postId: item.id, buttons: [{ label: `↩️ Keep ${p.fmt.time(was)}`, action: "time", value: was }] });
     }
     const region = p.fmt.region;

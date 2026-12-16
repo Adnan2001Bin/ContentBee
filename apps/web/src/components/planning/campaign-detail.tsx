@@ -26,6 +26,7 @@ import type { Campaign } from "@contentbee/shared/types";
 import { CAMPAIGN_STATUS, CampaignCover } from "./campaigns-page";
 import { STEP_TONE } from "./new-campaign";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { filledText } from "@contentbee/shared/rules/strategy";
 
 const LIVE = ["publishing", "review", "approved", "scheduled", "reconnect", "failed"];
 
@@ -55,7 +56,7 @@ export function CampaignDetail({ id }: { id: string }) {
   });
   const fill = useMutation({
     mutationFn: () => api.campaigns.fillSlots(id),
-    onSuccess: (n) => { refresh(); toast(n ? `The AI drafted ${n} ${n === 1 ? "post" : "posts"}. They come to you for approval.` : "Every slot already has a post", { icon: <Sparkles className="size-4" /> }); },
+    onSuccess: (n) => { refresh(); toast(filledText(n), { icon: <Sparkles className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
 

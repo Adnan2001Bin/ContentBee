@@ -1,6 +1,8 @@
 /* @contentbee/ai: the provider-neutral AI layer (specs/ai/architecture.md). Agents and services use these; no
    provider-only type leaves src/providers. */
 export * from "./types";
+export { CHAT_PROMPT_VERSION, CHAT_TOOLS, REPLY_KINDS, chatFunctions, type ChatTool, type ReplyKind } from "./prompts/chat";
+export { chatTurn, chatRequest, toDecision, cleanReply, readDay, readTime, fakeChatAnswer, type ChatFacts, type ChatPost, type ChatAction, type ChatDecision } from "./agents/chat";
 export * from "./prices";
 export { strictJsonSchema, parseAnswer, wrapUntrusted } from "./structured";
 export { Meter, type Caps, type CallRef, type AiNotifier, type AiEvents } from "./meter";
@@ -11,6 +13,7 @@ export { PHOTO_PROMPT_VERSION } from "./prompts/photo";
 export { WEBSITE_PROMPT_VERSION } from "./prompts/website";
 export { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 export { REWRITE_PROMPT_VERSION, type EditKind } from "./prompts/rewrite";
+export { uiLanguage } from "./agents/text";
 export { writeCaptions, editCaption, checkAnswer, captionFacts, moneyOf, type PostFacts, type TextProduct, type EditInput, type WrittenCaptions } from "./agents/text";
 export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, capScopeOf, toTextProduct, PostTextError, reviewOptions, handOn, autopilotFailedInApp, MAX_REGENERATIONS, type WriteOutcome } from "./post-text";
 export { REVIEW_PROMPT_VERSION } from "./prompts/review";

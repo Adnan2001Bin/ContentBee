@@ -17,7 +17,7 @@ import { FORMATS, type Format, type PlatformId } from "@contentbee/shared/platfo
 import { audienceWord, foreignColorWord, isOfferText, offerBacked, otherFormatIn, plannable, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
 import { bestFreeHour, combinedGrid, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { farHoliday, findingOfferProblem, numbersIn, offerForIdea, offerIdeaFits, offSeason, type SetOffer } from "@contentbee/shared/rules/research";
-import { normalizePillar, stepWhy, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
+import { normalizePillar, stepWhy, titleFitsStep, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { Giveaway, ResearchLabel, WallTime } from "@contentbee/shared/types";
@@ -48,7 +48,7 @@ export type StrategyFacts = {
   /** Products that may be promoted (stock not 0, promote not off) and fit the season. `words` (A5 re-test): the
    *  product's own words (name, colour name, tags, description), the only source of its colour; `offSeason`: out of
    *  season now (a campaign's owner-picked product; in-season ones are preferred). */
-  products: { id: string; name: string; category: string; words?: string; offSeason?: boolean }[];
+  products: { id: string; name: string; category: string; words?: string; offSeason?: boolean; stock?: number | null }[];
   insights: { id: string; label: ResearchLabel; title: string; evidence: string }[];
   /** VERIFIED and ESTIMATED findings only (never AI suggestions or unconfirmed quotes). */
   findings: { id: string; label: ResearchLabel; title: string; detail: string }[];
@@ -277,7 +277,7 @@ export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
     // An offer topic joins the campaign whose offer it uses, so the writer gets that offer's facts.
     const offer = isOfferText(c.topic) ? offerForIdea(c.topic, f.offers) : null;
     const ev = evidenceText(f, c.basis, c.product ? [c.product.name] : []);
-    const why = joinWhy(cleanWhy(c.why, f, ev, { format: c.format, productWords: productWordsFor(c.why, c.product, products) }) ?? weekWhy(c.pillar, c.product?.name ?? null), [f.timeNote]);
+    const why = joinWhy(cleanWhy(c.why, f, ev, { format: c.format, productWords: productWordsFor(c.why, c.product, products) }) ?? weekWhy(c.pillar, c.product?.name ?? null, c.product?.stock), [f.timeNote]);
     out.push({ title: c.topic, at, productId: c.product?.id ?? null, format: c.format, platforms: c.platforms, pillar: c.pillar, ...(offer ? { campaignId: offer.campaignId } : {}), plan: { why, by: "ai" } });
     room[n]--;
     count[n]++;
@@ -309,6 +309,8 @@ export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPos
     let title = clip(x.title, 120);
     // The campaign's own name is a name ("Summer sale" may say summer), like a product's.
     if (!topicOk(title, { ...f, products: [...f.products, { id: "", name: f.campaign.name, category: "" }] }, { offers, giveaway: f.campaign.giveaway })) continue;
+    // (A6 fix) The title must fit the step's role (no "Thank you" on a Last chance): else the rule plan's slot stays.
+    if (!titleFitsStep(title, base.step, f.campaign.name)) continue;
     const pn = Number(x.product.trim().toUpperCase().replace(/^P/, "")) - 1;
     let product = x.product.trim() && products[pn] ? products[pn] : null;
     let why = x.why;

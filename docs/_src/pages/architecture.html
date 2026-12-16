@@ -483,16 +483,17 @@
   </svg>
   </div>
   <div class="grid g2">
-    <div class="card"><h3>What the bot handles</h3><ul><li>New post notifications with preview</li><li>Approve / Reject / Edit buttons</li><li>Caption editing (reply with new text)</li><li>“Another image” / “another video” requests</li><li>Free-text instructions to change a post or create a new one</li><li>Publishing status (published, failed, needs reconnect)</li><li>Daily and weekly content reports</li><li>Pause / resume automation</li></ul></div>
-    <div class="card"><h3>How instructions are understood</h3><p>Each message goes to the AI with the workspace's brain and the post it refers to. The AI classifies the intent and calls the matching action:</p>
+    <div class="card"><h3>What the bot handles</h3><ul><li>New post notifications with preview</li><li>Approve / Reject / Edit buttons (approving and rejecting are always a tap)</li><li>Normal messages: change a post, move it, add a new post, ask why a post was planned or how last week went</li><li>Publishing status (published, failed, needs reconnect)</li><li>Daily and weekly content reports</li><li>Automation settings (pause, approval rules, Autopilot) stay in the app: the bot sends a link</li></ul></div>
+    <div class="card"><h3>How messages are understood</h3><p>Each message goes to the AI with the workspace's brain, the post it refers to (the one replied to, else the newest), the coming posts and <b>only the actions the member's role allows</b>. The AI picks one action; code checks it (the role again, the post, the day and time) and runs it through the same services as the buttons. When it isn't clear which post is meant, the bot asks with buttons.</p>
       <table class="t"><tbody>
         <tr><td><code>edit_post</code></td><td>“make the caption shorter”</td></tr>
-        <tr><td><code>new_media</code></td><td>“try another image with a beach background”</td></tr>
-        <tr><td><code>create_post</code></td><td>“create a post about our Mother’s Day offer”</td></tr>
-        <tr><td><code>schedule</code></td><td>“post this tomorrow at 8pm”</td></tr>
-        <tr><td><code>automation</code></td><td>“pause everything until Monday”</td></tr>
-        <tr><td><code>report</code></td><td>“how did last week go?”</td></tr>
+        <tr><td><code>change_time</code></td><td>“post this tomorrow at 8pm”</td></tr>
+        <tr><td><code>create_post</code></td><td>“add a post about the new scarves on Friday”</td></tr>
+        <tr><td><code>new_image</code></td><td>“try another image”</td></tr>
+        <tr><td><code>explain</code></td><td>“why this post?” (answered from the stored reason)</td></tr>
+        <tr><td><code>report</code></td><td>“how did last week go?” (the real report)</td></tr>
       </tbody></table>
+      <p>Without the AI (off, over budget or failing) a simpler rule-based reader handles changes and times. Each chat has a message limit.</p>
     </div>
   </div>
   <div class="callout warn"><b>Security binding:</b> a Telegram account is linked to a workspace with a one-time code. Every button press and message is checked again (Telegram user → member → workspace → role) before anything happens. One Telegram account can never approve another business's content. Callback data contains only an opaque short-lived token, never raw IDs that could be guessed.</div>

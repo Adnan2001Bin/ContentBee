@@ -252,6 +252,17 @@ describe("(A5 re-test) the campaign plan: products in season and in turn, code's
     const show = plan.filter((p) => p.step === "Showcase" && p.productId);
     for (const p of show) expect(p.why).toContain(names[p.productId!]);
   });
+
+  it("(A6 fix) a title must fit its step: a 'Thank you' Last chance keeps the rule planner's slot", () => {
+    const answer = { slots: slots.map((s, i) => ({ slot: `S${i + 1}`, product: "", format: "image", title: s.step === "Last chance" ? "Thank you for an amazing week" : s.step === "Teaser" ? "Last chance to see it" : `${s.step} post`, why: "Fits this point of the campaign.", basis: [] })) };
+    const plan = toCampaignPlan(answer, f);
+    const last = plan.find((p) => p.step === "Last chance")!;
+    expect(last.title).not.toMatch(/thank/i);
+    expect(last.by).toBe("rules");
+    const teaser = plan.find((p) => p.step === "Teaser");
+    if (teaser) expect(teaser.title).not.toMatch(/last chance/i);
+    expect(plan.find((p) => p.step === "Launch")!.title).toBe("Launch post");
+  });
 });
 
 describe("(A5 re-test) research: a VERIFIED label covers only what the evidence measured", () => {

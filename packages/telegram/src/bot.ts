@@ -14,6 +14,7 @@ import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
 import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
+import { plannedText } from "@contentbee/shared/rules/strategy";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { TelegramError, type BotClient, type Photo } from "./client";
@@ -211,7 +212,7 @@ export class Bot implements Notifier {
       }
       if (n.kind === "posts_planned") {
         if (n.count < 1) return [];
-        const text = `🗓 ${n.by} planned ${n.count === 1 ? "a new post" : `${n.count} new posts`} ${n.what}. They're ideas for now: open them to write and send for approval.`;
+        const text = `🗓 ${plannedText(n.by, n.count, n.what)}`;
         for (const c of await this.chatsFor(s, "posts_planned", "edit")) {
           if (c.memberId === n.exceptMemberId) continue;
           res.push(await this.say(p, c, { text, link: { href: n.link, label: "Open the plan" } }));

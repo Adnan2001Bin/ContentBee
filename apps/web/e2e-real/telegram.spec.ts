@@ -112,3 +112,43 @@ test("edit from Telegram: a typed change saves a new caption the studio shows", 
   await page.goto(`/app/studio/${id}`);
   await expect(page.getByText(now).first()).toBeVisible();
 });
+
+/* A6: normal messages go to the chat agent (the e2e server's FakeLlm stands in for the model), which picks one action
+   among the member's tools; code checks it and acts through the same services. */
+test.describe("talking to ContentBee (A6)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/v1/test/telegram/reset-limits");
+  });
+
+  test("'post it tomorrow at 9 pm' moves the post the owner looks at; the app shows the new time and the message", async ({ page }) => {
+    await logIn(page, OWNER);
+    const id = await reviewPost(page, "Telegram chat move check", "Light linen for warm days.");
+    await say(page, OWNER_CHAT, "post it tomorrow at 9 pm");
+    await expect.poll(async () => ((await postOf(page, id)) as unknown as { scheduledAt: string }).scheduledAt).toMatch(/T21:00$/);
+    expect((await sent(page, OWNER_CHAT)).at(-1)?.text).toMatch(/Moved “Telegram chat move check”/);
+    await page.goto("/app/telegram");
+    await expect(page.getByRole("log", { name: "Chat" })).toContainText("post it tomorrow at 9 pm");
+  });
+
+  test("an approver can't change a post by message; approving stays a button; automation goes to the app", async ({ page }) => {
+    await logIn(page, OWNER);
+    const long = "Light linen for warm days. Soft and breathable.";
+    const id = await reviewPost(page, "Telegram chat role check", long);
+    await say(page, APPROVER_CHAT, "make it shorter");
+    expect((await sent(page, APPROVER_CHAT)).at(-1)?.text).toMatch(/As an Approver you can't/);
+    expect(Object.values((await postOf(page, id)).captions)[0]).toBe(long);
+    await say(page, APPROVER_CHAT, "approve it");
+    const last = (await sent(page, APPROVER_CHAT)).at(-1)!;
+    expect(last.buttons?.flat().map((b) => b.text)).toContain("✅ Approve");
+    expect((await postOf(page, id)).status).toBe("review");
+    await say(page, APPROVER_CHAT, "pause autopilot please");
+    expect((await sent(page, APPROVER_CHAT)).at(-1)?.text).toMatch(/stay in the app[\s\S]*\/app\/automation/);
+  });
+
+  test("why a post was planned: an honest answer from what was stored", async ({ page }) => {
+    await logIn(page, OWNER);
+    await reviewPost(page, "Telegram chat why check", "Light linen for warm days.");
+    await say(page, OWNER_CHAT, "why this post?");
+    expect((await sent(page, OWNER_CHAT)).at(-1)?.text).toMatch(/“Telegram chat why check”[\s\S]*no saved reason/);
+  });
+});

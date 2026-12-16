@@ -21,7 +21,28 @@ export const ACTION_ACCESS: Record<TelegramAction, Action | "member"> = {
   reconnect: "member",
   remind_later: "member",
   open: "member",
+  // (A6) A chat action the member confirms: the tap re-checks the role for the action itself (CHAT_TOOL_ACCESS).
+  confirm: "member",
+  cancel: "member",
 };
+
+/** (A6) What each chat-agent tool needs (architecture.md §12): changes need "edit"; explaining a post and the report
+ *  are for every linked member (a viewer sees the plan and the results). Only these tools are offered to the model. */
+export const CHAT_TOOL_ACCESS = {
+  edit_post: "edit",
+  new_image: "edit",
+  create_post: "edit",
+  change_time: "edit",
+  explain: "member",
+  report: "member",
+} as const satisfies Record<string, Action | "member">;
+export type ChatToolName = keyof typeof CHAT_TOOL_ACCESS;
+
+export const mayUseTool = (role: Role | string, tool: ChatToolName) => {
+  const need = CHAT_TOOL_ACCESS[tool];
+  return need === "member" || can(role as Role, need);
+};
+export const toolsFor = (role: Role | string): ChatToolName[] => (Object.keys(CHAT_TOOL_ACCESS) as ChatToolName[]).filter((t) => mayUseTool(role, t));
 
 export const mayUse = (role: Role | string, action: TelegramAction) => {
   const need = ACTION_ACCESS[action];

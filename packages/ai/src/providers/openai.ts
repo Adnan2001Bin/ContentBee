@@ -21,7 +21,7 @@ type ResponsesAnswer = {
   model?: string;
   status?: string;
   incomplete_details?: { reason?: string } | null;
-  output?: Array<{ type: string; content?: Array<{ type: string; text?: string; refusal?: string }> }>;
+  output?: Array<{ type: string; name?: string; arguments?: string; content?: Array<{ type: string; text?: string; refusal?: string }> }>;
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
   error?: { message?: string } | null;
 };
@@ -37,6 +37,7 @@ export class OpenAiLlm implements LlmProvider {
   async generate<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {
     if (req.tools?.length) throw new AiError("invalid", "Web search on OpenAI comes with the SearchProvider (A4/A10).", { retryable: false });
     const model = this.modelFor(req.model);
+    const fns = req.functions ?? [];
     const body = {
       model,
       instructions: req.brain ? `${req.system}\n\n${req.brain}` : req.system,
@@ -50,7 +51,10 @@ export class OpenAiLlm implements LlmProvider {
           }),
         },
       ],
-      text: { format: { type: "json_schema", name: req.task.replace(/[^a-z0-9_]/gi, "_"), strict: true, schema: strictJsonSchema(req.schema) } },
+      // (A6) With functions: strict function tools, at most one call, and plain text beside it; else structured output.
+      ...(fns.length
+        ? { tools: fns.map((f) => ({ type: "function", name: f.name, description: f.description, parameters: strictJsonSchema(f.parameters), strict: true })), tool_choice: "auto", parallel_tool_calls: false }
+        : { text: { format: { type: "json_schema", name: req.task.replace(/[^a-z0-9_]/gi, "_"), strict: true, schema: strictJsonSchema(req.schema) } } }),
       ...(req.effort ? { reasoning: { effort: req.effort } } : {}),
       max_output_tokens: req.maxOutputTokens,
       store: false,
@@ -80,6 +84,19 @@ export class OpenAiLlm implements LlmProvider {
       .filter((p) => p.type === "output_text")
       .map((p) => p.text ?? "")
       .join("");
+    if (fns.length) {
+      const fc = (a.output ?? []).find((o) => o.type === "function_call");
+      let args: unknown = null;
+      if (fc) {
+        try {
+          args = JSON.parse(fc.arguments ?? "{}");
+        } catch {
+          throw new AiError("schema", "The answer was not valid JSON.", { model, usage, detail: "function arguments not JSON" });
+        }
+      }
+      const value = parseAnswer(JSON.stringify({ call: fc ? { name: fc.name ?? "", args } : null, text }), req.schema, { model, usage });
+      return { value, usage, citations: [], model: a.model ?? model, provider: this.name };
+    }
     const value = parseAnswer(text, req.schema, { model, usage });
     return { value, usage, citations: [], model: a.model ?? model, provider: this.name };
   }

@@ -188,6 +188,10 @@ export const telegramApi = {
           break;
         }
         case "open":
+        case "confirm":
+        case "cancel":
+          // (A6) Chat confirmations come from the real AI chat only; the simulator never sends them.
+          markDone(m, "info", "");
           break;
       }
       return db.telegram.map(withState);

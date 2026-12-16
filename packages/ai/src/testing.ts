@@ -10,15 +10,16 @@ import { FakeSearch } from "./search";
 import { MemoryAiQueue } from "./queue";
 import { createAiWith, fakeHandlers, type AiRuntime } from "./runtime";
 import type { PageFetcher } from "./web";
+import type { LlmProvider } from "./types";
 
 export const TEST_CAPS: Caps = { monthlyUsd: 15, dailyUsd: 3, globalMonthlyUsd: 30 };
 
 /** A runtime on FakeLlm with an in-memory queue. `inline`: queued jobs run right away (in the background). */
-export function fakeAi(o: { db: Db; clock: Clock; caps?: Caps; fake?: FakeLlm; search?: FakeSearch | null; researchMaxSearches?: number; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; checkPage?: PageFetcher | null }): AiRuntime & { fake: FakeLlm; fakeSearch: FakeSearch | null; memQueue: MemoryAiQueue } {
+export function fakeAi(o: { db: Db; clock: Clock; caps?: Caps; fake?: FakeLlm; /** (A6) A real provider instead of the fake: the @live API suite only (AI_LIVE=1). */ provider?: LlmProvider; search?: FakeSearch | null; researchMaxSearches?: number; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; checkPage?: PageFetcher | null }): AiRuntime & { fake: FakeLlm; fakeSearch: FakeSearch | null; memQueue: MemoryAiQueue } {
   const fake = o.fake ?? new FakeLlm(fakeHandlers());
   const fakeSearch = o.search === undefined ? new FakeSearch() : o.search;
   const memQueue = new MemoryAiQueue();
-  const rt = createAiWith(fake, o.caps ?? TEST_CAPS, { db: o.db, clock: o.clock, queue: memQueue, notifier: o.notifier ?? null, events: o.events ?? null, search: fakeSearch, researchMaxSearches: o.researchMaxSearches ?? 3, ...(o.fetchPage ? { fetchPage: o.fetchPage } : {}),
+  const rt = createAiWith(o.provider ?? fake, o.caps ?? TEST_CAPS, { db: o.db, clock: o.clock, queue: memQueue, notifier: o.notifier ?? null, events: o.events ?? null, search: fakeSearch, researchMaxSearches: o.researchMaxSearches ?? 3, ...(o.fetchPage ? { fetchPage: o.fetchPage } : {}),
     // (A4 fix) Quote checks never touch the network in tests: the fake search serves its own pages.
     checkPage: o.checkPage !== undefined ? o.checkPage : (fakeSearch?.readPage ?? null) });
   return { ...rt, fake, fakeSearch, memQueue };

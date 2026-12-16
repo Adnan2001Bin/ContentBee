@@ -1,0 +1,294 @@
+/* Telegram with the AI (A6, specs/ai/architecture.md §12 and §20). A normal message goes to the chat agent with the
+   tools the member's role allows; code checks its one call (Zod, the post and product ids it was given, days and
+   times, the role read fresh) and runs it through the same services as the buttons (via "telegram"). Approve and
+   reject stay buttons; automation questions get a link to the app. When the target post isn't the one the member is
+   looking at (or isn't clear), code asks with buttons and acts only on a tap, which checks the role again. With the
+   AI off, over budget or failing, the caller falls back to the rule-based reading (`parseInstruction`). */
+import type { FastifyRequest } from "fastify";
+import { z } from "zod";
+import { AiError, chatTurn, loadBrain, uiLanguage, type ChatAction, type ChatFacts, type ChatPost, type ChatTool } from "@contentbee/ai";
+import { postsRepo, productsRepo, withWorkspace, type membersRepo } from "@contentbee/db";
+import { languages } from "@contentbee/shared/markets/languages";
+import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format";
+import { needsPersonText } from "@contentbee/shared/rules/review";
+import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
+import { rewrite } from "@contentbee/shared/rules/studio";
+import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, parseInstruction } from "@contentbee/shared/rules/telegram";
+import { CHAT_LIMITS, chatAllowed, chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
+import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
+import { HttpError } from "../errors";
+import type { WorkspaceCtx } from "../plugins/contract";
+import { aiOn, textEdit } from "../services/ai";
+import { audit, type ServiceDeps } from "../services/common";
+import * as posts from "../services/posts";
+import { asCtx, inWs, recheck, saveCaptions, type Acted } from "./handle";
+
+
+/** A quick call: the member waits for the answer, so the AI gets 20 s before the rule-based reading answers. */
+const CHAT_TIMEOUT_MS = 20_000;
+/** How many posts the agent sees (the one the member looks at first, then the coming ones). */
+const MAX_POSTS = 8;
+const MAX_PRODUCTS = 20;
+const LIVE = ["idea", "draft", "review", "approved", "scheduled", "failed"];
+
+/* ---------- the per-chat limit (in memory, one API process; B12 moves it to Redis) ---------- */
+const recent = new Map<number, number[]>();
+export const resetChatLimits = () => recent.clear();
+function allowed(chatId: number, now: number, limits = CHAT_LIMITS) {
+  const times = recent.get(chatId) ?? [];
+  recent.set(chatId, times);
+  return chatAllowed(times, now, limits);
+}
+
+type Who = { member: membersRepo.MemberRow; chat: Chat };
+
+const STATUS: Record<string, string> = { idea: "idea (no caption yet)", draft: "draft", review: "waiting for approval", approved: "approved", scheduled: "scheduled", publishing: "publishing", published: "published", failed: "failed" };
+
+const uiOf = () => uiLanguage();
+
+/** Everything the agent may know for this message, read inside the workspace: posts the member can see (P1 = the
+ *  one they look at), products that may be promoted, the brain block. */
+async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusId: string | null, message: string): Promise<{ facts: ChatFacts; brain: string }> {
+  return withWorkspace(deps.db, workspaceId, async (s) => {
+    const p = await place(s, deps.clock);
+    const now = deps.clock.now();
+    const dayStart = new Date(now.getTime() - 864e5);
+    const upcoming = (await postsRepo.list(s, { statuses: LIVE, from: dayStart, to: new Date(now.getTime() + 21 * 864e5) })).filter((x) => x.id !== focusId);
+    const focus = focusId ? await postsRepo.get(s, focusId) : null;
+    const rows = [...(focus ? [focus] : []), ...upcoming].slice(0, MAX_POSTS);
+    const list: ChatPost[] = rows.map((r, i) => {
+      const wall = r.scheduledAt ? instantToWallTime(r.scheduledAt, p.tz) : null;
+      const caption = ((r.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
+      return {
+        ref: `P${i + 1}`,
+        id: r.id,
+        title: r.title,
+        when: wall ? `${p.fmt.when(wall)} (${wall.replace("T", " ")})` : "no time yet",
+        day: wall ? wall.slice(0, 10) : null,
+        status: STATUS[r.status] ?? r.status,
+        platforms: platformNames(r.versions.map((v) => v.platform)),
+        focus: !!focus && r.id === focus.id,
+        ...(focus && r.id === focus.id ? { caption } : {}),
+      };
+    });
+    const products = (await productsRepo.list(s)).filter((x) => x.promote !== false && x.stock !== 0).slice(0, MAX_PRODUCTS).map((x, i) => ({ ref: `R${i + 1}`, id: x.id, name: x.name }));
+    const today = p.nowWall.slice(0, 10);
+    const calendar = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.parse(`${today}T00:00:00Z`) + i * 864e5).toISOString().slice(0, 10);
+      return `${d} ${p.fmt.weekday(d, "long")}${i === 0 ? " (today)" : i === 1 ? " (tomorrow)" : ""}`;
+    });
+    const brain = await loadBrain(s);
+    return {
+      brain: brain.text,
+      facts: {
+        uiLanguage: uiOf(),
+        role: roleLabel(who.member.role as Role),
+        tools: toolsFor(who.member.role) as ChatTool[],
+        now: `${p.fmt.when(p.nowWall)} (${p.nowWall.replace("T", " ")})`,
+        today,
+        nowWall: p.nowWall,
+        calendar,
+        captionLanguages: p.captionLanguages.map((code) => ({ code, default: code === p.defaultLanguage })),
+        posts: list,
+        products,
+        message,
+      },
+    };
+  });
+}
+
+/** The chat agent's turn. False: the AI is off, over budget or failing (the caller uses the rule-based reading). */
+export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, text: string, req: FastifyRequest): Promise<boolean> {
+  if (!aiOn(deps)) return false;
+  const t = chatTexts(uiOf());
+  const say = async (m: Parameters<Bot["say"]>[2]) => bot.deliver(await inWs(deps, workspaceId, async (p) => [await bot.say(p, who.chat, m)]));
+  if (!allowed(who.chat.chatId, deps.clock.now().getTime())) {
+    await say({ text: t.slowDown });
+    return true;
+  }
+  const ctx = asCtx(workspaceId, who.member, req);
+  const { facts, brain } = await loadChat(deps, workspaceId, who, focusId, text);
+  let decision;
+  try {
+    decision = (await chatTurn(deps.ai, { workspaceId, memberId: who.member.id, requestId: String(req.id) }, facts, brain, { signal: AbortSignal.timeout(CHAT_TIMEOUT_MS) })).decision;
+  } catch (e) {
+    if (e instanceof AiError) return false;
+    throw e;
+  }
+  await withWorkspace(deps.db, workspaceId, (s) => audit(s, ctx, "telegram.asked", `Asked ContentBee: “${text.slice(0, 200)}”`, focusId ? { type: "post", id: focusId } : undefined, "telegram"));
+  const role = who.member.role as Role;
+  try {
+    switch (decision.kind) {
+      case "refused":
+        // A tool the role doesn't allow (the model was never offered it): nothing happens.
+        await say({ text: forbiddenText(role, "edit") });
+        return true;
+      case "reply":
+        await reply(deps, bot, workspaceId, who, focusId, decision.reason, decision.text);
+        return true;
+      case "ask_post": {
+        const buttons: TelegramButton[] = decision.candidates.map((id) => {
+          const x = facts.posts.find((p) => p.id === id)!;
+          return { label: `${x.title.slice(0, 40)} · ${x.when.replace(/ \(.*\)$/, "")}`, action: "confirm", value: JSON.stringify({ ...decision.action, tool: decision.tool, postId: id }) };
+        });
+        await say({ text: t.askPost, buttons: [...buttons, { label: t.no, action: "cancel" }] });
+        return true;
+      }
+      case "act": {
+        const a = decision.action;
+        if (!mayUseTool(role, a.tool)) {
+          await say({ text: forbiddenText(role, "edit") });
+          return true;
+        }
+        if (!decision.focus && "postId" in a && a.tool !== "explain") {
+          const x = facts.posts.find((p) => p.id === a.postId)!;
+          const when = a.tool === "change_time" ? await inWs(deps, workspaceId, async (p) => p.fmt.when(`${a.day ?? x.day ?? p.nowWall.slice(0, 10)}T${a.time}`)) : undefined;
+          await say({ text: t.confirm(x.title, x.when.replace(/ \(.*\)$/, ""), t.what[a.tool]({ change: a.tool === "edit_post" ? a.change : undefined, when })), postId: a.postId, buttons: [{ label: t.yes, action: "confirm", value: JSON.stringify(a) }, { label: t.no, action: "cancel" }] });
+          return true;
+        }
+        await bot.deliver(await runAction(deps, bot, ctx, who.chat, a));
+        return true;
+      }
+    }
+  } catch (e) {
+    const msg = e instanceof HttpError ? e.message : null;
+    if (!msg) throw e;
+    await say({ text: `⚠️ ${msg}` });
+    return true;
+  }
+}
+
+/** Answers without an action: code's texts, the model's checked sentence only for "clarify", "not possible", "other". */
+async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, reason: string, text: string) {
+  const t = chatTexts(uiOf());
+  const role = who.member.role as Role;
+  const out = await inWs(deps, workspaceId, async (p) => {
+    if (reason === "automation") return [await bot.say(p, who.chat, { text: t.automation, link: { href: "/app/automation", label: t.automationLink } })];
+    if (reason === "approve_or_reject") {
+      if (!mayUse(role, "approve")) return [await bot.say(p, who.chat, { text: forbiddenText(role, "approve") })];
+      const focus = focusId ? await postsRepo.get(p.s, focusId) : null;
+      const target = focus?.status === "review" ? focus : (await postsRepo.list(p.s, { statuses: ["review"] })).find((x) => !x.changesRequested);
+      if (!target) return [await bot.say(p, who.chat, { text: t.nothingToApprove })];
+      const intro = await bot.say(p, who.chat, { text: t.approveButtons });
+      const preview = await bot.preview(p, who.chat, target.id);
+      return preview ? [intro, preview] : [intro];
+    }
+    // Something the member's role can't do (most often a change asked by an approver or viewer): the role's own text.
+    if (reason === "not_possible" && !mayUse(role, "edit")) return [await bot.say(p, who.chat, { text: `${forbiddenText(role, "edit")} ${t.roleCan(role)}` })];
+    const own = text.trim();
+    const base = reason === "not_possible" ? t.notPossible : t.clarify;
+    return [await bot.say(p, who.chat, { text: own ? `${own}\n\n${t.help}` : `${base} ${t.help}` })];
+  });
+  await bot.deliver(out);
+}
+
+/* ---------- running one checked action ---------- */
+
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const Id = z.string().uuid();
+/** A confirmed action as stored on the button (code wrote it; parsed again on the tap). */
+export const ChatActionSchema = z.discriminatedUnion("tool", [
+  z.object({ tool: z.literal("edit_post"), postId: Id, change: z.string().min(1).max(300), language: z.string().max(8).nullable() }),
+  z.object({ tool: z.literal("new_image"), postId: Id }),
+  z.object({ tool: z.literal("create_post"), topic: z.string().min(1).max(120), productId: Id.nullable(), day: Day.nullable(), time: Time.nullable() }),
+  z.object({ tool: z.literal("change_time"), postId: Id, day: Day.nullable(), time: Time }),
+  z.object({ tool: z.literal("explain"), postId: Id }),
+  z.object({ tool: z.literal("report"), period: z.enum(["today", "week"]) }),
+]);
+
+/** The tap on a chat confirmation: the action is read again and the member's role (read fresh) checked again. */
+export async function confirmTap(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, value: string | undefined): Promise<Acted> {
+  let a: ChatAction;
+  try {
+    a = ChatActionSchema.parse(JSON.parse(value ?? ""));
+  } catch {
+    throw new HttpError("invalid", "That button no longer works.");
+  }
+  if (!mayUseTool(ctx.member.role, a.tool)) throw new HttpError("permission_denied", forbiddenText(ctx.member.role, "edit"));
+  const out = await runAction(deps, bot, ctx, chat, a);
+  return { tone: "ok", done: "✅ Confirmed", out };
+}
+
+export const cancelTap = (): Acted => ({ tone: "info", done: chatTexts(uiOf()).cancelled, out: [] });
+
+/** Runs a checked action through the same services as the buttons and returns the bot's answer (stored, not sent). */
+export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, a: ChatAction): Promise<Outgoing[]> {
+  const t = chatTexts(uiOf());
+  const ws = ctx.workspaceId;
+  const say = (m: Parameters<Bot["say"]>[2]) => inWs(deps, ws, async (p) => [await bot.say(p, chat, m)]);
+  switch (a.tool) {
+    case "edit_post":
+      return editPost(deps, bot, ctx, chat, a.postId, a.change, a.language);
+    case "new_image": {
+      // (A6) Honest until A7's image engine: nothing is faked.
+      const item = await posts.get(deps, ctx, a.postId);
+      return say({ text: t.newImageSoon, linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
+    }
+    case "create_post": {
+      const made = await posts.create(deps, ctx, { start: "ai", brief: a.topic, ...(a.productId ? { productId: a.productId } : {}), ...(a.day ? { date: a.day } : {}) }, undefined, "telegram");
+      let item = made;
+      const target = a.day || a.time ? `${a.day ?? made.scheduledAt.slice(0, 10)}T${a.time ?? made.scheduledAt.slice(11, 16)}` : null;
+      const nowWall = await inWs(deps, ws, async (p) => p.nowWall);
+      if (target && target !== made.scheduledAt && target > nowWall) item = await posts.reschedule(deps, ctx, made.id, target as WallTime, "telegram");
+      const job = await posts.generate(deps, ctx, item.id, a.topic).catch(() => null);
+      const when = await inWs(deps, ws, async (p) => p.fmt.when(item.scheduledAt));
+      return say({ text: t.created(item.title, when, !!job && job.status !== "done"), linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
+    }
+    case "change_time": {
+      const item = await posts.get(deps, ctx, a.postId);
+      if (["publishing", "published"].includes(item.status)) throw new HttpError("conflict", "It's already out, so the time can't change.");
+      const nowWall = await inWs(deps, ws, async (p) => p.nowWall);
+      const at = `${a.day ?? item.scheduledAt?.slice(0, 10) ?? nowWall.slice(0, 10)}T${a.time}` as WallTime;
+      if (at <= nowWall) return say({ text: t.past });
+      const was = item.scheduledAt;
+      const moved = await posts.reschedule(deps, ctx, item.id, at, "telegram");
+      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: was ? [{ label: t.keep(p.fmt.time(was)), action: "time", value: was }] : [] })]);
+    }
+    case "explain": {
+      const item = await posts.get(deps, ctx, a.postId);
+      const person = needsPersonText(item.review);
+      return inWs(deps, ws, async (p) => [
+        await bot.say(p, chat, { text: t.explain({ title: item.title, when: item.scheduledAt ? p.fmt.when(item.scheduledAt) : "no time yet", plan: item.plan ?? null, quality: person ? `⚠️ ${person}` : item.score != null ? `Quality ${item.score}/100` : "" }), linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } }),
+      ]);
+    }
+    case "report":
+      return inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: a.period === "today" ? await dailyText(p) : await weeklyText(p), link: { href: "/app/analytics", label: "Full report" } })]);
+  }
+}
+
+/** The caption change the agent asked for: the text engine (or a translation), checked by the same gate as the app;
+ *  the rule-based rewrite when the AI can't. A post with no caption yet is written by the text engine instead. */
+async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, postId: string, change: string, language: string | null): Promise<Outgoing[]> {
+  const t = chatTexts(uiOf());
+  const ws = ctx.workspaceId;
+  const item = await posts.get(deps, ctx, postId);
+  const { p, price } = await withWorkspace(deps.db, ws, async (s) => {
+    const p = await place(s, deps.clock);
+    const prod = item.productId ? await productsRepo.get(s, item.productId) : null;
+    return { p: { defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages, nowWall: p.nowWall, region: p.fmt.region }, price: prod && prod.priceKnown && prod.price !== null ? formatMoney(Number(prod.price), p.fmt.region) : null };
+  });
+  const say = (m: Parameters<Bot["say"]>[2]) => inWs(deps, ws, async (pl: Place) => [await bot.say(pl, chat, m)]);
+  const before = { ...item.captions };
+  const base = item.captions[p.defaultLanguage] ?? "";
+  if (!base.trim()) {
+    await posts.generate(deps, ctx, item.id, change);
+    return say({ text: `✍️ “${item.title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ContentBee.`, linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
+  }
+  if (language && language !== p.defaultLanguage) {
+    const name = languages.has(language) ? languages.get(language).native : language;
+    if (!p.captionLanguages.includes(language)) return say({ text: t.notCaptionLanguage(name) });
+    const cap = (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: language, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region: p.region, source: base });
+    await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [language]: cap }));
+    return say({ text: `✏️ Here it is in ${name}:\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+  }
+  const ins = parseInstruction(change, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
+  const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
+  const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
+  const cap = byAi ?? (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : appendSentence(base, change));
+  await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
+  const intro = ins.kind === "rewrite" ? changeIntro(ins.steps, !!price) : changeIntro([], false);
+  return say({ text: `${intro}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+}
+

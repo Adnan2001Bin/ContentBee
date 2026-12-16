@@ -39,7 +39,7 @@ export function PostSheet({
   id, fmt, products, campaignName, captionLang, bestOf, onClose, onMove,
 }: {
   id: string | null; fmt: RegionFmt; products: ArtProduct[]; campaignName: (id: string | null) => string | undefined;
-  captionLang?: LanguageCode; bestOf: (date: string) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
+  captionLang?: LanguageCode; bestOf: (date: string, platforms?: readonly PlatformId[]) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
 }) {
   const wide = useMediaQuery("(min-width: 761px)");
   const post = useQuery({ queryKey: ["posts", "one", id], queryFn: () => api.posts.get(id!), enabled: !!id, retry: false });
@@ -63,7 +63,7 @@ export function PostSheet({
 
 function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, onMove }: {
   p: ContentItem; fmt: RegionFmt; products: ArtProduct[]; campaignName: (id: string | null) => string | undefined; captionLang?: LanguageCode;
-  bestOf: (date: string) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
+  bestOf: (date: string, platforms?: readonly PlatformId[]) => number; onClose: () => void; onMove: (id: string, date: string, hour: number) => void;
 }) {
   const qc = useQueryClient();
   const ws = useWorkspace();
@@ -166,7 +166,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">Time
                 <NativeSelect value={String(hour)} onChange={(e) => setHour(Number(e.target.value))} className="h-9 w-[120px]">
-                  {HOURS.map((h) => <option key={h} value={h}>{fmt.time(`${date}T${pad(h)}:00`)}{date && h === bestOf(date) ? " · best" : ""}</option>)}
+                  {HOURS.map((h) => <option key={h} value={h}>{fmt.time(`${date}T${pad(h)}:00`)}{date && h === bestOf(date, p.platforms) ? " · best" : ""}</option>)}
                 </NativeSelect>
               </label>
               <Button size="sm" variant="ghost" className="h-9" disabled={writing || !date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</Button>

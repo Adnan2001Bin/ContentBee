@@ -7,7 +7,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { costMicros } from "../prices";
-import { parseAnswer, wrapUntrusted } from "../structured";
+import { parseAnswer, strictJsonSchema, wrapUntrusted } from "../structured";
 import { addUsage, AiError, NO_USAGE, type Citation, type LlmProvider, type LlmRequest, type LlmResult, type ModelRole, type Usage } from "../types";
 
 export type AnthropicOptions = {
@@ -67,6 +67,10 @@ export class AnthropicLlm implements LlmProvider {
     });
 
     const tools: Anthropic.ToolUnion[] = (req.tools ?? []).map(() => ({ type: "web_search_20260318", name: "web_search", max_uses: Math.max(1, req.maxSearches ?? 3) }) as Anthropic.ToolUnion);
+    // (A6) Our neutral functions as strict custom tools. The choice stays "auto" (newer models refuse a forced call);
+    // the prompt asks for exactly one, and at most one is allowed.
+    const fns = req.functions ?? [];
+    for (const f of fns) tools.push({ name: f.name, description: f.description, input_schema: strictJsonSchema(f.parameters) as Anthropic.Tool.InputSchema, strict: true });
 
     try {
       return await this.client.messages.create(
@@ -75,8 +79,9 @@ export class AnthropicLlm implements LlmProvider {
           max_tokens: req.maxOutputTokens,
           system,
           messages: [{ role: "user", content }],
-          output_config: { format: { type: "json_schema", schema: zodOutputFormat(req.schema).schema }, ...(req.effort ? { effort: req.effort } : {}) },
+          output_config: fns.length ? { ...(req.effort ? { effort: req.effort } : {}) } : { format: { type: "json_schema", schema: zodOutputFormat(req.schema).schema }, ...(req.effort ? { effort: req.effort } : {}) },
           ...(tools.length ? { tools } : {}),
+          ...(fns.length ? { tool_choice: { type: "auto", disable_parallel_tool_use: true } } : {}),
         },
         req.signal ? { signal: req.signal } : undefined,
       );
@@ -92,7 +97,9 @@ export class AnthropicLlm implements LlmProvider {
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)
       .join("");
-    const value = parseAnswer(text, req.schema, { model, usage });
+    // (A6) With functions: the first call (at most one was allowed) and the text beside it.
+    const use = req.functions?.length ? res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use") : undefined;
+    const value = req.functions?.length ? parseAnswer(JSON.stringify({ call: use ? { name: use.name, args: use.input } : null, text }), req.schema, { model, usage }) : parseAnswer(text, req.schema, { model, usage });
     const citations: Citation[] = [];
     for (const b of res.content) {
       if (b.type !== "text" || !b.citations) continue;

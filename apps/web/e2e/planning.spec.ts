@@ -68,6 +68,10 @@ test.describe("research", () => {
     await expect(page.getByRole("list", { name: "Findings" })).toBeVisible();
     await force(page, "Empty");
     await expect(page.getByText("Your first research runs tonight")).toBeVisible();
+    // (A6 fix) No report yet: no week number and no "Updated" time.
+    await expect(page.getByText(/^No report yet · runs every /)).toBeVisible();
+    await expect(page.getByText(/Updated /)).toHaveCount(0);
+    await expect(page.getByText(/· week \d/)).toHaveCount(0);
     await force(page, "Error");
     await expect(page.getByRole("alert").filter({ hasText: "This week's research couldn't load" })).toBeVisible();
   });

@@ -271,6 +271,16 @@ export async function telegramLatestPostMessage(s: SystemTx, chatId: number): Pr
   return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
 }
 
+/** (A6) The post of the bot message a person replied to in this chat (Telegram's message id), or null. */
+export async function telegramRepliedPost(s: SystemTx, chatId: number, tgMessageId: number): Promise<{ workspaceId: string; postId: string } | null> {
+  const [row] = await s.tx
+    .select({ workspaceId: telegramMessages.workspaceId, postId: telegramMessages.postId })
+    .from(telegramMessages)
+    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.tgMessageId, tgMessageId), eq(telegramMessages.direction, "out"), isNotNull(telegramMessages.postId)))
+    .limit(1);
+  return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
+}
+
 /** Webhook idempotency: true the first time an update id is seen. */
 export async function recordTelegramUpdate(s: SystemTx, updateId: number): Promise<boolean> {
   const rows = await s.tx.insert(telegramUpdates).values({ updateId }).onConflictDoNothing().returning({ id: telegramUpdates.updateId });

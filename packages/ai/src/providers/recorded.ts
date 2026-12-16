@@ -26,7 +26,7 @@ export type Recording = {
 export function requestKey(req: LlmRequest<unknown>): string {
   const h = createHash("sha256");
   const parts = req.input.map((p) => ("image" in p ? { image: createHash("sha256").update(p.image.data).digest("hex"), mime: p.image.mime } : p));
-  h.update(JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) }));
+  h.update(JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], ...(req.functions?.length ? { functions: req.functions.map((f) => ({ name: f.name, description: f.description, parameters: z.toJSONSchema(f.parameters, { unrepresentable: "any" }) })) } : {}), schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) }));
   return `${req.task}@${req.promptVersion ?? "0"}:${h.digest("hex").slice(0, 24)}`;
 }
 

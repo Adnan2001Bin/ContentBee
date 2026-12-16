@@ -28,6 +28,14 @@ export type ImageInput = { mime: "image/jpeg" | "image/png" | "image/webp"; data
  *  instructions; the adapter wraps it and names its source), or an image. */
 export type LlmPart = { text: string } | { untrusted: string; source: string } | { image: ImageInput };
 
+/** (A6) One function the model may call, in our own neutral shape: each adapter maps it to its provider's tool
+ *  definition (strict arguments). `parameters` is a Zod object whose optional fields are written as nullable. */
+export type LlmFunction = { name: string; description: string; parameters: z.ZodType };
+
+/** (A6) What a request with `functions` answers (before `schema` checks it): at most one call, and any text the model
+ *  wrote beside it. Code then checks the call's arguments with that function's own schema. */
+export type FunctionAnswer = { call: { name: string; args: unknown } | null; text: string };
+
 export type LlmRequest<T> = {
   task: AiTask;
   /** The prompt's version (prompts/*.ts): saved with each result and part of a recording's key. */
@@ -46,6 +54,9 @@ export type LlmRequest<T> = {
   /** Web search (A4): the adapter uses its provider's search, at most `maxSearches` times. */
   tools?: "web_search"[];
   maxSearches?: number;
+  /** (A6) Functions the model may call, at most one per answer (no forced call: some models refuse that). With
+   *  functions the answer is a `FunctionAnswer`, checked with `schema`; without them, structured output as before. */
+  functions?: LlmFunction[];
   signal?: AbortSignal;
 };
 

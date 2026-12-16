@@ -7,7 +7,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, ctasFor, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, ctasFor, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
@@ -49,6 +49,9 @@ export type PostFacts = {
   /** (A5 fix) The post's date and the market's seasons: hashtags about another season ("#SummerCollection" in a
    *  northern December, or a word only out-of-season products use) are left out. Not part of the prompt. */
   season?: { date: string; seasons: RegionSeasons | null; offWords: string[] } | null;
+  /** (A6 fix) Words of the shop's other products that this post's product doesn't have: an AI hashtag using one is
+   *  left out (#cableknit on a jumper that isn't cable knit). Not part of the prompt. */
+  otherProductWords?: string[];
 };
 
 /** (A5 fix) Whether a hashtag fits the post's season. */
@@ -146,7 +149,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
     const m = registry.manifest(id);
     const av = a.versions.find((v) => norm(v.platform) === id) ?? a.versions[f.platforms.indexOf(id)] ?? a.versions[0];
     const fits = tagInSeason(f);
-    const hashtags = pickHashtags((av?.hashtags ?? []).filter(fits), f.brandHashtags.filter(fits), m);
+    const hashtags = pickHashtags((av?.hashtags ?? []).filter((t) => fits(t) && tagFitsProduct(t, f.otherProductWords ?? [])), f.brandHashtags.filter(fits), m);
     const captions: Record<string, CaptionSet> = {};
     for (const lang of f.languages) {
       const al = av?.languages.find((l) => norm(l.language) === lang);

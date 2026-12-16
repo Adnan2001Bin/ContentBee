@@ -7,7 +7,7 @@ import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { offSeasonWords } from "@contentbee/shared/rules/research";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import type { AiFallback } from "@contentbee/shared/rules/captions";
+import { otherProductWords, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import type { Giveaway, PostStatus } from "@contentbee/shared/types";
 import { giveawaySet } from "@contentbee/shared/rules/facts";
@@ -51,7 +51,10 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
   const region = w ? regionOfStored(w, markets.regions()) : null;
   const seasons = region ? markets.seasonsFor(region.country) : null;
   const date = region ? dayKey(r.scheduledAt ?? new Date(), region.timezone) : null;
-  const season = date && seasons ? { date, seasons, offWords: [...offSeasonWords((await productsRepo.list(s)).map((p) => ({ name: p.name, tags: p.tags, category: p.category })), date, seasons)] } : null;
+  const all = await productsRepo.list(s);
+  const season = date && seasons ? { date, seasons, offWords: [...offSeasonWords(all.map((p) => ({ name: p.name, tags: p.tags, category: p.category })), date, seasons)] } : null;
+  // (A6 fix) Hashtags must fit the post's own product.
+  const others = product ? otherProductWords({ name: product.name, tags: product.tags, category: product.category, description: product.description, color: product.colorName ?? "" }, all.filter((p) => p.id !== product.id), r.title) : [];
   const fits = tagInSeason({ season });
   return {
     facts: {
@@ -65,6 +68,7 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
       banned: d.banned,
       brandHashtags: d.hashtags.filter(fits),
       season,
+      otherProductWords: others,
       cta: d.ctas[0] ?? "",
       ctas: d.ctas,
       audience: d.audience,

@@ -111,16 +111,19 @@ export function ResearchPage() {
   const event = r?.events.find((e) => e.campaignId) ?? r?.events[0];
   const eventCampaign = event?.campaignId ? campaigns.data?.find((c) => c.id === event.campaignId) : undefined;
   const mult = r?.top.title.match(/([\d.]+)×/)?.[1];
+  // (A6 fix) A fresh workspace has no report yet: no week number and no "Updated" time.
+  const hasReport = !!r && (r.week > 0 || r.findings.length > 0);
+  const every = fmt ? `runs every ${fmt.weekday(firstWeekday(fmt.today, fmt.region.weekStart), "long")}` : "";
 
   return (
     <div className="animate-[page-in_var(--d-slow)_var(--ease-enter)]">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <div className="type-eyebrow">
-            Research{r ? ` · week ${r.week}` : ""}{fmt ? ` · ${fmt.region.country}` : ""}
+            Research{r && hasReport ? ` · week ${r.week}` : ""}{fmt ? ` · ${fmt.region.country}` : ""}
           </div>
           <h1 className="type-page-title mt-1">What&apos;s working for shops like yours this week</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{r && fmt ? `Updated ${ago(r.updatedAt, fmt.nowWall)} · runs every ${fmt.weekday(firstWeekday(fmt.today, fmt.region.weekStart), "long")}` : " "}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{r && fmt ? (hasReport ? `Updated ${ago(r.updatedAt, fmt.nowWall)} · ${every}` : `No report yet · ${every}`) : " "}</p>
         </div>
         <Button variant="ink" onClick={start} disabled={running || research.isPending} loading={running}>
           {!running && <RefreshCw aria-hidden />}

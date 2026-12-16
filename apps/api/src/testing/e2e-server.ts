@@ -13,6 +13,7 @@
      (only in this script).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { fakeHandlers, runJob } from "@contentbee/ai";
+import { resetChatLimits } from "../telegram/chat";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
@@ -103,6 +104,11 @@ async function main() {
     return { ok: true };
   });
   app.get("/v1/test/telegram/sent", async (req) => tg.to(Number((req.query as { chat?: string }).chat)));
+  // (A6) The per-chat message limit is per process: tests start each from zero.
+  app.post("/v1/test/telegram/reset-limits", async () => {
+    resetChatLimits();
+    return { ok: true };
+  });
   app.get("/v1/test/emails", async (req, reply) => {
     const q = req.query as { to?: string; kind?: EmailMessage["kind"] };
     const mail = q.to && q.kind ? email.last(q.to, q.kind) : undefined;
