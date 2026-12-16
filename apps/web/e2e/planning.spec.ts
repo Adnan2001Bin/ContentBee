@@ -171,8 +171,13 @@ test.describe("campaigns", () => {
     await expect(d.getByText("Say how people enter.")).toBeVisible();
     await d.getByLabel("Prize").fill("one Tie-dye Scarf");
     await d.getByLabel("How to enter").fill("tag a friend in the comments");
-    await d.getByRole("button", { name: "Continue" }).click();
-    await expect(d.getByText("Products and platforms")).toBeVisible();
+    // the error lines animate out and move the button; click once the layout has settled
+    await expect(d.getByText("Say how people enter.")).toHaveCount(0);
+    await expect(d.getByText("Add the prize.")).toHaveCount(0);
+    await expect(async () => {
+      await d.getByRole("button", { name: "Continue" }).click();
+      await expect(d.getByText("Products and platforms")).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
   });
 
   test("a draft's empty slots are filled by the AI", async ({ page }) => {

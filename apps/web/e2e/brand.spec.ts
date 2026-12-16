@@ -4,6 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 /* F6 (testing.md): product CRUD; brand kit validation. Plus autosave, filters and axe. */
 
 async function seriousAxe(page: Page) {
+  // fade-in animations lower contrast while they run; check once every animation has finished
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   return results.violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
