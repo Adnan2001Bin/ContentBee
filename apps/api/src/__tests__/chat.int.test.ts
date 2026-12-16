@@ -9,6 +9,7 @@ import { aiRepo, auditRepo, postsRepo, withWorkspace } from "@contentbee/db";
 import { makePost, makeProduct } from "@contentbee/db/testing";
 import { ContentItemSchema, TelegramLinkCodeSchema } from "@contentbee/shared/contract";
 import type { InlineButton } from "@contentbee/telegram";
+import { fakeHandlers } from "@contentbee/ai";
 import { resetLinkTries } from "../telegram/handle";
 import { resetChatLimits } from "../telegram/chat";
 import { Agent, makeHarness, signUp, teamWorkspace, TG_SECRET, type Harness, type Role } from "../testing/harness";
@@ -105,6 +106,31 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       expect(tasks).toContain("chat.reply");
       expect(tasks).toContain("post.rewrite");
       expect(await audits(t)).toContainEqual(expect.objectContaining({ what: "Asked ContentBee: “make it shorter”", via: "telegram" }));
+    });
+
+    it("(A6 @live) an AI edit that returns the same caption never says it changed: the rules step in, or nothing changes", async () => {
+      const t = await team();
+      await link(t, "owner");
+      const long = "Fresh linen for warm days. Light, breathable and easy to wear all summer long. Made to last.";
+      const p = await reviewPost(t, "Linen Shirt in the sun", long);
+      const fake = t.hh.ai!.fake;
+      // The model echoes the caption it was given.
+      fake.on("post.rewrite", (req) => ({ text: req.input.find((x): x is { untrusted: string; source: string } => "untrusted" in x)?.untrusted ?? "" }));
+      try {
+        await say(t, "owner", "make it shorter");
+        const after = (await post(t, p.id)).captions.en;
+        expect(after).not.toBe(long);
+        expect(after.length).toBeLessThan(long.length);
+        // A free instruction the rules can only append to… with the AI echoing, the rule adds it; a caption the
+        // rules can't shorten any more is left alone and the bot says so.
+        const short = "Fresh linen.";
+        const q = await reviewPost(t, "Short one", short);
+        await say(t, "owner", "make it shorter");
+        expect((await post(t, q.id)).captions.en).toBe(short);
+        expect(lastText(t, "owner")).toMatch(/nothing changed/);
+      } finally {
+        fake.on("post.rewrite", fakeHandlers()["post.rewrite"]!);
+      }
     });
 
     it("'post it tomorrow at 9 pm' moves the post (a past time is refused), with a Keep button", async () => {

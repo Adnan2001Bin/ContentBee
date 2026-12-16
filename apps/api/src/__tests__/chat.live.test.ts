@@ -76,6 +76,7 @@ describe.skipIf(!LIVE)("@live A6: Telegram with the real model", () => {
     await say("owner", "make it a bit shorter please");
     console.log(`@live A6 api owner: ${lastText("owner")}`);
     const shorter = (await get()).captions.en;
+    console.log(`@live A6 api caption after: ${shorter}`);
     expect(shorter).not.toBe(caption);
     expect(shorter.length).toBeLessThan(caption.length);
 

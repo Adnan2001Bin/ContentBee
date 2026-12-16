@@ -27,6 +27,7 @@ export type ChatTexts = {
   keep: (time: string) => string;
   notCaptionLanguage: (name: string) => string;
   slowDown: string;
+  noChange: string;
   /** What a role without "edit" can still ask here. */
   roleCan: (role: string) => string;
   explain: (o: { title: string; when: string; plan: PostPlan | null; quality: string }) => string;
@@ -55,6 +56,7 @@ const EN: ChatTexts = {
   keep: (time) => `↩️ Keep ${time}`,
   notCaptionLanguage: (name) => `${name} isn't one of your caption languages yet. Add it in the app (Business brain → Brand kit), then I can write it.`,
   slowDown: "You're sending messages faster than I can keep up. Wait a minute, then try again.",
+  noChange: "I couldn't make a different version of this caption, so nothing changed. Try saying what to change, or edit it in the app.",
   roleCan: (role) => (role === "approver" ? "You can approve or reject with the buttons, ask why a post was planned, or how last week went." : "You can ask why a post was planned, or how last week went."),
   explain: ({ title, when, plan, quality }) =>
     [

@@ -285,8 +285,16 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   }
   const ins = parseInstruction(change, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
   const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
-  const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
-  const cap = byAi ?? (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : appendSentence(base, change));
+  // One known change ("shorter", "add the price"…) uses the same text-engine edit as the app's chips; anything else
+  // goes as the member's instruction.
+  const one = ins.kind === "rewrite" && ins.steps.length === 1 && ins.steps[0] !== "translate" ? ins.steps[0] : null;
+  const ruled = () => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : appendSentence(base, change));
+  const same = (x: string | null) => !x || x.trim() === base.trim();
+  const byAi = await textEdit(deps, ctx, one ? { kind: one, text: base, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms } : { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
+  // (A6 @live) Never say "here is a shorter version" of the same text: the rule-based rewrite when the AI's equals it;
+  // nothing saved when that does too.
+  const cap = !same(byAi) ? byAi! : ruled();
+  if (same(cap)) return say({ text: t.noChange, postId: item.id });
   await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
   const intro = ins.kind === "rewrite" ? changeIntro(ins.steps, !!price) : changeIntro([], false);
   return say({ text: `${intro}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });

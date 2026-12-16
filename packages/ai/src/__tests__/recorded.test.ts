@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
-import { RESEARCH_BRAIN, RESEARCH_FACTS, STRATEGY_CAMPAIGN, STRATEGY_WEEK } from "./text-fixtures";
+import { CHAT_CASES, CHAT_FACTS, RESEARCH_BRAIN, RESEARCH_FACTS, STRATEGY_CAMPAIGN, STRATEGY_WEEK } from "./text-fixtures";
+import { chatTurn } from "../agents/chat";
 import { planCampaignAi, planWeekAi } from "../agents/strategy";
 import { offSeason } from "@contentbee/shared/rules/research";
 import { stepFitsDate } from "@contentbee/shared/rules/strategy";
@@ -189,3 +190,19 @@ describe("strategy agent on recorded answers (A5, claude-haiku-5-5)", () => {
   });
 });
 
+
+/* A6: the chat agent replays real answers recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
+   2026-12-16, `chat-1`) for the same facts and messages; code's decisions on them are checked like the live run. */
+describe("chat agent on recorded answers", () => {
+  const provider = new RecordedLlm(loadRecordings(DIR));
+  const ref = { workspaceId: "w", memberId: null };
+  for (const c of CHAT_CASES) {
+    it(c.name, async () => {
+      const r = await chatTurn({ provider, meter }, ref, { ...CHAT_FACTS, ...c.facts }, "<business_brain>Business: Juniper & Co, a small clothing shop.</business_brain>");
+      c.expect(r.decision);
+    });
+  }
+  it("another message has no recording", async () => {
+    await expect(chatTurn({ provider, meter }, ref, { ...CHAT_FACTS, message: "something never recorded" }, "<b/>")).rejects.toBeInstanceOf(MissingRecordingError);
+  });
+});
