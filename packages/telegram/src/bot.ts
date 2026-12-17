@@ -3,7 +3,7 @@
    caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
-import { mediaRepo, notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
@@ -14,11 +14,12 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
-import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
+import { approveButtonsFor } from "@contentbee/shared/rules/telegram";
 import { plannedText } from "@contentbee/shared/rules/strategy";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
-import { TelegramError, type BotClient, type Photo } from "./client";
+import { TelegramError, type BotClient, type Photo, type Video } from "./client";
+import { TELEGRAM_VIDEO_MAX_BYTES } from "@contentbee/shared/rules/video";
 import { keyboard, textWithLink } from "./render";
 
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
@@ -38,11 +39,14 @@ export type BotDeps = {
 
 const quiet: Log = { info: () => {}, warn: () => {}, error: () => {} };
 
+/** (A8) Said under a video too big for the Bot API's 50 MB upload. */
+export const TOO_BIG = "The video is too big for Telegram: watch it in the app.";
+
 /** A linked chat: the member, their role and chat. */
 export type Chat = { linkId: string; memberId: string; role: string; chatId: number };
 
 /** A stored message waiting to be sent after the transaction commits. */
-export type Outgoing = { workspaceId: string; id: string; chat: Chat; text: string; buttons: TelegramButton[] | null; link: { href: string; label: string } | null; silent: boolean; photo?: Photo };
+export type Outgoing = { workspaceId: string; id: string; chat: Chat; text: string; buttons: TelegramButton[] | null; link: { href: string; label: string } | null; silent: boolean; photo?: Photo; video?: Video };
 
 /** The workspace's formatter and the post facts a message needs. */
 export type Place = { s: ScopedTx; fmt: RegionFmt; nowWall: WallTime; tz: string; defaultLanguage: string; captionLanguages: string[]; name: string };
@@ -84,7 +88,7 @@ export class Bot implements Notifier {
   async say(
     p: Place,
     chat: Chat,
-    m: { kind?: "bot" | "preview" | "system"; text: string; postId?: string | null; linkPostId?: string | null; buttons?: TelegramButton[] | null; link?: { href: string; label: string } | null; undo?: Record<string, string> | null; imageSeed?: number | null; imageMediaId?: string | null; send?: string; photo?: Photo },
+    m: { kind?: "bot" | "preview" | "system"; text: string; postId?: string | null; linkPostId?: string | null; buttons?: TelegramButton[] | null; link?: { href: string; label: string } | null; undo?: Record<string, string> | null; imageSeed?: number | null; imageMediaId?: string | null; send?: string; photo?: Photo; video?: Video },
   ): Promise<Outgoing> {
     const row = await telegramRepo.addMessage(p.s, {
       memberId: chat.memberId,
@@ -103,7 +107,7 @@ export class Bot implements Notifier {
     });
     const prefs = await prefsRepo.get(p.s, chat.memberId);
     const silent = !!prefs && inQuietHours(p.nowWall.slice(11, 16), { on: prefs.quietOn, from: prefs.quietFrom ?? "23:00", to: prefs.quietTo ?? "08:00" });
-    return { workspaceId: p.s.workspaceId, id: row.id, chat, text: m.send ?? m.text, buttons: m.buttons ?? null, link: m.link ?? null, silent, ...(m.photo ? { photo: m.photo } : {}) };
+    return { workspaceId: p.s.workspaceId, id: row.id, chat, text: m.send ?? m.text, buttons: m.buttons ?? null, link: m.link ?? null, silent, ...(m.photo ? { photo: m.photo } : {}), ...(m.video ? { video: m.video } : {}) };
   }
 
   /** Stores a message the person sent (the web log shows both sides). */
@@ -121,7 +125,7 @@ export class Bot implements Notifier {
     for (const o of out) {
       if (gone.has(o.chat.linkId)) continue;
       try {
-        const sent = await this.d.client.send({ chatId: o.chat.chatId, text: textWithLink(o.text, o.link, this.d.appOrigin), buttons: keyboard(o.id, o.buttons, o.chat.role, o.link, this.d.appOrigin), silent: o.silent, ...(o.photo ? { photo: o.photo } : {}) });
+        const sent = await this.d.client.send({ chatId: o.chat.chatId, text: textWithLink(o.text, o.link, this.d.appOrigin), buttons: keyboard(o.id, o.buttons, o.chat.role, o.link, this.d.appOrigin), silent: o.silent, ...(o.photo ? { photo: o.photo } : {}), ...(o.video ? { video: o.video } : {}) });
         await withWorkspace(this.d.db, o.workspaceId, (s) => telegramRepo.setTgMessageId(s, o.id, sent.messageId));
       } catch (err) {
         if (err instanceof TelegramError && err.gone) {
@@ -157,10 +161,30 @@ export class Bot implements Notifier {
     return out;
   }
 
-  /** The post's first image, sent with its preview. */
-  async photoOf(s: ScopedTx, postId: string): Promise<{ photo?: Photo; mediaId?: string }> {
+  /** (A8) A video file for a message: the video itself up to the Bot API's 50 MB, else its cover (`tooBig`). */
+  async videoFile(s: ScopedTx, mediaId: string): Promise<{ video?: Video; photo?: Photo; mediaId: string; tooBig: boolean } | null> {
+    if (!this.d.files) return null;
+    const row = await mediaRepo.get(s, mediaId);
+    if (!row || row.status !== "ready" || row.kind !== "video" || row.deletedAt) return null;
+    if (row.bytes != null && row.bytes <= TELEGRAM_VIDEO_MAX_BYTES) {
+      const bytes = await this.d.files.get(row.storageKey).catch(() => null);
+      if (bytes) return { video: { bytes, mime: row.mime || "video/mp4", name: (row.name || "video").replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 80) + ".mp4", ...(row.width ? { width: row.width } : {}), ...(row.height ? { height: row.height } : {}) }, mediaId: row.id, tooBig: false };
+    }
+    const cover = await mediaRepo.derived(s, row.id, "thumb");
+    const bytes = cover ? await this.d.files.get(cover.storageKey).catch(() => null) : null;
+    return { ...(bytes && cover ? { photo: { bytes, mime: cover.mime, name: "cover.jpg" } } : {}), mediaId: row.id, tooBig: true };
+  }
+
+  /** The post's first image, sent with its preview. (A8) A post whose media is a video sends the video (or its cover
+   *  and a link when it is too big for Telegram). */
+  async photoOf(s: ScopedTx, postId: string): Promise<{ photo?: Photo; video?: Video; mediaId?: string; tooBig?: boolean }> {
     if (!this.d.files) return {};
     const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
+    const clip = media.find((m) => m.kind === "video" && m.status === "ready");
+    if (clip) {
+      const f = await this.videoFile(s, clip.id);
+      if (f) return f;
+    }
     let img = media.find((m) => m.kind !== "video" && m.status === "ready");
     if (!img) {
       // (A7) The engine's image: the render for the post's first platform version's ratio.
@@ -185,8 +209,9 @@ export class Bot implements Notifier {
     const person = needsPersonText(run?.review as PostReview | null);
     const text = (line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`) + (person ? `\n⚠️ ${person}` : "");
     const caption = ((post.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
-    const { photo, mediaId } = await this.photoOf(p.s, postId);
-    return this.say(p, chat, { kind: "preview", text, postId, buttons: APPROVE_BUTTONS, imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}`.trim(), ...(photo ? { photo } : {}) });
+    const { photo, video, mediaId, tooBig } = await this.photoOf(p.s, postId);
+    const big = tooBig ? `\n${TOO_BIG}` : "";
+    return this.say(p, chat, { kind: "preview", text: text + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || post.hasVideo }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}/video`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
   }
 
   /* ---------- notices (Notifier) ---------- */
@@ -248,6 +273,20 @@ export class Bot implements Notifier {
         if (!post || post.deletedAt) return [];
         for (const c of await this.chatsFor(s, "approval_waiting", "edit")) {
           res.push(await this.say(p, c, { text: `⚠️ Autopilot couldn't write “${post.title}”: ${n.reason}`, link: { href: `/app/studio/${post.id}`, label: "Open the post" } }));
+        }
+      }
+      if (n.kind === "video_ready") {
+        // (A8) Only the person who asked on Telegram, in their own chat (their role is checked again: edit).
+        const post = await postsRepo.get(s, n.postId);
+        if (!post || post.deletedAt) return [];
+        const chats = (await telegramRepo.activeLinks(s)).filter((l) => l.memberId === n.memberId && can(l.role as Role, "edit"));
+        const v = n.ok ? await automationRepo.video(s, n.postId) : null;
+        const f = v?.outputMediaId ? await this.videoFile(s, v.outputMediaId) : null;
+        const link = { href: `/app/studio/${post.id}/video`, label: "Open the video studio" };
+        for (const l of chats) {
+          const c: Chat = { linkId: l.id, memberId: l.memberId, role: l.role, chatId: l.tgChatId };
+          if (!n.ok || !f) res.push(await this.say(p, c, { text: `⚠️ The video for “${post.title}” couldn't be made. ${n.reason ?? ""}`.trim(), linkPostId: post.id, link }));
+          else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${f.tooBig ? `\n${TOO_BIG}` : ""}`, linkPostId: post.id, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
         }
       }
       if (n.kind === "ai_budget") {

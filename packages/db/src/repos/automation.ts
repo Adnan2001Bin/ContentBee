@@ -1,5 +1,5 @@
 /* Autopilot rules (one row per workspace), the video project of a post, and the best-time grids used for planning. */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { automationRules, bestTimeGrid, videoProjects } from "../schema";
 import type { ScopedTx } from "../scope";
 
@@ -32,6 +32,15 @@ export async function upsertRules(s: ScopedTx, patch: RulesPatch): Promise<Rules
 export async function video(s: ScopedTx, postId: string): Promise<VideoRow | null> {
   const [r] = await s.tx.select().from(videoProjects).where(and(eq(videoProjects.workspaceId, s.workspaceId), eq(videoProjects.postId, postId)));
   return r ?? null;
+}
+
+/** (A8) The video projects of these posts (post id → row). */
+export async function videos(s: ScopedTx, postIds: string[]): Promise<Map<string, VideoRow>> {
+  const out = new Map<string, VideoRow>();
+  if (!postIds.length) return out;
+  const rows = await s.tx.select().from(videoProjects).where(and(eq(videoProjects.workspaceId, s.workspaceId), inArray(videoProjects.postId, postIds)));
+  for (const r of rows) out.set(r.postId, r);
+  return out;
 }
 
 export async function upsertVideo(s: ScopedTx, postId: string, patch: VideoPatch): Promise<VideoRow> {

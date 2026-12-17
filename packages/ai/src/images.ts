@@ -85,7 +85,7 @@ export type ImageRuntime = { meter: Meter; images: ImageEngine; db: Parameters<t
 
 /** The workspace's text style: the market pack's text font first, then fonts that cover many scripts; right-to-left
  *  from the language registry. */
-function styleFor(market: string | null, lang: string): TextStyle {
+export function styleFor(market: string | null, lang: string): TextStyle {
   let pack: string | undefined;
   try {
     pack = market ? markets.get(market as MarketId).fonts?.text : undefined;

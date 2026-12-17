@@ -66,6 +66,9 @@ export type ChatTexts = {
   videoInApp: string;
   videoLink: string;
   videoDone: string;
+  /** (A8) "New video" started a render: the video comes to this chat when it is ready. */
+  videoMaking: string;
+  videoMakingDone: string;
   whenOut: string;
   pickInApp: string;
   openInApp: string;
@@ -181,6 +184,8 @@ const EN: ChatTexts = {
   videoInApp: "Videos are edited in the app.",
   videoLink: "Open the video studio",
   videoDone: "🎬 Opening the video studio",
+  videoMaking: "🎬 Making a new video. I'll send it here when it's ready (usually a minute or two).",
+  videoMakingDone: "🎬 Making a new video",
   whenOut: "When should it go out?",
   pickInApp: "Pick a time in the app: there are no good times left today or tomorrow.",
   openInApp: "Open in the app",

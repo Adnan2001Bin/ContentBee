@@ -7,6 +7,8 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   esbuild: true
+  # (A8) downloads the FFmpeg binary for the video fallback renderer in development (the worker image uses apt ffmpeg).
+  ffmpeg-static: true
   # BullMQ's optional native msgpack speed-up; the pure-JS fallback is fine.
   msgpackr-extract: false
 

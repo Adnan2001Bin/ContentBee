@@ -19,6 +19,7 @@
     "@contentbee/db": "workspace:*",
     "@contentbee/media": "workspace:*",
     "@contentbee/shared": "workspace:*",
+    "@contentbee/video": "workspace:*",
     "bullmq": "^6.7.14",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"

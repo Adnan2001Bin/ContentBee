@@ -1,7 +1,7 @@
 /* Content studio rules shared by the editor and the mock API: the default version per platform, the AI rewrite
    chips (a stand-in for the real model), and the video scene plan. Pure functions, no fixtures. */
 import type { PlatformManifest, PlatformId } from "../platforms/types";
-import type { Captions, ContentItem, PostVersion, VideoScene } from "../types";
+import type { Captions, ContentItem, PostVersion } from "../types";
 import { findPrices } from "./quality";
 
 export type RewriteKind = "shorter" | "price" | "pro" | "emoji" | "translate";
@@ -92,24 +92,8 @@ export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | 
   }
 }
 
-/** Video scenes for a template: an opening line, one scene per product look, and a closing line with the price. */
-export function planScenes(template: string, items: { productId: string; name: string; price: string | null }[], title: string, lengthSec = 15): VideoScene[] {
-  if (!items.length) return [];
-  const looks = template === "Showcase" ? [items[0], items[0]] : items.slice(0, 3);
-  const lines = [
-    { productId: items[0].productId, text: title, transition: "Zoom in" },
-    ...looks.map((it, i) => ({
-      productId: it.productId,
-      text: template === "Tips" ? `Tip ${i + 1}: ${it.name}` : template === "Showcase" ? (i ? "Close-up" : it.name) : it.name,
-      transition: "Slide",
-    })),
-  ];
-  const last = lines[lines.length - 1];
-  if (items[0].price) last.text = `${last.text} · ${items[0].price}`;
-  last.transition = "Fade";
-  const step = lengthSec / lines.length;
-  return lines.map((l, i) => ({ n: i + 1, from: Math.round(i * step), to: Math.round((i + 1) * step), ...l }));
-}
+/** (A8) The simple storyboard moved to `rules/video.ts` (with the templates, the timeline and the camera). */
+export { planScenes } from "./video";
 
 /** Platforms that can take the post's media, so the version tabs can show + Add only where it fits. */
 export function canCarry(m: PlatformManifest, format: ContentItem["format"]): boolean {

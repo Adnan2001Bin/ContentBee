@@ -36,7 +36,9 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: A8 video_projects.info, the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0016_video_info"]);
+    expect((await c.query("select 1 from information_schema.columns where table_name = 'video_projects' and column_name = 'info'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0015_media_cutout"]);
     for (const col of ["cutout_choice", "info"]) expect((await c.query("select 1 from information_schema.columns where table_name = 'media_assets' and column_name = $1", [col])).rowCount, col).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0014_posts_image"]);

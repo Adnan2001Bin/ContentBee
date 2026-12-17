@@ -1,7 +1,10 @@
 "use client";
 /* Video studio (wireframe 11): make a reel from product photos. Empty → pick a template and make it; then the
-   storyboard (scene text is editable), a player, one row of options, a render simulation and "Use video".
-   Length limits come from the platform manifests; music is the licensed list from the mock API. */
+   storyboard (scene text is editable), a player, one row of options, the render and "Use video".
+   Length limits come from the platform manifests; music is the licensed list from the API.
+   (A8) With the video engine the render is a job on the worker: the project says "rendering" with its progress (the
+   live stream refreshes it; a slow poll backs it up), then the player plays the real MP4 with its subtitles, and the
+   checks and the honest label come from the render. The demo (and the AI off) keeps the simulation. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, Check, CircleX, Clapperboard, CloudCheck, LayoutTemplate, Music, Pause, Play, RefreshCw, RotateCw, Smartphone, Sparkles, Timer, Volume2, VolumeX } from "lucide-react";
 import { cn } from "cn";
@@ -24,6 +27,7 @@ import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hoo
 import { productArt } from "@/lib/product-art";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { ContentItem, Product, VideoProject, VideoTextStyle, Workspace } from "@contentbee/shared/types";
+import type { VideoOutput } from "@contentbee/shared/rules/video";
 import { registry } from "@contentbee/shared/platforms/registry";
 
 const BG = ["#F6E7DC", "#E6EEF6", "#E8F2EC", "#2B2A33"];
@@ -74,8 +78,12 @@ function PickPost() {
   );
 }
 
+/** (A8) The engine made (or is making) this video: the render is a real job, not the simulation. */
+const isReal = (v: VideoProject) => !!(v.render.jobId || v.render.output || v.storyboard || v.render.error);
+
 function Studio({ postId }: { postId: string }) {
-  const video = useQuery({ queryKey: ["video", postId], queryFn: () => api.video.get(postId), retry: false });
+  // while a render job runs the project refreshes from the live stream; this slow poll is the backup
+  const video = useQuery({ queryKey: ["video", postId], queryFn: () => api.video.get(postId), retry: false, refetchInterval: (q) => (q.state.data?.render.state === "rendering" ? 3000 : false) });
   const post = useQuery({ queryKey: ["posts", "one", postId], queryFn: () => api.posts.get(postId), retry: false });
   const products = useProducts();
   const ws = useWorkspace();
@@ -83,6 +91,7 @@ function Studio({ postId }: { postId: string }) {
     return <Card pad="lg" className="mx-auto mt-10 max-w-xl"><ErrorState title="We couldn't open the video studio" body="Your scenes are saved. Try again." onRetry={() => { void video.refetch(); void post.refetch(); }} /></Card>;
   }
   if (!video.data || !post.data || !products.data || !ws.data) return <div aria-busy="true" aria-label="Loading the video" className="grid gap-4 lg:grid-cols-[300px_1fr]"><Skeleton className="h-96" /><Skeleton className="h-[560px]" /></div>;
+  if (!video.data.scenes.length && video.data.render.state === "rendering") return <Making v={video.data} post={post.data} />;
   if (!video.data.scenes.length) return <MakeVideo v={video.data} post={post.data} />;
   return <Editor v={video.data} post={post.data} products={products.data} ws={ws.data} />;
 }
@@ -107,12 +116,45 @@ function Head({ post, v, children }: { post: ContentItem; v: VideoProject; child
   );
 }
 
+/** (A8) The first render: the storyboard and the video are being made on the worker. */
+function Making({ v, post }: { v: VideoProject; post: ContentItem }) {
+  const pct = Math.round(v.render.progress ?? 0);
+  return (
+    <div className="flex flex-col gap-4">
+      <Head post={post} v={v} />
+      <Card pad="lg" className="flex flex-col items-center gap-4 text-center" role="status" aria-live="polite" aria-label="Making your video">
+        <Progress pct={pct} />
+        <div><div className="font-semibold">Making your video</div><p className="text-sm text-muted-foreground">Writing the scenes, then rendering. About 1–2 minutes. We&apos;ll tell you when it&apos;s ready.</p></div>
+        <Button size="sm" variant="ghost" asChild><Link href="/app">Leave and notify me</Link></Button>
+      </Card>
+    </div>
+  );
+}
+
+function Progress({ pct }: { pct: number }) {
+  return (
+    <div className="grid size-24 place-items-center rounded-full" style={{ background: `conic-gradient(var(--brand) ${pct * 3.6}deg, var(--sunken) 0)` }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Render progress">
+      <span className="grid size-20 place-items-center rounded-full bg-surface text-xl font-bold tabular-nums">{pct}%</span>
+    </div>
+  );
+}
+
+/** (A8) The real render: the MP4 (cover first), its subtitles as a text track. */
+function RealPlayer({ out, subtitles, muted }: { out: VideoOutput; subtitles: boolean; muted: boolean }) {
+  const vtt = `data:text/vtt;charset=utf-8,${encodeURIComponent(out.vtt)}`;
+  return (
+    <video key={out.mediaId} src={out.src} poster={out.coverSrc} controls playsInline muted={muted} preload="metadata" aria-label="Your video" className="absolute inset-0 size-full bg-black object-contain" data-testid="video-player">
+      {subtitles && <track kind="subtitles" src={vtt} srcLang="und" label="Subtitles" default />}
+    </video>
+  );
+}
+
 function MakeVideo({ v, post }: { v: VideoProject; post: ContentItem }) {
   const qc = useQueryClient();
   const [tpl, setTpl] = useState(v.templates[1]?.key ?? v.templates[0].key);
   const make = useMutation({
     mutationFn: () => api.video.make(post.id, tpl),
-    onSuccess: (nv) => { qc.setQueryData(["video", post.id], nv); toast("Your video is ready", { icon: <Clapperboard className="size-4" /> }); },
+    onSuccess: (nv) => { qc.setQueryData(["video", post.id], nv); if (nv.render.state !== "rendering") toast("Your video is ready", { icon: <Clapperboard className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
   const step = useSteps(MAKE_STEPS.length, 500, make.isPending);
@@ -167,6 +209,18 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   const subtitles = v.subtitles ?? true;
   const track = v.music.find((m) => m.selected) ?? v.music[0];
   const stale = v.render.state !== "done";
+  const real = isReal(v);
+  const serverRendering = v.render.state === "rendering";
+  const busy = rendering || serverRendering;
+  const out = v.render.state === "done" ? (v.render.output ?? null) : null;
+  const realFailed = v.render.state === "failed" && real;
+  // the job finishing (the live stream or the poll brought it): say so once
+  const was = useRef(v.render.state);
+  useEffect(() => {
+    if (was.current === "rendering" && v.render.state === "done") toast("Your video is ready", { icon: <Clapperboard className="size-4" /> });
+    if (was.current === "rendering" && v.render.state === "failed") toast.error(v.render.error ?? "The video couldn't be made.");
+    was.current = v.render.state;
+  }, [v.render.state, v.render.error]);
 
   useEffect(() => {
     if (!playing) return;
@@ -176,11 +230,12 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
 
   const set = (nv: VideoProject) => qc.setQueryData(["video", post.id], nv);
   const update = useMutation({ mutationFn: (patch: Parameters<typeof api.video.update>[1]) => api.video.update(post.id, patch), onSuccess: set, onError: (e) => toast.error(e.message) });
-  const retime = useMutation({ mutationFn: (tpl: string) => api.video.make(post.id, tpl), onSuccess: (nv) => { set({ ...nv, render: { ...nv.render, state: "idle" } }); toast(`Template: ${nv.template}. Scenes re-timed.`, { icon: <LayoutTemplate className="size-4" /> }); }, onError: (e) => toast.error(e.message) });
+  const retime = useMutation({ mutationFn: (tpl: string) => api.video.make(post.id, tpl), onSuccess: (nv) => { set(nv.render.state === "rendering" ? nv : { ...nv, render: { ...nv.render, state: "idle" } }); toast(nv.render.state === "rendering" ? `Template: ${nv.template}. Making the video again.` : `Template: ${nv.template}. Scenes re-timed.`, { icon: <LayoutTemplate className="size-4" /> }); }, onError: (e) => toast.error(e.message) });
   const render = useMutation({
-    mutationFn: async () => { await new Promise((r) => setTimeout(r, v.render.steps.length * 600)); return api.video.render(post.id); },
-    onMutate: () => { cancelled.current = false; setRendering(true); setFailed(false); setPlaying(false); },
-    onSuccess: (nv) => { if (cancelled.current) return; set(nv); setRendering(false); toast("Render finished", { icon: <Check className="size-4" /> }); },
+    // the demo simulates the render's steps; the engine's render is a job whose progress the project carries
+    mutationFn: async () => { if (!real) await new Promise((r) => setTimeout(r, v.render.steps.length * 600)); return api.video.render(post.id); },
+    onMutate: () => { cancelled.current = false; setRendering(!real); setFailed(false); setPlaying(false); },
+    onSuccess: (nv) => { if (cancelled.current) return; set(nv); setRendering(false); if (nv.render.state === "done") toast("Render finished", { icon: <Check className="size-4" /> }); },
     onError: () => { if (cancelled.current) return; setRendering(false); setFailed(true); },
   });
   const use = useMutation({
@@ -189,7 +244,9 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
     onError: (e) => toast.error(e.message),
   });
   const step = useSteps(v.render.steps.length, 600, rendering);
-  const pct = Math.round((step / v.render.steps.length) * 100);
+  const simPct = Math.round((step / v.render.steps.length) * 100);
+  const pct = serverRendering ? Math.round(v.render.progress ?? 0) : simPct;
+  const serverStep = Math.min(v.render.steps.length - 1, Math.floor((pct / 100) * v.render.steps.length));
 
   const product = (id: string) => products.find((p) => p.id === id);
   const img = (i: number) => { const p = product(scenes[i].productId); return p ? productArt(p, { bg: BG[i % BG.length] }) : ""; };
@@ -200,7 +257,12 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   const minSec = Math.max(...plats.map((m) => m.media.video?.minSec ?? 1));
   const main = product(post.productId ?? scenes[0].productId);
   const amounts = scenes.flatMap((s) => findPrices(s.text, ws.region));
-  const checks = [
+  const checks = out ? [
+    { label: out.check.status === "skip" ? "Product photos: not checked on this video" : "Product photos are unchanged", ok: out.check.status !== "fail" },
+    ...out.checks.map((c) => ({ label: c.note ? `${c.label}: ${c.note}` : c.label, ok: c.ok })),
+    { label: out.track ? `Music is licensed: “${out.track}”` : "No music", ok: true },
+    ...(main && amounts.length ? [{ label: `Price matches the product (${fmt?.money(main.price) ?? main.price})`, ok: amounts.every((a) => a === main.price) }] : []),
+  ] : [
     { label: "Product photos are unchanged", ok: true },
     { label: `Size fits ${plats.map((m) => m.name).join(" + ")} (${v.ratio})`, ok: plats.every((m) => m.media.video?.ratios.includes(v.ratio) ?? false) },
     { label: `Length ${len} s (${minSec}–${maxSec} s allowed)`, ok: len >= minSec && len <= maxSec },
@@ -213,11 +275,11 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
       <Head post={post} v={v}>
         <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground max-sm:order-last max-sm:w-full" aria-live="polite"><CloudCheck className="size-4" aria-hidden />{stale ? "Saved · Re-render to apply" : "Saved"}</span>
         <div className="flex gap-2 self-center">
-          <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={rendering}><RefreshCw aria-hidden />Re-render</Button>
-          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={rendering || failed}><Check aria-hidden />Use video</Button>
+          <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={busy} loading={render.isPending && real}><RefreshCw aria-hidden />Re-render</Button>
+          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || (real && !out)}><Check aria-hidden />Use video</Button>
         </div>
       </Head>
-      {failed && <Alert tone="danger" icon={<AlertTriangle />}><b>The last render failed.</b> Your scenes are saved.</Alert>}
+      {(failed || realFailed) && <Alert tone="danger" icon={<AlertTriangle />}><b>The last render failed.</b> {realFailed && v.render.error ? `${v.render.error} ` : ""}Your scenes are saved.</Alert>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
         {/* storyboard */}
@@ -250,6 +312,11 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
         {/* player */}
         <Card pad="lg" className="relative flex flex-col gap-4" role="region" aria-labelledby="player-h">
           <h2 id="player-h" className="sr-only">Player</h2>
+          {out?.src ? (
+            <div className="relative mx-auto aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl bg-black">
+              <RealPlayer out={out} subtitles={subtitles} muted={muted} />
+            </div>
+          ) : (
           <div className="relative mx-auto aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl bg-black" onClick={() => setPlaying(!playing)}>
             {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
             <img key={idx} src={img(idx)} alt={`Scene ${cur.n}`} className="absolute inset-0 size-full animate-in object-cover fade-in duration-300" />
@@ -259,25 +326,27 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
             <div className="absolute top-5 left-3 flex items-center gap-1.5 text-xs font-semibold text-white drop-shadow"><WorkspaceLogo initials={ws.initials} color={ws.color} size="xs" />{ws.name}</div>
             <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center text-center"><span className={TEXT_STYLE[style]}>{cur.text}</span></div>
             {subtitles && <div className="absolute inset-x-4 bottom-4 text-center text-xs font-medium text-white [text-shadow:0_1px_4px_rgb(0_0_0/.8)]">{cur.text}</div>}
-            {!playing && !rendering && !failed && <span className="absolute inset-x-0 bottom-12 flex justify-center"><span className="grid size-12 place-items-center rounded-full bg-white/85 text-ink"><Play aria-hidden /></span></span>}
+            {!playing && !busy && !failed && <span className="absolute inset-x-0 bottom-12 flex justify-center"><span className="grid size-12 place-items-center rounded-full bg-white/85 text-ink"><Play aria-hidden /></span></span>}
           </div>
-          <div className="mx-auto flex w-full max-w-[420px] items-center gap-2.5">
-            <Button size="icon-sm" variant="ink" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} disabled={rendering}>{playing ? <Pause aria-hidden /> : <Play aria-hidden />}</Button>
+          )}
+          {out && <p className="mx-auto max-w-[420px] text-center text-xs text-muted-foreground" data-testid="video-label">{out.label} · {out.seconds.toFixed(1)} s · {out.width}×{out.height} · {(out.bytes / 1e6).toFixed(1)} MB</p>}
+          {!out?.src && <div className="mx-auto flex w-full max-w-[420px] items-center gap-2.5">
+            <Button size="icon-sm" variant="ink" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} disabled={busy}>{playing ? <Pause aria-hidden /> : <Play aria-hidden />}</Button>
             <span className="w-8 text-xs tabular-nums">{clock(t)}</span>
             <input type="range" min={0} max={len * 10 - 1} value={Math.round(t * 10)} onChange={(e) => setT(Number(e.target.value) / 10)} aria-label="Scrub" aria-valuetext={clock(t)} className="flex-1 accent-[var(--brand)]" />
             <span className="w-8 text-xs tabular-nums">{clock(len)}</span>
             <Button size="icon-sm" variant="quiet" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"} aria-pressed={muted}>{muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}</Button>
-          </div>
+          </div>}
 
           <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Video options">
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Template
-              <NativeSelect value={v.template} onChange={(e) => retime.mutate(e.target.value)} disabled={rendering}>{v.templates.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}</NativeSelect>
+              <NativeSelect value={v.template} onChange={(e) => retime.mutate(e.target.value)} disabled={busy}>{v.templates.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}</NativeSelect>
             </label>
             <div className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Text
               <Segmented label="Text style" size="sm" value={style} onChange={(s) => update.mutate({ textStyle: s })} options={[{ value: "bold", label: "Bold" }, { value: "clean", label: "Clean" }, { value: "label", label: "Label" }]} />
             </div>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Music
-              <NativeSelect ref={musicRef} value={track.title} onChange={(e) => { update.mutate({ music: e.target.value }); setFailed(false); toast(`Music: ${e.target.value}`, { icon: <Music className="size-4" /> }); }} disabled={rendering}>
+              <NativeSelect ref={musicRef} value={track.title} onChange={(e) => { update.mutate({ music: e.target.value }); setFailed(false); toast(`Music: ${e.target.value}`, { icon: <Music className="size-4" /> }); }} disabled={busy}>
                 {v.music.map((x) => <option key={x.title} value={x.title}>{x.title} · {x.mood}</option>)}
               </NativeSelect>
             </label>
@@ -295,20 +364,19 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
             ))}
           </ul>
 
-          {rendering && (
+          {busy && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-lg bg-surface/95 p-6 text-center" role="status" aria-live="polite" aria-label="Rendering">
-              <div className="grid size-24 place-items-center rounded-full" style={{ background: `conic-gradient(var(--brand) ${pct * 3.6}deg, var(--sunken) 0)` }}>
-                <span className="grid size-20 place-items-center rounded-full bg-surface text-xl font-bold tabular-nums">{pct}%</span>
-              </div>
+              <Progress pct={pct} />
               <div><div className="font-semibold">Making your video</div><p className="text-sm text-muted-foreground">About 1 minute. We&apos;ll notify you when it&apos;s ready.</p></div>
-              <AiSteps steps={v.render.steps} current={step} className="text-left" />
+              <AiSteps steps={v.render.steps} current={serverRendering ? serverStep : step} className="text-left" />
               <div className="flex gap-2">
                 <Button size="sm" variant="ghost" asChild><Link href="/app">Leave and notify me</Link></Button>
-                <Button size="sm" variant="quiet" onClick={() => { cancelled.current = true; setRendering(false); toast("Render cancelled"); }}>Cancel</Button>
+                {/* the demo's simulation can stop; a render job on the worker finishes (its result can be left unused) */}
+                {!serverRendering && <Button size="sm" variant="quiet" onClick={() => { cancelled.current = true; setRendering(false); toast("Render cancelled"); }}>Cancel</Button>}
               </div>
             </div>
           )}
-          {failed && !rendering && (
+          {failed && !busy && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-lg bg-surface/95 p-6 text-center" role="alert">
               <span className="grid size-12 place-items-center rounded-[14px] bg-danger-tint text-danger-ink"><Clapperboard aria-hidden /></span>
               <h3 className="text-[17px] font-semibold">Render failed</h3>

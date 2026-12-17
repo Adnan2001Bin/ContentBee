@@ -176,7 +176,9 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}) })),
     // (A7) the engine's image: its product-pixel check is the "unchanged" line
     image: (r.image as ContentItem["image"]) ?? null,
-  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image">;
+    // (A8) the engine's video when it is the post's media: its frame check and each platform's limits
+    video: r.hasVideo ? (((await automationRepo.video(s, postId))?.info as { output?: ContentItem["video"] } | null)?.output ?? null) : null,
+  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image" | "video">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
     brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },

@@ -238,7 +238,8 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     const seen: string[] = [];
     for (let i = 0; i < 5; i++) seen.push((await makePostImage(w.rt, w.ref, w.post.id)).scene.id);
     expect(new Set(seen).size).toBe(5);
-  });
+    // (A8) five full image sets: slow next to the video tests' real render on a laptop
+  }, 90_000);
 
   it("the product sheet's cut-out: none until asked, then made once (metered) and kept; refused for a gone photo", async () => {
     const w = await world();

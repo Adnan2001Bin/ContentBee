@@ -252,6 +252,9 @@ export type SceneBrief = {
   /** (A7 re-test) A cut-out will stand on this scene: surfaces seen from above (a flat lay) are picked less, because an
    *  upright product photographed from the side looks pasted onto them. Framed photos and cards don't mind. */
   standing?: boolean;
+  /** (A8) A video: the product stands in every frame for seconds, so a scene with a floor or a tabletop (a surface band
+   *  that isn't a flat lay) is used whenever one fits; a wall alone or a flat lay only when none does. */
+  floor?: boolean;
 };
 
 /** The season where the business sells, on the post's day (market pack: north, south or none). */
@@ -305,22 +308,33 @@ export const isFlatLay = (e: Pick<SceneEntry, "surface">): boolean => !!e.surfac
  *  up when the seed's jitter favours it or when the recent scenes leave nothing else. */
 export const FLAT_LAY_PENALTY = 2;
 
+/** (A8: A7 follow-up) A photographed backdrop with no surface (a wall only) looks floorless under a standing product: it
+ *  loses a little (less than a flat lay), so wall + floor and tabletop scenes come first. */
+export const WALL_ONLY_PENALTY = 0.75;
+export const isWallOnly = (e: Pick<SceneEntry, "surface" | "photo">): boolean => !!e.photo && !e.surface;
+
 export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: SceneBrief, exclude: readonly string[] = []): T {
   if (!entries.length) throw new Error("The scene library is empty.");
   const seasonOk = (e: T) => e.seasons.length === 0 || (!!brief.season && e.seasons.includes(brief.season));
   const categoryOk = (e: T) => e.categories.includes("*") || e.categories.includes(brief.category);
   const fitting = entries.filter((e) => seasonOk(e) && categoryOk(e));
   const photos = fitting.filter((e) => e.photo);
-  const base = photos.length ? photos : fitting.length ? fitting : [...entries];
+  const any = photos.length ? photos : fitting.length ? fitting : [...entries];
+  const floored = brief.floor ? any.filter((e) => !!e.surface && !isFlatLay(e)) : [];
+  const base = floored.length ? floored : any;
   const fresh = base.filter((e) => !exclude.includes(e.id));
-  const notLast = base.filter((e) => e.id !== exclude[0]);
-  const pool = fresh.length ? fresh : notLast.length ? notLast : base;
+  // (A8: A7 follow-up) Every fitting scene was used lately: the ones used longest ago (the older half of the recent
+  // list), not the best-scoring pair over and over, so a small library still rotates through all of its scenes.
+  const age = (e: T) => exclude.indexOf(e.id);
+  const oldest = [...base].filter((e) => e.id !== exclude[0]).sort((a, b) => age(b) - age(a)).slice(0, Math.max(1, Math.ceil(base.length / 2)));
+  const pool = fresh.length ? fresh : oldest.length ? oldest : base;
   const score = (e: T) =>
     (brief.season && e.seasons.includes(brief.season) ? 2 : 0) +
     (e.categories.includes(brief.category) ? 1 : 0) +
     (e.moods.includes(brief.mood) ? 1 : 0) +
     (e.ratios?.length ? (e.ratios.includes(brief.ratio) ? 0.5 : -0.5) : 0) +
     (brief.standing && isFlatLay(e) ? -FLAT_LAY_PENALTY : 0) +
+    (brief.standing && isWallOnly(e) ? -WALL_ONLY_PENALTY : 0) +
     ((hashSeed(`${e.id}:${brief.seed}:${brief.attempt}`) % 1000) / 1000) * 2.5;
   return pool.reduce((best, e) => (score(e) > score(best) || (score(e) === score(best) && e.id < best.id) ? e : best), pool[0]);
 }

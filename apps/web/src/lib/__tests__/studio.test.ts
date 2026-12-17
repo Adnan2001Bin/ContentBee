@@ -90,7 +90,10 @@ describe("studio rules", () => {
 
   it("plans video scenes over the length, with the price on the last one", () => {
     const s = planScenes("Lookbook", [{ productId: "p3", name: "Scarf", price: "$24" }, { productId: "p2", name: "Tunic", price: "$54" }], "3 ways", 15);
-    expect(s.map((x) => x.text)).toEqual(["3 ways", "Scarf", "Tunic · $24"]);
+    // (A8) an opening line, one scene per look, a closing line with the first product's price
+    expect(s.map((x) => x.text)).toEqual(["3 ways", "Scarf", "Tunic", "Scarf · $24"]);
+    expect(s.at(-1)!.price).toBe(true);
+    expect(s.every((x) => x.motion)).toBe(true);
     expect(s[0].from).toBe(0);
     expect(s.at(-1)!.to).toBe(15);
     expect(planScenes("Lookbook", [], "x")).toEqual([]);

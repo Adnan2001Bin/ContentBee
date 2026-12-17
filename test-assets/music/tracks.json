@@ -1,0 +1,98 @@
+[
+  {
+    "file": "calm-01.mp3",
+    "mood": "calm",
+    "title": "Calm - Calm Music by andriig",
+    "source": "https://pixabay.com/music/acoustic-group-calm-calm-music-632887/"
+  },
+  {
+    "file": "calm-02.mp3",
+    "mood": "calm",
+    "title": "Acoustic Music by andriig",
+    "source": "https://pixabay.com/music/folk-acoustic-music-604001/"
+  },
+  {
+    "file": "calm-03.mp3",
+    "mood": "calm",
+    "title": "Warm Acoustic by AtlasAudio",
+    "source": "https://pixabay.com/music/acoustic-group-warm-acoustic-621617/"
+  },
+  {
+    "file": "calm-04.mp3",
+    "mood": "calm",
+    "title": "Acoustic - Acoustic Music by andriig",
+    "source": "https://pixabay.com/music/folk-acoustic-acoustic-music-576432/"
+  },
+  {
+    "file": "upbeat-01.mp3",
+    "mood": "upbeat",
+    "title": "Pop Upbeat - Upbeat Pop by The_Mountain",
+    "source": "https://pixabay.com/music/dance-pop-upbeat-upbeat-pop-576584/"
+  },
+  {
+    "file": "upbeat-02.mp3",
+    "mood": "upbeat",
+    "title": "Dance Upbeat Pop by Kulakovka",
+    "source": "https://pixabay.com/music/dance-dance-upbeat-pop-611603/"
+  },
+  {
+    "file": "upbeat-03.mp3",
+    "mood": "upbeat",
+    "title": "Upbeat - Upbeat Music by ViacheslavStarostin",
+    "source": "https://pixabay.com/music/pop-upbeat-upbeat-music-627648/"
+  },
+  {
+    "file": "upbeat-04.mp3",
+    "mood": "upbeat",
+    "title": "Dance Upbeat Pop by NastelBom",
+    "source": "https://pixabay.com/music/pop-dance-upbeat-pop-647423/"
+  },
+  {
+    "file": "elegant-01.mp3",
+    "mood": "elegant",
+    "title": "Elegant Piano 1 by AtlasAudio",
+    "source": "https://pixabay.com/music/modern-classical-elegant-piano-625701/"
+  },
+  {
+    "file": "elegant-02.mp3",
+    "mood": "elegant",
+    "title": "Elegant Piano 2 by AtlasAudio",
+    "source": "https://pixabay.com/music/modern-classical-elegant-piano-640142/"
+  },
+  {
+    "file": "elegant-03.mp3",
+    "mood": "elegant",
+    "title": "Elegant Piano 3 by AtlasAudio",
+    "source": "https://pixabay.com/music/orchestral-elegant-piano-631192/"
+  },
+  {
+    "file": "elegant-04.mp3",
+    "mood": "elegant",
+    "title": "Elegant Piano by leberch",
+    "source": "https://pixabay.com/music/modern-classical-elegant-piano-262898/"
+  },
+  {
+    "file": "playful-01.mp3",
+    "mood": "playful",
+    "title": "Ukulele by AtlasAudio",
+    "source": "https://pixabay.com/music/happy-childrens-tunes-ukulele-518095/"
+  },
+  {
+    "file": "playful-02.mp3",
+    "mood": "playful",
+    "title": "Happy Ukulele by AtlasAudio",
+    "source": "https://pixabay.com/music/happy-childrens-tunes-happy-ukulele-617574/"
+  },
+  {
+    "file": "playful-03.mp3",
+    "mood": "playful",
+    "title": "Upbeat Ukulele by The_Mountain",
+    "source": "https://pixabay.com/music/instrumental-upbeat-ukulele-640686/"
+  },
+  {
+    "file": "playful-04.mp3",
+    "mood": "playful",
+    "title": "Funny Ukulele by AtlasAudio",
+    "source": "https://pixabay.com/music/happy-childrens-tunes-funny-ukulele-617569/"
+  }
+]

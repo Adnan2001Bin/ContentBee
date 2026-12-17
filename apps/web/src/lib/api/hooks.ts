@@ -94,10 +94,11 @@ export function useLiveUpdates() {
       "job.updated": ["jobs", "posts"],
       "account.updated": ["accounts", "posts", "jobs"],
       "notification.created": ["notifications"],
-      // AI jobs are followed by the page that started them (useAiJob); usage moves after each one.
-      "ai.progress": ["aiJob"],
-      "ai.done": ["aiJob", "aiUsage"],
-      "ai.failed": ["aiJob", "aiUsage"],
+      // AI jobs are followed by the page that started them (useAiJob); usage moves after each one. (A8) A video's
+      // render is a job too: the studio's project (its progress, then the video) refreshes with it.
+      "ai.progress": ["aiJob", "video"],
+      "ai.done": ["aiJob", "aiUsage", "video"],
+      "ai.failed": ["aiJob", "aiUsage", "video"],
     };
     const stop = api.publishing.live((e) => {
       for (const k of KEYS[e.type] ?? []) due.add(k);

@@ -6,6 +6,7 @@ import type { QualityCheck } from "../types";
 import { formatMoney } from "./format";
 import { factChecks, type FactContext } from "./facts";
 import { imageGateCheck, type PostImage } from "./images";
+import { videoGateChecks, type VideoOutput } from "./video";
 
 export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
@@ -62,6 +63,9 @@ export type GateInput = {
   facts?: FactContext;
   /** (A7) The image the engine made: its product-pixel check decides the "unchanged" line (not a claim any more). */
   image?: Pick<PostImage, "kind" | "check" | "fallback"> | null;
+  /** (A8) The engine's video, when the post uses it: its frame check is the "unchanged" line and each platform's
+   *  length, shape and size replace the image ratio line. */
+  video?: Pick<VideoOutput, "kind" | "check" | "seconds" | "width" | "height" | "bytes"> | null;
 };
 
 const ratioValue = (r: string) => {
@@ -81,6 +85,7 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   const out: GateCheck[] = [];
   const all = Object.values(i.captions).join("\n");
   const money = (n: number) => formatMoney(n, i.region);
+  const videoLines = i.video ? videoGateChecks(i.video, i.manifest.id) : null;
   if (i.product) {
     const amounts = findPrices(all, i.region);
     const wrong = amounts.find((a) => a !== i.product!.price);
@@ -92,14 +97,17 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     );
     // (A7) With an engine image, the code's pixel check says it (cut-out, framed or a card with no photo); a photo the
     // person picked is their own photo as uploaded; the mock's drawing keeps the old line.
-    const img = imageGateCheck(i.image);
+    const img = videoLines?.[0] ?? imageGateCheck(i.image);
     out.push(img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass", note: "Your own photo, as you uploaded it" } : { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" }));
   }
   // (A7 re-test) a post without a product says its card has no product photo
-  else if (i.image?.kind === "card") out.push(imageGateCheck(i.image)!);
+  else if (videoLines && i.video?.kind === "card") out.push(videoLines[0]);
+  else if (!videoLines && i.image?.kind === "card") out.push(imageGateCheck(i.image)!);
   const ratios = i.manifest.media.image?.ratios ?? [];
   const ph = i.photo;
-  if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
+  // (A8) a video: each platform's own length, shape and size
+  if (videoLines) out.push(...videoLines.slice(1));
+  else if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
     out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
   else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
     : { label: `Image ratio fits ${i.manifest.name}`, status: "fail", note: `${i.manifest.name} takes ${ratios.join(", ")}`, fix: "ratio", fixLabel: `Use ${ratios[0]}` });

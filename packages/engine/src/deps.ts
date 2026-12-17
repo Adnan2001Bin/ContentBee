@@ -35,7 +35,9 @@ export type Notice =
   | { kind: "ai_budget"; scope: "day" | "month" | "global"; level: 80 | 100; text: string }
   /** (A4 fix) Autopilot couldn't write an idea post ahead of time (out of stock, a giveaway without details…): the
    *  post stays an idea; people who can edit it hear why, with a link to it. */
-  | { kind: "autopilot_failed"; postId: string; reason: string };
+  | { kind: "autopilot_failed"; postId: string; reason: string }
+  /** (A8) A video asked for on Telegram ("New video") is ready, or couldn't be made: sent to that person's chat. */
+  | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

@@ -769,6 +769,9 @@ export const videoProjects = pgTable(
     renderState: text().notNull().default("idle"),
     renderSteps: jsonb().notNull().default([]),
     outputMediaId: uuid(),
+    /** (A8) The render: the job while it runs, its progress, the finished video's facts (VideoOutput) or why it failed,
+     *  and how the storyboard was written (StoryboardInfo). */
+    info: jsonb(),
     updatedAt: updatedAt(),
   },
   (t) => [

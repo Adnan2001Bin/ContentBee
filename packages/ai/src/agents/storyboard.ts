@@ -1,0 +1,142 @@
+/* The storyboard agent (A8): one fast-model call writes the words, subtitles, lengths, moves and music mood for the
+   scenes code planned from the template. Code then checks every line like a caption (no price, amount, discount or size
+   the facts don't back, no banned words), keeps lengths inside the limits and the platforms' own, and falls back to
+   the simple line of a scene when the AI's line can't be used. The AI off, its budget used up or failing → the whole
+   simple storyboard, labelled honestly. */
+import { checkCaption } from "@contentbee/shared/rules/captions";
+import { planScenes, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, isMotion, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
+import type { VideoScene } from "@contentbee/shared/types";
+import type { CallRef } from "../meter";
+import { capScopeOf, fallbackFor } from "../post-facts";
+import { STORYBOARD_PROMPT_VERSION, StoryboardAnswerSchema, storyboardInput, storyboardSystem, type StoryboardAnswer, type StoryboardFacts } from "../prompts/storyboard";
+import { callLlm, type Runner } from "../run";
+import type { LlmRequest } from "../types";
+
+export type StoryItem = { productId: string; name: string; price: string | null; priceValue: number | null; description: string; tags: string[] };
+
+export type StoryInput = {
+  template: string;
+  title: string;
+  items: StoryItem[];
+  /** The video's length (seconds), already inside the platforms' limits. */
+  lengthSec: number;
+  language: string;
+  brain?: string;
+  /** For the code checks. */
+  region: { currency: string; locale: string };
+  banned: string[];
+  sizes: string;
+};
+
+export type Storyboard = { scenes: VideoScene[]; info: StoryboardInfo; fixes: string[] };
+
+const PURPOSE: Record<SceneSlot["kind"], string> = {
+  open: "opening line (catch the eye)",
+  product: "show this product",
+  detail: "a close-up detail of this product",
+  tip: "a numbered tip with this product",
+  close: "closing line (invite to buy or visit)",
+};
+
+/** The simple storyboard (no AI): the template's lines, moves and the template's mood. */
+export function simpleStoryboard(input: StoryInput, fallback: StoryboardInfo["fallback"] = null, capScope: StoryboardInfo["capScope"] = null): Storyboard {
+  const scenes = planScenes(input.template, input.items, input.title, input.lengthSec);
+  return { scenes, info: { by: "simple", mood: templateOf(input.template).mood, ...(fallback ? { fallback } : {}), ...(capScope ? { capScope } : {}) }, fixes: [] };
+}
+
+/** The AI's answer → scenes, checked by code. Exported for tests. */
+export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: string): Storyboard {
+  const simple = planScenes(input.template, input.items, input.title, input.lengthSec);
+  const slots = sceneSlots(input.template, input.items);
+  const fixes: string[] = [];
+  const facts = { price: null, region: input.region, banned: input.banned, sizes: input.sizes, languages: [input.language] };
+  const line = (raw: string, max: number) => {
+    const clean = raw.replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+    const r = checkCaption(clean, facts, { max });
+    fixes.push(...r.fixes);
+    return r.text?.replace(/\s+/g, " ").trim() || null;
+  };
+  const weights = slots.map((_, i) => {
+    const s = a.scenes[i]?.seconds;
+    return Number.isFinite(s) && s! > 0 ? Math.min(SCENE_SEC.max, Math.max(SCENE_SEC.min, s!)) : 1;
+  });
+  const times = sceneTimes(weights, input.lengthSec);
+  const t = templateOf(input.template);
+  const scenes: VideoScene[] = slots.map((slot, i) => {
+    const got = a.scenes[i];
+    const text = (got && line(got.text, 60)) || simple[i].text;
+    const sub = got ? line(got.sub, 120) : null;
+    return {
+      n: i + 1,
+      ...times[i],
+      productId: slot.productId,
+      text,
+      transition: TRANSITION_LABEL[i === 0 ? "fade" : t.transition],
+      motion: got && isMotion(got.motion) ? got.motion : simple[i].motion,
+      ...(sub && sub !== text ? { sub } : {}),
+      ...(simple[i].price ? { price: true } : {}),
+    };
+  });
+  if (a.scenes.length !== slots.length) fixes.push("The AI's scene count didn't match; missing scenes use the simple line.");
+  const mood: MusicMood = isMood(a.mood) ? a.mood : t.mood;
+  return { scenes, info: { by: "ai", mood, model }, fixes: [...new Set(fixes)] };
+}
+
+export function storyboardFacts(input: StoryInput): StoryboardFacts {
+  const slots = sceneSlots(input.template, input.items);
+  const name = (id: string) => input.items.find((x) => x.productId === id)?.name ?? "";
+  const t = templateOf(input.template);
+  return {
+    language: input.language,
+    title: input.title,
+    template: { key: t.key, description: t.description },
+    scenes: slots.map((s) => ({ purpose: s.kind === "tip" ? `${PURPOSE.tip} (tip ${s.tip})` : PURPOSE[s.kind], product: name(s.productId), price: s.price && !!input.items[0]?.price })),
+    products: input.items.map((p) => ({ name: p.name, description: p.description.slice(0, 300), tags: p.tags.slice(0, 6) })),
+    lengthSec: input.lengthSec,
+    sceneSec: SCENE_SEC,
+    motions: MOTIONS,
+    moods: MUSIC_MOODS,
+  };
+}
+
+/** Writes the storyboard with the AI (null runner: the simple one). Never throws for an AI problem. */
+export async function writeStoryboard(rt: Runner | null, ref: CallRef, input: StoryInput): Promise<Storyboard> {
+  if (!input.items.length) return simpleStoryboard(input);
+  if (!rt) return simpleStoryboard(input, "off");
+  try {
+    const res = await callLlm(rt, ref, {
+      task: "video.storyboard",
+      promptVersion: STORYBOARD_PROMPT_VERSION,
+      model: "fast",
+      effort: "low",
+      system: storyboardSystem(),
+      ...(input.brain ? { brain: input.brain } : {}),
+      cache: "short",
+      input: [{ text: storyboardInput(storyboardFacts(input)) }],
+      schema: StoryboardAnswerSchema,
+      maxOutputTokens: 1200,
+    });
+    return toStoryboard(res.value, input, res.model);
+  } catch (e) {
+    const f = fallbackFor(e);
+    if (!f) throw e;
+    return simpleStoryboard(input, f, capScopeOf(e));
+  }
+}
+
+/** The fake's answer: short lines from the scene list, lengths that add up, the first mood. */
+export function fakeStoryboardAnswer(req: LlmRequest<unknown>): StoryboardAnswer {
+  const text = req.input.map((p) => ("text" in p ? p.text : "")).join("\n");
+  const scenes = [...text.matchAll(/^\d+\. ([^:]+): (.*?)(?: \(code shows the price here\))?$/gm)];
+  const total = Number(/about (\d+) seconds/.exec(text)?.[1] ?? VIDEO_LENGTH.target);
+  const moods = /^Moods: (.*)$/m.exec(text)?.[1].split(" | ") ?? [...MUSIC_MOODS];
+  return {
+    scenes: scenes.map(([, purpose, product], i) => ({
+      text: purpose.startsWith("opening") ? "New this week" : purpose.startsWith("closing") ? "Shop it today" : `${product}`.slice(0, 40) || "Made with care",
+      sub: purpose.startsWith("closing") ? "Order today and see it for yourself." : `A closer look at ${product || "our work"}.`,
+      seconds: Math.round((total / Math.max(1, scenes.length)) * 2) / 2,
+      motion: (["zoom_in", "pan_left", "pan_right", "zoom_out"] as const)[i % 4],
+    })),
+    mood: (moods[1] ?? moods[0]) as MusicMood,
+  };
+}

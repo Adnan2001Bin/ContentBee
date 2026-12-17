@@ -15,7 +15,7 @@ import { Alert } from "@/components/ui/misc";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
@@ -62,6 +62,15 @@ function ProductForm({
   const [tried, setTried] = useState(false);
   /** (A7 browser test) What the AI really filled in from the photo, so the note claims only that. */
   const [aiFilled, setAiFilled] = useState<string[] | null>(null);
+  /** (A8: A7 follow-up) The photo wasn't read because the AI budget is used up: the sheet says why the name is empty. */
+  const [readCapped, setReadCapped] = useState<string | null>(null);
+  /** (A8: A7 follow-up) The cut-out choice is saved at once; Cancel puts back the choice the sheet opened with. */
+  const choiceUndo = useRef(new Map<string, CutoutChoice | null>());
+  const cancel = () => {
+    for (const [mediaId, choice] of choiceUndo.current) void api.products.setCutoutChoice(mediaId, choice).then(() => qc.invalidateQueries({ queryKey: qk.products })).catch(() => {});
+    choiceUndo.current.clear();
+    onClose();
+  };
   const [newTag, setNewTag] = useState("");
   const shot = useRef(0);
   const photoRead = useRef(false);
@@ -80,7 +89,10 @@ function ProductForm({
       setAiFilled([name?.trim() && "name", category?.trim() && "category", tags?.length && "tags", (colorName?.trim() || color) && "colour"].filter((f): f is string => !!f));
       if ((s as { unsure?: boolean }).unsure) toast("We weren't sure about this photo. Please check the details.");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "plan_limit") return setReadCapped(e.message);
+      toast.error(e.message);
+    },
   });
   const { mutate: readPhoto } = read;
 
@@ -156,6 +168,7 @@ function ProductForm({
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
         {!product && !read.isPending && d.shape && <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>{filledNote(aiFilled)}</Alert>}
+        {!product && !read.isPending && !d.shape && readCapped && <Alert tone="warn" icon={<Sparkles />}><b>The AI didn&apos;t read this photo:</b> {readCapped} Type the name, the category and the price yourself.</Alert>}
         {!product && realPhotos && !read.isPending && !d.shape && (
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Add a photo of the product.</b> The AI reads it and fills in the name, category and tags. You type the price.</Alert>
         )}
@@ -205,7 +218,7 @@ function ProductForm({
             )}
           </div>
           <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />Your product is never changed in AI images. Only the background around it.</p>
-          {photos[0] && <CutoutCheck key={photos[0].id} photo={photos[0]} />}
+          {photos[0] && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
@@ -340,7 +353,7 @@ function ProductForm({
             <Trash2 aria-hidden />Delete
           </Button>
         )}
-        <Button variant="ghost" className={cn(!product && "ml-auto")} onClick={onClose}>Cancel</Button>
+        <Button variant="ghost" className={cn(!product && "ml-auto")} onClick={cancel}>Cancel</Button>
         <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : "Add product"}</Button>
       </SheetFooter>
     </>
@@ -357,7 +370,7 @@ function filledNote(filled: string[] | null) {
 
 /** (A7 browser test) "Is this only your product?": the main photo's cut-out and the owner's choice for every image made
  *  from it (the app, Autopilot and Telegram all follow it). The cut-out is made once on request and kept. */
-function CutoutCheck({ photo }: { photo: ProductImage }) {
+function CutoutCheck({ photo, onChoose }: { photo: ProductImage; /** the choice before the first change (Cancel undoes it) */ onChoose?: (mediaId: string, before: CutoutChoice | null) => void }) {
   const qc = useQueryClient();
   const id = useId();
   const [view, setView] = useState<PhotoCutout | null>(photo.cutout ?? null);
@@ -371,6 +384,7 @@ function CutoutCheck({ photo }: { photo: ProductImage }) {
     // the radio moves at once; a failed save puts it back
     onMutate: (choice) => {
       const before = view;
+      onChoose?.(photo.id, before?.choice ?? null);
       setView((v) => ({ ...(v ?? { mediaId: photo.id, src: null, edges: null, sides: [], suggested: null, available: true }), choice, uses: choice ?? v?.suggested ?? "cutout" }));
       return { before };
     },
@@ -390,7 +404,7 @@ function CutoutCheck({ photo }: { photo: ProductImage }) {
       <div className="flex gap-3">
         {view?.src ? (
           // a checkerboard shows what is see-through around the cut-out
-          <span className="size-24 shrink-0 overflow-hidden rounded-md border border-line bg-[conic-gradient(#e5e5e5_25%,#fff_0_50%,#e5e5e5_0_75%,#fff_0)] bg-[length:12px_12px]">
+          <span className="size-40 shrink-0 overflow-hidden rounded-md border border-line max-sm:size-32 bg-[conic-gradient(#e5e5e5_25%,#fff_0_50%,#e5e5e5_0_75%,#fff_0)] bg-[length:12px_12px]">
             {/* eslint-disable-next-line @next/next/no-img-element -- the photo's cut-out (signed address) */}
             <img src={view.src} alt="The cut-out of your main photo" className="size-full object-contain" />
           </span>
@@ -408,7 +422,7 @@ function CutoutCheck({ photo }: { photo: ProductImage }) {
         {(["cutout", "framed"] as const).map((c) => (
           <label key={c} className="flex cursor-pointer items-center gap-2">
             <input type="radio" name={`${id}-use`} className="size-4 accent-ink" checked={uses === c} onChange={() => choose.mutate(c)} />
-            {c === "cutout" ? "Use the cut-out" : "Show this photo framed"}
+            {c === "cutout" ? (view?.src ? "Yes, only my product" : "Use the cut-out") : view?.src ? "No, show my whole photo" : "Show this photo framed"}
           </label>
         ))}
         {view?.choice && (

@@ -85,6 +85,8 @@ Blueprint (decision `vd-v1`, `tech-video`): template-based image-to-video from r
 
 **Recommendation: A** (B is the fallback if Remotion's licence or render time is a problem). Music: a built-in licensed library (decision `vd-music`); no voice-over in Phase 4.
 
+**As built (A8):** A with B as the automatic fallback: Remotion 4.0.550 (free for a company of up to 3 people; the owner confirmed 3, 2026-12-17) renders on the worker in Chrome Headless Shell (downloaded once, ~131 MB); FFmpeg (apt in the worker image, `ffmpeg-static` in development) renders the same templates when Remotion is off or fails, and does frames, covers and music. Test music: 16 Pixabay tracks (Pixabay Content License) in `test-assets/music` (files git-ignored, `tracks.json` tracked); production music library still to choose (B12). Render cost is metered as CPU time (`VIDEO_CPU_PRICE_USD_PER_HOUR`, default $0.05) plus an optional per-render price (`VIDEO_RENDER_PRICE_USD`, 0 while the licence is free). Measured render times: see STATUS (A8).
+
 ## 5. Memory (the brain's "vector memory")
 | Option | Price | Notes |
 |---|---|---|

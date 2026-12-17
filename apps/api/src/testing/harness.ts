@@ -1,7 +1,7 @@
 /* API integration harness: a fresh migrated database per test file, the real app with fakes for email and the clock,
    and an Agent that behaves like the browser (session cookie, Origin, the CSRF header, X-Workspace). */
 import { fakeAi, TEST_CAPS, type FakeLlm } from "@contentbee/ai/testing";
-import type { Caps, ImageEngine, LlmProvider, PageFetcher } from "@contentbee/ai";
+import type { Caps, ImageEngine, LlmProvider, PageFetcher, VideoEngine } from "@contentbee/ai";
 import { inject } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
 import { FakeClock, type Config } from "@contentbee/config";
@@ -29,7 +29,7 @@ export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));

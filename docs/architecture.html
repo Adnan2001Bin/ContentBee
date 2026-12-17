@@ -659,15 +659,16 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
   <h3 style="margin-top:28px">C · Video engine</h3>
   <div class="diagram">
     <div class="flow">
-      <div class="st"><span class="k">1</span><b>Analyze</b><span>product images + topic</span></div>
-      <div class="st"><span class="k">2</span><b>Concept</b><span>e.g. 15-second showcase</span></div>
-      <div class="st"><span class="k">3</span><b>Script & storyboard</b><span>scenes, on-screen text, timing</span></div>
-      <div class="st"><span class="k">4</span><b>Scenes</b><span>product images + motion (zoom, pan), template layouts</span></div>
-      <div class="st"><span class="k">5</span><b>Polish</b><span>transitions, licensed music, subtitles, overlays, optional voice</span></div>
-      <div class="st"><span class="k">6</span><b>Export</b><span>vertical 9:16 MP4 + cover image, sized per platform</span></div>
+      <div class="st"><span class="k">1</span><b>Plan</b><span>a template (showcase, lookbook, slideshow, tips) sets the scenes: which product, what each scene is for, where the price shows</span></div>
+      <div class="st"><span class="k">2</span><b>Storyboard</b><span>the language model writes the words on screen, a subtitle line, each scene's length, the camera move and the music mood; code checks every line like a caption</span></div>
+      <div class="st"><span class="k">3</span><b>Scenes</b><span>each scene is a still made by the image engine: the owner's cut-out on a library background (or the photo framed, or a brand card), with logo, words and price outside the product's area</span></div>
+      <div class="st"><span class="k">4</span><b>Motion</b><span>gentle zooms and pans over each still, transitions, licensed music by mood (quieter while words come on, faded at both ends), subtitles from the scene text</span></div>
+      <div class="st"><span class="k">5</span><b>Render</b><span>a background job on the worker, one at a time, with progress in the app; a simpler renderer takes over if the main one fails</span></div>
+      <div class="st"><span class="k">6</span><b>Check & export</b><span>code compares the product in sampled frames with the photo; vertical 9:16 MP4 + cover image, checked against each platform's limits</span></div>
     </div>
   </div>
-  <p>Video types: product showcases · promotional videos · fashion lookbooks · slideshows from product images · short educational videos · product announcement reels. The renderer is template-based. AI-generated clips can be plugged in as another scene source.</p>
+  <div class="callout warn"><b>Product fidelity in video:</b> no model draws or animates the product. Every frame's product comes from the owner's own photo, moved by the camera only. Code samples frames of every video and compares the product with the photo; a video that changed it is made again with the simple renderer, and if it still fails, the quality gate stops it. Every video carries a short label that says how it was made (cut-out, framed or cards; which renderer and why; the music, or none).</div>
+  <p>Video types: product showcases, fashion lookbooks, slideshows from product images and numbered tips. The words on screen come in the workspace's language with the market's font; the price is always the product's own, written by code. The finished video goes through the same quality gate and approval as every post; on Telegram the approval preview is the video itself (or its cover and a link when it is too big to send).</p>
 
   <h3 style="margin-top:28px">Platform adaptation</h3>
   <p>The same idea is reshaped for each platform instead of copied everywhere:</p>

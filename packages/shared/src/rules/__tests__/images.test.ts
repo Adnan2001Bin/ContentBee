@@ -6,7 +6,7 @@ import { registry } from "../../platforms/registry";
 import { markets } from "../../markets/registry";
 import type { PlatformId } from "../../platforms/types";
 import {
-  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
+  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, isWallOnly, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
   type ImageRender, type SceneBrief, type SceneEntry,
 } from "../images";
 import { qualityChecks } from "../quality";
@@ -149,6 +149,27 @@ describe("scene picks", () => {
     expect(flat(true)).toBeLessThan(40);
     // with every other scene used recently, a flat lay still comes rather than a repeat
     expect(isFlatLay(pickScene(mix, brief({ season: "winter", standing: true }), mix.filter((e) => !isFlatLay(e)).map((e) => e.id)))).toBe(true);
+  });
+  it("(A8: A7 follow-up) a standing cut-out prefers wall + floor and tabletops to a wall alone", () => {
+    const wall = (id: string): SceneEntry => ({ id: `file:${id}`, label: id, seasons: [], categories: ["*"], moods: [], photo: true });
+    const floor = (id: string): SceneEntry => ({ id: `file:${id}`, label: id, seasons: [], categories: ["*"], moods: [], photo: true, surface: [0.62, 1] });
+    const mix = [wall("plaster"), wall("bokeh"), wall("brick"), floor("studio"), floor("boards"), floor("shelf")];
+    expect([isWallOnly(mix[0]), isWallOnly(mix[3]), isWallOnly({ surface: null })]).toEqual([true, false, false]);
+    const walls = (standing: boolean) => Array.from({ length: 200 }, (_, i) => pickScene(mix, brief({ seed: hashSeed(`w-${i}`), ...(standing ? { standing } : {}) }))).filter(isWallOnly).length;
+    expect(walls(true)).toBeLessThan(walls(false) / 2);
+    // (A8) a video asks for a floor: always one while any fits, even against the season's own wall
+    const winterWall: SceneEntry = { ...wall("bokeh-gold"), seasons: ["winter"] };
+    for (let i = 0; i < 40; i++) expect(isWallOnly(pickScene([...mix, winterWall], brief({ season: "winter", seed: hashSeed(`f-${i}`), standing: true, floor: true })))).toBe(false);
+    expect(pickScene([winterWall], brief({ season: "winter", floor: true })).id).toBe("file:bokeh-gold");
+  });
+  it("(A8: A7 follow-up) with every fitting scene used lately it takes the ones used longest ago, so a small library rotates", () => {
+    const four: SceneEntry[] = ["a", "b", "c", "d"].map((id) => ({ id, label: id, seasons: [], categories: ["*"], moods: id === "a" || id === "b" ? ["warm"] : [] }));
+    // most recent first: d is the oldest, then c
+    for (let i = 0; i < 20; i++) expect(["c", "d"]).toContain(pickScene(four, brief({ attempt: i, seed: hashSeed(`r${i}`) }), ["a", "b", "c", "d"]).id);
+    // "Another image" again and again walks through all four (not the two best-scoring ones)
+    const recent: string[] = [];
+    for (let i = 0; i < 12; i++) recent.unshift(pickScene(four, brief({ attempt: i }), recent.slice(0, RECENT_SCENES.product)).id);
+    expect(new Set(recent.slice(0, 8)).size).toBe(4);
   });
   it("mood comes from the brand colour", () => {
     expect(moodFor([])).toBe("calm");

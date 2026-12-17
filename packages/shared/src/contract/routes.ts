@@ -354,11 +354,13 @@ export const automationRoutes = [
 
 export const videoRoutes = [
   defineRoute({ id: "video.get", area: "video", method: "GET", path: "/v1/posts/:id/video", access: "member", out: VideoProjectSchema, errors: [...POST_GONE] }),
-  /** Scenes from the post's (or its campaign's) products for a template (stand-in). */
-  defineRoute({ id: "video.make", area: "video", method: "POST", path: "/v1/posts/:id/video/make", access: "edit", in: VideoMakeInputSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid"] }),
-  defineRoute({ id: "video.update", area: "video", method: "PATCH", path: "/v1/posts/:id/video", access: "edit", in: VideoPatchSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid"] }),
-  /** Render (stand-in: finishes at once; a render job with progress in Phase 4). */
-  defineRoute({ id: "video.render", area: "video", method: "POST", path: "/v1/posts/:id/video/render", access: "edit", out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit"] }),
+  /** Scenes from the post's (or its campaign's) products for a template. (A8) With the video engine: the storyboard
+   *  (the AI, or the simple one) and the render as one job; the project answers "rendering" with the job id. */
+  defineRoute({ id: "video.make", area: "video", method: "POST", path: "/v1/posts/:id/video/make", access: "edit", in: VideoMakeInputSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit", "conflict"] }),
+  defineRoute({ id: "video.update", area: "video", method: "PATCH", path: "/v1/posts/:id/video", access: "edit", in: VideoPatchSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  /** Render. (A8) A job on the worker (progress on the project and `ai.progress`), metered and cap-checked
+   *  (`plan_limit`); without the engine the stand-in finishes at once. */
+  defineRoute({ id: "video.render", area: "video", method: "POST", path: "/v1/posts/:id/video/render", access: "edit", out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit", "conflict"] }),
   /** Puts the finished video on the post (as a reel). */
   defineRoute({ id: "video.use", area: "video", method: "POST", path: "/v1/posts/:id/video/use", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
 ] as const;

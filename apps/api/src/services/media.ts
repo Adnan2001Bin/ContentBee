@@ -39,7 +39,7 @@ export function toAsset(r: Row): MediaAsset {
     width: r.width,
     height: r.height,
     src: fileUrl(r.workspaceId, r.id),
-    thumb: fileUrl(r.workspaceId, r.id, r.kind !== "video"),
+    thumb: fileUrl(r.workspaceId, r.id, true),
     rejectReason: r.rejectReason,
     createdAt: r.createdAt.toISOString(),
   };

@@ -21,6 +21,7 @@ import { keyboard, mayUse, parseCallback, place, platformNames, textWithLink, ty
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "../services/common";
+import * as automation from "../services/automation";
 import * as posts from "../services/posts";
 import * as pub from "../services/publishing";
 import { hashCode } from "../services/telegram";
@@ -245,7 +246,13 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return { tone: "info", done: t.newImageDone, out };
     }
     case "new_video": {
+      // (A8) The video engine renders on the worker (role checked fresh by the caller); the video comes to this chat.
       const id = needPost();
+      const started = await automation.newVideoFromTelegram(deps, ctx, id);
+      if (started) {
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoMaking, linkPostId: id, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+        return { tone: "info", done: t.videoMakingDone, out };
+      }
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
       return { tone: "info", done: t.videoDone, out };
     }

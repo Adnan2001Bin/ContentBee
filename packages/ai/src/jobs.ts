@@ -25,8 +25,10 @@ import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
 
 import { ImageError, makePostImage } from "./images";
+import { makePostVideo, planVideo, saveProgress, setRenderState, VideoError } from "./videos";
+import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate";
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -106,6 +108,38 @@ const HANDLERS: Record<AiJobKind, Handler> = {
     await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
     return { output: { postId, kind: image.kind, fallback: image.fallback, check: image.check.status, renders: image.renders.length, costMicros: image.costMicros }, provider: image.scene.provider, model: image.cutout?.provider ?? "" };
   },
+  // A8: the post's video: the storyboard first when asked ("Make video", Telegram's "New video" with none yet), then the
+  // render (Remotion, FFmpeg when it fails), the frame check and the platform checks. Progress goes to the job and the project.
+  "video.render": async (rt, run, progress, final) => {
+    const { postId, plan, template, via, notifyMemberId } = run.input as { postId: string; plan?: boolean; template?: string; via?: "ai" | "telegram" | "web"; notifyMemberId?: string | null };
+    if (!rt.videos || !rt.images) throw new AiError("invalid", "Video making is off.", { retryable: false });
+    const vrt = { meter: rt.meter, images: rt.images, videos: rt.videos, db: rt.db, clock: rt.clock, llm: rt };
+    const ref = { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id };
+    const step = async (pct: number) => {
+      await progress(pct);
+      await saveProgress(rt.db, run.workspaceId, postId, pct).catch(() => {});
+    };
+    try {
+      await setRenderState(rt.db, run.workspaceId, postId, { state: "rendering", jobId: run.id, error: null, progress: 5 });
+      let model = "";
+      if (plan) {
+        const board = await planVideo(vrt, ref, postId, template ?? "");
+        model = board.info.model ?? "";
+        await step(10);
+      }
+      const out = await makePostVideo(vrt, ref, postId, { via: via ?? "web", progress: step });
+      await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
+      if (notifyMemberId) await rt.notifier?.notify(run.workspaceId, { kind: "video_ready", postId, memberId: notifyMemberId, ok: true }).catch(() => {});
+      return { output: { postId, mediaId: out.mediaId, renderer: out.renderer, fallback: out.fallback, check: out.check.status, seconds: out.seconds, bytes: out.bytes, renderMs: out.renderMs }, provider: out.renderer, model, ...(plan ? { promptVersion: STORYBOARD_PROMPT_VERSION } : {}) };
+    } catch (e) {
+      const retry = e instanceof AiError && e.retryable && !final;
+      if (!retry) {
+        await setRenderState(rt.db, run.workspaceId, postId, { state: "failed", jobId: null, error: failureText(e) }).catch(() => {});
+        if (notifyMemberId) await rt.notifier?.notify(run.workspaceId, { kind: "video_ready", postId, memberId: notifyMemberId, ok: false, reason: failureText(e) }).catch(() => {});
+      }
+      throw e;
+    }
+  },
   // A4: this week's research (the simple version stands in when the AI can't; that is still a finished job).
   "research.run": async (rt, run, progress) => {
     const out = await researchJob(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
@@ -142,7 +176,7 @@ export async function queueFirstImage(rt: AiRuntime, ref: { workspaceId: string;
 
 /** The sentence a person reads when a job fails. */
 export function failureText(e: unknown): string {
-  if (e instanceof PageError || e instanceof PostTextError || e instanceof ImageError) return e.message;
+  if (e instanceof PageError || e instanceof PostTextError || e instanceof ImageError || e instanceof VideoError) return e.message;
   if (e instanceof AiError) {
     if (e.kind === "cap") return e.message || capMessage("month");
     if (e.kind === "refused") return "The AI couldn't use this. Fill in the answers yourself.";

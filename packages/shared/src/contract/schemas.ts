@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
+import { MOTIONS, MUSIC_MOODS } from "../rules/video";
 import { POST_STATUSES } from "../types";
 import type { PeriodResults } from "../rules/analytics";
 import type { Analytics, AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
@@ -553,6 +554,7 @@ export const ContentItemSchema = z.object({
   giveaway: GiveawaySchema.nullable().optional(),
   plan: PostPlanSchema.nullable().optional(),
   image: PostImageSchema.nullable().optional(),
+  video: z.lazy(() => VideoOutputSchema).nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -706,7 +708,46 @@ export const AutomationPatchSchema = z
   .partial()
   .strict();
 
-const SceneSchema = z.object({ n: z.number().int(), from: z.number(), to: z.number(), productId: z.string(), text: z.string().max(300), transition: z.string().max(40) });
+const SceneSchema = z.object({
+  n: z.number().int(),
+  from: z.number(),
+  to: z.number(),
+  productId: z.string(),
+  text: z.string().max(300),
+  transition: z.string().max(40),
+  motion: z.enum(MOTIONS).optional(),
+  sub: z.string().max(300).optional(),
+  price: z.boolean().optional(),
+});
+const VideoCheckSchema = z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), frames: z.number().int(), note: z.string() });
+/** (A8) A finished video render. */
+export const VideoOutputSchema = z.object({
+  mediaId: z.string(),
+  src: z.string().optional(),
+  coverMediaId: z.string(),
+  coverSrc: z.string().optional(),
+  seconds: z.number(),
+  width: z.number().int(),
+  height: z.number().int(),
+  bytes: z.number().int(),
+  renderer: z.enum(["remotion", "ffmpeg", "fake"]),
+  fallback: z.enum(["remotion_off", "remotion_failed", "check_failed"]).nullable(),
+  check: VideoCheckSchema,
+  checks: z.array(z.object({ platform: PlatformIdSchema, label: z.string(), ok: z.boolean(), note: z.string().optional() })),
+  label: z.string(),
+  track: z.string().nullable(),
+  kind: z.enum(["scene", "framed", "card"]),
+  renderMs: z.number(),
+  at: z.string(),
+  vtt: z.string(),
+});
+const StoryboardInfoSchema = z.object({
+  by: z.enum(["ai", "simple"]),
+  mood: z.enum(MUSIC_MOODS),
+  fallback: z.enum(["off", "cap", "unavailable", "refused", "failed"]).nullable().optional(),
+  capScope: z.enum(["day", "month", "global"]).nullable().optional(),
+  model: z.string().optional(),
+});
 export const VideoProjectSchema = z.object({
   postId: z.string(),
   title: z.string(),
@@ -716,9 +757,17 @@ export const VideoProjectSchema = z.object({
   templates: z.array(z.object({ key: z.string(), description: z.string() })),
   scenes: z.array(SceneSchema),
   music: z.array(z.object({ title: z.string(), mood: z.string(), length: z.string(), selected: z.boolean() })),
-  render: z.object({ state: z.enum(["idle", "rendering", "done", "failed"]), steps: z.array(z.string()) }),
+  render: z.object({
+    state: z.enum(["idle", "rendering", "done", "failed"]),
+    steps: z.array(z.string()),
+    jobId: z.string().nullable().optional(),
+    progress: z.number().optional(),
+    output: VideoOutputSchema.nullable().optional(),
+    error: z.string().nullable().optional(),
+  }),
   textStyle: z.enum(["bold", "clean", "label"]).optional(),
   subtitles: z.boolean().optional(),
+  storyboard: StoryboardInfoSchema.nullable().optional(),
 });
 export const VideoMakeInputSchema = z.object({ template: z.string().min(1).max(40) }).strict();
 export const VideoPatchSchema = z

@@ -1,14 +1,23 @@
 /* Autopilot rules (api.md §2.6), the video studio (§2.5) and the clock. The 7-day projection uses the shared
-   `projectWeek`; video scenes come from the shared stand-in (`planScenes`) until real rendering (Phase 4). */
-import { automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace } from "@contentbee/db";
+   `projectWeek`. (A8) Videos: with the video engine, "Make video" writes the storyboard (the AI, or the simple
+   `planScenes`) and renders on the worker as one job, "Render" renders again, and "Use video" puts the MP4 on the post;
+   without it (AI off, the demo) the stand-in answers at once. */
+import { aiRepo, automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { projectWeek, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
+import { capMessage } from "@contentbee/shared/rules/ai";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import { planScenes } from "@contentbee/shared/rules/studio";
+import { VIDEO_TEMPLATES, type VideoOutput } from "@contentbee/shared/rules/video";
+import type { PostReview } from "@contentbee/shared/rules/review";
 import type { AutomationRules, ContentItem, MusicTrack, PostStatus, VideoProject, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
+import { AiError, hardFailures, infoOf, musicList, ruleGate, startJob, storeGate, type AiRuntime } from "@contentbee/ai";
+import type { ScopedTx } from "@contentbee/db";
+import { aiHttpError } from "./ai";
+import { fileUrl } from "./media";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -95,13 +104,23 @@ export function resetRules(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Automa
 /* ---------- video ---------- */
 
 const STEPS = ["Prepare scenes", "Add text", "Add music", "Render 1080×1920", "Check quality"];
-/** The template and music library (static content, the same the demo shows). */
-const TEMPLATES = F.video.templates;
+/** The template list (the shared registry, the same the demo shows) and the demo's music list (until a music library
+ *  is set up: then the library's tracks). */
+const TEMPLATES = VIDEO_TEMPLATES.map((t) => ({ key: t.key, description: t.description }));
 const MUSIC: MusicTrack[] = F.video.music.map((m, i) => ({ ...m, selected: i === 0 }));
 
-function toProject(post: { id: string; title: string }, row: automationRepo.VideoRow | null): VideoProject {
-  if (!row) return { postId: post.id, title: post.title, lengthSec: 15, ratio: "9:16", template: TEMPLATES[0].key, templates: TEMPLATES, scenes: [], music: MUSIC, render: { state: "idle", steps: STEPS } };
-  const music = (row.music as MusicTrack[]).length ? (row.music as MusicTrack[]) : MUSIC;
+/** (A8) The real engine is on: the AI runtime with a video engine (else the stand-in answers, like the demo). */
+const engineOn = (deps: ServiceDeps): deps is ServiceDeps & { ai: AiRuntime & { videos: NonNullable<AiRuntime["videos"]>; images: NonNullable<AiRuntime["images"]> } } => !!deps.ai?.videos && !!deps.ai.images;
+
+const withFiles = (ws: string, o: VideoOutput): VideoOutput => ({ ...o, src: fileUrl(ws, o.mediaId), coverSrc: fileUrl(ws, o.mediaId, true) });
+
+function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: string }, row: automationRepo.VideoRow | null): VideoProject {
+  const library = engineOn(deps) && deps.ai.videos.music.length ? musicList(deps.ai.videos.music, null) : null;
+  if (!row) return { postId: post.id, title: post.title, lengthSec: 15, ratio: "9:16", template: TEMPLATES[0].key, templates: TEMPLATES, scenes: [], music: library ?? MUSIC, render: { state: "idle", steps: STEPS } };
+  const saved = row.music as MusicTrack[];
+  const music = library ? musicList(deps.ai!.videos!.music, saved.find((m) => m.selected)?.title ?? null) : saved.length ? saved : MUSIC;
+  const info = infoOf(row);
+  const output = info.output && row.outputMediaId === info.output.mediaId ? withFiles(ws, info.output) : null;
   return {
     postId: post.id,
     title: row.title || post.title,
@@ -111,34 +130,101 @@ function toProject(post: { id: string; title: string }, row: automationRepo.Vide
     templates: TEMPLATES,
     scenes: row.scenes as VideoScene[],
     music,
-    render: { state: row.renderState as VideoProject["render"]["state"], steps: (row.renderSteps as string[]).length ? (row.renderSteps as string[]) : STEPS },
+    render: {
+      state: row.renderState as VideoProject["render"]["state"],
+      steps: (row.renderSteps as string[]).length ? (row.renderSteps as string[]) : STEPS,
+      ...(info.jobId ? { jobId: info.jobId } : {}),
+      ...(row.renderState === "rendering" && info.progress != null ? { progress: info.progress } : {}),
+      ...(output ? { output } : {}),
+      ...(row.renderState === "failed" && info.error ? { error: info.error } : {}),
+    },
     ...(row.textStyle ? { textStyle: row.textStyle as VideoTextStyle } : {}),
     ...(row.subtitles ? { subtitles: true } : {}),
+    ...(info.storyboard ? { storyboard: info.storyboard } : {}),
   };
 }
 
 export function getVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<VideoProject> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const p = await found(s, postId);
-    return toProject(p, await automationRepo.video(s, postId));
+    return toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
   });
 }
 
-/** Scenes from the post's product (and its campaign's), or the first products not out of stock, for a template. */
-export function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, template: string): Promise<VideoProject> {
+/** (A8) Can this workspace start a render? Its AI budget for the day and the month (read, nothing reserved: the job
+ *  reserves the render's own cost, and a cap reached meanwhile fails the job honestly). */
+async function capCheck(deps: ServiceDeps & { ai: AiRuntime }, ctx: WorkspaceCtx): Promise<void> {
+  const sum = await deps.ai.meter.summary(ctx.workspaceId);
+  const scope = sum.day.spentMicros >= sum.day.capMicros ? "day" : sum.month.spentMicros >= sum.month.capMicros ? "month" : null;
+  if (scope) throw aiHttpError(new AiError("cap", capMessage(scope), { retryable: false, detail: scope }));
+}
+
+/** (A8) Starts the render job (with the storyboard first when `plan`): the project shows "rendering" with the job. The
+ *  project is marked before the job starts, so a job that finishes at once (an inline queue) is never overwritten. */
+export async function startRender(deps: ServiceDeps & { ai: AiRuntime }, ctx: WorkspaceCtx, postId: string, o: { plan: boolean; template?: string; via: "web" | "telegram"; notify?: boolean }): Promise<VideoProject> {
+  await capCheck(deps, ctx);
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  const title = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const p = await found(s, postId);
+    if (LOCKED_STATUSES.includes(p.status as PostStatus)) throw new HttpError("conflict", refusal(p.status as PostStatus, "save"));
+    const v = await automationRepo.video(s, postId);
+    // one render at a time per video (a job that died without saying so doesn't block the next one)
+    const running = v?.renderState === "rendering" ? infoOf(v).jobId : null;
+    if (running && ["queued", "running"].includes((await aiRepo.getRun(s, running))?.status ?? "")) throw new HttpError("conflict", "The video is already being made.");
+    if (!o.plan && !((v?.scenes ?? []) as VideoScene[]).length) throw new HttpError("invalid", "Make the video first.");
+    if (o.plan && !(await planItems(s, p)).length) throw new HttpError("invalid", "Add a product with a photo first: a video shows your products.");
+    await automationRepo.upsertVideo(s, postId, {
+      title: v?.title || p.title,
+      ...(o.template ? { template: o.template } : {}),
+      ...(v ? {} : { music: MUSIC }),
+      renderState: "rendering",
+      renderSteps: STEPS,
+      info: { ...infoOf(v), jobId: null, progress: 0, error: null },
+    });
+    await audit(s, ctx, "video.render", `Started a video for “${p.title}”`, { type: "post", id: postId }, o.via);
+    return p.title;
+  });
+  let job: Awaited<ReturnType<typeof startJob>>;
+  try {
+    job = await startJob(deps.ai, ref, "video.render", { postId, plan: o.plan, ...(o.template ? { template: o.template } : {}), via: o.via, ...(o.notify ? { notifyMemberId: ctx.member.id } : {}) }, postId);
+  } catch (e) {
+    await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+      const v = await automationRepo.video(s, postId);
+      await automationRepo.upsertVideo(s, postId, { renderState: "failed", info: { ...infoOf(v), jobId: null, error: "The video couldn't start. Try again." } });
+    });
+    throw e;
+  }
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const p = await found(s, postId);
+    let row = await automationRepo.video(s, postId);
+    // the job id goes on the project unless the job already got there (or finished)
+    if (row && row.renderState === "rendering" && !infoOf(row).jobId && job.status !== "done" && job.status !== "failed") row = await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(row), jobId: job.id } });
+    return toProject(deps, ctx.workspaceId, { id: p.id, title: p.title || title }, row);
+  });
+}
+
+/** The products a video shows: the post's product (and its campaign's), or the first products not out of stock. */
+async function planItems(s: ScopedTx, p: { productId: string | null; campaignId: string | null }) {
+  const camp = p.campaignId ? await campaignsRepo.get(s, p.campaignId) : null;
+  const all = await productsRepo.list(s);
+  const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
+  return (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+}
+
+/** Scenes from the post's product (and its campaign's), or the first products not out of stock, for a template.
+ *  (A8) With the engine: the storyboard (the AI, or the simple one) and the render run as one job. */
+export async function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, template: string): Promise<VideoProject> {
   if (!TEMPLATES.some((t) => t.key === template)) throw new HttpError("invalid", "Pick one of the templates.", { template: "unknown" });
+  if (engineOn(deps)) return startRender(deps, ctx, postId, { plan: true, template, via: "web" });
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const p = await found(s, postId);
-    const camp = p.campaignId ? await campaignsRepo.get(s, p.campaignId) : null;
-    const all = await productsRepo.list(s);
-    const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
-    const products = (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+    const products = await planItems(s, p);
     const items = products.map((x) => ({ productId: x.id, name: x.name, price: x.priceKnown && x.price !== null ? formatMoney(x.price, h.ws.region) : null }));
-    const current = toProject(p, await automationRepo.video(s, postId));
+    const current = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
     const scenes = planScenes(template, items, p.title, current.lengthSec);
     const row = await automationRepo.upsertVideo(s, postId, { title: current.title, template, scenes, music: current.music, renderState: "done", renderSteps: STEPS });
-    return toProject(p, row);
+    return toProject(deps, ctx.workspaceId, p, row);
   });
 }
 
@@ -148,9 +234,10 @@ export type VideoPatch = Partial<Pick<VideoProject, "template" | "textStyle" | "
 export function updateVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, patch: VideoPatch): Promise<VideoProject> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const p = await found(s, postId);
-    const v = toProject(p, await automationRepo.video(s, postId));
+    const v = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
     if (patch.template !== undefined && !TEMPLATES.some((t) => t.key === patch.template)) throw new HttpError("invalid", "Pick one of the templates.", { template: "unknown" });
     if (patch.music !== undefined && !v.music.some((m) => m.title === patch.music)) throw new HttpError("invalid", "Pick one of the tracks.", { music: "unknown" });
+    if (v.render.state === "rendering" && engineOn(deps)) throw new HttpError("conflict", "The video is being made. Wait for it to finish, then change it.");
     const row = await automationRepo.upsertVideo(s, postId, {
       title: v.title,
       template: patch.template ?? v.template,
@@ -161,21 +248,35 @@ export function updateVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string
       renderState: v.render.state === "done" ? "idle" : v.render.state,
       renderSteps: v.render.steps,
     });
-    return toProject(p, row);
+    return toProject(deps, ctx.workspaceId, p, row);
   });
 }
 
-/** Render stand-in: finishes at once. Phase 4 renders in a job (credits counted in B11). */
-export function renderVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<VideoProject> {
+/** Renders the video. (A8) With the engine: a job on the worker (progress on the project and over SSE), metered and
+ *  cap-checked; without it (AI off, the demo) the stand-in finishes at once. */
+export async function renderVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, via: "web" | "telegram" = "web"): Promise<VideoProject> {
+  if (engineOn(deps)) return startRender(deps, ctx, postId, { plan: false, via });
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const p = await found(s, postId);
-    const v = toProject(p, await automationRepo.video(s, postId));
+    const v = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
     if (!v.scenes.length) throw new HttpError("invalid", "Make the video first.");
-    return toProject(p, await automationRepo.upsertVideo(s, postId, { title: v.title, template: v.template, renderState: "done", renderSteps: v.render.steps }));
+    return toProject(deps, ctx.workspaceId, p, await automationRepo.upsertVideo(s, postId, { title: v.title, template: v.template, renderState: "done", renderSteps: v.render.steps }));
   });
 }
 
-/** Puts the finished video on the post: a reel, on the platforms that take reels. */
+/** (A8) Telegram's "New video": renders again (the storyboard first when there is none), and the result goes to the
+ *  person's chat. Null when the engine is off (the app's studio link instead). */
+export async function newVideoFromTelegram(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<VideoProject | null> {
+  if (!engineOn(deps)) return null;
+  const has = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    await found(s, postId);
+    return ((((await automationRepo.video(s, postId))?.scenes ?? []) as VideoScene[]).length) > 0;
+  });
+  return startRender(deps, ctx, postId, has ? { plan: false, via: "telegram", notify: true } : { plan: true, template: TEMPLATES[0].key, via: "telegram", notify: true });
+}
+
+/** Puts the finished video on the post: a reel, on the platforms that take reels. (A8) With the engine the rendered
+ *  MP4 becomes the post's media (publishing sends it), and the gate runs again with the video's checks. */
 export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<ContentItem> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
@@ -183,6 +284,11 @@ export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
     const v = await automationRepo.video(s, postId);
     if (!v || !(v.scenes as VideoScene[]).length) throw new HttpError("invalid", "Make the video first.");
     if (LOCKED_STATUSES.includes(p.status as PostStatus)) throw new HttpError("conflict", refusal(p.status as PostStatus, "save"));
+    const out = engineOn(deps) ? infoOf(v).output : null;
+    if (engineOn(deps)) {
+      if (v.renderState === "rendering") throw new HttpError("conflict", "The video is still being made.");
+      if (!out || v.renderState !== "done" || v.outputMediaId !== out.mediaId) throw new HttpError("invalid", "Render the video first.");
+    }
     const reels = (id: string) => registry.manifest(id as PlatformId).formats.includes("reel");
     let keep = p.versions.filter((x) => reels(x.platform));
     if (!keep.length) {
@@ -190,8 +296,17 @@ export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
       keep = registry.enabled().filter((m) => m.formats.includes("reel")).map((m, position) => ({ ...p.versions[0], workspaceId: s.workspaceId, postId, platform: m.id, position, captions: base, hashtags: [], ratio: "" }));
     }
     await postsRepo.setVersions(s, postId, keep.map((x) => ({ platform: x.platform, captions: x.captions as Record<string, string>, hashtags: x.hashtags, ratio: x.ratio })));
+    if (out) await postsRepo.setMedia(s, postId, [out.mediaId]);
     await postsRepo.update(s, postId, { hasVideo: true, format: "reel" });
     await audit(s, ctx, "post.video_added", `Added a video to “${p.title}”`, { type: "post", id: postId });
+    if (out) {
+      // the post was checked before: the gate runs again with the video's lines (its frame check and each platform's limits)
+      const q = (await postsRepo.latestQuality(s, [postId])).get(postId);
+      if (q) {
+        const rule = await ruleGate(s, postId);
+        await storeGate(s, postId, h.now, rule, (q.review as PostReview | null) ?? null, { blocking: !!q.blocking && hardFailures(rule).length > 0 });
+      }
+    }
     return one(h, await found(s, postId));
   });
 }

@@ -6,6 +6,8 @@
 export type InlineButton = { text: string; callback_data: string } | { text: string; url: string };
 
 export type Photo = { bytes: Buffer; mime: string; name: string };
+/** (A8) A video file (the Bot API takes uploads up to 50 MB; bigger ones go as their cover and a link). */
+export type Video = { bytes: Buffer; mime: string; name: string; width?: number; height?: number; seconds?: number };
 
 export type SendInput = {
   chatId: number;
@@ -16,6 +18,8 @@ export type SendInput = {
   silent?: boolean;
   /** Sent as a photo with `text` as its caption (Telegram allows 1,024 characters there). */
   photo?: Photo;
+  /** (A8) Sent as a video with `text` as its caption (wins over `photo`). */
+  video?: Video;
 };
 
 export interface BotClient {
@@ -96,6 +100,20 @@ export class HttpBotClient implements BotClient {
 
   async send(m: SendInput) {
     const markup = m.buttons?.length ? { inline_keyboard: m.buttons } : undefined;
+    if (m.video) {
+      const form = new FormData();
+      form.set("chat_id", String(m.chatId));
+      form.set("caption", cut(m.text, CAPTION_MAX));
+      if (markup) form.set("reply_markup", JSON.stringify(markup));
+      if (m.silent) form.set("disable_notification", "true");
+      form.set("supports_streaming", "true");
+      if (m.video.width) form.set("width", String(m.video.width));
+      if (m.video.height) form.set("height", String(m.video.height));
+      if (m.video.seconds) form.set("duration", String(Math.round(m.video.seconds)));
+      form.set("video", new Blob([new Uint8Array(m.video.bytes)], { type: m.video.mime }), m.video.name);
+      const r = await this.call<{ message_id: number }>("sendVideo", form);
+      return { messageId: r.message_id };
+    }
     if (m.photo) {
       const form = new FormData();
       form.set("chat_id", String(m.chatId));

@@ -1,0 +1,540 @@
+/* The video engine (A8, specs/ai/architecture.md §22). One function renders a post's video from its storyboard, the
+   same way for the studio ("Render"), the storyboard job ("Make video") and Telegram ("New video"):
+
+     1. plates: per scene, the product's cut-out on one library scene (cropped differently per scene), or the whole
+        photo framed, or a brand card when there is no product photo; the A7 composer places it, nothing redraws it
+     2. music: a library track for the mood, cut to length with fades and ducking under the scene words
+     3. the renderer: Remotion (our templates, headless Chrome) or the FFmpeg-only renderer when Remotion is off or
+        fails; the camera only moves over the plates; words go in their own zones, never over the product
+     4. the frame check: sampled frames against the plates' product pixels moved by the same camera; a Remotion video
+        that fails it is made again with FFmpeg; still failing → the gate fails it
+     5. probe, platform checks (length, shape, size per platform from the registry), the cover, subtitles (WebVTT)
+
+   Renders run one at a time per process (the worker's render lock); each is metered (task video.render: the licence's
+   price per render + render time at the CPU price) and cap-checked like every AI call. */
+import { uuidv7, type VideoConfig } from "@contentbee/config";
+import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { composeCard, composeFramed, composeScene, photoForCutout, type Composed, type ObjectStore } from "@contentbee/media";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { formatMoney } from "@contentbee/shared/rules/format";
+import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type SceneBrief } from "@contentbee/shared/rules/images";
+import { storageKeys } from "@contentbee/shared/rules/media";
+import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
+import {
+  cameraMove, checkMoment, clockText, lengthLimits, pickTrack, VIDEO_LENGTH, PLATE_SCALE, plateProduct, subtitleOf, templateOf, timeline, toVtt, VIDEO_FPS, VIDEO_ZONES, videoChecks, videoLabel, videoRatios,
+  type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
+} from "@contentbee/shared/rules/video";
+import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
+import {
+  checkVideo, coverFrom, FakeRenderer, FfmpegRenderer, frameJpeg, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
+  type FrameProbe, type RenderInput, type RenderScene, type Track, type VideoRenderer,
+} from "@contentbee/video";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
+import { loadBrain } from "./brain";
+import { ensurePhotoCutout, styleFor, type ImageEngine } from "./images";
+import type { Runner } from "./run";
+import type { CallRef, Meter } from "./meter";
+import { AiError, NO_USAGE } from "./types";
+
+export type FrameChecker = (mp4: Buffer, probes: FrameProbe[], frame: { width: number; height: number }) => Promise<VideoCheck>;
+
+export type VideoEngine = {
+  /** The main renderer (Remotion in production). */
+  renderer: VideoRenderer;
+  /** The FFmpeg-only renderer when the main one fails or changes the product (null: none). */
+  fallback: VideoRenderer | null;
+  /** Why the main renderer isn't Remotion (VIDEO_RENDERER=ffmpeg): the label says so. */
+  off: boolean;
+  music: Track[];
+  store: ObjectStore;
+  check: FrameChecker;
+  /** What a render costs: the renderer's licence per render, and the CPU time per hour (US dollars). */
+  prices: { renderUsd: number; cpuUsdPerHour: number };
+  /** The long side of the video (1920 for 1080×1920). */
+  long: number;
+};
+
+/** The engine from config (null when videos are off). The fake renderer is for tests and the e2e server. */
+export function createVideoEngine(cfg: VideoConfig, store: ObjectStore, env: Record<string, string | undefined> = process.env): VideoEngine | null {
+  if (cfg.renderer === "off") return null;
+  if (cfg.ffmpegPath) env.FFMPEG_PATH = cfg.ffmpegPath;
+  const ffmpeg = new FfmpegRenderer();
+  const music = cfg.musicDir ? loadMusicLibrary(cfg.musicDir) : [];
+  const prices = { renderUsd: cfg.renderPriceUsd, cpuUsdPerHour: cfg.cpuPriceUsdPerHour };
+  if (cfg.renderer === "fake") return fakeVideoEngine(store, { music });
+  if (cfg.renderer === "ffmpeg") return { renderer: ffmpeg, fallback: null, off: true, music, store, check: checkVideo, prices, long: 1920 };
+  return { renderer: new RemotionRenderer({ concurrency: cfg.concurrency, ...(cfg.bundleDir ? { bundleDir: cfg.bundleDir } : {}) }), fallback: ffmpeg, off: false, music, store, check: checkVideo, prices, long: 1920 };
+}
+
+/** A scene's words without a trailing " · <price>" (the renderer shows the price on its own label). */
+export function withoutPrice(text: string, price: string | null): string {
+  if (!price) return text;
+  const t = text.trim();
+  return t.endsWith(price) ? t.slice(0, -price.length).replace(/[\s·\-–—:|,]+$/u, "").trim() || t : t;
+}
+
+/** Tests and the e2e server: the fake renderer (a tiny real MP4), a check that says it wasn't run, no music unless given,
+ *  and a small frame (360×640; plates are composed at 1.25× that) so tests stay quick. */
+export function fakeVideoEngine(store: ObjectStore, o: { renderer?: VideoRenderer; fallback?: VideoRenderer | null; music?: Track[]; check?: FrameChecker; off?: boolean; long?: number } = {}): VideoEngine & { fake: FakeRenderer | null } {
+  const renderer = o.renderer ?? new FakeRenderer("fake");
+  return {
+    renderer,
+    fallback: o.fallback === undefined ? null : o.fallback,
+    off: o.off ?? false,
+    music: o.music ?? [],
+    store,
+    check: o.check ?? (async (_mp4, probes) => ({ status: "skip", mean: 0, p99: 0, pixels: 0, frames: 0, note: probes.length ? "Not checked (test renderer)." : "No product area to check." })),
+    prices: { renderUsd: 0, cpuUsdPerHour: 0.05 },
+    long: o.long ?? 640,
+    fake: renderer instanceof FakeRenderer ? renderer : null,
+  };
+}
+
+/** A problem a person can fix (shown as it is). */
+export class VideoError extends Error {
+  constructor(message: string, readonly code: "gone" | "locked" | "empty" = "empty") {
+    super(message);
+    this.name = "VideoError";
+  }
+}
+
+export type VideoRuntime = { meter: Meter; images: ImageEngine; videos: VideoEngine; db: Parameters<typeof withWorkspace>[0]; clock: { now(): Date } };
+
+/* ---------- the render lock: one render at a time per process (renders are CPU- and memory-heavy) ---------- */
+
+let tail: Promise<unknown> = Promise.resolve();
+/** Runs `fn` after every render started before it. */
+export function underRenderLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = tail.then(fn, fn);
+  tail = run.catch(() => {});
+  return run;
+}
+
+/* ---------- loading ---------- */
+
+type Product = { id: string; name: string; price: number | null; photo: { id: string; key: string; choice: "cutout" | "framed" | null } | null };
+
+type Loaded = {
+  title: string;
+  status: PostStatus;
+  platforms: PlatformId[];
+  date: string;
+  scenes: VideoScene[];
+  template: string;
+  textStyle: VideoTextStyle;
+  subtitles: boolean;
+  selectedTrack: string | null;
+  info: VideoInfo;
+  outputMediaId: string | null;
+  ws: { name: string; initials: string; color: string; category: string; country: string; market: string | null; currency: string; locale: string; lang: string; logo: LogoPlace };
+  colors: string[];
+  logoKey: string | null;
+  products: Map<string, Product>;
+  usedMediaIds: Set<string>;
+};
+
+/** What `video_projects.info` holds. */
+export type VideoInfo = { jobId?: string | null; progress?: number; output?: VideoOutput | null; error?: string | null; storyboard?: StoryboardInfo | null; attempt?: number; lastTrack?: string | null };
+export const infoOf = (row: { info: unknown } | null | undefined): VideoInfo => ((row?.info ?? {}) as VideoInfo) || {};
+
+/** The platforms a post's video is for: its versions that take reels, else every enabled one that does. */
+export function videoPlatforms(versions: { platform: string }[]): PlatformId[] {
+  const reels = (id: string) => {
+    try {
+      return registry.manifest(id as PlatformId).formats.includes("reel") && !!registry.manifest(id as PlatformId).media.video;
+    } catch {
+      return false;
+    }
+  };
+  const own = versions.map((v) => v.platform).filter(reels) as PlatformId[];
+  return own.length ? own : registry.enabled().filter((m) => reels(m.id)).map((m) => m.id);
+}
+
+async function load(s: ScopedTx, postId: string): Promise<Loaded> {
+  const r = await postsRepo.get(s, postId);
+  if (!r) throw new VideoError("That post no longer exists.", "gone");
+  if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new VideoError(refusal(r.status as PostStatus, "save"), "locked");
+  const v = await automationRepo.video(s, postId);
+  const scenes = ((v?.scenes ?? []) as VideoScene[]).filter((x) => x && x.to > x.from);
+  if (!scenes.length) throw new VideoError("Make the video first.");
+  const w = await workspacesRepo.getCurrent(s);
+  const kit = await workspacesRepo.brandKit(s);
+  const lang = w?.defaultLanguage || w?.captionLanguages?.[0] || "en";
+  const colors = ((kit?.colors ?? []) as { hex: string }[]).map((c) => c.hex).filter(Boolean);
+  const products = new Map<string, Product>();
+  for (const id of [...new Set(scenes.map((x) => x.productId).filter(Boolean))]) {
+    const p = await productsRepo.get(s, id);
+    if (!p) continue;
+    const photos = ((await mediaRepo.productPhotos(s, [p.id])).get(p.id) ?? []).filter((m) => m.status === "ready" && m.kind === "image");
+    const photo = photos[0] ?? null;
+    const names = (p.names ?? {}) as Record<string, string>;
+    products.set(p.id, {
+      id: p.id,
+      name: names[lang] || p.name,
+      price: p.priceKnown === false || !(Number(p.price) > 0) ? null : Number(p.price),
+      photo: photo ? { id: photo.id, key: photo.storageKey, choice: photo.cutoutChoice === "cutout" || photo.cutoutChoice === "framed" ? photo.cutoutChoice : null } : null,
+    });
+  }
+  const logo = kit?.logoMediaId ? await mediaRepo.get(s, kit.logoMediaId) : null;
+  const music = (v?.music ?? []) as { title: string; selected?: boolean }[];
+  return {
+    title: r.title,
+    status: r.status as PostStatus,
+    platforms: videoPlatforms(r.versions),
+    date: (r.scheduledAt ?? new Date()).toISOString().slice(0, 10),
+    scenes,
+    template: v?.template || templateOf("").key,
+    textStyle: (v?.textStyle as VideoTextStyle) || "bold",
+    subtitles: !!v?.subtitles,
+    selectedTrack: music.find((m) => m.selected)?.title ?? null,
+    info: infoOf(v),
+    outputMediaId: v?.outputMediaId ?? null,
+    ws: {
+      name: w?.name ?? "",
+      initials: w?.initials || (w?.name ?? "?").slice(0, 2).toUpperCase(),
+      color: w?.color || colors[0] || "#3d5a80",
+      category: w?.category || "other",
+      country: w?.regionCountry ?? "",
+      market: w?.regionMarket ?? null,
+      currency: w?.currency ?? "USD",
+      locale: w?.locale ?? "en-US",
+      lang,
+      logo: (w?.logoOnPosts as LogoPlace) ?? "corner",
+    },
+    colors: colors.length ? colors : [w?.color || "#3d5a80"],
+    logoKey: logo && logo.status === "ready" ? logo.storageKey : null,
+    products,
+    usedMediaIds: new Set(((await postsRepo.media(s, [postId])).get(postId) ?? []).map((m) => m.id)),
+  };
+}
+
+/* ---------- plates ---------- */
+
+type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card" };
+
+const px = (f: { x: number; y: number; w: number; h: number }, W: number, H: number): Box => ({ x: Math.round(f.x * W), y: Math.round(f.y * H), w: Math.round(f.w * W), h: Math.round(f.h * H) });
+
+/** The video's size for a ratio ("9:16" → 1080×1920 with long = 1920). */
+export function videoSize(ratio: string, long = 1920): { width: number; height: number } {
+  const [a, b] = ratio.split(":").map(Number);
+  const v = a > 0 && b > 0 ? a / b : 9 / 16;
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  return v >= 1 ? { width: even(long), height: even(long / v) } : { width: even(long * v), height: even(long) };
+}
+
+/* ---------- the render ---------- */
+
+export type MakeVideoOptions = { via?: "ai" | "autopilot" | "telegram" | "web"; progress?: (pct: number) => Promise<void> };
+
+/** Renders the post's video from its storyboard, saves it on the video project and returns it. */
+export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: string, o: MakeVideoOptions = {}): Promise<VideoOutput> {
+  const progress = o.progress ?? (async () => {});
+  const store = rt.videos.store;
+  const l = await withWorkspace(rt.db, ref.workspaceId, (s) => load(s, postId));
+  const attempt = (l.info.attempt ?? 0) + 1;
+  const ratio = videoRatios(l.platforms)[0];
+  const { width: W, height: H } = videoSize(ratio, rt.videos.long);
+  const PW = Math.round((W * PLATE_SCALE) / 2) * 2, PH = Math.round((H * PLATE_SCALE) / 2) * 2;
+  const style = styleFor(l.ws.market, l.ws.lang);
+  const brandColour = l.colors[0] ?? l.ws.color;
+
+  // the cut-outs (made once per photo, cached; the owner's choice wins), then the plates
+  const cutouts = new Map<string, { png: Buffer | null; photo: Buffer | null }>();
+  for (const p of l.products.values()) {
+    if (!p.photo) {
+      cutouts.set(p.id, { png: null, photo: null });
+      continue;
+    }
+    const raw = await store.get(p.photo.key);
+    if (!raw) {
+      cutouts.set(p.id, { png: null, photo: null });
+      continue;
+    }
+    const prepared = await photoForCutout(raw);
+    let png: Buffer | null = null;
+    if (p.photo.choice !== "framed") {
+      const got = await ensurePhotoCutout(rt, ref, p.photo.id, { make: true }).catch(() => null);
+      if (got?.cutout && cutoutUse(got.choice, got.cutout.edges).use === "cutout") {
+        const row = await withWorkspace(rt.db, ref.workspaceId, (s) => mediaRepo.get(s, got.cutout!.mediaId));
+        png = row ? await store.get(row.storageKey) : null;
+      }
+    }
+    cutouts.set(p.id, { png, photo: prepared.jpeg });
+  }
+  await progress(15);
+
+  // one library scene for the whole video, cropped differently per scene
+  const productBox = px(plateProduct(), PW, PH);
+  const layout = { product: productBox, headline: null, price: null, logo: null, horizon: (productBox.y + productBox.h) / PH };
+  const none = { headline: null, price: null, logo: null };
+  const recent = await withWorkspace(rt.db, ref.workspaceId, (s) => postsRepo.recentImageScenes(s, 20)).then((rows) => rows.map((x) => x.sceneId)).catch(() => [] as string[]);
+  const brief: SceneBrief = { category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), standing: true, floor: true };
+  const needsScene = [...cutouts.values()].some((c) => c.photo);
+  const sc = needsScene ? await rt.images.library.scene(brief, { width: PW, height: PH }, { exclude: recent, horizon: layout.horizon }) : null;
+  const lightX = sc?.light === "left" ? 0.2 : sc?.light === "right" ? 0.8 : sc?.light === "top" ? 0.5 : undefined;
+  const plates: Plate[] = [];
+  for (const [i, scene] of l.scenes.entries()) {
+    const got = cutouts.get(scene.productId);
+    const place = sc && (sc.provider !== "library" || sc.id.startsWith("file:")) ? { surface: sc.surface ?? null, seed: hashSeed(`${postId}:${attempt}:${i}`) } : undefined;
+    if (got?.png && sc) {
+      const c = await composeScene({ scene: sc.png, width: PW, height: PH, cutout: got.png, layout, overlays: none, brand: brandColour, ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}) });
+      if (c.exact) {
+        plates.push({ scene, c, kind: "scene" });
+        continue;
+      }
+    }
+    if (got?.photo && sc) {
+      plates.push({ scene, c: await composeFramed({ scene: sc.png, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour, ...(place ? { place } : {}) }), kind: "framed" });
+      continue;
+    }
+    plates.push({ scene, c: await composeCard({ width: PW, height: PH, colors: l.colors, layout, overlays: none, brand: brandColour }), kind: "card" });
+  }
+  const kind: VideoOutput["kind"] = plates.every((p) => p.kind === "card") ? "card" : plates.some((p) => p.kind === "framed") ? "framed" : "scene";
+  await progress(30);
+
+  // the music: the person's pick, else a track for the storyboard's mood (not the last one used)
+  const mood = l.info.storyboard?.mood ?? templateOf(l.template).mood;
+  const track = rt.videos.music.find((t) => t.title === l.selectedTrack) ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), l.info.lastTrack ?? null);
+  const { clips, total } = timeline(l.scenes);
+  let music: Buffer | null = null;
+  if (track) {
+    const len = await trackSeconds(track).catch(() => 0);
+    const offset = len > total + 4 ? Math.min(len - total - 1, (hashSeed(`${postId}:${attempt}:music`) % 20)) : 0;
+    music = await prepareMusic(track.file, total, clips.map((c) => c.start), offset).catch(() => null);
+  }
+  await progress(35);
+
+  // the renderer's input: plates, camera moves, words, brand
+  const logoPng = l.ws.logo !== "never" && l.logoKey ? await store.get(l.logoKey) : null;
+  const priceText = (id: string) => {
+    const p = l.products.get(id);
+    return p?.price != null ? formatMoney(p.price, { currency: l.ws.currency, locale: l.ws.locale }) : null;
+  };
+  const probes: FrameProbe[] = [];
+  const scenes: RenderScene[] = clips.map((c, i) => {
+    const p = plates[i];
+    const move = cameraMove(c.motion);
+    if (p.c.product && p.c.reference) {
+      const m = checkMoment(c, move, VIDEO_FPS);
+      probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 } });
+    }
+    return {
+      plate: p.c.jpeg,
+      plateWidth: PW,
+      plateHeight: PH,
+      start: c.start,
+      end: c.end,
+      enter: c.enter,
+      out: c.out,
+      transition: c.transition,
+      motion: c.motion,
+      move,
+      // the price has its own label: a line that already ends with it (the simple storyboard's "Name · $24") drops it
+      text: withoutPrice(p.scene.text, p.scene.price ? priceText(p.scene.productId) : null),
+      sub: l.subtitles ? subtitleOf(p.scene) : "",
+      price: p.scene.price ? priceText(p.scene.productId) : null,
+    };
+  });
+  const input: RenderInput = {
+    width: W,
+    height: H,
+    fps: VIDEO_FPS,
+    seconds: total,
+    scenes,
+    brand: { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl },
+    textStyle: l.textStyle,
+    subtitles: l.subtitles,
+    template: templateOf(l.template).key,
+    music,
+    zones: VIDEO_ZONES as unknown as RenderInput["zones"],
+  };
+
+  // render (metered, one at a time), check, and fall back
+  const result = await underRenderLock(async () => {
+    const engine = rt.videos;
+    const estimate = Math.round((engine.prices.renderUsd + (10 / 60) * engine.prices.cpuUsdPerHour) * 1e6);
+    const reservation = await rt.meter.reserve(ref, "video.render", engine.renderer.name, engine.renderer.name, Math.max(1, estimate));
+    let renderMs = 0;
+    try {
+      const onProgress = (share: number) => void progress(Math.round(35 + share * 45)).catch(() => {});
+      const run = async (r: VideoRenderer) => {
+        const t0 = Date.now();
+        try {
+          return await r.render(input, onProgress);
+        } finally {
+          renderMs += Date.now() - t0;
+        }
+      };
+      let fallback: VideoFallback | null = engine.off ? "remotion_off" : null;
+      let used: VideoRenderer = engine.renderer;
+      let out;
+      try {
+        out = await run(engine.renderer);
+      } catch (e) {
+        if (!(e instanceof RenderError) || !engine.fallback) throw e;
+        fallback = "remotion_failed";
+        used = engine.fallback;
+        out = await run(engine.fallback);
+      }
+      await progress(85);
+      let check = await engine.check(out.mp4, probes, { width: W, height: H });
+      if (check.status === "fail" && engine.fallback && used !== engine.fallback) {
+        // the main renderer changed the product's look: never use it; the simple renderer instead
+        fallback = "check_failed";
+        used = engine.fallback;
+        out = await run(engine.fallback);
+        check = await engine.check(out.mp4, probes, { width: W, height: H });
+      }
+      const costMicros = Math.ceil((engine.prices.renderUsd + (renderMs / 3_600_000) * engine.prices.cpuUsdPerHour) * 1e6);
+      await rt.meter.record(ref, reservation, used.name, { ...NO_USAGE, renders: 1, costMicros });
+      return { out, check, fallback, renderer: used.name as RendererName, renderMs, costMicros };
+    } catch (e) {
+      await rt.meter.release(ref, reservation).catch(() => {});
+      if (e instanceof RenderError) throw new AiError("unavailable", "The video couldn't be made right now. Try again in a minute.", { retryable: true, detail: e.message.slice(0, 200) });
+      throw e;
+    }
+  });
+  await progress(90);
+
+  // what the file really is (a real renderer's output is probed), the cover and the platform checks
+  let facts = { seconds: result.out.seconds, width: result.out.width, height: result.out.height };
+  let cover: Buffer;
+  if (result.out.fake) {
+    cover = await coverFrom(plates[0].c.jpeg, W, H);
+  } else {
+    const dir = await mkdtemp(join(tmpdir(), "cb-vid-"));
+    try {
+      const f = join(dir, "v.mp4");
+      await writeFile(f, result.out.mp4);
+      const info = await probe(f);
+      facts = { seconds: info.seconds || facts.seconds, width: info.width || facts.width, height: info.height || facts.height };
+      const at = clips[Math.min(1, clips.length - 1)]?.check ?? Math.min(1, total / 2);
+      cover = await frameJpeg(f, at, W, H);
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  const bytes = result.out.mp4.length;
+  const checks = videoChecks(l.platforms, { ...facts, bytes });
+  const videoId = uuidv7(), coverId = uuidv7();
+  const videoKey = storageKeys.media(ref.workspaceId, videoId, "mp4");
+  const coverKey = storageKeys.media(ref.workspaceId, coverId, "jpg");
+  await store.put(videoKey, result.out.mp4, "video/mp4");
+  await store.put(coverKey, cover, "image/jpeg");
+  const storyboard = l.info.storyboard ?? null;
+  const output: VideoOutput = {
+    mediaId: videoId,
+    coverMediaId: coverId,
+    seconds: Math.round(facts.seconds * 100) / 100,
+    width: facts.width,
+    height: facts.height,
+    bytes,
+    renderer: result.renderer,
+    fallback: result.fallback,
+    check: result.check,
+    checks,
+    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check }),
+    track: track?.title ?? null,
+    kind,
+    renderMs: result.renderMs,
+    at: rt.clock.now().toISOString(),
+    vtt: toVtt(l.scenes),
+  };
+  const now = rt.clock.now();
+  const gone = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    await postsRepo.lock(s, postId);
+    const r = await postsRepo.get(s, postId);
+    if (!r || LOCKED_STATUSES.includes(r.status as PostStatus)) return true;
+    const name = `${l.title || "Video"} (${ratio})`.slice(0, 200);
+    await mediaRepo.create(s, { id: videoId, kind: "video", source: "ai", purpose: "ai_video", storageKey: videoKey, name, mime: "video/mp4", bytes, width: facts.width, height: facts.height, status: "ready", createdBy: ref.memberId });
+    await mediaRepo.create(s, { id: coverId, kind: "image", source: "derived", parentId: videoId, purpose: "thumb", storageKey: coverKey, name, mime: "image/jpeg", bytes: cover.length, width: W, height: H, status: "ready", createdBy: ref.memberId });
+    // the last video goes unless the post uses it (it stays the post's media until "Use video" again)
+    const v = await automationRepo.video(s, postId);
+    const old = v?.outputMediaId ?? null;
+    const used = new Set(((await postsRepo.media(s, [postId])).get(postId) ?? []).map((m) => m.id));
+    if (old && old !== videoId && !used.has(old)) await mediaRepo.softDelete(s, old, now);
+    const info: VideoInfo = { ...infoOf(v), jobId: null, progress: 100, output, error: null, attempt, lastTrack: track?.id ?? null };
+    await automationRepo.upsertVideo(s, postId, { outputMediaId: videoId, renderState: "done", info });
+    return false;
+  });
+  if (gone) {
+    await store.delete([videoKey, coverKey]).catch(() => {});
+    throw new VideoError("This post is already out, so its video can't change.", "locked");
+  }
+  await progress(95);
+  return output;
+}
+
+/** Marks the project as rendering (with its job) or failed (with the sentence a person reads). */
+export async function setRenderState(db: VideoRuntime["db"], workspaceId: string, postId: string, patch: { state: "rendering" | "failed" | "idle"; jobId?: string | null; error?: string | null; progress?: number }): Promise<void> {
+  await withWorkspace(db, workspaceId, async (s) => {
+    const v = await automationRepo.video(s, postId);
+    if (!v) return;
+    const info: VideoInfo = { ...infoOf(v), ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}), ...(patch.error !== undefined ? { error: patch.error } : {}), ...(patch.progress !== undefined ? { progress: patch.progress } : {}) };
+    await automationRepo.upsertVideo(s, postId, { renderState: patch.state, info });
+  });
+}
+
+/** Saves the render's progress on the project (the studio reads it while the job runs). */
+export async function saveProgress(db: VideoRuntime["db"], workspaceId: string, postId: string, pct: number): Promise<void> {
+  await withWorkspace(db, workspaceId, async (s) => {
+    const v = await automationRepo.video(s, postId);
+    if (!v || v.renderState !== "rendering") return;
+    await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(v), progress: Math.max(0, Math.min(100, Math.round(pct))) } });
+  });
+}
+
+/* ---------- the storyboard (make the video) ---------- */
+
+/** The video's tracks for the studio (the library's, the chosen one selected). */
+export function musicList(tracks: Track[], selected: string | null): MusicTrack[] {
+  const pick = tracks.find((t) => t.title === selected) ? selected : (tracks[0]?.title ?? null);
+  return tracks.map((t) => ({ title: t.title, mood: t.mood[0].toUpperCase() + t.mood.slice(1), length: t.seconds ? clockText(t.seconds) : "", selected: t.title === pick }));
+}
+
+/** Writes the storyboard (the AI, or the simple one) for a template and saves the scenes, the mood and a track for it.
+ *  `llm` null: the simple storyboard ("AI is off"). */
+export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: CallRef, postId: string, template: string): Promise<Storyboard> {
+  const facts = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const r = await postsRepo.get(s, postId);
+    if (!r) throw new VideoError("That post no longer exists.", "gone");
+    if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new VideoError(refusal(r.status as PostStatus, "save"), "locked");
+    const w = await workspacesRepo.getCurrent(s);
+    const kit = await workspacesRepo.brandKit(s);
+    const lang = w?.defaultLanguage || w?.captionLanguages?.[0] || "en";
+    const region = { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" };
+    const camp = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
+    const all = await productsRepo.list(s);
+    const ids = [...new Set([r.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
+    const products = (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+    const items: StoryItem[] = products.map((x) => {
+      const names = (x.names ?? {}) as Record<string, string>;
+      const price = x.priceKnown && x.price !== null && Number(x.price) > 0 ? Number(x.price) : null;
+      return { productId: x.id, name: names[lang] || x.name, price: price != null ? formatMoney(price, region) : null, priceValue: price, description: x.description ?? "", tags: x.tags ?? [] };
+    });
+    const v = await automationRepo.video(s, postId);
+    const limits = lengthLimits(videoPlatforms(r.versions));
+    const lengthSec = Math.max(VIDEO_LENGTH.min, Math.min(VIDEO_LENGTH.max, limits.max, Math.max(limits.min, v?.lengthSec ?? VIDEO_LENGTH.target)));
+    return {
+      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "" } satisfies Omit<StoryInput, "brain">,
+      brain: rt.llm ? (await loadBrain(s)).text : undefined,
+      title: v?.title || r.title,
+    };
+  });
+  if (!facts.input.items.length) throw new VideoError("Add a product with a photo first: a video shows your products.");
+  const board = await writeStoryboard(rt.llm, ref, { ...facts.input, ...(facts.brain ? { brain: facts.brain } : {}) });
+  for (const t of rt.videos.music) await trackSeconds(t).catch(() => 0);
+  await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const v = await automationRepo.video(s, postId);
+    const info = infoOf(v);
+    const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), info.lastTrack ?? null);
+    const music = rt.videos.music.length ? musicList(rt.videos.music, track?.title ?? null) : ((v?.music ?? []) as MusicTrack[]);
+    await automationRepo.upsertVideo(s, postId, { title: facts.title, template, scenes: board.scenes, lengthSec: facts.input.lengthSec, music, info: { ...info, storyboard: board.info } });
+  });
+  return board;
+}

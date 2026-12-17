@@ -132,11 +132,11 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.rewrite({text,kind,productId,source,lang?,platform?})` | `POST /v1/posts/rewrite` | edit | answers `{text, fallback, capScope}` (`fallback` null when the AI wrote it); the text engine since A2 (checked, cached 24 h); the rule-based stand-in (`rules/studio.ts`) on any AI error or with AI off |
 | `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | (A7) 202 `AiJob` → the image engine (`image.generate`); the client follows the job, then reads the post (`image`: renders per ratio, label facts, product check); AI off: the stand-in's next drawing as a finished job; not an edit (no version bump); 20/min |
 | `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
-| `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |
-| `video.make(postId, template)` | `POST /v1/posts/:id/video/make` | edit | |
-| `video.update(postId, patch)` / `setTextStyle` | `PATCH /v1/posts/:id/video` | edit | |
-| `video.render(postId)` | `POST /v1/posts/:id/video/render` | edit | B6: synchronous stand-in (done at once); Phase 4 → `202`, progress by SSE; `plan_limit` when out of video credits (B11) |
-| `video.use(postId)` | `POST /v1/posts/:id/video/use` | edit | the post becomes a reel on the platforms whose manifest takes reels |
+| `video.get(postId?)` | `GET /v1/posts/:id/video` | any | (A8) `render` carries `jobId` and `progress` while rendering, `output` (`VideoOutput` with `src` and `coverSrc` = `?v=thumb`) when done, `error` when failed; `storyboard` says how the scenes were written; with a music library the tracks are the library's |
+| `video.make(postId, template)` | `POST /v1/posts/:id/video/make` | edit | B6 stand-in: scenes at once. (A8, video engine on) the storyboard and the render as one `video.render` job: answers the project with `render.state: "rendering"` + `jobId`; `invalid` without a product, `conflict` while a render runs or for a published post, `plan_limit` when the workspace's AI budget is used up (nothing is reserved; the job reserves the render's cost) |
+| `video.update(postId, patch)` / `setTextStyle` | `PATCH /v1/posts/:id/video` | edit | `conflict` while the engine renders |
+| `video.render(postId)` | `POST /v1/posts/:id/video/render` | edit | B6: synchronous stand-in (done at once). (A8) a `video.render` job of the saved scenes (200 with the project "rendering"; progress on the project and by SSE `ai.progress`/`ai.done`/`ai.failed`); `conflict`, `plan_limit` as for make; B11 adds video credits |
+| `video.use(postId)` | `POST /v1/posts/:id/video/use` | edit | the post becomes a reel on the platforms whose manifest takes reels; (A8) with the engine it needs a finished video, the MP4 becomes the post's media and the gate runs again with the video's lines |
 | `clock.now()` | `GET /v1/clock` | any | `{iso, wall}`: server time and its wall time in the workspace zone (pinned in dev/e2e) |
 
 ### 2.6 Approvals and automation (B6)

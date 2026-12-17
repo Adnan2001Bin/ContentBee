@@ -326,6 +326,9 @@ export function studioStart(
 }
 
 /** The first photo's pixels, when the upload recorded them. */
+/** (A8) The engine's video when the post uses it (it is the post's media), else null. */
+export const videoInUse = (p: { media?: { id: string }[]; video?: ContentItem["video"] }) => (p.video && p.media?.some((m) => m.id === p.video!.mediaId) ? p.video : null);
+
 export const photoOf = (media?: { width?: number; height?: number }[]) => {
   const m = media?.[0];
   return m?.width && m.height ? { width: m.width, height: m.height } : null;
@@ -333,7 +336,7 @@ export const photoOf = (media?: { width?: number; height?: number }[]) => {
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"] },
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"] },
   ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
@@ -341,7 +344,7 @@ export function gateFor(
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null) });
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p) });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }

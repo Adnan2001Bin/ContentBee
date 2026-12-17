@@ -119,12 +119,13 @@ test.describe("business brain", () => {
     await expect(check.getByText("How images show this photo").first()).toBeVisible();
     await check.getByRole("button", { name: "See the cut-out" }).click();
     await expect(check.getByText("Is this only your product?")).toBeVisible();
-    await expect(check.getByRole("radio", { name: "Use the cut-out" })).toBeChecked();
-    await check.getByRole("radio", { name: "Show this photo framed" }).check();
+    // (A8: A7 follow-up) plain yes/no answers under the shown cut-out
+    await expect(check.getByRole("radio", { name: "Yes, only my product" })).toBeChecked();
+    await check.getByRole("radio", { name: "No, show my whole photo" }).check();
     await expect(page.getByText("Images show this photo framed")).toBeVisible();
     await expect(check.getByTestId("cutout-note")).toHaveText("You chose to show this photo framed in images.");
     await check.getByRole("button", { name: "Let the edge check decide" }).click();
-    await expect(check.getByRole("radio", { name: "Use the cut-out" })).toBeChecked();
+    await expect(check.getByRole("radio", { name: "Yes, only my product" })).toBeChecked();
   });
 
   test("products: filters, out-of-stock note and table view", async ({ page }) => {

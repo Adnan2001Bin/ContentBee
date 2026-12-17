@@ -92,6 +92,19 @@ describe("HttpBotClient", () => {
     expect(form.get("photo")).toBeInstanceOf(Blob);
   });
 
+  it("(A8) sends a video as multipart (streamable, with its size and length) and a video wins over a photo", async () => {
+    const fetch = vi.fn(async (..._a: unknown[]) => ok({ message_id: 2 }));
+    const c = new HttpBotClient(TOKEN, { fetch: fetch as unknown as typeof globalThis.fetch });
+    await c.send({ chatId: 7, text: "Your video", video: { bytes: Buffer.from([0, 0, 0, 24]), mime: "video/mp4", name: "v.mp4", width: 1080, height: 1920, seconds: 15 }, photo: { bytes: Buffer.from([1]), mime: "image/jpeg", name: "c.jpg" } });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/sendVideo$/);
+    const form = init.body as FormData;
+    expect(form.get("video")).toBeInstanceOf(Blob);
+    expect(form.get("photo")).toBeNull();
+    expect([form.get("supports_streaming"), form.get("width"), form.get("height"), form.get("duration")]).toEqual(["true", "1080", "1920", "15"]);
+    expect(form.get("caption")).toBe("Your video");
+  });
+
   it("retries a 429 once after retry_after; a 403 is 'blocked'", async () => {
     const sleep = vi.fn(async () => {});
     const fetch = vi.fn().mockResolvedValueOnce(fail(429, "Too Many Requests", 2)).mockResolvedValueOnce(ok({ message_id: 5 }));

@@ -17,6 +17,7 @@ import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, ImageError, 
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
+import type { VideoOutput } from "@contentbee/shared/rules/video";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -65,13 +66,20 @@ export async function slots(h: Here): Promise<{ scheduledAt: WallTime }[]> {
 
 async function views(h: Here, rows: PostRow[]): Promise<ContentItem[]> {
   const ids = rows.map((r) => r.id);
-  const [media, quality, metrics] = await Promise.all([postsRepo.media(h.s, ids), postsRepo.latestQuality(h.s, ids), postsRepo.latestMetrics(h.s, ids)]);
-  return rows.map((r) => toItem(h, r, media.get(r.id) ?? [], quality.get(r.id), metrics.get(r.id)));
+  const [media, quality, metrics, videos] = await Promise.all([postsRepo.media(h.s, ids), postsRepo.latestQuality(h.s, ids), postsRepo.latestMetrics(h.s, ids), automationRepo.videos(h.s, rows.filter((r) => r.hasVideo).map((r) => r.id))]);
+  return rows.map((r) => toItem(h, r, media.get(r.id) ?? [], quality.get(r.id), metrics.get(r.id), videoOf(r.workspaceId, videos.get(r.id), media.get(r.id) ?? [])));
 }
 export const one = async (h: Here, r: PostRow) => (await views(h, [r]))[0];
 
 /** Versions saved in the studio have a ratio; the rest are built from the captions by the editor (versionFor). */
-function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.QualityRunRow | undefined, m: postsRepo.MetricsRow | undefined): ContentItem {
+/** (A8) The engine's video when it is the post's media (after "Use video"), with its file addresses. */
+function videoOf(ws: string, row: automationRepo.VideoRow | undefined, media: mediaRepo.MediaRow[]): VideoOutput | null {
+  const out = (row?.info as { output?: VideoOutput | null } | null)?.output;
+  if (!out || !media.some((m) => m.id === out.mediaId)) return null;
+  return { ...out, src: fileUrl(ws, out.mediaId), coverSrc: fileUrl(ws, out.mediaId, true) };
+}
+
+function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.QualityRunRow | undefined, m: postsRepo.MetricsRow | undefined, video: VideoOutput | null = null): ContentItem {
   const platforms = r.versions.map((v) => v.platform as PlatformId);
   const edited = r.versions.filter((v) => v.ratio);
   const issues = q?.blocking ? (q.checks as (QualityCheck & { issue?: string })[]).filter((c) => c.status === "fail").map((c) => c.issue ?? c.label) : [];
@@ -104,6 +112,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(r.giveaway ? { giveaway: r.giveaway as Giveaway } : {}),
     ...(r.plan ? { plan: r.plan as PostPlan } : {}),
     ...(r.image ? { image: withSrc(r.workspaceId, r.image as PostImage) } : {}),
+    ...(video ? { video } : {}),
   };
 }
 

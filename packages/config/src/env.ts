@@ -91,6 +91,21 @@ const EnvSchema = z.object({
   AI_SCENE_PRICE_USD: z.coerce.number().min(0).max(10).default(0.04),
   /** A folder of scene images with a scenes.json (added to the procedural scenes). */
   SCENE_LIBRARY_DIR: z.string().min(1).optional(),
+  /** (A8) Video rendering: remotion (our templates in headless Chrome on the worker; FFmpeg stands in when it fails),
+   *  ffmpeg (the simple FFmpeg-only renderer), fake (tests, dev; refused in production) or off (no videos). */
+  VIDEO_RENDERER: z.enum(["remotion", "ffmpeg", "fake", "off"]).default("remotion"),
+  /** Frames Remotion renders at once (Chrome tabs); keep low on small machines. */
+  VIDEO_RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+  /** A Remotion bundle made at build time (the worker image); unset: bundled on first use. */
+  REMOTION_BUNDLE_DIR: z.string().min(1).optional(),
+  /** The FFmpeg binary; unset: the ffmpeg-static package in development, else `ffmpeg` on the PATH. */
+  FFMPEG_PATH: z.string().min(1).optional(),
+  /** A folder of music tracks with a tracks.json ({file, mood, title}); unset: videos have no music. */
+  MUSIC_LIBRARY_DIR: z.string().min(1).optional(),
+  /** What one render costs us: the renderer's licence per render (Remotion free for up to 3 people: 0), plus the
+   *  worker's CPU time at this hourly price. Recorded in ai_usage (task video.render). */
+  VIDEO_RENDER_PRICE_USD: z.coerce.number().min(0).max(10).default(0),
+  VIDEO_CPU_PRICE_USD_PER_HOUR: z.coerce.number().min(0).max(100).default(0.05),
 
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
@@ -144,6 +159,18 @@ export type AiConfig = {
   researchAutorun: boolean;
   /** (A7) The image engine's services (keys never logged). Missing: the library and no cut-out service. */
   images?: ImagesConfig;
+  /** (A8) The video engine. Missing: no videos (the studio keeps the stand-in). */
+  video?: VideoConfig;
+};
+
+export type VideoConfig = {
+  renderer: "remotion" | "ffmpeg" | "fake" | "off";
+  concurrency: number;
+  bundleDir?: string;
+  ffmpegPath?: string;
+  musicDir?: string;
+  renderPriceUsd: number;
+  cpuPriceUsdPerHour: number;
 };
 
 export type ImagesConfig = {
@@ -216,6 +243,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   const cutout = e.CUTOUT_PROVIDER ?? (e.CUTOUT_API_KEY ? "photoroom" : "off");
   if (cutout === "photoroom" && !e.CUTOUT_API_KEY) throw new ConfigError(["CUTOUT_API_KEY: required when CUTOUT_PROVIDER=photoroom"]);
   if (e.NODE_ENV === "production" && cutout === "fake") throw new ConfigError(["CUTOUT_PROVIDER: fake is refused when NODE_ENV=production"]);
+  if (e.NODE_ENV === "production" && e.VIDEO_RENDERER === "fake") throw new ConfigError(["VIDEO_RENDERER: fake is refused when NODE_ENV=production"]);
   if (e.SCENE_PROVIDER === "openai" && !e.OPENAI_API_KEY) throw new ConfigError(["OPENAI_API_KEY: required when SCENE_PROVIDER=openai"]);
   const images: ImagesConfig = {
     cutout: { provider: cutout, ...(cutout === "photoroom" ? { apiKey: e.CUTOUT_API_KEY } : {}), priceUsd: e.CUTOUT_PRICE_USD },
@@ -230,6 +258,15 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
     images,
+    video: {
+      renderer: e.VIDEO_RENDERER,
+      concurrency: e.VIDEO_RENDER_CONCURRENCY,
+      ...(e.REMOTION_BUNDLE_DIR ? { bundleDir: e.REMOTION_BUNDLE_DIR } : {}),
+      ...(e.FFMPEG_PATH ? { ffmpegPath: e.FFMPEG_PATH } : {}),
+      ...(e.MUSIC_LIBRARY_DIR ? { musicDir: e.MUSIC_LIBRARY_DIR } : {}),
+      renderPriceUsd: e.VIDEO_RENDER_PRICE_USD,
+      cpuPriceUsdPerHour: e.VIDEO_CPU_PRICE_USD_PER_HOUR,
+    },
   };
   return {
     env: e.NODE_ENV,

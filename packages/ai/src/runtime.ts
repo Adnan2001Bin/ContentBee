@@ -20,6 +20,8 @@ import type { Runner } from "./run";
 import type { AiTask, LlmProvider } from "./types";
 import { safePageFetcher, type PageFetcher } from "./web";
 import type { ImageEngine } from "./images";
+import type { VideoEngine } from "./videos";
+import { fakeStoryboardAnswer } from "./agents/storyboard";
 
 export type AiRuntime = Runner & {
   db: Db;
@@ -38,13 +40,15 @@ export type AiRuntime = Runner & {
   checkPage: PageFetcher | null;
   /** (A7) The image engine (cut-out and scene services, the library, storage); null: images keep the stand-in. */
   images: ImageEngine | null;
+  /** (A8) The video engine (renderers, music library, frame check); null: videos keep the stand-in. */
+  videos: VideoEngine | null;
 };
 
-export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null; images?: ImageEngine | null };
+export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null; images?: ImageEngine | null; videos?: VideoEngine | null };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {
@@ -82,6 +86,7 @@ export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): A
     researchMaxSearches: deps.researchMaxSearches ?? 3,
     checkPage: deps.checkPage !== undefined ? deps.checkPage : safePageFetcher({ maxText: CHECK_PAGE_TEXT }),
     images: deps.images ?? null,
+    videos: deps.videos ?? null,
   };
 }
 

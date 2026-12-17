@@ -160,6 +160,15 @@ describe("AI config (A1)", () => {
     }
     expect(loadConfig({ ...valid, AI_PROVIDER: "off", ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" }).ai.provider).toBe("off");
   });
+  it("(A8) video: Remotion by default, render concurrency 1, no music without a folder; the fake refused in production", () => {
+    expect(loadConfig(valid).ai.video).toEqual({ renderer: "remotion", concurrency: 1, renderPriceUsd: 0, cpuPriceUsdPerHour: 0.05 });
+    const v = loadConfig({ ...valid, VIDEO_RENDERER: "ffmpeg", VIDEO_RENDER_CONCURRENCY: "2", MUSIC_LIBRARY_DIR: "/srv/music", REMOTION_BUNDLE_DIR: "/app/remotion", FFMPEG_PATH: "/usr/bin/ffmpeg", VIDEO_CPU_PRICE_USD_PER_HOUR: "0.1" }).ai.video!;
+    expect(v).toEqual({ renderer: "ffmpeg", concurrency: 2, musicDir: "/srv/music", bundleDir: "/app/remotion", ffmpegPath: "/usr/bin/ffmpeg", renderPriceUsd: 0, cpuPriceUsdPerHour: 0.1 });
+    expect(() => loadConfig({ ...valid, VIDEO_RENDERER: "nope" })).toThrow(/VIDEO_RENDERER/);
+    expect(() => loadConfig({ ...valid, VIDEO_RENDER_CONCURRENCY: "0" })).toThrow(/VIDEO_RENDER_CONCURRENCY/);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, VIDEO_RENDERER: "fake" })).toThrow(/VIDEO_RENDERER: fake is refused/);
+  });
+
   it("(A7) images: the library and no cut-out by default; Photoroom with its key; the fake refused in production; keys never in messages", () => {
     expect(loadConfig(valid).ai.images).toMatchObject({ cutout: { provider: "off", priceUsd: 0.02 }, scene: { provider: "library", model: "gpt-image-2", quality: "medium", priceUsd: 0.04 } });
     const KEY = "sandbox_sk_pr_test_0123456789abcdef";

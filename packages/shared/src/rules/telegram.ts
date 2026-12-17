@@ -16,6 +16,10 @@ export const APPROVE_BUTTONS: TelegramButton[] = [
   { label: "🕒 Change time", action: "change_time" },
 ];
 
+/** (A8) Under a video post (a reel, or a post whose media is a video): "New video" instead of "New image". */
+export const APPROVE_VIDEO_BUTTONS: TelegramButton[] = APPROVE_BUTTONS.map((b) => (b.action === "new_image" ? { label: "🎬 New video", action: "new_video" } : b));
+export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean }): TelegramButton[] => (o.format === "reel" || o.hasVideo ? APPROVE_VIDEO_BUTTONS : APPROVE_BUTTONS);
+
 /** Under a caption the bot just changed. */
 export const AFTER_CHANGE_BUTTONS: TelegramButton[] = [
   { label: "✅ Approve", action: "approve" },

@@ -214,6 +214,8 @@ export type ContentItem = {
   failReason?: string;
   note?: string;
   hasVideo?: boolean;
+  /** (A8) The video on the post ("Use video"): the render, its checks and label. Publishing sends this file. */
+  video?: import("../rules/video").VideoOutput | null;
   /** Per-platform version edited in the studio (captions, hashtags, image ratio). Missing = built from `captions`. */
   versions?: Partial<Record<PlatformId, PostVersion>>;
   /** Which AI background the image uses (New image steps through them). */
@@ -335,7 +337,10 @@ export type NotificationKind = "approval_waiting" | "publishing" | "token_expiri
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
 
 /* ---------- video ---------- */
-export type VideoScene = { n: number; from: number; to: number; productId: string; text: string; transition: string };
+/** One scene of a video: its times (seconds), the product it shows, the words on screen and the transition into it.
+ *  (A8) `motion`: the camera's move; `sub`: the subtitle line (else `text`); `price`: the price shows on this scene
+ *  (code writes it from the product, never the AI). */
+export type VideoScene = { n: number; from: number; to: number; productId: string; text: string; transition: string; motion?: import("../rules/video").VideoMotion; sub?: string; price?: boolean };
 export type MusicTrack = { title: string; mood: string; length: string; selected: boolean };
 export type VideoTextStyle = "bold" | "clean" | "label";
 export type VideoProject = {
@@ -347,9 +352,19 @@ export type VideoProject = {
   templates: { key: string; description: string }[];
   scenes: VideoScene[];
   music: MusicTrack[];
-  render: { state: "idle" | "rendering" | "done" | "failed"; steps: string[] };
+  render: {
+    state: "idle" | "rendering" | "done" | "failed";
+    steps: string[];
+    /** (A8) The render job while it runs (`ai.job`), its progress 0–100, the finished video, or why it failed. */
+    jobId?: string | null;
+    progress?: number;
+    output?: import("../rules/video").VideoOutput | null;
+    error?: string | null;
+  };
   textStyle?: VideoTextStyle;
   subtitles?: boolean;
+  /** (A8) How the scene text was written (the AI, or the simple version and why) and the music mood. */
+  storyboard?: import("../rules/video").StoryboardInfo | null;
 };
 
 /* ---------- agency and billing ---------- */

@@ -18,6 +18,8 @@ export type AiTask =
   /** (A7) One background removal (the image engine's cut-out, made once per product photo). */
   | "image.cutout"
   | "video.storyboard"
+  /** (A8) One video render (the renderer's licence per render + render time at the CPU price). */
+  | "video.render"
   | "learn.lessons";
 
 /** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
