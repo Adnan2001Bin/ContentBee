@@ -25,6 +25,8 @@ const GONE = "That file no longer exists.";
 
 /** Stable addresses for <img>: the API turns them into a short-lived signed URL (an <img> can't send X-Workspace). */
 export const fileUrl = (ws: string, id: string, thumb = false) => `/v1/media/${id}/file?w=${ws}${thumb ? "&v=thumb" : ""}`;
+/** (A7 browser test) A product photo's cut-out (kept next to the photo; served like its thumbnail). */
+export const cutoutUrl = (ws: string, photoId: string) => `/v1/media/${photoId}/file?w=${ws}&v=cutout`;
 
 export function toAsset(r: Row): MediaAsset {
   return {
@@ -168,10 +170,15 @@ export function remove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promis
 }
 
 /** Where the browser should read a file from now (a signed URL for a few minutes). */
-export async function signedFile(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, variant?: "thumb"): Promise<string> {
+export async function signedFile(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, variant?: "thumb" | "cutout"): Promise<string> {
   const row = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const r = await found(s, id);
     if (r.status !== "ready") throw new HttpError("not_found", "This file isn't ready.");
+    if (variant === "cutout") {
+      const cut = await mediaRepo.derived(s, r.id, "cutout");
+      if (!cut) throw new HttpError("not_found", "This photo has no cut-out yet.");
+      return cut;
+    }
     return (variant === "thumb" && (await mediaRepo.derived(s, r.id, "thumb"))) || r;
   });
   return deps.store.presignGet(row.storageKey, { expiresIn: READ_URL_SECONDS, filename: row.name || undefined });

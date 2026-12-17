@@ -8,7 +8,7 @@ import type { Availability, ProductAi } from "../rules/product-ai";
 import type { PostAi } from "../rules/captions";
 import type { PostReview } from "../rules/review";
 import type { PostPlan } from "../rules/strategy";
-import type { PostImage } from "../rules/images";
+import type { PhotoCutout, PostImage } from "../rules/images";
 
 export type WallTime = string; // "YYYY-MM-DDTHH:mm" in the workspace time zone
 export type DateOnly = string; // "YYYY-MM-DD"
@@ -472,7 +472,8 @@ export type DraftLogo = { name: string; type: string; width: number; height: num
 /** One photo of a product or a post. id is the media id (the demo: a local id); src the file's address (the demo: a small
  *  data URL); null means the example photo (drawn art). thumb is a small copy for lists. width/height: the uploaded
  *  file's pixels when known (the quality gate checks its shape against each platform). */
-export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number };
+/** A product photo. `cutout` (A7 browser test): its cut-out, the edge check and the owner's choice for images (real API only). */
+export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number; cutout?: PhotoCutout };
 
 /** An uploaded file (specs/backend/api.md, media). Not usable until `ready`; `rejected` says why in rejectReason. */
 export type MediaAsset = {

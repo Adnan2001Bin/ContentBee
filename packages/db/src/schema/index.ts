@@ -350,6 +350,10 @@ export const mediaAssets = pgTable(
     rejectReason: text(),
     parentId: uuid(),
     purpose: text(),
+    /** (A7 browser test) A product photo: the owner's choice for its images ("cutout" | "framed"; null = the edge check decides). */
+    cutoutChoice: text(),
+    /** (A7 browser test) What code measured about a derived file: a cut-out's edge contact and whether the service ran on its test key. */
+    info: jsonb(),
     createdBy: uuid(),
     deletedAt: tstz(),
     createdAt: createdAt(),
@@ -366,6 +370,7 @@ export const mediaAssets = pgTable(
     oneOf("media_assets_source_check", t.source, MEDIA_SOURCES),
     oneOf("media_assets_status_check", t.status, MEDIA_STATUSES),
     check("media_assets_bytes_check", sql`${t.bytes} >= 0`),
+    check("media_assets_cutout_choice_check", sql`${t.cutoutChoice} is null or ${t.cutoutChoice} in ('cutout', 'framed')`),
     workspacePolicy(),
   ],
 );

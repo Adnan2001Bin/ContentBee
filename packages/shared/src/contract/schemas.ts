@@ -165,7 +165,25 @@ export type _WorkspaceOk = Assignable<Workspace, z.infer<typeof WorkspaceSchema>
 export type _ClientOk = Assignable<ClientWorkspace, z.infer<typeof ClientWorkspaceSchema>>;
 
 /* ---------- media (B5) ---------- */
-export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional() });
+const EdgeContactSchema = z.object({ top: z.number(), right: z.number(), bottom: z.number(), left: z.number() });
+const CutoutChoiceSchema = z.enum(["cutout", "framed"]);
+/** (A7 browser test) A product photo's cut-out as the product sheet shows it: the kept cut-out (src null until made),
+ *  its edge check, the owner's choice and what images use now (shared/rules/images.ts PhotoCutout). */
+export const PhotoCutoutSchema = z.object({
+  mediaId: z.string(),
+  src: z.string().nullable(),
+  edges: EdgeContactSchema.nullable(),
+  sides: z.array(z.enum(["top", "right", "bottom", "left"])),
+  suggested: CutoutChoiceSchema.nullable(),
+  choice: CutoutChoiceSchema.nullable(),
+  uses: CutoutChoiceSchema,
+  available: z.boolean(),
+  sandbox: z.boolean().optional(),
+  /** Why no cut-out could be made now (the honest sentence, written by code). */
+  note: z.string().optional(),
+});
+export const CutoutChoiceInputSchema = z.object({ choice: CutoutChoiceSchema.nullable() }).strict();
+export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional(), cutout: PhotoCutoutSchema.optional() });
 export const MediaKindSchema = z.enum(MEDIA_KINDS);
 export const MediaAssetSchema = z.object({
   id: z.string(),
@@ -191,7 +209,8 @@ export const StartUploadOutSchema = z.object({
 });
 export const MediaListQuerySchema = z.object({ kind: MediaKindSchema.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).strict();
 /** `w`: the workspace (an <img> can't send X-Workspace). `v=thumb`: the small copy. */
-export const MediaFileQuerySchema = z.object({ w: z.uuid().optional(), v: z.enum(["thumb"]).optional() }).strict();
+/** `v`: the thumbnail, or (A7 browser test) a product photo's cut-out. */
+export const MediaFileQuerySchema = z.object({ w: z.uuid().optional(), v: z.enum(["thumb", "cutout"]).optional() }).strict();
 
 /* =====================================================================================
    B4: business brain (products), settings, notifications, audit, regions, onboarding, public plans
@@ -493,13 +512,16 @@ export const PostImageSchema = z.object({
   at: z.string(),
   kind: z.enum(["scene", "framed", "card"]),
   scene: z.object({ provider: z.enum(["library", "openai", "fake", "none"]), id: z.string(), label: z.string() }),
-  cutout: z.object({ provider: z.string(), cached: z.boolean() }).nullable(),
-  fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo"]).nullable(),
+  cutout: z.object({ provider: z.string(), cached: z.boolean(), sandbox: z.boolean().optional() }).nullable(),
+  /** (A7 browser test) the cut-out's edge contact when one was looked at */
+  edges: EdgeContactSchema.nullable().optional(),
+  fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo", "edge_cut", "owner_framed"]).nullable(),
   capScope: z.enum(["day", "month", "global"]).optional(),
   check: z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), note: z.string() }),
   renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int(), src: z.string().optional(), thumb: z.string().optional() })),
   costMicros: z.number().int().min(0),
   attempt: z.number().int().min(0),
+  history: z.array(z.string()).optional(),
 });
 
 export const ContentItemSchema = z.object({

@@ -188,7 +188,7 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       const before = await post(t, p.id);
       await say(t, "owner", "make a new image for it");
       // no product on this post: a template card with the brand's colours, said so
-      expect(lastText(t, "owner")).toMatch(/New image\. A template card .*Quality/);
+      expect(lastText(t, "owner")).toMatch(/New card\. A template card .*no product photo.*Quality/);
       const after = await post(t, p.id);
       expect(after.image).toMatchObject({ kind: "card", fallback: null });
       expect(after.image!.renders.length).toBeGreaterThan(0);

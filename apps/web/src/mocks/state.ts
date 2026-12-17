@@ -32,6 +32,8 @@ export type MockDb = {
   telegramActive?: string;
   /** Accounts the Accounts page demo switch moved past their token end. */
   demoExpired?: string[];
+  /** (A7 browser test) The owner's choice per product photo for images (media id → "cutout" | "framed"). */
+  cutoutChoices?: Record<string, "cutout" | "framed">;
   notifySoon?: boolean;
   billing: Billing;
   plans: Plan[];

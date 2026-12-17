@@ -5,6 +5,8 @@ import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
   AcceptInviteInputSchema,
+  CutoutChoiceInputSchema,
+  PhotoCutoutSchema,
   AnalyticsSchema,
   FirstWeekSchema,
   InsightSchema,
@@ -189,6 +191,11 @@ export const productRoutes = [
   /** AI stand-in until Phase 4: never returns a price or stock. */
   /** Reads a product photo (A1: the AI with `mediaId`, else the stand-in). Never a price, stock, sizes or SKU. */
   defineRoute({ id: "products.analysePhoto", area: "products", method: "POST", path: "/v1/products/analyse-photo", access: "edit", in: AnalysePhotoInputSchema, out: PhotoSuggestionSchema, errors: [...U, "invalid", "not_found", "plan_limit", "network"], limit: { max: 120, window: "1 hour" } }),
+  /** (A7 browser test) A product photo's cut-out for "Is this only your product?": the kept one, or made now (one
+   *  metered background-removal call, then kept). Never changes the photo. */
+  defineRoute({ id: "products.photoCutout", area: "products", method: "POST", path: "/v1/products/photos/:mediaId/cutout", access: "edit", out: PhotoCutoutSchema, errors: [...U, "not_found", "invalid"], limit: { max: 30, window: "1 hour" } }),
+  /** (A7 browser test) The owner's choice for a photo's images: "cutout", "framed" or null (the edge check decides). */
+  defineRoute({ id: "products.setCutoutChoice", area: "products", method: "PUT", path: "/v1/products/photos/:mediaId/cutout-choice", access: "edit", in: CutoutChoiceInputSchema, out: PhotoCutoutSchema, errors: [...U, "not_found", "invalid"] }),
 ] as const;
 
 export const settingsRoutes = [

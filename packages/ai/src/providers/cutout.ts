@@ -24,6 +24,8 @@ export type CutoutResult = {
 export interface CutoutProvider {
   /** "photoroom", "fake". */
   readonly name: string;
+  /** The service runs on its free test key (a `sandbox_` prefix; watermarked results). Never the key itself. */
+  readonly sandbox?: boolean;
   /** The price of one call before it runs (for the meter's reservation). */
   estimateMicros(): number;
   /** One mask for a photo (JPEG, upright). Throws AiError: `cap` for the service's own limit (402), `unavailable`

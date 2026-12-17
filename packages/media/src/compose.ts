@@ -6,7 +6,7 @@
    soft edge may use the service's cleaned edge colour). The composer pastes it on the scene unchanged (only scaled),
    draws the shadow *under* it and every overlay *outside* it, and checks the result pixel by pixel. */
 import sharp, { type OverlayOptions, type Sharp } from "sharp";
-import { fitInBox, jpegLimits, overlaps, pixelVerdict, type Box, type ImageCheck, type Layout } from "@contentbee/shared/rules/images";
+import { fitInBox, jpegLimits, overlaps, pixelVerdict, sceneCrop, type Box, type EdgeContact, type ImageCheck, type Layout } from "@contentbee/shared/rules/images";
 
 export type Raw = { data: Buffer; width: number; height: number; channels: number };
 
@@ -29,7 +29,36 @@ export async function photoForCutout(photo: Buffer, maxEdge = 2048): Promise<{ j
   return { jpeg: data, width: info.width, height: info.height };
 }
 
-export type Cutout = { png: Buffer; width: number; height: number; /** Share of the photo the product covers. */ coverage: number };
+export type Cutout = {
+  png: Buffer;
+  width: number;
+  height: number;
+  /** Share of the photo the product covers. */
+  coverage: number;
+  /** How much of each photo edge the cut-out touches (a product cut off by the frame, or a prop that leaves it). */
+  edges: EdgeContact;
+};
+
+/** The size the engine works at for a photo of this size (photoForCutout's rule: at most `maxEdge` on the long side,
+ *  never enlarged), so a stored photo's size gives the cut-out's frame without decoding it. */
+export function cutoutSpace(width: number, height: number, maxEdge = 2048): { width: number; height: number } {
+  const s = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * s)), height: Math.max(1, Math.round(height * s)) };
+}
+
+/** Shares of each photo edge where a cut-out (cropped from a photo of `photo`'s size) is solid (alpha ≥ 128). A cut-out is
+ *  cropped with a transparent margin unless the product reaches the photo's edge, so its own border rows tell. */
+export async function edgeContact(cutoutPng: Buffer, photo: { width: number; height: number }): Promise<EdgeContact> {
+  const { data, info } = await sharp(cutoutPng, { failOn: "error" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height, c = info.channels;
+  const solid = (x: number, y: number) => data[(y * w + x) * c + 3] >= 128;
+  let top = 0, bottom = 0, left = 0, right = 0;
+  for (let x = 0; x < w; x++) { if (solid(x, 0)) top++; if (solid(x, h - 1)) bottom++; }
+  for (let y = 0; y < h; y++) { if (solid(0, y)) left++; if (solid(w - 1, y)) right++; }
+  const r = (n: number, of: number) => Math.round((n / Math.max(1, of)) * 10000) / 10000;
+  // a side counts only when the crop reached the photo's own edge there (otherwise the margin is transparent anyway)
+  return { top: r(top, photo.width), bottom: r(bottom, photo.width), left: r(left, photo.height), right: r(right, photo.height) };
+}
 
 /** A cut-out from the photo and a mask: the mask's alpha (or its grey level) becomes the transparency; fully opaque
  *  pixels keep the photo's own RGB. `serviceRgb`: soft edge pixels may take the service's cleaned edge colour. The result
@@ -76,7 +105,11 @@ export async function cutoutFromMask(photo: Buffer, mask: Buffer, o: { serviceRg
     }
   }
   const png = await sharp(out, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
-  return { png, width: w, height: h, coverage };
+  let top = 0, bottom = 0, left = 0, right = 0;
+  for (let x = 0; x < ph.width; x++) { if (alpha[x] >= 128) top++; if (alpha[(ph.height - 1) * ph.width + x] >= 128) bottom++; }
+  for (let y = 0; y < ph.height; y++) { if (alpha[y * ph.width] >= 128) left++; if (alpha[y * ph.width + ph.width - 1] >= 128) right++; }
+  const r = (k: number, of: number) => Math.round((k / of) * 10000) / 10000;
+  return { png, width: w, height: h, coverage, edges: { top: r(top, ph.width), bottom: r(bottom, ph.width), left: r(left, ph.height), right: r(right, ph.height) } };
 }
 
 /** Drops see-through specks that don't touch the product: a sandbox watermark, dust, a stray reflection. Kept: every
@@ -219,9 +252,18 @@ ${d.kind === "surface" ? `<rect y="${hy}" width="${width}" height="${Math.max(2,
   return base.composite([{ input: g, raw: { width, height, channels: 4 }, blend: "soft-light" }]).png().toBuffer();
 }
 
-/** A scene from any image (a library file or an AI scene): cover-cropped to the size. */
-export async function fitScene(scene: Buffer, width: number, height: number): Promise<Buffer> {
-  return sharp(scene, { failOn: "error" }).resize(width, height, { fit: "cover", position: "centre" }).removeAlpha().png().toBuffer();
+/** How a scene photo is placed: its surface band (shares of its height) and where the product's floor line is in the
+ *  output, and a seed that varies zoom and position (rules/images.ts sceneCrop). */
+export type ScenePlace = { surface?: [number, number] | null; floorY: number; seed: number };
+
+/** A scene from any image (a library file or an AI scene): cover-cropped to the size (centred, or placed so the
+ *  product's floor line lands on the scene's surface). */
+export async function fitScene(scene: Buffer, width: number, height: number, place?: ScenePlace): Promise<Buffer> {
+  if (!place) return sharp(scene, { failOn: "error" }).resize(width, height, { fit: "cover", position: "centre" }).removeAlpha().png().toBuffer();
+  const meta = await sharp(scene, { failOn: "error" }).metadata();
+  if (!meta.width || !meta.height) return fitScene(scene, width, height);
+  const c = sceneCrop({ width: meta.width, height: meta.height }, { width, height }, place);
+  return sharp(scene, { failOn: "error" }).resize(c.width, c.height, { fit: "fill" }).extract({ left: c.left, top: c.top, width, height }).removeAlpha().png().toBuffer();
 }
 
 /* =====================================================================================
@@ -257,6 +299,21 @@ function meanColour(img: Raw, box: Box): [number, number, number] {
     r += img.data[i]; g += img.data[i + 1]; b += img.data[i + 2]; k++;
   }
   return k ? [r / k, g / k, b / k] : [255, 255, 255];
+}
+
+/** How busy a region is: the standard deviation of its luminance (0–1). Leaves, knit fabric and bokeh are busy even
+ *  when their mean colour contrasts well with the ink. */
+function busyness(img: Raw, box: Box): number {
+  let sum = 0, sq = 0, k = 0;
+  const x1 = Math.min(img.width, box.x + box.w), y1 = Math.min(img.height, box.y + box.h);
+  for (let y = Math.max(0, box.y); y < y1; y += 2) for (let x = Math.max(0, box.x); x < x1; x += 2) {
+    const i = (y * img.width + x) * img.channels;
+    const l = (0.2126 * img.data[i] + 0.7152 * img.data[i + 1] + 0.0722 * img.data[i + 2]) / 255;
+    sum += l; sq += l * l; k++;
+  }
+  if (!k) return 0;
+  const m = sum / k;
+  return Math.sqrt(Math.max(0, sq / k - m * m));
 }
 
 /** Text fitted into a box (Pango shapes every script; right-to-left text is aligned right). */
@@ -299,7 +356,8 @@ async function overlayLayers(base: Raw, layout: Layout, o: Overlays, brand: stri
     const t = await textImage(o.headline.text.trim(), b, o.headline.style, ink);
     const c = contrast(bg, dark ? [20, 20, 20] : [255, 255, 255]);
     const left = o.headline.style.rtl ? b.x + b.w - t.width : b.x;
-    if (c < 4.5) {
+    // a panel when the ink doesn't contrast enough, or the background behind the words is busy (A7 browser test)
+    if (c < 4.5 || busyness(base, b) > 0.09) {
       // a soft panel behind the words so they read on a busy scene
       const pw = t.width + 24, ph = t.height + 16;
       const panel = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}"><rect width="${pw}" height="${ph}" rx="${Math.round(ph / 4)}" fill="${dark ? "#ffffff" : "#000000"}" fill-opacity="0.55"/></svg>`);
@@ -374,6 +432,42 @@ async function shadowLayer(alpha: Raw, canvasW: number, canvasH: number, at: { x
   return { input: out, raw: { width: canvasW, height: canvasH, channels: 4 } };
 }
 
+/** A soft dark ellipse (the contact shadow), drawn into a full-size layer. */
+function ellipseLayer(canvasW: number, canvasH: number, cx: number, cy: number, rx: number, ry: number, blur: number, opacity: number): Layer {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}"><defs><filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${blur.toFixed(2)}"/></filter></defs><ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${Math.max(1, rx).toFixed(1)}" ry="${Math.max(0.5, ry).toFixed(1)}" fill="#000" fill-opacity="${opacity}" filter="url(#b)"/></svg>`;
+  return { input: Buffer.from(svg), left: 0, top: 0 };
+}
+
+/** Where the product touches the ground: its lowest solid rows (alpha ≥ 128) and how wide they are. `bottom` is the
+ *  last solid row; `x0`–`x1` the solid columns within the lowest 3% of the product's height (at least 2 rows). */
+export function footprint(alpha: Raw): { bottom: number; x0: number; x1: number; top: number; left: number; right: number } | null {
+  const { width: w, height: h, data } = alpha;
+  let top = -1, bottom = -1, left = w, right = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (data[y * w + x] < 128) continue;
+    if (top < 0) top = y;
+    bottom = y;
+    if (x < left) left = x;
+    if (x > right) right = x;
+  }
+  if (bottom < 0) return null;
+  const band = Math.max(2, Math.round((bottom - top + 1) * 0.03));
+  let x0 = w, x1 = -1;
+  for (let y = Math.max(top, bottom - band + 1); y <= bottom; y++) for (let x = 0; x < w; x++) if (data[y * w + x] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  return { bottom, x0, x1, top, left, right };
+}
+
+/** The cut-out without its transparent margin (the product's solid-or-soft area, alpha > 8), so the product itself stands
+ *  on the floor line. The pixels are not touched, only cropped. */
+async function trimCutout(cutout: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(cutout, { failOn: "error" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height, c = info.channels;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * c + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0 || (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1)) return cutout;
+  return sharp(cutout).extract({ left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }).png().toBuffer();
+}
+
 /** Light and colour match: the scene (never the product) takes a faint wash of the product's own average colour, and its
  *  brightness moves a little toward the product's, so the two read as one photo. */
 async function matchScene(scene: Buffer, cut: Raw, width: number, height: number): Promise<Buffer> {
@@ -395,35 +489,52 @@ async function matchScene(scene: Buffer, cut: Raw, width: number, height: number
 
 const ENCODE = { quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true } as const;
 
-/** The product cut-out on a scene with a contact shadow, light match and the brand overlays. */
-export async function composeScene(o: { scene: Buffer; width: number; height: number; cutout: Buffer; layout: Layout; overlays: Overlays; brand: string; lightX?: number }): Promise<Composed> {
+/** Where the shadows went (for tests): the contact shadow's centre line sits on the product's lowest solid row. */
+export type ShadowReport = { groundY: number; contact: { cx: number; cy: number; rx: number; ry: number } };
+
+/** The product cut-out on a scene with a contact shadow, light match and the brand overlays. The product stands with its
+ *  lowest solid pixels on the layout's floor line; a tight, dark contact shadow sits exactly under those pixels and a
+ *  long soft cast shadow falls away from the light. `place`: how a scene photo is cropped (its surface band). */
+export async function composeScene(o: { scene: Buffer; width: number; height: number; cutout: Buffer; layout: Layout; overlays: Overlays; brand: string; lightX?: number; place?: Omit<ScenePlace, "floorY"> }): Promise<Composed & { shadow: ShadowReport }> {
   const { width, height, layout } = o;
-  const cutMeta = await sharp(o.cutout).metadata();
+  const trimmed = await trimCutout(o.cutout);
+  const cutMeta = await sharp(trimmed).metadata();
   const placed = fitInBox(cutMeta.width!, cutMeta.height!, layout.product, 2.5);
-  const reference = await rawOf(await sharp(o.cutout).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer(), 4);
+  const reference = await rawOf(await sharp(trimmed).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer(), 4);
   const alpha: Raw = { data: Buffer.alloc(placed.w * placed.h), width: placed.w, height: placed.h, channels: 1 };
   for (let i = 0; i < placed.w * placed.h; i++) alpha.data[i] = reference.data[i * 4 + 3];
-  const scene = await matchScene(await fitScene(o.scene, width, height), reference, width, height);
+  const foot = footprint(alpha);
+  // the ground line: the product's lowest solid row on the canvas (the box's floor when nothing is solid)
+  const groundY = placed.y + (foot ? foot.bottom + 1 : placed.h);
+  const fitted = await fitScene(o.scene, width, height, o.place ? { ...o.place, floorY: groundY } : undefined);
+  const scene = await matchScene(fitted, reference, width, height);
   const lightX = o.lightX ?? 0.3;
-  // contact shadow: the product's footprint squashed flat and dark right under it; cast shadow: longer, softer, away from the light
-  const contactH = Math.max(4, placed.h * 0.07);
-  const contact = await shadowLayer(alpha, width, height, { x: placed.x + placed.w * 0.04, y: placed.y + placed.h - contactH * 0.55, w: placed.w * 0.92, h: contactH }, Math.max(1.5, placed.w * 0.018), 0.55);
-  const castH = Math.max(6, placed.h * 0.22);
-  const cast = await shadowLayer(alpha, width, height, { x: placed.x + (0.5 - lightX) * placed.w * 0.35, y: placed.y + placed.h - castH * 0.7, w: placed.w * 1.04, h: castH }, Math.max(3, placed.w * 0.05), 0.22);
+  const fw = foot ? Math.max(4, foot.x1 - foot.x0 + 1) : placed.w * 0.9;
+  const fcx = placed.x + (foot ? (foot.x0 + foot.x1 + 1) / 2 : placed.w / 2);
+  // contact shadow: a tight, dark ellipse whose centre line is the ground line, as wide as the touching pixels
+  const ry = Math.max(2, Math.min(placed.h * 0.018, fw * 0.08));
+  const contactShape = { cx: fcx, cy: groundY - ry * 0.15, rx: fw * 0.55, ry };
+  const contact = ellipseLayer(width, height, contactShape.cx, contactShape.cy, contactShape.rx, contactShape.ry, Math.max(1.2, ry * 0.55), 0.6);
+  // ambient occlusion: a wider, fainter ellipse around the base
+  const ambient = ellipseLayer(width, height, fcx, groundY + ry * 0.3, Math.max(fw * 0.75, placed.w * 0.45), ry * 2.6, Math.max(3, ry * 1.6), 0.22);
+  // cast shadow: the silhouette squashed flat on the ground, leaning away from the light, very soft; its bottom on the ground line
+  const castH = Math.max(6, placed.h * 0.16);
+  const lean = (0.5 - lightX) * placed.w * 0.45;
+  const cast = await shadowLayer(alpha, width, height, { x: placed.x + lean, y: groundY - castH + castH * 0.12, w: placed.w * 1.02, h: castH }, Math.max(4, placed.w * 0.07), 0.13);
   const sceneRaw = await rawOf(scene, 3);
   const { layers, report } = await overlayLayers(sceneRaw, layout, o.overlays, o.brand);
   assertClear(placed, report.boxes);
   const product: Layer = { input: reference.data, raw: { width: placed.w, height: placed.h, channels: 4 }, left: placed.x, top: placed.y };
-  const flat = await sharp(scene).composite([cast, contact, product, ...layers]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const flat = await sharp(scene).composite([cast, ambient, contact, product, ...layers]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const final: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
   const exact = sameOpaque(final, reference, placed).max === 0;
   const jpeg = await sharp(final.data, { raw: { width, height, channels: 3 } }).jpeg(ENCODE).toBuffer();
-  return { jpeg, width, height, product: placed, reference, exact, overlays: report };
+  return { jpeg, width, height, product: placed, reference, exact, overlays: report, shadow: { groundY, contact: contactShape } };
 }
 
 /** No cut-out: the original photo, whole, in a white frame with a soft shadow on a scene. The photo's pixels inside
  *  the frame are untouched (only scaled). */
-export async function composeFramed(o: { scene: Buffer; width: number; height: number; photo: Buffer; layout: Layout; overlays: Overlays; brand: string }): Promise<Composed> {
+export async function composeFramed(o: { scene: Buffer; width: number; height: number; photo: Buffer; layout: Layout; overlays: Overlays; brand: string; place?: Omit<ScenePlace, "floorY"> }): Promise<Composed> {
   const { width, height, layout } = o;
   const meta = await sharp(o.photo).metadata();
   const border = Math.round(Math.min(width, height) * 0.018);
@@ -433,7 +544,7 @@ export async function composeFramed(o: { scene: Buffer; width: number; height: n
   const frame: Box = { x: placed.x - border, y: placed.y - border, w: placed.w + 2 * border, h: placed.h + 2 * border };
   const card = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${frame.w}" height="${frame.h}"><rect width="${frame.w}" height="${frame.h}" rx="${Math.round(border * 0.6)}" fill="#ffffff"/></svg>`);
   const fa: Raw = { data: Buffer.alloc(frame.w * frame.h, 255), width: frame.w, height: frame.h, channels: 1 };
-  const scene = await fitScene(o.scene, width, height);
+  const scene = await fitScene(o.scene, width, height, o.place ? { ...o.place, floorY: frame.y + frame.h } : undefined);
   const shadow = await shadowLayer(fa, width, height, { x: frame.x + frame.w * 0.02, y: frame.y + frame.h * 0.03, w: frame.w, h: frame.h }, Math.max(4, frame.w * 0.03), 0.28);
   const sceneRaw = await rawOf(scene, 3);
   const { layers, report } = await overlayLayers(sceneRaw, layout, o.overlays, o.brand);
@@ -508,8 +619,8 @@ export async function checkProduct(c: Pick<Composed, "jpeg" | "product" | "refer
 }
 
 /** For tests and the contact sheet: a grid of images with captions. */
-export async function contactSheet(items: { image: Buffer; caption: string }[], o: { cell?: number; columns?: number } = {}): Promise<Buffer> {
-  const cell = o.cell ?? 360, cols = o.columns ?? 4, capH = 56;
+export async function contactSheet(items: { image: Buffer; caption: string }[], o: { cell?: number; columns?: number; caption?: number } = {}): Promise<Buffer> {
+  const cell = o.cell ?? 360, cols = o.columns ?? 4, capH = o.caption ?? 56;
   const rows = Math.ceil(items.length / cols);
   const W = cols * cell, H = rows * (cell + capH);
   const layers: Layer[] = [];

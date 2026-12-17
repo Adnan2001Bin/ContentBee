@@ -5,6 +5,7 @@ import type {
   AnalysePhotoInputSchema,
   AnalysePhotosInputSchema,
   AuditQuerySchema,
+  CutoutChoiceInputSchema,
   DeleteWorkspaceInputSchema,
   OnboardingDraftSchema,
   ProductInputSchema,
@@ -41,6 +42,8 @@ export function b4Handlers(d: ServiceDeps): Handlers {
       const b = body as In<typeof AnalysePhotoInputSchema>;
       return products.analysePhoto(d, ws(ctx), b.n, b.mediaId);
     },
+    "products.photoCutout": (ctx, { params }) => products.photoCutout(d, ws(ctx), params.mediaId).catch((e: unknown) => Promise.reject(ai.aiHttpError(e))),
+    "products.setCutoutChoice": (ctx, { params, body }) => products.setCutoutChoice(d, ws(ctx), params.mediaId, (body as In<typeof CutoutChoiceInputSchema>).choice),
 
     "settings.get": (ctx) => settings.get(d, ws(ctx)),
     "settings.setCountry": (ctx, { body }) => settings.setCountry(d, ws(ctx), (body as In<typeof SetCountryInputSchema>).country),

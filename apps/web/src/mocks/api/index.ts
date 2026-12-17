@@ -26,6 +26,7 @@ import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles"
 import { addDays } from "@contentbee/shared/rules/region";
 import { passwordProblem } from "@contentbee/shared/rules/password";
 import * as F from "@contentbee/shared/fixtures";
+import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 
 export { ApiError };
@@ -186,6 +187,18 @@ export const mockApi = {
     /** Reads a new product photo (AI, mock): name, category, sizes, colour and tags. The price is left for the owner. */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the real API (the demo doesn't read the photo)
     analysePhoto: (n = 0, _mediaId?: string) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
+    /** (A7 browser test) A photo's cut-out for "Is this only your product?". The demo has no background removal: the
+     *  photo itself stands in as the preview, and the owner's choice is kept per photo. */
+    photoCutout: (mediaId: string) => authWrite(() => mockCutout(mediaId), "We couldn't make the cut-out right now. Please try again in a moment."),
+    setCutoutChoice: (mediaId: string, choice: CutoutChoice | null) =>
+      write(() => {
+        const db = getDb();
+        const next = { ...(db.cutoutChoices ?? {}) };
+        if (choice) next[mediaId] = choice;
+        else delete next[mediaId];
+        db.cutoutChoices = next;
+        return mockCutout(mediaId);
+      }),
     /** Puts a removed product back where it was (Undo). */
     restore: (product: Product, index = 0) =>
       write(() => {
@@ -433,4 +446,13 @@ for (const [key, action] of Object.entries(NEEDS)) {
     const role = me().role;
     return can(role, action) ? fn(...args) : Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
   };
+}
+
+/** The demo's cut-out view of a photo: the photo is its own preview (no service), nothing touches an edge. */
+function mockCutout(mediaId: string): PhotoCutout {
+  const db = getDb();
+  const photo = (db.media ?? []).find((m) => m.id === mediaId) ?? db.products.flatMap((p) => p.images ?? []).find((im) => im.id === mediaId);
+  if (!photo) throw new ApiError("That photo no longer exists.", "not_found");
+  const choice = db.cutoutChoices?.[mediaId] ?? null;
+  return photoCutoutView({ mediaId, src: photo.src ?? null, edges: { top: 0, right: 0, bottom: 0, left: 0 }, choice, available: true });
 }

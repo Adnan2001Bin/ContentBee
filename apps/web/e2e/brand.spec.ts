@@ -71,7 +71,8 @@ test.describe("business brain", () => {
     // add: the AI reads the photo, the owner types the price
     await page.getByRole("button", { name: "Add product" }).first().click();
     const sheet = page.getByRole("dialog");
-    await expect(sheet.getByText("The AI filled this in from your photo.")).toBeVisible();
+    // (A7 browser test) the note claims only what the AI filled in
+    await expect(sheet.getByText(/^The AI filled in the name, .* from your photo\.$/)).toBeVisible();
     await expect(sheet.getByLabel("Name", { exact: true })).not.toHaveValue("");
     const name = await sheet.getByLabel("Name", { exact: true }).inputValue();
     // A3 fix: the colour the AI read is shown in words (never a tag such as the material).
@@ -105,6 +106,25 @@ test.describe("business brain", () => {
     await expect(products.getByRole("button", { name: "Edit Breezy Cotton Tunic" })).toHaveCount(0);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(products.getByRole("button", { name: "Edit Breezy Cotton Tunic" })).toBeVisible();
+  });
+
+  test("products: the main photo's cut-out check and the owner's choice (A7 browser test)", async ({ page }) => {
+    await page.goto("/app/brand?tab=products");
+    await page.getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
+    const sheet = page.getByRole("dialog");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAIAAACh0Q7HAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAUklEQVRYhe3YwQkAMAhD0Y6aUTJaRusYPfSBd0HUT/5Z86SOxjXqWa44p3og8zIDEoXFwGJhcbAYWCwsDhalxQjmpSJGvoRuKsE2SjEk6j7B4gUig7K11lmYggAAAABJRU5ErkJggg==", "base64");
+    await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: png });
+    const check = sheet.getByTestId("cutout-check");
+    await expect(check).toBeVisible();
+    await expect(check.getByText("How images show this photo").first()).toBeVisible();
+    await check.getByRole("button", { name: "See the cut-out" }).click();
+    await expect(check.getByText("Is this only your product?")).toBeVisible();
+    await expect(check.getByRole("radio", { name: "Use the cut-out" })).toBeChecked();
+    await check.getByRole("radio", { name: "Show this photo framed" }).check();
+    await expect(page.getByText("Images show this photo framed")).toBeVisible();
+    await expect(check.getByTestId("cutout-note")).toHaveText("You chose to show this photo framed in images.");
+    await check.getByRole("button", { name: "Let the edge check decide" }).click();
+    await expect(check.getByRole("radio", { name: "Use the cut-out" })).toBeChecked();
   });
 
   test("products: filters, out-of-stock note and table view", async ({ page }) => {

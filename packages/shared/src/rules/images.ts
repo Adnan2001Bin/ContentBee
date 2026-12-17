@@ -23,8 +23,10 @@ export type ImageKind = "scene" | "framed" | "card";
  *  - `cutout_failed`: it failed this time · `cap`: the workspace's AI budget is used up
  *  - `scene_failed`: the AI scene service failed, a scene from our library stands in
  *  - `check_failed`: the product-pixel check failed, so the photo is shown framed instead
- *  - `no_photo`: the product has no photo yet (a template card) */
-export type ImageFallback = "no_cutout" | "cutout_limit" | "cutout_failed" | "cap" | "scene_cap" | "scene_failed" | "check_failed" | "no_photo";
+ *  - `no_photo`: the product has no photo yet (a template card)
+ *  - `edge_cut`: the cut-out touches the photo's edge (part of the product, or something held or worn, is cut off), so
+ *    the photo is shown framed (A7 browser test) · `owner_framed`: the owner chose "Show this photo framed" */
+export type ImageFallback = "no_cutout" | "cutout_limit" | "cutout_failed" | "cap" | "scene_cap" | "scene_failed" | "check_failed" | "no_photo" | "edge_cut" | "owner_framed";
 
 export type ImageRender = { ratio: string; mediaId: string; width: number; height: number; src?: string; thumb?: string };
 
@@ -38,8 +40,11 @@ export type PostImage = {
   kind: ImageKind;
   /** Where the background came from: our scene library (procedural or files), the AI scene service, or none (card). */
   scene: { provider: "library" | "openai" | "fake" | "none"; id: string; label: string };
-  /** The cut-out: which service made it and whether it came from the cache (made once per product photo). */
-  cutout: { provider: string; cached: boolean } | null;
+  /** The cut-out: which service made it, whether it came from the cache (made once per product photo), and whether the
+   *  service ran on its free test key (`sandbox`: its watermark can leave faint marks; never the key itself). */
+  cutout: { provider: string; cached: boolean; sandbox?: boolean } | null;
+  /** (A7 browser test) How much of each photo edge the cut-out touches (shares 0–1), when a cut-out was looked at. */
+  edges?: EdgeContact | null;
   fallback: ImageFallback | null;
   capScope?: CapScope;
   /** The worst render's check. */
@@ -49,6 +54,9 @@ export type PostImage = {
   costMicros: number;
   /** "Another image" counts up: the next scene in the library, a new AI scene. */
   attempt: number;
+  /** (A7 browser test) The post's earlier scenes, newest first (at most RECENT_SCENES.product), so "Another image"
+   *  doesn't come back to one of them. */
+  history?: string[];
 };
 
 /* ---------- sizes from the registry ---------- */
@@ -91,6 +99,76 @@ export function renderFor(image: Pick<PostImage, "renders"> | null | undefined, 
   if (!image?.renders.length) return null;
   const want = Math.log(ratioValue(ratio));
   return [...image.renders].sort((a, b) => Math.abs(Math.log(ratioValue(a.ratio)) - want) - Math.abs(Math.log(ratioValue(b.ratio)) - want))[0];
+}
+
+/* ---------- the cut-out's edges and the owner's choice (A7 browser test) ---------- */
+
+/** How much of each edge of the photo the cut-out touches: the share of that edge's pixels (0–1) that are solid. */
+export type EdgeContact = { top: number; right: number; bottom: number; left: number };
+export type Side = keyof EdgeContact;
+
+/** A side counts as cut when more than 1% of it is solid product. Tuned on the 12 test photos: the seven with the whole
+ *  product in frame touch no edge at all (0.0%); the pendant's chain leaves the frame on 1.6% of one side, the handbag's
+ *  strap on 8.3%, the cake's fork and plate on 15%, the sneakers' legs on 76%, the T-shirts' rail on 100%. */
+export const EDGE_LIMIT = 0.01;
+
+/** The sides where the cut-out leaves the photo. */
+export function edgeSides(e: EdgeContact | null | undefined): Side[] {
+  if (!e) return [];
+  return (["top", "right", "bottom", "left"] as const).filter((k) => e[k] > EDGE_LIMIT);
+}
+
+/** The owner's choice for a product photo: the cut-out on a new background, or the photo whole in a frame. null = follow
+ *  the edge check. Saved per photo; every image path (the app, Autopilot, Telegram) respects it. */
+export type CutoutChoice = "cutout" | "framed";
+
+/** What a photo's image uses: the owner's choice first, else the edge check (a cut-out that leaves the photo is shown
+ *  framed), else the cut-out. */
+export function cutoutUse(choice: CutoutChoice | null | undefined, edges: EdgeContact | null | undefined): { use: CutoutChoice; why: "owner" | "edge" | "auto" } {
+  if (choice) return { use: choice, why: "owner" };
+  return edgeSides(edges).length ? { use: "framed", why: "edge" } : { use: "cutout", why: "auto" };
+}
+
+/** What the product sheet shows for a photo's cut-out. `src`: the cut-out file (null until one is made); `suggested`:
+ *  the edge check's answer; `uses`: what images use now. `available`: a cut-out can be made (a service is set up). */
+export type PhotoCutout = {
+  mediaId: string;
+  src: string | null;
+  edges: EdgeContact | null;
+  sides: Side[];
+  suggested: CutoutChoice | null;
+  choice: CutoutChoice | null;
+  uses: CutoutChoice;
+  available: boolean;
+  /** Made with the service's free test key (its watermark can leave faint marks). */
+  sandbox?: boolean;
+  /** Why no cut-out could be made now (written by code). */
+  note?: string;
+};
+
+/** What the product sheet shows for a photo (no service call): the kept cut-out (`src` from the caller), its edge check
+ *  and the owner's choice, and what images use now. */
+export function photoCutoutView(o: { mediaId: string; src: string | null; edges: EdgeContact | null; choice: CutoutChoice | null; available: boolean; sandbox?: boolean }): PhotoCutout {
+  const sides = edgeSides(o.edges);
+  return {
+    mediaId: o.mediaId,
+    src: o.src,
+    edges: o.edges,
+    sides,
+    suggested: o.edges ? (sides.length ? "framed" : "cutout") : null,
+    choice: o.choice,
+    uses: cutoutUse(o.choice, o.edges).use,
+    available: o.available,
+    ...(o.sandbox ? { sandbox: true } : {}),
+  };
+}
+
+/** The product sheet's sentence about a photo's cut-out. */
+export function cutoutNote(c: Pick<PhotoCutout, "sides" | "choice" | "src">): string {
+  if (c.choice === "framed") return "You chose to show this photo framed in images.";
+  if (c.choice === "cutout") return c.sides.length ? "You chose the cut-out, even though part of it reaches the photo's edge." : "You chose the cut-out.";
+  if (c.sides.length) return "Part of your product reaches the photo's edge, so images show it framed. Choose the cut-out if it looks right.";
+  return c.src ? "Images use this cut-out on a new background." : "Images cut your product out of this photo and place it on a new background.";
 }
 
 /* ---------- layout ---------- */
@@ -203,25 +281,68 @@ export function hashSeed(s: string): number {
   return h >>> 0;
 }
 
-/** A scene the library can offer (procedural or a file dropped into the library folder). */
-export type SceneEntry = { id: string; label: string; seasons: Season[]; categories: string[]; moods: SceneMood[]; ratios?: string[] };
+/** A scene the library can offer (procedural or a file dropped into the library folder). `photo`: a photographed scene
+ *  (preferred over drawn ones when present); `surface`: the band of the photo's height (top, bottom shares) where a flat
+ *  surface is visible, so the product can stand on it (null or missing: a backdrop with no surface line; [0, 1]: a
+ *  surface seen from above); `light`: where the light comes from, when it is clear. */
+export type SceneEntry = { id: string; label: string; seasons: Season[]; categories: string[]; moods: SceneMood[]; ratios?: string[]; photo?: boolean; surface?: [number, number] | null; light?: "left" | "right" | "top" };
 
-/** Ranks library scenes for a brief: season fit, category fit, mood fit, then (for files) shape fit; ties broken by
- *  the post's seed, and "Another image" walks down the list. */
+/** "Another image" and new posts don't repeat a scene used for the same product among its last 6 images, nor one of
+ *  the workspace's last 6 images (while other fitting scenes are left). */
+export const RECENT_SCENES = { product: 6, workspace: 6 } as const;
+
+/** Picks a library scene for a brief. A scene fits when its season is the post's (or it has none) and its category is
+ *  the business's (or any). Photographed scenes are used when any fits, drawn ones otherwise. Among the fitting ones the
+ *  season's own, the category's own and the mood's score higher, with a jitter from the post's seed and the attempt, so
+ *  posts and "Another image" spread over the library; `exclude` (the product's and the workspace's recent scenes) is
+ *  skipped while another fitting scene is left. */
 export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: SceneBrief, exclude: readonly string[] = []): T {
   if (!entries.length) throw new Error("The scene library is empty.");
+  const seasonOk = (e: T) => e.seasons.length === 0 || (!!brief.season && e.seasons.includes(brief.season));
+  const categoryOk = (e: T) => e.categories.includes("*") || e.categories.includes(brief.category);
+  const fitting = entries.filter((e) => seasonOk(e) && categoryOk(e));
+  const photos = fitting.filter((e) => e.photo);
+  const base = photos.length ? photos : fitting.length ? fitting : [...entries];
+  const fresh = base.filter((e) => !exclude.includes(e.id));
+  const notLast = base.filter((e) => e.id !== exclude[0]);
+  const pool = fresh.length ? fresh : notLast.length ? notLast : base;
   const score = (e: T) =>
-    (e.seasons.length === 0 ? 1 : brief.season && e.seasons.includes(brief.season) ? 3 : -4) +
-    (e.categories.includes(brief.category) ? 2 : e.categories.includes("*") ? 1 : -2) +
+    (brief.season && e.seasons.includes(brief.season) ? 2 : 0) +
+    (e.categories.includes(brief.category) ? 1 : 0) +
     (e.moods.includes(brief.mood) ? 1 : 0) +
-    (e.ratios?.length ? (e.ratios.includes(brief.ratio) ? 1 : -1) : 0);
-  const ranked = [...entries].sort((a, b) => score(b) - score(a) || ((hashSeed(a.id) ^ brief.seed) >>> 0) - ((hashSeed(b.id) ^ brief.seed) >>> 0) || a.id.localeCompare(b.id));
-  const best = score(ranked[0]);
-  // the top band (scores within 2 of the best) is where "Another image" walks; outside it a scene doesn't fit
-  const band = ranked.filter((e) => score(e) >= best - 2);
-  const fresh = band.filter((e) => !exclude.includes(e.id));
-  const pool = fresh.length ? fresh : band;
-  return pool[brief.attempt % pool.length];
+    (e.ratios?.length ? (e.ratios.includes(brief.ratio) ? 0.5 : -0.5) : 0) +
+    ((hashSeed(`${e.id}:${brief.seed}:${brief.attempt}`) % 1000) / 1000) * 2.5;
+  return pool.reduce((best, e) => (score(e) > score(best) || (score(e) === score(best) && e.id < best.id) ? e : best), pool[0]);
+}
+
+/** Where a scene photo is cropped for one image (cover, never stretched): scaled to `width`×`height`, then the window at
+ *  `left`,`top` of size `out`. With a surface band the product's floor line (`floorY`, px of the output) lands on the
+ *  surface (zooming in a little when the band is too thin for this shape); the seed varies the zoom and the window's
+ *  position, so the same scene looks different on two posts. */
+export function sceneCrop(src: { width: number; height: number }, out: { width: number; height: number }, o: { surface?: [number, number] | null; floorY: number; seed: number }): { width: number; height: number; left: number; top: number; onSurface: boolean | null } {
+  const s0 = Math.max(out.width / src.width, out.height / src.height);
+  const zooms = [1, 1.08, 1.16];
+  const fx = ((o.seed >>> 3) % 100) / 100;
+  const fy = ((o.seed >>> 11) % 100) / 100;
+  const at = (z: number) => {
+    const width = Math.max(out.width, Math.round(src.width * s0 * z));
+    const height = Math.max(out.height, Math.round(src.height * s0 * z));
+    const left = Math.round((width - out.width) * (0.15 + 0.7 * fx));
+    if (!o.surface) return { width, height, left, top: Math.round((height - out.height) * (0.2 + 0.6 * fy)), onSurface: null };
+    const [a, b] = o.surface;
+    // aim the floor line a little below the middle of the visible surface
+    const want = (a + (b - a) * (0.45 + 0.2 * fy)) * height - o.floorY;
+    const top = Math.round(Math.max(0, Math.min(height - out.height, want)));
+    const y = (top + o.floorY) / height;
+    return { width, height, left, top, onSurface: y >= a + (b - a) * 0.08 && y <= b - (b - a) * 0.04 };
+  };
+  const first = at(zooms[o.seed % zooms.length]);
+  if (first.onSurface !== false) return first;
+  for (let z = 1.1; z <= 2.2; z += 0.1) {
+    const c = at(z);
+    if (c.onSurface) return c;
+  }
+  return first;
 }
 
 /** Category words for the background-only prompt (no products, no people, no text). Unknown categories get the
@@ -258,24 +379,50 @@ export function scenePrompt(b: SceneBrief): string {
 
 /* ---------- honest labels ---------- */
 
-const FALLBACK_TEXT: Record<ImageFallback, string> = {
+const FALLBACK_TEXT: Record<Exclude<ImageFallback, "cap" | "scene_cap">, string> = {
   no_cutout: "Background removal isn't set up, so your photo is shown in a frame.",
-  cutout_limit: "The background-removal limit is reached, so your photo is shown in a frame.",
+  cutout_limit: "The background-removal service's limit is reached, so your photo is shown in a frame.",
   cutout_failed: "Background removal didn't work this time, so your photo is shown in a frame.",
-  cap: "This workspace's AI budget is used up, so your photo is shown in a frame (no AI).",
-  scene_cap: "This workspace's AI budget is used up, so the background is from our scene library (no AI).",
   scene_failed: "The AI scene service didn't answer, so the background is from our scene library.",
   check_failed: "The product check didn't pass on the new scene, so your photo is shown in a frame instead.",
   no_photo: "This product has no photo yet, so this is a template card. Add a photo for a product image.",
+  edge_cut: "Part of your product reaches the photo's edge, so it's shown framed. If the cut-out looks right, choose it on the product's page.",
+  owner_framed: "You chose to show this photo framed (on the product's page).",
 };
 
+/** Whose budget is used up, as the A2 cap messages say it: today's or this month's for the workspace, or ContentBee's
+ *  shared one. Unknown scope: the workspace's. */
+export function budgetWho(scope: CapScope | undefined): string {
+  return scope === "day" ? "Today's AI budget for this workspace" : scope === "month" ? "This month's AI budget for this workspace" : scope === "global" ? "ContentBee's shared AI budget" : "This workspace's AI budget";
+}
+
+/** The sentence for one fallback (also the product sheet's note when no cut-out could be made). */
+export function fallbackText(f: ImageFallback, scope: CapScope | undefined): string {
+  if (f === "cap") return `${budgetWho(scope)} is used up, so your photo is shown in a frame (no AI).`;
+  if (f === "scene_cap") return `${budgetWho(scope)} is used up, so the background is from our scene library (no AI).`;
+  return FALLBACK_TEXT[f];
+}
+
+/** Said when the cut-out came from the background-removal service's free test key: its watermark can leave faint marks
+ *  at the product's edge (a paid key has none). */
+export const SANDBOX_NOTE = "Faint marks near the product's edge come from the free test key's watermark (background removal in test mode).";
+
 /** The sentence under the image: what it is, and why a simpler version stands in. Written by code, never by a model. */
-export function imageLabel(img: Pick<PostImage, "kind" | "fallback" | "scene">): string {
+export function imageLabel(img: Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout">>): string {
   const what =
     img.kind === "scene" ? `Your product photo, cut out and placed on ${img.scene.provider === "openai" ? "an AI-made background" : `a background from our library (${img.scene.label})`}.`
-      : img.kind === "framed" ? "Your product photo in a frame on a plain background."
-        : "A template card with your brand colours (no AI).";
-  return img.fallback ? `${what} ${FALLBACK_TEXT[img.fallback]}` : what;
+      : img.kind === "framed" ? "Your product photo, whole, in a frame on a background."
+        : "A template card with your brand colours (no AI, no product photo).";
+  const parts = [what];
+  if (img.fallback) parts.push(fallbackText(img.fallback, img.capScope));
+  if (img.kind === "scene" && img.cutout?.sandbox) parts.push(SANDBOX_NOTE);
+  return parts.join(" ");
+}
+
+/** The toast after "New image": says what was made (a framed photo is not "a new background"). */
+export function imageHeadline(img: Pick<PostImage, "kind"> | null | undefined): string {
+  if (!img) return "New background made";
+  return img.kind === "scene" ? "New background made" : img.kind === "framed" ? "New image made: your photo, framed" : "New card made";
 }
 
 /** A short badge for the image: "Product untouched" when the check passed. */
@@ -309,9 +456,12 @@ export function pixelVerdict(r: { mean: number; p99: number; pixels: number }, l
   };
 }
 
-/** The gate's line for the image (shared/rules/quality.ts uses it when the post has an image made by the engine). */
+/** The gate's line for the image (shared/rules/quality.ts uses it when the post has an image made by the engine). It
+ *  says what happened: the cut-out on a new background (checked pixel by pixel), the photo framed, or a card with no
+ *  product photo at all. */
 export function imageGateCheck(img: Pick<PostImage, "kind" | "check" | "fallback"> | null | undefined): { label: string; status: "pass" | "fail" | "warn"; note?: string } | null {
-  if (!img || img.kind === "card") return null;
+  if (!img) return null;
+  if (img.kind === "card") return { label: "No product photo used", status: "pass", note: "A template card with your brand colours" };
   if (img.check.status === "fail") return { label: "Product photo is unchanged", status: "fail", note: "The product area doesn't match your photo. Make a new image." };
-  return { label: "Product photo is unchanged", status: "pass", note: img.kind === "framed" ? "Your photo, framed" : "Only the background was changed (checked pixel by pixel)" };
+  return { label: "Product photo is unchanged", status: "pass", note: img.kind === "framed" ? "Your photo, whole and framed (not cut out)" : "Only the background was changed (checked pixel by pixel)" };
 }

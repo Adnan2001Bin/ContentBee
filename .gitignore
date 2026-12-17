@@ -59,3 +59,6 @@ test-assets/product-photos/*.jpg
 
 # A7 @live image outputs (Photoroom masks, renders, contact sheets)
 .a7-live/
+
+# Test scene photos (Pexels; re-download from test-assets/scenes/SOURCES.md)
+test-assets/scenes/*.jpg

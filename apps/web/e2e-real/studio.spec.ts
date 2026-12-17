@@ -49,6 +49,12 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   const sheet = page.getByRole("dialog");
   await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: productPng() });
   await expect(sheet.getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Main photo/ })).toBeVisible({ timeout: 20_000 });
+  // (A7 browser test) "Is this only your product?": the cut-out is made on request and shown on a checkerboard
+  const check = sheet.getByTestId("cutout-check");
+  await check.getByRole("button", { name: "See the cut-out" }).click();
+  await expect(check.getByText("Is this only your product?")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => check.getByRole("img", { name: "The cut-out of your main photo" }).evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(100);
+  await expect(check.getByRole("radio", { name: "Use the cut-out" })).toBeChecked();
   await sheet.getByRole("button", { name: "Save" }).click();
   await expect(sheet).toBeHidden();
 
@@ -59,13 +65,25 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   await expect(page.getByText("New background made")).toBeVisible({ timeout: 30_000 });
   const media = page.getByRole("region", { name: /Media$/ });
   await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and placed on a background from our library/);
-  await expect(media.getByText("Product untouched")).toBeVisible();
+  // the badge sits under the image, not over the render's logo and headline
+  await expect(media.getByTestId("image-badge")).toHaveText(/Product untouched/);
   const img = media.getByRole("img", { name: "Breezy Cotton Tunic photo" });
   await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(500);
   // the image is kept after a reload
   await page.reload();
   await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toBeVisible();
+
+  // the owner chooses "framed" for this photo: the next image follows it and says so (not "New background")
+  await page.goto("/app/brand?tab=products");
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
+  await page.getByRole("dialog").getByTestId("cutout-check").getByRole("radio", { name: "Show this photo framed" }).check();
+  await expect(page.getByText("Images show this photo framed")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.goto(`/app/studio/${ids["New cotton tunic just landed"]}`);
+  await page.getByRole("button", { name: "New image" }).click();
+  await expect(page.getByText("New image made: your photo, framed")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toHaveText(/You chose to show this photo framed/);
 
   // leave the demo product as it was
   await page.goto("/app/brand?tab=products");

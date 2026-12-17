@@ -90,10 +90,10 @@ export function qualityChecks(i: GateInput): GateCheck[] {
         : amounts.length ? { label, status: "pass" }
           : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
     );
-    // (A7) With an engine image, the code's pixel check says it; without one (the owner's photo, the mock's drawing)
-    // the product is the photo itself.
+    // (A7) With an engine image, the code's pixel check says it (cut-out, framed or a card with no photo); a photo the
+    // person picked is their own photo as uploaded; the mock's drawing keeps the old line.
     const img = imageGateCheck(i.image);
-    out.push(img ?? { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" });
+    out.push(img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass", note: "Your own photo, as you uploaded it" } : { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" }));
   }
   const ratios = i.manifest.media.image?.ratios ?? [];
   const ph = i.photo;

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { cutoutFromMask, drawScene, MemoryObjectStore } from "@contentbee/media";
 import { createImageEngine } from "../images";
 import { FakeCutout, PhotoroomCutout } from "../providers/cutout";
-import { FakeScenes, LibraryScenes, OpenAiScenes, openAiSize, PROCEDURAL_SCENES } from "../providers/scenes";
+import { FakeScenes, LibraryScenes, OpenAiScenes, openAiSize, PROCEDURAL_SCENES, tint } from "../providers/scenes";
 import { AiError } from "../types";
 import type { SceneBrief } from "@contentbee/shared/rules/images";
 
@@ -146,6 +146,32 @@ describe("the scene library", () => {
     expect(lib.entries.filter((e) => e.id.startsWith("file:")).map((e) => e.id)).toEqual(["file:snow"]);
     const out = await lib.scene({ ...brief, season: "winter" }, { width: 40, height: 50 });
     expect(out.id).toBe("file:snow");
+  });
+  it("(A7 browser test) photo scenes carry their surface band and light, stand in front of drawn ones, and bad tags are dropped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scenes-"));
+    writeFileSync(join(dir, "table.png"), await drawScene({ kind: "surface", wall: ["#eee", "#ddd"], floor: ["#a76", "#865"], light: { x: 0.2, y: 0.1, strength: 0.3 }, horizon: 0.7, grain: 0 }, 60, 40));
+    writeFileSync(join(dir, "scenes.json"), JSON.stringify([
+      { id: "table", label: "wooden table", seasons: ["summer", "monsoon"], categories: ["*"], moods: ["warm", "loud"], surface: [0.7, 1], light: "left", file: "table.png" },
+      { id: "bad-band", label: "x", seasons: [], categories: ["*"], moods: [], surface: [0.9, 0.2], light: "behind", file: "table.png" },
+    ]));
+    const lib = new LibraryScenes({ dir });
+    expect(lib.photos).toBe(2);
+    const table = lib.entries.find((e) => e.id === "file:table")!;
+    expect(table).toMatchObject({ photo: true, seasons: ["summer"], moods: ["warm"], surface: [0.7, 1], light: "left" });
+    expect(lib.entries.find((e) => e.id === "file:bad-band")).toMatchObject({ surface: null });
+    expect(lib.entries.find((e) => e.id === "file:bad-band")!.light).toBeUndefined();
+    // a fitting photo always wins over the 16 drawn scenes
+    for (let seed = 0; seed < 10; seed++) expect((await lib.scene({ ...brief, season: "summer", seed }, { width: 60, height: 40 })).id).toMatch(/^file:/);
+    const out = await lib.scene({ ...brief, season: "summer" }, { width: 60, height: 40 }, { exclude: ["file:bad-band"] });
+    expect(out).toMatchObject({ id: "file:table", surface: [0.7, 1], light: "left" });
+  });
+  it("(A7 browser test) a drawn scene takes a faint tint of the brand colour", async () => {
+    expect(tint("#ffffff", "#ff0000")).toBe("#ffe6e6");
+    const e = PROCEDURAL_SCENES.find((x) => x.id === "gradient-paper")!;
+    const lib = new LibraryScenes({ entries: [e] });
+    const red = await lib.scene({ ...brief, colors: ["#ff0000"] }, { width: 20, height: 20 });
+    const blue = await lib.scene({ ...brief, colors: ["#0000ff"] }, { width: 20, height: 20 });
+    expect(red.png.equals(blue.png)).toBe(false);
   });
   it("the fake scene service fails on request", async () => {
     const f = new FakeScenes().failNext("unavailable");

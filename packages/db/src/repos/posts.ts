@@ -98,6 +98,18 @@ export async function setImage(s: ScopedTx, id: string, image: unknown): Promise
   await s.tx.update(posts).set({ image }).where(and(mine(s, id), isNull(posts.deletedAt)));
 }
 
+/** (A7 browser test) The scenes of the workspace's newest engine images (newest first), with each post's product, so a
+ *  new image doesn't repeat a scene the product or the workspace just had. */
+export async function recentImageScenes(s: ScopedTx, limit = 40): Promise<{ postId: string; productId: string | null; sceneId: string }[]> {
+  const rows = await s.tx
+    .select({ postId: posts.id, productId: posts.productId, sceneId: sql<string>`${posts.image}->'scene'->>'id'` })
+    .from(posts)
+    .where(and(eq(posts.workspaceId, s.workspaceId), isNull(posts.deletedAt), sql`${posts.image} is not null`, sql`coalesce(${posts.image}->'scene'->>'id', '') <> ''`))
+    .orderBy(sql`${posts.image}->>'at' desc`)
+    .limit(limit);
+  return rows;
+}
+
 /** The stand-in's drawn background (AI off): like the image, not an edit. */
 export async function setImageSeed(s: ScopedTx, id: string, imageSeed: number): Promise<void> {
   await s.tx.update(posts).set({ imageSeed }).where(and(mine(s, id), isNull(posts.deletedAt)));

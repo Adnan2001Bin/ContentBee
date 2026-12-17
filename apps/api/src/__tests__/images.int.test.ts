@@ -10,7 +10,7 @@ import { aiRepo, mediaRepo, withWorkspace } from "@contentbee/db";
 import { makePost, makeProduct } from "@contentbee/db/testing";
 import { photoForCutout } from "@contentbee/media";
 import { runQueued } from "@contentbee/ai";
-import { AiJobSchema, ContentItemSchema, TelegramLinkCodeSchema } from "@contentbee/shared/contract";
+import { AiJobSchema, ContentItemSchema, PhotoCutoutSchema, ProductSchema, TelegramLinkCodeSchema } from "@contentbee/shared/contract";
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { Agent, makeHarness, signUp, teamWorkspace, TG_SECRET, type Harness, type Role } from "../testing/harness";
 import { resetLinkTries } from "../telegram/handle";
@@ -51,8 +51,10 @@ describe.skipIf(!run)("A7: the image engine through the API", () => {
       return a;
     };
     const product = await makeProduct(hh.db.db, t.ws.id, { name: "Rose Eau de Parfum", price: 54, priceKnown: true, stock: 4 });
+    let photoId: string | null = null;
     if (o.photo !== false) {
       const id = uuidv7();
+      photoId = id;
       const key = storageKeys.media(t.ws.id, id, "jpg");
       await hh.store.put(key, jpeg, "image/jpeg");
       await withWorkspace(hh.db.db, t.ws.id, async (s) => {
@@ -61,7 +63,7 @@ describe.skipIf(!run)("A7: the image engine through the API", () => {
       });
     }
     const post = await makePost(hh.db.db, t.ws.id, o.status ?? "draft", { productId: product.id, format: o.format ?? "image", platforms: ["facebook", "instagram"], scheduledAt: TOMORROW, title: "Rose for summer" });
-    return { ...t, as, product, post, hh };
+    return { ...t, as, product, post, hh, photoId };
   }
   const get = async (a: Agent, id: string) => ContentItemSchema.parse((await a.get(`/v1/posts/${id}`)).json());
   const newImage = async (a: Agent, id: string, hh: Harness = h) => {
@@ -159,6 +161,58 @@ describe.skipIf(!run)("A7: the image engine through the API", () => {
     expect(p.image).toMatchObject({ kind: "scene", check: { status: "pass" } });
     const sent = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
     expect(sent.photo?.mime).toBe("image/jpeg");
-    expect(sent.text).toMatch(/New image\. Your product photo, cut out/);
+    expect(sent.text).toMatch(/New background\. Your product photo, cut out/);
+  });
+
+  /* ---------- A7 browser-test fixes: "Is this only your product?" ---------- */
+
+  it("the product sheet's cut-out: made on request (once, metered), shown through the file route, its edge check and the owner's choice", async () => {
+    const t = await team();
+    // before: the product read says there is no cut-out yet, and that one can be made
+    const before = ProductSchema.parse((await t.as("owner").get(`/v1/products/${t.product.id}`)).json());
+    expect(before.images![0].cutout).toMatchObject({ mediaId: t.photoId, src: null, available: true, uses: "cutout", choice: null });
+    const made = await t.as("editor").post(`/v1/products/photos/${t.photoId}/cutout`);
+    expect(made.statusCode, made.body).toBe(200);
+    const view = PhotoCutoutSchema.parse(made.json());
+    expect(view).toMatchObject({ src: `/v1/media/${t.photoId}/file?w=${t.ws.id}&v=cutout`, sides: [], suggested: "cutout", uses: "cutout" });
+    const file = await t.as("viewer").get(view.src!);
+    expect(file.statusCode).toBe(302);
+    // asked again: the kept one, no second call
+    await t.as("editor").post(`/v1/products/photos/${t.photoId}/cutout`);
+    await withWorkspace(h.db.db, t.ws.id, async (s) => expect((await aiRepo.usageRows(s)).filter((u) => u.task === "image.cutout")).toHaveLength(1));
+    // the owner's choice is saved on the photo, audited, and every New image follows it
+    const framed = PhotoCutoutSchema.parse((await t.as("editor").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: "framed" })).json());
+    expect(framed).toMatchObject({ choice: "framed", uses: "framed" });
+    const r = await newImage(t.as("editor"), t.post.id);
+    expect(r.status).toBe(202);
+    const p = await get(t.as("owner"), t.post.id);
+    expect(p.image).toMatchObject({ kind: "framed", fallback: "owner_framed" });
+    const after = ProductSchema.parse((await t.as("owner").get(`/v1/products/${t.product.id}`)).json());
+    expect(after.images![0].cutout).toMatchObject({ choice: "framed", uses: "framed", src: view.src });
+    // back to the check
+    expect(PhotoCutoutSchema.parse((await t.as("owner").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: null })).json())).toMatchObject({ choice: null, uses: "cutout" });
+    // a viewer can't choose; a bad choice and another workspace's photo are refused
+    expect((await t.as("viewer").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: "framed" })).statusCode).toBe(403);
+    expect((await t.as("owner").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: "stretched" })).statusCode).toBe(422);
+    const other = await team(h, people.on);
+    expect((await other.as("owner").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: "framed" })).statusCode).toBe(404);
+    expect((await other.as("owner").post(`/v1/products/photos/${t.photoId}/cutout`)).statusCode).toBe(404);
+  });
+
+  it("with the AI off the sheet says background removal isn't set up, and the choice still works", async () => {
+    const t = await team(off, people.off);
+    const v = PhotoCutoutSchema.parse((await t.as("owner").post(`/v1/products/photos/${t.photoId}/cutout`)).json());
+    expect(v).toMatchObject({ src: null, available: false });
+    expect(v.note).toMatch(/Background removal isn't set up/);
+    expect(PhotoCutoutSchema.parse((await t.as("owner").put(`/v1/products/photos/${t.photoId}/cutout-choice`, { choice: "framed" })).json()).uses).toBe("framed");
+    // no cut-out file exists to open
+    expect((await t.as("owner").get(`/v1/media/${t.photoId}/file?w=${t.ws.id}&v=cutout`)).statusCode).toBe(404);
+  });
+
+  it("the budget fallback names its scope", async () => {
+    const t = await team(capped, people.capped);
+    await newImage(t.as("editor"), t.post.id, capped);
+    const p = await get(t.as("owner"), t.post.id);
+    expect(p.image).toMatchObject({ kind: "framed", fallback: "cap", capScope: "day" });
   });
 });

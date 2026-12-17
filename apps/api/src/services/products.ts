@@ -1,13 +1,15 @@
 /* The business brain's products (api.md §2.3): list, read, add, change, remove with Undo, and the photo stand-in.
    Prices are in the workspace currency; a price the owner hasn't typed is stored as unknown (null), never guessed. */
 import { aiOn, readPhotos, toPhotoSuggestion } from "./ai";
+import { cutoutInfo, ensurePhotoCutout, ImageError, photoCutoutView } from "@contentbee/ai";
 import { mediaRepo, productsRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { fallbackText, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import * as F from "@contentbee/shared/fixtures";
 import type { Product } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
-import type { WorkspaceCtx } from "../plugins/contract";
+import { isUuid, type WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
-import { readyImages, toImageRef } from "./media";
+import { cutoutUrl, readyImages, toImageRef } from "./media";
 
 type Row = productsRepo.ProductRow;
 /** What the page sends: the product's fields, and its photos as media ids in order (first = main). */
@@ -56,12 +58,28 @@ function check(p: Partial<ProductInput>) {
   if (p.price !== undefined && !(p.price >= 0)) throw new HttpError("invalid", "The price must be 0 or more.", { price: "min" });
 }
 
-/** Products with their photos (one query for all of them). */
-async function withPhotos(s: ScopedTx, rows: Row[]): Promise<Product[]> {
-  const photos = await mediaRepo.productPhotos(s, rows.map((r) => r.id));
-  return rows.map((r) => toProduct(r, photos.get(r.id)));
+/** (A7 browser test) A cut-out can be made: the AI is on with a background-removal service. */
+const cutoutsOn = (deps: ServiceDeps) => aiOn(deps) && !!deps.ai.images?.cutout;
+
+/** What the product sheet shows for a photo's cut-out (no service call). */
+function cutoutView(photo: mediaRepo.MediaRow, cut: mediaRepo.MediaRow | null | undefined, available: boolean): PhotoCutout {
+  const info = cutoutInfo(cut);
+  const choice = photo.cutoutChoice === "cutout" || photo.cutoutChoice === "framed" ? photo.cutoutChoice : null;
+  return photoCutoutView({ mediaId: photo.id, src: cut ? cutoutUrl(photo.workspaceId, photo.id) : null, edges: info.edges, choice, available, sandbox: info.sandbox });
 }
-const one = async (s: ScopedTx, r: Row) => (await withPhotos(s, [r]))[0];
+
+/** Products with their photos (one query for all of them), each photo with its cut-out view. */
+async function withPhotos(s: ScopedTx, rows: Row[], available = false): Promise<Product[]> {
+  const photos = await mediaRepo.productPhotos(s, rows.map((r) => r.id));
+  const cuts = await mediaRepo.derivedMany(s, [...photos.values()].flat().map((m) => m.id), "cutout");
+  return rows.map((r) => {
+    const p = toProduct(r, photos.get(r.id));
+    const byId = new Map((photos.get(r.id) ?? []).map((m) => [m.id, m]));
+    return { ...p, images: (p.images ?? []).map((im) => ({ ...im, cutout: cutoutView(byId.get(im.id)!, cuts.get(im.id), available) })) };
+  });
+}
+
+const one = async (deps: ServiceDeps, s: ScopedTx, r: Row) => (await withPhotos(s, [r], cutoutsOn(deps)))[0];
 
 async function found(s: ScopedTx, id: string): Promise<Row> {
   const r = await productsRepo.get(s, id);
@@ -70,11 +88,11 @@ async function found(s: ScopedTx, id: string): Promise<Row> {
 }
 
 export function list(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Product[]> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => withPhotos(s, await productsRepo.list(s)));
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => withPhotos(s, await productsRepo.list(s), cutoutsOn(deps)));
 }
 
 export function get(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => one(s, await found(s, id)));
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => one(deps, s, await found(s, id)));
 }
 
 export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ProductInput): Promise<Product> {
@@ -84,7 +102,7 @@ export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ProductInput
     const row = await productsRepo.create(s, { ...(toRow({ priceKnown: true, ...input }) as productsRepo.ProductInput), name: input.name.trim() });
     await mediaRepo.setProductPhotos(s, row.id, images.map((m) => m.id));
     await audit(s, ctx, "product.created", `Added product “${row.name}”`, { type: "product", id: row.id });
-    return one(s, row);
+    return one(deps, s, row);
   });
 }
 
@@ -96,7 +114,7 @@ export function update(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, patch: 
     if (images) await mediaRepo.setProductPhotos(s, id, (await readyImages(s, images)).map((m) => m.id));
     const row = Object.keys(fields).length ? await productsRepo.update(s, id, toRow(fields)) : before;
     if (!row) throw new HttpError("not_found", GONE);
-    return one(s, row);
+    return one(deps, s, row);
   });
 }
 
@@ -113,11 +131,11 @@ export function remove(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promis
 export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<Product> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const live = await productsRepo.get(s, id);
-    if (live) return one(s, live); // already back (a second Undo click)
+    if (live) return one(deps, s, live); // already back (a second Undo click)
     const row = await productsRepo.restore(s, id);
     if (!row) throw new HttpError("not_found", GONE);
     await audit(s, ctx, "product.restored", `Restored product “${row.name}”`, { type: "product", id });
-    return one(s, row);
+    return one(deps, s, row);
   });
 }
 
@@ -129,3 +147,53 @@ export async function analysePhoto(deps: ServiceDeps, ctx: WorkspaceCtx, n: numb
   if (mediaId) await withWorkspace(deps.db, ctx.workspaceId, (s) => readyImages(s, [mediaId]));
   return { ...F.photoSuggestions[n % F.photoSuggestions.length] };
 }
+
+/* ---------- (A7 browser test) a photo's cut-out: "Is this only your product?" ---------- */
+
+async function photoRow(s: ScopedTx, mediaId: string): Promise<mediaRepo.MediaRow> {
+  const m = isUuid(mediaId) ? await mediaRepo.get(s, mediaId) : null;
+  if (!m || m.parentId || m.kind !== "image") throw new HttpError("not_found", "That photo no longer exists.");
+  if (m.status !== "ready") throw new HttpError("invalid", "This photo isn't ready yet.");
+  return m;
+}
+
+/** The photo's cut-out for the product sheet: the kept one, or made now when a service is set up (one metered call,
+ *  then kept and used by every image). The photo itself never changes. */
+export async function photoCutout(deps: ServiceDeps, ctx: WorkspaceCtx, mediaId: string): Promise<PhotoCutout> {
+  const { m, cut } = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const m = await photoRow(s, mediaId);
+    return { m, cut: await mediaRepo.derived(s, m.id, "cutout") };
+  });
+  if (!cutoutsOn(deps)) {
+    const v = cutoutView(m, cut, false);
+    return cut ? v : { ...v, note: fallbackText("no_cutout", undefined) };
+  }
+  const ai = deps.ai!;
+  let made: Awaited<ReturnType<typeof ensurePhotoCutout>>;
+  try {
+    made = await ensurePhotoCutout({ meter: ai.meter, images: ai.images!, db: deps.db, clock: deps.clock }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, m.id, { make: true });
+  } catch (e) {
+    if (e instanceof ImageError) throw new HttpError(e.code === "gone" ? "not_found" : "invalid", e.message);
+    throw e;
+  }
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const fresh = await photoRow(s, m.id);
+    const v = cutoutView(fresh, await mediaRepo.derived(s, m.id, "cutout"), true);
+    if (!made.cutout && made.fallback) return { ...v, note: fallbackText(made.fallback, made.capScope) };
+    if (made.cutout && !v.edges) return { ...v, edges: made.cutout.edges };
+    return v;
+  });
+}
+
+/** The owner's choice for a photo's images (null: the edge check decides). Every image path follows it. */
+export function setCutoutChoice(deps: ServiceDeps, ctx: WorkspaceCtx, mediaId: string, choice: CutoutChoice | null): Promise<PhotoCutout> {
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const m = await photoRow(s, mediaId);
+    const row = await mediaRepo.setCutoutChoice(s, m.id, choice);
+    if (!row) throw new HttpError("not_found", "That photo no longer exists.");
+    const what = choice === "framed" ? "show it framed" : choice === "cutout" ? "use the cut-out" : "let the edge check decide";
+    await audit(s, ctx, "media.cutout_choice", `Images of the photo “${m.name || "untitled"}”: ${what}`, { type: "media", id: m.id });
+    return cutoutView(row, await mediaRepo.derived(s, m.id, "cutout"), cutoutsOn(deps));
+  });
+}
+

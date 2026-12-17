@@ -6,7 +6,7 @@ import { registry } from "../../platforms/registry";
 import { markets } from "../../markets/registry";
 import type { PlatformId } from "../../platforms/types";
 import {
-  fitInBox, hashSeed, imageBadge, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
+  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
   type ImageRender, type SceneBrief, type SceneEntry,
 } from "../images";
 import { qualityChecks } from "../quality";
@@ -95,10 +95,38 @@ describe("scene picks", () => {
     expect(new Set(south)).toEqual(new Set(["winter"]));
     expect(seasonFor("2026-07-10", "")).toBeNull();
   });
-  it("picks the season's and category's scene, never another season's", () => {
-    expect(pickScene(lib, brief()).id).toMatch(/^summer-beauty/);
-    expect(pickScene(lib, brief({ season: "winter" })).id).toBe("winter-beauty");
-    expect(pickScene(lib, brief({ category: "food" })).id).toBe("summer-food");
+  it("picks a scene that fits the season and the category, never another season's or category's", () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const b = brief({ seed });
+      const pick = pickScene(lib, b);
+      expect(pick.seasons.length === 0 || pick.seasons.includes("summer")).toBe(true);
+      expect(pick.categories.includes("*") || pick.categories.includes("beauty")).toBe(true);
+      expect(pickScene(lib, brief({ seed, season: "winter" })).seasons).not.toContain("summer");
+      expect(pickScene(lib, brief({ seed, category: "food" })).id).not.toMatch(/beauty$|winter/);
+    }
+    // the season's own scenes come first more often than the neutral one
+    const counts = new Map<string, number>();
+    for (let seed = 0; seed < 200; seed++) { const id = pickScene(lib, brief({ seed: hashSeed(`p${seed}`) })).id; counts.set(id, (counts.get(id) ?? 0) + 1); }
+    expect((counts.get("summer-beauty") ?? 0) + (counts.get("summer-beauty-2") ?? 0)).toBeGreaterThan(counts.get("any") ?? 0);
+  });
+  it("photographed scenes stand in front of drawn ones when any fits; drawn ones are the fallback (CI has no files)", () => {
+    const withPhotos: SceneEntry[] = [...lib, { id: "file:wood", label: "wood", seasons: [], categories: ["*"], moods: [], photo: true }, { id: "file:snow", label: "snow", seasons: ["winter"], categories: ["*"], moods: [], photo: true }];
+    for (let seed = 0; seed < 20; seed++) expect(pickScene(withPhotos, brief({ seed })).photo).toBe(true);
+    expect(pickScene(withPhotos, brief({ season: "summer" })).id).toBe("file:wood");
+    const onlyWinterPhotos = withPhotos.filter((e) => e.id !== "file:wood");
+    expect(pickScene(onlyWinterPhotos, brief()).photo).toBeUndefined();
+  });
+  it("doesn't repeat a recent scene while another fits; with all excluded it still avoids the very last", () => {
+    const many: SceneEntry[] = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, label: `s${i}`, seasons: [], categories: ["*"], moods: ["warm"] }));
+    const recent: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const pick = pickScene(many, brief({ attempt: i }), recent.slice(-(RECENT_SCENES.product)));
+      expect(recent.slice(-RECENT_SCENES.product)).not.toContain(pick.id);
+      recent.push(pick.id);
+    }
+    expect(new Set(recent).size).toBeGreaterThanOrEqual(7);
+    const two: SceneEntry[] = many.slice(0, 2);
+    expect(pickScene(two, brief(), ["s0", "s1"]).id).toBe("s1");
   });
   it("'Another image' walks to a different fitting scene; the post's seed spreads posts over the scenes", () => {
     const first = pickScene(lib, brief());
@@ -157,12 +185,105 @@ describe("labels and the pixel check", () => {
     expect(imageBadge({ kind: "card", check: pass })).toBe("Template card");
     expect(imageGateCheck({ kind: "scene", check: fail, fallback: null })?.status).toBe("fail");
     expect(imageGateCheck({ kind: "framed", check: pass, fallback: "no_cutout" })?.status).toBe("pass");
-    expect(imageGateCheck({ kind: "card", check: pass, fallback: null })).toBeNull();
+    // (A7 browser test) the line says what happened: a card used no product photo, a framed photo is whole
+    expect(imageGateCheck({ kind: "card", check: pass, fallback: null })).toEqual({ label: "No product photo used", status: "pass", note: "A template card with your brand colours" });
+    expect(imageGateCheck({ kind: "framed", check: pass, fallback: "edge_cut" })?.note).toMatch(/framed \(not cut out\)/);
+    expect(imageGateCheck({ kind: "scene", check: pass, fallback: null })?.note).toMatch(/Only the background/);
+    expect(imageGateCheck(null)).toBeNull();
   });
   it("a failed product check fails the quality gate's product line", () => {
     const base = { manifest: registry.manifest(platforms[0]), captions: { en: "Lovely." }, hashtags: [], ratio: "4:5", product: { price: 10 }, region: { currency: "USD", locale: "en-US" }, banned: [], tone: "" } as Parameters<typeof qualityChecks>[0];
     const line = (image: Parameters<typeof imageGateCheck>[0]) => qualityChecks({ ...base, image } as Parameters<typeof qualityChecks>[0]).find((c) => /Product photo/i.test(c.label));
     expect(line({ kind: "scene", check: { status: "fail", mean: 30, p99: 200, pixels: 10, note: "" }, fallback: null })?.status).toBe("fail");
     expect(line({ kind: "scene", check: { status: "pass", mean: 1, p99: 4, pixels: 10, note: "" }, fallback: null })?.status).toBe("pass");
+  });
+});
+
+describe("the cut-out's edges and the owner's choice (A7 browser test)", () => {
+  const clear = { top: 0, right: 0, bottom: 0, left: 0 };
+  it("a side is cut above 1% of its length; the 12 test photos' numbers fall on the right sides of the limit", () => {
+    expect(EDGE_LIMIT).toBe(0.01);
+    expect(edgeSides(clear)).toEqual([]);
+    expect(edgeSides({ ...clear, right: 0.016 })).toEqual(["right"]); // the pendant's chain
+    expect(edgeSides({ ...clear, left: 0.083 })).toEqual(["left"]); // the handbag's strap
+    expect(edgeSides({ top: 0.085, right: 1, bottom: 0.8, left: 0.043 })).toEqual(["top", "right", "bottom", "left"]); // T-shirts on a rail
+    expect(edgeSides({ ...clear, bottom: 0.009 })).toEqual([]); // a stray hair of the mask
+    expect(edgeSides(null)).toEqual([]);
+  });
+  it("the owner's choice wins, else the edge check, else the cut-out", () => {
+    expect(cutoutUse(null, clear)).toEqual({ use: "cutout", why: "auto" });
+    expect(cutoutUse(null, { ...clear, bottom: 0.76 })).toEqual({ use: "framed", why: "edge" });
+    expect(cutoutUse("cutout", { ...clear, bottom: 0.76 })).toEqual({ use: "cutout", why: "owner" });
+    expect(cutoutUse("framed", clear)).toEqual({ use: "framed", why: "owner" });
+    expect(cutoutUse(null, null).use).toBe("cutout");
+  });
+  it("the product sheet's view and sentence follow the check and the choice", () => {
+    const v = photoCutoutView({ mediaId: "m", src: "/c", edges: { ...clear, left: 0.15 }, choice: null, available: true });
+    expect(v).toMatchObject({ sides: ["left"], suggested: "framed", uses: "framed", choice: null });
+    expect(cutoutNote(v)).toMatch(/reaches the photo's edge.*framed/);
+    expect(cutoutNote({ ...v, choice: "cutout" })).toMatch(/You chose the cut-out, even though/);
+    expect(cutoutNote({ ...v, choice: "framed" })).toMatch(/You chose to show this photo framed/);
+    expect(photoCutoutView({ mediaId: "m", src: null, edges: null, choice: null, available: false })).toMatchObject({ suggested: null, uses: "cutout", available: false });
+    expect(photoCutoutView({ mediaId: "m", src: "/c", edges: clear, choice: null, available: true, sandbox: true }).sandbox).toBe(true);
+  });
+});
+
+describe("honest wording (A7 browser test)", () => {
+  const scene = { provider: "library" as const, id: "file:wood", label: "wooden boards" };
+  it("an edge cut and the owner's framed choice say so", () => {
+    expect(imageLabel({ kind: "framed", fallback: "edge_cut", scene })).toContain("Part of your product reaches the photo's edge, so it's shown framed.");
+    expect(imageLabel({ kind: "framed", fallback: "owner_framed", scene })).toMatch(/You chose to show this photo framed/);
+  });
+  it("the budget sentence names whose budget: today's, this month's, or ContentBee's shared one", () => {
+    expect(imageLabel({ kind: "framed", fallback: "cap", capScope: "day", scene })).toMatch(/^Your product photo.*Today's AI budget for this workspace is used up/);
+    expect(imageLabel({ kind: "scene", fallback: "scene_cap", capScope: "month", scene })).toMatch(/This month's AI budget for this workspace is used up, so the background is from our scene library/);
+    expect(imageLabel({ kind: "framed", fallback: "cap", capScope: "global", scene })).toMatch(/ContentBee's shared AI budget is used up/);
+    expect(budgetWho(undefined)).toBe("This workspace's AI budget");
+  });
+  it("the test key's watermark is named only for a cut-out made with it", () => {
+    const cut = { provider: "photoroom", cached: true };
+    expect(imageLabel({ kind: "scene", fallback: null, scene, cutout: { ...cut, sandbox: true } })).toContain(SANDBOX_NOTE);
+    expect(imageLabel({ kind: "scene", fallback: null, scene, cutout: cut })).not.toContain("watermark");
+    expect(imageLabel({ kind: "framed", fallback: "edge_cut", scene, cutout: null })).not.toContain("watermark");
+  });
+  it("a framed photo is never announced as a new background; a card says no product photo was used", () => {
+    expect(imageHeadline({ kind: "scene" })).toBe("New background made");
+    expect(imageHeadline({ kind: "framed" })).not.toMatch(/background/);
+    expect(imageHeadline({ kind: "card" })).toBe("New card made");
+    expect(imageLabel({ kind: "card", fallback: null, scene: { provider: "none", id: "", label: "" } })).toMatch(/no product photo/);
+  });
+  it("the gate's product line for a person's own photo says it is theirs, not a changed background", () => {
+    const base = { manifest: registry.manifest(platforms[0]), captions: { en: "Lovely." }, hashtags: [], ratio: "4:5", product: { price: 10 }, region: { currency: "USD", locale: "en-US" }, banned: [], tone: "" } as Parameters<typeof qualityChecks>[0];
+    const line = qualityChecks({ ...base, photo: { width: 1080, height: 1350 } }).find((c) => /Product photo/i.test(c.label));
+    expect(line?.note).toBe("Your own photo, as you uploaded it");
+    const card = qualityChecks({ ...base, image: { kind: "card", check: { status: "skip", mean: 0, p99: 0, pixels: 0, note: "" }, fallback: "no_photo" } });
+    expect(card.some((c) => c.label === "No product photo used")).toBe(true);
+    expect(card.some((c) => /Only the background/.test(c.note ?? ""))).toBe(false);
+  });
+});
+
+describe("scene crops (A7 browser test)", () => {
+  it("puts the product's floor line on the scene's surface band, on every shape", () => {
+    const src = { width: 1920, height: 1280 };
+    for (const ratio of ["4:5", "1:1", "1.91:1", "9:16"]) {
+      const out = renderSize(ratio);
+      const floorY = Math.round(out.height * 0.84);
+      for (let seed = 0; seed < 10; seed++) {
+        const c = sceneCrop(src, out, { surface: [0.7, 1], floorY, seed: hashSeed(`x${seed}`) });
+        expect(c.width).toBeGreaterThanOrEqual(out.width);
+        expect(c.height).toBeGreaterThanOrEqual(out.height);
+        expect(c.left + out.width).toBeLessThanOrEqual(c.width);
+        expect(c.top + out.height).toBeLessThanOrEqual(c.height);
+        const y = (c.top + floorY) / c.height;
+        expect(y, `${ratio} ${seed}`).toBeGreaterThan(0.7);
+        expect(c.onSurface).toBe(true);
+      }
+    }
+  });
+  it("varies the window between posts; a backdrop has no surface to aim at", () => {
+    const out = renderSize("4:5");
+    const lefts = new Set(Array.from({ length: 12 }, (_, i) => sceneCrop({ width: 1920, height: 1280 }, out, { surface: null, floorY: 1000, seed: hashSeed(`p${i}`) }).left));
+    expect(lefts.size).toBeGreaterThan(3);
+    expect(sceneCrop({ width: 1920, height: 1280 }, out, { surface: null, floorY: 1000, seed: 1 }).onSurface).toBeNull();
   });
 });

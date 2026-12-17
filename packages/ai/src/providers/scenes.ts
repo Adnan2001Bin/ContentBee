@@ -24,6 +24,10 @@ export type SceneResult = {
   label: string;
   costMicros: number;
   model: string;
+  /** (A7 browser test) A photographed scene: where its surface is (shares of its height) and where its light comes
+   *  from, so the composer stands the product on the surface and casts the shadow away from the light. */
+  surface?: [number, number] | null;
+  light?: "left" | "right" | "top";
 };
 
 export interface SceneProvider {
@@ -32,7 +36,7 @@ export interface SceneProvider {
   readonly paid: boolean;
   estimateMicros(): number;
   /** One background scene for the brief at this size (a paid scene is made once and cropped to each ratio). */
-  scene(brief: SceneBrief, size: { width: number; height: number }, opts?: { exclude?: string[]; signal?: AbortSignal }): Promise<SceneResult>;
+  scene(brief: SceneBrief, size: { width: number; height: number }, opts?: { exclude?: string[]; signal?: AbortSignal; horizon?: number }): Promise<SceneResult>;
 }
 
 /* ---------- the library ---------- */
@@ -64,8 +68,13 @@ export const PROCEDURAL_SCENES: LibraryScene[] = [
 
 type FileEntry = SceneEntry & { file: string };
 
-/** Reads `<dir>/scenes.json` (an array of { id, label, seasons, categories, moods, ratios?, file }). Bad entries and
- *  missing files are skipped: a broken drop never breaks image making. */
+const SEASONS = new Set(["winter", "spring", "summer", "autumn"]);
+const MOODS = new Set(["calm", "warm", "fresh", "bold"]);
+const band = (v: unknown): [number, number] | null => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && n >= 0 && n <= 1) && v[0] < v[1] ? [v[0], v[1]] : null);
+
+/** Reads `<dir>/scenes.json` (an array of { id, label, seasons, categories, moods, ratios?, surface?, light?, file }).
+ *  Bad entries and missing files are skipped: a broken drop never breaks image making. Files are photographed scenes
+ *  (`photo: true`): when any fits a brief, the drawn scenes stand back. */
 export function loadSceneFiles(dir: string | undefined): FileEntry[] {
   if (!dir) return [];
   const index = join(dir, "scenes.json");
@@ -79,7 +88,17 @@ export function loadSceneFiles(dir: string | undefined): FileEntry[] {
       if (typeof x.id !== "string" || typeof x.file !== "string" || !/^[\w.-]+\.(png|jpe?g|webp)$/i.test(x.file)) return [];
       const file = resolve(root, x.file);
       if (!file.startsWith(root) || !existsSync(file)) return [];
-      return [{ id: `file:${x.id}`, label: typeof x.label === "string" ? x.label : x.id, seasons: Array.isArray(x.seasons) ? x.seasons : [], categories: Array.isArray(x.categories) && x.categories.length ? x.categories : ["*"], moods: Array.isArray(x.moods) ? x.moods : [], ...(Array.isArray(x.ratios) ? { ratios: x.ratios } : {}), file }];
+      const light = x.light === "left" || x.light === "right" || x.light === "top" ? x.light : undefined;
+      return [{
+        id: `file:${x.id}`, label: typeof x.label === "string" ? x.label : x.id, photo: true,
+        seasons: Array.isArray(x.seasons) ? x.seasons.filter((v) => SEASONS.has(v)) : [],
+        categories: Array.isArray(x.categories) && x.categories.length ? x.categories.filter((c) => typeof c === "string") : ["*"],
+        moods: Array.isArray(x.moods) ? x.moods.filter((m) => MOODS.has(m)) : [],
+        ...(Array.isArray(x.ratios) ? { ratios: x.ratios } : {}),
+        surface: band(x.surface),
+        ...(light ? { light } : {}),
+        file,
+      }];
     });
   } catch {
     return [];
@@ -103,11 +122,29 @@ export class LibraryScenes implements SceneProvider {
     return pickScene(this.entries, brief, exclude);
   }
 
+  /** Photographed scenes in the library (files from SCENE_LIBRARY_DIR). */
+  get photos(): number {
+    return this.entries.filter((e) => e.photo).length;
+  }
+
   async scene(brief: SceneBrief, size: { width: number; height: number }, opts: { exclude?: string[]; horizon?: number } = {}): Promise<SceneResult> {
     const e = this.pick(brief, opts.exclude);
-    const png = "draw" in e ? await drawScene({ horizon: opts.horizon ?? 0.66, ...e.draw }, size.width, size.height) : readFileSync(e.file);
-    return { png, provider: "library", id: e.id, label: e.label, costMicros: 0, model: "library" };
+    if ("draw" in e) {
+      const draw = { horizon: opts.horizon ?? 0.66, ...e.draw };
+      const brand = brief.colors.find((c) => /^#?[0-9a-f]{6}$/i.test(c.trim()));
+      // (A7 browser test) a drawn scene takes a faint tint of the brand's main colour, so two brands don't share one look
+      const png = await drawScene(brand ? { ...draw, wall: [tint(draw.wall[0], brand), tint(draw.wall[1], brand)], floor: [tint(draw.floor[0], brand), tint(draw.floor[1], brand)] } : draw, size.width, size.height);
+      return { png, provider: "library", id: e.id, label: e.label, costMicros: 0, model: "library", surface: null, light: draw.light.x < 0.4 ? "left" : draw.light.x > 0.6 ? "right" : "top" };
+    }
+    return { png: readFileSync(e.file), provider: "library", id: e.id, label: e.label, costMicros: 0, model: "library", surface: e.surface ?? null, ...(e.light ? { light: e.light } : {}) };
   }
+}
+
+/** A colour moved 10% toward the brand's colour (hex in, hex out). */
+export function tint(colour: string, brand: string, share = 0.1): string {
+  const rgb = (h: string) => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const a = rgb(colour), b = rgb(brand);
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * share).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /* ---------- OpenAI images (production) ---------- */

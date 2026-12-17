@@ -17,6 +17,7 @@ import type {
 } from "@contentbee/shared/types";
 import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import type { PlanBy, PlanFallback } from "@contentbee/shared/rules/strategy";
+import type { PhotoCutout } from "@contentbee/shared/rules/images";
 import { mediaError, type MediaKind } from "@contentbee/shared/rules/media";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import type { NotifyPrefs, QuietHours } from "@contentbee/shared/rules/notify";
@@ -206,6 +207,9 @@ const products: MockApi["products"] = {
   /** Undo: the server puts it back in its old place (the list is ordered by when it was added). */
   restore: (product) => wcall<Product>("products.restore", { params: { id: product.id } }),
   analysePhoto: (n = 0, mediaId?: string) => wcall("products.analysePhoto", { body: { n, ...(mediaId ? { mediaId } : {}) } }) as ReturnType<MockApi["products"]["analysePhoto"]>,
+  /** (A7 browser test) The photo's cut-out (made now when there is none; one background-removal call, then kept). */
+  photoCutout: (mediaId) => wcall<PhotoCutout>("products.photoCutout", { params: { mediaId } }),
+  setCutoutChoice: (mediaId, choice) => wcall<PhotoCutout>("products.setCutoutChoice", { params: { mediaId }, body: { choice } }),
 };
 
 const settings: MockApi["settings"] = {

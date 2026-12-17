@@ -41,7 +41,7 @@ import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from 
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
-import { imageBadge, imageLabel, renderFor, type PostImage } from "@contentbee/shared/rules/images";
+import { imageBadge, imageHeadline, imageLabel, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
 import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
@@ -251,7 +251,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       setSeed(item.imageSeed ?? 0);
       setAiImage(item.image ?? null);
       if (media.length) { setMedia([]); touch(); }
-      toast(item.image?.kind === "card" ? "New card made" : "New background made", { description: item.image ? imageLabel(item.image) : product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> });
+      // (A7 browser test) the toast says what was made: a framed photo is not "a new background"
+      toast(imageHeadline(item.image), { description: item.image ? imageLabel(item.image) : product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> });
     },
     onError: (e) => toast.error(e.message),
   });
@@ -494,10 +495,13 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <div className="relative overflow-hidden rounded-md bg-sunken" style={{ aspectRatio: v.ratio.replace(":", "/") }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo */}
             <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
-            {media[0] && slide === 0 ? <Badge className="absolute top-2.5 left-2.5"><Upload aria-hidden />Your photo</Badge>
-              : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"} className="absolute top-2.5 left-2.5">{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
-              : product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
             {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
+          </div>
+          {/* (A7 browser test) the badge sits under the image, never over the render's logo or headline */}
+          <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="image-badge">
+            {media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
+              : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
+              : product && <Badge tone="ok"><ShieldCheck aria-hidden />Product untouched</Badge>}
           </div>
           {slides > 1 && (
             <div className="flex gap-2" role="group" aria-label="Slides">

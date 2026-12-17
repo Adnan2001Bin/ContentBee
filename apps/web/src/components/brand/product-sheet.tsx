@@ -24,7 +24,8 @@ import { colorName as colorWord, MAX_IMAGES } from "@contentbee/shared/rules/pro
 import { postArt, productArt } from "@/lib/product-art";
 import { useMediaQuery } from "@/lib/use-media";
 import { languages } from "@contentbee/shared/markets/languages";
-import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
+import type { ContentItem, Product, ProductImage, Workspace } from "@contentbee/shared/types";
+import { cutoutNote, SANDBOX_NOTE, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { Field } from "./fields";
 
 type Draft = Omit<Product, "id" | "price"> & { price: number | null };
@@ -59,6 +60,8 @@ function ProductForm({
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(() => (product ? { ...EMPTY, ...product, confirmedTags: product.confirmedTags ?? product.tags.slice(0, 1), names: product.names ?? {} } : EMPTY));
   const [tried, setTried] = useState(false);
+  /** (A7 browser test) What the AI really filled in from the photo, so the note claims only that. */
+  const [aiFilled, setAiFilled] = useState<string[] | null>(null);
   const [newTag, setNewTag] = useState("");
   const shot = useRef(0);
   const photoRead = useRef(false);
@@ -74,6 +77,7 @@ function ProductForm({
       const { name, category, sizes, color, shape, tags, description, colorName } = s as typeof s & { description?: string; colorName?: string };
       // The colour the AI read in words ("mid blue") is kept and shown (A3 fix: it showed a tag instead).
       setD((x) => ({ ...x, name: x.name || name, category: x.category || category, sizes: x.sizes || sizes, color, colorName: colorName?.trim() || colorWord(color), shape, tags, confirmedTags: [], ...(description && !x.description ? { description } : {}) }));
+      setAiFilled([name?.trim() && "name", category?.trim() && "category", tags?.length && "tags", (colorName?.trim() || color) && "colour"].filter((f): f is string => !!f));
       if ((s as { unsure?: boolean }).unsure) toast("We weren't sure about this photo. Please check the details.");
     },
     onError: (e) => toast.error(e.message),
@@ -151,9 +155,7 @@ function ProductForm({
         <SheetDescription className="sr-only">{product ? `Change the details of ${product.name}` : "Add a product to your business brain"}</SheetDescription>
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
-        {!product && !read.isPending && d.shape && (
-          <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>The AI filled this in from your photo.</b> Check the name and tags, and type the price.</Alert>
-        )}
+        {!product && !read.isPending && d.shape && <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>{filledNote(aiFilled)}</Alert>}
         {!product && realPhotos && !read.isPending && !d.shape && (
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Add a photo of the product.</b> The AI reads it and fills in the name, category and tags. You type the price.</Alert>
         )}
@@ -203,6 +205,7 @@ function ProductForm({
             )}
           </div>
           <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />Your product is never changed in AI images. Only the background around it.</p>
+          {photos[0] && <CutoutCheck key={photos[0].id} photo={photos[0]} />}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
@@ -341,5 +344,77 @@ function ProductForm({
         <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : "Add product"}</Button>
       </SheetFooter>
     </>
+  );
+}
+
+/** (A7 browser test) Only what the AI really filled in is claimed (a photo it couldn't read leaves the name empty). */
+function filledNote(filled: string[] | null) {
+  const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
+  if (!filled?.length) return <><b>The AI couldn&apos;t read a product in this photo.</b> Type the name, the category and the price yourself.</>;
+  if (!filled.includes("name")) return <><b>The AI filled in the {list(filled)} from your photo,</b> but couldn&apos;t tell what the product is. Type its name and the price.</>;
+  return <><b>The AI filled in the {list(filled)} from your photo.</b> Check them, and type the price.</>;
+}
+
+/** (A7 browser test) "Is this only your product?": the main photo's cut-out and the owner's choice for every image made
+ *  from it (the app, Autopilot and Telegram all follow it). The cut-out is made once on request and kept. */
+function CutoutCheck({ photo }: { photo: ProductImage }) {
+  const qc = useQueryClient();
+  const id = useId();
+  const [view, setView] = useState<PhotoCutout | null>(photo.cutout ?? null);
+  const make = useMutation({
+    mutationFn: () => api.products.photoCutout(photo.id),
+    onSuccess: (v) => setView(v),
+    onError: (e) => toast.error(e.message),
+  });
+  const choose = useMutation({
+    mutationFn: (choice: CutoutChoice | null) => api.products.setCutoutChoice(photo.id, choice),
+    // the radio moves at once; a failed save puts it back
+    onMutate: (choice) => {
+      const before = view;
+      setView((v) => ({ ...(v ?? { mediaId: photo.id, src: null, edges: null, sides: [], suggested: null, available: true }), choice, uses: choice ?? v?.suggested ?? "cutout" }));
+      return { before };
+    },
+    onError: (e, _c, ctx) => {
+      setView(ctx?.before ?? null);
+      toast.error(e.message);
+    },
+    onSuccess: (v) => {
+      setView(v);
+      void qc.invalidateQueries({ queryKey: qk.products });
+      toast(v.uses === "framed" ? "Images show this photo framed" : "Images use the cut-out", { icon: <Check className="size-4" /> });
+    },
+  });
+  const uses = view?.uses ?? "cutout";
+  return (
+    <div className="mt-3 rounded-md border border-line p-3" data-testid="cutout-check" role="group" aria-labelledby={`${id}-q`}>
+      <div className="flex gap-3">
+        {view?.src ? (
+          // a checkerboard shows what is see-through around the cut-out
+          <span className="size-24 shrink-0 overflow-hidden rounded-md border border-line bg-[conic-gradient(#e5e5e5_25%,#fff_0_50%,#e5e5e5_0_75%,#fff_0)] bg-[length:12px_12px]">
+            {/* eslint-disable-next-line @next/next/no-img-element -- the photo's cut-out (signed address) */}
+            <img src={view.src} alt="The cut-out of your main photo" className="size-full object-contain" />
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1 text-sm">
+          <p id={`${id}-q`} className="font-semibold">{view?.src ? "Is this only your product?" : "How images show this photo"}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground" data-testid="cutout-note">{view?.note ?? cutoutNote(view ?? { sides: [], choice: null, src: null })}</p>
+          {view?.sandbox && view.src && <p className="mt-0.5 text-xs text-muted-foreground">{SANDBOX_NOTE}</p>}
+          {!view?.src && (view?.available ?? true) && !view?.note && (
+            <Button size="sm" variant="ghost" className="mt-1.5 -ml-2" onClick={() => make.mutate()} loading={make.isPending}><Sparkles aria-hidden />See the cut-out</Button>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm" role="radiogroup" aria-label="How images show this photo">
+        {(["cutout", "framed"] as const).map((c) => (
+          <label key={c} className="flex cursor-pointer items-center gap-2">
+            <input type="radio" name={`${id}-use`} className="size-4 accent-ink" checked={uses === c} onChange={() => choose.mutate(c)} />
+            {c === "cutout" ? "Use the cut-out" : "Show this photo framed"}
+          </label>
+        ))}
+        {view?.choice && (
+          <button type="button" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-ink" disabled={choose.isPending} onClick={() => choose.mutate(null)}>Let the edge check decide</button>
+        )}
+      </div>
+    </div>
   );
 }

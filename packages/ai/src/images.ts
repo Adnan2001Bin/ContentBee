@@ -13,7 +13,7 @@
    framed; the AI scene failing → a library scene; a failed pixel check → framed; no product photo → a template card. */
 import { uuidv7, type ImagesConfig } from "@contentbee/config";
 import { auditRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { checkProduct, composeCard, composeFramed, composeScene, CutoutEmpty, cutoutFromMask, photoForCutout, type Composed, type ObjectStore, type Overlays, type TextStyle } from "@contentbee/media";
+import { checkProduct, composeCard, composeFramed, composeScene, CutoutEmpty, cutoutFromMask, edgeContact, photoForCutout, type Composed, type ObjectStore, type Overlays, type TextStyle } from "@contentbee/media";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -24,7 +24,8 @@ import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { EXT, storageKeys } from "@contentbee/shared/rules/media";
 import {
-  hashSeed, imageRatios, layoutFor, moodFor, renderSize, seasonFor, type ImageCheck, type ImageFallback, type ImageKind, type ImageRender, type LogoPlace, type PostImage, type SceneBrief,
+  cutoutUse, hashSeed, imageRatios, layoutFor, moodFor, RECENT_SCENES, renderSize, seasonFor,
+  type CutoutChoice, type EdgeContact, type ImageCheck, type ImageFallback, type ImageKind, type ImageRender, type LogoPlace, type PostImage, type SceneBrief,
 } from "@contentbee/shared/rules/images";
 import type { PostReview } from "@contentbee/shared/rules/review";
 import type { PostStatus } from "@contentbee/shared/types";
@@ -33,6 +34,8 @@ import type { CallRef, Meter } from "./meter";
 import { FakeCutout, PhotoroomCutout, type CutoutProvider } from "./providers/cutout";
 import { FakeScenes, LibraryScenes, OpenAiScenes, type SceneProvider, type SceneResult } from "./providers/scenes";
 import { AiError, NO_USAGE } from "./types";
+
+export { photoCutoutView } from "@contentbee/shared/rules/images";
 
 export type ImageEngine = {
   /** null: no background-removal service (product photos are shown framed unless a cut-out is already cached). */
@@ -119,10 +122,34 @@ type Loaded = {
   ws: { name: string; initials: string; color: string; category: string; country: string; market: string | null; currency: string; locale: string; lang: string; logo: LogoPlace };
   colors: string[];
   logoKey: string | null;
-  product: { name: string; price: number | null } | null;
-  photo: { id: string; key: string } | null;
-  cached: { key: string; provider: string } | null;
+  product: { id: string; name: string; price: number | null } | null;
+  photo: { id: string; key: string; choice: CutoutChoice | null } | null;
+  cached: CachedCutout | null;
+  /** Scenes not to use again now: the product's recent ones and the workspace's newest (RECENT_SCENES). */
+  recent: string[];
 };
+
+/** A cut-out kept next to its photo: the file, the service that made it, and what code measured (edges, test key). */
+type CachedCutout = { id: string; key: string; provider: string; edges: EdgeContact | null; sandbox: boolean };
+type CutoutInfo = { edges?: EdgeContact; sandbox?: boolean };
+
+const cachedOf = (cut: { id: string; storageKey: string; name: string; info: unknown } | null): CachedCutout | null => {
+  if (!cut) return null;
+  const info = (cut.info ?? {}) as CutoutInfo;
+  return { id: cut.id, key: cut.storageKey, provider: cut.name.replace(/^cutout:/, "") || "unknown", edges: info.edges ?? null, sandbox: !!info.sandbox };
+};
+
+/** The post's scenes after this image, newest first (the one just shown, then its own history). */
+const historyAfter = (img: PostImage): string[] => [img.scene.id, ...(img.history ?? [])].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, RECENT_SCENES.product);
+
+/** Scenes to skip: the newest ones of this product (any post), then the workspace's newest, the post's own last first. */
+function recentScenes(rows: { postId: string; productId: string | null; sceneId: string }[], postId: string, productId: string | null, previous: PostImage | null): string[] {
+  const out: string[] = previous ? historyAfter(previous) : [];
+  const add = (id: string) => { if (!out.includes(id)) out.push(id); };
+  if (productId) for (const r of rows.filter((x) => x.productId === productId).slice(0, RECENT_SCENES.product)) add(r.sceneId);
+  for (const r of rows.filter((x) => x.postId !== postId).slice(0, RECENT_SCENES.workspace)) add(r.sceneId);
+  return out;
+}
 
 async function load(s: ScopedTx, postId: string): Promise<Loaded> {
   const r = await postsRepo.get(s, postId);
@@ -169,9 +196,10 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
     },
     colors: colors.length ? colors : [w?.color || "#3d5a80"],
     logoKey: logo && logo.status === "ready" ? logo.storageKey : null,
-    product: p ? { name: names[lang] || p.name, price: p.priceKnown === false || !(Number(p.price) > 0) ? null : Number(p.price) } : null,
-    photo: photo ? { id: photo.id, key: photo.storageKey } : null,
-    cached: cut ? { key: cut.storageKey, provider: cut.name.replace(/^cutout:/, "") || "unknown" } : null,
+    product: p ? { id: p.id, name: names[lang] || p.name, price: p.priceKnown === false || !(Number(p.price) > 0) ? null : Number(p.price) } : null,
+    photo: photo ? { id: photo.id, key: photo.storageKey, choice: photo.cutoutChoice === "cutout" || photo.cutoutChoice === "framed" ? photo.cutoutChoice : null } : null,
+    cached: cachedOf(cut),
+    recent: recentScenes(await postsRepo.recentImageScenes(s), postId, p?.id ?? null, (r.image as PostImage | null) ?? null),
   };
 }
 
@@ -192,18 +220,30 @@ async function metered<T extends { costMicros: number; model: string }>(meter: M
   }
 }
 
-/** The cut-out for the product photo: from the cache, or made once now (metered). null + why when there is none. */
-async function getCutout(rt: ImageRuntime, ref: CallRef, l: Loaded, photo: Buffer, spent: Spent): Promise<{ png: Buffer; provider: string; cached: boolean } | { fallback: ImageFallback; capScope?: CapScope }> {
+type GotCutout = { png: Buffer; provider: string; cached: boolean; edges: EdgeContact; sandbox: boolean; mediaId: string | null };
+
+/** The cut-out for a product photo: from the cache, or made once now (metered). Its edge contact is measured once and
+ *  kept with it (older cut-outs are measured when next used). null + why when there is none. `photo`: the photo as the
+ *  engine uses it (photoForCutout). */
+async function getCutout(rt: ImageRuntime, ref: CallRef, photoId: string, cached: CachedCutout | null, photo: { jpeg: Buffer; width: number; height: number }, spent: Spent): Promise<GotCutout | { fallback: ImageFallback; capScope?: CapScope }> {
   const store = rt.images.store;
-  if (l.cached) {
-    const png = await store.get(l.cached.key);
-    if (png) return { png, provider: l.cached.provider, cached: true };
+  if (cached) {
+    const png = await store.get(cached.key);
+    if (png) {
+      let edges = cached.edges;
+      if (!edges) {
+        edges = await edgeContact(png, photo);
+        const info: CutoutInfo = { edges, sandbox: cached.sandbox };
+        await withWorkspace(rt.db, ref.workspaceId, (s) => mediaRepo.update(s, cached.id, { info })).catch(() => null);
+      }
+      return { png, provider: cached.provider, cached: true, edges, sandbox: cached.sandbox, mediaId: cached.id };
+    }
   }
   const service = rt.images.cutout;
   if (!service) return { fallback: "no_cutout" };
   let made: Awaited<ReturnType<CutoutProvider["cutout"]>>;
   try {
-    made = await metered(rt.meter, ref, "image.cutout", service.name, service.estimateMicros(), () => service.cutout(photo), spent);
+    made = await metered(rt.meter, ref, "image.cutout", service.name, service.estimateMicros(), () => service.cutout(photo.jpeg), spent);
   } catch (e) {
     if (e instanceof AiError && e.kind === "cap") return e.opts.detail === "provider" ? { fallback: "cutout_limit" } : { fallback: "cap", ...(capScope(e) ? { capScope: capScope(e) } : {}) };
     if (e instanceof AiError) return { fallback: "cutout_failed" };
@@ -211,22 +251,50 @@ async function getCutout(rt: ImageRuntime, ref: CallRef, l: Loaded, photo: Buffe
   }
   let cut;
   try {
-    cut = await cutoutFromMask(photo, made.png, { serviceRgb: made.edgeRgb });
+    cut = await cutoutFromMask(photo.jpeg, made.png, { serviceRgb: made.edgeRgb });
   } catch (e) {
     if (e instanceof CutoutEmpty) return { fallback: "cutout_failed" };
     throw e;
   }
+  const sandbox = !!service.sandbox;
   // kept next to the photo (once per photo; the maintenance job never deletes it while the photo exists)
   const id = uuidv7();
   const key = storageKeys.media(ref.workspaceId, id, "png");
   await store.put(key, cut.png, "image/png");
-  await withWorkspace(rt.db, ref.workspaceId, (s) =>
-    mediaRepo.create(s, { id, kind: "image", source: "derived", parentId: l.photo!.id, purpose: "cutout", storageKey: key, name: `cutout:${service.name}`, mime: "image/png", bytes: cut.png.length, width: cut.width, height: cut.height, status: "ready", createdBy: ref.memberId }),
-  ).catch(async (e: unknown) => {
+  const info: CutoutInfo = { edges: cut.edges, sandbox };
+  const saved = await withWorkspace(rt.db, ref.workspaceId, (s) =>
+    mediaRepo.create(s, { id, kind: "image", source: "derived", parentId: photoId, purpose: "cutout", storageKey: key, name: `cutout:${service.name}`, mime: "image/png", bytes: cut.png.length, width: cut.width, height: cut.height, status: "ready", info, createdBy: ref.memberId }),
+  ).then(() => true).catch(async (e: unknown) => {
     // two jobs at once: the other one's cut-out is as good
     if (!String((e as Error).message).includes("duplicate")) throw e;
+    return false;
   });
-  return { png: cut.png, provider: service.name, cached: false };
+  return { png: cut.png, provider: service.name, cached: false, edges: cut.edges, sandbox, mediaId: saved ? id : null };
+}
+
+/** The product sheet's cut-out for one product photo (A7 browser test: "Is this only your product?"). `make`: make it now
+ *  when there is none (one metered call; then cached like every cut-out). Returns what images use for this photo. */
+export async function ensurePhotoCutout(rt: ImageRuntime, ref: CallRef, photoId: string, o: { make: boolean }): Promise<{ cutout: { mediaId: string; edges: EdgeContact; sandbox: boolean } | null; fallback: ImageFallback | null; capScope?: CapScope; choice: CutoutChoice | null }> {
+  const row = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const m = await mediaRepo.get(s, photoId);
+    if (!m || m.parentId || m.kind !== "image" || m.status !== "ready") throw new ImageError("That photo no longer exists.", "gone");
+    return { m, cut: cachedOf(await mediaRepo.derived(s, photoId, "cutout")) };
+  });
+  const choice = row.m.cutoutChoice === "cutout" || row.m.cutoutChoice === "framed" ? row.m.cutoutChoice : null;
+  if (!row.cut && !o.make) return { cutout: null, fallback: null, choice };
+  const raw = await rt.images.store.get(row.m.storageKey);
+  if (!raw) throw new ImageError("That photo no longer exists.", "gone");
+  const photo = await photoForCutout(raw);
+  const got = await getCutout(rt, ref, photoId, row.cut, photo, { costMicros: 0 });
+  if (!("png" in got)) return { cutout: null, fallback: got.fallback, ...(got.capScope ? { capScope: got.capScope } : {}), choice };
+  const mediaId = got.mediaId ?? (await withWorkspace(rt.db, ref.workspaceId, (s) => mediaRepo.derived(s, photoId, "cutout")))?.id;
+  return { cutout: mediaId ? { mediaId, edges: got.edges, sandbox: got.sandbox } : null, fallback: null, choice };
+}
+
+/** A cut-out row's measured info (for the API's product reads). */
+export function cutoutInfo(row: { info: unknown } | null | undefined): { edges: EdgeContact | null; sandbox: boolean } {
+  const i = (row?.info ?? {}) as CutoutInfo;
+  return { edges: i.edges ?? null, sandbox: !!i.sandbox };
 }
 
 export type MakeImageOptions = { via?: "ai" | "autopilot" | "telegram" | "web"; progress?: (pct: number) => Promise<void>; /** Re-checks before saving that the post may still change (default true). */ save?: boolean };
@@ -245,19 +313,29 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
   let kind: ImageKind = l.product ? "framed" : "card";
   let fallback: ImageFallback | null = l.product && !l.photo ? "no_photo" : null;
   let cap: CapScope | undefined;
-  let cutout: { png: Buffer; provider: string; cached: boolean } | null = null;
+  let cutout: GotCutout | null = null;
+  let edges: EdgeContact | null = null;
   let photo: Buffer | null = null;
   if (l.product && l.photo) {
     const raw = await store.get(l.photo.key);
     if (raw) {
-      photo = (await photoForCutout(raw)).jpeg;
-      const got = await getCutout(rt, ref, l, photo, spent);
-      if ("png" in got) {
-        cutout = got;
-        kind = "scene";
+      const prepared = await photoForCutout(raw);
+      photo = prepared.jpeg;
+      if (l.photo.choice === "framed") {
+        // the owner chose the framed photo for this photo: no cut-out is made or used (every image path, Telegram and Autopilot too)
+        fallback = "owner_framed";
       } else {
-        fallback = got.fallback;
-        cap = got.capScope;
+        const got = await getCutout(rt, ref, l.photo.id, l.cached, prepared, spent);
+        if ("png" in got) {
+          edges = got.edges;
+          if (cutoutUse(l.photo.choice, got.edges).use === "cutout") {
+            cutout = got;
+            kind = "scene";
+          } else fallback = "edge_cut";
+        } else {
+          fallback = got.fallback;
+          cap = got.capScope;
+        }
       }
     } else fallback = "no_photo";
   }
@@ -267,7 +345,10 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
 
   // the scene: the paid service once (cropped per ratio), or the library per ratio; a card has none
   const brief = (ratio: string): SceneBrief => ({ category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId) });
-  const exclude = l.previous?.scene.id ? [l.previous.scene.id] : [];
+  // (A7 browser test) no repeats: the post's last scene, the product's recent ones and the workspace's newest
+  const exclude = l.recent;
+  // the crop and position of a scene photo vary per post and attempt
+  const placeSeed = hashSeed(`${postId}:${attempt}`);
   let paidScene: SceneResult | null = null;
   if (kind !== "card" && rt.images.scenes.paid && fallback !== "cap") {
     const svc = rt.images.scenes;
@@ -305,7 +386,10 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
       } else {
         const sc = paidScene ?? (await rt.images.library.scene(brief(ratio), { width, height }, { exclude, horizon: layout.horizon }));
         scene = { provider: sc.provider, id: sc.id, label: sc.label };
-        c = as === "scene" ? await composeScene({ scene: sc.png, width, height, cutout: cutout!.png, layout, overlays, brand }) : await composeFramed({ scene: sc.png, width, height, photo: photo!, layout, overlays, brand });
+        // a drawn scene is made at this exact size; a photo (library file or AI) is cropped so the product stands on its surface
+        const place = sc.provider === "library" && !sc.id.startsWith("file:") ? undefined : { surface: sc.surface ?? null, seed: placeSeed };
+        const lightX = sc.light === "left" ? 0.2 : sc.light === "right" ? 0.8 : sc.light === "top" ? 0.5 : undefined;
+        c = as === "scene" ? await composeScene({ scene: sc.png, width, height, cutout: cutout!.png, layout, overlays, brand, ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}) }) : await composeFramed({ scene: sc.png, width, height, photo: photo!, layout, overlays, brand, ...(place ? { place } : {}) });
       }
       out.push({ ratio, c, check: await checkProduct(c) });
     }
@@ -337,13 +421,15 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     at: rt.clock.now().toISOString(),
     kind,
     scene: kind === "card" ? { provider: "none", id: "", label: "" } : made.scene,
-    cutout: kind === "scene" && cutout ? { provider: cutout.provider, cached: cutout.cached } : null,
+    cutout: kind === "scene" && cutout ? { provider: cutout.provider, cached: cutout.cached, ...(cutout.sandbox ? { sandbox: true } : {}) } : null,
+    ...(edges ? { edges } : {}),
     fallback,
     ...(cap ? { capScope: cap } : {}),
     check: worst,
     renders,
     costMicros: spent.costMicros,
     attempt,
+    ...(l.previous ? { history: historyAfter(l.previous) } : {}),
   };
   if (o.save !== false) await saveImage(rt, ref, postId, image, o.via ?? "ai");
   await progress(95);

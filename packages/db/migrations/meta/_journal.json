@@ -106,6 +106,13 @@
       "when": 1797499639301,
       "tag": "0014_posts_image",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797506072996,
+      "tag": "0015_media_cutout",
+      "breakpoints": true
     }
   ]
 }

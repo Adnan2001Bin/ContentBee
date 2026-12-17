@@ -46,7 +46,7 @@ test("products: add (the price is typed, never guessed), edit, delete and undo",
   // A1: on the real API the AI reads the owner's own first photo (FakeLlm on the e2e server).
   await expect(sheet.getByText("Add a photo of the product.")).toBeVisible();
   await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "shirt.png", mimeType: "image/png", buffer: solidPng(48, 64, [216, 195, 165]) });
-  await expect(sheet.getByText("The AI filled this in from your photo.")).toBeVisible({ timeout: 20_000 });
+  await expect(sheet.getByText(/^The AI filled in the .* from your photo\.$/)).toBeVisible({ timeout: 20_000 });
   const name = `E2E Linen ${Date.now().toString(36)}`;
   await sheet.getByLabel("Name", { exact: true }).fill(name);
   await sheet.getByRole("button", { name: "Add product" }).click();

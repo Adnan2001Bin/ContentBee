@@ -90,6 +90,25 @@ export async function derived(s: ScopedTx, parentId: string, purpose: string): P
   return row ?? null;
 }
 
+/** Derived copies of several files at once (only this workspace's, not removed), by parent id. */
+export async function derivedMany(s: ScopedTx, parentIds: string[], purpose: string): Promise<Map<string, MediaRow>> {
+  const out = new Map<string, MediaRow>();
+  if (!parentIds.length) return out;
+  const rows = await s.tx
+    .select()
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.workspaceId, s.workspaceId), inArray(mediaAssets.parentId, parentIds), eq(mediaAssets.purpose, purpose), isNull(mediaAssets.deletedAt)));
+  for (const r of rows) if (r.parentId) out.set(r.parentId, r);
+  return out;
+}
+
+/** (A7 browser test) The owner's choice for a product photo's images: the cut-out, the photo framed, or null (the edge
+ *  check decides). Only originals (photos), never a derived file. */
+export async function setCutoutChoice(s: ScopedTx, id: string, choice: "cutout" | "framed" | null): Promise<MediaRow | null> {
+  const [row] = await s.tx.update(mediaAssets).set({ cutoutChoice: choice }).where(and(mine(s, id), isNull(mediaAssets.parentId), isNull(mediaAssets.deletedAt))).returning();
+  return row ?? null;
+}
+
 export async function softDelete(s: ScopedTx, id: string, at: Date): Promise<boolean> {
   const rows = await s.tx.update(mediaAssets).set({ deletedAt: at }).where(and(mine(s, id), isNull(mediaAssets.deletedAt))).returning({ id: mediaAssets.id });
   return rows.length === 1;

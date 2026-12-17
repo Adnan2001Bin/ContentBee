@@ -17,7 +17,7 @@ test("product sheet: the AI reads the owner's photo; at the budget cap it says s
   await page.getByRole("button", { name: "Add product" }).first().click();
   const sheet = page.getByRole("dialog");
   await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "mug.png", mimeType: "image/png", buffer: solidPng(40, 40, [47, 111, 208]) });
-  await expect(sheet.getByText("The AI filled this in from your photo.")).toBeVisible({ timeout: 20_000 });
+  await expect(sheet.getByText(/^The AI filled in the .* from your photo\.$/)).toBeVisible({ timeout: 20_000 });
   await expect(sheet.getByLabel("Name", { exact: true })).not.toHaveValue("");
   // never a price: the owner types it
   await expect(sheet.getByLabel(/^Price/)).toHaveValue("");

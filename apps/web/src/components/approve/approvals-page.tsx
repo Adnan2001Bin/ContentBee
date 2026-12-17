@@ -30,7 +30,7 @@ import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
-import { imageLabel } from "@contentbee/shared/rules/images";
+import { imageHeadline, imageLabel } from "@contentbee/shared/rules/images";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
@@ -201,7 +201,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const optCurrent = p.versions?.[optPf]?.captions[lang] ?? p.captions[lang] ?? "";
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
-    onSuccess: (item) => { setSeed(item.imageSeed ?? 0); setAiImage(item.image ?? null); onDone(); toast("New image made", { description: item.image ? imageLabel(item.image) : product ? "Same product, new background." : undefined, icon: <Sparkles className="size-4" /> }); },
+    onSuccess: (item) => { setSeed(item.imageSeed ?? 0); setAiImage(item.image ?? null); onDone(); toast(item.image ? imageHeadline(item.image) : "New image made", { description: item.image ? imageLabel(item.image) : product ? "Same product, new background." : undefined, icon: <Sparkles className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
 

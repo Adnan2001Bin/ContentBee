@@ -61,7 +61,7 @@ export type ChatTexts = {
   editToast: string;
   newImageLine: (score: string) => string;
   /** (A7) The engine's new image: what it is, honestly (code's label), and the post's quality. */
-  newImageMade: (img: Pick<PostImage, "kind" | "fallback" | "scene">, score: string) => string;
+  newImageMade: (img: Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout">>, score: string) => string;
   newImageDone: string;
   videoInApp: string;
   videoLink: string;
@@ -175,7 +175,8 @@ const EN: ChatTexts = {
   editWaiting: "✏️ Waiting for your change",
   editToast: "Type your change",
   newImageLine: (score) => `New image · same product, new background · Quality ${score}/100`,
-  newImageMade: (img, score) => `🖼 New image. ${imageLabel(img)} Quality ${score}/100`,
+  // (A7 browser test) "New image" for every kind: a framed photo is never announced as a new background
+  newImageMade: (img, score) => `🖼 ${img.kind === "framed" ? "New image: your photo, framed." : img.kind === "card" ? "New card." : "New background."} ${imageLabel(img)} Quality ${score}/100`,
   newImageDone: "🖼 New image made",
   videoInApp: "Videos are edited in the app.",
   videoLink: "Open the video studio",

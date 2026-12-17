@@ -35,7 +35,7 @@ export { loadResearch, researchFallback, researchSimple, researchJob, researchSw
 export { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
 export { planWeekAi, planCampaignAi, toWeekPlan, toCampaignPlan, cleanWhy, fitFormat, topicOk, type StrategyFacts, type WeekFacts, type CampaignFacts } from "./agents/strategy";
 export { loadStrategy, insertIdeas, plannedInApp, planWeekRun, proposeRun, fillRun, firstWeekAi, firstWeekFacts, type FirstWeekInput, type PlanDeps, type PlanRef, type WeekOutcome, type ProposeOutcome, type FillOutcome } from "./plan-run";
-export { createImageEngine, fakeImageEngine, makePostImage, cardLine, ImageError, type ImageEngine, type ImageRuntime, type MakeImageOptions } from "./images";
+export { createImageEngine, fakeImageEngine, makePostImage, ensurePhotoCutout, photoCutoutView, cutoutInfo, cardLine, ImageError, type ImageEngine, type ImageRuntime, type MakeImageOptions } from "./images";
 export { PhotoroomCutout, FakeCutout, type CutoutProvider, type CutoutResult } from "./providers/cutout";
 export { LibraryScenes, OpenAiScenes, FakeScenes, PROCEDURAL_SCENES, openAiSize, loadSceneFiles, type SceneProvider, type SceneResult, type LibraryScene } from "./providers/scenes";
 export { queueFirstImage } from "./jobs";

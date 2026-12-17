@@ -6,8 +6,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { layoutFor, renderSize, type Layout } from "@contentbee/shared/rules/images";
-import { borderMask, checkProduct, composeCard, composeFramed, composeScene, contactSheet, CutoutEmpty, cutoutFromMask, drawScene, photoForCutout, type Overlays, type SceneDraw } from "../compose";
+import { edgeSides, layoutFor, renderSize, type Layout } from "@contentbee/shared/rules/images";
+import { borderMask, checkProduct, composeCard, composeFramed, composeScene, contactSheet, CutoutEmpty, cutoutFromMask, cutoutSpace, drawScene, edgeContact, fitScene, footprint, photoForCutout, type Overlays, type SceneDraw } from "../compose";
 
 /** A product photo: a textured red bottle shape on a light studio background (made by code, no files). */
 async function productPhoto(w = 800, h = 1000): Promise<Buffer> {
@@ -114,6 +114,83 @@ describe("composition and the pixel check", () => {
   });
 });
 
+describe("the cut-out's edges (A7 browser test)", () => {
+  /** A photo whose product runs off the bottom edge (legs, a rail, a chain leaving the frame). */
+  async function croppedPhoto(): Promise<Buffer> {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="100%" height="100%" fill="#f1f0ee"/><rect x="300" y="300" width="200" height="700" fill="#2050a0"/></svg>`;
+    return (await photoForCutout(await sharp(Buffer.from(svg)).jpeg({ quality: 95 }).toBuffer())).jpeg;
+  }
+  it("a product in the frame touches no edge; one that leaves it is measured on that side", async () => {
+    const { cut } = await cutout();
+    expect(edgeSides(cut.edges)).toEqual([]);
+    const photo = await croppedPhoto();
+    const off = await cutoutFromMask(photo, await borderMask(photo));
+    expect(edgeSides(off.edges)).toEqual(["bottom"]);
+    expect(off.edges.bottom).toBeGreaterThan(0.2);
+    expect(off.edges.bottom).toBeLessThan(0.3);
+  });
+  it("a kept cut-out gives the same answer from its own border rows (older cut-outs are measured when next used)", async () => {
+    const photo = await croppedPhoto();
+    const off = await cutoutFromMask(photo, await borderMask(photo));
+    const again = await edgeContact(off.png, { width: 800, height: 1000 });
+    for (const k of ["top", "right", "bottom", "left"] as const) expect(again[k]).toBeCloseTo(off.edges[k], 2);
+    const { cut } = await cutout();
+    expect(edgeSides(await edgeContact(cut.png, { width: 800, height: 1000 }))).toEqual([]);
+    expect(cutoutSpace(4000, 3000)).toEqual({ width: 2048, height: 1536 });
+    expect(cutoutSpace(800, 1000)).toEqual({ width: 800, height: 1000 });
+  });
+});
+
+describe("shadows stand on the ground (A7 browser test)", () => {
+  const lum = (d: Buffer, i: number) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+  it.each(["4:5", "1:1", "1.91:1", "9:16"])("at %s the product's lowest pixels sit on the floor line and the contact shadow is right under them", async (ratio) => {
+    const { cut } = await cutout();
+    const { width, height, layout: l } = layout(ratio);
+    const flat: SceneDraw = { ...SCENE, kind: "gradient", wall: ["#e8e8e8", "#e8e8e8"], floor: ["#e8e8e8", "#e8e8e8"], light: { x: 0.5, y: 0.1, strength: 0 } };
+    const c = await composeScene({ scene: await drawScene(flat, width, height), width, height, cutout: cut.png, layout: l, overlays: { headline: null, price: null, logo: null }, brand: "#c0392b", lightX: 0.5 });
+    const p = c.product!;
+    // the cut-out's transparent margin is trimmed: the product itself stands on the layout's floor
+    expect(p.y + p.h).toBe(l.product.y + l.product.h);
+    const alpha = { data: Buffer.from(Array.from({ length: c.reference!.width * c.reference!.height }, (_, i) => c.reference!.data[i * 4 + 3])), width: c.reference!.width, height: c.reference!.height, channels: 1 };
+    const f = footprint(alpha)!;
+    expect(c.shadow.groundY).toBe(p.y + f.bottom + 1);
+    expect(Math.abs(c.shadow.contact.cy - c.shadow.groundY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(c.shadow.contact.cx - (p.x + (f.x0 + f.x1 + 1) / 2))).toBeLessThanOrEqual(1);
+    const img = await sharp(c.jpeg).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => lum(img.data, (Math.min(height - 1, y) * width + Math.round(x)) * img.info.channels);
+    const cx = c.shadow.contact.cx;
+    const far = at(Math.min(width - 4, p.x + p.w + width * 0.08), c.shadow.groundY + 1);
+    // darkest right at the contact, fading out below: no shadow band floating under the product
+    expect(far - at(cx, c.shadow.groundY + 1)).toBeGreaterThan(20);
+    expect(far - at(cx, c.shadow.groundY + Math.round(height * 0.12))).toBeLessThan(8);
+    expect((await checkProduct(c)).status).toBe("pass");
+  });
+});
+
+describe("scene photos and busy backgrounds (A7 browser test)", () => {
+  it("a photo scene is cropped so the floor line falls on its surface band", async () => {
+    // a 'room': wall on top, a brown table from 70% down
+    const room = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1280"><rect width="1920" height="896" fill="#dddddd"/><rect y="896" width="1920" height="384" fill="#8a5a30"/></svg>`)).png().toBuffer();
+    for (const ratio of ["4:5", "9:16", "1.91:1"]) {
+      const { width, height } = layout(ratio);
+      const floorY = Math.round(height * 0.84);
+      const out = await sharp(await fitScene(room, width, height, { surface: [0.7, 1], floorY, seed: 12345 })).raw().toBuffer({ resolveWithObject: true });
+      const i = (floorY * width + Math.round(width / 2)) * out.info.channels;
+      expect(out.data[i] - out.data[i + 2], ratio).toBeGreaterThan(40); // brown table, not the grey wall
+    }
+  });
+  it("words over a busy background get a panel behind them", async () => {
+    const { cut } = await cutout();
+    const { width, height, layout: l } = layout("4:5");
+    const plain = await composeScene({ scene: await drawScene(SCENE, width, height), width, height, cutout: cut.png, layout: l, overlays: { ...overlays, logo: null, price: null }, brand: "#c0392b" });
+    const busy = await sharp({ create: { width, height, channels: 3, background: "#b08050", noise: { type: "gaussian", mean: 128, sigma: 90 } } }).png().toBuffer();
+    const noisy = await composeScene({ scene: busy, width, height, cutout: cut.png, layout: l, overlays: { ...overlays, logo: null, price: null }, brand: "#c0392b" });
+    expect(plain.overlays.boxes).toHaveLength(1);
+    expect(noisy.overlays.boxes).toHaveLength(2);
+    expect(noisy.overlays.minContrast).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("tolerant goldens", () => {
   /** An 8×10 grid of mean colours: the look, not the bytes (fonts and encoders may move single pixels). */
   const grid = async (jpeg: Buffer) => [...(await sharp(jpeg).resize(8, 10, { fit: "fill" }).removeAlpha().raw().toBuffer())];
@@ -127,6 +204,13 @@ describe("tolerant goldens", () => {
       scene: await grid((await composeScene({ scene, width, height, cutout: cut.png, layout: l, overlays, brand: "#c0392b" })).jpeg),
       framed: await grid((await composeFramed({ scene, width, height, photo, layout: l, overlays, brand: "#c0392b" })).jpeg),
       card: await grid((await composeCard({ width, height, colors: ["#c0392b", "#f5e6d3"], layout: l, overlays, brand: "#c0392b" })).jpeg),
+      // (A7 browser test) the ground under the product: contact shadow, ambient and cast shadow, 16×6 around the base
+      base: await (async () => {
+        const c = await composeScene({ scene, width, height, cutout: cut.png, layout: l, overlays, brand: "#c0392b" });
+        const p = c.product!;
+        const box = { left: Math.max(0, p.x - Math.round(p.w * 0.3)), top: c.shadow.groundY - Math.round(p.h * 0.05), width: Math.min(width - Math.max(0, p.x - Math.round(p.w * 0.3)), Math.round(p.w * 1.6)), height: Math.round(p.h * 0.12) };
+        return [...(await sharp(c.jpeg).extract(box).resize(16, 6, { fit: "fill" }).removeAlpha().raw().toBuffer())];
+      })(),
     };
     if (process.env.UPDATE_GOLDEN === "1" || !existsSync(file)) writeFileSync(file, `${JSON.stringify(out)}\n`);
     const golden = JSON.parse(readFileSync(file, "utf8")) as typeof out;

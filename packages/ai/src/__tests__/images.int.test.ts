@@ -11,7 +11,7 @@ import { drawScene, MemoryObjectStore, photoForCutout } from "@contentbee/media"
 import type { PostImage } from "@contentbee/shared/rules/images";
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { uuidv7 } from "@contentbee/config";
-import { fakeImageEngine, ImageError, makePostImage } from "../images";
+import { ensurePhotoCutout, fakeImageEngine, ImageError, makePostImage } from "../images";
 import { runQueued, startJob } from "../jobs";
 import { FakeCutout } from "../providers/cutout";
 import { FakeScenes } from "../providers/scenes";
@@ -19,6 +19,12 @@ import { fakeAi, TEST_CAPS } from "../testing";
 
 const run = process.env.TEST_INFRA === "1";
 const NOW = "2026-07-06T10:00:00Z";
+
+/** (A7 browser test) A photo whose product leaves the frame at the bottom (legs, a rail, a chain cut by the edge). */
+async function edgePhoto(): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="100%" height="100%" fill="#f1f0ee"/><rect x="220" y="200" width="160" height="600" fill="#2050a0"/></svg>`;
+  return (await photoForCutout(Buffer.from(svg))).jpeg;
+}
 
 /** A studio product photo made by code: a red bottle on a light background. */
 async function photo(): Promise<Buffer> {
@@ -36,17 +42,20 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
   });
   afterAll(async () => db?.drop());
 
-  async function world(o: { cutout?: FakeCutout | null; scenes?: FakeScenes; caps?: typeof TEST_CAPS; withPhoto?: boolean; product?: boolean; format?: "image" | "text" | "story"; status?: "draft" | "published" } = {}) {
+  async function world(o: { cutout?: FakeCutout | null; scenes?: FakeScenes; caps?: typeof TEST_CAPS; withPhoto?: boolean; product?: boolean; format?: "image" | "text" | "story"; status?: "draft" | "published"; photo?: Buffer; choice?: "cutout" | "framed" } = {}) {
     const ws = await makeWorkspace(db.db, { category: "beauty", color: "#c0392b", captionLanguages: ["en"], defaultLanguage: "en" });
     const owner = await makeMember(db.db, ws.id, "owner");
     const store = new MemoryObjectStore();
     const product = o.product === false ? null : await makeProduct(db.db, ws.id, { name: "Rose Eau de Parfum", price: 54, priceKnown: true });
+    let photoId: string | null = null;
     if (product && o.withPhoto !== false) {
       const id = uuidv7();
+      photoId = id;
       const key = storageKeys.media(ws.id, id, "jpg");
-      await store.put(key, jpeg, "image/jpeg");
+      const bytes = o.photo ?? jpeg;
+      await store.put(key, bytes, "image/jpeg");
       await withWorkspace(db.db, ws.id, async (s) => {
-        await mediaRepo.create(s, { id, kind: "image", source: "upload", storageKey: key, name: "rose.jpg", mime: "image/jpeg", bytes: jpeg.length, width: 600, height: 800, status: "ready", createdBy: owner.id });
+        await mediaRepo.create(s, { id, kind: "image", source: "upload", storageKey: key, name: "rose.jpg", mime: "image/jpeg", bytes: bytes.length, width: 600, height: 800, status: "ready", createdBy: owner.id, ...(o.choice ? { cutoutChoice: o.choice } : {}) });
         await mediaRepo.setProductPhotos(s, product.id, [id]);
       });
     }
@@ -57,7 +66,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     const rt = { meter: ai.meter, images, db: db.db, clock: ai.clock };
     const read = () => withWorkspace(db.db, ws.id, (s) => postsRepo.get(s, post.id));
     const usage = () => withWorkspace(db.db, ws.id, (s) => aiRepo.usageRows(s));
-    return { ws, owner, store, product, post, images, ai, ref, rt, read, usage };
+    return { ws, owner, store, product, post, images, ai, ref, rt, read, usage, photoId };
   }
 
   it("cuts the photo out once, places it on a library scene in every ratio, checks it and meters the cut-out", async () => {
@@ -177,5 +186,72 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(await makePostImage(offline, w.ref, w.post.id)).toMatchObject({ kind: "scene", fallback: null, cutout: { cached: true } });
     // drawScene is the library's own: a smoke check that the export works outside the engine
     expect((await drawScene({ kind: "gradient", wall: ["#fff", "#eee"], floor: ["#eee", "#ddd"], light: { x: 0.5, y: 0.1, strength: 0.2 }, horizon: 0.6, grain: 0 }, 8, 8)).length).toBeGreaterThan(0);
+  });
+
+  /* ---------- A7 browser-test fixes ---------- */
+
+  it("a cut-out that leaves the photo's edge → the photo framed, said honestly; its edges are kept with the cut-out", async () => {
+    const w = await world({ photo: await edgePhoto() });
+    const img = await makePostImage(w.rt, w.ref, w.post.id);
+    expect(img).toMatchObject({ kind: "framed", fallback: "edge_cut", cutout: null });
+    expect(img.edges!.bottom).toBeGreaterThan(0.1);
+    expect(img.check.status).toBe("pass");
+    await withWorkspace(db.db, w.ws.id, async (s) => {
+      const cut = (await mediaRepo.derived(s, w.photoId!, "cutout"))!;
+      expect((cut.info as { edges: { bottom: number } }).edges.bottom).toBeGreaterThan(0.1);
+    });
+    // the next image doesn't ask the service again
+    await makePostImage(w.rt, w.ref, w.post.id);
+    expect(w.images.fakeCutout!.calls).toHaveLength(1);
+  });
+
+  it("the owner's choice wins: 'framed' makes no cut-out at all; 'cut-out' overrides the edge check", async () => {
+    const framed = await world({ choice: "framed" });
+    expect(await makePostImage(framed.rt, framed.ref, framed.post.id)).toMatchObject({ kind: "framed", fallback: "owner_framed", cutout: null, costMicros: 0 });
+    expect(framed.images.fakeCutout!.calls).toHaveLength(0);
+
+    const forced = await world({ photo: await edgePhoto(), choice: "cutout" });
+    const img = await makePostImage(forced.rt, forced.ref, forced.post.id);
+    expect(img).toMatchObject({ kind: "scene", fallback: null });
+    expect(img.check.status).toBe("pass");
+
+    // a choice saved later is followed by the next image (Autopilot and Telegram run this same function)
+    const later = await world();
+    expect((await makePostImage(later.rt, later.ref, later.post.id)).kind).toBe("scene");
+    await withWorkspace(db.db, later.ws.id, (s) => mediaRepo.setCutoutChoice(s, later.photoId!, "framed"));
+    expect(await makePostImage(later.rt, later.ref, later.post.id)).toMatchObject({ kind: "framed", fallback: "owner_framed" });
+  });
+
+  it("a test-key cut-out is marked (the label names the watermark), a paid one is not", async () => {
+    const sandbox = Object.assign(new FakeCutout(0), { sandbox: true });
+    const w = await world({ cutout: sandbox });
+    const img = await makePostImage(w.rt, w.ref, w.post.id);
+    expect(img.cutout).toMatchObject({ sandbox: true });
+    // kept with the cut-out: a cached use says it too
+    expect((await makePostImage(w.rt, w.ref, w.post.id)).cutout).toMatchObject({ cached: true, sandbox: true });
+    const paid = await world();
+    expect((await makePostImage(paid.rt, paid.ref, paid.post.id)).cutout?.sandbox).toBeUndefined();
+  });
+
+  it("'Another image' doesn't repeat the product's recent scenes", async () => {
+    const w = await world();
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) seen.push((await makePostImage(w.rt, w.ref, w.post.id)).scene.id);
+    expect(new Set(seen).size).toBe(5);
+  });
+
+  it("the product sheet's cut-out: none until asked, then made once (metered) and kept; refused for a gone photo", async () => {
+    const w = await world();
+    expect(await ensurePhotoCutout(w.rt, w.ref, w.photoId!, { make: false })).toMatchObject({ cutout: null, fallback: null, choice: null });
+    const made = await ensurePhotoCutout(w.rt, w.ref, w.photoId!, { make: true });
+    expect(made.cutout).toMatchObject({ edges: { top: 0, right: 0, bottom: 0, left: 0 } });
+    expect((await ensurePhotoCutout(w.rt, w.ref, w.photoId!, { make: true })).cutout?.mediaId).toBe(made.cutout!.mediaId);
+    expect(w.images.fakeCutout!.calls).toHaveLength(1);
+    expect((await w.usage()).filter((u) => u.task === "image.cutout")).toHaveLength(1);
+    // the post's image then uses the kept cut-out
+    expect((await makePostImage(w.rt, w.ref, w.post.id)).cutout).toMatchObject({ cached: true });
+    const off = await world({ cutout: null });
+    expect(await ensurePhotoCutout(off.rt, off.ref, off.photoId!, { make: true })).toMatchObject({ cutout: null, fallback: "no_cutout" });
+    await expect(ensurePhotoCutout(w.rt, w.ref, uuidv7(), { make: true })).rejects.toMatchObject({ code: "gone" });
   });
 });

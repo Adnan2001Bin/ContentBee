@@ -2,7 +2,9 @@
    watermarked) on a few of the owner's test photos (test-assets/product-photos, git-ignored), then our composer on
    library scenes. By hand only: AI_LIVE=1 and CUTOUT_API_KEY. Each photo's mask is kept in the output folder, so a
    second run makes no new calls; every call is logged in calls.log there, and the suite refuses to pass A7_LIVE_MAX_CALLS
-   (default 20) in that log. A7_SHEET=1 also makes a contact sheet of all 12 photos for a person to judge.
+   (default 20) in that log. A7_SHEET=1 also makes a contact sheet of all 12 photos for a person to judge (A7 browser-test
+   fixes: contact-sheet-v2.jpg, three scenes per product from the photo library in SCENE_LIBRARY_DIR when set, the
+   edge check's result per photo, and the framed image where the check says so).
 
    AI_LIVE=1 A7_LIVE_OUT=<folder> pnpm --filter @contentbee/ai live -- images */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -10,8 +12,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkProduct, composeFramed, composeScene, contactSheet, cutoutFromMask, photoForCutout } from "@contentbee/media";
+import { cutoutUse, edgeSides } from "@contentbee/shared/rules/images";
 import { formatMoney } from "@contentbee/shared/rules/format";
-import { hashSeed, imageRatios, layoutFor, renderSize, type SceneBrief } from "@contentbee/shared/rules/images";
+import { hashSeed, imageRatios, layoutFor, renderSize, type SceneBrief, type Season } from "@contentbee/shared/rules/images";
 import { loadRootEnv } from "./live-env";
 import { PhotoroomCutout } from "../providers/cutout";
 import { LibraryScenes } from "../providers/scenes";
@@ -96,6 +99,49 @@ describe.skipIf(!LIVE)("@live Photoroom sandbox → our composer (A7)", () => {
       expect(x.check.status, `${file} ${x.ratio} mean ${x.check.mean} p99 ${x.check.p99}`).toBe("pass");
     }
     console.log(`${file}: coverage ${(r.cut.coverage * 100).toFixed(1)}%, checks ${r.out.map((x) => `${x.ratio} ${x.check.mean}/${x.check.p99}`).join(", ")}${r.called ? " (1 call)" : " (cached)"}`);
+  });
+
+  it.skipIf(process.env.A7_SHEET !== "1")("contact sheet v2: every photo on three scenes, its edge check, framed where the check says so", async () => {
+    const files = readdirSync(PHOTOS).filter((f) => /^\d\d-.*\.jpg$/.test(f)).sort();
+    const lib = new LibraryScenes(process.env.SCENE_LIBRARY_DIR ? { dir: process.env.SCENE_LIBRARY_DIR } : {});
+    const items: { image: Buffer; caption: string }[] = [];
+    const used: string[] = [];
+    const seasons: Season[] = ["winter", "summer", "autumn"];
+    const style = { font: "Noto Sans,Segoe UI,Arial,sans-serif" };
+    for (const f of files) {
+      const name = f.replace(/\.jpg$/, "");
+      const meta = NAMES[name] ?? { name, price: 10, category: "other" };
+      const prepared = await photoForCutout(readFileSync(join(PHOTOS, f)));
+      const mask = await maskFor(service, name, prepared.jpeg);
+      const cut = await cutoutFromMask(prepared.jpeg, mask.png, { serviceRgb: true });
+      const sides = edgeSides(cut.edges);
+      const use = cutoutUse(null, cut.edges).use;
+      const overlays = { headline: { text: meta.name, style }, price: { text: formatMoney(meta.price, { currency: "USD", locale: "en-US" }), style, color: "#8a3b2e" }, logo: { initials: "CB", color: "#8a3b2e", style } };
+      const { width, height } = renderSize("4:5");
+      const layout = layoutFor(width, height, { headline: true, price: true, logo: "corner" });
+      const product: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const brief: SceneBrief = { category: meta.category, season: seasons[i], mood: i === 1 ? "fresh" : "warm", colors: ["#8a3b2e"], ratio: "4:5", attempt: i, seed: hashSeed(name) };
+        // the engine's rule: not the product's recent scenes, nor the workspace's newest six
+        const sc = await lib.scene(brief, { width, height }, { exclude: [...product, ...used.slice(-6)], horizon: layout.horizon });
+        product.push(sc.id);
+        used.push(sc.id);
+        const place = sc.id.startsWith("file:") ? { surface: sc.surface ?? null, seed: hashSeed(`${name}:${i}`) } : undefined;
+        const lightX = sc.light === "left" ? 0.2 : sc.light === "right" ? 0.8 : sc.light === "top" ? 0.5 : undefined;
+        const framed = use === "framed";
+        const c = framed
+          ? await composeFramed({ scene: sc.png, width, height, photo: prepared.jpeg, layout, overlays, brand: "#8a3b2e", ...(place ? { place } : {}) })
+          : await composeScene({ scene: sc.png, width, height, cutout: cut.png, layout, overlays, brand: "#8a3b2e", ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}) });
+        const check = await checkProduct(c);
+        if (i === 0) writeFileSync(join(OUT, `${name}.v2.jpg`), c.jpeg);
+        const edge = sides.length ? `edge ${sides.map((k) => `${k} ${(cut.edges[k] * 100).toFixed(1)}%`).join(", ")} → framed` : "edges clear → cut-out";
+        items.push({ image: c.jpeg, caption: `${meta.name} · ${seasons[i]} · ${sc.label} · check ${check.status} · ${edge}` });
+        expect(check.status, `${name} ${sc.id}`).toBe("pass");
+      }
+    }
+    writeFileSync(join(OUT, "contact-sheet-v2.jpg"), await contactSheet(items, { cell: 360, columns: 6, caption: 80 }));
+    console.log(`contact-sheet-v2: ${items.length} images; Photoroom calls in ${LOG}: ${callsSoFar()}`);
+    expect(callsSoFar()).toBeLessThanOrEqual(MAX_CALLS);
   });
 
   it.skipIf(process.env.A7_SHEET !== "1")("contact sheet of all 12 photos (4:5 on a library scene, plus the framed fallback)", async () => {
