@@ -236,7 +236,9 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
     mutationFn: async () => { if (!real) await new Promise((r) => setTimeout(r, v.render.steps.length * 600)); return api.video.render(post.id); },
     onMutate: () => { cancelled.current = false; setRendering(!real); setFailed(false); setPlaying(false); },
     onSuccess: (nv) => { if (cancelled.current) return; set(nv); setRendering(false); if (nv.render.state === "done") toast("Render finished", { icon: <Check className="size-4" /> }); },
-    onError: () => { if (cancelled.current) return; setRendering(false); setFailed(true); },
+    // (A8 browser test) a refused render (budget, already rendering) says why and keeps the finished video usable; only
+    // the demo's simulated render "fails"
+    onError: (e) => { if (cancelled.current) return; setRendering(false); if (real) { toast.error(e.message); return; } setFailed(true); },
   });
   const use = useMutation({
     mutationFn: () => api.video.use(post.id),

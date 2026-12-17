@@ -139,7 +139,8 @@ function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: str
       ...(row.renderState === "failed" && info.error ? { error: info.error } : {}),
     },
     ...(row.textStyle ? { textStyle: row.textStyle as VideoTextStyle } : {}),
-    ...(row.subtitles ? { subtitles: true } : {}),
+    // always sent: the studio's switch reads a missing value as on, so "off" must be said
+    subtitles: row.subtitles,
     ...(info.storyboard ? { storyboard: info.storyboard } : {}),
   };
 }

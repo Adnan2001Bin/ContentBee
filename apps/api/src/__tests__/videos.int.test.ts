@@ -118,6 +118,12 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     expect(after.render.state).toBe("done");
     expect(after.scenes).toEqual(before.scenes);
     expect(after.render.output!.mediaId).not.toBe(before.render.output!.mediaId);
+    // the switch's state is always said (a missing value reads as "on" in the studio)
+    expect(after.subtitles).toBe(false);
+    const on = await t.as("editor").patch(`/v1/posts/${t.post.id}/video`, { subtitles: true });
+    expect(VideoProjectSchema.parse(on.json()).subtitles).toBe(true);
+    const off = await t.as("editor").patch(`/v1/posts/${t.post.id}/video`, { subtitles: false });
+    expect(VideoProjectSchema.parse(off.json()).subtitles).toBe(false);
   });
 
   it("roles, a published post and the workspace's cap are refused", async () => {
