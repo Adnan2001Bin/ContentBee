@@ -194,7 +194,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 
 ### A7 · Image engine
 - **Read**: `ai/architecture.md` §3, §10 (images), `ai/providers.md` §3, `docs/architecture.html` §9B, `packages/media`
-- **Needs**: `GEMINI_API_KEY` and `CUTOUT_API_KEY` with spending limits (owner track §11).
+- **Needs**: `CUTOUT_API_KEY` with a spending limit (owner track §11) and ~10 real product photos. Scenes: a pre-made library for testing (made with the Figma image tool), OpenAI images for production (decided 2026-12-17; no Gemini).
 - **First**: a side-by-side test on 10 real product photos (clothing, shiny/glass, hair/fur edges): composed (A) vs Photoroom (B), shown to the owner with cost per image (budget max $3); **the owner picks the default** before the rest is finished.
 - **Do**: `ImageProvider` + `CutoutProvider` adapters (composed and Photoroom, switchable, Photoroom possible as a premium option) and fakes; cut-outs cached per photo; scenes made around the product (cut-out as reference, matching angle, light and perspective), the original cut-out pasted back on top, soft contact shadow and light/colour match; a template renderer (brand fonts, colours, logo, price, text) for composed images and tip/quote/price cards; every ratio from the manifest; "Another image" in the app and on Telegram; the product-area check; template cards as the free fallback (cap reached, AI failed, image rejected by the gate); every image through the gate and approval; media saved through `packages/media`.
 - **Done when**: a product post gets a branded image in each needed ratio on the real API, the product pixels are unchanged (tested), and the e2e tests pass on fakes.

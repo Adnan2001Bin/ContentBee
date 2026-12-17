@@ -1,7 +1,7 @@
 # Status (tracking)
 
 **Current phase:** Phase 4, AI agents (A0–A2 and A5 done; A3, A4 built and waiting for their browser re-tests; A6 done after the real-bot test (5 fixes); B1–B10 done)
-**Next step:** **A7 · Images**, only when the owner says go (A6 pushed; CI green 2026-12-16). A7 needs from the owner: GEMINI_API_KEY and CUTOUT_API_KEY in .env, ~10 real product photos, then the composed-vs-Photoroom test (≤ $3) and the image-style pick. Telegram's https link buttons are still untested on the real bot (the quick tunnels failed): left for B12/staging. The "January style edit" demo posts made before 41cbb56 still carry wrong whys.
+**Next step:** **A7 · Images**, only when the owner says go (A6 pushed; CI green 2026-12-16). A7 needs from the owner: CUTOUT_API_KEY in .env and ~10 real product photos (no Gemini: scene library for testing, OpenAI images for production, decided 2026-12-17). Telegram's https link buttons are still untested on the real bot (the quick tunnels failed): left for B12/staging. The "January style edit" demo posts made before 41cbb56 still carry wrong whys.
 **Blockers:** B11 waits for a payment provider to approve the company.
 
 ## Chunks
