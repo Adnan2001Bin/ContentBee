@@ -39,6 +39,15 @@ async function tap(page: Page, chat: number, label: string, about?: string) {
 
 /** A new post sent for approval (the studio's own calls), so the test doesn't depend on the demo's waiting posts. */
 async function reviewPost(page: Page, title: string, caption: string) {
+  const id = await submitForReview(page, title, caption);
+  // (A7) The approval preview goes out once the post's image is ready, a moment after submit: wait for it,
+  // so it is not taken for the bot's reply to the next message.
+  for (const chat of [OWNER_CHAT, APPROVER_CHAT]) {
+    await expect.poll(async () => (await sent(page, chat)).some((m) => m.text.includes(title)), { timeout: 20_000 }).toBe(true);
+  }
+  return id;
+}
+async function submitForReview(page: Page, title: string, caption: string) {
   return page.evaluate(
     async ([title, caption]) => {
       const s = await (await fetch("/v1/session", { headers: { "x-cb-csrf": "1" } })).json();
