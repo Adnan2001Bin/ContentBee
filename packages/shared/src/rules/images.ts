@@ -249,6 +249,9 @@ export type SceneBrief = {
   attempt: number;
   /** A stable number per post, so two posts don't all get the first scene. */
   seed: number;
+  /** (A7 re-test) A cut-out will stand on this scene: surfaces seen from above (a flat lay) are picked less, because an
+   *  upright product photographed from the side looks pasted onto them. Framed photos and cards don't mind. */
+  standing?: boolean;
 };
 
 /** The season where the business sells, on the post's day (market pack: north, south or none). */
@@ -296,6 +299,12 @@ export const RECENT_SCENES = { product: 6, workspace: 6 } as const;
  *  season's own, the category's own and the mood's score higher, with a jitter from the post's seed and the attempt, so
  *  posts and "Another image" spread over the library; `exclude` (the product's and the workspace's recent scenes) is
  *  skipped while another fitting scene is left. */
+/** A scene photo whose surface fills the frame from the top: seen from above (a flat lay), with no wall or horizon. */
+export const isFlatLay = (e: Pick<SceneEntry, "surface">): boolean => !!e.surface && e.surface[0] <= 0.05;
+/** How much a flat lay loses for a standing cut-out: a fitting backdrop or tabletop usually wins, a flat lay still comes
+ *  up when the seed's jitter favours it or when the recent scenes leave nothing else. */
+export const FLAT_LAY_PENALTY = 2;
+
 export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: SceneBrief, exclude: readonly string[] = []): T {
   if (!entries.length) throw new Error("The scene library is empty.");
   const seasonOk = (e: T) => e.seasons.length === 0 || (!!brief.season && e.seasons.includes(brief.season));
@@ -311,6 +320,7 @@ export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: Sc
     (e.categories.includes(brief.category) ? 1 : 0) +
     (e.moods.includes(brief.mood) ? 1 : 0) +
     (e.ratios?.length ? (e.ratios.includes(brief.ratio) ? 0.5 : -0.5) : 0) +
+    (brief.standing && isFlatLay(e) ? -FLAT_LAY_PENALTY : 0) +
     ((hashSeed(`${e.id}:${brief.seed}:${brief.attempt}`) % 1000) / 1000) * 2.5;
   return pool.reduce((best, e) => (score(e) > score(best) || (score(e) === score(best) && e.id < best.id) ? e : best), pool[0]);
 }

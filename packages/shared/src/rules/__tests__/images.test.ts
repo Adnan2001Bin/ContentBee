@@ -6,7 +6,7 @@ import { registry } from "../../platforms/registry";
 import { markets } from "../../markets/registry";
 import type { PlatformId } from "../../platforms/types";
 import {
-  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
+  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
   type ImageRender, type SceneBrief, type SceneEntry,
 } from "../images";
 import { qualityChecks } from "../quality";
@@ -137,6 +137,19 @@ describe("scene picks", () => {
     const seeds = new Set(Array.from({ length: 20 }, (_, i) => pickScene(twins, brief({ seed: hashSeed(`post-${i}`) })).id));
     expect(seeds.size).toBeGreaterThan(1);
   });
+  it("(A7 re-test) a standing cut-out prefers backdrops and tabletops to flat lays; framed photos don't mind", () => {
+    const top = (id: string): SceneEntry => ({ id: `file:${id}`, label: id, seasons: ["winter"], categories: ["*"], moods: [], photo: true, surface: [0, 1] });
+    const wall = (id: string): SceneEntry => ({ id: `file:${id}`, label: id, seasons: ["winter"], categories: ["*"], moods: [], photo: true });
+    const table = (id: string): SceneEntry => ({ id: `file:${id}`, label: id, seasons: [], categories: ["*"], moods: [], photo: true, surface: [0.7, 1] });
+    const mix = [top("snow"), top("linen"), top("fabric"), top("leaves"), wall("bokeh"), wall("plaster"), table("boards"), table("shelf")];
+    expect(isFlatLay(mix[0])).toBe(true);
+    expect(isFlatLay(mix[4]) || isFlatLay(mix[6])).toBe(false);
+    const flat = (standing: boolean) => Array.from({ length: 200 }, (_, i) => pickScene(mix, brief({ season: "winter", seed: hashSeed(`post-${i}`), ...(standing ? { standing } : {}) }))).filter(isFlatLay).length;
+    expect(flat(true)).toBeLessThan(flat(false) / 2);
+    expect(flat(true)).toBeLessThan(40);
+    // with every other scene used recently, a flat lay still comes rather than a repeat
+    expect(isFlatLay(pickScene(mix, brief({ season: "winter", standing: true }), mix.filter((e) => !isFlatLay(e)).map((e) => e.id)))).toBe(true);
+  });
   it("mood comes from the brand colour", () => {
     expect(moodFor([])).toBe("calm");
     expect(moodFor(["#888888"])).toBe("calm");
@@ -259,6 +272,12 @@ describe("honest wording (A7 browser test)", () => {
     const card = qualityChecks({ ...base, image: { kind: "card", check: { status: "skip", mean: 0, p99: 0, pixels: 0, note: "" }, fallback: "no_photo" } });
     expect(card.some((c) => c.label === "No product photo used")).toBe(true);
     expect(card.some((c) => /Only the background/.test(c.note ?? ""))).toBe(false);
+  });
+  it("(A7 re-test) a post without a product says its card used no product photo; without an image it says nothing", () => {
+    const base = { manifest: registry.manifest(platforms[0]), captions: { en: "Thank you." }, hashtags: [], ratio: "4:5", product: null, region: { currency: "USD", locale: "en-US" }, banned: [], tone: "" } as Parameters<typeof qualityChecks>[0];
+    const card = qualityChecks({ ...base, image: { kind: "card", check: { status: "skip", mean: 0, p99: 0, pixels: 0, note: "" }, fallback: null } });
+    expect(card.find((c) => c.label === "No product photo used")?.note).toBe("A template card with your brand colours");
+    expect(qualityChecks(base).some((c) => /product photo/i.test(c.label))).toBe(false);
   });
 });
 

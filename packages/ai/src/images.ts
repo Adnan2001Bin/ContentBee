@@ -344,7 +344,7 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
   await progress(40);
 
   // the scene: the paid service once (cropped per ratio), or the library per ratio; a card has none
-  const brief = (ratio: string): SceneBrief => ({ category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId) });
+  const brief = (ratio: string, standing = false): SceneBrief => ({ category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), ...(standing ? { standing } : {}) });
   // (A7 browser test) no repeats: the post's last scene, the product's recent ones and the workspace's newest
   const exclude = l.recent;
   // the crop and position of a scene photo vary per post and attempt
@@ -384,7 +384,7 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
       if (as === "card") {
         c = await composeCard({ width, height, colors: l.colors, layout, overlays, brand });
       } else {
-        const sc = paidScene ?? (await rt.images.library.scene(brief(ratio), { width, height }, { exclude, horizon: layout.horizon }));
+        const sc = paidScene ?? (await rt.images.library.scene(brief(ratio, as === "scene"), { width, height }, { exclude, horizon: layout.horizon }));
         scene = { provider: sc.provider, id: sc.id, label: sc.label };
         // a drawn scene is made at this exact size; a photo (library file or AI) is cropped so the product stands on its surface
         const place = sc.provider === "library" && !sc.id.startsWith("file:") ? undefined : { surface: sc.surface ?? null, seed: placeSeed };

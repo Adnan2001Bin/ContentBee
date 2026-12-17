@@ -95,6 +95,8 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     const img = imageGateCheck(i.image);
     out.push(img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass", note: "Your own photo, as you uploaded it" } : { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" }));
   }
+  // (A7 re-test) a post without a product says its card has no product photo
+  else if (i.image?.kind === "card") out.push(imageGateCheck(i.image)!);
   const ratios = i.manifest.media.image?.ratios ?? [];
   const ph = i.photo;
   if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
