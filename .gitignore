@@ -62,3 +62,6 @@ test-assets/product-photos/*.jpg
 
 # Test scene photos (Pexels; re-download from test-assets/scenes/SOURCES.md)
 test-assets/scenes/*.jpg
+
+# Test music (Pixabay; re-download from test-assets/music/SOURCES.md)
+test-assets/music/*.mp3
