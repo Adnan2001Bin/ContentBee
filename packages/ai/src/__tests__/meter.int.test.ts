@@ -198,7 +198,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     for (const u of ["a", "b", "c"]) await startJob(ai, w.ref, "website.read", { url: `${u}.example` });
     const refs = w.ai.memQueue.drain();
     await withWorkspace(db.db, w.ws.id, async (s) => {
-      for (const r of refs.slice(0, 2)) await aiRepo.startRun(s, r.runId);
+      for (const r of refs.slice(0, 2)) await aiRepo.startRun(s, r.runId, { owner: "other", until: new Date(Date.now() + 864e5), now: new Date() });
     });
     expect(await runJob(ai, refs[2])).toBe("waiting");
   });

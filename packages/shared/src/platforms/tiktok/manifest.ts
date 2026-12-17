@@ -13,7 +13,7 @@ export const manifest: PlatformManifest = {
   requirements: "A TikTok account (posting needs TikTok's Content Posting API audit)",
   formats: ["video"],
   text: { maxCaption: 2200, linksClickable: false, textOnlyPosts: false },
-  media: { video: { ratios: ["9:16"], minSec: 3, maxSec: 600, maxMB: 4096 } },
+  media: { video: { ratios: ["9:16"], minSec: 3, maxSec: 600, maxMB: 4096, safe: { top: 0.09, bottom: 0.17, right: 0.13 } } },
   limits: { notes: "Before the API audit, posts can only be private." },
   oauth: { scopes: ["video.publish"], reviewRequired: true },
   cost: { model: "free" },

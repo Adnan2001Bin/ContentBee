@@ -22,6 +22,8 @@ import { api } from "@/lib/api";
 import { useAccounts, useCan, useWorkspace } from "@/lib/api/hooks";
 import { type ArtProduct } from "@/lib/product-art";
 import { studioArt } from "@/components/studio/post-editor";
+import { PostVideo, postVideo } from "@/components/post/post-video";
+import { videoRatio } from "@contentbee/shared/rules/studio";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { useMediaQuery } from "@/lib/use-media";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -118,7 +120,9 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   });
   const ratio = p.format === "reel" || p.format === "story" ? "9/12" : registry.manifest(pf).id === "instagram" ? "4/5" : "1/1";
   // (A7 browser test) the version's own shape, so the image engine's render shows whole (its text is not cropped)
-  const shape = p.format === "reel" || p.format === "story" ? "9:16" : p.versions?.[pf]?.ratio ?? ratio.replace("/", ":");
+  // (A8 browser test) the post's video plays (its own shape from the registry)
+  const vid = postVideo(p);
+  const shape = vid ? (videoRatio(registry.manifest(pf), vid) ?? "9:16") : p.format === "reel" || p.format === "story" ? "9:16" : p.versions?.[pf]?.ratio ?? ratio.replace("/", ":");
 
   return (
     <>
@@ -151,10 +155,11 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
             </div>
             <PlatformIcon id={pf} />
           </div>
-          {p.format !== "text" && (
+          {p.format !== "text" && (vid ? <PostVideo video={vid} label={`${registry.manifest(pf).name} video`} className="w-full" style={{ aspectRatio: shape.replace(":", " / ") }} /> : (
             // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
             <img src={studioArt(p, products, 0, shape)} alt="" className="w-full object-cover" style={{ aspectRatio: shape.replace(":", " / ") }} />
-          )}
+          ))}
+          {vid && <p className="px-3 pt-2 text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
           <figcaption className="px-3 py-2.5 text-sm whitespace-pre-line">{caption || <span className="text-muted-foreground">The AI writes the caption 2 days before. You approve it first.</span>}</figcaption>
         </figure>
         <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Quality check</span><b>{p.score != null ? `${p.score} / 100` : "Not checked yet"}</b></div>

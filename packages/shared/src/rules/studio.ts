@@ -1,7 +1,8 @@
 /* Content studio rules shared by the editor and the mock API: the default version per platform, the AI rewrite
    chips (a stand-in for the real model), and the video scene plan. Pure functions, no fixtures. */
 import type { PlatformManifest, PlatformId } from "../platforms/types";
-import type { Captions, ContentItem, PostVersion } from "../types";
+import type { Captions, ContentItem, PostVersion, VideoScene } from "../types";
+import { sceneTimes, templateOf, TRANSITION_LABEL } from "./video";
 import { findPrices } from "./quality";
 
 export type RewriteKind = "shorter" | "price" | "pro" | "emoji" | "translate";
@@ -19,12 +20,30 @@ export function defaultRatio(m: PlatformManifest): string {
   return r.includes("4:5") ? "4:5" : r[0];
 }
 
-/** The version the editor starts from for one platform: the saved one, or the post's captions with brand hashtags. */
-export function versionFor(post: Pick<ContentItem, "captions" | "versions">, m: PlatformManifest, brandTags: string[]): PostVersion {
+/** (A8 browser test) The ratio of a video on this platform: the registry's video ratio that matches the video's shape,
+ *  else the platform's first video ratio (null: the platform takes no video). */
+export function videoRatio(m: PlatformManifest, size?: { width: number; height: number } | null): string | null {
+  const r = m.media.video?.ratios ?? [];
+  if (!r.length) return null;
+  if (size?.width && size.height) {
+    const hit = r.find((x) => {
+      const [a, b] = x.split(":").map(Number);
+      return a > 0 && b > 0 && Math.abs(size.width / size.height - a / b) < 0.01;
+    });
+    if (hit) return hit;
+  }
+  return r[0];
+}
+
+/** The version the editor starts from for one platform: the saved one, or the post's captions with brand hashtags.
+ *  (A8 browser test) A post whose media is its video takes the video's ratio from the registry, not an image ratio. */
+export function versionFor(post: Pick<ContentItem, "captions" | "versions"> & Partial<Pick<ContentItem, "media" | "video">>, m: PlatformManifest, brandTags: string[]): PostVersion {
+  const vid = post.video && post.media?.some((x) => x.id === post.video!.mediaId) ? post.video : null;
+  const vr = vid ? videoRatio(m, vid) : null;
   const saved = post.versions?.[m.id];
-  if (saved) return { captions: { ...saved.captions }, hashtags: [...saved.hashtags], ratio: saved.ratio };
+  if (saved) return { captions: { ...saved.captions }, hashtags: [...saved.hashtags], ratio: vr && !(m.media.video?.ratios ?? []).includes(saved.ratio) ? vr : saved.ratio };
   const advised = m.text.hashtagsAdvised ?? 3;
-  return { captions: { ...post.captions }, hashtags: brandTags.slice(0, Math.max(0, advised - 1)), ratio: defaultRatio(m) };
+  return { captions: { ...post.captions }, hashtags: brandTags.slice(0, Math.max(0, advised - 1)), ratio: vr ?? defaultRatio(m) };
 }
 
 const EMOJI = /\p{Extended_Pictographic}️?/gu;
@@ -94,6 +113,30 @@ export function rewrite(text: string, kind: RewriteKind, ctx: { price: string | 
 
 /** (A8) The simple storyboard moved to `rules/video.ts` (with the templates, the timeline and the camera). */
 export { planScenes } from "./video";
+
+/** (A8 browser test) A post without a product: its video is made from its own words only (the title, then up to two
+ *  short sentences of its caption, on brand-colour cards: no product, so `productId` is ""), never from other
+ *  products. Hashtags and links are left out. Empty when the post has no words at all. */
+export function planWordScenes(template: string, title: string, caption: string, lengthSec: number): VideoScene[] {
+  const t = templateOf(template);
+  const clean = (x: string) => x.replace(/https?:\/\/\S+/g, "").replace(/(^|\s)#[\p{L}\p{N}_]+/gu, " ").replace(/\s+/g, " ").trim();
+  const short = (x: string, max = 60) => {
+    if (x.length <= max) return x;
+    const cut = x.slice(0, max);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 20)).replace(/[\s,;:–—-]+$/u, "")}…`;
+  };
+  const lines: string[] = [];
+  const head = clean(title);
+  if (head) lines.push(short(head, 48));
+  for (const sentence of clean(caption).split(/(?<=[.!?…])\s+/)) {
+    const x = short(sentence.trim());
+    if (x.replace(/[\p{P}\p{S}\s]/gu, "").length >= 3 && !lines.some((l) => l.toLowerCase() === x.toLowerCase())) lines.push(x);
+    if (lines.length >= 3) break;
+  }
+  if (!lines.length) return [];
+  const times = sceneTimes(lines.map((_, i) => (i === 0 ? 1.2 : 1)), lengthSec);
+  return lines.map((text, i) => ({ n: i + 1, ...times[i], productId: "", text, transition: TRANSITION_LABEL[i === 0 ? "fade" : t.transition], motion: t.motions[i % t.motions.length] }));
+}
 
 /** Platforms that can take the post's media, so the version tabs can show + Add only where it fits. */
 export function canCarry(m: PlatformManifest, format: ContentItem["format"]): boolean {

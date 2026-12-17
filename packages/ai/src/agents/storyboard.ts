@@ -4,7 +4,9 @@
    the simple line of a scene when the AI's line can't be used. The AI off, its budget used up or failing → the whole
    simple storyboard, labelled honestly. */
 import { checkCaption } from "@contentbee/shared/rules/captions";
-import { planScenes, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, isMotion, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
+import { channelsIn, storyProblemText, unbackedStoryClaim, type StoryBacking } from "@contentbee/shared/rules/facts";
+import type { OrderChannel } from "@contentbee/shared/markets/language-facts";
+import { motionFor, planScenes, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
 import type { VideoScene } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
 import { capScopeOf, fallbackFor } from "../post-facts";
@@ -26,14 +28,20 @@ export type StoryInput = {
   region: { currency: string; locale: string };
   banned: string[];
   sizes: string;
+  /** (A8 fix) What backs the words: the business's real ways to order, the owner's own calls to action, the facts
+   *  (product words, the campaign). Missing: no way to order may be named and no purpose or occasion claimed. */
+  backing?: StoryBacking;
 };
+
+const NO_BACKING: StoryBacking = { channels: new Set(), ownCtas: [], facts: "" };
+const backingOf = (input: StoryInput): StoryBacking => input.backing ?? { ...NO_BACKING, facts: input.items.map((i) => [i.name, i.description, ...i.tags].join(" ")).join("\n") };
 
 export type Storyboard = { scenes: VideoScene[]; info: StoryboardInfo; fixes: string[] };
 
 const PURPOSE: Record<SceneSlot["kind"], string> = {
   open: "opening line (catch the eye)",
   product: "show this product",
-  detail: "a close-up detail of this product",
+  detail: "a close-up detail of this product (a fact from its description; empty words are fine)",
   tip: "a numbered tip with this product",
   close: "closing line (invite to buy or visit)",
 };
@@ -41,20 +49,41 @@ const PURPOSE: Record<SceneSlot["kind"], string> = {
 /** The simple storyboard (no AI): the template's lines, moves and the template's mood. */
 export function simpleStoryboard(input: StoryInput, fallback: StoryboardInfo["fallback"] = null, capScope: StoryboardInfo["capScope"] = null): Storyboard {
   const scenes = planScenes(input.template, input.items, input.title, input.lengthSec);
+  // (A8 fix) the title opens the video: it passes the same honesty checks as the AI's lines (else the product's name)
+  const b = backingOf(input);
+  if (scenes[0] && unbackedStoryClaim(scenes[0].text, b)) scenes[0] = { ...scenes[0], text: input.items[0]?.name ?? scenes[0].text };
   return { scenes, info: { by: "simple", mood: templateOf(input.template).mood, ...(fallback ? { fallback } : {}), ...(capScope ? { capScope } : {}) }, fixes: [] };
 }
 
 /** The AI's answer → scenes, checked by code. Exported for tests. */
 export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: string): Storyboard {
-  const simple = planScenes(input.template, input.items, input.title, input.lengthSec);
-  const slots = sceneSlots(input.template, input.items);
+  const simple = simpleStoryboard(input).scenes;
+  const slots = sceneSlots(input.template, input.items, input.lengthSec);
   const fixes: string[] = [];
   const facts = { price: null, region: input.region, banned: input.banned, sizes: input.sizes, languages: [input.language] };
+  const backing = backingOf(input);
+  // (A8 fix) one way to order across the whole video: the first a line names; another one in a later line goes
+  let channel: OrderChannel | null = null;
   const line = (raw: string, max: number) => {
     const clean = raw.replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+    if (!clean) return null;
     const r = checkCaption(clean, facts, { max });
     fixes.push(...r.fixes);
-    return r.text?.replace(/\s+/g, " ").trim() || null;
+    const text = r.text?.replace(/\s+/g, " ").trim() || null;
+    if (!text) return null;
+    const problem = unbackedStoryClaim(text, backing);
+    if (problem) {
+      fixes.push(storyProblemText(problem));
+      return null;
+    }
+    for (const c of channelsIn(text)) {
+      if (channel && c.channel !== channel) {
+        fixes.push(`Removed “${c.hit}”: the video already says one way to order.`);
+        return null;
+      }
+      channel ??= c.channel;
+    }
+    return text;
   };
   const weights = slots.map((_, i) => {
     const s = a.scenes[i]?.seconds;
@@ -62,9 +91,16 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
   });
   const times = sceneTimes(weights, input.lengthSec);
   const t = templateOf(input.template);
+  const ownRaw = ownCloser(backing);
+  // the owner's words still go through the caption checks (no offer, price or banned word)
+  const own = ownRaw ? checkCaption(ownRaw, facts, { max: 60 }).text?.trim() || null : null;
   const scenes: VideoScene[] = slots.map((slot, i) => {
     const got = a.scenes[i];
-    const text = (got && line(got.text, 60)) || simple[i].text;
+    // the closing line when the AI's can't be used: the owner's own call to action, else the product's name (its price
+    // has its own label)
+    const closeName = input.items.find((x) => x.productId === slot.productId)?.name ?? simple[i].text;
+    const fallbackText = slot.kind === "close" ? (own ?? closeName) : simple[i].text;
+    const text = (got && line(got.text, 60)) || fallbackText;
     const sub = got ? line(got.sub, 120) : null;
     return {
       n: i + 1,
@@ -72,7 +108,7 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
       productId: slot.productId,
       text,
       transition: TRANSITION_LABEL[i === 0 ? "fade" : t.transition],
-      motion: got && isMotion(got.motion) ? got.motion : simple[i].motion,
+      motion: motionFor(input.template, i, got?.motion ?? simple[i].motion),
       ...(sub && sub !== text ? { sub } : {}),
       ...(simple[i].price ? { price: true } : {}),
     };
@@ -82,8 +118,18 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
   return { scenes, info: { by: "ai", mood, model }, fixes: [...new Set(fixes)] };
 }
 
+/** The owner's own call to action for the closing scene (their words, so theirs to say): the first short one. */
+function ownCloser(b: StoryBacking): string | null {
+  for (const c of b.ownCtas) {
+    const t = c.replace(/\s+/g, " ").trim();
+    if (t && t.length <= 40) return t;
+  }
+  return null;
+}
+
 export function storyboardFacts(input: StoryInput): StoryboardFacts {
-  const slots = sceneSlots(input.template, input.items);
+  const slots = sceneSlots(input.template, input.items, input.lengthSec);
+  const b = backingOf(input);
   const name = (id: string) => input.items.find((x) => x.productId === id)?.name ?? "";
   const t = templateOf(input.template);
   return {
@@ -96,6 +142,8 @@ export function storyboardFacts(input: StoryInput): StoryboardFacts {
     sceneSec: SCENE_SEC,
     motions: MOTIONS,
     moods: MUSIC_MOODS,
+    orderWays: [...b.channels].sort(),
+    ownCtas: b.ownCtas.slice(0, 4),
   };
 }
 
@@ -132,10 +180,10 @@ export function fakeStoryboardAnswer(req: LlmRequest<unknown>): StoryboardAnswer
   const moods = /^Moods: (.*)$/m.exec(text)?.[1].split(" | ") ?? [...MUSIC_MOODS];
   return {
     scenes: scenes.map(([, purpose, product], i) => ({
-      text: purpose.startsWith("opening") ? "New this week" : purpose.startsWith("closing") ? "Shop it today" : `${product}`.slice(0, 40) || "Made with care",
+      text: purpose.startsWith("opening") ? "New this week" : purpose.startsWith("closing") ? "Shop it today" : purpose.startsWith("a close-up") ? "" : `${product}`.slice(0, 40) || "Up close",
       sub: purpose.startsWith("closing") ? "Order today and see it for yourself." : `A closer look at ${product || "our work"}.`,
       seconds: Math.round((total / Math.max(1, scenes.length)) * 2) / 2,
-      motion: (["zoom_in", "pan_left", "pan_right", "zoom_out"] as const)[i % 4],
+      motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i % 6],
     })),
     mood: (moods[1] ?? moods[0]) as MusicMood,
   };

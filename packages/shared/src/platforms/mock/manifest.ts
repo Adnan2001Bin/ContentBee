@@ -16,7 +16,7 @@ export const manifest: PlatformManifest = {
   media: {
     image: { ratios: ["1:1", "4:5", "9:16"], maxMB: 8, types: ["jpeg", "png"] },
     carousel: { min: 2, max: 10 },
-    video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 100 },
+    video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 100, safe: { top: 0.09, bottom: 0.15, right: 0.12 } },
   },
   limits: { postsPer24h: 50 },
   oauth: { scopes: ["mock.publish"], reviewRequired: false },

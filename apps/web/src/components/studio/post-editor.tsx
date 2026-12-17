@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
+import { PostVideo, postVideo } from "@/components/post/post-video";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -54,8 +55,11 @@ const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** The post's picture: (A7) the image engine's render for the shape (the first slide), else the drawn stand-in. */
-export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed" | "image">, products: ArtProduct[], slide = 0, ratio = "4:5", thumb = false): string {
+/** The post's picture: (A8 browser test) the cover of the video the post uses, (A7) the image engine's render for the
+ *  shape (the first slide), else the drawn stand-in. Big views play the video itself (PostVideo). */
+export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed" | "image"> & Partial<Pick<ContentItem, "media" | "video">>, products: ArtProduct[], slide = 0, ratio = "4:5", thumb = false): string {
+  const vid = slide === 0 ? postVideo(p) : null;
+  if (vid?.coverSrc) return vid.coverSrc;
   const render = slide === 0 ? renderFor(p.image, ratio) : null;
   if (render?.src) return (thumb && render.thumb) || render.src;
   const prod = p.productId ? products.find((x) => x.id === p.productId) : undefined;
@@ -291,11 +295,13 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : p.format === "reel" && fmts.includes("reel") ? "reel" : p.format === "story" && fmts.includes("story") ? "story" : fmts[0];
   const slides = p.format === "carousel" ? 3 : 1;
   // An uploaded or picked photo replaces the AI image (on the first slide of a carousel).
-  const slideArt = (i: number) => (i === 0 && media[0]?.src) || studioArt({ ...p, imageSeed: seed, image: aiImage }, products, i, v.ratio);
+  // (A8 browser test) the post's video plays (its cover is the still); a video is never put in an <img>
+  const vid = postVideo({ media, video: p.video });
+  const slideArt = (i: number) => (i === 0 && (media[0]?.kind === "video" ? media[0].thumb : media[0]?.src)) || studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, i, v.ratio);
   const badge = aiImage ? imageBadge(aiImage) : null;
   const art = slideArt(slide);
   // (A7 browser test) a story/reel preview shows the 9:16 render, a feed preview the version's own ratio, so no text is cropped
-  const pvArt = pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
+  const pvArt = pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
   const acct = accounts.data?.find((a) => a.platform === plat);
   const len = captionLength(cap, v.hashtags);
   const max = m.text.maxCaption;
@@ -492,14 +498,18 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <h2 id="media-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={2} />Media</h2>
             <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {v.ratio}</span>
           </div>
-          <div className="relative overflow-hidden rounded-md bg-sunken" style={{ aspectRatio: v.ratio.replace(":", "/") }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo */}
-            <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
+          <div className={cn("relative overflow-hidden rounded-md bg-sunken", vid && slide === 0 && "mx-auto w-full max-w-[320px]")} style={{ aspectRatio: v.ratio.replace(":", "/") }}>
+            {vid && slide === 0 ? <PostVideo video={vid} label="The post's reel" className="absolute inset-0 size-full" />
+              : (
+                // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo
+                <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
+              )}
             {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
           </div>
           {/* (A7 browser test) the badge sits under the image, never over the render's logo or headline */}
           <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="image-badge">
-            {media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
+            {vid && slide === 0 ? <Badge tone={vid.check.status === "fail" ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.check.status === "fail" ? "Reel video: the product check failed" : "Reel video"}</Badge>
+              : media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
               : product && <Badge tone="ok"><ShieldCheck aria-hidden />Product untouched</Badge>}
           </div>
@@ -514,13 +524,14 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked}><Sparkles aria-hidden />New image</Button>
+            {!vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked}><Sparkles aria-hidden />New image</Button>}
             <MediaPicker disabled={locked} onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
-            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />Use the AI image</Button>}
+            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />{vid ? "Use an image instead" : "Use the AI image"}</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
           </div>
           {/* (A7) what the image is, and why a simpler version stands in: written by code */}
           {aiImage && !media[0] && <p className="text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
+          {vid && <p className="text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
           {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}
         </Card>
 
@@ -531,7 +542,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <Button size="icon-sm" variant="quiet" aria-label={pvDark ? "Preview in light mode" : "Preview in dark mode"} aria-pressed={pvDark} onClick={() => setPvDark(!pvDark)}><SunMoon aria-hidden /></Button>
           </div>
           {fmts.length > 1 && <Segmented label="Preview format" size="sm" value={pf} onChange={setPvFmt} className="w-full" options={fmts.map((f) => ({ value: f, label: PREVIEW_LABEL[f] }))} />}
-          <PhonePreview m={m} format={pf} image={p.format === "text" ? null : pvArt} ratio={v.ratio} caption={cap} hashtags={v.hashtags} lang={lang}
+          <PhonePreview m={m} format={pf} image={p.format === "text" ? null : pvArt} video={slide === 0 ? vid : null} ratio={v.ratio} caption={cap} hashtags={v.hashtags} lang={lang}
             account={acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name} logo={ws} time={fmt.time(at)} dark={pvDark} />
         </Card>
       </div>

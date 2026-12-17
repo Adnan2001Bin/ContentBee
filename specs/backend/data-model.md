@@ -92,7 +92,7 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 | `quality_runs` | `id, workspace_id, post_id, ran_at, score, checks jsonb (QualityCheck[]), blocking bool, needs_person bool, review jsonb (PostReview, A3; migration 0009)` ; latest per post is read | `qualityChecks`, `issues`, `ContentItem.review` |
 | `approvals` | `id, workspace_id, post_id, member_id null, action ('approve'\|'unapprove'\|'reject'\|'request_changes'\|'auto_approve'), reason, via ('web'\|'telegram'\|'autopilot'), at` | approvals, Undo |
 | `automation_rules` | `workspace_id pk, formats jsonb, min_score, always_ask text[], max_per_day, quiet_from, quiet_to, report` (`projected` is computed with `projectWeek`) | `AutomationRules` |
-| `video_projects` | `post_id pk (+workspace_id), template, scenes jsonb, music jsonb, text_style, subtitles, render_state ('idle'\|'rendering'\|'done'\|'failed'), render_steps jsonb, output_media_id null`, (A8, migration 0016) `info jsonb null` (`{jobId, progress, output: VideoOutput, error, storyboard, attempt, lastTrack}`) | `VideoProject` |
+| `video_projects` | `post_id pk (+workspace_id), template, scenes jsonb, music jsonb, text_style, subtitles, render_state ('idle'\|'rendering'\|'done'\|'failed'), render_steps jsonb, output_media_id null`, (A8, migration 0016) `info jsonb null` (`{jobId, progress, output: VideoOutput, error, storyboard, attempt, lastTrack}`); `output` also keeps `sceneIds`, `trackId` (A8 fix: the next video takes others), `madeFloor`, `words` | `VideoProject` |
 
 ### 3.7 Publishing
 | Table | Columns | Mock type |
@@ -134,7 +134,7 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 
 ### 3.10a AI (A1, migration 0006)
 - `ai_usage`: one row per AI call: member (null for schedules), task, provider, model, status (`reserved` → `recorded` / `released`), estimate and cost in micro-dollars, input / cached / cache-write / output tokens, searches, images, renders, run, job and request ids, the global period. The app role can't delete rows.
-- `ai_runs`: AI results and jobs: task, prompt version, provider, model, input hash, idempotency key (partial unique index while queued/running), status, input and output (JSON), error, progress.
+- `ai_runs`: AI results and jobs: task, prompt version, provider, model, input hash, idempotency key (partial unique index while queued/running), status, input and output (JSON), error, progress. (A8 fix, migration 0017) `owner` (the try that runs it), `lease_until` (renewed by its heartbeat), `starts` (tries started), and a partial index on `lease_until` while running for the sweeper.
 - `ai_cache`: per-workspace result cache (`workspace_id`, `key`) with an expiry.
 - `workspaces.brain_version`: bumped by triggers when the business fields, products, product photos or the brand kit change.
 All three tables have forced RLS, the workspace policy and workspace-leading indexes; members are composite foreign keys.

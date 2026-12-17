@@ -14,8 +14,9 @@
    price per render + render time at the CPU price) and cap-checked like every AI call. */
 import { uuidv7, type VideoConfig } from "@contentbee/config";
 import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
-import { composeCard, composeFramed, composeScene, photoForCutout, type Composed, type ObjectStore } from "@contentbee/media";
+import { orderChannels, unbackedStoryClaim, type StoryBacking } from "@contentbee/shared/rules/facts";
+import { planWordScenes } from "@contentbee/shared/rules/studio";
+import { composeFramed, composeScene, composeVideoCard, photoForCutout, type Composed, type ObjectStore, type PlateLayers } from "@contentbee/media";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney } from "@contentbee/shared/rules/format";
@@ -23,12 +24,12 @@ import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import {
-  cameraMove, checkMoment, clockText, lengthLimits, pickTrack, VIDEO_LENGTH, PLATE_SCALE, plateProduct, subtitleOf, templateOf, timeline, toVtt, VIDEO_FPS, VIDEO_ZONES, videoChecks, videoLabel, videoRatios,
+  backMove, cameraMove, checkMoment, clockText, curveOf, lengthLimits, pickTrack, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
   type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
 import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
 import {
-  checkVideo, coverFrom, FakeRenderer, FfmpegRenderer, frameJpeg, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
+  checkVideo, coverImage, FakeRenderer, FfmpegRenderer, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
   type FrameProbe, type RenderInput, type RenderScene, type Track, type VideoRenderer,
 } from "@contentbee/video";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -37,6 +38,7 @@ import { join } from "node:path";
 import { writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 import { loadBrain } from "./brain";
 import { ensurePhotoCutout, styleFor, type ImageEngine } from "./images";
+import type { SceneResult } from "./providers/scenes";
 import type { Runner } from "./run";
 import type { CallRef, Meter } from "./meter";
 import { AiError, NO_USAGE } from "./types";
@@ -107,11 +109,13 @@ export type VideoRuntime = { meter: Meter; images: ImageEngine; videos: VideoEng
 
 /* ---------- the render lock: one render at a time per process (renders are CPU- and memory-heavy) ---------- */
 
-let tail: Promise<unknown> = Promise.resolve();
-/** Runs `fn` after every render started before it. */
-export function underRenderLock<T>(fn: () => Promise<T>): Promise<T> {
+const tails = new WeakMap<object, Promise<unknown>>();
+const PROCESS = {};
+/** Runs `fn` after every render started before it on the same engine (one engine per process). */
+export function underRenderLock<T>(fn: () => Promise<T>, key: object = PROCESS): Promise<T> {
+  const tail = tails.get(key) ?? Promise.resolve();
   const run = tail.then(fn, fn);
-  tail = run.catch(() => {});
+  tails.set(key, run.catch(() => {}));
   return run;
 }
 
@@ -215,7 +219,7 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
 
 /* ---------- plates ---------- */
 
-type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card" };
+type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card"; sceneId: string | null; layers: PlateLayers | null };
 
 const px = (f: { x: number; y: number; w: number; h: number }, W: number, H: number): Box => ({ x: Math.round(f.x * W), y: Math.round(f.y * H), w: Math.round(f.w * W), h: Math.round(f.h * H) });
 
@@ -268,61 +272,89 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   }
   await progress(15);
 
-  // one library scene for the whole video, cropped differently per scene
-  const productBox = px(plateProduct(), PW, PH);
+  // (A8 fix) the zones from the platforms' safe areas; the product big and centred
+  const zones = videoZones(safeArea(l.platforms));
+  const tpl = templateOf(l.template);
+  const productBox = px(plateProduct(zones), PW, PH);
   const layout = { product: productBox, headline: null, price: null, logo: null, horizon: (productBox.y + productBox.h) / PH };
   const none = { headline: null, price: null, logo: null };
-  const recent = await withWorkspace(rt.db, ref.workspaceId, (s) => postsRepo.recentImageScenes(s, 20)).then((rows) => rows.map((x) => x.sceneId)).catch(() => [] as string[]);
+  // (A8 fix) the scenes: not the workspace's last videos' (no same scene twice in a row, another template's last
+  // video's either), nor its recent images', while others fit; Lookbook puts each look on its own scene
+  const recent = await withWorkspace(rt.db, ref.workspaceId, async (s) => ({
+    images: (await postsRepo.recentImageScenes(s, 20)).map((x) => x.sceneId),
+    videos: await automationRepo.recentVideos(s, 6, postId),
+  })).catch(() => ({ images: [] as string[], videos: [] as Awaited<ReturnType<typeof automationRepo.recentVideos>> }));
+  const lastVideos = recent.videos.flatMap((v) => v.sceneIds);
+  const avoid = [...new Set([...(l.info.output?.sceneIds ?? []), ...lastVideos, ...recent.images])];
   const brief: SceneBrief = { category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), standing: true, floor: true };
   const needsScene = [...cutouts.values()].some((c) => c.photo);
-  const sc = needsScene ? await rt.images.library.scene(brief, { width: PW, height: PH }, { exclude: recent, horizon: layout.horizon }) : null;
-  const lightX = sc?.light === "left" ? 0.2 : sc?.light === "right" ? 0.8 : sc?.light === "top" ? 0.5 : undefined;
+  const backgrounds: SceneResult[] = [];
+  if (needsScene) {
+    const n = Math.max(1, Math.min(tpl.backgrounds, l.scenes.length - 1));
+    for (let k = 0; k < n; k++) backgrounds.push(await rt.images.library.scene({ ...brief, attempt: attempt + k * 7 }, { width: PW, height: PH }, { exclude: [...backgrounds.map((b) => b.id), ...avoid], horizon: layout.horizon }));
+  }
+  // the scene each clip stands on: one for Showcase; Lookbook's looks in turn, the hook and the close on the first
+  const sceneFor = (i: number) => (backgrounds.length <= 1 || i === 0 || i === l.scenes.length - 1 ? backgrounds[0] : backgrounds[1 + ((i - 1) % (backgrounds.length - 1 || 1))] ?? backgrounds[0]);
+  const layered = rt.videos.renderer.name === "remotion";
   const plates: Plate[] = [];
+  let madeFloor = false;
   for (const [i, scene] of l.scenes.entries()) {
     const got = cutouts.get(scene.productId);
-    const place = sc && (sc.provider !== "library" || sc.id.startsWith("file:")) ? { surface: sc.surface ?? null, seed: hashSeed(`${postId}:${attempt}:${i}`) } : undefined;
+    const sc = backgrounds.length ? sceneFor(i) : null;
+    const lightX = sc?.light === "left" ? 0.2 : sc?.light === "right" ? 0.8 : sc?.light === "top" ? 0.5 : undefined;
+    const photoScene = !!sc && (sc.provider !== "library" || sc.id.startsWith("file:"));
+    const place = sc && photoScene ? { surface: sc.surface ?? null, seed: hashSeed(`${postId}:${attempt}:${i}`) } : undefined;
+    // a photographed wall with no floor gets one made from its own texture
+    const floor = sc && photoScene && sc.provider === "library" && !sc.surface ? ("make" as const) : null;
     if (got?.png && sc) {
-      const c = await composeScene({ scene: sc.png, width: PW, height: PH, cutout: got.png, layout, overlays: none, brand: brandColour, ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}) });
+      const c = await composeScene({ scene: sc.png, width: PW, height: PH, cutout: got.png, layout, overlays: none, brand: brandColour, ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}), floor, layers: layered });
       if (c.exact) {
-        plates.push({ scene, c, kind: "scene" });
+        if (floor) madeFloor = true;
+        plates.push({ scene, c, kind: "scene", sceneId: sc.id, layers: c.layers ?? null });
         continue;
       }
     }
     if (got?.photo && sc) {
-      plates.push({ scene, c: await composeFramed({ scene: sc.png, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour, ...(place ? { place } : {}) }), kind: "framed" });
+      plates.push({ scene, c: await composeFramed({ scene: sc.png, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour, ...(place ? { place } : {}) }), kind: "framed", sceneId: sc.id, layers: null });
       continue;
     }
-    plates.push({ scene, c: await composeCard({ width: PW, height: PH, colors: l.colors, layout, overlays: none, brand: brandColour }), kind: "card" });
+    // no product photo: a brand card with shapes and a panel where the words go
+    const panel = px(toPlate(REST, { x: zones.product.x, y: zones.product.y + zones.product.h * 0.12, w: zones.product.w, h: zones.product.h * 0.76 }), PW, PH);
+    plates.push({ scene, c: await composeVideoCard({ width: PW, height: PH, colors: l.colors, seed: hashSeed(`${postId}:${attempt}:${i}`), panel }), kind: "card", sceneId: null, layers: null });
   }
   const kind: VideoOutput["kind"] = plates.every((p) => p.kind === "card") ? "card" : plates.some((p) => p.kind === "framed") ? "framed" : "scene";
+  const words = kind === "card" && l.scenes.every((x) => !x.productId);
   await progress(30);
 
-  // the music: the person's pick, else a track for the storyboard's mood (not the last one used)
-  const mood = l.info.storyboard?.mood ?? templateOf(l.template).mood;
-  const track = rt.videos.music.find((t) => t.title === l.selectedTrack) ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), l.info.lastTrack ?? null);
+  // the music: the person's pick, else a track for the storyboard's mood (not this post's last nor the workspace's
+  // last two videos'), at one loudness, ducked under the words
+  const mood = l.info.storyboard?.mood ?? tpl.mood;
+  const track = rt.videos.music.find((t) => t.title === l.selectedTrack) ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [l.info.lastTrack ?? null, ...recent.videos.slice(0, 2).map((v) => v.track)]);
   const { clips, total } = timeline(l.scenes);
   let music: Buffer | null = null;
   if (track) {
     const len = await trackSeconds(track).catch(() => 0);
     const offset = len > total + 4 ? Math.min(len - total - 1, (hashSeed(`${postId}:${attempt}:music`) % 20)) : 0;
-    music = await prepareMusic(track.file, total, clips.map((c) => c.start), offset).catch(() => null);
+    music = await prepareMusic(track.file, total, clips.filter((c) => l.scenes[c.index]?.text.trim()).map((c) => c.start), offset).catch(() => null);
   }
   await progress(35);
 
-  // the renderer's input: plates, camera moves, words, brand
+  // the renderer's input: plates (and their layers), camera moves, words, brand
   const logoPng = l.ws.logo !== "never" && l.logoKey ? await store.get(l.logoKey) : null;
   const priceText = (id: string) => {
     const p = l.products.get(id);
     return p?.price != null ? formatMoney(p.price, { currency: l.ws.currency, locale: l.ws.locale }) : null;
   };
+  const productFrac = plateProduct(zones);
   const probes: FrameProbe[] = [];
   const scenes: RenderScene[] = clips.map((c, i) => {
     const p = plates[i];
-    const move = cameraMove(c.motion);
+    const move = cameraMove(c.motion, productFrac, zones);
     if (p.c.product && p.c.reference) {
       const m = checkMoment(c, move, VIDEO_FPS);
       probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 } });
     }
+    const look = tpl.words === "side" && i > 0 && i < clips.length - 1 ? i : undefined;
     return {
       plate: p.c.jpeg,
       plateWidth: PW,
@@ -334,24 +366,31 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       transition: c.transition,
       motion: c.motion,
       move,
+      curve: curveOf(c.motion),
+      // the wall and the floor + product move apart (Remotion); a still scene has no depth to show
+      layers: p.layers && c.motion !== "still" ? { back: p.layers.back, front: p.layers.front, backMove: backMove(move, c.motion) } : null,
+      layout: p.kind === "card" ? "card" : "product",
+      ...(look ? { look } : {}),
       // the price has its own label: a line that already ends with it (the simple storyboard's "Name · $24") drops it
       text: withoutPrice(p.scene.text, p.scene.price ? priceText(p.scene.productId) : null),
       sub: l.subtitles ? subtitleOf(p.scene) : "",
       price: p.scene.price ? priceText(p.scene.productId) : null,
     };
   });
+  const brand = { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl };
   const input: RenderInput = {
     width: W,
     height: H,
     fps: VIDEO_FPS,
     seconds: total,
     scenes,
-    brand: { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl },
+    brand,
     textStyle: l.textStyle,
     subtitles: l.subtitles,
-    template: templateOf(l.template).key,
+    template: tpl.key,
+    words: tpl.words,
     music,
-    zones: VIDEO_ZONES as unknown as RenderInput["zones"],
+    zones: zones as unknown as RenderInput["zones"],
   };
 
   // render (metered, one at a time), check, and fall back
@@ -398,27 +437,29 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       if (e instanceof RenderError) throw new AiError("unavailable", "The video couldn't be made right now. Try again in a minute.", { retryable: true, detail: e.message.slice(0, 200) });
       throw e;
     }
-  });
+  }, rt.videos);
   await progress(90);
 
   // what the file really is (a real renderer's output is probed), the cover and the platform checks
   let facts = { seconds: result.out.seconds, width: result.out.width, height: result.out.height };
-  let cover: Buffer;
-  if (result.out.fake) {
-    cover = await coverFrom(plates[0].c.jpeg, W, H);
-  } else {
+  if (!result.out.fake) {
     const dir = await mkdtemp(join(tmpdir(), "cb-vid-"));
     try {
       const f = join(dir, "v.mp4");
       await writeFile(f, result.out.mp4);
       const info = await probe(f);
       facts = { seconds: info.seconds || facts.seconds, width: info.width || facts.width, height: info.height || facts.height };
-      const at = clips[Math.min(1, clips.length - 1)]?.check ?? Math.min(1, total / 2);
-      cover = await frameJpeg(f, at, W, H);
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
+  // (A8 fix) the cover: the hook scene, framed as its push-in ends, with the product's name and price written by code
+  const hook = scenes[0];
+  const hookProduct = l.products.get(l.scenes[0]?.productId ?? "");
+  const cover = await coverImage({
+    plate: hook.plate, plateWidth: PW, plateHeight: PH, window: windowAt(hook.move, 0.85, hook.curve), width: W, height: H, zones,
+    name: hookProduct?.name ?? (l.scenes[0]?.text || l.title), price: hookProduct ? priceText(hookProduct.id) : null, textStyle: l.textStyle, brand, layout: hook.layout, words: tpl.words,
+  });
   const bytes = result.out.mp4.length;
   const checks = videoChecks(l.platforms, { ...facts, bytes });
   const videoId = uuidv7(), coverId = uuidv7();
@@ -438,12 +479,16 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     fallback: result.fallback,
     check: result.check,
     checks,
-    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check }),
+    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check, madeFloor, words }),
     track: track?.title ?? null,
     kind,
     renderMs: result.renderMs,
     at: rt.clock.now().toISOString(),
     vtt: toVtt(l.scenes),
+    sceneIds: [...new Set(plates.map((p) => p.sceneId).filter((x): x is string => !!x))],
+    trackId: track?.id ?? null,
+    ...(madeFloor ? { madeFloor } : {}),
+    ...(words ? { words } : {}),
   };
   const now = rt.clock.now();
   const gone = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
@@ -498,7 +543,9 @@ export function musicList(tracks: Track[], selected: string | null): MusicTrack[
 }
 
 /** Writes the storyboard (the AI, or the simple one) for a template and saves the scenes, the mood and a track for it.
- *  `llm` null: the simple storyboard ("AI is off"). */
+ *  `llm` null: the simple storyboard ("AI is off"). (A8 fix) Only the post's own product (and its campaign's): a post
+ *  with none gets a words-only video from its own title and caption, never other products. The words are checked
+ *  against the business's real ways to order and the facts (no invented "link in bio", purpose or occasion). */
 export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: CallRef, postId: string, template: string): Promise<Storyboard> {
   const facts = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     const r = await postsRepo.get(s, postId);
@@ -509,9 +556,9 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     const lang = w?.defaultLanguage || w?.captionLanguages?.[0] || "en";
     const region = { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" };
     const camp = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
-    const all = await productsRepo.list(s);
     const ids = [...new Set([r.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
-    const products = (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+    const all = ids.length ? await productsRepo.list(s) : [];
+    const products = ids.map((id) => all.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
     const items: StoryItem[] = products.map((x) => {
       const names = (x.names ?? {}) as Record<string, string>;
       const price = x.priceKnown && x.price !== null && Number(x.price) > 0 ? Number(x.price) : null;
@@ -520,19 +567,33 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     const v = await automationRepo.video(s, postId);
     const limits = lengthLimits(videoPlatforms(r.versions));
     const lengthSec = Math.max(VIDEO_LENGTH.min, Math.min(VIDEO_LENGTH.max, limits.max, Math.max(limits.min, v?.lengthSec ?? VIDEO_LENGTH.target)));
+    const brain = await loadBrain(s);
+    const backing: StoryBacking = {
+      channels: orderChannels({ website: brain.data.website, ordersByInbox: brain.data.ordersByInbox, hours: brain.data.hours, delivery: brain.data.delivery }),
+      ownCtas: brain.data.ctas,
+      facts: [...products.map((x) => [x.name, ...Object.values((x.names ?? {}) as Record<string, string>), x.description ?? "", ...(x.tags ?? []), x.category ?? ""].join(" ")), camp ? `${camp.name} ${(camp as { goal?: string }).goal ?? ""}` : ""].join("\n"),
+    };
+    const caps = (r.versions[0]?.captions ?? {}) as Record<string, string>;
     return {
-      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "" } satisfies Omit<StoryInput, "brain">,
-      brain: rt.llm ? (await loadBrain(s)).text : undefined,
+      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "", backing } satisfies Omit<StoryInput, "brain">,
+      brain: rt.llm ? brain.text : undefined,
       title: v?.title || r.title,
+      caption: caps[lang] || Object.values(caps).find((c) => c?.trim()) || "",
     };
   });
-  if (!facts.input.items.length) throw new VideoError("Add a product with a photo first: a video shows your products.");
-  const board = await writeStoryboard(rt.llm, ref, { ...facts.input, ...(facts.brain ? { brain: facts.brain } : {}) });
+  let board: Storyboard;
+  if (!facts.input.items.length) {
+    // a post with no product: its own words on brand cards (code only: nothing to invent)
+    const scenes = planWordScenes(template, facts.title, facts.caption, facts.input.lengthSec).filter((x) => !unbackedStoryClaim(x.text, facts.input.backing));
+    if (!scenes.length) throw new VideoError("Write the post's text first: a video without a product is made from its words.");
+    board = { scenes: scenes.map((x, i) => ({ ...x, n: i + 1 })), info: { by: "simple", mood: templateOf(template).mood }, fixes: [] };
+  } else board = await writeStoryboard(rt.llm, ref, { ...facts.input, ...(facts.brain ? { brain: facts.brain } : {}) });
   for (const t of rt.videos.music) await trackSeconds(t).catch(() => 0);
   await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     const v = await automationRepo.video(s, postId);
     const info = infoOf(v);
-    const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), info.lastTrack ?? null);
+    const last = (await automationRepo.recentVideos(s, 2, postId).catch(() => [])).map((x) => x.track);
+    const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), [info.lastTrack ?? null, ...last]);
     const music = rt.videos.music.length ? musicList(rt.videos.music, track?.title ?? null) : ((v?.music ?? []) as MusicTrack[]);
     await automationRepo.upsertVideo(s, postId, { title: facts.title, template, scenes: board.scenes, lengthSec: facts.input.lengthSec, music, info: { ...info, storyboard: board.info } });
   });

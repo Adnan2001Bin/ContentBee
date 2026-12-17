@@ -184,7 +184,7 @@ export const PhotoCutoutSchema = z.object({
   note: z.string().optional(),
 });
 export const CutoutChoiceInputSchema = z.object({ choice: CutoutChoiceSchema.nullable() }).strict();
-export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional(), cutout: PhotoCutoutSchema.optional() });
+export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional(), width: z.number().optional(), height: z.number().optional(), kind: z.enum(["image", "video"]).optional(), cutout: PhotoCutoutSchema.optional() });
 export const MediaKindSchema = z.enum(MEDIA_KINDS);
 export const MediaAssetSchema = z.object({
   id: z.string(),
@@ -764,7 +764,9 @@ export const VideoProjectSchema = z.object({
     progress: z.number().optional(),
     output: VideoOutputSchema.nullable().optional(),
     error: z.string().nullable().optional(),
+    waiting: z.boolean().optional(),
   }),
+  engine: z.enum(["on", "off"]).optional(),
   textStyle: z.enum(["bold", "clean", "label"]).optional(),
   subtitles: z.boolean().optional(),
   storyboard: StoryboardInfoSchema.nullable().optional(),

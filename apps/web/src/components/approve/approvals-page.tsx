@@ -3,7 +3,7 @@
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
    reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { studioArt } from "@/components/studio/post-editor";
+import { PostVideo, postVideo } from "@/components/post/post-video";
 import { CaptionOptions } from "@/components/studio/caption-options";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
-import { defaultRatio } from "@contentbee/shared/rules/studio";
+import { defaultRatio, videoRatio } from "@contentbee/shared/rules/studio";
 import { imageHeadline, imageLabel } from "@contentbee/shared/rules/images";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 
@@ -217,6 +218,28 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
     return () => window.removeEventListener("keydown", onKey);
   }, [canApprove, approve, p.status, list, i, onGo]);
 
+  // (A8 browser test) a reel shows its video and offers "New video" (people who can edit), never the old still
+  const vid = postVideo(p);
+  const isReel = p.format === "reel" || !!p.hasVideo;
+  const qcv = useQueryClient();
+  const [newVid, setNewVid] = useState(false);
+  const project = useQuery({ queryKey: ["video", p.id], queryFn: () => api.video.get(p.id), enabled: newVid, retry: false, refetchInterval: (q) => (q.state.data?.render.state === "rendering" ? 3000 : false) });
+  const renderNew = useMutation({
+    mutationFn: async () => {
+      const cur = await api.video.get(p.id);
+      return cur.scenes.length ? api.video.render(p.id) : api.video.make(p.id, cur.templates[0].key);
+    },
+    onMutate: () => setNewVid(true),
+    onSuccess: (nv) => qcv.setQueryData(["video", p.id], nv),
+    onError: (e) => { setNewVid(false); toast.error(e.message); },
+  });
+  const useNew = useMutation({
+    mutationFn: () => api.video.use(p.id),
+    onSuccess: () => { setNewVid(false); onDone(); toast("The new video is on the post", { icon: <Clapperboard className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const pv = newVid ? project.data : undefined;
+  const pvOut = pv?.render.state === "done" ? (pv.render.output ?? null) : null;
   const capLangs = ws.languages.captions.filter((l) => p.captions[l]?.trim());
   const art = (ratio?: string) => studioArt({ ...p, imageSeed: seed, image: aiImage }, products, 0, ratio);
 
@@ -272,16 +295,35 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name}</span>
                     <PlatformIcon id={pid} />
                   </div>
-                  {p.format !== "text" && (
+                  {p.format !== "text" && (vid ? <PostVideo video={vid} label={`${m.name} reel`} className="w-full" style={{ aspectRatio: (videoRatio(m, vid) ?? "9:16").replace(":", "/") }} /> : (
                     // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
                     <img src={art(p.versions?.[pid]?.ratio ?? defaultRatio(m))} alt="" className="w-full object-cover" style={{ aspectRatio: p.format === "reel" || p.format === "story" ? "9/14" : (m.media.image?.ratios ?? []).includes("4:5") ? "4/5" : "1/1" }} />
-                  )}
+                  ))}
                   <figcaption lang={lang} className="px-3 py-2.5 text-sm whitespace-pre-line">{cap}{tags.length > 0 && <span className="text-info-ink"> {tags.join(" ")}</span>}</figcaption>
                 </figure>
               );
             })}
           </div>
-          {aiImage && p.format !== "text" && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
+          {vid ? <p className="mt-2 text-xs text-muted-foreground" data-testid="video-label"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />{vid.label}</p>
+            : aiImage && p.format !== "text" && !isReel && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
+          {newVid && pv && (
+            <div className="mt-3 flex flex-col gap-2 rounded-md bg-sunken p-3.5" role="status" aria-live="polite" aria-label="New video">
+              {pv.render.state === "rendering" ? (
+                <span className="text-sm">{pv.render.waiting ? "Waiting for another video to finish…" : `Making a new video… ${Math.round(pv.render.progress ?? 0)}%`}</span>
+              ) : pv.render.state === "failed" ? (
+                <span className="flex flex-wrap items-center gap-2 text-sm text-danger-ink">{pv.render.error ?? "The video couldn't be made."}<Button size="sm" variant="ghost" onClick={() => renderNew.mutate()} loading={renderNew.isPending}>Try again</Button></span>
+              ) : pvOut?.src ? (
+                <>
+                  <span className="text-sm font-semibold">A new video is ready. It goes on the post when you use it.</span>
+                  <PostVideo video={pvOut} label="The new video" className="mx-auto aspect-[9/16] w-full max-w-[220px] rounded-md" />
+                  <span className="text-xs text-muted-foreground">{pvOut.label}</span>
+                  <div className="flex gap-2"><Button size="sm" onClick={() => useNew.mutate()} loading={useNew.isPending}><Check aria-hidden />Use the new video</Button><Button size="sm" variant="ghost" onClick={() => setNewVid(false)}>Keep the current one</Button></div>
+                </>
+              ) : (
+                <span className="text-sm">The new scenes are ready. <Link href={`/app/studio/${p.id}/video`} className="font-semibold text-brand-text hover:underline">Open the video studio</Link> to use them.</span>
+              )}
+            </div>
+          )}
           {optSet && optSet.options.length > 1 && canEdit && ["review", "draft", "approved", "scheduled"].includes(p.status) && (
             <details className="mt-3 rounded-md bg-sunken p-3.5">
               <summary className="cursor-pointer text-sm font-semibold">Other captions the AI wrote ({optSet.options.length})</summary>
@@ -333,7 +375,8 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
               <Button ref={approveRef} onClick={() => approve.mutate()} loading={approve.isPending} disabled={!canApprove}><Check aria-hidden />Approve</Button>
             )}
             <Button variant="ghost" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit</Link></Button>
-            {p.productId && <Button variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</Button>}
+            {isReel ? (canEdit && <Button variant="quiet" onClick={() => renderNew.mutate()} loading={renderNew.isPending} disabled={pv?.render.state === "rendering"}><Clapperboard aria-hidden />New video</Button>)
+              : p.productId && <Button variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</Button>}
             <Button variant="danger-ghost" className="ml-auto" onClick={() => setRejecting(true)} disabled={rejecting}><X aria-hidden />Reject</Button>
           </>
         ) : ["approved", "scheduled"].includes(p.status) ? (

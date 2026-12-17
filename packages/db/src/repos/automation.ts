@@ -62,3 +62,18 @@ export async function bestTimes(s: ScopedTx): Promise<Record<string, number[][]>
   }
   return out;
 }
+
+/** (A8 fix) The workspace's last finished videos, newest first: the scenes and the music each used, so the next video
+ *  takes other ones (no same scene or track twice in a row per workspace). */
+export async function recentVideos(s: ScopedTx, limit = 6, exceptPostId?: string): Promise<{ postId: string; template: string; sceneIds: string[]; track: string | null }[]> {
+  const rows = await s.tx
+    .select({ postId: videoProjects.postId, template: videoProjects.template, info: videoProjects.info })
+    .from(videoProjects)
+    .where(and(eq(videoProjects.workspaceId, s.workspaceId), sql`${videoProjects.info}->'output' is not null`, sql`jsonb_typeof(${videoProjects.info}->'output') = 'object'`, exceptPostId ? sql`${videoProjects.postId} <> ${exceptPostId}` : undefined))
+    .orderBy(sql`${videoProjects.updatedAt} desc`)
+    .limit(limit);
+  return rows.map((r) => {
+    const out = ((r.info ?? {}) as { output?: { sceneIds?: unknown; trackId?: unknown } }).output ?? {};
+    return { postId: r.postId, template: r.template, sceneIds: Array.isArray(out.sceneIds) ? out.sceneIds.filter((x): x is string => typeof x === "string") : [], track: typeof out.trackId === "string" ? out.trackId : null };
+  });
+}

@@ -1297,11 +1297,18 @@ export const aiRuns = pgTable(
     output: jsonb(),
     error: text(),
     progress: smallint().notNull().default(0),
+    /** (A8 fix) Who runs it now (one try of the worker) and until when its lease holds; the worker renews it while the
+     *  job runs. A run whose lease ran out is taken over by the queue's retry, or failed by the sweeper. */
+    owner: text(),
+    leaseUntil: tstz(),
+    /** How many times a worker started it (a takeover counts). */
+    starts: smallint().notNull().default(0),
     createdAt: createdAt(),
     finishedAt: tstz(),
   },
   (t) => [
     index("ai_runs_ws_created_idx").on(t.workspaceId, t.createdAt.desc()),
+    index("ai_runs_running_lease_idx").on(t.leaseUntil).where(sql`status = 'running'`),
     uniqueIndex("ai_runs_ws_idem_active_key").on(t.workspaceId, t.idemKey).where(sql`idem_key is not null and status in ('queued', 'running')`),
     memberFk("ai_runs_member_fk", t.workspaceId, t.memberId),
     oneOf("ai_runs_status_check", t.status, AI_RUN_STATUSES),

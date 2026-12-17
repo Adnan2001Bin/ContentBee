@@ -22,9 +22,9 @@ export { loadGate, targetsOf, buildReview, reviewLoaded, NOT_RECHECKED, dbReview
 export { prewriteSweep, PREWRITE_HOURS } from "./prewrite";
 export { safePageFetcher, normalizeUrl, isPrivateAddress, toPage, PageError, type Page, type PageFetcher } from "./web";
 export { AI_QUEUE, AI_CONCURRENCY, AI_PER_WORKSPACE, AI_RETRY_DELAYS_MS, BullAiQueue, MemoryAiQueue, aiJobId, type AiQueue, type AiJobRef } from "./queue";
-export { startJob, finishedJob, jobView, runJob, runQueued, failureText, hashInput, toJobView, type JobView, type AiJobKind } from "./jobs";
+export { startJob, finishedJob, jobView, runJob, runQueued, failureText, hashInput, toJobView, runAlive, sweepStaleRuns, AI_LEASE_MS, AI_HEARTBEAT_MS, AI_MAX_STARTS, SWEEP_AFTER_MS, STOPPED_TEXT, VIDEO_STOPPED_TEXT, type JobView, type AiJobKind, type RunOutcome } from "./jobs";
 export { createAi, createAiWith, providerFor, searchFor, fakeHandlers, type AiRuntime, type AiDeps } from "./runtime";
-export { startAiWorker } from "./worker";
+export { startAiWorker, type AiJobLog } from "./worker";
 export { AnthropicLlm } from "./providers/anthropic";
 export { OpenAiLlm } from "./providers/openai";
 export { AnthropicSearch } from "./providers/anthropic-search";

@@ -219,6 +219,21 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       expect(lastText(t, "approver")).toMatch(/stay in the app/);
       expect(linkOf(t, "approver")).toMatch(/\/app\/automation/);
     });
+
+    it("(A8 browser test) 'approve <title>' shows the named post, not the one the chat looked at last", async () => {
+      const t = await team();
+      await link(t, "approver");
+      const named = await reviewPost(t, "Velvet Candle for winter", "Warm light for long nights.");
+      const newest = await reviewPost(t, "Linen Shirt in the sun");
+      // the newest preview (the post the chat looks at) is the linen shirt
+      expect(lastText(t, "approver")).toMatch(/Linen Shirt/);
+      await say(t, "approver", "approve velvet candle");
+      expect(lastText(t, "approver")).toMatch(/Velvet Candle for winter/);
+      expect(lastText(t, "approver")).not.toMatch(/Linen Shirt/);
+      expect(buttons(t, "approver")).toContain("✅ Approve");
+      expect((await post(t, named.id)).status).toBe("review");
+      expect((await post(t, newest.id)).status).toBe("review");
+    });
   });
 
   describe("confirmations and roles", () => {

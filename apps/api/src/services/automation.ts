@@ -10,11 +10,11 @@ import { projectWeek, RECOMMENDED_RULES } from "@contentbee/shared/rules/automat
 import { capMessage } from "@contentbee/shared/rules/ai";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
-import { planScenes } from "@contentbee/shared/rules/studio";
+import { planScenes, planWordScenes, videoRatio } from "@contentbee/shared/rules/studio";
 import { VIDEO_TEMPLATES, type VideoOutput } from "@contentbee/shared/rules/video";
 import type { PostReview } from "@contentbee/shared/rules/review";
 import type { AutomationRules, ContentItem, MusicTrack, PostStatus, VideoProject, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
-import { AiError, hardFailures, infoOf, musicList, ruleGate, startJob, storeGate, type AiRuntime } from "@contentbee/ai";
+import { AiError, hardFailures, infoOf, musicList, ruleGate, runAlive, startJob, storeGate, VIDEO_STOPPED_TEXT, type AiRuntime } from "@contentbee/ai";
 import type { ScopedTx } from "@contentbee/db";
 import { aiHttpError } from "./ai";
 import { fileUrl } from "./media";
@@ -22,7 +22,6 @@ import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { found, here, one, toWall, type Here } from "./posts";
-import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 /* ---------- clock ---------- */
 
@@ -114,13 +113,38 @@ const engineOn = (deps: ServiceDeps): deps is ServiceDeps & { ai: AiRuntime & { 
 
 const withFiles = (ws: string, o: VideoOutput): VideoOutput => ({ ...o, src: fileUrl(ws, o.mediaId), coverSrc: fileUrl(ws, o.mediaId, true) });
 
-function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: string }, row: automationRepo.VideoRow | null): VideoProject {
+/** (A8 browser test) A render whose job is no longer queued or running (the worker died, the sweeper failed it) is not
+ *  "rendering" any more: it reads as failed, so edits and "Try again" work. */
+const STOPPED = VIDEO_STOPPED_TEXT;
+
+/** `alive`: queued, or running with an unexpired lease (a dead worker's run is not). */
+type RunState = { status: string; error: string | null; alive: boolean } | null;
+
+/** The project's render job, when the project says it is rendering (its status decides "waiting" and stale states). */
+async function renderRun(s: ScopedTx, row: automationRepo.VideoRow | null, now: Date): Promise<RunState> {
+  const id = row?.renderState === "rendering" ? infoOf(row).jobId : null;
+  if (!id) return null;
+  const r = await aiRepo.getRun(s, id);
+  return r ? { status: r.status, error: r.error ?? null, alive: runAlive(r, now) } : { status: "gone", error: null, alive: false };
+}
+
+/** The project as the studio reads it (with its render job's state). */
+async function projectOf(deps: ServiceDeps, s: ScopedTx, post: { id: string; title: string }, row: automationRepo.VideoRow | null): Promise<VideoProject> {
+  return toProject(deps, s.workspaceId, post, row, await renderRun(s, row, deps.clock.now()));
+}
+
+function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: string }, row: automationRepo.VideoRow | null, run: RunState = null): VideoProject {
   const library = engineOn(deps) && deps.ai.videos.music.length ? musicList(deps.ai.videos.music, null) : null;
-  if (!row) return { postId: post.id, title: post.title, lengthSec: 15, ratio: "9:16", template: TEMPLATES[0].key, templates: TEMPLATES, scenes: [], music: library ?? MUSIC, render: { state: "idle", steps: STEPS } };
+  const engine = engineOn(deps) ? ("on" as const) : ("off" as const);
+  if (!row) return { postId: post.id, title: post.title, lengthSec: 15, ratio: "9:16", template: TEMPLATES[0].key, templates: TEMPLATES, scenes: [], music: library ?? MUSIC, render: { state: "idle", steps: STEPS }, engine };
   const saved = row.music as MusicTrack[];
   const music = library ? musicList(deps.ai!.videos!.music, saved.find((m) => m.selected)?.title ?? null) : saved.length ? saved : MUSIC;
   const info = infoOf(row);
   const output = info.output && row.outputMediaId === info.output.mediaId ? withFiles(ws, info.output) : null;
+  // a job that ended without telling the project (the worker died; the sweeper failed it) reads as failed
+  const stale = row.renderState === "rendering" && !!run && !run.alive;
+  const state = (stale ? "failed" : row.renderState) as VideoProject["render"]["state"];
+  const error = stale ? (run!.status === "failed" && run!.error ? run!.error : STOPPED) : row.renderState === "failed" ? info.error : null;
   return {
     postId: post.id,
     title: row.title || post.title,
@@ -131,13 +155,16 @@ function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: str
     scenes: row.scenes as VideoScene[],
     music,
     render: {
-      state: row.renderState as VideoProject["render"]["state"],
+      state,
       steps: (row.renderSteps as string[]).length ? (row.renderSteps as string[]) : STEPS,
-      ...(info.jobId ? { jobId: info.jobId } : {}),
-      ...(row.renderState === "rendering" && info.progress != null ? { progress: info.progress } : {}),
+      ...(info.jobId && !stale ? { jobId: info.jobId } : {}),
+      ...(state === "rendering" && info.progress != null ? { progress: info.progress } : {}),
+      // renders run one at a time: a job still queued waits for another video to finish
+      ...(state === "rendering" && run?.status === "queued" ? { waiting: true } : {}),
       ...(output ? { output } : {}),
-      ...(row.renderState === "failed" && info.error ? { error: info.error } : {}),
+      ...(state === "failed" && error ? { error } : {}),
     },
+    engine,
     ...(row.textStyle ? { textStyle: row.textStyle as VideoTextStyle } : {}),
     // always sent: the studio's switch reads a missing value as on, so "off" must be said
     subtitles: row.subtitles,
@@ -148,7 +175,7 @@ function toProject(deps: ServiceDeps, ws: string, post: { id: string; title: str
 export function getVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<VideoProject> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const p = await found(s, postId);
-    return toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
+    return projectOf(deps, s, p, await automationRepo.video(s, postId));
   });
 }
 
@@ -171,9 +198,10 @@ export async function startRender(deps: ServiceDeps & { ai: AiRuntime }, ctx: Wo
     const v = await automationRepo.video(s, postId);
     // one render at a time per video (a job that died without saying so doesn't block the next one)
     const running = v?.renderState === "rendering" ? infoOf(v).jobId : null;
-    if (running && ["queued", "running"].includes((await aiRepo.getRun(s, running))?.status ?? "")) throw new HttpError("conflict", "The video is already being made.");
+    const live = running ? await aiRepo.getRun(s, running) : null;
+    if (live && runAlive(live, deps.clock.now())) throw new HttpError("conflict", "The video is already being made.");
     if (!o.plan && !((v?.scenes ?? []) as VideoScene[]).length) throw new HttpError("invalid", "Make the video first.");
-    if (o.plan && !(await planItems(s, p)).length) throw new HttpError("invalid", "Add a product with a photo first: a video shows your products.");
+    if (o.plan && !(await planItems(s, p)).length && !postWords(p)) throw new HttpError("invalid", NO_WORDS);
     await automationRepo.upsertVideo(s, postId, {
       title: v?.title || p.title,
       ...(o.template ? { template: o.template } : {}),
@@ -200,17 +228,27 @@ export async function startRender(deps: ServiceDeps & { ai: AiRuntime }, ctx: Wo
     let row = await automationRepo.video(s, postId);
     // the job id goes on the project unless the job already got there (or finished)
     if (row && row.renderState === "rendering" && !infoOf(row).jobId && job.status !== "done" && job.status !== "failed") row = await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(row), jobId: job.id } });
-    return toProject(deps, ctx.workspaceId, { id: p.id, title: p.title || title }, row);
+    return projectOf(deps, s, { id: p.id, title: p.title || title }, row);
   });
 }
 
-/** The products a video shows: the post's product (and its campaign's), or the first products not out of stock. */
+/** The products a video shows: the post's product and its campaign's. (A8 browser test) Never other products: a post
+ *  without one gets a video of its own words. */
 async function planItems(s: ScopedTx, p: { productId: string | null; campaignId: string | null }) {
   const camp = p.campaignId ? await campaignsRepo.get(s, p.campaignId) : null;
-  const all = await productsRepo.list(s);
   const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter((x): x is string => !!x))];
-  return (ids.length ? ids.map((id) => all.find((x) => x.id === id)) : all.filter((x) => !isOutOfStock(x)).slice(0, 3)).filter((x): x is NonNullable<typeof x> => !!x);
+  if (!ids.length) return [];
+  const all = await productsRepo.list(s);
+  return ids.map((id) => all.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
 }
+
+const NO_WORDS = "Write the post's text first: a video without a product is made from its words.";
+/** A post's own words (its title and its first caption), for a video without a product. */
+const postWords = (p: { title: string; versions: { captions: unknown }[] }) => {
+  const caps = (p.versions[0]?.captions ?? {}) as Record<string, string>;
+  const caption = Object.values(caps).find((c) => c?.trim()) ?? "";
+  return p.title.trim() || caption.trim() ? { title: p.title, caption } : null;
+};
 
 /** Scenes from the post's product (and its campaign's), or the first products not out of stock, for a template.
  *  (A8) With the engine: the storyboard (the AI, or the simple one) and the render run as one job. */
@@ -223,7 +261,9 @@ export async function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: st
     const products = await planItems(s, p);
     const items = products.map((x) => ({ productId: x.id, name: x.name, price: x.priceKnown && x.price !== null ? formatMoney(x.price, h.ws.region) : null }));
     const current = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
-    const scenes = planScenes(template, items, p.title, current.lengthSec);
+    const words = items.length ? null : postWords(p);
+    if (!items.length && !words) throw new HttpError("invalid", NO_WORDS);
+    const scenes = words ? planWordScenes(template, words.title, words.caption, current.lengthSec) : planScenes(template, items, p.title, current.lengthSec);
     const row = await automationRepo.upsertVideo(s, postId, { title: current.title, template, scenes, music: current.music, renderState: "done", renderSteps: STEPS });
     return toProject(deps, ctx.workspaceId, p, row);
   });
@@ -235,7 +275,8 @@ export type VideoPatch = Partial<Pick<VideoProject, "template" | "textStyle" | "
 export function updateVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, patch: VideoPatch): Promise<VideoProject> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const p = await found(s, postId);
-    const v = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
+    const before = await automationRepo.video(s, postId);
+    const v = await projectOf(deps, s, p, before);
     if (patch.template !== undefined && !TEMPLATES.some((t) => t.key === patch.template)) throw new HttpError("invalid", "Pick one of the templates.", { template: "unknown" });
     if (patch.music !== undefined && !v.music.some((m) => m.title === patch.music)) throw new HttpError("invalid", "Pick one of the tracks.", { music: "unknown" });
     if (v.render.state === "rendering" && engineOn(deps)) throw new HttpError("conflict", "The video is being made. Wait for it to finish, then change it.");
@@ -248,8 +289,10 @@ export function updateVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string
       music: patch.music ? v.music.map((m) => ({ ...m, selected: m.title === patch.music })) : v.music,
       renderState: v.render.state === "done" ? "idle" : v.render.state,
       renderSteps: v.render.steps,
+      // a stopped job leaves the project: it says why it failed
+      ...(v.render.state === "failed" && v.render.error ? { info: { ...infoOf(before), jobId: null, error: v.render.error } } : {}),
     });
-    return toProject(deps, ctx.workspaceId, p, row);
+    return projectOf(deps, s, p, row);
   });
 }
 
@@ -285,22 +328,24 @@ export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
     const v = await automationRepo.video(s, postId);
     if (!v || !(v.scenes as VideoScene[]).length) throw new HttpError("invalid", "Make the video first.");
     if (LOCKED_STATUSES.includes(p.status as PostStatus)) throw new HttpError("conflict", refusal(p.status as PostStatus, "save"));
-    const out = engineOn(deps) ? infoOf(v).output : null;
-    if (engineOn(deps)) {
-      if (v.renderState === "rendering") throw new HttpError("conflict", "The video is still being made.");
-      if (!out || v.renderState !== "done" || v.outputMediaId !== out.mediaId) throw new HttpError("invalid", "Render the video first.");
-    }
+    // (A8 browser test) only a real file goes on the post: the AI off makes a scene preview, not a video
+    if (!engineOn(deps)) throw new HttpError("invalid", "Video making is off here, so there is no video file to put on the post.");
+    const out = infoOf(v).output ?? null;
+    if ((await renderRun(s, v, deps.clock.now()))?.alive) throw new HttpError("conflict", "The video is still being made.");
+    if (!out || v.renderState !== "done" || v.outputMediaId !== out.mediaId) throw new HttpError("invalid", "Render the video first.");
     const reels = (id: string) => registry.manifest(id as PlatformId).formats.includes("reel");
     let keep = p.versions.filter((x) => reels(x.platform));
     if (!keep.length) {
       const base = (p.versions[0]?.captions ?? {}) as Record<string, string>;
       keep = registry.enabled().filter((m) => m.formats.includes("reel")).map((m, position) => ({ ...p.versions[0], workspaceId: s.workspaceId, postId, platform: m.id, position, captions: base, hashtags: [], ratio: "" }));
     }
-    await postsRepo.setVersions(s, postId, keep.map((x) => ({ platform: x.platform, captions: x.captions as Record<string, string>, hashtags: x.hashtags, ratio: x.ratio })));
-    if (out) await postsRepo.setMedia(s, postId, [out.mediaId]);
+    // each version takes the video's shape from the registry (not the image ratio it had)
+    const shape = (id: string) => videoRatio(registry.manifest(id as PlatformId), out) ?? "";
+    await postsRepo.setVersions(s, postId, keep.map((x) => ({ platform: x.platform, captions: x.captions as Record<string, string>, hashtags: x.hashtags, ratio: shape(x.platform) })));
+    await postsRepo.setMedia(s, postId, [out.mediaId]);
     await postsRepo.update(s, postId, { hasVideo: true, format: "reel" });
     await audit(s, ctx, "post.video_added", `Added a video to “${p.title}”`, { type: "post", id: postId });
-    if (out) {
+    {
       // the post was checked before: the gate runs again with the video's lines (its frame check and each platform's limits)
       const q = (await postsRepo.latestQuality(s, [postId])).get(postId);
       if (q) {

@@ -1,11 +1,13 @@
 /* The Remotion templates (A8). One composition draws every template: each scene is the plate (the owner's product photo
    or cut-out already composed on a background, never redrawn) under a moving camera, the transition into it, and the
-   words in their zones (never over the product's zone). Showcase, Lookbook, Slideshow and Tips differ in their camera
-   moves, transitions and music mood (chosen by code, shared/rules/video.ts) and in small touches drawn here (the tip
-   number, the price pill). Fonts and right-to-left come from the market pack and the language registry. */
+   words in their zones (never over the product's zone). (A8 fix) A scene with layers moves its wall and its floor +
+   product apart (parallax: the wall drifts slower in a zoom, sweeps past in a pan); the hook's words are on screen from
+   the first frame; Showcase centres a bold headline, Lookbook sets a tag-like headline on the left with the look's
+   number; a brand card writes its words big over its panel. Fonts and right-to-left come from the market pack and the
+   language registry. */
 import React from "react";
 import { AbsoluteFill, Audio, Img, Sequence, interpolate, useCurrentFrame } from "remotion";
-import { headlineSize, PRICE_SIZE, SUBTITLE_SIZE, windowAt, type ReelProps, type ReelScene, type Zone } from "./props";
+import { CARD_HEADLINE_MAX, fitText, HEADLINE_MAX, PRICE_SIZE, SUBTITLE_SIZE, windowAt, type ReelProps, type ReelScene, type Win, type Zone } from "./props";
 
 const box = (z: Zone, W: number, H: number): React.CSSProperties => ({ position: "absolute", left: z.x * W, top: z.y * H, width: z.w * W, height: z.h * H });
 
@@ -17,30 +19,45 @@ function ink(hex: string): string {
   return 1.05 / (l + 0.05) >= (l + 0.05) / (0.007 + 0.05) ? "#ffffff" : "#141414";
 }
 
+/** One picture under a camera window (the whole plate, or one of its layers). */
+function Layer({ src, w, W, pw, ph }: { src: string; w: Win; W: number; pw: number; ph: number }) {
+  const k = W / (w.s * pw);
+  return <Img src={src} style={{ position: "absolute", left: 0, top: 0, width: pw, height: ph, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${-w.x * pw * k}px, ${-w.y * ph * k}px) scale(${k})` }} />;
+}
 
 function Plate({ s, W, next }: { s: ReelScene; W: number; H: number; next?: ReelScene }) {
   const f = useCurrentFrame();
-  const w = windowAt(s.move, f / Math.max(1, s.frames - 1));
-  const k = W / (w.s * s.plateWidth);
+  const p = f / Math.max(1, s.frames - 1);
+  const w = windowAt(s.move, p, s.curve);
   // the transition into this scene (it lies over the last one)
   let opacity = 1, tx = 0, scale = 1;
   if (s.enter > 0 && f < s.enter) {
     const q = f / s.enter;
     if (s.transition === "fade") opacity = q;
-    if (s.transition === "slide") tx = (1 - q) * W;
-    if (s.transition === "zoom") { opacity = q; scale = 1.15 - 0.15 * q; }
+    if (s.transition === "slide") tx = (1 - q) * (1 - q) * W;
+    if (s.transition === "zoom") { opacity = Math.min(1, q * 1.6); scale = 1.18 - 0.18 * q; }
   }
   // the next scene slides in: this one slides out
   if (next && next.transition === "slide" && next.enter > 0) {
     const startOut = s.frames - next.enter;
-    if (f >= startOut) tx = -((f - startOut) / next.enter) * W;
+    if (f >= startOut) { const q = (f - startOut) / next.enter; tx = -q * q * W * 0.6; }
   }
+  // the next scene zooms through: this one pushes on a little
+  if (next && next.transition === "zoom" && next.enter > 0) {
+    const startOut = s.frames - next.enter;
+    if (f >= startOut) scale *= 1 + 0.12 * ((f - startOut) / next.enter);
+  }
+  const layered = !!(s.back && s.front && s.backMove);
   return (
     <AbsoluteFill style={{ overflow: "hidden", opacity, transform: `translateX(${tx}px) scale(${scale})`, transformOrigin: "50% 50%" }}>
-      <Img
-        src={s.plate}
-        style={{ position: "absolute", left: 0, top: 0, width: s.plateWidth, height: s.plateHeight, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${-w.x * s.plateWidth * k}px, ${-w.y * s.plateHeight * k}px) scale(${k})` }}
-      />
+      {layered ? (
+        <>
+          <Layer src={s.back!} w={windowAt(s.backMove!, p, s.curve)} W={W} pw={s.plateWidth} ph={s.plateHeight} />
+          <Layer src={s.front!} w={w} W={W} pw={s.plateWidth} ph={s.plateHeight} />
+        </>
+      ) : (
+        <Layer src={s.plate} w={w} W={W} pw={s.plateWidth} ph={s.plateHeight} />
+      )}
     </AbsoluteFill>
   );
 }
@@ -48,36 +65,46 @@ function Plate({ s, W, next }: { s: ReelScene; W: number; H: number; next?: Reel
 function Words({ s, p, last }: { s: ReelScene; p: ReelProps; last: boolean }) {
   const f = useCurrentFrame();
   const { width: W, height: H, brand, zones, fps } = p;
-  const inAt = Math.round(Math.min(0.25, s.enter / fps + 0.05) * fps);
-  const outAt = last ? p.frames + 1 : s.own - Math.round(0.2 * fps);
-  const show = interpolate(f, [inAt, inAt + Math.round(0.3 * fps)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) * (last ? 1 : interpolate(f, [outAt, s.own], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
-  const rise = (1 - show) * H * 0.012;
+  // the hook's words are there from the first frame; the others come in as their scene settles
+  const inAt = s.first ? 0 : Math.round(Math.min(0.2, s.enter / fps + 0.04) * fps);
+  const outAt = last ? p.frames + 1 : s.own - Math.round(0.15 * fps);
+  const show = (s.first ? 1 : interpolate(f, [inAt, inAt + Math.round(0.22 * fps)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })) * (last ? 1 : interpolate(f, [outAt, s.own], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const rise = (1 - show) * H * 0.015;
   const colour = brand.colors[0] ?? "#3d5a80";
   const dir = brand.rtl ? "rtl" : "ltr";
-  const head: React.CSSProperties =
-    p.textStyle === "bold" ? { background: "rgba(20,20,20,0.82)", color: "#fff", borderRadius: H * 0.008, padding: `${H * 0.008}px ${W * 0.025}px` }
-      : p.textStyle === "label" ? { background: colour, color: ink(colour), borderRadius: 999, padding: `${H * 0.008}px ${W * 0.03}px` }
-        : { color: "#fff", textShadow: "0 2px 12px rgba(0,0,0,.65)" };
+  const text = s.text.trim();
+  const card = s.layout === "card";
+  const side = p.words === "side" && !card;
+  const zone = card ? { x: zones.product.x + zones.product.w * 0.06, y: zones.product.y + zones.product.h * 0.2, w: zones.product.w * 0.88, h: zones.product.h * 0.6 } : zones.headline;
+  const fit = fitText(text, { w: zone.w * W * (side ? 0.8 : 0.9), h: zone.h * H * 0.92 }, H, card ? CARD_HEADLINE_MAX : HEADLINE_MAX, card ? 4 : 2);
+  const pad = `${fit.size * 0.22}px ${fit.size * 0.45}px`;
+  const head: React.CSSProperties = card
+    ? { color: ink(colour), textShadow: ink(colour) === "#ffffff" ? "0 3px 18px rgba(0,0,0,.35)" : "none" }
+    : side ? { background: colour, color: ink(colour), borderRadius: fit.size * 0.25, padding: pad }
+      : p.textStyle === "bold" ? { background: "rgba(16,16,16,0.86)", color: "#fff", borderRadius: fit.size * 0.22, padding: pad }
+        : p.textStyle === "label" ? { background: colour, color: ink(colour), borderRadius: 999, padding: pad }
+          : { color: "#fff", textShadow: "0 2px 14px rgba(0,0,0,.7)" };
+  const justify = side ? (brand.rtl ? "flex-end" : "flex-start") : brand.rtl && !card ? "flex-end" : "center";
+  const row = zones.price;
   return (
     <AbsoluteFill style={{ opacity: show, transform: `translateY(${rise}px)`, direction: dir }}>
-      {s.text.trim() && (
-        <div style={{ ...box(zones.headline, W, H), display: "flex", alignItems: "center", justifyContent: brand.rtl ? "flex-end" : "center" }}>
-          <div style={{ ...head, fontFamily: brand.displayFont, fontWeight: 700, fontSize: headlineSize(s.text, H), lineHeight: 1.15, textAlign: brand.rtl ? "right" : "center", maxWidth: "100%", display: "flex", alignItems: "center", gap: W * 0.02 }}>
-            {s.tip ? <span style={{ display: "inline-grid", placeItems: "center", minWidth: H * 0.04, height: H * 0.04, borderRadius: 999, background: colour, color: ink(colour), fontSize: H * 0.022 }}>{s.tip}</span> : null}
-            <span>{s.text}</span>
+      {text && (
+        <div style={{ ...box(zone, W, H), display: "flex", alignItems: "center", justifyContent: justify }}>
+          <div style={{ ...head, fontFamily: brand.displayFont, fontWeight: 800, fontSize: fit.size, lineHeight: 1.12, textAlign: side ? (brand.rtl ? "right" : "left") : "center", maxWidth: "100%", display: "flex", alignItems: "center", gap: fit.size * 0.35, letterSpacing: "-0.01em" }}>
+            {s.tip || s.look ? <span style={{ display: "inline-grid", placeItems: "center", minWidth: fit.size * 1.15, height: fit.size * 1.15, borderRadius: 999, background: side ? ink(colour) : colour, color: side ? colour : ink(colour), fontSize: fit.size * 0.62 }}>{s.tip ?? s.look}</span> : null}
+            <span>{text}</span>
           </div>
         </div>
       )}
-      {s.price && (
-        <div style={{ ...box(zones.price, W, H), display: "flex", alignItems: "center", justifyContent: brand.rtl ? "flex-end" : "center" }}>
-          <span style={{ background: colour, color: ink(colour), borderRadius: 999, padding: `${H * 0.004}px ${W * 0.035}px`, fontFamily: brand.displayFont, fontWeight: 700, fontSize: H * PRICE_SIZE }}>{s.price}</span>
+      {s.price ? (
+        <div style={{ ...box(row, W, H), display: "flex", alignItems: "center", justifyContent: brand.rtl ? "flex-end" : "center" }}>
+          <span style={{ background: colour, color: ink(colour), borderRadius: 999, padding: `${H * 0.006}px ${W * 0.05}px`, fontFamily: brand.displayFont, fontWeight: 800, fontSize: Math.min(H * PRICE_SIZE, row.h * H * 0.72), boxShadow: "0 6px 24px rgba(0,0,0,.25)" }}>{s.price}</span>
         </div>
-      )}
-      {p.subtitles && s.sub.trim() && (
-        <div style={{ ...box(zones.subtitle, W, H), display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <span style={{ background: "rgba(0,0,0,0.55)", color: "#fff", borderRadius: H * 0.006, padding: `${H * 0.004}px ${W * 0.015}px`, fontFamily: brand.textFont, fontWeight: 500, fontSize: H * SUBTITLE_SIZE, lineHeight: 1.25, textAlign: "center" }}>{s.sub}</span>
+      ) : p.subtitles && s.sub.trim() ? (
+        <div style={{ ...box(row, W, H), display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <span style={{ background: "rgba(0,0,0,0.62)", color: "#fff", borderRadius: H * 0.008, padding: `${H * 0.004}px ${W * 0.02}px`, fontFamily: brand.textFont, fontWeight: 600, fontSize: fitText(s.sub, { w: row.w * W * 0.92, h: row.h * H * 0.9 }, H, SUBTITLE_SIZE, 2, 1.22).size, lineHeight: 1.22, textAlign: "center" }}>{s.sub}</span>
         </div>
-      )}
+      ) : null}
     </AbsoluteFill>
   );
 }
@@ -91,7 +118,7 @@ function Logo({ p }: { p: ReelProps }) {
   return (
     <div style={{ position: "absolute", left: z.x * W, top: z.y * H, width: size, height: size }}>
       {brand.logo ? <Img src={brand.logo} style={{ width: size, height: size, objectFit: "contain" }} />
-        : <div style={{ width: size, height: size, borderRadius: 999, background: colour, color: ink(colour), display: "grid", placeItems: "center", fontFamily: brand.textFont, fontWeight: 700, fontSize: size * 0.38 }}>{brand.initials.slice(0, 3)}</div>}
+        : <div style={{ width: size, height: size, borderRadius: 999, background: colour, color: ink(colour), display: "grid", placeItems: "center", fontFamily: brand.textFont, fontWeight: 700, fontSize: size * 0.38, boxShadow: "0 2px 10px rgba(0,0,0,.2)" }}>{brand.initials.slice(0, 3)}</div>}
     </div>
   );
 }

@@ -6,7 +6,7 @@
    live stream refreshes it; a slow poll backs it up), then the player plays the real MP4 with its subtitles, and the
    checks and the honest label come from the render. The demo (and the AI off) keeps the simulation. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, CircleX, Clapperboard, CloudCheck, LayoutTemplate, Music, Pause, Play, RefreshCw, RotateCw, Smartphone, Sparkles, Timer, Volume2, VolumeX } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CircleX, Clapperboard, CloudCheck, Info, LayoutTemplate, Minus, Music, Pause, Play, RefreshCw, RotateCw, Smartphone, Sparkles, Timer, Volume2, VolumeX } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,13 +49,14 @@ function PickPost() {
   const fmt = useRegionFmt();
   const posts = usePosts({ from: fmt?.nowWall });
   const products = useProducts();
-  const open = (posts.data ?? []).filter((p) => !["published", "publishing"].includes(p.status) && p.productId).slice(0, 8);
+  // (A8 browser test) a post without a product gets a video of its own words, so every open post can have one
+  const open = (posts.data ?? []).filter((p) => !["published", "publishing"].includes(p.status)).slice(0, 8);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
       <div>
         <div className="text-xs font-semibold tracking-[.08em] text-brand-text uppercase">Video studio</div>
         <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Which post gets a reel?</h1>
-        <p className="mt-1 text-muted-foreground">We make a short video from the post&apos;s product photos.</p>
+        <p className="mt-1 text-muted-foreground">We make a short video from the post&apos;s product photos, or from its words when it has no product.</p>
       </div>
       {posts.isError ? <ErrorState onRetry={() => void posts.refetch()} /> : !posts.data || !products.data ? <Skeleton className="h-64" /> : open.length ? (
         <ul className="grid gap-2.5 sm:grid-cols-2" aria-label="Upcoming posts">
@@ -119,19 +120,28 @@ function Head({ post, v, children }: { post: ContentItem; v: VideoProject; child
 /** (A8) The first render: the storyboard and the video are being made on the worker. */
 function Making({ v, post }: { v: VideoProject; post: ContentItem }) {
   const pct = Math.round(v.render.progress ?? 0);
+  const waiting = !!v.render.waiting;
   return (
     <div className="flex flex-col gap-4">
       <Head post={post} v={v} />
       <Card pad="lg" className="flex flex-col items-center gap-4 text-center" role="status" aria-live="polite" aria-label="Making your video">
-        <Progress pct={pct} />
-        <div><div className="font-semibold">Making your video</div><p className="text-sm text-muted-foreground">Writing the scenes, then rendering. About 1–2 minutes. We&apos;ll tell you when it&apos;s ready.</p></div>
+        <Progress pct={pct} waiting={waiting} />
+        <div><div className="font-semibold">{waiting ? "Waiting for another video to finish" : "Making your video"}</div><p className="text-sm text-muted-foreground">{waiting ? "Videos are made one at a time. Yours starts next." : "Writing the scenes, then rendering. About 1–2 minutes."} We&apos;ll tell you when it&apos;s ready.</p></div>
         <Button size="sm" variant="ghost" asChild><Link href="/app">Leave and notify me</Link></Button>
       </Card>
     </div>
   );
 }
 
-function Progress({ pct }: { pct: number }) {
+/** (A8 browser test) A queued render has no progress yet: it says it waits (not a frozen %). */
+function Progress({ pct, waiting = false }: { pct: number; waiting?: boolean }) {
+  if (waiting) {
+    return (
+      <div className="grid size-24 place-items-center rounded-full bg-sunken" role="progressbar" aria-valuetext="Waiting for another video to finish" aria-label="Render progress">
+        <Timer className="size-8 animate-pulse text-muted-foreground" aria-hidden />
+      </div>
+    );
+  }
   return (
     <div className="grid size-24 place-items-center rounded-full" style={{ background: `conic-gradient(var(--brand) ${pct * 3.6}deg, var(--sunken) 0)` }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Render progress">
       <span className="grid size-20 place-items-center rounded-full bg-surface text-xl font-bold tabular-nums">{pct}%</span>
@@ -170,9 +180,10 @@ function MakeVideo({ v, post }: { v: VideoProject; post: ContentItem }) {
         ) : (
           <>
             <span className="grid size-14 place-items-center rounded-2xl bg-brand-tint text-brand-text"><Clapperboard aria-hidden /></span>
+            {v.render.state === "failed" && v.render.error && <Alert tone="danger" icon={<AlertTriangle />} className="w-full text-left"><b>The last try failed.</b> {v.render.error}</Alert>}
             <div>
               <h2 className="text-lg font-semibold">No video for this post yet</h2>
-              <p className="text-sm text-muted-foreground">Pick a template. We make a short reel from your product photos.</p>
+              <p className="text-sm text-muted-foreground">{post.productId ? "Pick a template. We make a short reel from your product photos." : "Pick a template. This post has no product, so the reel shows its own words on your brand colours."}</p>
             </div>
             <div role="radiogroup" aria-label="Template" className="grid w-full gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {v.templates.map((t) => (
@@ -182,7 +193,7 @@ function MakeVideo({ v, post }: { v: VideoProject; post: ContentItem }) {
                 </button>
               ))}
             </div>
-            <Button size="lg" onClick={() => make.mutate()}><Sparkles aria-hidden />Make my video</Button>
+            <Button size="lg" onClick={() => make.mutate()}>{v.render.state === "failed" ? <RotateCw aria-hidden /> : <Sparkles aria-hidden />}{v.render.state === "failed" ? "Try again" : "Make my video"}</Button>
           </>
         )}
       </Card>
@@ -214,6 +225,9 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   const busy = rendering || serverRendering;
   const out = v.render.state === "done" ? (v.render.output ?? null) : null;
   const realFailed = v.render.state === "failed" && real;
+  // (A8 browser test) the AI off: a preview of the scenes, no file (nothing to check, nothing to use)
+  const off = v.engine === "off";
+  const waiting = serverRendering && !!v.render.waiting;
   // the job finishing (the live stream or the poll brought it): say so once
   const was = useRef(v.render.state);
   useEffect(() => {
@@ -259,13 +273,17 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   const minSec = Math.max(...plats.map((m) => m.media.video?.minSec ?? 1));
   const main = product(post.productId ?? scenes[0].productId);
   const amounts = scenes.flatMap((s) => findPrices(s.text, ws.region));
-  const checks = out ? [
-    { label: out.check.status === "skip" ? "Product photos: not checked on this video" : "Product photos are unchanged", ok: out.check.status !== "fail" },
+  // (A8 browser test) only what exists is checked: no file → no product check; a card video uses no product photo
+  type Line = { label: string; ok: boolean; skip?: boolean };
+  const checks: Line[] = out ? [
+    out.kind === "card" ? { label: "No product photo used (brand-colour cards)", ok: true }
+      : out.check.status === "skip" ? { label: "Product photos: not checked on this video", ok: true, skip: true }
+        : { label: out.check.status === "fail" ? "Product photos changed: make the video again" : "Product photos are unchanged", ok: out.check.status !== "fail" },
     ...out.checks.map((c) => ({ label: c.note ? `${c.label}: ${c.note}` : c.label, ok: c.ok })),
     { label: out.track ? `Music is licensed: “${out.track}”` : "No music", ok: true },
     ...(main && amounts.length ? [{ label: `Price matches the product (${fmt?.money(main.price) ?? main.price})`, ok: amounts.every((a) => a === main.price) }] : []),
   ] : [
-    { label: "Product photos are unchanged", ok: true },
+    ...(off ? [{ label: "No video file yet: video making is off here", ok: false }] : []),
     { label: `Size fits ${plats.map((m) => m.name).join(" + ")} (${v.ratio})`, ok: plats.every((m) => m.media.video?.ratios.includes(v.ratio) ?? false) },
     { label: `Length ${len} s (${minSec}–${maxSec} s allowed)`, ok: len >= minSec && len <= maxSec },
     { label: `Music is licensed: “${track.title}”`, ok: true },
@@ -278,10 +296,16 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
         <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground max-sm:order-last max-sm:w-full" aria-live="polite"><CloudCheck className="size-4" aria-hidden />{stale ? "Saved · Re-render to apply" : "Saved"}</span>
         <div className="flex gap-2 self-center">
           <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={busy} loading={render.isPending && real}><RefreshCw aria-hidden />Re-render</Button>
-          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || (real && !out)}><Check aria-hidden />Use video</Button>
+          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || off || (real && !out?.src)} title={off ? "Video making is off here: there is no video file to use" : undefined}><Check aria-hidden />Use video</Button>
         </div>
       </Head>
-      {(failed || realFailed) && <Alert tone="danger" icon={<AlertTriangle />}><b>The last render failed.</b> {realFailed && v.render.error ? `${v.render.error} ` : ""}Your scenes are saved.</Alert>}
+      {(failed || realFailed) && (
+        <Alert tone="danger" icon={<AlertTriangle />}>
+          <b>The last render failed.</b> {realFailed && v.render.error ? `${v.render.error} ` : ""}Your scenes are saved.
+          {realFailed && <Button size="sm" variant="ghost" className="ml-2" onClick={() => render.mutate()} loading={render.isPending}><RotateCw aria-hidden />Try again</Button>}
+        </Alert>
+      )}
+      {off && <Alert tone="info" icon={<Info />}><b>Video making is off here.</b> This is a preview of the scenes, not a video file, so it can&apos;t go on the post yet.</Alert>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
         {/* storyboard */}
@@ -345,7 +369,7 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
               <NativeSelect value={v.template} onChange={(e) => retime.mutate(e.target.value)} disabled={busy}>{v.templates.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}</NativeSelect>
             </label>
             <div className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Text
-              <Segmented label="Text style" size="sm" value={style} onChange={(s) => update.mutate({ textStyle: s })} options={[{ value: "bold", label: "Bold" }, { value: "clean", label: "Clean" }, { value: "label", label: "Label" }]} />
+              <Segmented label="Text style" size="sm" value={style} disabled={busy} onChange={(s) => update.mutate({ textStyle: s })} options={[{ value: "bold", label: "Bold" }, { value: "clean", label: "Clean" }, { value: "label", label: "Label" }]} />
             </div>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Music
               <NativeSelect ref={musicRef} value={track.title} onChange={(e) => { update.mutate({ music: e.target.value }); setFailed(false); toast(`Music: ${e.target.value}`, { icon: <Music className="size-4" /> }); }} disabled={busy}>
@@ -353,23 +377,23 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
               </NativeSelect>
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Subtitles
-              <span className="flex h-10 items-center"><Switch checked={subtitles} onCheckedChange={(c) => update.mutate({ subtitles: c })} aria-label="Subtitles" /></span>
+              <span className="flex h-10 items-center"><Switch checked={subtitles} disabled={busy} onCheckedChange={(c) => update.mutate({ subtitles: c })} aria-label="Subtitles" /></span>
             </label>
           </div>
 
           <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Video checks">
             {checks.map((c) => (
               <li key={c.label} className="flex items-center gap-2 text-sm">
-                {c.ok ? <Check className="size-4 text-ok-ink" aria-hidden /> : <CircleX className="size-4 text-danger-ink" aria-hidden />}
-                <span>{c.label}</span><span className="sr-only">{c.ok ? "(passed)" : "(failed)"}</span>
+                {c.skip ? <Minus className="size-4 text-muted-foreground" aria-hidden /> : c.ok ? <Check className="size-4 text-ok-ink" aria-hidden /> : <CircleX className="size-4 text-danger-ink" aria-hidden />}
+                <span>{c.label}</span><span className="sr-only">{c.skip ? "(not checked)" : c.ok ? "(passed)" : "(failed)"}</span>
               </li>
             ))}
           </ul>
 
           {busy && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-lg bg-surface/95 p-6 text-center" role="status" aria-live="polite" aria-label="Rendering">
-              <Progress pct={pct} />
-              <div><div className="font-semibold">Making your video</div><p className="text-sm text-muted-foreground">About 1 minute. We&apos;ll notify you when it&apos;s ready.</p></div>
+              <Progress pct={pct} waiting={waiting} />
+              <div><div className="font-semibold">{waiting ? "Waiting for another video to finish" : "Making your video"}</div><p className="text-sm text-muted-foreground">{waiting ? "Videos are made one at a time. Yours starts next." : "About 1 minute."} We&apos;ll notify you when it&apos;s ready.</p></div>
               <AiSteps steps={v.render.steps} current={serverRendering ? serverStep : step} className="text-left" />
               <div className="flex gap-2">
                 <Button size="sm" variant="ghost" asChild><Link href="/app">Leave and notify me</Link></Button>

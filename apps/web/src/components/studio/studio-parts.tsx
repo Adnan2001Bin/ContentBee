@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { WorkspaceLogo } from "@/components/ui/misc";
 import type { GateCheck, Fix } from "@contentbee/shared/rules/quality";
 import type { PlatformManifest } from "@contentbee/shared/platforms/types";
+import type { VideoOutput } from "@contentbee/shared/rules/video";
+import { PostVideo } from "@/components/post/post-video";
 
 export type PreviewFormat = "feed" | "reel" | "story";
 export const PREVIEW_LABEL: Record<PreviewFormat, string> = { feed: "Feed", reel: "Reel", story: "Story" };
@@ -22,9 +24,11 @@ export function previewFormats(m: PlatformManifest): PreviewFormat[] {
 }
 
 export function PhonePreview({
-  m, format, image, caption, hashtags, account, logo, time, dark, lang, ratio = "4:5",
+  m, format, image, video = null, caption, hashtags, account, logo, time, dark, lang, ratio = "4:5",
 }: {
-  m: PlatformManifest; format: PreviewFormat; image: string | null; ratio?: string; caption: string; hashtags: string[]; account: string;
+  m: PlatformManifest; format: PreviewFormat; image: string | null; ratio?: string;
+  /** (A8 browser test) The post's video: it plays in the preview (its cover is the poster). */
+  video?: Pick<VideoOutput, "src" | "coverSrc" | "mediaId"> | null; caption: string; hashtags: string[]; account: string;
   logo: { initials: string; color: string }; time: string; dark: boolean; lang: string;
 }) {
   const [more, setMore] = useState(false);
@@ -40,14 +44,15 @@ export function PhonePreview({
       <div className="flex items-center justify-between px-4 pt-2 pb-1 text-[11px] font-semibold"><span>{time}</span><span aria-hidden>●●●</span></div>
       {tall ? (
         <div className="relative aspect-[9/16] w-full overflow-hidden bg-black">
-          {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-          {image && <img src={image} alt="" className="absolute inset-0 size-full object-cover" />}
-          <div className="absolute inset-x-0 top-0 flex items-center gap-2 p-3 text-white">
+          {video ? <PostVideo video={video} label={`${m.name} ${PREVIEW_LABEL[format].toLowerCase()} video`} className="absolute inset-0 size-full" />
+            // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
+            : image && <img src={image} alt="" className="absolute inset-0 size-full object-cover" />}
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 p-3 text-white">
             <WorkspaceLogo initials={logo.initials} color={logo.color} size="xs" className="rounded-full" />
             <span className="text-xs font-semibold drop-shadow">{account}</span>
           </div>
           {format === "reel" && (
-            <figcaption lang={lang} className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10 text-xs whitespace-pre-line text-white line-clamp-4">{text}</figcaption>
+            <figcaption lang={lang} className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10 text-xs whitespace-pre-line text-white line-clamp-4">{text}</figcaption>
           )}
         </div>
       ) : (
@@ -57,8 +62,9 @@ export function PhonePreview({
             <span className="min-w-0 flex-1 truncate text-xs font-semibold">{account}</span>
             <PlatformIcon id={m.id} />
           </div>
-          {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-          {image && <img src={image} alt="" className="w-full object-cover" style={{ aspectRatio: ratio.replace(":", " / ") }} />}
+          {video ? <PostVideo video={video} label={`${m.name} feed video`} className="w-full" style={{ aspectRatio: ratio.replace(":", " / ") }} />
+            // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
+            : image && <img src={image} alt="" className="w-full object-cover" style={{ aspectRatio: ratio.replace(":", " / ") }} />}
           <div className="flex gap-3 px-3 pt-2 opacity-80" aria-hidden>
             {m.text.linksClickable ? <><ThumbsUp className="size-4" /><MessageCircle className="size-4" /><Share2 className="size-4" /></> : <><Heart className="size-4" /><MessageCircle className="size-4" /><Send className="size-4" /></>}
           </div>

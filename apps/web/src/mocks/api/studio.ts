@@ -2,7 +2,7 @@
    start a new post, AI rewrites and new images, and the video studio (make, edit, render, use). */
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
-import { defaultRatio, planScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { defaultRatio, planScenes, planWordScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { captionsHash, copyItem, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
@@ -234,12 +234,16 @@ export const studioVideoApi = {
       const db = getDb();
       const p = findPost(postId);
       const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
+      // (A8 browser test) the post's own product and its campaign's, never other products: a post without one gets a
+      // video of its own words
       const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter(Boolean) as string[])];
-      const products = (ids.length ? ids : db.products.filter((x) => !isOutOfStock(x)).slice(0, 3).map((x) => x.id))
-        .map((id) => db.products.find((x) => x.id === id)!).filter(Boolean);
+      const products = ids.map((id) => db.products.find((x) => x.id === id)!).filter(Boolean);
       const items = products.map((x) => ({ productId: x.id, name: x.name, price: formatMoney(x.price, db.workspace.region) }));
       const v = projectFor(postId);
-      return store({ ...v, template, scenes: planScenes(template, items, p.title, v.lengthSec), render: { state: "done", steps: STEPS } });
+      const caption = Object.values(p.captions).find((c) => c?.trim()) ?? "";
+      const scenes = items.length ? planScenes(template, items, p.title, v.lengthSec) : planWordScenes(template, p.title, caption, v.lengthSec);
+      if (!scenes.length) throw new ApiError("Write the post's text first: a video without a product is made from its words.", "invalid");
+      return store({ ...v, template, scenes, render: { state: "done", steps: STEPS } });
     }, "The video couldn't be made right now. Try again in a moment."),
   update: (postId: string, patch: VideoPatch) =>
     write(() => {

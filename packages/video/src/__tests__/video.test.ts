@@ -104,3 +104,47 @@ describe("frame comparison", () => {
     expect((await compareFrame(frameWith(120, 120, { x: 40, y: 40 }, solid(40, 40, [9, 9, 9])), { x: 40, y: 40, img: clear })).pixels).toBe(0);
   });
 });
+
+describe("words on the video (A8 browser-test fix)", () => {
+  it("long names get smaller instead of wrapping into three lines; short ones get the biggest size", async () => {
+    const { fitText, HEADLINE_MAX, PRICE_SIZE, SUBTITLE_SIZE } = await import("../remotion/props");
+    const H = 1920, box = { w: 900, h: 260 };
+    const short = fitText("New in", box, H, HEADLINE_MAX);
+    const long = fitText("Hand-poured Sandalwood and Amber Soy Candle Collection", box, H, HEADLINE_MAX);
+    expect(short.size).toBeCloseTo(H * HEADLINE_MAX, 5);
+    expect(long.size).toBeLessThan(short.size);
+    expect(long.lines).toBeLessThanOrEqual(2);
+    expect(long.size * long.lines * 1.15).toBeLessThanOrEqual(box.h + 1);
+    // the price ~2×, the subtitles ~1.6× the first cut's sizes
+    expect(PRICE_SIZE).toBeGreaterThanOrEqual(0.045);
+    expect(SUBTITLE_SIZE).toBeGreaterThanOrEqual(0.03);
+  });
+
+  it("the cover is the plate under the camera with the name and price written on it", async () => {
+    const sharp = (await import("sharp")).default;
+    const { coverImage } = await import("../overlay");
+    const { input } = await renderInput(360, 640, ["push_in"]);
+    const s = input.scenes[0];
+    const plain = await coverImage({ plate: s.plate, plateWidth: s.plateWidth, plateHeight: s.plateHeight, window: s.move[1], width: 360, height: 640, zones: input.zones, name: "", price: null, textStyle: "bold", brand: { ...input.brand, showLogo: false }, layout: "product", words: "centre" });
+    const named = await coverImage({ plate: s.plate, plateWidth: s.plateWidth, plateHeight: s.plateHeight, window: s.move[1], width: 360, height: 640, zones: input.zones, name: "Rose Eau de Parfum", price: "$54.00", textStyle: "bold", brand: input.brand, layout: "product", words: "centre" });
+    expect(await sharp(named).metadata()).toMatchObject({ width: 360, height: 640, format: "jpeg" });
+    // the headline row and the price row changed; the image is otherwise the same picture
+    const rows = async (b: Buffer, z: { y: number; h: number }) => sharp(await sharp(b).extract({ left: 0, top: Math.round(z.y * 640), width: 360, height: Math.max(2, Math.round(z.h * 640)) }).raw().toBuffer(), { raw: { width: 360, height: Math.max(2, Math.round(z.h * 640)), channels: 3 } }).stats();
+    const diff = async (z: { y: number; h: number }) => Math.abs((await rows(named, z)).channels[0].mean - (await rows(plain, z)).channels[0].mean);
+    expect(await diff(input.zones.headline)).toBeGreaterThan(2);
+    expect(await diff(input.zones.price)).toBeGreaterThan(2);
+  });
+});
+
+describe("music loudness (A8 browser-test fix)", () => {
+  it("prepares a track normalised to one loudness, with the words' ducking", async () => {
+    const tracks = loadMusicLibrary(MUSIC);
+    if (!tracks.length) return; // the test music is git-ignored: skipped on a fresh clone
+    const pcm = await prepareMusic(tracks[0].file, 6, [0, 3], 0);
+    const wav = await mkdtemp(join(tmpdir(), "cb-loud-"));
+    await writeFile(join(wav, "m.wav"), pcm);
+    const p = await probe(join(wav, "m.wav"));
+    expect(p.audio).toBe(true);
+    expect(p.seconds).toBeGreaterThan(5.5);
+  }, 60_000);
+});

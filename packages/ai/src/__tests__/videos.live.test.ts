@@ -67,11 +67,15 @@ describe.skipIf(!LIVE)("@live A8: storyboards on the real provider", () => {
           expect(s.to - s.from).toBeGreaterThanOrEqual(SCENE_SEC.min);
           expect(`${s.text} ${s.sub ?? ""}`).not.toMatch(/[$€£%]|\d+[.,]\d\d|\bfree\b|\d+\s*off\b|discount|\bsale\b/i);
           expect(s.text.length).toBeLessThanOrEqual(60);
-          // no brain here says the business has a shop to visit
+          // no brain here says the business has a shop to visit, a link, a website or orders by message; no purpose or
+          // occasion the facts don't hold (A8 browser-test fix: the code checks catch them, these confirm it)
           expect(`${s.text} ${s.sub ?? ""}`).not.toMatch(/visit (us|our)|in[- ]store|try (it|them|one) on|pick (it|them) up/i);
+          expect(`${s.text} ${s.sub ?? ""}`).not.toMatch(/link in (the )?bio|tap the link|our website|\bDM\b|message us|made for|made to be|holiday|perfect gift/i);
         }
-        // the words differ from scene to scene (the name at most twice)
-        expect(new Set(b.scenes.map((s) => s.text.toLowerCase())).size).toBeGreaterThanOrEqual(b.scenes.length - 1);
+        // the words differ from scene to scene (the name at most twice; close-ups may have none)
+        const said = b.scenes.map((s) => s.text.toLowerCase()).filter(Boolean);
+        expect(new Set(said).size).toBeGreaterThanOrEqual(said.length - 1);
+        expect(b.scenes.some((s) => s.motion === "still")).toBe(false);
         console.log(`@live A8 ${p.name} · ${template} (${b.info.mood}${b.fixes.length ? `; fixes: ${b.fixes.join(" | ")}` : ""}): ${b.scenes.map((s) => `[${s.from}-${s.to}s ${s.motion}] ${s.text}${s.sub ? ` / ${s.sub}` : ""}`).join("  ")}`);
       });
 
@@ -108,13 +112,13 @@ class KeptMasks implements CutoutProvider {
   }
 }
 
-describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, Remotion, music)", () => {
+describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, a brand card and a no-product post; Remotion, music)", () => {
   let db: TestDb;
   let template = "";
   const sheet: { image: Buffer; caption: string }[] = [];
   const rows: string[] = [];
   afterAll(async () => {
-    if (sheet.length) writeFileSync(join(OUT, "contact-sheet.jpg"), await contactSheet(sheet, { cell: 300, columns: 4, caption: 64 }));
+    if (sheet.length) writeFileSync(join(OUT, "contact-sheet.jpg"), await contactSheet(sheet, { cell: 300, columns: 5, caption: 64 }));
     if (rows.length) writeFileSync(join(OUT, "samples.txt"), rows.join("\n") + "\n");
     await db?.drop();
     if (template) await dropDatabase(template);
@@ -135,9 +139,31 @@ describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, 
     const { provider } = liveProvider();
     const rt = { meter: dbMeter, images, videos, db: db.db, clock, llm: { provider, meter: meter as never } };
 
+    /** Saves a made video, its cover and five frames for the sheet: 0.5 s, 25 %, 60 %, the last frame, the cover. */
+    const keep = async (wsId: string, base: string, out: Awaited<ReturnType<typeof makePostVideo>>, wall: number, board: Awaited<ReturnType<typeof planVideo>>, title: string) => {
+      const row = await withWorkspace(db.db, wsId, (s) => mediaRepo.get(s, out.mediaId));
+      const mp4 = (await store.get(row!.storageKey))!;
+      const file = join(OUT, `${base}.mp4`);
+      writeFileSync(file, mp4);
+      const cover = await withWorkspace(db.db, wsId, (s) => mediaRepo.get(s, out.coverMediaId));
+      const coverJpg = (await store.get(cover!.storageKey))!;
+      writeFileSync(join(OUT, `${base}.cover.jpg`), coverJpg);
+      const line = `${base}: ${out.width}x${out.height} ${out.seconds.toFixed(2)} s, ${(out.bytes / 1e6).toFixed(2)} MB, renderer ${out.renderer}${out.fallback ? ` (${out.fallback})` : ""}, render ${(out.renderMs / 1000).toFixed(1)} s, whole ${(wall / 1000).toFixed(1)} s, check ${out.check.status} (mean ${out.check.mean}, p99 ${out.check.p99}, ${out.check.frames} frames), music ${out.track ?? "none"} (${board.info.mood}), kind ${out.kind}, scenes ${(out.sceneIds ?? []).join(",") || "-"}`;
+      console.log(`@live A8 sample ${line}`);
+      rows.push(line, `  label: ${out.label}`, `  scenes: ${board.scenes.map((s) => `[${s.motion}] ${s.text}`).join(" | ")}`, ...(board.fixes.length ? [`  fixes: ${board.fixes.join(" | ")}`] : []));
+      const end = Math.max(0.1, out.seconds - 0.2);
+      for (const [at, what] of [[0.5, "0.5 s"], [out.seconds * 0.25, "25 %"], [out.seconds * 0.6, "60 %"], [end, "last"]] as const) {
+        sheet.push({ image: await frameJpeg(file, at, 270, 480), caption: `${title} · ${what}` });
+      }
+      sheet.push({ image: coverJpg, caption: `${title} · cover` });
+    };
+
+    // one workspace: the scenes and tracks rotate over its history (no same scene or track twice in a row)
+    const ws = await makeWorkspace(db.db, { category: "beauty", color: "#8a5a44", captionLanguages: ["en"], defaultLanguage: "en" });
+    const owner = await makeMember(db.db, ws.id, "owner");
+    const ref = { workspaceId: ws.id, memberId: owner.id };
+    let last: { scenes: string[]; track: string | null } | null = null;
     for (const p of PRODUCTS) {
-      const ws = await makeWorkspace(db.db, { category: p.category, color: "#8a5a44", captionLanguages: ["en"], defaultLanguage: "en" });
-      const owner = await makeMember(db.db, ws.id, "owner");
       const product = await makeProduct(db.db, ws.id, { name: p.name, price: p.price, priceKnown: true, description: p.description, category: p.category });
       const { jpeg, width, height } = await photoForCutout(readFileSync(join(PHOTOS, `${p.file}.jpg`)));
       cutout.current = p.file;
@@ -150,34 +176,43 @@ describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, 
       });
       for (const t of TEMPLATES) {
         const post = await makePost(db.db, ws.id, "draft", { format: "reel", platforms: ["facebook", "instagram"], productId: product.id, title: `${p.name} · ${t}`, scheduledAt: new Date("2026-12-20T15:00:00Z") });
-        const ref = { workspaceId: ws.id, memberId: owner.id };
         const board = await planVideo(rt, ref, post.id, t);
         const t0 = Date.now();
         const out = await makePostVideo(rt, ref, post.id);
-        const wall = Date.now() - t0;
-        const row = await withWorkspace(db.db, ws.id, (s) => mediaRepo.get(s, out.mediaId));
-        const mp4 = (await store.get(row!.storageKey))!;
-        const base = `${p.file}.${t.toLowerCase()}`;
-        const file = join(OUT, `${base}.mp4`);
-        writeFileSync(file, mp4);
-        const cover = await withWorkspace(db.db, ws.id, (s) => mediaRepo.get(s, out.coverMediaId));
-        writeFileSync(join(OUT, `${base}.cover.jpg`), (await store.get(cover!.storageKey))!);
-        const line = `${base}: ${out.width}x${out.height} ${out.seconds.toFixed(2)} s, ${(out.bytes / 1e6).toFixed(2)} MB, renderer ${out.renderer}${out.fallback ? ` (${out.fallback})` : ""}, render ${(out.renderMs / 1000).toFixed(1)} s, whole ${(wall / 1000).toFixed(1)} s, check ${out.check.status} (mean ${out.check.mean}, p99 ${out.check.p99}, ${out.check.frames} frames), music ${out.track ?? "none"} (${board.info.mood}), kind ${out.kind}`;
-        console.log(`@live A8 sample ${line}`);
-        rows.push(line, `  label: ${out.label}`, `  scenes: ${board.scenes.map((s) => s.text).join(" | ")}`);
-        // the middle of the first, a middle and the last scene (the words are on screen then)
-        for (const sc of [board.scenes[0], board.scenes[Math.floor(board.scenes.length / 2)], board.scenes.at(-1)!]) {
-          const at = (sc.from + sc.to) / 2;
-          sheet.push({ image: await frameJpeg(file, at, 270, 480), caption: `${p.name} · ${t} · ${at.toFixed(1)} s` });
-        }
+        await keep(ws.id, `${p.file}.${t.toLowerCase()}`, out, Date.now() - t0, board, `${p.name} · ${t}`);
         expect(out).toMatchObject({ width: 1080, height: 1920, kind: "scene" });
         expect(out.seconds).toBeGreaterThanOrEqual(8);
         expect(out.seconds).toBeLessThanOrEqual(15.2);
         expect(out.check.status).toBe("pass");
         expect(out.checks.every((c) => c.ok)).toBe(true);
         expect(out.track).toBeTruthy();
+        if (last) {
+          expect(out.sceneIds!.some((x) => last!.scenes.includes(x)), "a scene of the last video again").toBe(false);
+          expect(out.trackId).not.toBe(last.track);
+        }
+        last = { scenes: out.sceneIds ?? [], track: out.trackId ?? null };
       }
     }
+
+    // a product with no photo: brand cards with its name and price
+    const plain = await makeProduct(db.db, ws.id, { name: "Gift Card", price: 25, priceKnown: true, description: "A gift card for the shop.", category: "other" });
+    const cardPost = await makePost(db.db, ws.id, "draft", { format: "reel", platforms: ["facebook", "instagram"], productId: plain.id, title: "Gift Card", scheduledAt: new Date("2026-12-20T15:00:00Z") });
+    const cardBoard = await planVideo(rt, ref, cardPost.id, "Showcase");
+    let t0 = Date.now();
+    const card = await makePostVideo(rt, ref, cardPost.id);
+    await keep(ws.id, "brand-card.showcase", card, Date.now() - t0, cardBoard, "Brand card");
+    expect(card.kind).toBe("card");
+
+    // a post with no product: its own words on brand cards, never another product
+    const wordsPost = await makePost(db.db, ws.id, "draft", { format: "reel", platforms: ["facebook", "instagram"], productId: null, title: "Our week in the studio", scheduledAt: new Date("2026-12-20T15:00:00Z") });
+    const { postsRepo } = await import("@contentbee/db");
+    await withWorkspace(db.db, ws.id, (s) => postsRepo.setVersions(s, wordsPost.id, ["facebook", "instagram"].map((platform) => ({ platform, captions: { en: "We packed every order by hand this week. New colours are on the way. Thank you for being here!" }, hashtags: [], ratio: "9:16" }))));
+    const wordsBoard = await planVideo(rt, ref, wordsPost.id, "Showcase");
+    t0 = Date.now();
+    const words = await makePostVideo(rt, ref, wordsPost.id);
+    await keep(ws.id, "no-product.showcase", words, Date.now() - t0, wordsBoard, "No product");
+    expect(words).toMatchObject({ kind: "card", words: true });
+    expect(wordsBoard.scenes.every((x) => !x.productId)).toBe(true);
     console.log(`@live A8 samples: Photoroom calls ${cutout.calls}, AI ${dollars(spentSoFar().costMicros)}`);
   }, 3_600_000);
 });

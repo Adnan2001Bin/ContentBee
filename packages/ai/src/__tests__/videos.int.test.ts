@@ -69,7 +69,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     const w = await world();
     const board = await planVideo(w.rt, w.ref, w.post.id, "Showcase");
     expect(board.info).toMatchObject({ by: "ai", mood: expect.any(String), model: "fake-fast" });
-    expect(board.scenes).toHaveLength(4);
+    expect(board.scenes).toHaveLength(6);
     expect(board.scenes.at(-1)!.price).toBe(true);
     expect(board.scenes.reduce((n, s) => n + (s.to - s.from), 0)).toBe(15);
     for (const s of board.scenes) expect(s.text).not.toMatch(/\$|\d+[.,]\d\d/);
@@ -79,10 +79,15 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(out.label).toMatch(/No music/);
     expect(out.vtt).toMatch(/^WEBVTT/);
     expect(out.checks.map((c) => [c.platform, c.ok])).toEqual([["facebook", true], ["instagram", true]]);
-    // the renderer got 4 plates (1.25× the frame) with the price on the last scene only, formatted by code
+    // the renderer got 6 plates (1.25× the frame) with the price on the last scene only, formatted by code
     const input = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls[0];
-    expect(input.scenes.map((s) => [s.plateWidth, s.plateHeight])).toEqual(Array(4).fill([450, 800]));
-    expect(input.scenes.map((s) => s.price)).toEqual([null, null, null, "$54"]);
+    expect(input.scenes.map((s) => [s.plateWidth, s.plateHeight])).toEqual(Array(6).fill([450, 800]));
+    expect(input.scenes.map((s) => s.price)).toEqual([null, null, null, null, null, "$54"]);
+    // (A8 fix) the hook pushes in, nothing holds still, the words sit inside the platforms' safe areas
+    expect(input.scenes[0]).toMatchObject({ motion: "push_in", curve: "out", layout: "product" });
+    expect(input.scenes.some((x) => x.motion === "still")).toBe(false);
+    expect(input.words).toBe("centre");
+    expect(out.sceneIds?.length).toBe(1);
     const row = (await w.project())!;
     expect(row).toMatchObject({ renderState: "done", outputMediaId: out.mediaId });
     expect(infoOf(row)).toMatchObject({ progress: 100, error: null, storyboard: { by: "ai" }, output: { mediaId: out.mediaId } });
@@ -182,7 +187,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(infoOf(row)).toMatchObject({ jobId: null, progress: 100 });
     expect(notices).toEqual([{ kind: "video_ready", postId: w.post.id, memberId: w.owner.id, ok: true }]);
     const r = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.getRun(s, job.id));
-    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-3" });
+    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-4" });
 
     // a published post: the job fails with the sentence and the project says so
     await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { status: "published" }));
@@ -210,7 +215,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     console.log(`low-res FFmpeg video: ${out.width}x${out.height}, ${out.seconds}s, ${out.bytes} bytes, render ${out.renderMs} ms, whole ${ms} ms, check`, out.check);
     expect(out).toMatchObject({ renderer: "ffmpeg", fallback: "remotion_off", width: 270, height: 480, kind: "scene" });
     expect(out.seconds).toBeGreaterThan(14.8);
-    expect(out.check).toMatchObject({ status: "pass", frames: 4 });
+    expect(out.check).toMatchObject({ status: "pass", frames: 6 });
     const dir = await mkdtemp(join(tmpdir(), "cb-vint-"));
     await writeFile(join(dir, "v.mp4"), mp4!);
     expect(await probe(join(dir, "v.mp4"))).toMatchObject({ width: 270, height: 480, audio: true });
@@ -223,4 +228,59 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     });
     expect((await checkVideo(mp4!, flipped, { width: 270, height: 480 })).status).toBe("fail");
   }, 120_000);
+
+  it("(A8 fix) a post with no product: a words-only video from its own text, never another product", async () => {
+    const w = await world();
+    // the workspace has a product in stock, but this post has none
+    const post = await makePost(db.db, w.ws.id, "draft", { format: "reel", platforms: ["instagram"], scheduledAt: new Date("2026-07-08T15:00:00Z"), productId: null, title: "Our week in the studio" });
+    await withWorkspace(db.db, w.ws.id, (s) => postsRepo.setVersions(s, post.id, [{ platform: "instagram", captions: { en: "We packed every order by hand this week. Thank you for being here! #studio" }, hashtags: [], ratio: "9:16" }]));
+    const board = await planVideo(w.rt, w.ref, post.id, "Showcase");
+    expect(board.scenes.length).toBeGreaterThanOrEqual(2);
+    expect(board.scenes.every((x) => x.productId === "")).toBe(true);
+    expect(board.scenes[0].text).toBe("Our week in the studio");
+    expect(board.scenes.map((x) => x.text).join(" ")).not.toMatch(/Rose|#studio/);
+    const out = await makePostVideo(w.rt, w.ref, post.id);
+    expect(out).toMatchObject({ kind: "card", words: true });
+    expect(out.label).toMatch(/post's own words/);
+    const input = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls.at(-1)!;
+    expect(input.scenes.every((x) => x.layout === "card" && x.price === null)).toBe(true);
+    // no words at all: refused with a sentence a person can act on
+    const empty = await makePost(db.db, w.ws.id, "draft", { format: "reel", platforms: ["instagram"], productId: null, title: "" });
+    await expect(planVideo(w.rt, w.ref, empty.id, "Showcase")).rejects.toThrow(/Write the post's text first/);
+  });
+
+  it("(A8 fix) Lookbook puts looks on their own scenes, the next video takes other scenes and another track, and Remotion gets parallax layers", async () => {
+    const tracks = ["calm-01", "calm-02", "upbeat-01", "upbeat-02"].map((id) => ({ id, file: join(tmpdir(), `${id}-missing.mp3`), mood: id.split("-")[0] as "calm" | "upbeat", title: id, seconds: 30 }));
+    const w = await world({ videos: (store) => fakeVideoEngine(store, { renderer: new FakeRenderer("remotion"), music: tracks }) });
+    await planVideo(w.rt, w.ref, w.post.id, "Lookbook");
+    const a = await makePostVideo(w.rt, w.ref, w.post.id);
+    expect(a.sceneIds!.length).toBeGreaterThan(1);
+    const input = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls.at(-1)!;
+    expect(input.words).toBe("side");
+    expect(input.scenes.filter((x) => x.look).map((x) => x.look)).toEqual(input.scenes.slice(1, -1).map((_, i) => i + 1));
+    // product scenes come in two layers (the wall, and the floor + product) with the wall's own camera
+    const layered = input.scenes.filter((x) => x.layers);
+    expect(layered.length).toBe(input.scenes.length);
+    for (const x of layered) expect(x.layers!.backMove).toHaveLength(2);
+    // a second post's Showcase: none of the last video's scenes, and not its track
+    const post2 = await makePost(db.db, w.ws.id, "draft", { format: "reel", platforms: ["instagram"], scheduledAt: new Date("2026-07-09T15:00:00Z"), productId: w.product.id });
+    await planVideo(w.rt, w.ref, post2.id, "Showcase");
+    const b = await makePostVideo(w.rt, w.ref, post2.id);
+    expect(b.sceneIds!.some((id) => a.sceneIds!.includes(id))).toBe(false);
+    expect(b.trackId).toBeTruthy();
+    expect(b.trackId).not.toBe(a.trackId);
+  });
+
+  it("(A8 fix) the cover is the hook scene with the product's name and price, made by code", async () => {
+    const w = await world();
+    await planVideo(w.rt, w.ref, w.post.id, "Showcase");
+    const out = await makePostVideo(w.rt, w.ref, w.post.id);
+    const cover = await withWorkspace(db.db, w.ws.id, (s) => mediaRepo.get(s, out.coverMediaId));
+    const jpg = await w.store.get(cover!.storageKey);
+    expect(cover).toMatchObject({ mime: "image/jpeg" });
+    expect(jpg!.subarray(0, 2).toString("hex")).toBe("ffd8");
+    // the price row (under the product) has the brand colour's pill on it: the cover isn't the bare plate
+    const plate = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls.at(-1)!.scenes[0].plate;
+    expect(Buffer.compare(jpg!, plate)).not.toBe(0);
+  });
 });

@@ -46,7 +46,7 @@ export function toAsset(r: Row): MediaAsset {
 }
 
 /** How a product or a post refers to a photo. */
-export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}) });
+export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}), ...(r.kind === "video" ? { kind: "video" as const } : {}) });
 
 async function found(s: ScopedTx, id: string): Promise<Row> {
   const r = await mediaRepo.get(s, id);

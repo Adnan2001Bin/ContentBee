@@ -252,8 +252,9 @@ export type SceneBrief = {
   /** (A7 re-test) A cut-out will stand on this scene: surfaces seen from above (a flat lay) are picked less, because an
    *  upright product photographed from the side looks pasted onto them. Framed photos and cards don't mind. */
   standing?: boolean;
-  /** (A8) A video: the product stands in every frame for seconds, so a scene with a floor or a tabletop (a surface band
-   *  that isn't a flat lay) is used whenever one fits; a wall alone or a flat lay only when none does. */
+  /** (A8) A video: the product stands in every frame for seconds, so it needs a floor: a scene with a floor or a
+   *  tabletop (a surface band that isn't a flat lay), or (A8 fix) a wall alone, which gets a floor made from its own
+   *  texture (`needsFloor`). Flat lays only when nothing else fits. */
   floor?: boolean;
 };
 
@@ -312,6 +313,8 @@ export const FLAT_LAY_PENALTY = 2;
  *  loses a little (less than a flat lay), so wall + floor and tabletop scenes come first. */
 export const WALL_ONLY_PENALTY = 0.75;
 export const isWallOnly = (e: Pick<SceneEntry, "surface" | "photo">): boolean => !!e.photo && !e.surface;
+/** (A8 fix) A video on this scene needs a floor made for it (a photographed wall with no surface). */
+export const needsFloor = (e: Pick<SceneEntry, "surface" | "photo">): boolean => isWallOnly(e);
 
 export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: SceneBrief, exclude: readonly string[] = []): T {
   if (!entries.length) throw new Error("The scene library is empty.");
@@ -320,7 +323,8 @@ export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: Sc
   const fitting = entries.filter((e) => seasonOk(e) && categoryOk(e));
   const photos = fitting.filter((e) => e.photo);
   const any = photos.length ? photos : fitting.length ? fitting : [...entries];
-  const floored = brief.floor ? any.filter((e) => !!e.surface && !isFlatLay(e)) : [];
+  // (A8 fix) a video takes floors and walls (a wall gets a made floor), so it rotates over many more scenes
+  const floored = brief.floor ? any.filter((e) => (!!e.surface && !isFlatLay(e)) || isWallOnly(e)) : [];
   const base = floored.length ? floored : any;
   const fresh = base.filter((e) => !exclude.includes(e.id));
   // (A8: A7 follow-up) Every fitting scene was used lately: the ones used longest ago (the older half of the recent
@@ -334,7 +338,8 @@ export function pickScene<T extends SceneEntry>(entries: readonly T[], brief: Sc
     (e.moods.includes(brief.mood) ? 1 : 0) +
     (e.ratios?.length ? (e.ratios.includes(brief.ratio) ? 0.5 : -0.5) : 0) +
     (brief.standing && isFlatLay(e) ? -FLAT_LAY_PENALTY : 0) +
-    (brief.standing && isWallOnly(e) ? -WALL_ONLY_PENALTY : 0) +
+    (brief.standing && !brief.floor && isWallOnly(e) ? -WALL_ONLY_PENALTY : 0) +
+    (brief.floor && !!e.surface && !isFlatLay(e) ? 0.4 : 0) +
     ((hashSeed(`${e.id}:${brief.seed}:${brief.attempt}`) % 1000) / 1000) * 2.5;
   return pool.reduce((best, e) => (score(e) > score(best) || (score(e) === score(best) && e.id < best.id) ? e : best), pool[0]);
 }

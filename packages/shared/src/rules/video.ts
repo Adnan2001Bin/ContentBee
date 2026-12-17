@@ -11,22 +11,26 @@ import type { CapScope } from "./ai";
 import type { ImageCheck } from "./images";
 
 export const VIDEO_FPS = 30;
-/** A transition between two scenes (seconds); the next scene appears over the last one. */
-export const TRANSITION_SEC = 0.4;
+/** A transition between two scenes (seconds); the next scene appears over the last one. (A8 fix) Quick: the faster
+ *  templates cut on the beat. */
+export const TRANSITION_SEC = 0.3;
 /** The default length; the storyboard keeps every video between these (and inside every platform's own limits). */
 export const VIDEO_LENGTH = { min: 8, target: 15, max: 15 } as const;
-/** A scene's length (seconds). */
-export const SCENE_SEC = { min: 1.5, max: 5 } as const;
+/** A scene's length (seconds). (A8 fix) Faster cuts: 2–3 s scenes in Showcase and Lookbook. */
+export const SCENE_SEC = { min: 1.5, max: 3.5 } as const;
 /** The plate (the composed still under the camera) is this much larger than the frame, so the camera can move. */
 export const PLATE_SCALE = 1.25;
-/** How much a zoom grows the product at most (the product's box leaves this much room in its zone). */
-export const MAX_GROW = 1.1;
+/** How much a zoom grows the product at most over its resting size (the product's box leaves this much room in its
+ *  zone). (A8 fix) Real zooms: 15–25 % between the widest and the closest frame of a move. */
+export const MAX_GROW = 1.15;
+/** The widest a move starts (a push-in starts this much smaller than rest, then grows to MAX_GROW). */
+export const MIN_GROW = 0.92;
 /** Telegram's Bot API takes uploads up to 50 MB; a bigger video goes as its cover and a link. */
 export const TELEGRAM_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 
 export const MUSIC_MOODS = ["calm", "upbeat", "elegant", "playful"] as const;
 export type MusicMood = (typeof MUSIC_MOODS)[number];
-export const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "still"] as const;
+export const MOTIONS = ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right", "still"] as const;
 export type VideoMotion = (typeof MOTIONS)[number];
 export const TRANSITIONS = ["fade", "slide", "zoom", "cut"] as const;
 export type VideoTransition = (typeof TRANSITIONS)[number];
@@ -46,33 +50,78 @@ export const isMood = (m: unknown): m is MusicMood => typeof m === "string" && (
 /* ---------- templates ---------- */
 
 export type TemplateKey = "Showcase" | "Lookbook" | "Slideshow" | "Tips";
-export type VideoTemplate = { key: TemplateKey; description: string; mood: MusicMood; motions: VideoMotion[]; transition: VideoTransition };
+/** A template: its camera moves (one per scene in turn), transition, pacing (seconds per scene), whether a still scene
+ *  may be used, how many backgrounds it rotates and how the words sit. */
+export type VideoTemplate = {
+  key: TemplateKey;
+  description: string;
+  mood: MusicMood;
+  motions: VideoMotion[];
+  transition: VideoTransition;
+  /** Seconds per scene the template aims for (the storyboard's lengths are kept near it). */
+  pace: number;
+  stills: boolean;
+  /** Backgrounds in one video: 1 (one scene, cropped differently) or more (each look on its own scene). */
+  backgrounds: number;
+  /** "centre": headline centred over the product; "side": a tag-like headline on the left with the look's number. */
+  words: "centre" | "side";
+};
 
-/** The templates (the studio's list; the same keys the demo shows). Each has its own camera moves and transition. */
+/** The templates (the studio's list; the same keys the demo shows). (A8 fix) Showcase and Lookbook are clearly
+ *  different: Showcase is one product on one scene with a push-in hook, zooms through and close moves (2.5 s scenes);
+ *  Lookbook is quicker (2 s), slides from look to look, each look on its own background, pans that alternate. Neither
+ *  has a still scene. */
 export const VIDEO_TEMPLATES: VideoTemplate[] = [
-  { key: "Showcase", description: "One product, close-ups", mood: "elegant", motions: ["zoom_in", "pan_right", "zoom_out", "zoom_in"], transition: "zoom" },
-  { key: "Lookbook", description: "Looks one after another", mood: "upbeat", motions: ["zoom_in", "pan_left", "pan_right", "zoom_out"], transition: "slide" },
-  { key: "Slideshow", description: "Photos with captions", mood: "calm", motions: ["still", "zoom_in", "still", "zoom_out"], transition: "fade" },
-  { key: "Tips", description: "Numbered tips", mood: "playful", motions: ["zoom_in", "still", "zoom_in", "still"], transition: "slide" },
+  { key: "Showcase", description: "One product, close-ups", mood: "elegant", motions: ["push_in", "pan_right", "zoom_in", "pan_left", "zoom_in", "zoom_out"], transition: "zoom", pace: 2.5, stills: false, backgrounds: 1, words: "centre" },
+  { key: "Lookbook", description: "Looks one after another", mood: "upbeat", motions: ["push_in", "pan_left", "pan_right", "pan_left", "pan_right", "zoom_out"], transition: "slide", pace: 2.1, stills: false, backgrounds: 3, words: "side" },
+  { key: "Slideshow", description: "Photos with captions", mood: "calm", motions: ["zoom_in", "still", "zoom_out", "still"], transition: "fade", pace: 3, stills: true, backgrounds: 1, words: "centre" },
+  { key: "Tips", description: "Numbered tips", mood: "playful", motions: ["push_in", "still", "zoom_in", "still"], transition: "slide", pace: 3, stills: true, backgrounds: 1, words: "centre" },
 ];
 export const templateOf = (key: string): VideoTemplate => VIDEO_TEMPLATES.find((t) => t.key === key) ?? VIDEO_TEMPLATES[0];
 export const isTemplate = (key: string) => VIDEO_TEMPLATES.some((t) => t.key === key);
 
-/** One slot of a template's plan: which product, what the scene is for, whether the price shows. Code builds the slots;
- *  the storyboard (the AI, or the simple version) only writes the words, the timing, the moves and the mood. */
-export type SceneSlot = { kind: "open" | "product" | "detail" | "tip" | "close"; productId: string; price: boolean; tip?: number };
+/** A motion a template allows: a still in Showcase or Lookbook becomes the template's own move for that scene. */
+export function motionFor(template: string, i: number, motion: unknown): VideoMotion {
+  const t = templateOf(template);
+  const own = t.motions[i % t.motions.length];
+  if (i === 0) return own;
+  if (!isMotion(motion)) return own;
+  if (motion === "still" && !t.stills) return own;
+  if (motion === "push_in") return own;
+  return motion;
+}
 
-export function sceneSlots(template: string, items: { productId: string }[]): SceneSlot[] {
+/** One slot of a template's plan: which product, what the scene is for, whether the price shows. Code builds the slots;
+ *  the storyboard (the AI, or the simple version) only writes the words, the timing, the moves and the mood. (A post
+ *  with no product gets a words-only video from its own text: rules/studio.ts `planWordScenes`.) */
+export type SceneSlot = { kind: "open" | "product" | "detail" | "tip" | "close"; productId: string; price: boolean; tip?: number; look?: number };
+
+/** How many scenes a template gets for a length (its pace; at least 4, at most 7). */
+export const sceneCount = (template: string, lengthSec: number) => Math.max(4, Math.min(7, Math.round(lengthSec / templateOf(template).pace)));
+
+export function sceneSlots(template: string, items: { productId: string }[], lengthSec: number = VIDEO_LENGTH.target): SceneSlot[] {
   if (!items.length) return [];
   const first = items[0].productId;
-  const looks = items.slice(0, 3);
+  const n = sceneCount(template, lengthSec);
   switch (templateOf(template).key) {
-    case "Showcase":
-      return [{ kind: "open", productId: first, price: false }, { kind: "product", productId: first, price: false }, { kind: "detail", productId: first, price: false }, { kind: "close", productId: first, price: true }];
-    case "Tips":
+    case "Showcase": {
+      // hook, then the product and its details in turn, then the close with the price
+      const middle = Array.from({ length: n - 2 }, (_, i): SceneSlot => ({ kind: i % 2 ? "detail" : "product", productId: first, price: false }));
+      return [{ kind: "open", productId: first, price: false }, ...middle, { kind: "close", productId: first, price: true }];
+    }
+    case "Tips": {
+      const looks = items.slice(0, 3);
       return [{ kind: "open", productId: first, price: false }, ...looks.map((it, i) => ({ kind: "tip" as const, productId: it.productId, price: false, tip: i + 1 })), { kind: "close", productId: first, price: true }];
-    default:
+    }
+    case "Lookbook": {
+      // every look on its own background; one product makes looks on several scenes
+      const looks = Array.from({ length: n - 2 }, (_, i): SceneSlot => ({ kind: "product", productId: items[i % Math.min(items.length, 3)].productId, price: false, look: i + 1 }));
+      return [{ kind: "open", productId: first, price: false }, ...looks, { kind: "close", productId: first, price: true }];
+    }
+    default: {
+      const looks = items.slice(0, 3);
       return [{ kind: "open", productId: first, price: false }, ...looks.map((it) => ({ kind: "product" as const, productId: it.productId, price: false })), { kind: "close", productId: first, price: true }];
+    }
   }
 }
 
@@ -107,28 +156,30 @@ export function sceneTimes(weights: number[], length: number): { from: number; t
 }
 
 /** The simple storyboard (the AI off, its budget used up or failing, and the demo): an opening line, one scene per
- *  product look, and a closing line with the price, with the template's moves. */
+ *  product look (close-ups carry no words), and a closing line with the price, with the template's moves. */
 export function planScenes(template: string, items: { productId: string; name: string; price: string | null }[], title: string, lengthSec: number = VIDEO_LENGTH.target): VideoScene[] {
-  const slots = sceneSlots(template, items);
+  const slots = sceneSlots(template, items, lengthSec);
   if (!slots.length) return [];
   const t = templateOf(template);
   const name = (id: string) => items.find((x) => x.productId === id)?.name ?? "";
   const price = items[0].price;
-  const lines = slots.map((s) =>
-    s.kind === "open" ? title
-      : s.kind === "tip" ? `Tip ${s.tip}: ${name(s.productId)}`
-        : s.kind === "detail" ? "Close-up"
-          : s.kind === "close" ? (price ? `${name(s.productId)} · ${price}` : name(s.productId))
-            : name(s.productId),
-  );
-  const times = sceneTimes(slots.map((s) => (s.kind === "open" || s.kind === "close" ? 1.2 : 1)), lengthSec);
+  let named = 0;
+  const lines = slots.map((s) => {
+    if (s.kind === "open") return title;
+    if (s.kind === "tip") return `Tip ${s.tip}: ${name(s.productId)}`;
+    if (s.kind === "close") return price ? `${name(s.productId)} · ${price}` : name(s.productId);
+    if (s.kind === "detail") return "";
+    // a look shows its product's name once; the next looks of the same product carry no words
+    return named++ < Math.min(items.length, 3) ? name(s.productId) : "";
+  });
+  const times = sceneTimes(slots.map((s) => (s.kind === "open" ? 0.85 : s.kind === "close" ? 1.25 : 1)), lengthSec);
   return slots.map((s, i) => ({
     n: i + 1,
     ...times[i],
     productId: s.productId,
     text: lines[i],
     transition: TRANSITION_LABEL[i === 0 ? "fade" : t.transition],
-    motion: t.motions[i % t.motions.length],
+    motion: t.stills ? t.motions[i % t.motions.length] : i === slots.length - 1 ? "zoom_out" : t.motions[i % (t.motions.length - 1)],
     ...(s.price && price ? { price: true } : {}),
   }));
 }
@@ -162,24 +213,62 @@ export const frameOf = (seconds: number, fps = VIDEO_FPS) => Math.round(seconds 
 /* ---------- screen zones and the camera ---------- */
 
 export type Frac = { x: number; y: number; w: number; h: number };
+export type SafeArea = { top: number; bottom: number; right: number };
+export type VideoZones = Record<"logo" | "headline" | "price" | "product" | "subtitle", Frac>;
 
-/** Where things go on a tall frame (shares of the frame): the top 14% and the bottom 20% stay free for the platform's
- *  own buttons. The product's zone never meets a text zone. */
-export const VIDEO_ZONES = {
-  logo: { x: 0.07, y: 0.14, w: 0.1, h: 0.056 },
-  headline: { x: 0.2, y: 0.14, w: 0.73, h: 0.11 },
-  price: { x: 0.07, y: 0.258, w: 0.86, h: 0.045 },
-  product: { x: 0.06, y: 0.315, w: 0.88, h: 0.385 },
-  subtitle: { x: 0.07, y: 0.712, w: 0.86, h: 0.08 },
-} as const satisfies Record<string, Frac>;
+/** Used when no platform of the post says where its buttons are. */
+export const DEFAULT_SAFE: SafeArea = { top: 0.09, bottom: 0.15, right: 0.12 };
+
+/** The parts of a tall video the post's platforms cover with their own buttons and captions (the largest of each side,
+ *  from the registry). */
+export function safeArea(platforms: readonly PlatformId[]): SafeArea {
+  let out: SafeArea | null = null;
+  for (const p of platforms) {
+    let s: SafeArea | undefined;
+    try {
+      s = registry.manifest(p).media.video?.safe;
+    } catch {
+      s = undefined;
+    }
+    if (!s) continue;
+    out = out ? { top: Math.max(out.top, s.top), bottom: Math.max(out.bottom, s.bottom), right: Math.max(out.right, s.right) } : { ...s };
+  }
+  return out ?? DEFAULT_SAFE;
+}
+
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/** Where things go on a tall frame (shares of the frame), inside the platforms' safe area (A8 fix): the headline and
+ *  the logo under the top bar, the product big and centred in the middle (55–65 % of the height across its moves),
+ *  one row under it for the price (or the subtitle), all clear of the right-hand buttons and the bottom caption. The
+ *  product's zone never meets a text zone. */
+export function videoZones(safe: SafeArea = DEFAULT_SAFE): VideoZones {
+  const left = 0.05;
+  const right = 1 - safe.right;
+  const top = safe.top;
+  const bottom = 1 - safe.bottom;
+  const head = 0.095, row = 0.07, gap = 0.006;
+  return {
+    logo: { x: left, y: r4(top + 0.012), w: 0.085, h: 0.05 },
+    headline: { x: r4(left + 0.1), y: r4(top), w: r4(right - left - 0.1), h: head },
+    product: { x: left, y: r4(top + head + gap), w: r4(right - left), h: r4(bottom - row - gap - (top + head + gap)) },
+    price: { x: left, y: r4(bottom - row), w: r4(right - left), h: row },
+    subtitle: { x: left, y: r4(bottom - row), w: r4(right - left), h: row },
+  };
+}
+
+/** The zones for the platforms we have now (the default safe area). */
+export const VIDEO_ZONES: VideoZones = videoZones(DEFAULT_SAFE);
 
 /** The camera's window on the plate (shares of the plate): its top-left corner and its size (the same share of the
  *  plate's width and height, since the plate has the frame's shape). */
 export type CamWindow = { x: number; y: number; s: number };
+/** How a move eases: in and out (most), or fast then settling (the hook's push-in). */
+export type MoveCurve = "inout" | "out";
 
 /** The product's box on the frame when the camera rests (its zone, with room to grow by MAX_GROW). */
-export function restingProduct(): Frac {
-  const z = VIDEO_ZONES.product;
+export function restingProduct(zones: VideoZones = VIDEO_ZONES): Frac {
+  const z = zones.product;
   const w = z.w / MAX_GROW, h = z.h / MAX_GROW;
   return { x: z.x + (z.w - w) / 2, y: z.y + (z.h - h) / 2, w, h };
 }
@@ -194,46 +283,85 @@ export const toPlate = (w: CamWindow, f: Frac): Frac => ({ x: w.x + f.x * w.s, y
 export const toFrame = (w: CamWindow, p: Frac): Frac => ({ x: (p.x - w.x) / w.s, y: (p.y - w.y) / w.s, w: p.w / w.s, h: p.h / w.s });
 
 /** The product's box on the plate (where the composer puts it). */
-export const plateProduct = (): Frac => toPlate(REST, restingProduct());
+export const plateProduct = (zones: VideoZones = VIDEO_ZONES): Frac => toPlate(REST, restingProduct(zones));
 
-/** The camera's first and last window for a move. A zoom keeps the product's centre still on the frame; a pan slides it
- *  sideways inside its zone. Both stay inside the plate and keep the product inside its zone (tested). */
-export function cameraMove(motion: VideoMotion, product: Frac = plateProduct()): [CamWindow, CamWindow] {
+/** The camera's first and last window for a move. A zoom keeps the product's centre still on the frame (15–25 %
+ *  between its ends); a pan slides it sideways inside its zone, a little closer than rest. Every window stays inside
+ *  the plate and keeps the product inside its zone (tested). */
+export function cameraMove(motion: VideoMotion, product: Frac = plateProduct(), zones: VideoZones = VIDEO_ZONES): [CamWindow, CamWindow] {
   const cx = product.x + product.w / 2, cy = product.y + product.h / 2;
-  const around = (s: number): CamWindow => {
-    // the product's centre stays at the same frame point as at rest
-    const fx = (cx - REST.x) / REST.s, fy = (cy - REST.y) / REST.s;
+  const fx = (cx - REST.x) / REST.s, fy = (cy - REST.y) / REST.s;
+  // a window that shows the product `grow` times its resting size, its centre at the same frame point as at rest
+  const at = (grow: number): CamWindow => {
+    const s = S0 / grow;
     return { x: cx - fx * s, y: cy - fy * s, s };
   };
-  const zoomed = around(S0 / (MAX_GROW * 0.985));
+  const top = MAX_GROW * 0.985;
   switch (motion) {
+    case "push_in":
+      return [at(MIN_GROW), at(top)];
     case "zoom_in":
-      return [REST, zoomed];
+      return [at(0.97), at(top)];
     case "zoom_out":
-      return [zoomed, REST];
+      return [at(top), at(0.95)];
     case "pan_left":
     case "pan_right": {
-      // a little closer, then sideways by what the zone leaves free
-      const s = S0 / 1.04;
-      const base = around(s);
-      const z = VIDEO_ZONES.product;
-      const onFrame = toFrame(base, product);
-      const room = Math.max(0, Math.min(onFrame.x - z.x, z.x + z.w - (onFrame.x + onFrame.w))) * 0.9 * s;
-      const room2 = Math.min(room, base.x, 1 - (base.x + s));
-      const a = { ...base, x: base.x - room2 }, b = { ...base, x: base.x + room2 };
+      // a little closer (and closing in while it moves, so a pan is never flat), sideways by what the zone leaves free
+      const z = zones.product;
+      const side = (grow: number, dir: 1 | -1): CamWindow => {
+        const w = at(grow);
+        const onFrame = toFrame(w, product);
+        const room = Math.max(0, Math.min(onFrame.x - z.x, z.x + z.w - (onFrame.x + onFrame.w))) * 0.92 * w.s;
+        const d = Math.min(room, w.x, 1 - (w.x + w.s));
+        return { ...w, x: w.x + dir * d };
+      };
       // the camera moves right → the product slides left on the frame
-      return motion === "pan_left" ? [a, b] : [b, a];
+      return motion === "pan_left" ? [side(1.04, -1), side(1.1, 1)] : [side(1.04, 1), side(1.1, -1)];
     }
     default:
-      return [REST, around(S0 / 1.025)];
+      return [at(1), at(1.025)];
   }
 }
 
-/** Ease in and out (the same curve in both renderers and in the check). */
-export const ease = (p: number) => (1 - Math.cos(Math.PI * clamp(p, 0, 1))) / 2;
+/** The curve a motion moves on. */
+export const curveOf = (motion: VideoMotion): MoveCurve => (motion === "push_in" ? "out" : "inout");
 
-export function windowAt(move: [CamWindow, CamWindow], p: number): CamWindow {
-  const e = ease(p);
+/** (A8 fix) Parallax: the background's window for a scene whose product (and the floor it stands on) is a layer of its
+ *  own. In a zoom the wall grows PARALLAX of what the product does (around the same point), so the product comes
+ *  forward from it; in a pan the camera circles the product: the product barely moves and the wall sweeps past by
+ *  PAN_SWEEP of the plate. */
+export const PARALLAX = 0.55;
+export const PAN_SWEEP = 0.07;
+export function backMove(front: [CamWindow, CamWindow], motion: VideoMotion): [CamWindow, CamWindow] {
+  const fit = (w: CamWindow): CamWindow => ({ x: clamp(w.x, 0, 1 - w.s), y: clamp(w.y, 0, 1 - w.s), s: Math.min(1, w.s) });
+  if (motion === "pan_left" || motion === "pan_right") {
+    const s = Math.min(S0, (front[0].s + front[1].s) / 2 / 0.98);
+    const cx = (front[0].x + front[0].s / 2 + front[1].x + front[1].s / 2) / 2, cy = (front[0].y + front[0].s / 2 + front[1].y + front[1].s / 2) / 2;
+    const d = Math.min(PAN_SWEEP, (1 - s) / 2);
+    const x0 = clamp(cx - s / 2, d, 1 - s - d);
+    const y = clamp(cy - s / 2, 0, 1 - s);
+    // pan_left: the camera moves right, so the wall moves left on the frame (the window moves right)
+    const dir = motion === "pan_left" ? 1 : -1;
+    return [fit({ x: x0 - dir * d, y, s }), fit({ x: x0 + dir * d, y, s })];
+  }
+  const k = PARALLAX;
+  return front.map((w) => {
+    // the same frame point as the front's resting centre stays put; the scale moves k of the way from rest
+    const s = S0 + (w.s - S0) * k;
+    const fx = (w.x + w.s / 2 - REST.x) / REST.s, fy = (w.y + w.s / 2 - REST.y) / REST.s;
+    const cx = REST.x + fx * REST.s, cy = REST.y + fy * REST.s;
+    return fit({ x: cx - s / 2, y: cy - s / 2, s });
+  }) as [CamWindow, CamWindow];
+}
+
+/** Ease in and out (the same curve in both renderers and in the check); "out": fast, then settling (cubic). */
+export const ease = (p: number, curve: MoveCurve = "inout") => {
+  const q = clamp(p, 0, 1);
+  return curve === "out" ? 1 - Math.pow(1 - q, 3) : (1 - Math.cos(Math.PI * q)) / 2;
+};
+
+export function windowAt(move: [CamWindow, CamWindow], p: number, curve: MoveCurve = "inout"): CamWindow {
+  const e = ease(p, curve);
   const [a, b] = move;
   return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, s: a.s + (b.s - a.s) * e };
 }
@@ -241,7 +369,7 @@ export function windowAt(move: [CamWindow, CamWindow], p: number): CamWindow {
 /** The camera at a moment of a clip (seconds on the video's timeline). */
 export function clipWindow(c: Clip, t: number, product?: Frac): CamWindow {
   const len = c.end + c.out - c.start;
-  return windowAt(cameraMove(c.motion, product), len > 0 ? (t - c.start) / len : 0);
+  return windowAt(cameraMove(c.motion, product), len > 0 ? (t - c.start) / len : 0, curveOf(c.motion));
 }
 
 /** The frame the product check reads for a clip, and where the camera is then: on a whole frame (both renderers move
@@ -250,12 +378,16 @@ export function checkMoment(c: Clip, move: [CamWindow, CamWindow], fps = VIDEO_F
   const from = frameOf(c.start, fps);
   const frames = Math.max(1, frameOf(c.end + c.out, fps) - from);
   const local = frameOf(c.check, fps) - from;
-  return { time: Math.max(0, (from + local - 0.25) / fps), window: windowAt(move, local / Math.max(1, frames - 1)) };
+  return { time: Math.max(0, (from + local - 0.25) / fps), window: windowAt(move, local / Math.max(1, frames - 1), curveOf(c.motion)) };
 }
 
 /* ---------- music: fade and ducking ---------- */
 
-export const MUSIC_LEVEL = { base: 0.85, ducked: 0.55, fadeIn: 0.6, fadeOut: 1.5, duck: 1.1, attack: 0.15, release: 0.35 } as const;
+/** (A8 fix) Real ducking: the music drops by DUCK_DB while a scene's words come on screen. */
+export const DUCK_DB = -9;
+export const MUSIC_LEVEL = { base: 0.85, ducked: 0.85 * Math.pow(10, DUCK_DB / 20), fadeIn: 0.5, fadeOut: 1.5, duck: 1.0, attack: 0.12, release: 0.4 } as const;
+/** The loudness the music is normalised to before the envelope (EBU R128, integrated LUFS; true peak dBTP). */
+export const MUSIC_LOUDNESS = { i: -16, tp: -1.5, lra: 11 } as const;
 
 /** The music's volume (0–1) at `t` seconds: it fades in and out, and ducks while a scene's words come on screen (no
  *  voice-over in Phase 4; a voice would duck it the same way). Both renderers get a track with this already applied. */
@@ -273,12 +405,16 @@ export function musicGain(t: number, total: number, sceneStarts: number[]): numb
   return Math.max(0, fade) * (L.base - (L.base - L.ducked) * duck);
 }
 
-/** A track for a mood: the library's tracks of that mood (else any), turned by the seed, skipping the last one used. */
-export function pickTrack<T extends { id: string; mood: string }>(tracks: readonly T[], mood: string, seed: number, avoid?: string | null): T | null {
+/** A track for a mood: the library's tracks of that mood (else any), turned by the seed, skipping the ones used last
+ *  (A8 fix: the workspace's last videos', not only this post's). */
+export function pickTrack<T extends { id: string; mood: string }>(tracks: readonly T[], mood: string, seed: number, avoid?: string | readonly (string | null | undefined)[] | null): T | null {
   if (!tracks.length) return null;
   const same = tracks.filter((t) => t.mood === mood);
   const pool = same.length ? same : [...tracks];
-  const fresh = pool.filter((t) => t.id !== avoid);
+  const skip = new Set((Array.isArray(avoid) ? avoid : [avoid]).filter((x): x is string => !!x));
+  // the mood's own tracks that weren't used last; else any track that wasn't; else the mood's
+  const own = pool.filter((t) => !skip.has(t.id));
+  const fresh = own.length ? own : tracks.filter((t) => !skip.has(t.id));
   const list = (fresh.length ? fresh : pool).slice().sort((a, b) => a.id.localeCompare(b.id));
   return list[seed % list.length];
 }
@@ -406,6 +542,13 @@ export type VideoOutput = {
   at: string;
   /** Subtitles from the scene text (WebVTT). */
   vtt: string;
+  /** (A8 fix) The library scenes and the music track this video used (the next video of the workspace takes others). */
+  sceneIds?: string[];
+  trackId?: string | null;
+  /** (A8 fix) A floor was made from a wall scene's own texture (the label says so). */
+  madeFloor?: boolean;
+  /** (A8 fix) A words-only video of a post with no product. */
+  words?: boolean;
 };
 
 /** How the storyboard was written. */
@@ -418,9 +561,10 @@ const RENDERER_NOTE: Record<VideoFallback, string> = {
 };
 
 /** The honest label under the video, written by code. */
-export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null }): string {
-  const what = o.kind === "scene" ? "Your product photos, cut out and placed on backgrounds, with gentle camera moves." : o.kind === "framed" ? "Your product photos, whole and framed, with gentle camera moves." : "Brand-colour cards with your words (no product photo).";
+export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null; madeFloor?: boolean; words?: boolean }): string {
+  const what = o.kind === "scene" ? "Your product photos, cut out and placed on backgrounds, with camera moves." : o.kind === "framed" ? "Your product photos, whole and framed, with camera moves." : o.words ? "Brand-colour cards with your post's own words (the post has no product)." : "Brand-colour cards with your words (no product photo).";
   const parts = [what];
+  if (o.madeFloor) parts.push("The floor under the product is made from the background's own texture.");
   if (o.storyboard?.by === "simple") parts.push(o.storyboard.fallback ? `Simple scene text: ${fallbackReason(o.storyboard.fallback, o.storyboard.capScope ?? null)}.` : "Simple scene text.");
   if (o.fallback) parts.push(RENDERER_NOTE[o.fallback]);
   parts.push(o.track ? `Music: “${o.track}”.` : "No music (the music library isn't set up).");

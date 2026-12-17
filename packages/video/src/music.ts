@@ -1,12 +1,12 @@
 /* The music library (A8): local files chosen by mood. Testing: test-assets/music (free-licence tracks, git-ignored,
    tagged by `tracks.json` or by file name `<mood>-NN.mp3`); the production source is decided before launch. A track is
-   prepared once per render: cut to the video's length, faded in and out and ducked under the scene words (the shared
+   prepared once per render: cut to the video's length, normalised to one loudness, faded in and out and ducked (−9 dB) under the scene words (the shared
    `musicGain` envelope, applied here sample by sample), and encoded as AAC, so both renderers play the same sound. */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { isMood, musicGain, type MusicMood } from "@contentbee/shared/rules/video";
+import { isMood, musicGain, MUSIC_LOUDNESS, type MusicMood } from "@contentbee/shared/rules/video";
 import { probe, runFfmpeg } from "./ffmpeg";
 
 export type Track = { id: string; file: string; mood: MusicMood; title: string; seconds: number | null };
@@ -78,7 +78,9 @@ export function applyEnvelope(samples: Float32Array, seconds: number, sceneStart
 
 /** The track cut to `seconds` (from `offset`), with the fades and ducking, as AAC in an MP4 container. */
 export async function prepareMusic(file: string, seconds: number, sceneStarts: number[], offset = 0): Promise<Buffer> {
-  const pcm = await runFfmpeg(["-ss", String(offset), "-i", file, "-t", String(seconds), "-ac", "2", "-ar", String(RATE), "-f", "f32le", "pipe:1"]);
+  // (A8 fix) every track at the same loudness first (EBU R128), so a quiet and a loud track sit alike under the words
+  const L = MUSIC_LOUDNESS;
+  const pcm = await runFfmpeg(["-ss", String(offset), "-i", file, "-t", String(seconds), "-af", `loudnorm=I=${L.i}:TP=${L.tp}:LRA=${L.lra}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "pipe:1"]);
   const need = Math.round(seconds * RATE) * 2;
   // short tracks are padded with silence; the whole length always gets the envelope
   const buf = new Float32Array(need);

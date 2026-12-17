@@ -331,8 +331,25 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       expect(edited).toMatchObject({ textStyle: "clean", render: { state: "idle" } });
       expect(edited.music.find((m) => m.selected)?.title).toBe(F.video.music[1].title);
       expect(VideoProjectSchema.parse((await a.post(`/v1/posts/${p.id}/video/render`)).json()).render.state).toBe("done");
-      const used = ContentItemSchema.parse((await a.post(`/v1/posts/${p.id}/video/use`)).json());
-      expect(used).toMatchObject({ format: "reel", hasVideo: true });
+      expect(VideoProjectSchema.parse((await a.get(`/v1/posts/${p.id}/video`)).json())).toMatchObject({ engine: "off", render: { state: "done" } });
+      // (A8 browser test) the AI off makes a scene preview, not a file: nothing to put on the post
+      const refused = await a.post(`/v1/posts/${p.id}/video/use`);
+      expect(refused.statusCode).toBe(422);
+      expect(refused.json().error.message).toMatch(/Video making is off/);
+      expect(ContentItemSchema.parse((await a.get(`/v1/posts/${p.id}`)).json()).hasVideo ?? false).toBe(false);
+    });
+
+    it("(A8 browser test) a post without a product: a video of its own words, never other products", async () => {
+      const t = await team();
+      const a = t.as("editor");
+      await makeProduct(h.db.db, t.ws.id, { name: "Unrelated Lamp" });
+      const p = await newPost(a, "We stay open until 10 pm. Come by after work! #friday");
+      const made = VideoProjectSchema.parse((await a.post(`/v1/posts/${p.id}/video/make`, { template: F.video.templates[0].key })).json());
+      expect(made.scenes.length).toBeGreaterThan(0);
+      expect(made.scenes.every((s) => s.productId === "")).toBe(true);
+      expect(made.scenes[0].text).toBe(p.title);
+      expect(made.scenes.map((s) => s.text)).toContain("We stay open until 10 pm.");
+      expect(made.scenes.map((s) => s.text).join(" ")).not.toMatch(/Lamp|#friday/);
     });
   });
 

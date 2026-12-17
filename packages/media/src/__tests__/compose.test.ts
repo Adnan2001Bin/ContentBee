@@ -7,7 +7,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { edgeSides, layoutFor, renderSize, type Layout } from "@contentbee/shared/rules/images";
-import { borderMask, checkProduct, composeCard, composeFramed, composeScene, contactSheet, CutoutEmpty, cutoutFromMask, cutoutSpace, drawScene, edgeContact, fitScene, footprint, photoForCutout, type Overlays, type SceneDraw } from "../compose";
+import { borderMask, checkProduct, composeCard, composeFramed, composeScene, composeVideoCard, contactSheet, madeFloor, CutoutEmpty, cutoutFromMask, cutoutSpace, drawScene, edgeContact, fitScene, footprint, photoForCutout, type Overlays, type SceneDraw } from "../compose";
 
 /** A product photo: a textured red bottle shape on a light studio background (made by code, no files). */
 async function productPhoto(w = 800, h = 1000): Promise<Buffer> {
@@ -226,5 +226,56 @@ describe("tolerant goldens", () => {
     const m = await sharp(sheet).metadata();
     expect(m.width).toBe(360);
     expect(m.height).toBeGreaterThan(240);
+  });
+});
+
+describe("video plates (A8 browser-test fix)", () => {
+  /** A plain wall with no floor (a "wall-only" photo scene). */
+  const wall = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: "#b9a58c" } }).png().toBuffer();
+  // (stats() reads the whole input: cut the region out first)
+  const region = async (b: Buffer, box: { left: number; top: number; width: number; height: number }) => sharp(await sharp(b).extract(box).png().toBuffer()).stats();
+  const stdev = async (b: Buffer, box: { left: number; top: number; width: number; height: number }) => {
+    const st = await region(b, box);
+    return st.channels.slice(0, 3).reduce((n, c) => n + c.stdev, 0) / 3;
+  };
+
+  it("a wall with no floor gets one made from its own texture: darker at the seam, lighter toward the viewer", async () => {
+    const W = 360, H = 640, horizon = 400;
+    const out = await madeFloor(await wall(W, H), W, H, horizon);
+    const m = await sharp(out).metadata();
+    expect([m.width, m.height]).toEqual([W, H]);
+    const mean = async (top: number) => (await region(out, { left: 0, top, width: W, height: 6 })).channels[0].mean;
+    expect(await mean(horizon + 2)).toBeLessThan(await mean(H - 8));
+    expect(await mean(horizon + 2)).toBeLessThan(await mean(100));
+  });
+
+  it("layers for parallax: the wall alone, and the floor + product with alpha; the flat plate stays exact", async () => {
+    const { cut } = await cutout();
+    const { width, height, layout: l } = layout("9:16");
+    const none = { headline: null, price: null, logo: null };
+    const c = await composeScene({ scene: await wall(width, height), width, height, cutout: cut.png, layout: { ...l, headline: null, price: null, logo: null }, overlays: none, brand: "#c0392b", floor: "make", layers: true });
+    expect(c.exact).toBe(true);
+    expect((await checkProduct(c)).status).toBe("pass");
+    expect(c.layers).toBeTruthy();
+    const front = await sharp(c.layers!.front).metadata();
+    expect(front).toMatchObject({ width, height, hasAlpha: true });
+    // the top of the front layer is see-through (the wall shows from the back layer), the product is solid
+    const top = await region(c.layers!.front, { left: 0, top: 0, width, height: 20 });
+    expect(top.channels[3].max).toBe(0);
+    const p = c.product!;
+    const mid = await region(c.layers!.front, { left: p.x + Math.round(p.w * 0.4), top: p.y + Math.round(p.h * 0.5), width: 4, height: 4 });
+    expect(mid.channels[3].min).toBe(255);
+    expect(c.layers!.horizon).toBeGreaterThan(0);
+  });
+
+  it("a brand card for a video with no product is full of shapes, not a flat colour", async () => {
+    const W = 360, H = 640;
+    const a = await composeVideoCard({ width: W, height: H, colors: ["#c0392b"], seed: 1, panel: { x: 40, y: 200, w: 280, h: 240 } });
+    expect(a.product).toBeNull();
+    expect(await sharp(a.jpeg).metadata()).toMatchObject({ width: W, height: H, format: "jpeg" });
+    // some variation in every quarter of the frame
+    for (const [left, top] of [[0, 0], [W / 2, 0], [0, H / 2], [W / 2, H / 2]]) expect(await stdev(a.jpeg, { left, top, width: W / 2, height: H / 2 })).toBeGreaterThan(4);
+    const b = await composeVideoCard({ width: W, height: H, colors: ["#c0392b"], seed: 98765, panel: { x: 40, y: 200, w: 280, h: 240 } });
+    expect(Buffer.compare(a.jpeg, b.jpeg)).not.toBe(0);
   });
 });

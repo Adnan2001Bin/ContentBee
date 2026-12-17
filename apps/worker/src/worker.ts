@@ -2,9 +2,11 @@
    scheduler tick (30 s) and the reaper (60 s), daily token health (03:00 UTC), hourly maintenance (media cleanup, old
    Telegram update ids, and (A2) Autopilot's captions for idea posts due within 48 hours) and, with a Telegram bot configured, the reports tick (15 min) and Telegram notices. Postgres is
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
-   again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
+   again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease.
+   (A8 fix) AI jobs hold a lease too: a stalled one is taken over by its retry; the AI sweep (every minute) fails the
+   ones no retry took over, so nothing waits forever. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, createImageEngine, createVideoEngine, prewriteSweep, researchSweep, researchSweepOff, startAiWorker } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine, createVideoEngine, prewriteSweep, researchSweep, researchSweepOff, startAiWorker, sweepStaleRuns, type AiJobLog } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -15,6 +17,18 @@ import { Bot, HttpBotClient, reportsTick } from "@contentbee/telegram";
 export type WorkerHandle = { ready: Promise<void>; stop: () => Promise<void> };
 
 export const MAINTENANCE_EVERY_MS = 60 * 60_000;
+/** (A8 fix) How often AI jobs whose worker died are looked for (and once at start). */
+export const AI_SWEEP_EVERY_MS = 60_000;
+
+/** One line per finished AI job; a video job says how it was made, how long it took and how big it is. */
+export function aiJobLine(l: AiJobLog): { level: "info" | "warn" | "debug"; fields: Record<string, unknown>; msg: string } {
+  const base = { task: l.task, runId: l.runId, workspaceId: l.workspaceId, outcome: l.outcome, ms: l.ms, try: l.try };
+  if (l.task === "video.render") {
+    const o = (l.output ?? {}) as { renderer?: string; fallback?: string | null; check?: string; seconds?: number; bytes?: number; renderMs?: number };
+    return { level: l.outcome === "done" ? "info" : "warn", fields: { ...base, renderer: o.renderer, fallback: o.fallback ?? null, check: o.check, seconds: o.seconds, mb: o.bytes ? Math.round((o.bytes / 1048576) * 10) / 10 : undefined, renderMs: o.renderMs, ...(l.error ? { error: l.error } : {}) }, msg: "video job" };
+  }
+  return { level: l.outcome === "failed" || l.outcome === "retry" ? "warn" : "debug", fields: { ...base, ...(l.error ? { error: l.error } : {}) }, msg: "ai job" };
+}
 /** How long a stop waits for running jobs before giving up on them (their leases bring them back). */
 export const STOP_GRACE_MS = 90_000;
 
@@ -53,6 +67,12 @@ export function startWorker(config: Config): WorkerHandle {
   const videos = config.ai.video ? createVideoEngine(config.ai.video, store) : null;
   const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot, images: config.ai.images ? createImageEngine(config.ai.images, store) : null, videos });
   let aiWorker: ReturnType<typeof startAiWorker> | null = null;
+  let aiSweep: ReturnType<typeof setInterval> | null = null;
+  const sweep = async () => {
+    if (!ai) return;
+    const r = await sweepStaleRuns(ai, system.db).catch((err: unknown) => (log.error({ err }, "ai sweep failed"), { failed: 0 }));
+    if (r.failed) log.warn({ ...r }, "ai jobs whose worker stopped were failed");
+  };
 
   let running: RunningWorkers | null = null;
   const ready = (async () => {
@@ -74,7 +94,18 @@ export function startWorker(config: Config): WorkerHandle {
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),
     });
-    if (ai) aiWorker = startAiWorker(ai, { connection });
+    if (ai) {
+      aiWorker = startAiWorker(ai, {
+        connection,
+        onJob: (l) => {
+          const line = aiJobLine(l);
+          log[line.level](line.fields, line.msg);
+        },
+      });
+      void sweep();
+      aiSweep = setInterval(() => void sweep(), AI_SWEEP_EVERY_MS);
+      aiSweep.unref?.();
+    }
     log.info({ now: clock.now().toISOString(), ai: ai ? config.ai.provider : "off", researchAutorun: config.ai.researchAutorun, video: videos ? config.ai.video?.renderer : "off", music: videos?.music.length ?? 0 }, "worker started");
   })();
   ready.catch((err) => log.error({ err }, "worker could not start"));
@@ -83,6 +114,7 @@ export function startWorker(config: Config): WorkerHandle {
     ready,
     stop: async () => {
       await ready.catch(() => {});
+      if (aiSweep) clearInterval(aiSweep);
       const r = running as RunningWorkers | null;
       await Promise.race([Promise.all([r?.close() ?? Promise.resolve(), (aiWorker as ReturnType<typeof startAiWorker> | null)?.close() ?? Promise.resolve()]), new Promise((res) => setTimeout(res, STOP_GRACE_MS))]);
       await aiQueue.close().catch(() => {});

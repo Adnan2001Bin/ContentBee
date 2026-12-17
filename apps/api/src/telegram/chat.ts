@@ -14,7 +14,7 @@ import { needsPersonText } from "@contentbee/shared/rules/review";
 import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
-import { CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
+import { approvalTarget, CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
@@ -76,7 +76,7 @@ const ignoredWords = (p: Place) => [...chatTexts(uiOf()).searchIgnore, ...[uiOf(
 
 /** Everything the agent may know for this message, read inside the workspace: posts the member can see (P1 = the
  *  one they look at), products that may be promoted, the brain block. */
-async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusId: string | null, message: string): Promise<{ facts: ChatFacts; brain: string; states: Map<string, string> }> {
+async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusId: string | null, message: string): Promise<{ facts: ChatFacts; brain: string; states: Map<string, string>; hits: string[] }> {
   return withWorkspace(deps.db, workspaceId, async (s) => {
     const p = await place(s, deps.clock);
     const now = deps.clock.now();
@@ -118,6 +118,8 @@ async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusI
     return {
       brain: brain.text,
       states: new Map(rows.map((r) => [r.id, r.status])),
+      // (A8 browser test) the posts the message names by code, best first (the approve/reject reply targets them)
+      hits: found.hits.slice(0, MAX_MATCHES).map((x) => x.id),
       facts: {
         uiLanguage: uiOf(),
         role: roleLabel(who.member.role as Role),
@@ -146,7 +148,7 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
     return true;
   }
   const ctx = asCtx(workspaceId, who.member, req);
-  const { facts, brain, states } = await loadChat(deps, workspaceId, who, focusId, text);
+  const { facts, brain, states, hits } = await loadChat(deps, workspaceId, who, focusId, text);
   let decision;
   try {
     decision = (await chatTurn(deps.ai, { workspaceId, memberId: who.member.id, requestId: String(req.id) }, facts, brain, { signal: AbortSignal.timeout(CHAT_TIMEOUT_MS) })).decision;
@@ -163,7 +165,7 @@ export async function chatTyped(deps: ServiceDeps, bot: Bot, workspaceId: string
         await say({ text: forbiddenText(role, "edit") });
         return true;
       case "reply":
-        await reply(deps, bot, workspaceId, who, focusId, decision, facts, states);
+        await reply(deps, bot, workspaceId, who, focusId, decision, facts, states, hits);
         return true;
       case "ask_post": {
         const buttons: TelegramButton[] = decision.candidates.map((id) => {
@@ -203,7 +205,7 @@ const postLine = (t: ReturnType<typeof chatTexts>, x: Pick<ChatPost, "title" | "
 
 /** Answers without an action: code's texts, the model's checked sentence only for "clarify", "not possible", "other",
  *  and (A6 fix) the posts it is about written by code (title, time and status, never the model's ids). */
-async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, d: Extract<ChatDecision, { kind: "reply" }>, facts: ChatFacts, states: Map<string, string>) {
+async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who, focusId: string | null, d: Extract<ChatDecision, { kind: "reply" }>, facts: ChatFacts, states: Map<string, string>, hits: string[] = []) {
   const t = chatTexts(uiOf());
   const role = who.member.role as Role;
   const { reason, text } = d;
@@ -222,11 +224,16 @@ async function reply(deps: ServiceDeps, bot: Bot, workspaceId: string, who: Who,
     if (reason === "automation") return [await bot.say(p, who.chat, { text: t.automation, link: { href: "/app/automation", label: t.automationLink } })];
     if (reason === "approve_or_reject") {
       if (!mayUse(role, "approve")) return [await bot.say(p, who.chat, { text: forbiddenText(role, "approve") })];
-      const focus = focusId ? await postsRepo.get(p.s, focusId) : null;
-      const target = focus?.status === "review" ? focus : (await postsRepo.list(p.s, { statuses: ["review"] })).find((x) => !x.changesRequested);
-      if (!target) return [await bot.say(p, who.chat, { text: t.nothingToApprove })];
+      // (A8 browser test) the post the message names wins over the one the chat was looking at
+      const waiting = (await postsRepo.list(p.s, { statuses: ["review"] })).filter((x) => !x.changesRequested).map((x) => x.id);
+      const pick = approvalTarget({ named: about.map((x) => x.id), matches: hits, focus: focusId, waiting });
+      if (!pick) return [await bot.say(p, who.chat, { text: t.nothingToApprove })];
+      if (!pick.waiting) {
+        const x = await postsRepo.get(p.s, pick.id);
+        if (x) return [await bot.say(p, who.chat, { text: t.notWaiting(x.title, x.changesRequested ? t.sentBack : (t.status[x.status] ?? x.status)), linkPostId: x.id })];
+      }
       const intro = await bot.say(p, who.chat, { text: t.approveButtons });
-      const preview = await bot.preview(p, who.chat, target.id);
+      const preview = await bot.preview(p, who.chat, pick.id);
       return preview ? [intro, preview] : [intro];
     }
     // Something the member's role can't do (most often a change asked by an approver or viewer): the role's own text.

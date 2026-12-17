@@ -20,6 +20,21 @@ export const APPROVE_BUTTONS: TelegramButton[] = [
 export const APPROVE_VIDEO_BUTTONS: TelegramButton[] = APPROVE_BUTTONS.map((b) => (b.action === "new_image" ? { label: "🎬 New video", action: "new_video" } : b));
 export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean }): TelegramButton[] => (o.format === "reel" || o.hasVideo ? APPROVE_VIDEO_BUTTONS : APPROVE_BUTTONS);
 
+/** (A8 browser test) What a new video is, for its Telegram message: the code-written label cut at a sentence (the
+ *  message stays short), and its length. Written by code from the render, never by the AI. */
+export function videoNote(o: { label?: string | null; seconds?: number | null } | null | undefined, max = 280): string {
+  if (!o?.label?.trim()) return "";
+  const parts = o.label.trim().split(/(?<=[.!?])\s+/);
+  let text = "";
+  for (const p of parts) {
+    if (text && (text + " " + p).length > max) break;
+    text = text ? `${text} ${p}` : p;
+  }
+  if (text.length > max) text = `${text.slice(0, max - 1).replace(/\s+\S*$/, "")}…`;
+  const secs = o.seconds && o.seconds > 0 ? ` (${Math.round(o.seconds)} s)` : "";
+  return `${text}${secs}`;
+}
+
 /** Under a caption the bot just changed. */
 export const AFTER_CHANGE_BUTTONS: TelegramButton[] = [
   { label: "✅ Approve", action: "approve" },

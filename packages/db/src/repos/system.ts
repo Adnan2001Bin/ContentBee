@@ -363,3 +363,18 @@ export async function workspacesWithAccounts(s: SystemTx): Promise<string[]> {
     .where(and(isNull(socialAccounts.disconnectedAt), eq(workspaces.status, "active")));
   return rows.map((r) => r.workspaceId);
 }
+
+/* ---------- AI runs (A8 fix: stuck jobs) ---------- */
+
+export type StaleRun = { workspaceId: string; id: string; task: string; postId: string | null };
+
+/** Running AI runs whose lease ran out before `before` (their worker died and no retry took them over), oldest first.
+ *  A run from before leases (no lease) counts when it started before `before`. */
+export function staleAiRuns(s: SystemTx, before: Date, limit = 100): Promise<StaleRun[]> {
+  return s.tx
+    .select({ workspaceId: aiRuns.workspaceId, id: aiRuns.id, task: aiRuns.task, postId: sql<string | null>`${aiRuns.input}->>'postId'` })
+    .from(aiRuns)
+    .where(and(eq(aiRuns.status, "running"), or(lt(aiRuns.leaseUntil, before), and(isNull(aiRuns.leaseUntil), lt(aiRuns.createdAt, before)))))
+    .orderBy(asc(aiRuns.createdAt))
+    .limit(limit);
+}

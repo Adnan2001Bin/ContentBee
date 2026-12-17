@@ -495,7 +495,7 @@ export type ShadowReport = { groundY: number; contact: { cx: number; cy: number;
 /** The product cut-out on a scene with a contact shadow, light match and the brand overlays. The product stands with its
  *  lowest solid pixels on the layout's floor line; a tight, dark contact shadow sits exactly under those pixels and a
  *  long soft cast shadow falls away from the light. `place`: how a scene photo is cropped (its surface band). */
-export async function composeScene(o: { scene: Buffer; width: number; height: number; cutout: Buffer; layout: Layout; overlays: Overlays; brand: string; lightX?: number; place?: Omit<ScenePlace, "floorY"> }): Promise<Composed & { shadow: ShadowReport }> {
+export async function composeScene(o: { scene: Buffer; width: number; height: number; cutout: Buffer; layout: Layout; overlays: Overlays; brand: string; lightX?: number; place?: Omit<ScenePlace, "floorY">; floor?: "make" | null; layers?: boolean }): Promise<Composed & { shadow: ShadowReport; layers?: PlateLayers }> {
   const { width, height, layout } = o;
   const trimmed = await trimCutout(o.cutout);
   const cutMeta = await sharp(trimmed).metadata();
@@ -506,7 +506,19 @@ export async function composeScene(o: { scene: Buffer; width: number; height: nu
   const foot = footprint(alpha);
   // the ground line: the product's lowest solid row on the canvas (the box's floor when nothing is solid)
   const groundY = placed.y + (foot ? foot.bottom + 1 : placed.h);
-  const fitted = await fitScene(o.scene, width, height, o.place ? { ...o.place, floorY: groundY } : undefined);
+  let fitted = await fitScene(o.scene, width, height, o.place ? { ...o.place, floorY: groundY } : undefined);
+  // (A8 fix) where the wall meets the floor: a photographed floor's back edge, a made floor's, or the ground line
+  let horizon = groundY;
+  if (o.floor === "make") {
+    horizon = Math.round(groundY - height * MADE_FLOOR_DEPTH);
+    fitted = await madeFloor(fitted, width, height, horizon);
+  } else if (o.place?.surface && o.place.surface[0] > 0.05) {
+    const meta = await sharp(o.scene, { failOn: "error" }).metadata();
+    if (meta.width && meta.height) {
+      const c = sceneCrop({ width: meta.width, height: meta.height }, { width, height }, { ...o.place, floorY: groundY });
+      horizon = Math.round(clamp(o.place.surface[0] * c.height - c.top, 0, groundY));
+    }
+  }
   const scene = await matchScene(fitted, reference, width, height);
   const lightX = o.lightX ?? 0.3;
   const fw = foot ? Math.max(4, foot.x1 - foot.x0 + 1) : placed.w * 0.9;
@@ -529,7 +541,102 @@ export async function composeScene(o: { scene: Buffer; width: number; height: nu
   const final: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
   const exact = sameOpaque(final, reference, placed).max === 0;
   const jpeg = await sharp(final.data, { raw: { width, height, channels: 3 } }).jpeg(ENCODE).toBuffer();
-  return { jpeg, width, height, product: placed, reference, exact, overlays: report, shadow: { groundY, contact: contactShape } };
+  const out = { jpeg, width, height, product: placed, reference, exact, overlays: report, shadow: { groundY, contact: contactShape } };
+  if (!o.layers) return out;
+  // (A8 fix) the layers a video moves apart (parallax): the wall alone, and the floor with the product and its shadows
+  const shadows = await sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([cast, ambient, contact]).raw().toBuffer();
+  const back = await sharp(scene).jpeg(ENCODE).toBuffer();
+  const front = await frontLayer(final, reference, placed, shadows, horizon);
+  return { ...out, layers: { back, front, horizon } };
+}
+
+/** (A8 fix) A plate in two layers: `back` (the wall, the floor and nothing on them, JPEG) and `front` (PNG with alpha:
+ *  the floor from just above the horizon down, the product and its shadows; transparent above). The front's product
+ *  pixels are the composed plate's own (the photo's, unchanged). */
+export type PlateLayers = { back: Buffer; front: Buffer; horizon: number };
+
+/** How far above the product's ground line a made floor meets the wall (share of the height). */
+export const MADE_FLOOR_DEPTH = 0.075;
+
+async function frontLayer(final: Raw, ref: Raw, at: Box, shadows: Buffer, horizon: number): Promise<Buffer> {
+  const { width: W, height: H } = final;
+  const out = Buffer.alloc(W * H * 4);
+  const feather = Math.max(4, Math.round(H * 0.025));
+  for (let y = 0; y < H; y++) {
+    // the floor: fully in front below the horizon, fading in over `feather` rows above it
+    const floorA = y >= horizon ? 255 : y >= horizon - feather ? Math.round((255 * (y - (horizon - feather))) / feather) : 0;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      let a = floorA;
+      const sa = Math.min(255, shadows[i * 4 + 3] * 5);
+      if (sa > a) a = sa;
+      const px = x - at.x, py = y - at.y;
+      if (px >= 0 && py >= 0 && px < ref.width && py < ref.height) {
+        const pa = ref.data[(py * ref.width + px) * 4 + 3];
+        if (pa > a) a = pa;
+      }
+      out[i * 4] = final.data[i * final.channels];
+      out[i * 4 + 1] = final.data[i * final.channels + 1];
+      out[i * 4 + 2] = final.data[i * final.channels + 2];
+      out[i * 4 + 3] = a;
+    }
+  }
+  return sharp(out, { raw: { width: W, height: H, channels: 4 } }).png({ compressionLevel: 6 }).toBuffer();
+}
+
+/** (A8 fix) A floor for a scene that is only a wall: below `horizon` the wall's own lower band, mirrored, softened and
+ *  a little darker (a surface catching the same light), with a faint shadow where the two meet. Nothing is invented:
+ *  it is the scene's own texture and colour. */
+export async function madeFloor(scene: Buffer, width: number, height: number, horizon: number): Promise<Buffer> {
+  const h = clamp(Math.round(horizon), 8, height - 8);
+  const floorH = height - h;
+  const band = Math.max(8, Math.min(h, Math.round(floorH * 0.6)));
+  const src = await sharp(scene).extract({ left: 0, top: h - band, width, height: band }).flip().resize(width, floorH, { fit: "fill" }).blur(Math.max(1, width * 0.006)).linear(0.84, 0).png().toBuffer();
+  // the floor gets a little lighter toward the viewer; a soft shadow line where it meets the wall
+  const grad = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${floorH}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.22"/><stop offset="0.12" stop-color="#000" stop-opacity="0.08"/><stop offset="1" stop-color="#fff" stop-opacity="0.06"/></linearGradient></defs><rect width="${width}" height="${floorH}" fill="url(#g)"/></svg>`);
+  const floor = await sharp(src).composite([{ input: grad }]).png().toBuffer();
+  const seam = Math.max(4, Math.round(height * 0.02));
+  const wallShade = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${seam}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.12"/></linearGradient></defs><rect width="${width}" height="${seam}" fill="url(#g)"/></svg>`);
+  return sharp(scene).composite([{ input: wallShade, left: 0, top: h - seam }, { input: floor, left: 0, top: h }]).removeAlpha().png().toBuffer();
+}
+
+/** (A8 fix) A brand card for a video with no product photo: the brand's colours with shapes and a pattern (circles, a
+ *  dotted grid, a soft panel where the words go), different per seed, never a flat colour field. No AI, no text here
+ *  (the renderer writes the words over the panel). */
+export async function composeVideoCard(o: { width: number; height: number; colors: string[]; seed: number; panel: Box }): Promise<Composed> {
+  const { width: W, height: H } = o;
+  const c1 = o.colors[0] ?? "#3d5a80";
+  const c2 = o.colors[1] ?? shade(c1, 0.35);
+  const c3 = o.colors[2] ?? shade(c1, -0.25);
+  const r = (k: number) => ((o.seed >>> (k * 3)) % 97) / 97;
+  const big = Math.round(W * (0.55 + 0.25 * r(1)));
+  const dots: string[] = [];
+  const step = Math.round(W * 0.045);
+  const gx = Math.round(W * (0.55 + 0.2 * r(2))), gy = Math.round(H * (0.05 + 0.08 * r(3)));
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) dots.push(`<circle cx="${gx + x * step}" cy="${gy + y * step}" r="${Math.max(2, Math.round(W * 0.006))}" fill="#fff" fill-opacity="0.35"/>`);
+  const angle = Math.round(-20 + 40 * r(4));
+  const stripes = Array.from({ length: 6 }, (_, i) => `<rect x="${-W}" y="${Math.round(H * 0.78 + i * H * 0.03)}" width="${W * 3}" height="${Math.round(H * 0.012)}" fill="#fff" fill-opacity="0.12"/>`).join("");
+  const p = o.panel;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+<rect width="${W}" height="${H}" fill="url(#g)"/>
+<circle cx="${Math.round(W * (0.85 + 0.1 * r(5)))}" cy="${Math.round(H * (0.12 + 0.1 * r(6)))}" r="${big}" fill="${c3}" fill-opacity="0.45"/>
+<circle cx="${Math.round(W * (0.05 + 0.1 * r(7)))}" cy="${Math.round(H * (0.88 - 0.08 * r(8)))}" r="${Math.round(big * 0.8)}" fill="${shade(c2, 0.25)}" fill-opacity="0.5"/>
+<circle cx="${Math.round(W * 0.5)}" cy="${Math.round(H * 0.5)}" r="${Math.round(W * 0.7)}" fill="url(#glow)"/>
+<g transform="rotate(${angle} ${W / 2} ${H / 2})">${stripes}</g>
+${dots.join("")}
+<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${Math.round(W * 0.05)}" fill="#fff" fill-opacity="0.14" stroke="#fff" stroke-opacity="0.35" stroke-width="${Math.max(2, Math.round(W * 0.004))}"/>
+</svg>`;
+  const jpeg = await sharp(Buffer.from(svg)).removeAlpha().jpeg(ENCODE).toBuffer();
+  return { jpeg, width: W, height: H, product: null, reference: null, exact: true, overlays: { boxes: [], minContrast: null } };
+}
+
+/** A colour moved toward white (amount > 0) or black (< 0). */
+function shade(hex: string, amount: number): string {
+  const [r, g, b] = rgbOf(hex);
+  const t = amount > 0 ? 255 : 0, a = Math.abs(amount);
+  return `#${[r, g, b].map((v) => Math.round(v + (t - v) * a).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** No cut-out: the original photo, whole, in a white frame with a soft shadow on a scene. The photo's pixels inside

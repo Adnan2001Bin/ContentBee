@@ -5,6 +5,18 @@ export type Zone = { x: number; y: number; w: number; h: number };
 
 export type ReelScene = {
   plate: string;
+  /** (A8 fix) Parallax: the wall alone (JPEG) and the floor + product layer (PNG with alpha), each under its own camera.
+   *  Without them the plate moves as one. */
+  back?: string | null;
+  front?: string | null;
+  backMove?: [Win, Win] | null;
+  curve: "inout" | "out";
+  /** "product": the plate shows a product; "card": a brand card (the words big over its panel). */
+  layout: "product" | "card";
+  /** The first scene: its words are on screen from the first frame (the cover and the scroll-stopping hook). */
+  first: boolean;
+  /** A Lookbook look's number. */
+  look?: number;
   plateWidth: number;
   plateHeight: number;
   /** Frames on the video's timeline. */
@@ -33,15 +45,20 @@ export type ReelProps = {
   textStyle: "bold" | "clean" | "label";
   subtitles: boolean;
   template: string;
+  /** "centre": headline centred; "side": a tag-like headline on the left with the look's number (Lookbook). */
+  words: "centre" | "side";
   music: string | null;
   zones: Record<"logo" | "headline" | "price" | "product" | "subtitle", Zone>;
 };
 
-/** The camera's ease (the same curve as shared/rules/video.ts `ease`). */
-export const ease = (p: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, p)))) / 2;
+/** The camera's ease (the same curves as shared/rules/video.ts `ease`). */
+export const ease = (p: number, curve: "inout" | "out" = "inout") => {
+  const q = Math.min(1, Math.max(0, p));
+  return curve === "out" ? 1 - Math.pow(1 - q, 3) : (1 - Math.cos(Math.PI * q)) / 2;
+};
 
-export function windowAt(move: [Win, Win], p: number): Win {
-  const e = ease(p);
+export function windowAt(move: [Win, Win], p: number, curve: "inout" | "out" = "inout"): Win {
+  const e = ease(p, curve);
   const [a, b] = move;
   return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, s: a.s + (b.s - a.s) * e };
 }
@@ -56,11 +73,42 @@ export const EMPTY_PROPS: ReelProps = {
   textStyle: "bold",
   subtitles: true,
   template: "Slideshow",
+  words: "centre",
   music: null,
   zones: { logo: { x: 0, y: 0, w: 0, h: 0 }, headline: { x: 0, y: 0, w: 0, h: 0 }, price: { x: 0, y: 0, w: 0, h: 0 }, product: { x: 0, y: 0, w: 0, h: 0 }, subtitle: { x: 0, y: 0, w: 0, h: 0 } },
 };
 
-/** Text sizes as a share of the frame height (both renderers use these, so the two look alike). */
-export const headlineSize = (text: string, H: number) => (text.length <= 18 ? H * 0.04 : text.length <= 32 ? H * 0.032 : H * 0.026);
-export const PRICE_SIZE = 0.026;
-export const SUBTITLE_SIZE = 0.02;
+/** Text sizes as a share of the frame height (both renderers use these, so the two look alike). (A8 fix) The price
+ *  pill about twice and the subtitles about 1.6 times the first version's. */
+export const PRICE_SIZE = 0.05;
+export const SUBTITLE_SIZE = 0.032;
+export const HEADLINE_MAX = 0.052;
+export const CARD_HEADLINE_MAX = 0.075;
+
+/** A size that fits words in a box (A8 fix: long names shrink instead of wrapping awkwardly): the largest size up to
+ *  `max` (share of H) at which the words fit in at most `lines` lines (by a measured average letter width per script)
+ *  and the box's height. Deterministic, so both renderers agree. */
+export function fitText(text: string, box: { w: number; h: number }, H: number, max: number, lines = 2, lineHeight = 1.15): { size: number; lines: number } {
+  const t = text.trim();
+  if (!t) return { size: H * max, lines: 1 };
+  // wide scripts (CJK) are about 1 em per letter, Latin and most others about 0.56 em
+  const wide = /[\u3000-\u9fff\uac00-\ud7af]/u.test(t);
+  const em = wide ? 1 : 0.56;
+  const words = t.split(/\s+/);
+  for (let size = H * max; size >= H * 0.018; size *= 0.94) {
+    const perLine = Math.max(1, Math.floor(box.w / (size * em)));
+    // greedy wrap by words
+    let n = 1, cur = 0, fits = true;
+    for (const w of words) {
+      if (w.length > perLine) { fits = false; break; }
+      const add = cur ? w.length + 1 : w.length;
+      if (cur + add > perLine) { n++; cur = w.length; } else cur += add;
+    }
+    if (fits && n <= lines && n * size * lineHeight <= box.h) return { size, lines: n };
+  }
+  return { size: H * 0.018, lines };
+}
+
+/** The headline's size in its zone (a share of the frame height × H). */
+export const headlineSize = (text: string, H: number, W = H * 0.5625, zone: { w: number; h: number } = { w: 0.7, h: 0.095 }) =>
+  fitText(text, { w: zone.w * W * 0.9, h: zone.h * H * 0.92 }, H, HEADLINE_MAX).size;

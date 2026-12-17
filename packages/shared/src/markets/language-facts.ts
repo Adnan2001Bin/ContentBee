@@ -69,7 +69,21 @@ export type LanguageFacts = {
    *  another organisation is second-hand: research can't call it VERIFIED unless that organisation's own page is the
    *  source. */
   attribution: { before: string[]; after: string[]; own: string[] };
+  /** (A8 fix) Calls to action that name a way to order: a link ("link in bio", "tap the link"), a website ("order on our
+   *  website"), a message ("DM us") or a visit ("visit our store"). A video's words may use one only when the business
+   *  has that channel (its website, orders by message, a shop with opening hours or pickup) or the owner wrote the
+   *  phrase in their own calls to action. */
+  ctaChannels?: Partial<Record<OrderChannel, string[]>>;
+  /** (A8 fix) Phrases that claim what a product is for or the moment it fits ("made for", "perfect for", "made to be
+   *  noticed"): a line with one passes only when the product's own words or the post's brief hold the same phrase. */
+  madeFor?: string[];
+  /** (A8 fix) Occasion words ("holiday", "festive", "gift"): a line may name one only when the product's words or the
+   *  post's brief or campaign do. */
+  occasions?: string[];
 };
+
+/** How customers can order (A8 fix): what a call to action may point to. */
+export type OrderChannel = "link" | "website" | "message" | "store";
 
 export type Season = "winter" | "spring" | "summer" | "autumn";
 
@@ -106,6 +120,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       thanks: ["thank you", "thanks", "thankful", "grateful"],
     },
     attribution: { before: ["according to", "data from", "figures from", "research from", "research by", "a survey by", "a survey from", "a study by", "a study from", "a report by", "a report from", "survey by", "study by", "report by", "reported by", "cited by", "source:"], after: [], own: ["our", "we", "us"] },
+    ctaChannels: {
+      link: ["link in bio", "link in our bio", "link in the bio", "link in profile", "bio link", "tap the link", "click the link", "link below", "link above", "via the link", "swipe up"],
+      website: ["our website", "our site", "our web shop", "our webshop", "our online store", "our online shop", "on the website", "website", "shop online", "order online", "buy online"],
+      message: ["dm us", "dm to order", "message us", "send us a message", "inbox us", "send a dm", "slide into our dms", "drop us a message"],
+      store: ["visit us", "visit our store", "visit our shop", "in store", "in-store", "come by", "drop by", "pop in", "stop by", "our store", "our shop", "pick it up", "pick up in store", "pickup", "pick-up", "store pickup", "click and collect", "try it on"],
+    },
+    madeFor: ["made for", "made to", "perfect for", "ideal for", "designed for", "crafted for", "meant for", "great for", "built for", "the perfect", "your new favourite", "your new favorite", "must-have", "must have"],
+    occasions: ["holiday", "holidays", "holiday season", "festive", "festivities", "gift", "gifts", "gifting", "occasion", "occasions", "celebration", "celebrations", "party season", "date night", "wedding", "weddings"],
   },
   es: {
     offers: ["oferta", "ofertas", "rebaja", "rebajas", "rebajado", "descuento", "descuentos", "gratis", "promoción", "promocion", "liquidación", "2x1", "cupón", "cupon", "envío gratis", "últimas unidades", "solo hoy", "tiempo limitado", "precio especial", "mitad de precio"],
@@ -139,6 +161,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       thanks: ["gracias", "agradecidos", "agradecidas"],
     },
     attribution: { before: ["según", "de acuerdo con", "datos de", "un estudio de", "una encuesta de", "un informe de", "fuente:"], after: [], own: ["nuestro", "nuestra", "nuestros", "nuestras"] },
+    ctaChannels: {
+      link: ["enlace en la bio", "link en la bio", "enlace en bio", "link en bio", "enlace en el perfil", "toca el enlace", "pulsa el enlace", "enlace abajo"],
+      website: ["nuestra web", "nuestro sitio", "nuestra tienda online", "en la web", "compra online", "pide online"],
+      message: ["escríbenos", "envíanos un mensaje", "mándanos un mensaje", "por mensaje directo", "por dm"],
+      store: ["visítanos", "ven a vernos", "en tienda", "nuestra tienda", "pásate", "recógelo", "pruébatelo"],
+    },
+    madeFor: ["hecho para", "hecha para", "perfecto para", "perfecta para", "ideal para", "diseñado para", "diseñada para", "pensado para", "pensada para"],
+    occasions: ["navidad", "fiestas", "festivo", "regalo", "regalos", "ocasión", "celebración", "boda"],
   },
   fr: {
     offers: ["promo", "promotion", "soldes", "réduction", "remise", "gratuit", "gratuite", "offert", "offerte", "bon plan", "code promo", "stock limité", "aujourd'hui seulement", "prix spécial", "livraison gratuite", "prix cassé"],
@@ -162,6 +192,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["livraison gratuite", "livraison offerte", "cadeau offert", "moitié prix", "1 acheté 1 offert", "2 pour 1"],
     seasons: { winter: ["hiver", "hivernal", "hivernale"], spring: ["printemps", "printanier", "printanière"], summer: ["l'été", "cet été", "en été", "d'été", "estival", "estivale"], autumn: ["automne", "automnal", "automnale"] },
     attribution: { before: ["selon", "d'après", "une étude de", "un sondage de", "un rapport de", "les chiffres de", "source :"], after: [], own: ["notre", "nos"] },
+    ctaChannels: {
+      link: ["lien en bio", "lien dans la bio", "lien dans notre bio", "clique sur le lien", "cliquez sur le lien", "lien ci-dessous"],
+      website: ["notre site", "notre boutique en ligne", "sur le site", "commandez en ligne", "achetez en ligne"],
+      message: ["écrivez-nous", "envoyez-nous un message", "en dm", "par message"],
+      store: ["venez nous voir", "en boutique", "notre boutique", "passez nous voir", "à retirer", "essayez-le"],
+    },
+    madeFor: ["fait pour", "faite pour", "parfait pour", "parfaite pour", "idéal pour", "idéale pour", "conçu pour", "conçue pour", "pensé pour", "pensée pour"],
+    occasions: ["fêtes", "festif", "festive", "cadeau", "cadeaux", "occasion", "célébration", "mariage"],
   },
   de: {
     offers: ["angebot", "sale", "rabatt", "reduziert", "gratis", "kostenlos", "gutschein", "aktion", "schnäppchen", "ausverkauf", "nur heute", "begrenzt", "sonderpreis", "versandkostenfrei"],
@@ -185,6 +223,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["kostenloser versand", "versandkostenfrei", "gratis versand", "halber preis", "2 für 1"],
     seasons: { winter: ["winter", "winterlich"], spring: ["frühling", "frühjahr", "frühlingshaft"], summer: ["sommer", "sommerlich"], autumn: ["herbst", "herbstlich"] },
     attribution: { before: ["laut", "nach angaben von", "daten von", "einer studie von", "einer umfrage von", "einem bericht von", "quelle:"], after: ["zufolge"], own: ["unser", "unsere", "unserer", "unseren", "unserem"] },
+    ctaChannels: {
+      link: ["link in der bio", "link in bio", "link im profil", "klick auf den link", "link unten"],
+      website: ["unsere website", "unserer website", "unser onlineshop", "unserem onlineshop", "online bestellen", "online kaufen"],
+      message: ["schreib uns", "schreibt uns", "schreiben sie uns", "per dm", "per nachricht"],
+      store: ["besuch uns", "besucht uns", "im laden", "in unserem laden", "vorbeikommen", "abholen", "anprobieren"],
+    },
+    madeFor: ["gemacht für", "perfekt für", "ideal für", "entworfen für", "gedacht für", "wie geschaffen für"],
+    occasions: ["feiertage", "festtage", "festlich", "geschenk", "geschenke", "anlass", "feier", "hochzeit"],
   },
   pt: {
     offers: ["promoção", "promocao", "oferta", "ofertas", "desconto", "descontos", "grátis", "gratis", "liquidação", "cupom", "cupão", "frete grátis", "só hoje", "últimas unidades", "preço especial", "tempo limitado"],
@@ -208,6 +254,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["frete grátis", "entrega grátis", "metade do preço", "leve 2 pague 1", "brinde grátis"],
     seasons: { winter: ["inverno", "invernal"], spring: ["primavera", "primaveril"], summer: ["verão", "veraneio"], autumn: ["outono", "outonal"] },
     attribution: { before: ["segundo", "de acordo com", "dados da", "dados do", "um estudo da", "um estudo do", "uma pesquisa da", "uma pesquisa do", "fonte:"], after: [], own: ["nosso", "nossa", "nossos", "nossas"] },
+    ctaChannels: {
+      link: ["link na bio", "link no perfil", "toque no link", "clique no link", "link abaixo"],
+      website: ["nosso site", "nossa loja online", "no site", "compre online", "peça online"],
+      message: ["mande uma mensagem", "fale conosco", "chame no direct", "por mensagem", "no direct"],
+      store: ["visite-nos", "venha nos visitar", "na loja", "nossa loja", "passe na loja", "retire na loja", "experimente"],
+    },
+    madeFor: ["feito para", "feita para", "perfeito para", "perfeita para", "ideal para", "pensado para", "pensada para", "criado para", "criada para"],
+    occasions: ["festas", "festivo", "presente", "presentes", "ocasião", "celebração", "casamento"],
   },
   it: {
     offers: ["offerta", "offerte", "sconto", "sconti", "scontato", "saldi", "gratis", "gratuito", "gratuita", "promozione", "coupon", "spedizione gratuita", "solo oggi", "ultimi pezzi", "prezzo speciale", "tempo limitato"],
@@ -231,6 +285,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["spedizione gratuita", "consegna gratuita", "metà prezzo", "2x1", "omaggio gratuito"],
     seasons: { winter: ["inverno", "invernale"], spring: ["primavera", "primaverile"], summer: ["estate", "estivo", "estiva"], autumn: ["autunno", "autunnale"] },
     attribution: { before: ["secondo", "dati di", "uno studio di", "un sondaggio di", "un rapporto di", "fonte:"], after: [], own: ["nostro", "nostra", "nostri", "nostre"] },
+    ctaChannels: {
+      link: ["link in bio", "link nella bio", "tocca il link", "clicca il link", "link qui sotto"],
+      website: ["nostro sito", "nostro negozio online", "sul sito", "ordina online", "compra online"],
+      message: ["scrivici", "mandaci un messaggio", "in dm", "per messaggio"],
+      store: ["vieni a trovarci", "in negozio", "nostro negozio", "passa a trovarci", "ritiro in negozio", "provalo"],
+    },
+    madeFor: ["fatto per", "fatta per", "perfetto per", "perfetta per", "ideale per", "pensato per", "pensata per", "creato per", "creata per"],
+    occasions: ["feste", "festivo", "regalo", "regali", "occasione", "celebrazione", "matrimonio"],
   },
   nl: {
     offers: ["aanbieding", "korting", "sale", "gratis", "uitverkoop", "actie", "kortingscode", "alleen vandaag", "op=op", "speciale prijs", "gratis verzending"],
@@ -254,6 +316,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["gratis verzending", "gratis bezorging", "halve prijs", "1+1 gratis", "2 voor 1"],
     seasons: { winter: ["winter", "winters"], spring: ["lente", "voorjaar"], summer: ["zomer", "zomers"], autumn: ["herfst", "najaar"] },
     attribution: { before: ["volgens", "cijfers van", "onderzoek van", "een studie van", "een enquête van", "bron:"], after: [], own: ["ons", "onze"] },
+    ctaChannels: {
+      link: ["link in bio", "link in onze bio", "tik op de link", "klik op de link", "link hieronder"],
+      website: ["onze website", "onze webshop", "op de website", "bestel online", "koop online"],
+      message: ["stuur ons een bericht", "stuur een dm", "via dm", "app ons"],
+      store: ["kom langs", "in de winkel", "onze winkel", "ophalen in de winkel", "pas het"],
+    },
+    madeFor: ["gemaakt voor", "perfect voor", "ideaal voor", "ontworpen voor", "bedoeld voor"],
+    occasions: ["feestdagen", "feestelijk", "cadeau", "cadeaus", "gelegenheid", "feest", "bruiloft"],
   },
   bn: {
     offers: ["ডিসকাউন্ট", "অফার", "ফ্রি", "বিনামূল্যে", "সেল", "কুপন", "সীমিত সময়", "শুধু আজ", "বিশেষ মূল্য", "ফ্রি ডেলিভারি"],
@@ -277,6 +347,14 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     valueOffers: ["ফ্রি ডেলিভারি", "বিনামূল্যে ডেলিভারি", "অর্ধেক দাম"],
     seasons: { winter: ["শীত", "শীতকাল", "শীতের"], spring: ["বসন্ত", "বসন্তকাল"], summer: ["গ্রীষ্ম", "গ্রীষ্মকাল", "গরমকাল"], autumn: ["শরৎ", "শরৎকাল", "হেমন্ত"] },
     attribution: { before: [], after: ["অনুযায়ী", "মতে"], own: ["আমাদের"] },
+    ctaChannels: {
+      link: ["বায়োতে লিংক", "বায়োর লিংক", "লিংকে ক্লিক"],
+      website: ["আমাদের ওয়েবসাইট", "ওয়েবসাইটে"],
+      message: ["ইনবক্স করুন", "মেসেজ করুন", "ইনবক্সে"],
+      store: ["আমাদের দোকানে", "দোকানে আসুন", "শোরুমে"],
+    },
+    madeFor: ["এর জন্য তৈরি", "জন্য উপযুক্ত", "জন্য আদর্শ"],
+    occasions: ["উৎসব", "উপহার", "বিয়ে"],
   },
 };
 

@@ -15,6 +15,9 @@ export type ChatTexts = {
   automationLink: string;
   approveButtons: string;
   nothingToApprove: string;
+  /** (A8 browser test) The post the message names isn't waiting for approval. */
+  notWaiting: (title: string, state: string) => string;
+  sentBack: string;
   askPost: string;
   confirm: (title: string, when: string, what: string) => string;
   yes: string;
@@ -123,6 +126,8 @@ const EN: ChatTexts = {
   automationLink: "Open automation",
   approveButtons: "Approving and rejecting stay with the buttons, so a person always decides. Here is the post:",
   nothingToApprove: "Nothing is waiting for approval right now.",
+  notWaiting: (title, state) => `“${title}” isn't waiting for approval (it is ${state}).`,
+  sentBack: "sent back for changes",
   askPost: "Which post do you mean?",
   confirm: (title, when, what) => `Do you mean “${title}” (${when})? I'll ${what}.`,
   yes: "✅ Yes, do it",
@@ -283,6 +288,22 @@ export function matchPosts(message: string, posts: SearchPost[], ignore: string[
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map(({ id, score }) => ({ id, score }));
   return { words, hits };
+}
+
+/** (A8 browser test) The post an "approve …" / "reject …" message is about: a post the message names wins over the
+ *  post the chat was looking at. `named`: the posts the model says the message is about; `matches`: code's title
+ *  matches, best first (loose: "approve it" can match a post with "approve" in its title, so a match counts only when it
+ *  waits). A post the model names that isn't waiting is said, never swapped for another. Without a name: the looked-at
+ *  post when it waits, then the first one waiting. `waiting`: ids waiting for approval (in time order). */
+export function approvalTarget(o: { named: string[]; matches?: string[]; focus: string | null; waiting: string[] }): { id: string; waiting: boolean } | null {
+  const named = [...new Set(o.named)];
+  const hit = named.find((id) => o.waiting.includes(id));
+  if (hit) return { id: hit, waiting: true };
+  if (named.length) return { id: named[0], waiting: false };
+  const match = (o.matches ?? []).find((id) => o.waiting.includes(id));
+  if (match) return { id: match, waiting: true };
+  if (o.focus && o.waiting.includes(o.focus)) return { id: o.focus, waiting: true };
+  return o.waiting[0] ? { id: o.waiting[0], waiting: true } : null;
 }
 
 /** True when a model's sentence claims a post isn't there (code didn't check that, so it never goes out). */

@@ -14,7 +14,7 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
-import { approveButtonsFor } from "@contentbee/shared/rules/telegram";
+import { approveButtonsFor, videoNote } from "@contentbee/shared/rules/telegram";
 import { plannedText } from "@contentbee/shared/rules/strategy";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
@@ -282,11 +282,13 @@ export class Bot implements Notifier {
         const chats = (await telegramRepo.activeLinks(s)).filter((l) => l.memberId === n.memberId && can(l.role as Role, "edit"));
         const v = n.ok ? await automationRepo.video(s, n.postId) : null;
         const f = v?.outputMediaId ? await this.videoFile(s, v.outputMediaId) : null;
+        // (A8 browser test) what the video is: the render's own label, written by code
+        const note = videoNote((v?.info as { output?: { label?: string; seconds?: number } | null } | null)?.output);
         const link = { href: `/app/studio/${post.id}/video`, label: "Open the video studio" };
         for (const l of chats) {
           const c: Chat = { linkId: l.id, memberId: l.memberId, role: l.role, chatId: l.tgChatId };
           if (!n.ok || !f) res.push(await this.say(p, c, { text: `⚠️ The video for “${post.title}” couldn't be made. ${n.reason ?? ""}`.trim(), linkPostId: post.id, link }));
-          else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${f.tooBig ? `\n${TOO_BIG}` : ""}`, linkPostId: post.id, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
+          else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, linkPostId: post.id, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
         }
       }
       if (n.kind === "ai_budget") {

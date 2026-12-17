@@ -2,9 +2,9 @@
    its id; the worker runs it; the page follows `ai.progress` / `ai.done` / `ai.failed` on the SSE stream (ids only)
    and reads the result through the job route. A repeat while the same job is queued or running returns that job
    (idempotency key `kind:workspace:target:inputHash`). At most AI_PER_WORKSPACE run at once per workspace. */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { aiRepo, postsRepo, withWorkspace, type AiRunRow } from "@contentbee/db";
+import { aiRepo, automationRepo, postsRepo, systemRepo, withSystem, withWorkspace, type AiRunRow } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
 import { capMessage } from "@contentbee/shared/rules/ai";
 import { readWebsite } from "./agents/brain";
@@ -25,7 +25,7 @@ import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
 
 import { ImageError, makePostImage } from "./images";
-import { makePostVideo, planVideo, saveProgress, setRenderState, VideoError } from "./videos";
+import { infoOf, makePostVideo, planVideo, saveProgress, setRenderState, VideoError } from "./videos";
 import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
 export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render";
@@ -40,7 +40,12 @@ export async function startJob(rt: AiRuntime, ref: { workspaceId: string; member
   const idemKey = `${kind}:${ref.workspaceId}:${target}:${inputHash}`;
   const now = rt.clock.now();
   const { run, fresh } = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
-    const active = await aiRepo.activeByIdem(s, idemKey);
+    let active = await aiRepo.activeByIdem(s, idemKey);
+    // (A8 fix) a run whose worker died (its lease ran out) is never joined: it fails, and this start is a new run
+    if (active && !runAlive(active, now)) {
+      await aiRepo.failStaleRun(s, active.id, active.task === "video.render" ? VIDEO_STOPPED_TEXT : STOPPED_TEXT, now, now);
+      active = null;
+    }
     if (active) return { run: active, fresh: false };
     return { run: await aiRepo.createRun(s, { memberId: ref.memberId, task: kind, inputHash, idemKey, input, at: now }), fresh: true };
   }).catch(async (e: unknown) => {
@@ -64,7 +69,7 @@ export async function jobView(db: AiRuntime["db"], workspaceId: string, id: stri
   return r ? toJobView(r) : null;
 }
 
-type Handler = (rt: AiRuntime, run: AiRunRow, progress: (pct: number) => Promise<void>, final: boolean) => Promise<{ output: unknown; model?: string; provider?: string; promptVersion?: string }>;
+type Handler = (rt: AiRuntime, run: AiRunRow, progress: (pct: number) => Promise<void>, final: boolean, mine: () => Promise<boolean>) => Promise<{ output: unknown; model?: string; provider?: string; promptVersion?: string }>;
 
 const HANDLERS: Record<AiJobKind, Handler> = {
   "website.read": async (rt, run, progress) => {
@@ -110,7 +115,7 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   },
   // A8: the post's video: the storyboard first when asked ("Make video", Telegram's "New video" with none yet), then the
   // render (Remotion, FFmpeg when it fails), the frame check and the platform checks. Progress goes to the job and the project.
-  "video.render": async (rt, run, progress, final) => {
+  "video.render": async (rt, run, progress, final, mine) => {
     const { postId, plan, template, via, notifyMemberId } = run.input as { postId: string; plan?: boolean; template?: string; via?: "ai" | "telegram" | "web"; notifyMemberId?: string | null };
     if (!rt.videos || !rt.images) throw new AiError("invalid", "Video making is off.", { retryable: false });
     const vrt = { meter: rt.meter, images: rt.images, videos: rt.videos, db: rt.db, clock: rt.clock, llm: rt };
@@ -133,7 +138,8 @@ const HANDLERS: Record<AiJobKind, Handler> = {
       return { output: { postId, mediaId: out.mediaId, renderer: out.renderer, fallback: out.fallback, check: out.check.status, seconds: out.seconds, bytes: out.bytes, renderMs: out.renderMs }, provider: out.renderer, model, ...(plan ? { promptVersion: STORYBOARD_PROMPT_VERSION } : {}) };
     } catch (e) {
       const retry = e instanceof AiError && e.retryable && !final;
-      if (!retry) {
+      // a try that lost the run (taken over after its lease ran out) leaves the project to the try that has it
+      if (!retry && (await mine())) {
         await setRenderState(rt.db, run.workspaceId, postId, { state: "failed", jobId: null, error: failureText(e) }).catch(() => {});
         if (notifyMemberId) await rt.notifier?.notify(run.workspaceId, { kind: "video_ready", postId, memberId: notifyMemberId, ok: false, reason: failureText(e) }).catch(() => {});
       }
@@ -185,43 +191,125 @@ export function failureText(e: unknown): string {
   return "The AI couldn't finish this. Try again, or fill in the answers yourself.";
 }
 
-export type RunOutcome = "done" | "failed" | "waiting" | "skipped";
+export type RunOutcome = "done" | "failed" | "waiting" | "skipped" | "busy";
+
+/** (A8 fix) A running job holds a lease the worker renews; one whose lease ran out (its worker died) is taken over by
+ *  the queue's retry, and the sweeper fails it honestly when no retry came within SWEEP_AFTER_MS. */
+export const AI_LEASE_MS = 90_000;
+export const AI_HEARTBEAT_MS = 20_000;
+export const SWEEP_AFTER_MS = 120_000;
+/** A job started this many times (each takeover counts) fails instead of starting again. */
+export const AI_MAX_STARTS = 3;
+export const STOPPED_TEXT = "This stopped before it finished (the worker restarted). Try again.";
+export const VIDEO_STOPPED_TEXT = "The video stopped before it finished. Try again.";
+
+/** True when a queued/running run is really alive (not a running run whose lease ran out). */
+export function runAlive(r: Pick<AiRunRow, "status" | "leaseUntil">, now: Date): boolean {
+  if (r.status === "queued") return true;
+  if (r.status !== "running") return false;
+  return !!r.leaseUntil && r.leaseUntil.getTime() >= now.getTime();
+}
 
 /** Runs one job. `final`: no more automatic tries after this one. A passing failure on a non-final try puts the job
- *  back to queued and throws (the queue retries it later). */
-export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolean } = { final: true }): Promise<RunOutcome> {
+ *  back to queued and throws (the queue retries it later). `owner`: this try (the worker gives each try its own id).
+ *  "busy": another live try holds it (the queue looks again when its lease ends). */
+export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolean; owner?: string; onBusy?: (untilMs: number) => void; onEnd?: (r: { task: string; outcome: "done" | "failed"; output?: unknown; error?: string }) => void } = { final: true }): Promise<RunOutcome> {
+  const owner = opts.owner ?? randomUUID();
+  const leaseUntil = () => new Date(rt.clock.now().getTime() + AI_LEASE_MS);
   const claimed = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     await s.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"cb-ai-run:" + ref.workspaceId}, 0))`);
     const run = await aiRepo.getRun(s, ref.runId);
-    if (!run || run.status !== "queued") return "skipped" as const;
-    if ((await aiRepo.countRunning(s)) >= AI_PER_WORKSPACE) return "waiting" as const;
-    return (await aiRepo.startRun(s, ref.runId)) ?? ("skipped" as const);
+    if (!run || (run.status !== "queued" && run.status !== "running")) return "skipped" as const;
+    const now = rt.clock.now();
+    if (run.status === "running") {
+      // another try holds it: alive → look again later; dead → take it over (or fail it after too many starts)
+      if (runAlive(run, now)) {
+        opts.onBusy?.(run.leaseUntil!.getTime());
+        return "busy" as const;
+      }
+      if (run.starts >= AI_MAX_STARTS) {
+        await aiRepo.failRun(s, run.id, run.task === "video.render" ? VIDEO_STOPPED_TEXT : STOPPED_TEXT, now);
+        return { stopped: run } as const;
+      }
+    } else if ((await aiRepo.countRunning(s)) >= AI_PER_WORKSPACE) return "waiting" as const;
+    return (await aiRepo.startRun(s, ref.runId, { owner, until: leaseUntil(), now })) ?? ("skipped" as const);
   });
-  if (claimed === "skipped" || claimed === "waiting") return claimed;
+  if (claimed === "skipped" || claimed === "waiting" || claimed === "busy") return claimed;
+  if ("stopped" in claimed) {
+    await afterStopped(rt, claimed.stopped);
+    opts.onEnd?.({ task: claimed.stopped.task, outcome: "failed", error: "stopped too many times" });
+    return "failed";
+  }
   const run = claimed;
   const emit = (e: Parameters<NonNullable<AiRuntime["events"]>["emit"]>[1]) => rt.events?.emit(ref.workspaceId, e).catch(() => {});
   await emit({ type: "ai.progress", jobId: run.id, pct: 5 });
+  // the lease: renewed while the job runs (the progress calls renew it too)
+  const renew = () => withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.renewLease(s, run.id, owner, leaseUntil())).catch(() => true);
+  const beat = setInterval(() => void renew(), AI_HEARTBEAT_MS);
+  beat.unref?.();
   const progress = async (pct: number) => {
-    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.progressRun(s, run.id, pct));
+    await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+      await aiRepo.progressRun(s, run.id, pct, owner);
+      await aiRepo.renewLease(s, run.id, owner, leaseUntil());
+    });
     await emit({ type: "ai.progress", jobId: run.id, pct });
   };
   try {
     const handler = HANDLERS[run.task as AiJobKind];
     if (!handler) throw new AiError("invalid", `Unknown AI job ${run.task}`, { retryable: false });
-    const out = await handler(rt, run, progress, opts.final);
-    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, run.id, { output: out.output, ...(out.model ? { model: out.model } : {}), ...(out.provider ? { provider: out.provider } : {}), ...(out.promptVersion ? { promptVersion: out.promptVersion } : {}), at: rt.clock.now() }));
+    const mine = () => withWorkspace(rt.db, ref.workspaceId, async (s) => (await aiRepo.getRun(s, run.id))?.owner === owner).catch(() => false);
+    const out = await handler(rt, run, progress, opts.final, mine);
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, run.id, { output: out.output, ...(out.model ? { model: out.model } : {}), ...(out.provider ? { provider: out.provider } : {}), ...(out.promptVersion ? { promptVersion: out.promptVersion } : {}), at: rt.clock.now(), owner }));
     await emit({ type: "ai.done", jobId: run.id });
+    opts.onEnd?.({ task: run.task, outcome: "done", output: out.output });
     return "done";
   } catch (e) {
+    // (A8 fix) this try lost the run (its lease ran out and a retry took it over): nothing more to do here
+    if (!(await withWorkspace(rt.db, ref.workspaceId, async (s) => (await aiRepo.getRun(s, run.id))?.owner === owner).catch(() => true))) return "skipped";
     const retry = e instanceof AiError && e.retryable && !opts.final;
     if (retry) {
-      await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.requeueRun(s, run.id));
+      await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.requeueRun(s, run.id, owner));
       throw e;
     }
-    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.failRun(s, run.id, failureText(e), rt.clock.now()));
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.failRun(s, run.id, failureText(e), rt.clock.now(), owner));
     await emit({ type: "ai.failed", jobId: run.id });
+    opts.onEnd?.({ task: run.task, outcome: "failed", error: failureText(e) });
     return "failed";
+  } finally {
+    clearInterval(beat);
   }
+}
+
+/** What a run that stopped half-way leaves behind is cleaned up: a video project goes from "rendering" to "failed"
+ *  (with the sentence a person reads), and the page hears it failed. */
+async function afterStopped(rt: Pick<AiRuntime, "db" | "events">, run: Pick<AiRunRow, "id" | "workspaceId" | "task" | "input">): Promise<void> {
+  const postId = (run.input as { postId?: string } | null)?.postId;
+  if (run.task === "video.render" && postId) {
+    await withWorkspace(rt.db, run.workspaceId, async (s) => {
+      const v = await automationRepo.video(s, postId);
+      const info = infoOf(v);
+      if (!v || v.renderState !== "rendering" || (info.jobId && info.jobId !== run.id)) return;
+      await automationRepo.upsertVideo(s, postId, { renderState: "failed", info: { ...info, jobId: null, error: VIDEO_STOPPED_TEXT } });
+    }).catch(() => {});
+    await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
+  }
+  await rt.events?.emit(run.workspaceId, { type: "ai.failed", jobId: run.id }).catch(() => {});
+}
+
+/** (A8 fix) The sweeper (the worker, every minute and when it starts): running jobs whose lease ran out more than
+ *  SWEEP_AFTER_MS ago (the worker died and no retry took them over) are failed honestly. */
+export async function sweepStaleRuns(rt: Pick<AiRuntime, "db" | "events" | "clock">, systemDb: AiRuntime["db"]): Promise<{ failed: number }> {
+  const now = rt.clock.now();
+  const before = new Date(now.getTime() - SWEEP_AFTER_MS);
+  const stale = await withSystem(systemDb, (s) => systemRepo.staleAiRuns(s, before));
+  let failed = 0;
+  for (const r of stale) {
+    const row = await withWorkspace(rt.db, r.workspaceId, (s) => aiRepo.failStaleRun(s, r.id, r.task === "video.render" ? VIDEO_STOPPED_TEXT : STOPPED_TEXT, before, now)).catch(() => null);
+    if (!row) continue;
+    failed++;
+    await afterStopped(rt, row);
+  }
+  return { failed };
 }
 
 /** Runs everything a MemoryAiQueue holds (tests and the e2e server). */

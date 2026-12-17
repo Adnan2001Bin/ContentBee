@@ -1,6 +1,6 @@
 /* Test fixtures: a plate with a textured "product" placed where the composer puts it, and a render input around it. */
 import sharp from "sharp";
-import { cameraMove, checkMoment, plateProduct, PLATE_SCALE, timeline, VIDEO_FPS, VIDEO_ZONES, type Clip, type VideoMotion } from "@contentbee/shared/rules/video";
+import { cameraMove, checkMoment, curveOf, plateProduct, PLATE_SCALE, timeline, VIDEO_FPS, VIDEO_ZONES, type Clip, type VideoMotion } from "@contentbee/shared/rules/video";
 import type { FrameProbe, Raw } from "../check";
 import type { RenderInput, RenderScene } from "../types";
 
@@ -34,10 +34,10 @@ export async function renderInput(width: number, height: number, motions: VideoM
   for (const c of clips) {
     const p = await plateWith(width, height, 20 + c.index * 90);
     const move = cameraMove(c.motion);
-    rs.push({ plate: p.jpeg, plateWidth: p.plateWidth, plateHeight: p.plateHeight, start: c.start, end: c.end, enter: c.enter, out: c.out, transition: c.transition, motion: c.motion, move, text: `Scene ${c.index + 1}`, sub: "A soft line of words", price: c.index === clips.length - 1 ? "$24.00" : null });
+    rs.push({ plate: p.jpeg, plateWidth: p.plateWidth, plateHeight: p.plateHeight, start: c.start, end: c.end, enter: c.enter, out: c.out, transition: c.transition, motion: c.motion, move, curve: curveOf(c.motion), layout: "product", text: `Scene ${c.index + 1}`, sub: "A soft line of words", price: c.index === clips.length - 1 ? "$24.00" : null });
     probes.push(probeFor(c, move, p, VIDEO_FPS));
   }
-  return { input: { width, height, fps: VIDEO_FPS, seconds: total, scenes: rs, brand: { name: "Test shop", initials: "TS", colors: ["#c2477a"], logo: null, showLogo: true, displayFont: "Arial", textFont: "Arial", rtl: false }, textStyle: "bold", subtitles: true, template: "Lookbook", music: o.music ?? null, zones: ZONES }, probes };
+  return { input: { width, height, fps: VIDEO_FPS, seconds: total, scenes: rs, brand: { name: "Test shop", initials: "TS", colors: ["#c2477a"], logo: null, showLogo: true, displayFont: "Arial", textFont: "Arial", rtl: false }, textStyle: "bold", subtitles: true, template: "Lookbook", words: "side", music: o.music ?? null, zones: ZONES }, probes };
 }
 
 /** The same probe the engine makes: the clip's check moment, the camera there. */

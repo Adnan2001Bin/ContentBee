@@ -1,6 +1,6 @@
 /* What a renderer gets and gives back (specs/ai/architecture.md §22). Every renderer draws the same timeline and the
    same camera (shared/rules/video.ts), so the product check reads the same frames whichever one made the video. */
-import type { CamWindow, Frac, VideoMotion, VideoTransition } from "@contentbee/shared/rules/video";
+import type { CamWindow, Frac, MoveCurve, VideoMotion, VideoTransition } from "@contentbee/shared/rules/video";
 import type { VideoTextStyle } from "@contentbee/shared/types";
 
 export type RenderScene = {
@@ -16,8 +16,16 @@ export type RenderScene = {
   out: number;
   transition: VideoTransition;
   motion: VideoMotion;
-  /** The camera's first and last window on the plate. */
+  /** The camera's first and last window on the plate, and its curve. */
   move: [CamWindow, CamWindow];
+  curve: MoveCurve;
+  /** (A8 fix) Parallax layers of the plate (Remotion moves them apart; the FFmpeg renderer uses the flat plate): the
+   *  wall alone (JPEG) under `backMove`, the floor + product + shadows (PNG with alpha) under `move`. */
+  layers?: { back: Buffer; front: Buffer; backMove: [CamWindow, CamWindow] } | null;
+  /** "card": a brand card (its words big over its panel); "product": a product scene. */
+  layout: "product" | "card";
+  /** A Lookbook look's number. */
+  look?: number;
   /** Words on screen (the headline), the subtitle line, the price (written by code) and a tip number. */
   text: string;
   sub: string;
@@ -49,6 +57,8 @@ export type RenderInput = {
   textStyle: VideoTextStyle;
   subtitles: boolean;
   template: string;
+  /** How the words sit: "centre" (Showcase and the rest) or "side" (Lookbook: a tag on the left with the look's number). */
+  words: "centre" | "side";
   /** The music with its fades and ducking already applied (AAC in MP4), exactly `seconds` long; null: silence. */
   music: Buffer | null;
   /** The screen zones (shares of the frame). */

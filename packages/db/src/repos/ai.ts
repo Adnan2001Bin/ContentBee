@@ -1,6 +1,6 @@
 /* AI tables (A1, specs/ai/architecture.md §5, §6, §8, §13): the usage meter (reserve → record), runs (results and the
    `ai` queue's job records), the result cache and the global monthly total. Money is in micro-dollars. */
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { aiCache, aiRuns, aiSpendGlobal, aiUsage, usageEvents, workspaces } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -225,37 +225,61 @@ export async function countRunning(s: ScopedTx): Promise<number> {
   return Number(r?.n ?? 0);
 }
 
-/** queued → running (only one worker wins). */
-export async function startRun(s: ScopedTx, id: string): Promise<AiRunRow | null> {
-  const [row] = await s.tx.update(aiRuns).set({ status: "running", progress: 5 }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "queued"))).returning();
-  return row ?? null;
-}
-
-export async function progressRun(s: ScopedTx, id: string, progress: number): Promise<void> {
-  await s.tx.update(aiRuns).set({ progress: Math.max(0, Math.min(100, Math.round(progress))) }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running")));
-}
-
-export async function finishRun(s: ScopedTx, id: string, r: { output: unknown; provider?: string; model?: string; promptVersion?: string; at: Date }): Promise<AiRunRow | null> {
+/** queued → running (only one worker wins), with this try as its owner and a lease. (A8 fix) A run still `running`
+ *  whose lease ran out (its worker died) is taken over the same way. */
+export async function startRun(s: ScopedTx, id: string, lease: { owner: string; until: Date; now: Date }): Promise<AiRunRow | null> {
   const [row] = await s.tx
     .update(aiRuns)
-    .set({ status: "done", output: r.output, progress: 100, finishedAt: r.at, ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), ...(r.promptVersion ? { promptVersion: r.promptVersion } : {}) })
-    .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"])))
+    .set({ status: "running", progress: 5, owner: lease.owner, leaseUntil: lease.until, starts: sql`${aiRuns.starts} + 1` })
+    .where(and(eq(aiRuns.id, id), or(eq(aiRuns.status, "queued"), and(eq(aiRuns.status, "running"), or(isNull(aiRuns.leaseUntil), lt(aiRuns.leaseUntil, lease.now))))))
     .returning();
   return row ?? null;
 }
 
-export async function failRun(s: ScopedTx, id: string, error: string, at: Date): Promise<AiRunRow | null> {
+/** Keeps a running run's lease (false: it isn't this try's any more). */
+export async function renewLease(s: ScopedTx, id: string, owner: string, until: Date): Promise<boolean> {
+  const rows = await s.tx.update(aiRuns).set({ leaseUntil: until }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), eq(aiRuns.owner, owner))).returning({ id: aiRuns.id });
+  return rows.length > 0;
+}
+
+/** Only the try that owns a running run may change it (when `owner` is given). */
+const owned = (owner?: string) => (owner ? or(eq(aiRuns.status, "queued"), eq(aiRuns.owner, owner)) : undefined);
+
+export async function progressRun(s: ScopedTx, id: string, progress: number, owner?: string): Promise<void> {
+  await s.tx.update(aiRuns).set({ progress: Math.max(0, Math.min(100, Math.round(progress))) }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined));
+}
+
+export async function finishRun(s: ScopedTx, id: string, r: { output: unknown; provider?: string; model?: string; promptVersion?: string; at: Date; owner?: string }): Promise<AiRunRow | null> {
   const [row] = await s.tx
     .update(aiRuns)
-    .set({ status: "failed", error: error.slice(0, 500), finishedAt: at })
-    .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"])))
+    .set({ status: "done", output: r.output, progress: 100, finishedAt: r.at, leaseUntil: null, ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), ...(r.promptVersion ? { promptVersion: r.promptVersion } : {}) })
+    .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"]), owned(r.owner)))
+    .returning();
+  return row ?? null;
+}
+
+export async function failRun(s: ScopedTx, id: string, error: string, at: Date, owner?: string): Promise<AiRunRow | null> {
+  const [row] = await s.tx
+    .update(aiRuns)
+    .set({ status: "failed", error: error.slice(0, 500), finishedAt: at, leaseUntil: null })
+    .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"]), owned(owner)))
+    .returning();
+  return row ?? null;
+}
+
+/** (A8 fix) Fails a running run whose lease ran out before `before` (the sweeper; its worker is gone). */
+export async function failStaleRun(s: ScopedTx, id: string, error: string, before: Date, at: Date): Promise<AiRunRow | null> {
+  const [row] = await s.tx
+    .update(aiRuns)
+    .set({ status: "failed", error: error.slice(0, 500), finishedAt: at, leaseUntil: null })
+    .where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), or(isNull(aiRuns.leaseUntil), lt(aiRuns.leaseUntil, before))))
     .returning();
   return row ?? null;
 }
 
 /** Back to queued (a job retried by the queue after a passing failure). */
-export async function requeueRun(s: ScopedTx, id: string): Promise<void> {
-  await s.tx.update(aiRuns).set({ status: "queued", progress: 0 }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running")));
+export async function requeueRun(s: ScopedTx, id: string, owner?: string): Promise<void> {
+  await s.tx.update(aiRuns).set({ status: "queued", progress: 0, owner: null, leaseUntil: null }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined));
 }
 
 /* ---------- result cache ---------- */

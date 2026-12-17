@@ -78,7 +78,7 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     const v = await project(t.as("viewer"), t.post.id);
     expect(v.render.state).toBe("done");
     expect(v.storyboard).toMatchObject({ by: "ai" });
-    expect(v.scenes).toHaveLength(4);
+    expect(v.scenes).toHaveLength(6);
     const out = v.render.output!;
     expect(out).toMatchObject({ kind: "scene", renderer: "fake", check: { status: "skip" }, src: `/v1/media/${out.mediaId}/file?w=${t.ws.id}` });
     expect(out.coverSrc).toBe(`/v1/media/${out.mediaId}/file?w=${t.ws.id}&v=thumb`);
@@ -175,5 +175,37 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     const sent = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
     expect(sent.video?.mime).toBe("video/mp4");
     expect(sent.text).toMatch(/New video for “Rose for summer”/);
+    // (A8 browser test) the message says what the video is (code-written)
+    expect(sent.text).toMatch(/cut out and placed on backgrounds/);
+  });
+
+  it("(A8 browser test) a queued render says it waits; a render whose job stopped reads as failed and can be edited and made again", async () => {
+    const t = await team();
+    await make(t.as("editor"), t.post.id);
+    const started = VideoProjectSchema.parse((await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`)).json());
+    // the in-memory queue holds the job: still queued, so the studio says it waits for another video
+    expect((await project(t.as("editor"), t.post.id)).render).toMatchObject({ state: "rendering", waiting: true });
+    // the worker died and the sweeper failed the job: the project is not stuck
+    await withWorkspace(h.db.db, t.ws.id, (s) => aiRepo.failRun(s, started.render.jobId!, "The video stopped before it finished. Try again.", new Date()));
+    h.ai!.memQueue.drain();
+    const v = await project(t.as("editor"), t.post.id);
+    expect(v.render).toMatchObject({ state: "failed", error: "The video stopped before it finished. Try again." });
+    expect(v.render.jobId ?? null).toBeNull();
+    const edited = await t.as("editor").patch(`/v1/posts/${t.post.id}/video`, { subtitles: true });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(VideoProjectSchema.parse(edited.json()).render.state).toBe("failed");
+    const again = await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`);
+    expect(again.statusCode, again.body).toBe(200);
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    expect((await project(t.as("editor"), t.post.id)).render.state).toBe("done");
+  });
+
+  it("(A8 browser test) Use video: the post's media is the video (kind video, its cover as thumb) and each version takes the video's ratio", async () => {
+    const t = await team();
+    await make(t.as("editor"), t.post.id);
+    const used = ContentItemSchema.parse((await t.as("editor").post(`/v1/posts/${t.post.id}/video/use`)).json());
+    expect(used.media![0]).toMatchObject({ kind: "video", thumb: expect.stringMatching(/v=thumb/) });
+    expect(Object.values(used.versions ?? {}).map((x) => x.ratio)).toEqual(["9:16", "9:16"]);
+    expect(used.platforms).toHaveLength(2);
   });
 });

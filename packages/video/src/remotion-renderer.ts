@@ -104,10 +104,19 @@ export class RemotionRenderer implements VideoRenderer {
       for (let i = 0; i < input.scenes.length; i++) {
         const s = input.scenes[i];
         await writeFile(join(dir, `plate${i}.jpg`), s.plate);
+        if (s.layers) {
+          await writeFile(join(dir, `back${i}.jpg`), s.layers.back);
+          await writeFile(join(dir, `front${i}.png`), s.layers.front);
+        }
         const from = frameOf(s.start, fps);
         const next = input.scenes[i + 1];
         scenes.push({
           plate: server.url(`plate${i}.jpg`),
+          ...(s.layers ? { back: server.url(`back${i}.jpg`), front: server.url(`front${i}.png`), backMove: s.layers.backMove } : {}),
+          curve: s.curve,
+          layout: s.layout,
+          first: i === 0,
+          ...(s.look ? { look: s.look } : {}),
           plateWidth: s.plateWidth,
           plateHeight: s.plateHeight,
           from,
@@ -142,6 +151,7 @@ export class RemotionRenderer implements VideoRenderer {
         textStyle: input.textStyle,
         subtitles: input.subtitles,
         template: input.template,
+        words: input.words,
         music,
         zones: input.zones,
       };
@@ -156,6 +166,7 @@ export class RemotionRenderer implements VideoRenderer {
         codec: "h264",
         audioCodec: "aac",
         pixelFormat: "yuv420p",
+        audioBitrate: "160k",
         crf: this.o.crf ?? 20,
         outputLocation: out,
         concurrency: Math.max(1, this.o.concurrency ?? 1),

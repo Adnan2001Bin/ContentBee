@@ -43,7 +43,8 @@ export class FfmpegRenderer implements VideoRenderer {
         const frames = Math.max(1, Math.round((s.end + out - s.start) * fps));
         const [a, b] = s.move;
         const last = Math.max(1, frames - 1);
-        const e = `((1-cos(PI*min(on/${last},1)))/2)`;
+        // the shared curves (rules/video.ts ease): in-and-out, or fast then settling for the hook's push-in
+        const e = s.curve === "out" ? `(1-pow(1-min(on/${last},1),3))` : `((1-cos(PI*min(on/${last},1)))/2)`;
         const lerp = (p: number, q: number) => `(${n6(p)}+(${n6(q - p)})*${e})`;
         const pw = Math.round(s.plateWidth * up / 2) * 2, ph = Math.round(s.plateHeight * up / 2) * 2;
         filters.push(
@@ -61,12 +62,13 @@ export class FfmpegRenderer implements VideoRenderer {
       // the words of each scene, then the logo
       for (let i = 0; i < input.scenes.length; i++) {
         const s = input.scenes[i];
-        const png = await sceneOverlay({ width: W, height: H, zones: input.zones, text: s.text, sub: s.sub, price: s.price, textStyle: input.textStyle, subtitles: input.subtitles, brand: input.brand });
+        const png = await sceneOverlay({ width: W, height: H, zones: input.zones, text: s.text, sub: s.sub, price: s.price, textStyle: input.textStyle, subtitles: input.subtitles, brand: input.brand, layout: s.layout, words: input.words, ...(s.look ? { look: s.look } : {}), ...(s.tip ? { tip: s.tip } : {}) });
         const f = join(dir, `words${i}.png`);
         await writeFile(f, png);
         args.push("-loop", "1", "-framerate", String(fps), "-t", n6(input.seconds), "-i", f);
-        const a = s.start + Math.min(0.25, s.enter + 0.05), b = i === input.scenes.length - 1 ? input.seconds : s.end;
-        filters.push(`[${idx}:v]format=rgba,fade=t=in:st=${n6(a)}:d=0.3:alpha=1,fade=t=out:st=${n6(Math.max(a + 0.3, b - 0.2))}:d=0.2:alpha=1[w${i}]`);
+        // the hook's words are there from the first frame
+        const a = i === 0 ? 0 : s.start + Math.min(0.2, s.enter + 0.04), b = i === input.scenes.length - 1 ? input.seconds : s.end;
+        filters.push(`[${idx}:v]format=rgba,${i === 0 ? "" : `fade=t=in:st=${n6(a)}:d=0.22:alpha=1,`}fade=t=out:st=${n6(Math.max(a + 0.3, b - 0.15))}:d=0.15:alpha=1[w${i}]`);
         filters.push(`[${last}][w${i}]overlay=0:0:enable='between(t,${n6(a)},${n6(b)})'[o${i}]`);
         last = `o${i}`;
         idx++;
@@ -97,7 +99,7 @@ export class FfmpegRenderer implements VideoRenderer {
           "-filter_complex", filters.join(";"),
           "-map", "[vout]", "-map", `${audio}:a`,
           "-c:v", "libx264", "-preset", this.o.preset ?? "veryfast", "-crf", String(this.o.crf ?? 20), "-pix_fmt", "yuv420p", "-r", String(fps),
-          "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+          "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
           "-t", n6(total), "-movflags", "+faststart",
           "-progress", "pipe:1", "-nostats",
           outFile,

@@ -360,7 +360,12 @@ export type VideoProject = {
     progress?: number;
     output?: import("../rules/video").VideoOutput | null;
     error?: string | null;
+    /** (A8 browser test) The job is queued behind another video (renders run one at a time): no progress yet. */
+    waiting?: boolean;
   };
+  /** (A8 browser test) The real API says whether the video engine is on: "off" (the AI off) makes a scene preview
+   *  only, with no video file to use. Missing: the demo's simulation. */
+  engine?: "on" | "off";
   textStyle?: VideoTextStyle;
   subtitles?: boolean;
   /** (A8) How the scene text was written (the AI, or the simple version and why) and the music mood. */
@@ -488,7 +493,8 @@ export type DraftLogo = { name: string; type: string; width: number; height: num
  *  data URL); null means the example photo (drawn art). thumb is a small copy for lists. width/height: the uploaded
  *  file's pixels when known (the quality gate checks its shape against each platform). */
 /** A product photo. `cutout` (A7 browser test): its cut-out, the edge check and the owner's choice for images (real API only). */
-export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number; cutout?: PhotoCutout };
+/** `kind` (A8 browser test): "video" for a video file (its `thumb` is the cover); missing = a photo. */
+export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number; kind?: "image" | "video"; cutout?: PhotoCutout };
 
 /** An uploaded file (specs/backend/api.md, media). Not usable until `ready`; `rejected` says why in rejectReason. */
 export type MediaAsset = {

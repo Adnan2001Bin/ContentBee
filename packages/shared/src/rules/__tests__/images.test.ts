@@ -6,7 +6,7 @@ import { registry } from "../../platforms/registry";
 import { markets } from "../../markets/registry";
 import type { PlatformId } from "../../platforms/types";
 import {
-  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, isWallOnly, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
+  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, isWallOnly, needsFloor, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
   type ImageRender, type SceneBrief, type SceneEntry,
 } from "../images";
 import { qualityChecks } from "../quality";
@@ -157,10 +157,15 @@ describe("scene picks", () => {
     expect([isWallOnly(mix[0]), isWallOnly(mix[3]), isWallOnly({ surface: null })]).toEqual([true, false, false]);
     const walls = (standing: boolean) => Array.from({ length: 200 }, (_, i) => pickScene(mix, brief({ seed: hashSeed(`w-${i}`), ...(standing ? { standing } : {}) }))).filter(isWallOnly).length;
     expect(walls(true)).toBeLessThan(walls(false) / 2);
-    // (A8) a video asks for a floor: always one while any fits, even against the season's own wall
-    const winterWall: SceneEntry = { ...wall("bokeh-gold"), seasons: ["winter"] };
-    for (let i = 0; i < 40; i++) expect(isWallOnly(pickScene([...mix, winterWall], brief({ season: "winter", seed: hashSeed(`f-${i}`), standing: true, floor: true })))).toBe(false);
-    expect(pickScene([winterWall], brief({ season: "winter", floor: true })).id).toBe("file:bokeh-gold");
+    // (A8 fix) a video takes walls too (each gets a made floor), never a flat lay while any other fits, and rotates
+    // over many scenes: floors a little more often than walls
+    const top: SceneEntry = { id: "file:linen", label: "linen", seasons: [], categories: ["*"], moods: [], photo: true, surface: [0, 1] };
+    const picks = Array.from({ length: 200 }, (_, i) => pickScene([...mix, top], brief({ seed: hashSeed(`f-${i}`), standing: true, floor: true })));
+    expect(picks.some(isFlatLay)).toBe(false);
+    expect(new Set(picks.map((e) => e.id)).size).toBe(6);
+    expect(picks.filter((e) => !isWallOnly(e)).length).toBeGreaterThan(picks.filter(isWallOnly).length);
+    expect(needsFloor(mix[0])).toBe(true);
+    expect(needsFloor(mix[3])).toBe(false);
   });
   it("(A8: A7 follow-up) with every fitting scene used lately it takes the ones used longest ago, so a small library rotates", () => {
     const four: SceneEntry[] = ["a", "b", "c", "d"].map((id) => ({ id, label: id, seasons: [], categories: ["*"], moods: id === "a" || id === "b" ? ["warm"] : [] }));

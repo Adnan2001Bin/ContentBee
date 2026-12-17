@@ -90,8 +90,12 @@ describe("studio rules", () => {
 
   it("plans video scenes over the length, with the price on the last one", () => {
     const s = planScenes("Lookbook", [{ productId: "p3", name: "Scarf", price: "$24" }, { productId: "p2", name: "Tunic", price: "$54" }], "3 ways", 15);
-    // (A8) an opening line, one scene per look, a closing line with the first product's price
-    expect(s.map((x) => x.text)).toEqual(["3 ways", "Scarf", "Tunic", "Scarf · $24"]);
+    // (A8 fix) an opening line, looks in turn (about 2 s each; a repeat look shows without words), a closing line
+    // with the first product's price; nothing holds still
+    const t = s.map((x) => x.text);
+    expect([t[0], t[1], t[2], t.at(-1)]).toEqual(["3 ways", "Scarf", "Tunic", "Scarf · $24"]);
+    expect(t.slice(3, -1).every((x) => x === "")).toBe(true);
+    expect(s.some((x) => x.motion === "still")).toBe(false);
     expect(s.at(-1)!.price).toBe(true);
     expect(s.every((x) => x.motion)).toBe(true);
     expect(s[0].from).toBe(0);

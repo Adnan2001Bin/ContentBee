@@ -10,7 +10,7 @@
      tell "a blue sky" from "the blue dress", so it warns and the AI reviewer looks at the claim).
    Words come from the language registry (markets/language-facts.ts); nothing here names a language. Pure, shared by the
    editor, the mock, the API and the AI layer. */
-import { allLanguageFacts, COLOR_KEYS, type ColorKey } from "../markets/language-facts";
+import { allLanguageFacts, COLOR_KEYS, type ColorKey, type OrderChannel } from "../markets/language-facts";
 import { languages } from "../markets/languages";
 import type { Giveaway } from "../types";
 import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "./injection";
@@ -354,3 +354,64 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
  *  (it could never pass the offer rule); the owner adds the details first. */
 export const needsGiveawayDetails = (p: { title: string; campaignName?: string | null; giveaway?: Partial<Giveaway> | null }) =>
   isGiveawayText([p.title, p.campaignName ?? ""].join(" · ")) && !giveawaySet(p.giveaway);
+
+/* ---------- (A8 fix) a video's words: invented ways to order, purposes and occasions ---------- */
+
+/** What backs a video's words: the business's real order channels, the owner's own calls to action and the facts
+ *  (the product's words, the post's brief or campaign). */
+export type StoryBacking = { channels: ReadonlySet<OrderChannel>; ownCtas: readonly string[]; facts: string };
+
+export type StoryProblem = { kind: "cta" | "purpose" | "occasion"; hit: string; channel?: OrderChannel };
+
+/** The ways to order a business has: a website (its link too), orders by message, a shop (opening hours, or a way to
+ *  buy that names a visit or a pickup, in any language of the registry). */
+export function orderChannels(b: { website?: string | null; ordersByInbox?: boolean; hours?: string | null; delivery?: readonly string[] }): Set<OrderChannel> {
+  const out = new Set<OrderChannel>();
+  if (b.website?.trim()) {
+    out.add("website");
+    out.add("link");
+  }
+  if (b.ordersByInbox) out.add("message");
+  const store = allLanguageFacts().flatMap((f) => f.ctaChannels?.store ?? []);
+  if (b.hours?.trim() || (b.delivery ?? []).some((d) => !!wordHit(d, store))) out.add("store");
+  return out;
+}
+
+/** The ways to order a line names (any language of the registry). */
+export function channelsIn(text: string): { channel: OrderChannel; hit: string }[] {
+  const out: { channel: OrderChannel; hit: string }[] = [];
+  for (const f of allLanguageFacts())
+    for (const [ch, words] of Object.entries(f.ctaChannels ?? {}) as [OrderChannel, string[]][]) {
+      const hit = wordHit(text, words);
+      if (hit && !out.some((o) => o.channel === ch)) out.push({ channel: ch, hit });
+    }
+  return out;
+}
+
+/** What a line of a video's words says that nothing backs, or null: a way to order the business doesn't have (unless
+ *  the owner's own calls to action say it), a purpose ("made for", "perfect for") or an occasion ("holiday", "gift")
+ *  the facts don't hold. Words come from the language registry; nothing here names a language. */
+export function unbackedStoryClaim(line: string, b: StoryBacking): StoryProblem | null {
+  const own = b.ownCtas.join("\n");
+  for (const c of channelsIn(line)) {
+    if (b.channels.has(c.channel)) continue;
+    if (own && wordHit(own, [c.hit])) continue;
+    return { kind: "cta", hit: c.hit, channel: c.channel };
+  }
+  for (const f of allLanguageFacts()) {
+    const p = wordHit(line, f.madeFor ?? []);
+    if (p && !wordHit(b.facts, [p])) return { kind: "purpose", hit: p };
+    const o = wordHit(line, f.occasions ?? []);
+    if (o && !wordHit(b.facts, [o])) return { kind: "occasion", hit: o };
+    const season = wordHit(line, Object.values(f.seasons).flat());
+    if (season && !wordHit(b.facts, [season])) return { kind: "occasion", hit: season };
+  }
+  return null;
+}
+
+/** The sentence the storyboard's fixes list shows for a problem. */
+export function storyProblemText(p: StoryProblem): string {
+  if (p.kind === "cta") return `Removed “${p.hit}”: the business hasn't set that way to order.`;
+  if (p.kind === "purpose") return `Removed “${p.hit}”: the product's facts don't say what it is made for.`;
+  return `Removed “${p.hit}”: nothing in the facts names that occasion.`;
+}

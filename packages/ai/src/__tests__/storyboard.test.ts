@@ -25,8 +25,11 @@ describe("storyboard agent", () => {
   it("lists the scenes code planned, with the price scene marked, for the model", () => {
     const text = storyboardInput(storyboardFacts(input));
     expect(text).toMatch(/^Template: Showcase/m);
-    expect(text).toMatch(/^4\. closing line .*: Rose Eau de Parfum \(code shows the price here\)$/m);
-    expect(text).toMatch(/^Motions: zoom_in \| zoom_out/m);
+    expect(text).toMatch(/^6\. closing line .*: Rose Eau de Parfum \(code shows the price here\)$/m);
+    expect(text).toMatch(/^Motions: push_in \| zoom_in \| zoom_out/m);
+    // (A8 fix) the ways to order the business has, and none when it set none
+    expect(text).toMatch(/^Ways to order: none given$/m);
+    expect(storyboardInput(storyboardFacts({ ...input, backing: { channels: new Set(["website", "link"]), ownCtas: ["Order at rose.example"], facts: "" } }))).toMatch(/^Ways to order: link, website$\n^The business's own calls to action: Order at rose.example$/m);
   });
 
   it("code checks every line: prices, discounts, banned words, hashtags and emoji never get through", () => {
@@ -36,7 +39,9 @@ describe("storyboard agent", () => {
           { text: "Only $19 today 🌹 #rose", sub: "Save 30% now.", seconds: 4, motion: "zoom_in" },
           { text: "Not cheap at all", sub: "Soft rose, all day.", seconds: 3, motion: "pan_left" },
           { text: "Close-up of the bottle", sub: "Close-up of the bottle", seconds: 99, motion: "still" },
-          { text: "Shop it today", sub: "Order online.", seconds: 0.2, motion: "zoom_out" },
+          { text: "Rose, all day", sub: "", seconds: 2.5, motion: "zoom_in" },
+          { text: "", sub: "", seconds: 2.5, motion: "pan_right" },
+          { text: "Shop it today", sub: "Take a closer look.", seconds: 0.2, motion: "zoom_out" },
         ],
         mood: "elegant",
       },
@@ -50,7 +55,10 @@ describe("storyboard agent", () => {
     expect(b.scenes[1].text).not.toMatch(/cheap/i);
     // a subtitle equal to the words on screen isn't repeated
     expect(b.scenes[2].sub).toBeUndefined();
-    expect(b.scenes[3]).toMatchObject({ text: "Shop it today", sub: "Order online.", price: true, motion: "zoom_out" });
+    expect(b.scenes[5]).toMatchObject({ text: "Shop it today", sub: "Take a closer look.", price: true, motion: "zoom_out" });
+    // (A8 fix) a still in Showcase becomes the template's move; an empty close-up keeps no words
+    expect(b.scenes[2].motion).not.toBe("still");
+    expect(b.scenes[4].text).toBe("");
     for (const s of b.scenes) {
       expect(s.to - s.from).toBeGreaterThanOrEqual(SCENE_SEC.min);
       expect(s.to - s.from).toBeLessThanOrEqual(SCENE_SEC.max);
@@ -62,7 +70,7 @@ describe("storyboard agent", () => {
 
   it("a short answer keeps every planned scene (the simple line fills in)", () => {
     const b = toStoryboard({ scenes: [{ text: "Hello", sub: "", seconds: 3, motion: "zoom_in" }], mood: "calm" }, input, "m");
-    expect(b.scenes).toHaveLength(4);
+    expect(b.scenes).toHaveLength(6);
     expect(b.scenes[1].text).toBe("Rose Eau de Parfum");
     expect(b.fixes.join(" ")).toMatch(/scene count/);
   });
@@ -94,5 +102,23 @@ describe("storyboard agent", () => {
     const a = fakeStoryboardAnswer(req);
     expect(a.scenes).toHaveLength(5);
     expect(a.scenes.reduce((n, s) => n + s.seconds, 0)).toBe(15);
+  });
+
+  it("(A8 fix) invented ways to order, purposes and occasions never get through; one way to order per video", () => {
+    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const });
+    const b = toStoryboard(answer(["Made for slow evening moments", "Made for the holiday season", "Made to be noticed", "A soft rose scent", "Tap the link", "Shop the link in bio"]), input, "m");
+    expect(b.scenes.map((s) => s.text).join(" | ")).not.toMatch(/made for|made to|holiday|link/i);
+    expect(b.fixes.join(" ")).toMatch(/hasn't set that way to order/);
+    expect(b.fixes.join(" ")).toMatch(/made for/i);
+    // with a website: the link is fine, but only one way to order in the whole video
+    const web = { ...input, backing: { channels: new Set(["website", "link"] as const), ownCtas: [], facts: "Rose Eau de Parfum A soft rose scent" } };
+    const c = toStoryboard(answer(["New this week", "Rose Eau de Parfum", "A soft rose scent", "Order on our website", "Up close", "DM us to order"]), web as never, "m");
+    expect(c.scenes[3].text).toBe("Order on our website");
+    expect(c.scenes[5].text).not.toMatch(/DM us/);
+    // the owner's own call to action closes when the AI's can't
+    const own = { ...input, backing: { channels: new Set(), ownCtas: ["Message us for details"], facts: "" } };
+    expect(toStoryboard(answer(["New", "Rose", "Soft", "Rose", "", "Tap the link"]), own as never, "m").scenes[5].text).toBe("Message us for details");
+    // the simple storyboard's opening (the post's title) gets the same check
+    expect(simpleStoryboard({ ...input, title: "Made for the holiday season" }).scenes[0].text).toBe("Rose Eau de Parfum");
   });
 });

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { gateFor } from "../posts";
 import { registry } from "../../platforms/registry";
 import {
-  cameraMove, checkMoment, clockText, lengthLimits, MOTIONS, musicGain, MUSIC_LEVEL, pickTrack, planScenes, plateProduct, REST, restingProduct, sceneSlots, sceneTimes, SCENE_SEC, timeline, toFrame, toVtt,
+  backMove, cameraMove, checkMoment, clockText, curveOf, DEFAULT_SAFE, lengthLimits, MAX_GROW, MIN_GROW, motionFor, MOTIONS, safeArea, templateOf, videoZones, musicGain, MUSIC_LEVEL, pickTrack, planScenes, plateProduct, REST, restingProduct, sceneSlots, sceneTimes, SCENE_SEC, timeline, toFrame, toVtt,
   transitionOf, VIDEO_ZONES, VIDEO_TEMPLATES, videoChecks, videoGateChecks, videoLabel, videoRatios, windowAt, type Frac, type VideoOutput,
 } from "../video";
 
@@ -18,22 +18,38 @@ const overlaps = (a: Frac, b: Frac) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 
 describe("storyboard plan", () => {
   it("each template has its own slots; the price only on the closing scene, from code", () => {
-    expect(sceneSlots("Showcase", items).map((s) => s.kind)).toEqual(["open", "product", "detail", "close"]);
+    // (A8 fix) faster cuts: Showcase 6 scenes of about 2.5 s, Lookbook 7 of about 2 s (looks in turn)
+    expect(sceneSlots("Showcase", items).map((s) => s.kind)).toEqual(["open", "product", "detail", "product", "detail", "close"]);
     expect(sceneSlots("Tips", items).map((s) => s.tip ?? s.kind)).toEqual(["open", 1, 2, 3, "close"]);
-    expect(sceneSlots("Lookbook", items).map((s) => s.productId)).toEqual(["p1", "p1", "p2", "p3", "p1"]);
+    expect(sceneSlots("Lookbook", items).map((s) => s.productId)).toEqual(["p1", "p1", "p2", "p3", "p1", "p2", "p1"]);
+    expect(sceneSlots("Lookbook", items).map((s) => s.look ?? 0)).toEqual([0, 1, 2, 3, 4, 5, 0]);
     expect(sceneSlots("Lookbook", [])).toEqual([]);
     for (const t of VIDEO_TEMPLATES) {
       const s = planScenes(t.key, items, "New in", 15);
       expect(s.filter((x) => x.price).map((x) => x.n)).toEqual([s.length]);
       expect(s.at(-1)!.text).toBe("Scarf · $24");
       expect(s.every((x) => x.motion && MOTIONS.includes(x.motion))).toBe(true);
+      // Showcase and Lookbook never hold still; the hook pushes in
+      if (!t.stills) {
+        expect(s.some((x) => x.motion === "still")).toBe(false);
+        expect(s[0].motion).toBe("push_in");
+        for (const x of s.slice(1, -1)) expect(x.to - x.from).toBeLessThanOrEqual(3);
+      }
     }
+    expect(templateOf("Showcase").backgrounds).toBe(1);
+    expect(templateOf("Lookbook").backgrounds).toBeGreaterThan(1);
+    expect(templateOf("Showcase").transition).not.toBe(templateOf("Lookbook").transition);
+    expect(templateOf("Showcase").words).not.toBe(templateOf("Lookbook").words);
+    // a still the AI asks for in Showcase becomes the template's move; Slideshow keeps it
+    expect(motionFor("Showcase", 2, "still")).not.toBe("still");
+    expect(motionFor("Slideshow", 1, "still")).toBe("still");
+    expect(motionFor("Lookbook", 0, "zoom_out")).toBe("push_in");
     // no known price: no price scene
     expect(planScenes("Showcase", [{ ...items[0], price: null }], "New").some((x) => x.price)).toBe(false);
   });
 
   it("scene times add up to the length in half seconds, each inside the limits", () => {
-    for (const [w, len] of [[[1, 1, 1, 1], 15], [[1.2, 1, 1, 1, 1.2], 15], [[9, 0.1, 1], 8], [[1, 1], 20]] as [number[], number][]) {
+    for (const [w, len] of [[[1, 1, 1, 1, 1, 1], 15], [[1.2, 1, 1, 1, 1.2], 15], [[9, 0.1, 1], 8], [[1, 1], 20]] as [number[], number][]) {
       const t = sceneTimes(w, len);
       const durations = t.map((x) => x.to - x.from);
       for (const d of durations) {
@@ -44,7 +60,7 @@ describe("storyboard plan", () => {
       for (let i = 1; i < t.length; i++) expect(t[i].from).toBe(t[i - 1].to);
       expect(t.at(-1)!.to).toBeLessThanOrEqual(15);
     }
-    expect(sceneTimes([1, 1, 1, 1], 15).at(-1)!.to).toBe(15);
+    expect(sceneTimes([1, 1, 1, 1, 1, 1], 15).at(-1)!.to).toBe(15);
     expect(sceneTimes([], 15)).toEqual([]);
   });
 
@@ -92,6 +108,51 @@ describe("timeline and camera", () => {
     expect(toFrame(REST, product).w).toBeCloseTo(restingProduct().w, 9);
   });
 
+  it("(A8 fix) the product is big and roughly centred: 50–60 % of the height at rest, up to its zone in a zoom; zooms move 15–25 %", () => {
+    const r = restingProduct();
+    expect(r.h).toBeGreaterThanOrEqual(0.5);
+    expect(r.h * MAX_GROW).toBeLessThanOrEqual(0.62);
+    expect(Math.abs(r.x + r.w / 2 - 0.5)).toBeLessThan(0.07);
+    for (const m of ["push_in", "zoom_in", "zoom_out"] as const) {
+      const [a, b] = cameraMove(m);
+      const change = Math.max(a.s, b.s) / Math.min(a.s, b.s) - 1;
+      expect(change, m).toBeGreaterThanOrEqual(0.15);
+      expect(change, m).toBeLessThanOrEqual(0.26);
+    }
+    expect(MIN_GROW).toBeLessThan(1);
+    expect(curveOf("push_in")).toBe("out");
+    expect(curveOf("pan_left")).toBe("inout");
+  });
+
+  it("(A8 fix) words stay out of each platform's buttons and captions (safe areas from the registry)", () => {
+    const platforms = registry.enabled().filter((m) => m.media.video?.safe).map((m) => m.id);
+    expect(platforms.length).toBeGreaterThan(0);
+    const safe = safeArea(platforms);
+    const z = videoZones(safe);
+    for (const k of ["logo", "headline", "price", "subtitle", "product"] as const) {
+      expect(z[k].y, k).toBeGreaterThanOrEqual(safe.top - 1e-9);
+      expect(z[k].y + z[k].h, k).toBeLessThanOrEqual(1 - safe.bottom + 1e-9);
+      expect(z[k].x + z[k].w, k).toBeLessThanOrEqual(1 - safe.right + 1e-9);
+    }
+    // a platform that says nothing keeps the default; the largest margin of several wins
+    expect(safeArea([])).toEqual(DEFAULT_SAFE);
+  });
+
+  it("(A8 fix) parallax: in a zoom the wall moves less than the product, in a pan it sweeps past; every window stays on the plate", () => {
+    for (const m of MOTIONS) {
+      const front = cameraMove(m);
+      const back = backMove(front, m);
+      for (const w of back) {
+        expect(w.x).toBeGreaterThanOrEqual(-1e-9);
+        expect(w.y).toBeGreaterThanOrEqual(-1e-9);
+        expect(w.x + w.s).toBeLessThanOrEqual(1 + 1e-9);
+        expect(w.y + w.s).toBeLessThanOrEqual(1 + 1e-9);
+      }
+      if (m === "zoom_in" || m === "push_in") expect(back[0].s / back[1].s).toBeLessThan(front[0].s / front[1].s);
+      if (m === "pan_left" || m === "pan_right") expect(Math.abs(back[1].x - back[0].x)).toBeGreaterThan(Math.abs(front[1].x - front[0].x));
+    }
+  });
+
   it("the check moment lands on a whole frame with the camera there", () => {
     const { clips } = timeline(scenes);
     const c = clips[2];
@@ -109,6 +170,10 @@ describe("music", () => {
     expect(musicGain(total, total, [0])).toBe(0);
     expect(musicGain(3, total, [0, 5])).toBeCloseTo(MUSIC_LEVEL.base, 5);
     expect(musicGain(5.5, total, [0, 5])).toBeCloseTo(MUSIC_LEVEL.ducked, 5);
+    // real ducking: 8–10 dB under the words
+    const db = 20 * Math.log10(MUSIC_LEVEL.ducked / MUSIC_LEVEL.base);
+    expect(db).toBeLessThanOrEqual(-8);
+    expect(db).toBeGreaterThanOrEqual(-10);
     expect(musicGain(5.05, total, [0, 5])).toBeGreaterThan(MUSIC_LEVEL.ducked);
     expect(musicGain(14, total, [0])).toBeLessThan(MUSIC_LEVEL.base);
     expect(musicGain(-1, total, [])).toBe(0);
@@ -118,6 +183,9 @@ describe("music", () => {
     expect(pickTrack(t, "calm", 0)!.id).toBe("calm-01");
     expect(pickTrack(t, "calm", 1)!.id).toBe("calm-02");
     expect(pickTrack(t, "calm", 0, "calm-01")!.id).toBe("calm-02");
+    // (A8 fix) the workspace's last tracks too: never the same in a row, another mood's before a repeat
+    expect(pickTrack(t, "calm", 0, ["calm-01", "calm-02"])!.id).toBe("upbeat-01");
+    expect(pickTrack([t[0]], "calm", 0, ["calm-01"])!.id).toBe("calm-01");
     expect(pickTrack(t, "playful", 0)).toBeTruthy();
     expect(pickTrack([], "calm", 0)).toBeNull();
   });
@@ -164,7 +232,9 @@ describe("platform checks, gate lines, subtitles, labels", () => {
   });
 
   it("the label says what was made and why a simpler way was used", () => {
-    expect(videoLabel({ kind: "scene", fallback: null, track: "Calm 1" })).toBe("Your product photos, cut out and placed on backgrounds, with gentle camera moves. Music: “Calm 1”.");
+    expect(videoLabel({ kind: "scene", fallback: null, track: "Calm 1" })).toBe("Your product photos, cut out and placed on backgrounds, with camera moves. Music: “Calm 1”.");
+    expect(videoLabel({ kind: "scene", fallback: null, track: null, madeFloor: true })).toMatch(/floor under the product is made from the background's own texture/);
+    expect(videoLabel({ kind: "card", fallback: null, track: null, words: true })).toMatch(/post's own words \(the post has no product\)/);
     expect(videoLabel({ kind: "framed", fallback: "remotion_failed", track: null, storyboard: { by: "simple", mood: "calm", fallback: "cap", capScope: "month" } })).toMatch(/whole and framed.*Simple scene text: .*main one failed.*No music/);
     expect(videoLabel({ kind: "card", fallback: "check_failed", track: null, check: { status: "fail" } })).toMatch(/Brand-colour cards.*changed the product's look.*check failed/);
   });
