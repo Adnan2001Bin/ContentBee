@@ -53,3 +53,6 @@ design/review/
 .pnpm-store/
 *.tsbuildinfo
 infra/.env
+
+# Test product photos (Pexels; re-download from test-assets/product-photos/SOURCES.md)
+test-assets/product-photos/*.jpg
