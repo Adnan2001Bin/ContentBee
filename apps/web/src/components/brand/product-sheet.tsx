@@ -65,7 +65,7 @@ function ProductForm({
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const err = productError({ name: d.name, price: d.price, stock: d.stock });
   const extraLangs = ws.languages.captions.filter((c) => c !== ws.languages.default);
-  const cats = [...new Set([...categories, d.category].filter(Boolean)), "Other"];
+  const cats = [...new Set([...categories, d.category, "Other"].filter(Boolean))];
 
   const read = useMutation({
     mutationFn: (mediaId?: string) => api.products.analysePhoto(shot.current++, mediaId),

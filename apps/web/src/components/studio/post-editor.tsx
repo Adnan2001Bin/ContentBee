@@ -293,6 +293,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const slideArt = (i: number) => (i === 0 && media[0]?.src) || studioArt({ ...p, imageSeed: seed, image: aiImage }, products, i, v.ratio);
   const badge = aiImage ? imageBadge(aiImage) : null;
   const art = slideArt(slide);
+  // (A7 browser test) a story/reel preview shows the 9:16 render, a feed preview the version's own ratio, so no text is cropped
+  const pvArt = pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
   const acct = accounts.data?.find((a) => a.platform === plat);
   const len = captionLength(cap, v.hashtags);
   const max = m.text.maxCaption;
@@ -525,7 +527,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             <Button size="icon-sm" variant="quiet" aria-label={pvDark ? "Preview in light mode" : "Preview in dark mode"} aria-pressed={pvDark} onClick={() => setPvDark(!pvDark)}><SunMoon aria-hidden /></Button>
           </div>
           {fmts.length > 1 && <Segmented label="Preview format" size="sm" value={pf} onChange={setPvFmt} className="w-full" options={fmts.map((f) => ({ value: f, label: PREVIEW_LABEL[f] }))} />}
-          <PhonePreview m={m} format={pf} image={p.format === "text" ? null : art} caption={cap} hashtags={v.hashtags} lang={lang}
+          <PhonePreview m={m} format={pf} image={p.format === "text" ? null : pvArt} ratio={v.ratio} caption={cap} hashtags={v.hashtags} lang={lang}
             account={acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name} logo={ws} time={fmt.time(at)} dark={pvDark} />
         </Card>
       </div>

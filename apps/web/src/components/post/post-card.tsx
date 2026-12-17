@@ -3,7 +3,8 @@
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 import { PlatformStack } from "@/components/platform/platform-icon";
-import { postArt, type ArtProduct } from "@/lib/product-art";
+import { type ArtProduct } from "@/lib/product-art";
+import { studioArt } from "@/components/studio/post-editor";
 import type { ContentItem } from "@contentbee/shared/types";
 import { POST_STATUS_META, StatusBadge } from "./status-badge";
 
@@ -23,7 +24,7 @@ export function PostCard({
       {...props}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-      <img src={postArt(post, products)} alt="" className={cn("shrink-0 rounded-[8px] object-cover", compact ? "size-8 rounded-[6px] max-lg:hidden" : "size-11")} />
+      <img src={studioArt(post, products, 0, undefined, true)} alt="" className={cn("shrink-0 rounded-[8px] object-cover", compact ? "size-8 rounded-[6px] max-lg:hidden" : "size-11")} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-1.5">
           <span className={cn("text-muted-foreground tabular-nums", compact ? "text-[11px]" : "text-xs")}>{when}</span>

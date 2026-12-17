@@ -22,9 +22,9 @@ export function previewFormats(m: PlatformManifest): PreviewFormat[] {
 }
 
 export function PhonePreview({
-  m, format, image, caption, hashtags, account, logo, time, dark, lang,
+  m, format, image, caption, hashtags, account, logo, time, dark, lang, ratio = "4:5",
 }: {
-  m: PlatformManifest; format: PreviewFormat; image: string | null; caption: string; hashtags: string[]; account: string;
+  m: PlatformManifest; format: PreviewFormat; image: string | null; ratio?: string; caption: string; hashtags: string[]; account: string;
   logo: { initials: string; color: string }; time: string; dark: boolean; lang: string;
 }) {
   const [more, setMore] = useState(false);
@@ -58,7 +58,7 @@ export function PhonePreview({
             <PlatformIcon id={m.id} />
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-          {image && <img src={image} alt="" className="aspect-[4/5] w-full object-cover" />}
+          {image && <img src={image} alt="" className="w-full object-cover" style={{ aspectRatio: ratio.replace(":", " / ") }} />}
           <div className="flex gap-3 px-3 pt-2 opacity-80" aria-hidden>
             {m.text.linksClickable ? <><ThumbsUp className="size-4" /><MessageCircle className="size-4" /><Share2 className="size-4" /></> : <><Heart className="size-4" /><MessageCircle className="size-4" /><Send className="size-4" /></>}
           </div>

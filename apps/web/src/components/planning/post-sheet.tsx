@@ -20,7 +20,8 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useAccounts, useCan, useWorkspace } from "@/lib/api/hooks";
-import { postArt, type ArtProduct } from "@/lib/product-art";
+import { type ArtProduct } from "@/lib/product-art";
+import { studioArt } from "@/components/studio/post-editor";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { useMediaQuery } from "@/lib/use-media";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -116,6 +117,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
     onError: (e) => toast.error(e.message),
   });
   const ratio = p.format === "reel" || p.format === "story" ? "9/12" : registry.manifest(pf).id === "instagram" ? "4/5" : "1/1";
+  // (A7 browser test) the version's own shape, so the image engine's render shows whole (its text is not cropped)
+  const shape = p.format === "reel" || p.format === "story" ? "9:16" : p.versions?.[pf]?.ratio ?? ratio.replace("/", ":");
 
   return (
     <>
@@ -139,7 +142,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         {p.platforms.length > 1 && (
           <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
         )}
-        <figure className="overflow-hidden rounded-lg border border-line bg-surface" aria-label={`${registry.manifest(pf).name} preview`}>
+        <figure className="shrink-0 overflow-hidden rounded-lg border border-line bg-surface" aria-label={`${registry.manifest(pf).name} preview`}>
           <div className="flex items-center gap-2.5 px-3 py-2.5">
             {ws.data && <WorkspaceLogo initials={ws.data.initials} color={ws.data.color} size="sm" className="rounded-full" />}
             <div className="min-w-0 flex-1">
@@ -150,7 +153,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
           </div>
           {p.format !== "text" && (
             // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
-            <img src={postArt(p, products)} alt="" className="w-full object-cover" style={{ aspectRatio: ratio }} />
+            <img src={studioArt(p, products, 0, shape)} alt="" className="w-full object-cover" style={{ aspectRatio: shape.replace(":", " / ") }} />
           )}
           <figcaption className="px-3 py-2.5 text-sm whitespace-pre-line">{caption || <span className="text-muted-foreground">The AI writes the caption 2 days before. You approve it first.</span>}</figcaption>
         </figure>

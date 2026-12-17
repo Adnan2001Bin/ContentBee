@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { planGrid } from "@contentbee/shared/rules/posts";
-import { postArt as postArtSrc } from "@/lib/product-art";
+import { studioArt } from "@/components/studio/post-editor";
 import { addDays, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
 import { planFallbackText } from "@contentbee/shared/rules/strategy";
 import { useMediaQuery } from "@/lib/use-media";
@@ -368,8 +368,9 @@ function MonthView({ fmt, at, posts, products, holidayOn, onOpen, onDay }: {
 }
 
 function PostThumb({ post, products }: { post: ContentItem; products: Parameters<typeof PostCard>[0]["products"] }) {
-  // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
-  return <img src={postArtSrc(post, products)} alt="" className="size-full object-cover" />;
+  // (A7 browser test) the image engine's render (its thumbnail) when there is one, like the queue and approvals
+  // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or the render
+  return <img src={studioArt(post, products, 0, undefined, true)} alt="" className="size-full object-cover" />;
 }
 function ListView({ fmt, days, posts, products, holidayOn, phone, onOpen, campaignName }: {
   fmt: RegionFmt; days: string[]; posts: ContentItem[]; products: Parameters<typeof PostCard>[0]["products"]; holidayOn: (d: string) => Holiday | undefined;
