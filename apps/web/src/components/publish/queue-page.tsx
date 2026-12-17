@@ -186,7 +186,7 @@ function Row({ p, fmt, products, campaign, badge, extra, below, actions }: { p: 
     <li className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-0 max-sm:flex-wrap">
       <span className="w-12 shrink-0 pt-0.5 text-sm font-semibold tabular-nums">{fmt.time(p.scheduledAt)}</span>
       {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-      <img src={studioArt(p, products)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
+      <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
       <div className="min-w-0 flex-1">
         <div className="truncate font-semibold">{p.title}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -256,7 +256,7 @@ function LiveRow({ p, jobs, fmt, products, onDone }: { p: ContentItem; jobs: Pub
       <div className="flex items-start gap-3 px-4 py-3">
         <span className="w-12 shrink-0 pt-0.5 text-sm font-semibold tabular-nums">{fmt.time(p.scheduledAt)}</span>
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-        <img src={studioArt(p, products)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
+        <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
         <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground"><PlatformStack ids={p.platforms} />{FORMAT_LABEL[p.format]}{jobs[0]?.startedAt && <span>· started {fmt.time(jobs[0].startedAt)}</span>}</div></div>
         <Badge tone={ready ? "ok" : "info"} dot className={cn(!ready && "publishing-stripe")}>{ready ? (finish.isSuccess || server ? "Published" : "Confirming") : "Publishing"}</Badge>
       </div>
@@ -301,7 +301,7 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
     <article className={cn("overflow-hidden rounded-lg border bg-surface", recon ? "border-[color-mix(in_srgb,var(--warn)_40%,var(--line))]" : "border-[color-mix(in_srgb,var(--danger)_35%,var(--line))]")} aria-label={p.title}>
       <div className={cn("flex items-center gap-3 px-4 py-3", recon ? "bg-warn-tint/60" : "bg-danger-tint/60")}>
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-        <img src={studioArt(p, products)} alt="" className="size-11 shrink-0 rounded-sm object-cover" />
+        <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-11 shrink-0 rounded-sm object-cover" />
         <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformIcon id={pid} />{name} · {FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</div></div>
         <StatusBadge status={retry.isPending ? "publishing" : p.status} />
       </div>

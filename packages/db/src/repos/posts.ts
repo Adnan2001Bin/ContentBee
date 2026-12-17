@@ -92,6 +92,17 @@ export async function setScore(s: ScopedTx, id: string, score: number | null): P
   await s.tx.update(posts).set({ score }).where(and(mine(s, id), isNull(posts.deletedAt)));
 }
 
+/** (A7) The engine's image: like the score, it doesn't count as an edit (no version bump), so an image that finishes
+ *  while someone edits the caption doesn't make their tab stale. */
+export async function setImage(s: ScopedTx, id: string, image: unknown): Promise<void> {
+  await s.tx.update(posts).set({ image }).where(and(mine(s, id), isNull(posts.deletedAt)));
+}
+
+/** The stand-in's drawn background (AI off): like the image, not an edit. */
+export async function setImageSeed(s: ScopedTx, id: string, imageSeed: number): Promise<void> {
+  await s.tx.update(posts).set({ imageSeed }).where(and(mine(s, id), isNull(posts.deletedAt)));
+}
+
 /** The post's platforms are its version rows: replaces them all, in order (position 0 = the first version). */
 export async function setVersions(s: ScopedTx, postId: string, versions: VersionInput[]): Promise<void> {
   await s.tx.delete(postVersions).where(and(eq(postVersions.workspaceId, s.workspaceId), eq(postVersions.postId, postId)));

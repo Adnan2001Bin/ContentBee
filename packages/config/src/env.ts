@@ -76,6 +76,22 @@ const EnvSchema = z.object({
    *  local worker never spends AI money on every seeded workspace unless asked). Run again always works. */
   AI_RESEARCH_AUTORUN: z.enum(["on", "off"]).optional(),
 
+  /** (A7) Background removal: photoroom (CUTOUT_API_KEY; a `sandbox_` key is free and watermarked), fake (tests and
+   *  dev, never production) or off (product photos are shown framed). Unset: photoroom when the key is set, else off. */
+  CUTOUT_PROVIDER: z.enum(["photoroom", "fake", "off"]).optional(),
+  CUTOUT_API_KEY: z.string().min(16, "must be the API key from the Photoroom dashboard").optional(),
+  /** The provider's price per cut-out in US dollars (recorded in ai_usage; a sandbox key records $0). */
+  CUTOUT_PRICE_USD: z.coerce.number().min(0).max(10).default(0.02),
+  /** (A7) Background scenes: library (our scene library, free; testing) or openai (AI-made empty scenes; production,
+   *  needs OPENAI_API_KEY). The library is always the fallback. */
+  SCENE_PROVIDER: z.enum(["library", "openai"]).default("library"),
+  AI_SCENE_MODEL: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").default("gpt-image-2"),
+  AI_SCENE_QUALITY: z.enum(["low", "medium", "high"]).default("medium"),
+  /** The price of one AI scene in US dollars (recorded in ai_usage; A10 measures the real one). */
+  AI_SCENE_PRICE_USD: z.coerce.number().min(0).max(10).default(0.04),
+  /** A folder of scene images with a scenes.json (added to the procedural scenes). */
+  SCENE_LIBRARY_DIR: z.string().min(1).optional(),
+
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -126,6 +142,14 @@ export type AiConfig = {
   researchMaxSearches: number;
   /** (A4 fix) Whether the worker runs the weekly research by itself (AI_RESEARCH_AUTORUN). */
   researchAutorun: boolean;
+  /** (A7) The image engine's services (keys never logged). Missing: the library and no cut-out service. */
+  images?: ImagesConfig;
+};
+
+export type ImagesConfig = {
+  cutout: { provider: "photoroom" | "fake" | "off"; apiKey?: string; priceUsd: number };
+  scene: { provider: "library" | "openai"; apiKey?: string; model: string; quality: "low" | "medium" | "high"; priceUsd: number };
+  libraryDir?: string;
 };
 
 export type TokenKey = { id: string; key: Buffer };
@@ -189,6 +213,15 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     throw new ConfigError(["AI_MODEL_WRITER and AI_MODEL_FAST: set both model ids when an AI provider is on (e.g. claude-haiku-5-5)"]);
   }
   if (e.NODE_ENV === "production" && provider === "fake") throw new ConfigError(["AI_PROVIDER: fake is refused when NODE_ENV=production"]);
+  const cutout = e.CUTOUT_PROVIDER ?? (e.CUTOUT_API_KEY ? "photoroom" : "off");
+  if (cutout === "photoroom" && !e.CUTOUT_API_KEY) throw new ConfigError(["CUTOUT_API_KEY: required when CUTOUT_PROVIDER=photoroom"]);
+  if (e.NODE_ENV === "production" && cutout === "fake") throw new ConfigError(["CUTOUT_PROVIDER: fake is refused when NODE_ENV=production"]);
+  if (e.SCENE_PROVIDER === "openai" && !e.OPENAI_API_KEY) throw new ConfigError(["OPENAI_API_KEY: required when SCENE_PROVIDER=openai"]);
+  const images: ImagesConfig = {
+    cutout: { provider: cutout, ...(cutout === "photoroom" ? { apiKey: e.CUTOUT_API_KEY } : {}), priceUsd: e.CUTOUT_PRICE_USD },
+    scene: { provider: e.SCENE_PROVIDER, ...(e.SCENE_PROVIDER === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}), model: e.AI_SCENE_MODEL, quality: e.AI_SCENE_QUALITY, priceUsd: e.AI_SCENE_PRICE_USD },
+    ...(e.SCENE_LIBRARY_DIR ? { libraryDir: e.SCENE_LIBRARY_DIR } : {}),
+  };
   const ai: AiConfig = {
     provider,
     ...(provider === "anthropic" ? { apiKey: e.ANTHROPIC_API_KEY } : provider === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}),
@@ -196,6 +229,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     caps: { monthlyUsd: e.AI_MONTHLY_CAP_USD, dailyUsd: e.AI_DAILY_CAP_USD, globalMonthlyUsd: e.AI_GLOBAL_MONTHLY_CAP_USD },
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
+    images,
   };
   return {
     env: e.NODE_ENV,

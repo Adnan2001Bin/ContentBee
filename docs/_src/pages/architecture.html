@@ -351,14 +351,15 @@
   <h3 style="margin-top:28px">B · Image engine</h3>
   <div class="diagram">
     <div class="flow">
-      <div class="st"><span class="k">1</span><b>Analyze photos</b><span>category, colors, style, background</span></div>
-      <div class="st"><span class="k">2</span><b>Concepts</b><span>promo, lifestyle, carousel, quote or tip card</span></div>
-      <div class="st"><span class="k">3</span><b>Compose</b><span>real product cut-out + generated scene / template</span></div>
-      <div class="st"><span class="k">4</span><b>Brand it</b><span>logo, colors, fonts, promo text, price</span></div>
-      <div class="st"><span class="k">5</span><b>Resize</b><span>1:1 · 4:5 · 9:16 · 16:9 · 2:3 per platform</span></div>
+      <div class="st"><span class="k">1</span><b>Cut out</b><span>a background-removal service gives the product's outline once per photo (kept with the photo)</span></div>
+      <div class="st"><span class="k">2</span><b>Scene</b><span>an empty background: from the scene library (season, business, mood, shape) or made by an image model</span></div>
+      <div class="st"><span class="k">3</span><b>Compose</b><span>the photo's own product pixels on the scene, contact shadow, light and colour match</span></div>
+      <div class="st"><span class="k">4</span><b>Brand it</b><span>logo, colors, the market's font, product name and price, never over the product</span></div>
+      <div class="st"><span class="k">5</span><b>Every shape</b><span>one image per ratio the post's platforms take, from the platform registry</span></div>
+      <div class="st"><span class="k">6</span><b>Check</b><span>code compares the product area with the photo, pixel by pixel</span></div>
     </div>
   </div>
-  <div class="callout warn"><b>Product fidelity rule:</b> real product photos are the reference and are composited, never redrawn. The AI may create backgrounds, scenes and layouts, but must not change the product's design, color, pattern or details. The quality gate compares the output with the original photo.</div>
+  <div class="callout warn"><b>Product fidelity rule:</b> real product photos are composited, never redrawn. The background-removal service only says where the product is; the product's pixels always come from the owner's photo, and no model ever draws the product. Code compares the product area of every image with the photo; if it doesn't match, the photo is shown framed instead. When a service, the budget or the check says no, the post still gets an image (the photo framed, a library scene, or a template card with the brand colours), and a short label says so.</div>
 
   <h3 style="margin-top:28px">C · Video engine</h3>
   <div class="diagram">

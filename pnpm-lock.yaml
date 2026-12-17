@@ -247,6 +247,9 @@ importers:
       '@contentbee/db':
         specifier: workspace:*
         version: link:../db
+      '@contentbee/media':
+        specifier: workspace:*
+        version: link:../media
       '@contentbee/shared':
         specifier: workspace:*
         version: link:../shared

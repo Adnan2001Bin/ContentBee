@@ -306,7 +306,8 @@ export const postRoutes = [
    *  when the AI is off, over budget or down). Stores the run and answers the post with its score and review. 20 s at most. */
   defineRoute({ id: "posts.review", area: "posts", method: "POST", path: "/v1/posts/:id/review", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "conflict", "rate_limited"], limit: { max: 30, window: "1 minute" } }),
   /** A new AI background (stand-in: the next one); the product itself never changes. */
-  defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", out: z.number().int(), errors: [...POST_GONE, "conflict"] }),
+  // (A7) The image engine runs as a job (202): the real client follows it, then reads the post (the mock answers at once).
+  defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", accepted: true, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 20, window: "1 minute" } }),
 ] as const;
 
 export const campaignRoutes = [

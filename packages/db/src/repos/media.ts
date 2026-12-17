@@ -1,6 +1,6 @@
 /* Media files (specs/backend/data-model.md §3.3): uploads, their derived copies (thumb, platform variants), product
    photos and the short-lived public links. Storage itself lives in @contentbee/media; this is only the rows. */
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { mediaAssets, mediaLinks, productMedia } from "../schema";
 import type { ScopedTx } from "../scope";
@@ -72,6 +72,8 @@ export function listReady(s: ScopedTx, opts: { kind?: string; limit?: number } =
         eq(mediaAssets.status, "ready"),
         isNull(mediaAssets.parentId),
         isNull(mediaAssets.deletedAt),
+        // (A7) the engine's images belong to their post (a new image replaces them), not to the library
+        ne(mediaAssets.source, "ai"),
         opts.kind ? eq(mediaAssets.kind, opts.kind) : undefined,
       ),
     )

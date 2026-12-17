@@ -133,7 +133,8 @@ describe("the chat's per-chat limit and texts", () => {
     expect(n).toBeLessThanOrEqual(CHAT_LIMITS.perHour);
   });
   it("texts come per interface language, English when a language has none", () => {
-    expect(chatTexts("en").newImageSoon).toMatch(/comes soon/);
+    // (A7) the new image is real now: the line says what was made, from the code's own label
+    expect(chatTexts("en").newImageMade({ kind: "framed", fallback: "no_cutout", scene: { provider: "library", id: "x", label: "x" } }, "90")).toMatch(/frame.*Quality 90/);
     expect(chatTexts("bn").help).toBe(chatTexts("en").help);
   });
 });

@@ -281,9 +281,16 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       await beforeActing();
       return editPost(deps, bot, ctx, chat, a.postId, a.change, a.language);
     case "new_image": {
-      // (A6) Honest until A7's image engine: nothing is faked.
-      const item = await posts.get(deps, ctx, a.postId);
-      return say({ text: t.newImageSoon, linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
+      // (A7) The image engine, through the same service as the app and the button; the preview carries the new image.
+      await beforeActing();
+      const made = await posts.newImageNow(deps, ctx, a.postId, "telegram");
+      const out = await inWs(deps, ws, async (p) => {
+        const post = await postsRepo.get(p.s, a.postId);
+        const line = made.image ? t.newImageMade(made.image, String(post?.score ?? "–")) : t.newImageLine(String(post?.score ?? "–"));
+        const o = await bot.preview(p, chat, a.postId, line, made.seed);
+        return o ? [o] : [];
+      });
+      return out;
     }
     case "create_post": {
       await beforeActing();

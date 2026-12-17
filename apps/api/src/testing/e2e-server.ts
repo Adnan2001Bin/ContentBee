@@ -68,7 +68,8 @@ async function main() {
   const workers = await startWorkers(publishing, bull, { tickMs: 2_000, reaperMs: 5_000, tokens: false });
   // AI (A1): FakeLlm, jobs run in the background as soon as they are queued, pages are never fetched (a fixed page).
   const aiCaps = { ...TEST_CAPS };
-  const ai = fakeAi({ db: db.db, clock, caps: aiCaps, events: liveEvents, notifier: bot, fetchPage: async (url) => ({ url, title: "Our shop", description: "", text: "Handmade clothes from local makers.\nFree delivery in town\nGift wrapping" }) });
+  // (A7) Images: the fake cut-out (a mask from the photo's border colour) and the scene library, in the test RustFS.
+  const ai = fakeAi({ db: db.db, clock, caps: aiCaps, events: liveEvents, notifier: bot, store, fetchPage: async (url) => ({ url, title: "Our shop", description: "", text: "Handmade clothes from local makers.\nFree delivery in town\nGift wrapping" }) });
   ai.memQueue.onAdd = (ref) => void runJob(ai, ref, { final: true }).catch(() => {});
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },

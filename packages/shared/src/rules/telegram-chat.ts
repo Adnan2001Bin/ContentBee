@@ -5,6 +5,7 @@
 import { languages } from "../markets/languages";
 import type { PostPlan } from "./strategy";
 import { planFallbackText } from "./strategy";
+import { imageLabel, type PostImage } from "./images";
 
 export type ChatTexts = {
   help: string;
@@ -19,7 +20,6 @@ export type ChatTexts = {
   yes: string;
   no: string;
   cancelled: string;
-  newImageSoon: string;
   openPost: string;
   created: (title: string, when: string, writing: boolean) => string;
   past: string;
@@ -60,6 +60,8 @@ export type ChatTexts = {
   editWaiting: string;
   editToast: string;
   newImageLine: (score: string) => string;
+  /** (A7) The engine's new image: what it is, honestly (code's label), and the post's quality. */
+  newImageMade: (img: Pick<PostImage, "kind" | "fallback" | "scene">, score: string) => string;
   newImageDone: string;
   videoInApp: string;
   videoLink: string;
@@ -123,7 +125,6 @@ const EN: ChatTexts = {
   yes: "✅ Yes, do it",
   no: "✖️ No",
   cancelled: "✖️ Cancelled. Nothing changed.",
-  newImageSoon: "Making new images with the AI comes soon. For now you can change the photo in the app.",
   openPost: "Open the post",
   created: (title, when, writing) =>
     writing ? `📝 Added “${title}” for ${when}. The AI is writing it now; it will wait as a draft in ContentBee for you to check and send for approval.` : `📝 Added “${title}” for ${when} as a draft with a simple caption. Check it in ContentBee and send it for approval.`,
@@ -145,7 +146,7 @@ const EN: ChatTexts = {
       .join("\n"),
   what: {
     edit_post: ({ change }) => `change it: “${change ?? ""}”`,
-    new_image: () => "look for a new image",
+    new_image: () => "make a new image (same product photo, new background)",
     change_time: ({ when }) => `move it to ${when ?? ""}`,
     explain: () => "say why it was planned",
   },
@@ -174,6 +175,7 @@ const EN: ChatTexts = {
   editWaiting: "✏️ Waiting for your change",
   editToast: "Type your change",
   newImageLine: (score) => `New image · same product, new background · Quality ${score}/100`,
+  newImageMade: (img, score) => `🖼 New image. ${imageLabel(img)} Quality ${score}/100`,
   newImageDone: "🖼 New image made",
   videoInApp: "Videos are edited in the app.",
   videoLink: "Open the video studio",

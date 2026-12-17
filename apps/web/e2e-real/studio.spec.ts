@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { OWNER, logIn, postIds } from "./helpers";
+import { EDITOR, OWNER, logIn, postIds, productPng } from "./helpers";
 
 /* B6 on the real API: the server's quality gate refuses a failing post, the fixes are saved and it is sent (the
    refused draft is kept, so sending again is not a conflict); the video studio saves edits and puts the video on the post. */
@@ -33,11 +33,46 @@ test("a new image and then a save is not a conflict", async ({ page }) => {
   await page.goto(`/app/studio/${ids["Behind the scenes: packing orders"]}`);
   await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Behind the scenes: packing orders");
   await page.getByRole("button", { name: "New image" }).click();
-  await expect(page.getByText("New background made")).toBeVisible();
+  // (A7) a post without a product gets a template card from the image engine
+  await expect(page.getByText(/New (background|card) made/)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("textbox", { name: "Caption" }).fill("Packing orders this morning.");
   await page.getByRole("button", { name: "Save" }).first().click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByText(/Someone else changed this post/)).toHaveCount(0);
+});
+
+test("(A7) New image: the product photo cut out and placed on a scene, its label and check, then the product left as it was", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, EDITOR);
+  await page.goto("/app/brand?tab=products");
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: productPng() });
+  await expect(sheet.getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Main photo/ })).toBeVisible({ timeout: 20_000 });
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(sheet).toBeHidden();
+
+  const ids = await postIds(page);
+  await page.goto(`/app/studio/${ids["New cotton tunic just landed"]}`);
+  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("New cotton tunic just landed");
+  await page.getByRole("button", { name: "New image" }).click();
+  await expect(page.getByText("New background made")).toBeVisible({ timeout: 30_000 });
+  const media = page.getByRole("region", { name: /Media$/ });
+  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and placed on a background from our library/);
+  await expect(media.getByText("Product untouched")).toBeVisible();
+  const img = media.getByRole("img", { name: "Breezy Cotton Tunic photo" });
+  await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(500);
+  // the image is kept after a reload
+  await page.reload();
+  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toBeVisible();
+
+  // leave the demo product as it was
+  await page.goto("/app/brand?tab=products");
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
+  await page.getByRole("dialog").getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Remove photo/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
 test("video studio: edits are saved, render, use the video", async ({ page }) => {

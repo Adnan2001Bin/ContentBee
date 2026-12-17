@@ -181,14 +181,19 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       expect(linkOf(t, "owner")).toMatch(/\/app\/analytics/);
     });
 
-    it("new image answers honestly (no fake image) and links to the post", async () => {
+    it("new image makes a real image through the image engine (A7) and sends the preview with code's honest label", async () => {
       const t = await team();
       await link(t, "owner");
       const p = await reviewPost(t);
       const before = await post(t, p.id);
       await say(t, "owner", "make a new image for it");
-      expect(lastText(t, "owner")).toMatch(/comes soon/);
-      expect((await post(t, p.id)).versions).toEqual(before.versions);
+      // no product on this post: a template card with the brand's colours, said so
+      expect(lastText(t, "owner")).toMatch(/New image\. A template card .*Quality/);
+      const after = await post(t, p.id);
+      expect(after.image).toMatchObject({ kind: "card", fallback: null });
+      expect(after.image!.renders.length).toBeGreaterThan(0);
+      expect(after.versions).toEqual(before.versions);
+      expect(await audits(t)).toContainEqual(expect.objectContaining({ via: "telegram", what: expect.stringMatching(/template card/) }));
     });
 
     it("create_post adds a draft-to-be from the topic, with the product and time asked for, and starts the writer", async () => {

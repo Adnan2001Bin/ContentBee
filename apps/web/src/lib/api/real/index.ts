@@ -387,13 +387,11 @@ const posts: Posts = {
   useOption: async (id, input) => seen(await wcall<ContentItem>("posts.useOption", { params: { id }, body: input })),
   /** (A3) The quality gate with the AI reviewer, on the saved post (the score doesn't count as an edit). */
   review: async (id) => seen(await wcall<ContentItem>("posts.review", { params: { id }, body: {} })),
-  /** The server saves the new image seed, which counts as one edit: the next save expects that version. If another tab
-   *  wrote in between, the server is further ahead and the save still gets its conflict. */
+  /** (A7) The image engine as a job (the AI off answers at once with the stand-in's next drawing). A new image isn't an
+   *  edit: the version stays, so an open editor's next save doesn't conflict. Gives the post with its new image. */
   newImage: async (id) => {
-    const seed = await wcall<number>("posts.newImage", { params: { id }, body: {} });
-    const v = postVersions.get(id);
-    if (v !== undefined) postVersions.set(id, v + 1);
-    return seed;
+    await followJob(await wcall<AiJobView>("posts.newImage", { params: { id }, body: {} }), "The image is still being made. Check the post again in a minute.");
+    return seen(await wcall<ContentItem>("posts.get", { params: { id } }));
   },
 };
 

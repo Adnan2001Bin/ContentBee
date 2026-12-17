@@ -29,6 +29,8 @@ import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { defaultRatio } from "@contentbee/shared/rules/studio";
+import { imageLabel } from "@contentbee/shared/rules/images";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
@@ -129,7 +131,7 @@ export function ApprovalsPage() {
                   ) : <span className="w-4 shrink-0" />}
                   <button type="button" onClick={() => setCur(p.id)} aria-current={current?.id === p.id ? "true" : undefined} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                    <img src={studioArt(p, products.data)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
+                    <img src={studioArt(p, products.data, 0, undefined, true)} alt="" className="size-12 shrink-0 rounded-sm object-cover" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{timePassed(p, fmt.nowWall) ? <span className="font-semibold text-danger-ink">Time passed</span> : fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
                       <span className="my-0.5 block truncate text-sm font-semibold">{p.title}</span>
@@ -163,6 +165,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const [reasons, setReasons] = useState<string[]>([]);
   const [lang, setLang] = useState<LanguageCode>(ws.languages.default);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
+  const [aiImage, setAiImage] = useState(p.image ?? null);
   const approveRef = useRef<HTMLButtonElement>(null);
   const i = list.findIndex((x) => x.id === p.id);
   const camp = campaigns.data?.find((c) => c.id === p.campaignId);
@@ -198,7 +201,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const optCurrent = p.versions?.[optPf]?.captions[lang] ?? p.captions[lang] ?? "";
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
-    onSuccess: (s) => { setSeed(s); onDone(); toast("New image made", { description: product ? "Same product, new background." : undefined, icon: <Sparkles className="size-4" /> }); },
+    onSuccess: (item) => { setSeed(item.imageSeed ?? 0); setAiImage(item.image ?? null); onDone(); toast("New image made", { description: item.image ? imageLabel(item.image) : product ? "Same product, new background." : undefined, icon: <Sparkles className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -215,7 +218,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   }, [canApprove, approve, p.status, list, i, onGo]);
 
   const capLangs = ws.languages.captions.filter((l) => p.captions[l]?.trim());
-  const art = studioArt({ ...p, imageSeed: seed }, products);
+  const art = (ratio?: string) => studioArt({ ...p, imageSeed: seed, image: aiImage }, products, 0, ratio);
 
   return (
     <Card pad="none" className="min-w-0" role="region" aria-label="Post details">
@@ -271,13 +274,14 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
                   </div>
                   {p.format !== "text" && (
                     // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
-                    <img src={art} alt="" className="w-full object-cover" style={{ aspectRatio: p.format === "reel" || p.format === "story" ? "9/14" : (m.media.image?.ratios ?? []).includes("4:5") ? "4/5" : "1/1" }} />
+                    <img src={art(p.versions?.[pid]?.ratio ?? defaultRatio(m))} alt="" className="w-full object-cover" style={{ aspectRatio: p.format === "reel" || p.format === "story" ? "9/14" : (m.media.image?.ratios ?? []).includes("4:5") ? "4/5" : "1/1" }} />
                   )}
                   <figcaption lang={lang} className="px-3 py-2.5 text-sm whitespace-pre-line">{cap}{tags.length > 0 && <span className="text-info-ink"> {tags.join(" ")}</span>}</figcaption>
                 </figure>
               );
             })}
           </div>
+          {aiImage && p.format !== "text" && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
           {optSet && optSet.options.length > 1 && canEdit && ["review", "draft", "approved", "scheduled"].includes(p.status) && (
             <details className="mt-3 rounded-md bg-sunken p-3.5">
               <summary className="cursor-pointer text-sm font-semibold">Other captions the AI wrote ({optSet.options.length})</summary>

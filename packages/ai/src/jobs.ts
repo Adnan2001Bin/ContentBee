@@ -4,7 +4,7 @@
    (idempotency key `kind:workspace:target:inputHash`). At most AI_PER_WORKSPACE run at once per workspace. */
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { aiRepo, withWorkspace, type AiRunRow } from "@contentbee/db";
+import { aiRepo, postsRepo, withWorkspace, type AiRunRow } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
 import { capMessage } from "@contentbee/shared/rules/ai";
 import { readWebsite } from "./agents/brain";
@@ -21,8 +21,12 @@ import { researchJob } from "./research-run";
 import { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
 import { fillRun, planWeekRun, proposeRun } from "./plan-run";
 import type { CampaignInput } from "@contentbee/shared/rules/posts";
+import { imageFormat } from "@contentbee/shared/rules/images";
+import type { Format } from "@contentbee/shared/platforms/types";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign";
+import { ImageError, makePostImage } from "./images";
+
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -82,7 +86,25 @@ const HANDLERS: Record<AiJobKind, Handler> = {
       throw e;
     });
     await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
+    // (A7) A post with an image format and no image yet gets one next (its own job, so captions never wait for it).
+    if (rt.images) await queueFirstImage(rt, { workspaceId: run.workspaceId, memberId: run.memberId }, postId, via ?? "ai").catch(() => {});
     return { output: out, model: out.model, provider: out.provider, promptVersion: CAPTION_PROMPT_VERSION };
+  },
+  // A7: the post's image in every ratio its platforms take (a simpler image when a service or the budget can't).
+  "image.generate": async (rt, run, progress) => {
+    const { postId, via, first } = run.input as { postId: string; via?: "ai" | "autopilot" | "telegram" | "web"; first?: boolean };
+    if (!rt.images) throw new AiError("invalid", "Image making is off.", { retryable: false });
+    if (first) {
+      // the first image only: a person's photo or a "New image" since it was queued wins
+      const skip = await withWorkspace(rt.db, run.workspaceId, async (s) => {
+        const r = await postsRepo.get(s, postId);
+        return !r || !!r.image || !!(await postsRepo.media(s, [postId])).get(postId)?.length;
+      });
+      if (skip) return { output: { postId, skipped: true }, provider: "none", model: "" };
+    }
+    const image = await makePostImage({ meter: rt.meter, images: rt.images, db: rt.db, clock: rt.clock }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id }, postId, { via: via ?? "web", progress });
+    await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
+    return { output: { postId, kind: image.kind, fallback: image.fallback, check: image.check.status, renders: image.renders.length, costMicros: image.costMicros }, provider: image.scene.provider, model: image.cutout?.provider ?? "" };
   },
   // A4: this week's research (the simple version stands in when the AI can't; that is still a finished job).
   "research.run": async (rt, run, progress) => {
@@ -107,9 +129,20 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   },
 };
 
+/** (A7) The first image of a post that has none: queued after its captions (owner photos and text posts need none). */
+export async function queueFirstImage(rt: AiRuntime, ref: { workspaceId: string; memberId: string | null }, postId: string, via: string): Promise<boolean> {
+  const need = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const r = await postsRepo.get(s, postId);
+    if (!r || r.image || !imageFormat(r.format as Format)) return false;
+    return !((await postsRepo.media(s, [postId])).get(postId)?.length);
+  });
+  if (need) await startJob(rt, ref, "image.generate", { postId, via, first: true }, postId);
+  return need;
+}
+
 /** The sentence a person reads when a job fails. */
 export function failureText(e: unknown): string {
-  if (e instanceof PageError || e instanceof PostTextError) return e.message;
+  if (e instanceof PageError || e instanceof PostTextError || e instanceof ImageError) return e.message;
   if (e instanceof AiError) {
     if (e.kind === "cap") return e.message || capMessage("month");
     if (e.kind === "refused") return "The AI couldn't use this. Fill in the answers yourself.";

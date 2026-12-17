@@ -195,12 +195,13 @@ export const studioPostApi = {
       addAudit(me().name, "web", `Picked another AI caption for “${p.title}”`);
       return p;
     }),
-  /** A new AI background for the image. The product itself is never changed. */
+  /** A new AI background for the image (the drawn stand-in steps through five). The product itself is never changed,
+   *  and it isn't an edit (no version bump), like the real image engine (A7). Returns the post. */
   newImage: (id: string) =>
     authWrite(() => {
       const p = findPost(id);
       p.imageSeed = ((p.imageSeed ?? 0) + 1) % 5;
-      return p.imageSeed;
+      return { ...p };
     }, "The image didn't generate. Try again in a moment."),
 };
 

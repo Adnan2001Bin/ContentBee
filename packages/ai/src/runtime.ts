@@ -19,6 +19,7 @@ import type { AiQueue } from "./queue";
 import type { Runner } from "./run";
 import type { AiTask, LlmProvider } from "./types";
 import { safePageFetcher, type PageFetcher } from "./web";
+import type { ImageEngine } from "./images";
 
 export type AiRuntime = Runner & {
   db: Db;
@@ -35,9 +36,11 @@ export type AiRuntime = Runner & {
   /** (A4 fix) Our own safe page reader for research's quote checks (whole page text, published date; $0, no paid
    *  tool): a web quote is VERIFIED only when found on the live page. Null: no page is opened (nothing verified). */
   checkPage: PageFetcher | null;
+  /** (A7) The image engine (cut-out and scene services, the library, storage); null: images keep the stand-in. */
+  images: ImageEngine | null;
 };
 
-export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null };
+export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null; images?: ImageEngine | null };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
@@ -78,6 +81,7 @@ export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): A
     search: deps.search ?? null,
     researchMaxSearches: deps.researchMaxSearches ?? 3,
     checkPage: deps.checkPage !== undefined ? deps.checkPage : safePageFetcher({ maxText: CHECK_PAGE_TEXT }),
+    images: deps.images ?? null,
   };
 }
 

@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "body": "segment.png",
+  "headers": {
+    "content-type": "image/png"
+  },
+  "recordedAt": "2026-12-17T09:36:58.782Z",
+  "sandbox": true
+}

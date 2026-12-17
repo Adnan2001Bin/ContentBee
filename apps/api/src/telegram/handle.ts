@@ -234,11 +234,12 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return { tone: "info", done: t.editWaiting, toast: t.editToast, out };
     }
     case "new_image": {
+      // (A7) The image engine, the same as the app's "Another image" (role checked fresh by the caller).
       const id = needPost();
-      const seed = await posts.newImage(deps, ctx, id);
+      const made = await posts.newImageNow(deps, ctx, id, "telegram");
       const out = await inWs(deps, ws, async (p) => {
         const post = await postsRepo.get(p.s, id);
-        const o = await bot.preview(p, chat, id, t.newImageLine(String(post?.score ?? "–")), seed);
+        const o = await bot.preview(p, chat, id, made.image ? t.newImageMade(made.image, String(post?.score ?? "–")) : t.newImageLine(String(post?.score ?? "–")), made.seed);
         return o ? [o] : [];
       });
       return { tone: "info", done: t.newImageDone, out };

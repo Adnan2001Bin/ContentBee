@@ -41,6 +41,7 @@ import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from 
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
+import { imageBadge, imageLabel, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
 import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
@@ -53,7 +54,10 @@ const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed">, products: ArtProduct[], slide = 0): string {
+/** The post's picture: (A7) the image engine's render for the shape (the first slide), else the drawn stand-in. */
+export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed" | "image">, products: ArtProduct[], slide = 0, ratio = "4:5", thumb = false): string {
+  const render = slide === 0 ? renderFor(p.image, ratio) : null;
+  if (render?.src) return (thumb && render.thumb) || render.src;
   const prod = p.productId ? products.find((x) => x.id === p.productId) : undefined;
   const seed = ((p.imageSeed ?? 0) + slide) % BGS.length;
   if (prod) return seed ? productArt(prod, { bg: BGS[seed] }) : productArt(prod);
@@ -119,6 +123,14 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   // Undo with no other change since puts the editor back to "saved" (Write again works again).
   const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; kind?: RewriteKind; simple?: string | null; clean?: number | null } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
+  // (A7) The image engine's image (renders per shape, how it was made, the product check)
+  const [aiImage, setAiImage] = useState<PostImage | null>(p.image ?? null);
+  // an image made in the background (the first image after "Write it", Telegram) arrives with the post's refresh
+  const [imageAt, setImageAt] = useState(p.image?.at ?? null);
+  if ((p.image?.at ?? null) !== imageAt && p.image && (!aiImage || p.image.at > aiImage.at)) {
+    setImageAt(p.image.at);
+    setAiImage(p.image);
+  }
   const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
   const [slide, setSlide] = useState(0);
   const [pvFmt, setPvFmt] = useState<PreviewFormat | null>(null);
@@ -148,7 +160,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts });
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage });
     return { pid, checks, score: review ? gateScore(checks, review) : qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];
@@ -235,7 +247,12 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const noWords = !included.some((pid) => versions[pid]?.captions[defLang]?.trim());
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
-    onSuccess: (s) => { setSeed(s); if (media.length) { setMedia([]); touch(); } toast("New background made", { description: product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> }); },
+    onSuccess: (item) => {
+      setSeed(item.imageSeed ?? 0);
+      setAiImage(item.image ?? null);
+      if (media.length) { setMedia([]); touch(); }
+      toast(item.image?.kind === "card" ? "New card made" : "New background made", { description: item.image ? imageLabel(item.image) : product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> });
+    },
     onError: (e) => toast.error(e.message),
   });
 
@@ -273,7 +290,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : p.format === "reel" && fmts.includes("reel") ? "reel" : p.format === "story" && fmts.includes("story") ? "story" : fmts[0];
   const slides = p.format === "carousel" ? 3 : 1;
   // An uploaded or picked photo replaces the AI image (on the first slide of a carousel).
-  const slideArt = (i: number) => (i === 0 && media[0]?.src) || studioArt({ ...p, imageSeed: seed }, products, i);
+  const slideArt = (i: number) => (i === 0 && media[0]?.src) || studioArt({ ...p, imageSeed: seed, image: aiImage }, products, i, v.ratio);
+  const badge = aiImage ? imageBadge(aiImage) : null;
   const art = slideArt(slide);
   const acct = accounts.data?.find((a) => a.platform === plat);
   const len = captionLength(cap, v.hashtags);
@@ -474,7 +492,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <div className="relative overflow-hidden rounded-md bg-sunken" style={{ aspectRatio: v.ratio.replace(":", "/") }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo */}
             <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
-            {media[0] && slide === 0 ? <Badge className="absolute top-2.5 left-2.5"><Upload aria-hidden />Your photo</Badge> : product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
+            {media[0] && slide === 0 ? <Badge className="absolute top-2.5 left-2.5"><Upload aria-hidden />Your photo</Badge>
+              : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"} className="absolute top-2.5 left-2.5">{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
+              : product && <Badge tone="ok" className="absolute top-2.5 left-2.5"><ShieldCheck aria-hidden />Product untouched</Badge>}
             {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
           </div>
           {slides > 1 && (
@@ -493,6 +513,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />Use the AI image</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
           </div>
+          {/* (A7) what the image is, and why a simpler version stands in: written by code */}
+          {aiImage && !media[0] && <p className="text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
           {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}
         </Card>
 

@@ -72,6 +72,8 @@ Rule (blueprint, decision `im-approach`): the real product photo is composited, 
 
 **Recommendation: A**, with D for tip, quote and price cards (no AI cost), and B wired as the second adapter if A7's tests show A's shadows look fake. Scene model alternatives behind the same interface: FLUX.2 [klein] ($0.014 first megapixel) or FLUX.2 [pro] ($0.03 first megapixel).
 
+**As built in A7 (2026-12-17):** A, with Photoroom as the cut-out service (mask only; the product stays the photo's pixels), scenes from our library for testing (free) and OpenAI image generation for production (`gpt-image-2`, empty scene only, `AI_SCENE_PRICE_USD` default $0.04 until A10 measures it), D for cards and as a fallback; no Gemini (DECISIONS 2026-12-17). Details: `ai/architecture.md` §21.
+
 ## 4. Video
 Blueprint (decision `vd-v1`, `tech-video`): template-based image-to-video from real product photos, vertical 9:16 export.
 

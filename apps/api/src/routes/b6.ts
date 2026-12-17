@@ -73,7 +73,8 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "posts.restore": (ctx, { params }) => posts.restore(d, ws(ctx), params.id),
     "posts.generateWeek": (ctx, { body }) => planning.generateWeek(d, ws(ctx), (body as In<typeof GenerateWeekInputSchema>).date).catch((e: unknown) => Promise.reject(aiHttpError(e))),
     "posts.rewrite": (ctx, { body }) => posts.rewrite(d, ws(ctx), body as In<typeof RewriteInputSchema>),
-    "posts.newImage": (ctx, { params }) => posts.newImage(d, ws(ctx), params.id),
+    // (A7) a job (202) the page follows; the AI being off answers with the stand-in as a finished job
+    "posts.newImage": (ctx, { params }) => posts.newImage(d, ws(ctx), params.id).catch((e: unknown) => Promise.reject(aiHttpError(e))),
     "posts.generate": async (ctx, { params, body }) => {
       try {
         return await posts.generate(d, ws(ctx), params.id, (body as In<typeof GenerateInputSchema> | undefined)?.brief);

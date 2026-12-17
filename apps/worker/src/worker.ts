@@ -4,7 +4,7 @@
    the source of truth; Redis only carries hand-offs, so losing Redis loses nothing (the tick hands queued jobs over
    again). Stop: running jobs finish (up to 90 s); a job cut off after that is picked up again through its lease. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, prewriteSweep, researchSweep, researchSweepOff, startAiWorker } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine, prewriteSweep, researchSweep, researchSweepOff, startAiWorker } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -48,7 +48,8 @@ export function startWorker(config: Config): WorkerHandle {
 
   // The AI jobs (A1): the `ai` queue, 4 at a time, at most 2 per workspace. Off when AI_PROVIDER is off.
   const aiQueue = new BullAiQueue({ connection });
-  const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot });
+  // (A7) The image engine runs image jobs here (cut-outs cached in storage next to their photos).
+  const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot, images: config.ai.images ? createImageEngine(config.ai.images, store) : null });
   let aiWorker: ReturnType<typeof startAiWorker> | null = null;
 
   let running: RunningWorkers | null = null;

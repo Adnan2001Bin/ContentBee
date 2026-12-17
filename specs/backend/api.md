@@ -128,7 +128,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.save(id, draft)` | `PUT /v1/posts/:id` (`If-Match`) | edit | versions per platform, captions per language, `media` as ready media ids; `ContentItem.version` is the counter the web client sends back |
 | `posts.submit(id, draft)` | `POST /v1/posts/:id/submit` | edit | runs the **shared quality gate** on the server; any failed check → `invalid` with the page's sentence and `fields.version` (the draft is saved even so, so the tab keeps editing without a stale `If-Match`); else `review`, or `scheduled` when every platform is on Autopilot and `autopilotDecision` passes within the daily cap |
 | `posts.rewrite({text,kind,productId,source,lang?,platform?})` | `POST /v1/posts/rewrite` | edit | answers `{text, fallback, capScope}` (`fallback` null when the AI wrote it); the text engine since A2 (checked, cached 24 h); the rule-based stand-in (`rules/studio.ts`) on any AI error or with AI off |
-| `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | stand-in picks the next background; usage counted |
+| `posts.newImage(id)` | `POST /v1/posts/:id/new-image` | edit | (A7) 202 `AiJob` → the image engine (`image.generate`); the client follows the job, then reads the post (`image`: renders per ratio, label facts, product check); AI off: the stand-in's next drawing as a finished job; not an edit (no version bump); 20/min |
 | `posts.qualityChecks(id)` | `GET /v1/posts/:id/quality` | any | latest `quality_runs` row; recomputed if the post changed |
 | `video.get(postId?)` | `GET /v1/posts/:id/video` | any | |
 | `video.make(postId, template)` | `POST /v1/posts/:id/video/make` | edit | |

@@ -3,7 +3,8 @@
    caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
-import { notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { mediaRepo, notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -160,7 +161,14 @@ export class Bot implements Notifier {
   async photoOf(s: ScopedTx, postId: string): Promise<{ photo?: Photo; mediaId?: string }> {
     if (!this.d.files) return {};
     const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
-    const img = media.find((m) => m.kind !== "video" && m.status === "ready");
+    let img = media.find((m) => m.kind !== "video" && m.status === "ready");
+    if (!img) {
+      // (A7) The engine's image: the render for the post's first platform version's ratio.
+      const post = await postsRepo.get(s, postId);
+      const render = post?.image ? renderFor(post.image as PostImage, post.versions[0]?.ratio || "4:5") : null;
+      const row = render ? await mediaRepo.get(s, render.mediaId) : null;
+      if (row && row.status === "ready") img = row;
+    }
     if (!img) return {};
     const bytes = await this.d.files.get(img.storageKey).catch(() => null);
     return bytes ? { photo: { bytes, mime: img.mime, name: img.name || "post.jpg" }, mediaId: img.id } : { mediaId: img.id };

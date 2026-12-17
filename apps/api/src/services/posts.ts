@@ -13,16 +13,17 @@ import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, insertIdeas, loadGate, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
+import type { PostImage } from "@contentbee/shared/rules/images";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type AuditVia, type ServiceDeps } from "./common";
-import { toImageRef } from "./media";
+import { fileUrl, toImageRef } from "./media";
 import { toProduct } from "./products";
 import { view } from "./workspace";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
@@ -102,8 +103,12 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(q?.review ? { review: q.review as PostReview } : {}),
     ...(r.giveaway ? { giveaway: r.giveaway as Giveaway } : {}),
     ...(r.plan ? { plan: r.plan as PostPlan } : {}),
+    ...(r.image ? { image: withSrc(r.workspaceId, r.image as PostImage) } : {}),
   };
 }
+
+/** (A7) The engine's renders with their file addresses (signed on request, like every photo). */
+const withSrc = (ws: string, img: PostImage): PostImage => ({ ...img, renders: img.renders.map((x) => ({ ...x, src: fileUrl(ws, x.mediaId), thumb: fileUrl(ws, x.mediaId, true) })) });
 
 export async function found(s: ScopedTx, id: string): Promise<PostRow> {
   const r = await postsRepo.get(s, id);
@@ -434,15 +439,52 @@ export function useOption(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, inpu
   });
 }
 
-/** A new AI background (the stand-in steps through five); the product itself is never changed. */
-export function newImage(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
+/** The stand-in (AI off): the next of five drawn backgrounds; the product itself is never changed. */
+function nextSeed(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<number> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const r = await found(s, id);
     if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new HttpError("conflict", refusal(r.status as PostStatus, "save"));
     const seed = ((r.imageSeed ?? 0) + 1) % 5;
-    await postsRepo.update(s, id, { imageSeed: seed });
+    await postsRepo.setImageSeed(s, id, seed);
     return seed;
   });
+}
+
+async function imageReady(deps: ServiceDeps, ctx: WorkspaceCtx, id: string) {
+  await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const r = await found(s, id);
+    if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new HttpError("conflict", refusal(r.status as PostStatus, "save"));
+    if (r.format === "text") throw new HttpError("invalid", "A text post has no image. Change the format to make one.", { format: "text" });
+  });
+}
+
+const imageHttp = (e: unknown) => (e instanceof ImageError ? new HttpError(e.code === "gone" ? "not_found" : e.code === "locked" ? "conflict" : "invalid", e.message) : e);
+
+/** (A7) "New image" / "Another image": the image engine as a job (202; the page follows it, then reads the post). With
+ *  the AI off the stand-in answers at once (the next drawn background) as an already finished job. */
+export async function newImage(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: "web" | "telegram" = "web"): Promise<JobView> {
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  if (!aiOn(deps) || !deps.ai.images) {
+    const seed = await nextSeed(deps, ctx, id);
+    return finishedJob({ db: deps.db, clock: deps.clock }, ref, "image.generate", { postId: id }, { postId: id, seed });
+  }
+  await imageReady(deps, ctx, id);
+  return startJob(deps.ai, ref, "image.generate", { postId: id, via }, id);
+}
+
+/** (A7) The same image engine, run now (Telegram: the update already runs on its own queue). Null when the AI is off
+ *  (the stand-in's seed moved instead). */
+export async function newImageNow(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: "web" | "telegram"): Promise<{ image: PostImage | null; seed: number | null }> {
+  if (!aiOn(deps) || !deps.ai.images) return { image: null, seed: await nextSeed(deps, ctx, id) };
+  await imageReady(deps, ctx, id);
+  const ai = deps.ai;
+  try {
+    const image = await makePostImage({ meter: ai.meter, images: ai.images!, db: deps.db, clock: deps.clock }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, id, { via });
+    await ai.events?.emit(ctx.workspaceId, { type: "post.updated", postId: id }).catch(() => {});
+    return { image, seed: null };
+  } catch (e) {
+    throw imageHttp(e);
+  }
 }
 
 /* ---------- approvals ---------- */

@@ -16,6 +16,7 @@ export const REDACT_PATHS = [
   "*.refreshToken",
   "*.apiKey",
   "*.*.apiKey",
+  "*.*.*.apiKey",
   "apiKey",
   'req.headers["x-api-key"]',
   "*.secret",

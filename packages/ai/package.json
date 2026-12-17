@@ -17,6 +17,7 @@
     "@anthropic-ai/sdk": "^1.21.0",
     "@contentbee/config": "workspace:*",
     "@contentbee/db": "workspace:*",
+    "@contentbee/media": "workspace:*",
     "@contentbee/shared": "workspace:*",
     "bullmq": "^6.7.14",
     "drizzle-orm": "^0.45.4",

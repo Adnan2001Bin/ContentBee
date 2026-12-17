@@ -1,0 +1,523 @@
+/* The image engine's pixel work (A7, specs/ai/architecture.md §21), with sharp. Pure functions over buffers: no
+   storage, no network, no AI. The AI layer (packages/ai/src/images.ts) decides what to make; this draws it.
+
+   The hard rule: the product's pixels are the real photo. A cut-out is the photo's own pixels with the background
+   removal service's mask as transparency (where the mask is fully opaque, the RGB is the photo's, untouched; only the
+   soft edge may use the service's cleaned edge colour). The composer pastes it on the scene unchanged (only scaled),
+   draws the shadow *under* it and every overlay *outside* it, and checks the result pixel by pixel. */
+import sharp, { type OverlayOptions, type Sharp } from "sharp";
+import { fitInBox, jpegLimits, overlaps, pixelVerdict, type Box, type ImageCheck, type Layout } from "@contentbee/shared/rules/images";
+
+export type Raw = { data: Buffer; width: number; height: number; channels: number };
+
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+
+async function rawOf(input: Buffer, channels: 3 | 4): Promise<Raw> {
+  const p = sharp(input, { failOn: "error" });
+  const { data, info } = await (channels === 4 ? p.ensureAlpha() : p.removeAlpha()).raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height, channels: info.channels };
+}
+
+/* =====================================================================================
+   Cut-outs
+   ===================================================================================== */
+
+/** The photo as the engine uses it: upright (stored photos already are), at most `maxEdge` on the long side, JPEG.
+ *  The cut-out service gets this exact file, so its mask lines up with these pixels. */
+export async function photoForCutout(photo: Buffer, maxEdge = 2048): Promise<{ jpeg: Buffer; width: number; height: number }> {
+  const { data, info } = await sharp(photo, { failOn: "error" }).rotate().resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer({ resolveWithObject: true });
+  return { jpeg: data, width: info.width, height: info.height };
+}
+
+export type Cutout = { png: Buffer; width: number; height: number; /** Share of the photo the product covers. */ coverage: number };
+
+/** A cut-out from the photo and a mask: the mask's alpha (or its grey level) becomes the transparency; fully opaque
+ *  pixels keep the photo's own RGB. `serviceRgb`: soft edge pixels may take the service's cleaned edge colour. The result
+ *  is cropped to the product (plus a small margin). Throws when the mask holds nothing usable. */
+export async function cutoutFromMask(photo: Buffer, mask: Buffer, o: { serviceRgb?: boolean } = {}): Promise<Cutout> {
+  const ph = await rawOf(photo, 3);
+  const mm = await sharp(mask, { failOn: "error" }).metadata();
+  const maskSharp = () => sharp(mask, { failOn: "error" }).resize(ph.width, ph.height, { fit: "fill" });
+  const alpha = await oneChannel(maskSharp(), mm.hasAlpha ? 3 : 0, ph.width * ph.height);
+  const edge = o.serviceRgb && mm.hasAlpha ? (await maskSharp().removeAlpha().raw().toBuffer()) : null;
+  const n = ph.width * ph.height;
+  keepConnected(alpha, ph.width, ph.height);
+  await closeHoles(alpha, ph.width, ph.height);
+  const rim = edge ? rimOf(alpha, ph.width, ph.height, 2) : null;
+  let minX = ph.width, minY = ph.height, maxX = -1, maxY = -1, solid = 0;
+  for (let i = 0; i < n; i++) {
+    if (alpha[i] > 8) {
+      const x = i % ph.width, y = (i / ph.width) | 0;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (alpha[i] >= 250) solid++;
+  }
+  const coverage = solid / n;
+  if (maxX < 0 || coverage < 0.004) throw new CutoutEmpty("The background removal found no product in this photo.");
+  const pad = Math.round(Math.max(ph.width, ph.height) * 0.01);
+  const x0 = Math.max(0, minX - pad), y0 = Math.max(0, minY - pad), x1 = Math.min(ph.width - 1, maxX + pad), y1 = Math.min(ph.height - 1, maxY + pad);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const out = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const si = (y + y0) * ph.width + (x + x0);
+      const di = (y * w + x) * 4;
+      const a = alpha[si];
+      // the service's cleaned colour only on the outer rim (old background showing through a soft edge); everywhere
+      // else, glass and shadows inside the product included, the photo's own pixels
+      const rgb = a < 250 && edge && rim![si] ? edge : ph.data;
+      out[di] = rgb[si * 3];
+      out[di + 1] = rgb[si * 3 + 1];
+      out[di + 2] = rgb[si * 3 + 2];
+      out[di + 3] = a;
+    }
+  }
+  const png = await sharp(out, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
+  return { png, width: w, height: h, coverage };
+}
+
+/** Drops see-through specks that don't touch the product: a sandbox watermark, dust, a stray reflection. Kept: every
+ *  solid pixel and the soft pixels joined to one (edges, glass, hair), by a flood fill. */
+function keepConnected(alpha: Buffer, w: number, h: number) {
+  const keep = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0, tail = 0;
+  for (let i = 0; i < w * h; i++) if (alpha[i] >= 250) { keep[i] = 1; queue[tail++] = i; }
+  while (head < tail) {
+    const i = queue[head++];
+    const x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+      if (j < 0 || j >= w * h || keep[j] || alpha[j] <= 8) continue;
+      keep[j] = 1;
+      queue[tail++] = j;
+    }
+  }
+  for (let i = 0; i < w * h; i++) if (!keep[i]) alpha[i] = 0;
+}
+
+/** Thin see-through marks inside the product (a sandbox watermark's letters, mask noise) become solid again: a
+ *  morphological closing of the solid area, applied only to pixels that are already partly opaque (real gaps, like
+ *  between a chain's links, stay open). */
+async function closeHoles(alpha: Buffer, w: number, h: number) {
+  const r = Math.max(4, Math.round(Math.max(w, h) * 0.008));
+  const solid = Buffer.alloc(w * h);
+  for (let i = 0; i < w * h; i++) solid[i] = alpha[i] >= 250 ? 255 : 0;
+  // (sharp's `erode` grows the light area and `dilate` shrinks it; two pipelines keep the order)
+  const grown = await oneChannel(sharp(solid, { raw: { width: w, height: h, channels: 1 } }).erode(r), 0, w * h);
+  const closed = await oneChannel(sharp(grown, { raw: { width: w, height: h, channels: 1 } }).dilate(r), 0, w * h);
+  for (let i = 0; i < w * h; i++) if (closed[i] > 127 && alpha[i] > 8 && alpha[i] < 250) alpha[i] = 255;
+}
+
+/** Pixels within `r` of a fully transparent one (the outer rim of the cut-out). */
+function rimOf(alpha: Buffer, w: number, h: number, r: number): Uint8Array {
+  const rim = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (alpha[y * w + x] > 8) continue;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const yy = y + dy, xx = x + dx;
+      if (yy >= 0 && yy < h && xx >= 0 && xx < w) rim[yy * w + xx] = 1;
+    }
+  }
+  return rim;
+}
+
+/** One channel of an image as one byte per pixel (read by the output's own stride: sharp may hand back sRGB). */
+async function oneChannel(img: Sharp, channel: number, pixels: number): Promise<Buffer> {
+  const { data, info } = await (channel === 3 ? img.ensureAlpha() : img).raw().toBuffer({ resolveWithObject: true });
+  const c = Math.min(channel, info.channels - 1);
+  const out = Buffer.alloc(pixels);
+  for (let i = 0; i < pixels; i++) out[i] = data[i * info.channels + c];
+  return out;
+}
+
+export class CutoutEmpty extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CutoutEmpty";
+  }
+}
+
+/** A mask without any service: pixels that differ clearly from the photo's border colour are the product. Used by the
+ *  fake cut-out in tests and the e2e server (good on plain studio photos, poor on busy ones; never in production). */
+export async function borderMask(photo: Buffer): Promise<Buffer> {
+  const r = await rawOf(photo, 3);
+  const { width: w, height: h, data } = r;
+  let sr = 0, sg = 0, sb = 0, k = 0;
+  const add = (i: number) => { sr += data[i * 3]; sg += data[i * 3 + 1]; sb += data[i * 3 + 2]; k++; };
+  for (let x = 0; x < w; x++) { add(x); add((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { add(y * w); add(y * w + w - 1); }
+  const bg = [sr / k, sg / k, sb / k];
+  const m = Buffer.alloc(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const d = Math.abs(data[i * 3] - bg[0]) + Math.abs(data[i * 3 + 1] - bg[1]) + Math.abs(data[i * 3 + 2] - bg[2]);
+    m[i] = d > 60 ? 255 : d > 36 ? Math.round(((d - 36) / 24) * 255) : 0;
+  }
+  // a slight blur, then hard again: removes specks and fills pin holes
+  // (sharp turns a blurred one-channel image into sRGB: take one channel back by the output's own stride)
+  const b = await sharp(m, { raw: { width: w, height: h, channels: 1 } }).blur(1.2).raw().toBuffer({ resolveWithObject: true });
+  const soft = Buffer.alloc(w * h);
+  for (let i = 0; i < soft.length; i++) {
+    const v = b.data[i * b.info.channels];
+    soft[i] = v > 200 ? 255 : v < 40 ? 0 : v;
+  }
+  return sharp(soft, { raw: { width: w, height: h, channels: 1 } }).toColourspace("b-w").png().toBuffer();
+}
+
+/* =====================================================================================
+   Library scenes (procedural): gradients, soft studio sweeps, simple surfaces with light
+   ===================================================================================== */
+
+export type SceneDraw = {
+  kind: "sweep" | "surface" | "gradient" | "spot";
+  /** Wall colours, top to the horizon. */
+  wall: [string, string];
+  /** Floor colours, horizon to the bottom. */
+  floor: [string, string];
+  /** Where the light comes from (shares of the width and height) and how strong (0–1). */
+  light: { x: number; y: number; strength: number };
+  /** Share of the height where the floor starts. */
+  horizon: number;
+  /** Film grain 0–1 (a touch of texture so flat colour doesn't look digital). */
+  grain: number;
+};
+
+/** Draws a scene at an exact size (so every ratio gets its own composition, not a crop). Deterministic. */
+export async function drawScene(d: SceneDraw, width: number, height: number): Promise<Buffer> {
+  const hy = Math.round(height * d.horizon);
+  const lx = Math.round(width * d.light.x), ly = Math.round(height * d.light.y);
+  const r = Math.round(Math.max(width, height) * 0.85);
+  const band = d.kind === "sweep" ? Math.round(height * 0.12) : d.kind === "gradient" ? height : 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+<defs>
+  <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.wall[0]}"/><stop offset="1" stop-color="${d.wall[1]}"/></linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.floor[0]}"/><stop offset="1" stop-color="${d.floor[1]}"/></linearGradient>
+  <linearGradient id="blend" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.wall[1]}" stop-opacity="0"/><stop offset="0.5" stop-color="${d.floor[0]}" stop-opacity="0.7"/><stop offset="1" stop-color="${d.floor[0]}" stop-opacity="1"/></linearGradient>
+  <radialGradient id="light" cx="${lx}" cy="${ly}" r="${r}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity="${clamp(d.light.strength, 0, 1) * 0.55}"/><stop offset="0.6" stop-color="#ffffff" stop-opacity="${clamp(d.light.strength, 0, 1) * 0.12}"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+  <radialGradient id="vig" cx="${width / 2}" cy="${height / 2}" r="${Math.round(Math.hypot(width, height) * 0.62)}" gradientUnits="userSpaceOnUse"><stop offset="0.55" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.22"/></radialGradient>
+  <radialGradient id="pool" cx="${width / 2}" cy="${Math.round(hy + (height - hy) * 0.45)}" r="${Math.round(width * 0.5)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity="${d.kind === "spot" ? 0.35 : 0.12}"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="${width}" height="${height}" fill="url(#wall)"/>
+${d.kind === "gradient" ? "" : `<rect y="${hy}" width="${width}" height="${height - hy}" fill="url(#floor)"/>`}
+${d.kind === "sweep" ? `<rect y="${hy - band}" width="${width}" height="${band * 2}" fill="url(#blend)"/>` : ""}
+${d.kind === "surface" ? `<rect y="${hy}" width="${width}" height="${Math.max(2, Math.round(height * 0.004))}" fill="#ffffff" fill-opacity="0.35"/><rect y="${hy + Math.max(2, Math.round(height * 0.004))}" width="${width}" height="${Math.round(height * 0.02)}" fill="#000000" fill-opacity="0.06"/>` : ""}
+<rect width="${width}" height="${height}" fill="url(#pool)"/>
+<rect width="${width}" height="${height}" fill="url(#light)"/>
+<rect width="${width}" height="${height}" fill="url(#vig)"/>
+</svg>`;
+  const base = sharp(Buffer.from(svg)).removeAlpha();
+  if (d.grain <= 0) return base.png().toBuffer();
+  const noise = await sharp({ create: { width, height, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 40 } } }).greyscale().raw().toBuffer();
+  const g = Buffer.alloc(width * height * 4);
+  const a = Math.round(clamp(d.grain, 0, 1) * 28);
+  for (let i = 0; i < width * height; i++) {
+    g[i * 4] = g[i * 4 + 1] = g[i * 4 + 2] = noise[i];
+    g[i * 4 + 3] = a;
+  }
+  return base.composite([{ input: g, raw: { width, height, channels: 4 }, blend: "soft-light" }]).png().toBuffer();
+}
+
+/** A scene from any image (a library file or an AI scene): cover-cropped to the size. */
+export async function fitScene(scene: Buffer, width: number, height: number): Promise<Buffer> {
+  return sharp(scene, { failOn: "error" }).resize(width, height, { fit: "cover", position: "centre" }).removeAlpha().png().toBuffer();
+}
+
+/* =====================================================================================
+   Overlays: logo, headline, price (exact, from the brand kit; never drawn by a model)
+   ===================================================================================== */
+
+export type TextStyle = { font: string; rtl?: boolean };
+export type Overlays = {
+  headline?: { text: string; style: TextStyle } | null;
+  price?: { text: string; style: TextStyle; color: string } | null;
+  logo?: { png: Buffer } | { initials: string; color: string; style: TextStyle } | null;
+};
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function rgbOf(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const n = m ? parseInt(m[1], 16) : 0x333333;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const lum = ([r, g, b]: [number, number, number]) => {
+  const f = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+export const contrast = (a: [number, number, number], b: [number, number, number]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+/** The mean colour of a region of a raw RGB image. */
+function meanColour(img: Raw, box: Box): [number, number, number] {
+  let r = 0, g = 0, b = 0, k = 0;
+  const x1 = Math.min(img.width, box.x + box.w), y1 = Math.min(img.height, box.y + box.h);
+  for (let y = Math.max(0, box.y); y < y1; y += 2) for (let x = Math.max(0, box.x); x < x1; x += 2) {
+    const i = (y * img.width + x) * img.channels;
+    r += img.data[i]; g += img.data[i + 1]; b += img.data[i + 2]; k++;
+  }
+  return k ? [r / k, g / k, b / k] : [255, 255, 255];
+}
+
+/** Text fitted into a box (Pango shapes every script; right-to-left text is aligned right). */
+async function textImage(text: string, box: Box, style: TextStyle, colour: string, weight = "Bold"): Promise<{ png: Buffer; width: number; height: number }> {
+  const { data, info } = await sharp({
+    text: { text: `<span foreground="${colour}">${esc(text)}</span>`, font: `${style.font} ${weight}`, width: Math.max(8, box.w), height: Math.max(8, box.h), align: style.rtl ? "right" : "left", rgba: true, wrap: "word" },
+  }).png().toBuffer({ resolveWithObject: true });
+  return { png: data, width: info.width, height: info.height };
+}
+
+type Layer = OverlayOptions;
+export type OverlayReport = { boxes: Box[]; minContrast: number | null };
+
+/** Draws the overlays for a layout on a base image (raw RGB, used to pick text colours that read). Returns the layers
+ *  and where they went (code checks none touches the product). */
+async function overlayLayers(base: Raw, layout: Layout, o: Overlays, brand: string): Promise<{ layers: Layer[]; report: OverlayReport }> {
+  const layers: Layer[] = [];
+  const boxes: Box[] = [];
+  let minContrast: number | null = null;
+  const note = (c: number) => { minContrast = minContrast == null ? c : Math.min(minContrast, c); };
+  if (o.logo && layout.logo) {
+    const b = layout.logo;
+    let png: Buffer;
+    if ("png" in o.logo) png = await sharp(o.logo.png).resize(b.w, b.h, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+    else {
+      const [r, g, bl] = rgbOf(o.logo.color);
+      const ink = contrast([r, g, bl], [255, 255, 255]) >= contrast([r, g, bl], [20, 20, 20]) ? "#ffffff" : "#141414";
+      const circle = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${b.w}" height="${b.h}"><circle cx="${b.w / 2}" cy="${b.h / 2}" r="${Math.min(b.w, b.h) / 2}" fill="${o.logo.color}"/></svg>`)).png().toBuffer();
+      const t = await textImage(o.logo.initials.slice(0, 3), { x: 0, y: 0, w: Math.round(b.w * 0.62), h: Math.round(b.h * 0.42) }, o.logo.style, ink);
+      png = await sharp(circle).composite([{ input: t.png, left: Math.round((b.w - t.width) / 2), top: Math.round((b.h - t.height) / 2) }]).png().toBuffer();
+    }
+    layers.push({ input: png, left: b.x, top: b.y });
+    boxes.push(b);
+  }
+  if (o.headline?.text.trim() && layout.headline) {
+    const b = layout.headline;
+    const bg = meanColour(base, b);
+    const dark = contrast(bg, [20, 20, 20]) >= contrast(bg, [255, 255, 255]);
+    const ink = dark ? "#141414" : "#ffffff";
+    const t = await textImage(o.headline.text.trim(), b, o.headline.style, ink);
+    const c = contrast(bg, dark ? [20, 20, 20] : [255, 255, 255]);
+    const left = o.headline.style.rtl ? b.x + b.w - t.width : b.x;
+    if (c < 4.5) {
+      // a soft panel behind the words so they read on a busy scene
+      const pw = t.width + 24, ph = t.height + 16;
+      const panel = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}"><rect width="${pw}" height="${ph}" rx="${Math.round(ph / 4)}" fill="${dark ? "#ffffff" : "#000000"}" fill-opacity="0.55"/></svg>`);
+      layers.push({ input: panel, left: Math.max(0, left - 12), top: Math.max(0, b.y - 8) });
+      boxes.push({ x: Math.max(0, left - 12), y: Math.max(0, b.y - 8), w: pw, h: ph });
+      note(Math.max(c, 4.5));
+    } else note(c);
+    layers.push({ input: t.png, left, top: b.y });
+    boxes.push({ x: left, y: b.y, w: t.width, h: t.height });
+  }
+  if (o.price?.text.trim() && layout.price) {
+    const b = layout.price;
+    const fill = o.price.color || brand;
+    const [r, g, bl] = rgbOf(fill);
+    const ink = contrast([r, g, bl], [255, 255, 255]) >= contrast([r, g, bl], [20, 20, 20]) ? "#ffffff" : "#141414";
+    note(contrast([r, g, bl], ink === "#ffffff" ? [255, 255, 255] : [20, 20, 20]));
+    const t = await textImage(o.price.text.trim(), { x: 0, y: 0, w: Math.round(b.w * 0.5), h: Math.round(b.h * 0.62) }, o.price.style, ink);
+    const pw = t.width + Math.round(b.h * 0.7), ph = Math.min(b.h, t.height + Math.round(b.h * 0.36));
+    const pill = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}"><rect width="${pw}" height="${ph}" rx="${Math.round(ph / 2)}" fill="${fill}"/></svg>`);
+    const pillPng = await sharp(pill).composite([{ input: t.png, left: Math.round((pw - t.width) / 2), top: Math.round((ph - t.height) / 2) }]).png().toBuffer();
+    const left = o.price.style.rtl ? b.x + b.w - pw : b.x;
+    const top = b.y + Math.round((b.h - ph) / 2);
+    layers.push({ input: pillPng, left, top });
+    boxes.push({ x: left, y: top, w: pw, h: ph });
+  }
+  return { layers, report: { boxes, minContrast } };
+}
+
+/* =====================================================================================
+   Composition
+   ===================================================================================== */
+
+/** What the composer placed: the encoded image, where the product is, and the product's own pixels at that size (the
+ *  reference for the check). */
+export type Composed = {
+  jpeg: Buffer;
+  width: number;
+  height: number;
+  product: Box | null;
+  reference: Raw | null;
+  /** Before encoding, the product's opaque pixels equal the reference exactly (true) or not. */
+  exact: boolean;
+  overlays: OverlayReport;
+};
+
+/** Puts the overlay layers' boxes against the product: any overlap is our bug, and the image must not be used. */
+function assertClear(product: Box | null, boxes: Box[]) {
+  if (product && boxes.some((b) => overlaps(b, product))) throw new Error("An overlay touches the product area.");
+}
+
+/** One soft shadow shape from the product's alpha, drawn into a full-size layer (clipped at the edges). */
+async function shadowLayer(alpha: Raw, canvasW: number, canvasH: number, at: { x: number; y: number; w: number; h: number }, blur: number, opacity: number): Promise<Layer> {
+  const sw = Math.max(2, Math.round(at.w)), sh = Math.max(2, Math.round(at.h));
+  const pad = Math.ceil(blur * 3);
+  const { data, info } = await sharp(alpha.data, { raw: { width: alpha.width, height: alpha.height, channels: 1 } })
+    .resize(sw, sh, { fit: "fill" })
+    .extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 1 } })
+    .blur(Math.max(0.3, blur))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const out = Buffer.alloc(canvasW * canvasH * 4);
+  const ox = Math.round(at.x) - pad, oy = Math.round(at.y) - pad;
+  for (let y = 0; y < info.height; y++) {
+    const cy = oy + y;
+    if (cy < 0 || cy >= canvasH) continue;
+    for (let x = 0; x < info.width; x++) {
+      const cx = ox + x;
+      if (cx < 0 || cx >= canvasW) continue;
+      out[(cy * canvasW + cx) * 4 + 3] = Math.round(data[(y * info.width + x) * info.channels] * opacity);
+    }
+  }
+  return { input: out, raw: { width: canvasW, height: canvasH, channels: 4 } };
+}
+
+/** Light and colour match: the scene (never the product) takes a faint wash of the product's own average colour, and its
+ *  brightness moves a little toward the product's, so the two read as one photo. */
+async function matchScene(scene: Buffer, cut: Raw, width: number, height: number): Promise<Buffer> {
+  let r = 0, g = 0, b = 0, k = 0;
+  for (let i = 0; i < cut.width * cut.height; i += 3) {
+    if (cut.data[i * 4 + 3] < 250) continue;
+    r += cut.data[i * 4]; g += cut.data[i * 4 + 1]; b += cut.data[i * 4 + 2]; k++;
+  }
+  if (!k) return scene;
+  const mean: [number, number, number] = [r / k, g / k, b / k];
+  const sceneRaw = await rawOf(scene, 3);
+  const sm = meanColour(sceneRaw, { x: 0, y: 0, w: width, h: height });
+  const pl = (mean[0] + mean[1] + mean[2]) / 3, sl = (sm[0] + sm[1] + sm[2]) / 3;
+  // at most ±8% brightness: a dark product keeps a bright scene bright enough, a light one keeps it from glaring
+  const brightness = clamp(1 + ((pl - sl) / 255) * 0.15, 0.92, 1.08);
+  const wash = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="rgb(${mean.map((c) => Math.round(c)).join(",")})" fill-opacity="0.07"/></svg>`);
+  return sharp(scene).modulate({ brightness }).composite([{ input: wash, blend: "soft-light" }]).removeAlpha().png().toBuffer();
+}
+
+const ENCODE = { quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true } as const;
+
+/** The product cut-out on a scene with a contact shadow, light match and the brand overlays. */
+export async function composeScene(o: { scene: Buffer; width: number; height: number; cutout: Buffer; layout: Layout; overlays: Overlays; brand: string; lightX?: number }): Promise<Composed> {
+  const { width, height, layout } = o;
+  const cutMeta = await sharp(o.cutout).metadata();
+  const placed = fitInBox(cutMeta.width!, cutMeta.height!, layout.product, 2.5);
+  const reference = await rawOf(await sharp(o.cutout).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer(), 4);
+  const alpha: Raw = { data: Buffer.alloc(placed.w * placed.h), width: placed.w, height: placed.h, channels: 1 };
+  for (let i = 0; i < placed.w * placed.h; i++) alpha.data[i] = reference.data[i * 4 + 3];
+  const scene = await matchScene(await fitScene(o.scene, width, height), reference, width, height);
+  const lightX = o.lightX ?? 0.3;
+  // contact shadow: the product's footprint squashed flat and dark right under it; cast shadow: longer, softer, away from the light
+  const contactH = Math.max(4, placed.h * 0.07);
+  const contact = await shadowLayer(alpha, width, height, { x: placed.x + placed.w * 0.04, y: placed.y + placed.h - contactH * 0.55, w: placed.w * 0.92, h: contactH }, Math.max(1.5, placed.w * 0.018), 0.55);
+  const castH = Math.max(6, placed.h * 0.22);
+  const cast = await shadowLayer(alpha, width, height, { x: placed.x + (0.5 - lightX) * placed.w * 0.35, y: placed.y + placed.h - castH * 0.7, w: placed.w * 1.04, h: castH }, Math.max(3, placed.w * 0.05), 0.22);
+  const sceneRaw = await rawOf(scene, 3);
+  const { layers, report } = await overlayLayers(sceneRaw, layout, o.overlays, o.brand);
+  assertClear(placed, report.boxes);
+  const product: Layer = { input: reference.data, raw: { width: placed.w, height: placed.h, channels: 4 }, left: placed.x, top: placed.y };
+  const flat = await sharp(scene).composite([cast, contact, product, ...layers]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const final: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
+  const exact = sameOpaque(final, reference, placed).max === 0;
+  const jpeg = await sharp(final.data, { raw: { width, height, channels: 3 } }).jpeg(ENCODE).toBuffer();
+  return { jpeg, width, height, product: placed, reference, exact, overlays: report };
+}
+
+/** No cut-out: the original photo, whole, in a white frame with a soft shadow on a scene. The photo's pixels inside
+ *  the frame are untouched (only scaled). */
+export async function composeFramed(o: { scene: Buffer; width: number; height: number; photo: Buffer; layout: Layout; overlays: Overlays; brand: string }): Promise<Composed> {
+  const { width, height, layout } = o;
+  const meta = await sharp(o.photo).metadata();
+  const border = Math.round(Math.min(width, height) * 0.018);
+  const inner: Box = { x: layout.product.x + border, y: layout.product.y + border, w: layout.product.w - 2 * border, h: layout.product.h - 2 * border };
+  const placed = fitInBox(meta.width!, meta.height!, inner, 2.5);
+  const reference = await rawOf(await sharp(o.photo).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).ensureAlpha().png().toBuffer(), 4);
+  const frame: Box = { x: placed.x - border, y: placed.y - border, w: placed.w + 2 * border, h: placed.h + 2 * border };
+  const card = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${frame.w}" height="${frame.h}"><rect width="${frame.w}" height="${frame.h}" rx="${Math.round(border * 0.6)}" fill="#ffffff"/></svg>`);
+  const fa: Raw = { data: Buffer.alloc(frame.w * frame.h, 255), width: frame.w, height: frame.h, channels: 1 };
+  const scene = await fitScene(o.scene, width, height);
+  const shadow = await shadowLayer(fa, width, height, { x: frame.x + frame.w * 0.02, y: frame.y + frame.h * 0.03, w: frame.w, h: frame.h }, Math.max(4, frame.w * 0.03), 0.28);
+  const sceneRaw = await rawOf(scene, 3);
+  const { layers, report } = await overlayLayers(sceneRaw, layout, o.overlays, o.brand);
+  assertClear(frame, report.boxes);
+  const flat = await sharp(scene)
+    .composite([shadow, { input: card, left: frame.x, top: frame.y }, { input: reference.data, raw: { width: placed.w, height: placed.h, channels: 4 }, left: placed.x, top: placed.y }, ...layers])
+    .removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const final: Raw = { data: flat.data, width, height, channels: flat.info.channels };
+  const exact = sameOpaque(final, reference, placed).max === 0;
+  const jpeg = await sharp(final.data, { raw: { width, height, channels: 3 } }).jpeg(ENCODE).toBuffer();
+  return { jpeg, width, height, product: placed, reference, exact, overlays: report };
+}
+
+/** A template card (tips, quotes, price, no product photo): the brand's colours, the words, the logo. No AI. */
+export async function composeCard(o: { width: number; height: number; colors: string[]; layout: Layout; overlays: Overlays; brand: string; scene?: Buffer | null }): Promise<Composed> {
+  const { width, height } = o;
+  const [c1, c2] = [o.colors[0] ?? "#3d5a80", o.colors[1] ?? o.colors[0] ?? "#98c1d9"];
+  const bg = o.scene ? await fitScene(o.scene, width, height)
+    : await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#g)"/></svg>`)).removeAlpha().png().toBuffer();
+  // on a card the headline takes the product's place: big, in the middle
+  const layout: Layout = { ...o.layout, headline: o.overlays.headline ? { x: o.layout.product.x, y: o.layout.product.y + Math.round(o.layout.product.h * 0.2), w: o.layout.product.w, h: Math.round(o.layout.product.h * 0.5) } : null };
+  const baseRaw = await rawOf(bg, 3);
+  const { layers, report } = await overlayLayers(baseRaw, layout, o.overlays, o.brand);
+  const flat = await sharp(bg).composite(layers).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const jpeg = await sharp(flat.data, { raw: { width, height, channels: 3 } }).jpeg(ENCODE).toBuffer();
+  return { jpeg, width, height, product: null, reference: null, exact: true, overlays: report };
+}
+
+/* =====================================================================================
+   The product-pixel check
+   ===================================================================================== */
+
+/** Differences of the product's fully opaque pixels (eroded by `erode` px, so JPEG ringing at the edge doesn't count)
+ *  between an image and the reference placed at `box`: the per-pixel largest channel difference. */
+function sameOpaque(img: Raw, ref: Raw, box: Box, erode = 0): { mean: number; p99: number; max: number; pixels: number } {
+  const hist = new Uint32Array(256);
+  let sum = 0, n = 0, max = 0;
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < ref.width && y < ref.height && ref.data[(y * ref.width + x) * 4 + 3] === 255;
+  for (let y = 0; y < ref.height; y++) {
+    for (let x = 0; x < ref.width; x++) {
+      if (!solid(x, y)) continue;
+      if (erode && !(solid(x - erode, y) && solid(x + erode, y) && solid(x, y - erode) && solid(x, y + erode))) continue;
+      const ix = box.x + x, iy = box.y + y;
+      if (ix < 0 || iy < 0 || ix >= img.width || iy >= img.height) continue;
+      const ri = (y * ref.width + x) * 4, ii = (iy * img.width + ix) * img.channels;
+      const d = Math.max(Math.abs(img.data[ii] - ref.data[ri]), Math.abs(img.data[ii + 1] - ref.data[ri + 1]), Math.abs(img.data[ii + 2] - ref.data[ri + 2]));
+      hist[d]++;
+      sum += d;
+      n++;
+      if (d > max) max = d;
+    }
+  }
+  let acc = 0, p99 = 0;
+  for (let d = 0; d < 256; d++) {
+    acc += hist[d];
+    if (acc >= n * 0.99) { p99 = d; break; }
+  }
+  return { mean: n ? sum / n : 0, p99, max, pixels: n };
+}
+
+/** The check on the encoded image: decode it and compare the product area with the photo's own pixels. */
+export async function checkProduct(c: Pick<Composed, "jpeg" | "product" | "reference" | "exact">): Promise<ImageCheck> {
+  if (!c.product || !c.reference) return pixelVerdict({ mean: 0, p99: 0, pixels: 0 });
+  if (!c.exact) return { ...pixelVerdict({ mean: 255, p99: 255, pixels: 1 }), note: "Something was drawn over the product." };
+  const img = await rawOf(c.jpeg, 3);
+  // A finely textured product (jewellery, leaves, knit) loses more to JPEG than a smooth one: the limits grow with what
+  // JPEG alone does to this product (the cut-out encoded by itself the same way), never below the base limits.
+  const ref = c.reference;
+  const alone = await rawOf(await sharp(ref.data, { raw: { width: ref.width, height: ref.height, channels: 4 } }).flatten({ background: "#808080" }).jpeg(ENCODE).toBuffer(), 3);
+  const base = sameOpaque(alone, ref, { x: 0, y: 0, w: ref.width, h: ref.height }, 2);
+  return pixelVerdict(sameOpaque(img, ref, c.product, 2), jpegLimits(base));
+}
+
+/** For tests and the contact sheet: a grid of images with captions. */
+export async function contactSheet(items: { image: Buffer; caption: string }[], o: { cell?: number; columns?: number } = {}): Promise<Buffer> {
+  const cell = o.cell ?? 360, cols = o.columns ?? 4, capH = 56;
+  const rows = Math.ceil(items.length / cols);
+  const W = cols * cell, H = rows * (cell + capH);
+  const layers: Layer[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const x = (i % cols) * cell, y = Math.floor(i / cols) * (cell + capH);
+    layers.push({ input: await sharp(items[i].image).resize(cell - 8, cell - 8, { fit: "contain", background: "#f3f3f3" }).png().toBuffer(), left: x + 4, top: y + 4 });
+    const t = await sharp({ text: { text: esc(items[i].caption), font: "sans 11", width: cell - 12, height: capH - 6, rgba: true } }).png().toBuffer();
+    layers.push({ input: t, left: x + 6, top: y + cell + 2 });
+  }
+  return sharp({ create: { width: W, height: H, channels: 3, background: "#ffffff" } }).composite(layers).jpeg({ quality: 88 }).toBuffer();
+}

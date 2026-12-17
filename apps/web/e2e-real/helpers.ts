@@ -49,7 +49,16 @@ export async function postIds(page: Page): Promise<Record<string, string>> {
 }
 
 /** A solid-colour PNG (photos for upload tests; the e2e server's AI is FakeLlm). */
-export function solidPng(w: number, h: number, [r, g, b]: [number, number, number]): Buffer {
+export function solidPng(w: number, h: number, rgb: [number, number, number]): Buffer {
+  return pixelPng(w, h, () => rgb);
+}
+
+/** (A7) A studio-style product photo: a coloured block (the product) on a light background. */
+export function productPng(w = 300, h = 400, color: [number, number, number] = [176, 40, 56]): Buffer {
+  return pixelPng(w, h, (x, y) => (x > w * 0.3 && x < w * 0.7 && y > h * 0.2 && y < h * 0.85 ? color : [241, 240, 238]));
+}
+
+function pixelPng(w: number, h: number, at: (x: number, y: number) => [number, number, number]): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const len = Buffer.alloc(4);
     len.writeUInt32BE(data.length);
@@ -62,7 +71,6 @@ export function solidPng(w: number, h: number, [r, g, b]: [number, number, numbe
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => [r, g, b][i % 3]))]);
-  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => at(Math.floor(i / 3), y)[i % 3]))])));
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }

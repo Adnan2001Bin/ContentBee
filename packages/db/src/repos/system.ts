@@ -54,7 +54,7 @@ export type MediaGarbage = { workspaceId: string; id: string; storageKey: string
 
 /** Files to delete (jobs.md §6, maintenance): uploads never finished (pending/scanning past `stale`), rejected files
  *  past `rejected`, removed files and their copies past `removed`, and platform variants past `variants` (made again
- *  when needed). A file still used as a logo, a video output or in a Telegram message is never picked. */
+ *  when needed; (A7) a product photo's cut-out is kept with its photo, it costs money to make). A file still used as a logo, a video output or in a Telegram message is never picked. */
 export function mediaGarbage(s: SystemTx, cut: { stale: Date; rejected: Date; removed: Date; variants: Date }, limit = 500): Promise<MediaGarbage[]> {
   const m = mediaAssets;
   return s.tx
@@ -66,7 +66,7 @@ export function mediaGarbage(s: SystemTx, cut: { stale: Date; rejected: Date; re
         or (${m.status} = 'rejected' and ${m.createdAt} < ${cut.rejected})
         or (${m.deletedAt} is not null and ${m.deletedAt} < ${cut.removed})
         or exists (select 1 from media_assets p where p.workspace_id = ${m.workspaceId} and p.id = ${m.parentId} and p.deleted_at is not null and p.deleted_at < ${cut.removed})
-        or (${m.parentId} is not null and ${m.purpose} <> 'thumb' and ${m.createdAt} < ${cut.variants})
+        or (${m.parentId} is not null and ${m.purpose} not in ('thumb', 'cutout') and ${m.createdAt} < ${cut.variants})
       )
       and not exists (select 1 from brand_kits b where b.workspace_id = ${m.workspaceId} and (b.logo_media_id = ${m.id} or b.logo_dark_media_id = ${m.id}))
       and not exists (select 1 from video_projects v where v.workspace_id = ${m.workspaceId} and v.output_media_id = ${m.id})

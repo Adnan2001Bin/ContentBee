@@ -5,6 +5,7 @@ import type { PlatformManifest } from "../platforms/types";
 import type { QualityCheck } from "../types";
 import { formatMoney } from "./format";
 import { factChecks, type FactContext } from "./facts";
+import { imageGateCheck, type PostImage } from "./images";
 
 export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
@@ -59,6 +60,8 @@ export type GateInput = {
   tone: string;
   /** (A3) What backs offers, sizes and colours (product and campaign): with it the fact rules run too. */
   facts?: FactContext;
+  /** (A7) The image the engine made: its product-pixel check decides the "unchanged" line (not a claim any more). */
+  image?: Pick<PostImage, "kind" | "check" | "fallback"> | null;
 };
 
 const ratioValue = (r: string) => {
@@ -87,7 +90,10 @@ export function qualityChecks(i: GateInput): GateCheck[] {
         : amounts.length ? { label, status: "pass" }
           : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
     );
-    out.push({ label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" });
+    // (A7) With an engine image, the code's pixel check says it; without one (the owner's photo, the mock's drawing)
+    // the product is the photo itself.
+    const img = imageGateCheck(i.image);
+    out.push(img ?? { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" });
   }
   const ratios = i.manifest.media.image?.ratios ?? [];
   const ph = i.photo;

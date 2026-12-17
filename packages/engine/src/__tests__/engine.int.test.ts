@@ -4,14 +4,14 @@
    windows and live events. The platform is the mock adapter or a fake that counts every post it creates. */
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { uuidv7 } from "@contentbee/config";
-import { accountsRepo, notificationsRepo, postsRepo, publishingRepo, schema, withSystem, withWorkspace, type Db } from "@contentbee/db";
+import { accountsRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withSystem, withWorkspace, type Db } from "@contentbee/db";
 import { createTestDatabase, makeAccount, makePost, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { GRACE_MS, MISSED_TEXT, RETRY_DELAYS_MS } from "@contentbee/shared/rules/publishing";
 import { addAccount, completeConnect, EngineError, startConnect } from "../accounts";
 import { here } from "../deps";
-import { flush, outbox, retryJob, runPublishJob, startPost } from "../publish";
+import { flush, outbox, platformPost, retryJob, runPublishJob, startPost } from "../publish";
 import { collectMetrics, reap, requeue, tick, tokenHealth } from "../scheduler";
 import { fakePlatform, makeTestEngine, type TestEngine } from "../testing";
 
@@ -77,6 +77,30 @@ describe.skipIf(!run)("publishing engine (B7)", () => {
     // A second tick finds nothing new: no duplicate jobs, ever.
     expect((await tick(t.e)).started).toBe(0);
     expect(await jobs(ws.id, p.id)).toHaveLength(2);
+  });
+
+  it("(A7) without a person's photo the platform gets the engine's render closest to its version's ratio", async () => {
+    const { ws, t } = await world();
+    const p = await post(ws.id);
+    const renders = await withWorkspace(db.db, ws.id, async (s) => {
+      const out = [];
+      for (const [ratio, width, height] of [["4:5", 1152, 1440], ["1.91:1", 1440, 754]] as const) {
+        const id = uuidv7();
+        await mediaRepo.create(s, { id, kind: "image", source: "ai", purpose: "ai_image", storageKey: `ws/${ws.id}/media/${id}.jpg`, name: ratio, mime: "image/jpeg", bytes: 200_000, width, height, status: "ready" });
+        out.push({ ratio, mediaId: id, width, height });
+      }
+      await postsRepo.setImage(s, p.id, { kind: "scene", renders: out });
+      await s.tx.update(schema.postVersions).set({ ratio: "1.91:1" }).where(eq(schema.postVersions.platform, "instagram"));
+      return out;
+    });
+    const [fb, ig] = await withWorkspace(db.db, ws.id, async (s) => {
+      const h = await here(s, t.e);
+      const row = (await postsRepo.get(s, p.id))!;
+      return [await platformPost(h, row, "facebook", false), await platformPost(h, row, "instagram", false)];
+    });
+    expect(fb.media.map((m) => m.mediaId)).toEqual([renders[0].mediaId]);
+    expect(ig.media.map((m) => m.mediaId)).toEqual([renders[1].mediaId]);
+    expect(fb.media[0]).toMatchObject({ kind: "image", type: "jpeg" });
   });
 
   it("a post's jobs finishing at the same moment still settle the post (published, failed or on hold)", async () => {

@@ -183,7 +183,7 @@ export function AnalyticsPage() {
                   <Link href={`/app/studio/${p.id}`} className="group block overflow-hidden rounded-lg border border-line bg-surface hover:border-line-strong">
                     <span className="relative block">
                       {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                      <img src={studioArt(p, products.data)} alt="" className="aspect-square w-full object-cover" />
+                      <img src={studioArt(p, products.data, 0, undefined, true)} alt="" className="aspect-square w-full object-cover" />
                       <span className={cn("absolute top-2 left-2 grid size-7 place-items-center rounded-full text-xs font-bold", i === 0 ? "bg-brand text-brand-on" : "bg-surface text-ink")}>{i + 1}</span>
                       <span className="absolute top-2 right-2"><PlatformStack ids={p.platforms} /></span>
                     </span>

@@ -160,4 +160,22 @@ describe("AI config (A1)", () => {
     }
     expect(loadConfig({ ...valid, AI_PROVIDER: "off", ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" }).ai.provider).toBe("off");
   });
+  it("(A7) images: the library and no cut-out by default; Photoroom with its key; the fake refused in production; keys never in messages", () => {
+    expect(loadConfig(valid).ai.images).toMatchObject({ cutout: { provider: "off", priceUsd: 0.02 }, scene: { provider: "library", model: "gpt-image-2", quality: "medium", priceUsd: 0.04 } });
+    const KEY = "sandbox_sk_pr_test_0123456789abcdef";
+    const c = loadConfig({ ...valid, CUTOUT_API_KEY: KEY, CUTOUT_PRICE_USD: "0.05" }).ai.images!;
+    expect(c.cutout).toEqual({ provider: "photoroom", apiKey: KEY, priceUsd: 0.05 });
+    expect(loadConfig({ ...valid, CUTOUT_API_KEY: KEY, CUTOUT_PROVIDER: "off" }).ai.images!.cutout.provider).toBe("off");
+    expect(() => loadConfig({ ...valid, CUTOUT_PROVIDER: "photoroom" })).toThrow(/CUTOUT_API_KEY/);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, CUTOUT_PROVIDER: "fake" })).toThrow(/fake is refused/);
+    expect(() => loadConfig({ ...valid, SCENE_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
+    const o = loadConfig({ ...valid, SCENE_PROVIDER: "openai", OPENAI_API_KEY: "sk-test-value-0123456789abcdef", AI_SCENE_QUALITY: "high", SCENE_LIBRARY_DIR: "/srv/scenes" }).ai.images!;
+    expect(o.scene).toMatchObject({ provider: "openai", quality: "high" });
+    expect(o.libraryDir).toBe("/srv/scenes");
+    try {
+      loadConfig({ ...valid, CUTOUT_API_KEY: "short", CUTOUT_PRICE_USD: "x" });
+    } catch (e) {
+      expect((e as Error).message).not.toContain("short");
+    }
+  });
 });

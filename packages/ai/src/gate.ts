@@ -174,7 +174,9 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) },
     versions: Object.fromEntries(r.versions.filter((v) => v.ratio).map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])),
     media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}) })),
-  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway">;
+    // (A7) the engine's image: its product-pixel check is the "unchanged" line
+    image: (r.image as ContentItem["image"]) ?? null,
+  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
     brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },

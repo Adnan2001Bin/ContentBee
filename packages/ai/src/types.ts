@@ -15,6 +15,8 @@ export type AiTask =
   | "plan.campaign"
   | "chat.reply"
   | "image.scene"
+  /** (A7) One background removal (the image engine's cut-out, made once per product photo). */
+  | "image.cutout"
   | "video.storyboard"
   | "learn.lessons";
 

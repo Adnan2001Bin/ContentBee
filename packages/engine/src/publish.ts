@@ -3,7 +3,9 @@
    the four error classes. Nothing here can post twice: a live job per (post, platform) is unique in the database, the
    adapter gets the job's idempotency key, and after a crash between "publish called" and "result saved" the next run
    asks the platform (`findExisting`) before it publishes again. */
-import { accountsRepo, auditRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
+import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { ConnectedAccount, PlatformId, PlatformPost, PreparedMedia, PublishErrorClass, PublishResult, UploadRef } from "@contentbee/shared/platforms/types";
@@ -232,7 +234,14 @@ const isUniqueViolation = (err: unknown) => {
 export async function platformPost(h: Here, post: Post, platform: string, smaller: boolean): Promise<PlatformPost> {
   const v = post.versions.find((x) => x.platform === platform) ?? post.versions[0];
   const lang = h.languages.perPlatform[platform] ?? h.languages.default;
-  const files = ((await postsRepo.media(h.s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+  let files = ((await postsRepo.media(h.s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+  // (A7) No photo picked by a person: the engine's image, in the render closest to this version's ratio.
+  if (!files.length && post.image && post.format !== "text") {
+    const m = registry.manifest(platform as PlatformId);
+    const render = renderFor(post.image as PostImage, v?.ratio || defaultRatio(m));
+    const row = render ? await mediaRepo.get(h.s, render.mediaId) : null;
+    if (row && row.status === "ready") files = [row];
+  }
   return {
     id: post.id,
     platform: platform as PlatformId,

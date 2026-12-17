@@ -487,6 +487,21 @@ export const PostReviewSchema = z.object({
   capScope: z.enum(["day", "month", "global"]).nullable().optional(),
 });
 
+/** (A7) The engine's image on a post (shared/rules/images.ts PostImage). */
+export const PostImageSchema = z.object({
+  runId: z.string().nullable(),
+  at: z.string(),
+  kind: z.enum(["scene", "framed", "card"]),
+  scene: z.object({ provider: z.enum(["library", "openai", "fake", "none"]), id: z.string(), label: z.string() }),
+  cutout: z.object({ provider: z.string(), cached: z.boolean() }).nullable(),
+  fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo"]).nullable(),
+  capScope: z.enum(["day", "month", "global"]).optional(),
+  check: z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), note: z.string() }),
+  renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int(), src: z.string().optional(), thumb: z.string().optional() })),
+  costMicros: z.number().int().min(0),
+  attempt: z.number().int().min(0),
+});
+
 export const ContentItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -515,6 +530,7 @@ export const ContentItemSchema = z.object({
   review: PostReviewSchema.optional(),
   giveaway: GiveawaySchema.nullable().optional(),
   plan: PostPlanSchema.nullable().optional(),
+  image: PostImageSchema.nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */

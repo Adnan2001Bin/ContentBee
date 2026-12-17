@@ -1,5 +1,5 @@
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine } from "@contentbee/ai";
 import { createClock, createLogger, loadConfig, ConfigError } from "@contentbee/config";
 import { createDb } from "@contentbee/db";
 import { S3ObjectStore, scannerFrom } from "@contentbee/media";
@@ -50,8 +50,10 @@ async function main() {
   // The AI (A1): routes start AI jobs on the `ai` queue (the worker runs them) and read photos inline, metered and
   // capped. AI_PROVIDER=off keeps the rule-based stand-ins.
   const aiQueue = new BullAiQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
-  const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot });
-  log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast }, ai ? "AI is on" : "AI is off (stand-ins answer)");
+  // (A7) The image engine: the cut-out service (Photoroom, or none), the scene service (library or OpenAI) and storage.
+  const images = config.ai.images ? createImageEngine(config.ai.images, store) : null;
+  const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot, images });
+  log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast, cutout: config.ai.images?.cutout.provider ?? "off", scenes: config.ai.images?.scene.provider ?? "library" }, ai ? "AI is on" : "AI is off (stand-ins answer)");
   // (A6 fix) The webhook answers at once and hands each update to the `telegram` queue; its worker runs in this process.
   const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret, queue: { bull: { connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }) } } } : undefined;
   const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, ...(telegram ? { telegram } : {}) } });

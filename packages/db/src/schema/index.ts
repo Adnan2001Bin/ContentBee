@@ -628,6 +628,8 @@ export const posts = pgTable(
     giveaway: jsonb(),
     /** (A5) How the planner made this post: {why, by: "ai" | "rules", refs?} (shared/rules/strategy.ts PostPlan). */
     plan: jsonb(),
+    /** (A7) The image the engine made (shared/rules/images.ts PostImage): renders per ratio (media ids), how, its check. */
+    image: jsonb(),
     /** Optimistic lock (If-Match). */
     version: integer().notNull().default(1),
     /** Idempotency-Key of the request that made it (posts.create): a repeated key returns this post. */
