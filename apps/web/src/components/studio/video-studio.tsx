@@ -202,6 +202,28 @@ function MakeVideo({ v, post }: { v: VideoProject; post: ContentItem }) {
   );
 }
 
+/** One scene's words in the storyboard. (A8 re-test 3) Locked like the other options when the engine is off and a file
+    was made before: it can't be changed, and the reason is its title and its accessible description. */
+export function SceneText({ n, text, locked, why, onSave }: { n: number; text: string; locked: boolean; why: string | null; onSave: (text: string) => void }) {
+  const whyId = `scene-${n}-locked`;
+  return (
+    <>
+      <input
+        defaultValue={text}
+        aria-label={`Scene ${n} text`}
+        readOnly={locked}
+        aria-readonly={locked || undefined}
+        aria-describedby={locked && why ? whyId : undefined}
+        title={locked ? (why ?? undefined) : undefined}
+        onBlur={(e) => { if (locked) return; const t = e.target.value.trim(); if (t && t !== text) onSave(t); }}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className={cn("h-8 rounded-sm border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none focus-visible:shadow-glow", locked ? "cursor-not-allowed text-muted-foreground" : "hover:border-line focus:border-ink")}
+      />
+      {locked && why && <span id={whyId} className="sr-only">{why}</span>}
+    </>
+  );
+}
+
 function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem; products: Product[]; ws: Workspace }) {
   const qc = useQueryClient();
   const router = useRouter();
@@ -329,13 +351,7 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
                 </button>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums"><span>{clock(s.from)}–{clock(s.to)}</span><span>{s.transition}</span></div>
-                  <input
-                    defaultValue={s.text}
-                    aria-label={`Scene ${s.n} text`}
-                    onBlur={(e) => { const text = e.target.value.trim(); if (text && text !== s.text) update.mutate({ scenes: scenes.map((x) => (x.n === s.n ? { ...x, text } : x)) }); }}
-                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                    className="h-8 rounded-sm border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none hover:border-line focus:border-ink focus-visible:shadow-glow"
-                  />
+                  <SceneText n={s.n} text={s.text} locked={editing.locked} why={editing.why} onSave={(text) => update.mutate({ scenes: scenes.map((x) => (x.n === s.n ? { ...x, text } : x)) })} />
                   <span className="truncate px-1.5 text-xs text-muted-foreground">{product(s.productId)?.name}</span>
                 </div>
               </li>

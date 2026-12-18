@@ -297,7 +297,7 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
   it("(A8 re-test 2) a re-render keeps the scenes, crops and track; only a new video rotates them; a track the person picks is theirs", async () => {
     const t = await team();
     await make(t.as("editor"), t.post.id);
-    const info = async () => withWorkspace(h.db.db, t.ws.id, async (s) => (await automationRepo.video(s, t.post.id))!.info as { output: { sceneIds: string[]; trackId: string | null }; musicBy?: string });
+    const info = async () => withWorkspace(h.db.db, t.ws.id, async (s) => (await automationRepo.video(s, t.post.id))!.info as { output: { sceneIds: string[]; trackId: string | null; look?: { id: string; family: string } | null }; musicBy?: string });
     const first = (await info()).output;
     expect((await info()).musicBy).toBe("auto");
     // subtitles on → a re-render: the same background(s) and track
@@ -307,10 +307,14 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     const again = (await info()).output;
     expect(again.sceneIds).toEqual(first.sceneIds);
     expect(again.trackId).toBe(first.trackId);
-    // a new video: other scenes
+    // (A8.5) the drawn look too
+    expect(again.look?.id).toBe(first.look?.id);
+    // a new video: another look (drawn looks have no library scenes; with photo scenes, other scenes)
     await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`, { fresh: true });
     await runQueued(h.ai!, h.ai!.memQueue.drain());
-    expect((await info()).output.sceneIds).not.toEqual(first.sceneIds);
+    const fresh = (await info()).output;
+    if (first.look?.family && first.look.family !== "photo_scene") expect(fresh.look?.family).not.toBe(first.look.family);
+    else expect(fresh.sceneIds).not.toEqual(first.sceneIds);
     // a track picked in the studio is the person's choice
     const v = await project(t.as("editor"), t.post.id);
     const other = v.music.find((m) => !m.selected);

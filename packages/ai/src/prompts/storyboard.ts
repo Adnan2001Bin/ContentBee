@@ -4,8 +4,9 @@
    product's own price). The model only picks moves and moods from the lists given. */
 import { z } from "zod";
 import { MOTIONS, MUSIC_MOODS } from "@contentbee/shared/rules/video";
+import { LOOK_STYLES } from "@contentbee/shared/rules/looks";
 
-export const STORYBOARD_PROMPT_VERSION = "storyboard-5";
+export const STORYBOARD_PROMPT_VERSION = "storyboard-6";
 
 export const StoryboardAnswerSchema = z.object({
   scenes: z
@@ -19,6 +20,7 @@ export const StoryboardAnswerSchema = z.object({
     )
     .describe("exactly one entry per scene, in the order given"),
   mood: z.enum(MUSIC_MOODS).describe("the music mood that fits the brand and the video"),
+  style: z.enum(LOOK_STYLES).describe("(A8.5) the visual style that fits this product and brand best, only from the styles given (code decides the look; this is a suggestion)"),
 });
 export type StoryboardAnswer = z.infer<typeof StoryboardAnswerSchema>;
 
@@ -41,6 +43,7 @@ export function storyboardSystem(): string {
     "- Write in the language given, in the brand's voice.",
     "- Scene lengths: between the limits given, adding up to about the total given.",
     "- Pick motions from the list given, and the mood only from the moods given (they fit the business and its voice; choose the one that fits this product best).",
+    "- Suggest one visual style only from the styles given: the one that fits this product, its price and the brand's voice best.",
   ].join("\n");
 }
 
@@ -54,6 +57,8 @@ export type StoryboardFacts = {
   sceneSec: { min: number; max: number };
   motions: readonly string[];
   moods: readonly string[];
+  /** (A8.5) The visual styles the look may take for this business (rules/looks.ts stylesFor), best first. */
+  styles?: readonly string[];
   /** (A8 re-test 2) The most letters a line of words on screen may have (the language's, from the registry). */
   headlineMax?: number;
   /** (A8 fix) The ways to order the business has ("link", "website", "message", "store"), and its own calls to action. */
@@ -69,6 +74,7 @@ export function storyboardInput(f: StoryboardFacts): string {
     `Total length: about ${f.lengthSec} seconds; each scene ${f.sceneSec.min}–${f.sceneSec.max} seconds`,
     `Motions: ${f.motions.join(" | ")}`,
     `Moods: ${f.moods.join(" | ")}`,
+    ...(f.styles?.length ? [`Styles: ${f.styles.join(" | ")}`] : []),
     ...(f.headlineMax ? [`Words on screen: at most ${f.headlineMax} letters each (one line)`] : []),
     `Ways to order: ${f.orderWays?.length ? f.orderWays.join(", ") : "none given"}`,
     ...(f.ownCtas?.length ? [`The business's own calls to action: ${f.ownCtas.join(" | ")}`] : []),

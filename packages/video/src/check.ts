@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { FRAME_LIMITS, frameVerdict, type CamWindow, type VideoCheck } from "@contentbee/shared/rules/video";
+import { gainAllowed, gained } from "@contentbee/shared/rules/looks";
 import { runFfmpeg } from "./ffmpeg";
 
 export type Raw = { data: Buffer; width: number; height: number; channels: number };
@@ -21,6 +22,10 @@ export type FrameProbe = {
   /** Where the product sits on the plate (px) and its own pixels there (RGBA; alpha 255 = solid product). */
   box: { x: number; y: number; w: number; h: number };
   reference: Raw;
+  /** (A8.5) The one uniform exposure / white-balance gain the composer put on the product's pixels (per channel, within
+   *  EXPOSURE_MATCH). The check applies the same known gain to the photo's pixels before it compares: never more, and a
+   *  gain outside the allowed bounds fails the video. Missing: none. */
+  gain?: readonly [number, number, number] | null;
 };
 
 /** One decoded frame (RGB) at `time` seconds, `width`×`height`. */
@@ -42,9 +47,20 @@ export async function expectedProduct(p: FrameProbe, frame: { width: number; hei
   const x = (p.box.x - p.window.x * p.plateWidth) * k;
   const y = (p.box.y - p.window.y * p.plateHeight) * k;
   const w = Math.max(2, Math.round(p.box.w * k)), h = Math.max(2, Math.round(p.box.h * k));
-  const r = p.reference;
+  const r = withGain(p.reference, p.gain);
   const { data, info } = await sharp(r.data, { raw: { width: r.width, height: r.height, channels: 4 } }).resize(w, h, { fit: "fill", kernel: "lanczos3" }).raw().toBuffer({ resolveWithObject: true });
   return { x: Math.round(x), y: Math.round(y), img: { data, width: info.width, height: info.height, channels: 4 } };
+}
+
+/** The photo's pixels under the composer's known uniform gain (RGB only; the shape, alpha and position never change). */
+function withGain(r: Raw, g: FrameProbe["gain"]): Raw {
+  if (!g || (g[0] === 1 && g[1] === 1 && g[2] === 1)) return r;
+  const out = Buffer.from(r.data);
+  for (let i = 0; i < r.width * r.height; i++) {
+    const k = i * r.channels;
+    for (let c = 0; c < 3; c++) out[k + c] = gained(r.data[k + c], g[c]);
+  }
+  return { ...r, data: out };
 }
 
 /** How much both sides are blurred (half-size px): enough to hide resampling-filter differences on fine detail. */
@@ -152,6 +168,8 @@ export function frameLimits(alone: { mean: number; p99: number }): { mean: numbe
 /** The check on a finished video: every probe's frame (±2 frames, ±SEARCH px) against the product moved by the camera. */
 export async function checkVideo(mp4: Buffer, probes: FrameProbe[], frame: { width: number; height: number }, fps = 30): Promise<VideoCheck> {
   if (!probes.length) return frameVerdict({ mean: 0, p99: 0, pixels: 0, frames: 0 });
+  // (A8.5) only a small uniform gain may touch the product: anything else is a changed product
+  if (probes.some((p) => p.gain && !gainAllowed(p.gain))) return { ...frameVerdict({ mean: 0, p99: 0, pixels: 0, frames: 0 }), status: "fail", note: "The product's light was changed more than allowed." };
   const dir = await mkdtemp(join(tmpdir(), "cb-chk-"));
   try {
     const file = join(dir, "v.mp4");

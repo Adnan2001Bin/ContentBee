@@ -87,7 +87,14 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(input.scenes[0]).toMatchObject({ motion: "push_in", curve: "out", layout: "product" });
     expect(input.scenes.some((x) => x.motion === "still")).toBe(false);
     expect(input.words).toBe("centre");
-    expect(out.sceneIds?.length).toBe(1);
+    // (A8.5) a drawn look chosen by code from the product's own pixels and the business, said on the label
+    expect(out.look).toMatchObject({ id: expect.stringMatching(/^[a-z_]+:\d$/), why: expect.any(Array), business: { category: expect.anything() } });
+    expect(out.look!.family).not.toBe("photo_scene");
+    expect(out.label).toMatch(/Background drawn by ContentBee/);
+    expect(input.look).toMatchObject({ family: out.look!.family });
+    expect(out.look!.minContrast!).toBeGreaterThanOrEqual(4.5);
+    for (const x of input.scenes.filter((y) => y.text.trim() || y.price)) expect(x.ink).toBeTruthy();
+    expect(out.look!.blocks).toEqual(["hero", "reveal", "detail", "reveal", "detail", "cta"]);
     const row = (await w.project())!;
     expect(row).toMatchObject({ renderState: "done", outputMediaId: out.mediaId });
     expect(infoOf(row)).toMatchObject({ progress: 100, error: null, storyboard: { by: "ai" }, output: { mediaId: out.mediaId } });
@@ -193,7 +200,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(infoOf(row)).toMatchObject({ jobId: null, progress: 100 });
     expect(notices).toEqual([{ kind: "video_ready", postId: w.post.id, memberId: w.owner.id, ok: true }]);
     const r = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.getRun(s, job.id));
-    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-5" });
+    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-6" });
 
     // a published post: the job fails with the sentence and the project says so
     await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { status: "published" }));
@@ -260,7 +267,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     const w = await world({ videos: (store) => fakeVideoEngine(store, { renderer: new FakeRenderer("remotion"), music: tracks }) });
     await planVideo(w.rt, w.ref, w.post.id, "Lookbook");
     const a = await makePostVideo(w.rt, w.ref, w.post.id);
-    expect(a.sceneIds!.length).toBeGreaterThan(1);
+    expect(a.look?.id).toBeTruthy();
     const input = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls.at(-1)!;
     expect(input.words).toBe("side");
     // (A8 re-test 2) one product is not "looks 1–5" of the same item: no look numbers, still several scenes
@@ -278,9 +285,15 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     const post2 = await makePost(db.db, w.ws.id, "draft", { format: "reel", platforms: ["instagram"], scheduledAt: new Date("2026-07-09T15:00:00Z"), productId: w.product.id });
     await planVideo(w.rt, w.ref, post2.id, "Showcase");
     const b = await makePostVideo(w.rt, w.ref, post2.id);
-    expect(b.sceneIds!.some((id) => a.sceneIds!.includes(id))).toBe(false);
+    // (A8.5) the workspace's next video takes another look family (no same look back to back)
+    expect(b.look!.family).not.toBe(a.look!.family);
     expect(b.trackId).toBeTruthy();
     expect(b.trackId).not.toBe(a.trackId);
+    // a re-render keeps the look and its parameters; "New video" rotates to another family
+    const again = await makePostVideo(w.rt, w.ref, post2.id);
+    expect(again.look).toMatchObject({ id: b.look!.id, params: b.look!.params });
+    const fresh = await makePostVideo(w.rt, w.ref, post2.id, { fresh: true });
+    expect(fresh.look!.family).not.toBe(b.look!.family);
   });
 
   it("(A8 fix) the cover is the hook scene with the product's name and price, made by code", async () => {

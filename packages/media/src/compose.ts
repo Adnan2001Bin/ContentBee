@@ -70,8 +70,10 @@ export async function cutoutFromMask(photo: Buffer, mask: Buffer, o: { serviceRg
   const alpha = await oneChannel(maskSharp(), mm.hasAlpha ? 3 : 0, ph.width * ph.height);
   const edge = o.serviceRgb && mm.hasAlpha ? (await maskSharp().removeAlpha().raw().toBuffer()) : null;
   const n = ph.width * ph.height;
-  keepConnected(alpha, ph.width, ph.height);
-  await closeHoles(alpha, ph.width, ph.height);
+  // (A8.5) the mask is cleaned before anything else: a solid inside, holes filled, only the outer edge soft, so the
+  // sandbox watermark (and glass the service made see-through) never shows the photo's background in a composite
+  const cleaned = await cleanAlpha(alpha, ph.width, ph.height, ph.data);
+  cleaned.copy(alpha);
   const rim = edge ? rimOf(alpha, ph.width, ph.height, 2) : null;
   let minX = ph.width, minY = ph.height, maxX = -1, maxY = -1, solid = 0;
   for (let i = 0; i < n; i++) {
@@ -112,36 +114,163 @@ export async function cutoutFromMask(photo: Buffer, mask: Buffer, o: { serviceRg
   return { png, width: w, height: h, coverage, edges: { top: r(top, ph.width), bottom: r(bottom, ph.width), left: r(left, ph.height), right: r(right, ph.height) } };
 }
 
-/** Drops see-through specks that don't touch the product: a sandbox watermark, dust, a stray reflection. Kept: every
- *  solid pixel and the soft pixels joined to one (edges, glass, hair), by a flood fill. */
-function keepConnected(alpha: Buffer, w: number, h: number) {
-  const keep = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
-  let head = 0, tail = 0;
-  for (let i = 0; i < w * h; i++) if (alpha[i] >= 250) { keep[i] = 1; queue[tail++] = i; }
-  while (head < tail) {
-    const i = queue[head++];
-    const x = i % w;
-    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
-      if (j < 0 || j >= w * h || keep[j] || alpha[j] <= 8) continue;
-      keep[j] = 1;
-      queue[tail++] = j;
-    }
+/* ---------- (A8.5) mask cleaning ---------- */
+
+/** Grows a 0/1 mask by `r` px (a square), in two passes per axis (linear time). */
+function dilate01(m: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const t = new Uint8Array(w * h), o = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    let last = -1e9;
+    for (let x = 0; x < w; x++) { if (m[y * w + x]) last = x; if (x - last <= r) t[y * w + x] = 1; }
+    last = 1e9;
+    for (let x = w - 1; x >= 0; x--) { if (m[y * w + x]) last = x; if (last - x <= r) t[y * w + x] = 1; }
   }
-  for (let i = 0; i < w * h; i++) if (!keep[i]) alpha[i] = 0;
+  for (let x = 0; x < w; x++) {
+    let last = -1e9;
+    for (let y = 0; y < h; y++) { if (t[y * w + x]) last = y; if (y - last <= r) o[y * w + x] = 1; }
+    last = 1e9;
+    for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) o[y * w + x] = 1; }
+  }
+  return o;
+}
+const invert01 = (m: Uint8Array) => m.map((v) => (v ? 0 : 1));
+const erode01 = (m: Uint8Array, w: number, h: number, r: number) => invert01(dilate01(invert01(m), w, h, r));
+
+/** Connected parts of a 0/1 mask (4-neighbours): labels and sizes. */
+function parts01(m: Uint8Array, w: number, h: number, on: 0 | 1): { label: Int32Array; sizes: number[] } {
+  const label = new Int32Array(w * h).fill(-1);
+  const q = new Int32Array(w * h);
+  const sizes: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (m[i] !== on || label[i] >= 0) continue;
+    const id = sizes.length;
+    let head = 0, tail = 0, n = 0;
+    q[tail++] = i;
+    label[i] = id;
+    while (head < tail) {
+      const j = q[head++];
+      n++;
+      const x = j % w;
+      for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j >= w ? j - w : -1, j + w < w * h ? j + w : -1]) {
+        if (k >= 0 && m[k] === on && label[k] < 0) { label[k] = id; q[tail++] = k; }
+      }
+    }
+    sizes.push(n);
+  }
+  return { label, sizes };
 }
 
-/** Thin see-through marks inside the product (a sandbox watermark's letters, mask noise) become solid again: a
- *  morphological closing of the solid area, applied only to pixels that are already partly opaque (real gaps, like
- *  between a chain's links, stay open). */
-async function closeHoles(alpha: Buffer, w: number, h: number) {
-  const r = Math.max(4, Math.round(Math.max(w, h) * 0.008));
-  const solid = Buffer.alloc(w * h);
-  for (let i = 0; i < w * h; i++) solid[i] = alpha[i] >= 250 ? 255 : 0;
-  // (sharp's `erode` grows the light area and `dilate` shrinks it; two pipelines keep the order)
-  const grown = await oneChannel(sharp(solid, { raw: { width: w, height: h, channels: 1 } }).erode(r), 0, w * h);
-  const closed = await oneChannel(sharp(grown, { raw: { width: w, height: h, channels: 1 } }).dilate(r), 0, w * h);
-  for (let i = 0; i < w * h; i++) if (closed[i] > 127 && alpha[i] > 8 && alpha[i] < 250) alpha[i] = 255;
+/** (A8.5) A cut-out mask made clean before anything else uses it (the owner's request: the sandbox watermark must
+ *  never show): binarised at 96/255 (glass edges sit near half; lower lets watermark letters in), only the product's own parts kept (the largest, and any at least a tenth of it, e.g.
+ *  a pair), a closing (≈0.7 % of the size) that fills the bites a watermark leaves in the outline, every enclosed hole
+ *  filled unless it is a real gap (a large hole that the raw mask also left nearly empty, like the inside of a handle),
+ *  then only the OUTER edge feathered (about a pixel). The inside is fully solid, so the photo's own pixels show there. */
+export async function cleanAlpha(raw: Buffer, w: number, h: number, rgb?: Buffer | null): Promise<Buffer> {
+  const n = w * h;
+  let m: Uint8Array = new Uint8Array(n);
+  for (let i = 0; i < n; i++) m[i] = raw[i] >= 96 ? 1 : 0;
+  // the product's own parts
+  const fg = parts01(m, w, h, 1);
+  const biggest = Math.max(0, ...fg.sizes);
+  if (!biggest) return Buffer.alloc(n);
+  for (let i = 0; i < n; i++) if (m[i] && fg.sizes[fg.label[i]] < biggest * 0.1) m[i] = 0;
+  // closing (a square element keeps straight edges and corners)
+  const r = Math.max(3, Math.round(Math.max(w, h) * 0.007));
+  m = erode01(dilate01(m, w, h, r), w, h, r);
+  // a wider closing only where the raw mask is partly opaque: a sandbox watermark's letters cut bites of ~3 % of the
+  // size into the outline but leave some alpha there; real background between parts (leaves, laces) is near zero
+  const r2 = Math.max(r + 2, Math.round(Math.max(w, h) * 0.03));
+  const wide = erode01(dilate01(m, w, h, r2), w, h, r2);
+  for (let i = 0; i < n; i++) if (wide[i] && !m[i] && raw[i] >= 24) m[i] = 1;
+  // holes: background parts that don't touch the border
+  const bg = parts01(m, w, h, 0);
+  const border = new Set<number>();
+  for (let x = 0; x < w; x++) { border.add(bg.label[x]); border.add(bg.label[(h - 1) * w + x]); }
+  for (let y = 0; y < h; y++) { border.add(bg.label[y * w]); border.add(bg.label[y * w + w - 1]); }
+  const area = m.reduce((t, v) => t + v, 0);
+  const sum = new Float64Array(bg.sizes.length);
+  for (let i = 0; i < n; i++) if (!m[i]) sum[bg.label[i]] += raw[i];
+  for (let i = 0; i < n; i++) {
+    if (m[i]) continue;
+    const id = bg.label[i];
+    if (border.has(id)) continue;
+    const small = bg.sizes[id] < area * 0.005;
+    const seeThrough = sum[id] / bg.sizes[id] >= 100; // glass or a watermark, not empty background
+    if (small || seeThrough) m[i] = 1;
+  }
+  // (A8.5 review) background left on the product's edge (the velvet by a pendant's bail): edge pixels whose colour is
+  // the photo's background and not the product's own are dropped, then any piece cut off by that
+  if (rgb) m = dropBackgroundEdge(m, w, h, rgb);
+  // (A8.5 review) a smooth contour where the product is thick (watermark letters leave stair steps on glass edges);
+  // thin parts (a chain, a glasses arm) keep their exact outline
+  // see-through products (glass): the service's alpha wavers along the whole edge, so the contour is smoothed harder
+  let partial = 0, inside = 0;
+  for (let i = 0; i < n; i++) if (m[i]) { inside++; if (raw[i] > 20 && raw[i] < 230) partial++; }
+  const glass = inside > 0 && partial / inside > 0.08;
+  m = await smoothContour(m, w, h, glass ? 0.012 : 0.006);
+  // feather the outer edge only: blur the binary mask; the inside (eroded by 2 px) stays fully solid
+  const bin = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) bin[i] = m[i] ? 255 : 0;
+  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(1.0), 0, n);
+  const core = erode01(m, w, h, 2);
+  const out = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) out[i] = core[i] ? 255 : m[i] ? Math.max(blurred[i], 160) : Math.min(blurred[i], 110);
+  return out;
+}
+
+/** Edge pixels (within ~0.8 % of the size of the outline) whose colour is near the photo's background (the ring just
+ *  outside the mask), no brighter than it, on a dark background, and clearly not near the product's inside colour are
+ *  background; pieces under 10 % of the
+ *  largest part go with them. A product the colour of its background keeps every pixel (no margin between them). */
+function dropBackgroundEdge(m: Uint8Array, w: number, h: number, rgb: Buffer): Uint8Array {
+  const n = w * h;
+  const band = Math.max(2, Math.round(Math.max(w, h) * 0.008));
+  const outer = dilate01(m, w, h, band * 2), inner = erode01(m, w, h, band * 2);
+  const mean = (pick: (i: number) => boolean) => {
+    let r = 0, g = 0, b = 0, k = 0;
+    for (let i = 0; i < n; i += 2) if (pick(i)) { r += rgb[i * 3]; g += rgb[i * 3 + 1]; b += rgb[i * 3 + 2]; k++; }
+    return k ? [r / k, g / k, b / k] : null;
+  };
+  const bg = mean((i) => !!outer[i] && !m[i]);
+  const core = mean((i) => !!inner[i]);
+  if (!bg || !core) return m;
+  const d = (i: number, c: number[]) => Math.hypot(rgb[i * 3] - c[0], rgb[i * 3 + 1] - c[1], rgb[i * 3 + 2] - c[2]);
+  if (Math.hypot(bg[0] - core[0], bg[1] - core[1], bg[2] - core[2]) < 40) return m;
+  // only on a dark background, and only pixels no brighter than it: on a light one, clear glass and pale edges look
+  // like the background and must stay (tested on the perfumes, the candle's handle, the pendant)
+  const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const bgL = lum(bg[0], bg[1], bg[2]);
+  if (bgL > 70) return m;
+  const edge = erode01(m, w, h, band);
+  const out = Uint8Array.from(m);
+  let dropped = 0;
+  for (let i = 0; i < n; i++) {
+    if (!m[i] || edge[i]) continue;
+    const db = d(i, bg);
+    if (db < 16 && lum(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) < bgL + 3 && d(i, core) > db * 2.5) { out[i] = 0; dropped++; }
+  }
+  if (!dropped) return m;
+  const fg = parts01(out, w, h, 1);
+  const biggest = Math.max(0, ...fg.sizes);
+  for (let i = 0; i < n; i++) if (out[i] && fg.sizes[fg.label[i]] < biggest * 0.1) out[i] = 0;
+  return out;
+}
+
+/** The outline smoothed (a blur of the mask cut at half) only near the product's thick body, so stair steps and small
+ *  bites go and thin parts stay exactly as the service drew them. */
+async function smoothContour(m: Uint8Array, w: number, h: number, share = 0.006): Promise<Uint8Array> {
+  const n = w * h;
+  const sigma = Math.max(1.5, Math.max(w, h) * share);
+  const r = Math.max(2, Math.round(sigma * 2));
+  // the thick body: what survives an erosion by 2σ, grown back by 3σ
+  const thick = dilate01(erode01(m, w, h, r), w, h, Math.round(r * 1.5));
+  const bin = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) bin[i] = m[i] ? 255 : 0;
+  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(sigma), 0, n);
+  const out = Uint8Array.from(m);
+  // fill what the blur says is inside; drop only clear teeth (a thin handle or rim near the body blurs to ~40 %, kept)
+  for (let i = 0; i < n; i++) if (thick[i]) out[i] = blurred[i] >= 128 ? 1 : blurred[i] < 70 ? 0 : out[i];
+  return out;
 }
 
 /** Pixels within `r` of a fully transparent one (the outer rim of the cut-out). */

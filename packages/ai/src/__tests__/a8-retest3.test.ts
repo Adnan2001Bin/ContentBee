@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PHOTO_FIX } from "@contentbee/shared/rules/captions";
+import { REVIEW_LABEL, reviewChecks } from "@contentbee/shared/rules/review";
 import { checkAnswer, fakeCaptionAnswer, productFacts } from "../agents/text";
 import { codeItems } from "../agents/reviewer";
 import { captionAnswerSchema, captionInput, captionSystem, CAPTION_PROMPT_VERSION, fromKeyed } from "../prompts/caption";
@@ -47,7 +48,11 @@ describe("captions never describe the product's photo", () => {
   it("the gate's code checks: a tip (never a failure) when a caption describes the photo; the product's name is fine", () => {
     const t = { key: "x", platform: "facebook" as const, lang: "en", text: "Gold that shines against the dark backdrop." };
     const tip = codeItems(t, [], "", { own: "Gold Link Watch" }).find((i) => /describes the photo/.test(i.note));
-    expect(tip).toMatchObject({ kind: "claims", status: "warn" });
+    expect(tip).toMatchObject({ kind: "photo", status: "warn" });
+    // its own row, never under "Only claims your business info backs" (and never a failure)
+    const rows = reviewChecks(codeItems(t, [], "", { own: "Gold Link Watch" }), (id) => id);
+    expect(rows.find((c) => c.label === REVIEW_LABEL.photo)).toMatchObject({ status: "warn", note: expect.stringContaining("describes the photo") });
+    expect(rows.some((c) => c.label === REVIEW_LABEL.claims)).toBe(false);
     expect(tip!.note).toMatch(/“backdrop”/);
     expect(codeItems({ ...t, text: "The Label Tee is back." }, [], "", { own: "Label Tee" }).some((i) => /describes the photo/.test(i.note))).toBe(false);
     // without product facts (older callers): no photo check

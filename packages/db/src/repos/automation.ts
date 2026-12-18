@@ -65,7 +65,7 @@ export async function bestTimes(s: ScopedTx): Promise<Record<string, number[][]>
 
 /** (A8 fix) The workspace's last finished videos, newest first: the scenes and the music each used, so the next video
  *  takes other ones (no same scene or track twice in a row per workspace). */
-export async function recentVideos(s: ScopedTx, limit = 6, exceptPostId?: string): Promise<{ postId: string; template: string; sceneIds: string[]; track: string | null }[]> {
+export async function recentVideos(s: ScopedTx, limit = 6, exceptPostId?: string): Promise<{ postId: string; template: string; sceneIds: string[]; track: string | null; look: string | null; family: string | null }[]> {
   const rows = await s.tx
     .select({ postId: videoProjects.postId, template: videoProjects.template, info: videoProjects.info })
     .from(videoProjects)
@@ -73,7 +73,9 @@ export async function recentVideos(s: ScopedTx, limit = 6, exceptPostId?: string
     .orderBy(sql`${videoProjects.updatedAt} desc`)
     .limit(limit);
   return rows.map((r) => {
-    const out = ((r.info ?? {}) as { output?: { sceneIds?: unknown; trackId?: unknown } }).output ?? {};
-    return { postId: r.postId, template: r.template, sceneIds: Array.isArray(out.sceneIds) ? out.sceneIds.filter((x): x is string => typeof x === "string") : [], track: typeof out.trackId === "string" ? out.trackId : null };
+    const out = ((r.info ?? {}) as { output?: { sceneIds?: unknown; trackId?: unknown; look?: { id?: unknown; family?: unknown } | null } }).output ?? {};
+    // (A8.5) the look the video had (code-drawn backgrounds): the workspace's next video avoids the same look back to back
+    const look = out.look && typeof out.look === "object" ? out.look : null;
+    return { postId: r.postId, template: r.template, sceneIds: Array.isArray(out.sceneIds) ? out.sceneIds.filter((x): x is string => typeof x === "string") : [], track: typeof out.trackId === "string" ? out.trackId : null, look: typeof look?.id === "string" ? look.id : null, family: typeof look?.family === "string" ? look.family : null };
   });
 }

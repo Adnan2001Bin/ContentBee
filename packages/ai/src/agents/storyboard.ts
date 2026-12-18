@@ -3,6 +3,7 @@
    the facts don't back, no banned words), keeps lengths inside the limits and the platforms' own, and falls back to
    the simple line of a scene when the AI's line can't be used. The AI off, its budget used up or failing → the whole
    simple storyboard, labelled honestly. */
+import { LOOK_STYLES } from "@contentbee/shared/rules/looks";
 import { checkCaption } from "@contentbee/shared/rules/captions";
 import { channelsIn, photoWordIn, storyProblemText, unbackedStoryClaim, withoutPhotoWords, type StoryBacking } from "@contentbee/shared/rules/facts";
 import type { OrderChannel } from "@contentbee/shared/markets/language-facts";
@@ -35,6 +36,8 @@ export type StoryInput = {
   /** (A8 re-test 2) The music moods that fit the business and its brand voice (the mood registry), best first.
    *  Missing: every mood. */
   moods?: readonly MusicMood[];
+  /** (A8.5) The visual styles the look may take (rules/looks.ts stylesFor), best first. Missing: no suggestion. */
+  styles?: readonly string[];
 };
 
 const NO_BACKING: StoryBacking = { channels: new Set(), ownCtas: [], facts: "" };
@@ -152,7 +155,20 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
   if (a.scenes.length !== slots.length) fixes.push("The AI's scene count didn't match; missing scenes use the simple line.");
   // (A8 re-test 2) only a mood that fits the business and its voice (the registry), else the simple one
   const mood: MusicMood = isMood(a.mood) && moodsOf(input).includes(a.mood) ? a.mood : simpleMood(input);
-  return { scenes, info: { by: "ai", mood, model }, fixes: [...new Set(fixes)] };
+  // (A8.5) the AI's style is a suggestion, and only one of the allowed ones counts (code decides the look)
+  const style = typeof a.style === "string" && input.styles?.includes(a.style) ? a.style : null;
+  // (A8.5) a middle scene never repeats words an earlier scene said (the model likes to repeat the name); it becomes a
+  // wordless close-up. The hook and the closing scene keep theirs.
+  const said = new Set<string>();
+  for (const [i, sc] of scenes.entries()) {
+    const key = sc.text.trim().toLowerCase();
+    if (!key) continue;
+    if (said.has(key) && i > 0 && i < scenes.length - 1) {
+      sc.text = "";
+      fixes.push("Repeated words on a scene removed.");
+    } else said.add(key);
+  }
+  return { scenes, info: { by: "ai", mood, model, ...(style ? { style } : {}) }, fixes: [...new Set(fixes)] };
 }
 
 /** The owner's own call to action for the closing scene (their words, so theirs to say): the first short one. */
@@ -181,6 +197,7 @@ export function storyboardFacts(input: StoryInput): StoryboardFacts {
     sceneSec: SCENE_SEC,
     motions: MOTIONS,
     moods: moodsOf(input),
+    ...(input.styles?.length ? { styles: input.styles } : {}),
     headlineMax: headlineRule(input.language).max,
     orderWays: [...b.channels].sort(),
     ownCtas: b.ownCtas.slice(0, 4),
@@ -218,6 +235,7 @@ export function fakeStoryboardAnswer(req: LlmRequest<unknown>): StoryboardAnswer
   const scenes = [...text.matchAll(/^\d+\. ([^:]+): (.*?)(?: \(code shows the price here\))?$/gm)];
   const total = Number(/about (\d+) seconds/.exec(text)?.[1] ?? VIDEO_LENGTH.target);
   const moods = /^Moods: (.*)$/m.exec(text)?.[1].split(" | ") ?? [...MUSIC_MOODS];
+  const styles = /^Styles: (.*)$/m.exec(text)?.[1].split(" | ") ?? [LOOK_STYLES[0]];
   return {
     scenes: scenes.map(([, purpose, product], i) => ({
       text: purpose.startsWith("opening") ? "New this week" : purpose.startsWith("closing") ? "Shop it today" : purpose.startsWith("a close-up") ? "" : `${product}`.slice(0, 40) || "Up close",
@@ -226,5 +244,6 @@ export function fakeStoryboardAnswer(req: LlmRequest<unknown>): StoryboardAnswer
       motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i % 6],
     })),
     mood: (moods[1] ?? moods[0]) as MusicMood,
+    style: (styles[0] ?? LOOK_STYLES[0]) as StoryboardAnswer["style"],
   };
 }

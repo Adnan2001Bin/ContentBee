@@ -9,7 +9,8 @@ import { autopilotDecision, RECOMMENDED_RULES } from "../automation";
 import { simplePostAi } from "../captions";
 import { factChecks, factContext, factProblems, removeFactSentences } from "../facts";
 import { gateFor } from "../posts";
-import { captionsHash, copyItem, gateScore, needsPersonText, reviewChecks, reviewFresh, reviewReasons, scriptCheck, similarity, type PostReview, type ReviewItem } from "../review";
+import { PostReviewSchema } from "../../contract/schemas";
+import { captionsHash, copyItem, gateScore, REVIEW_LABEL, needsPersonText, reviewChecks, reviewFresh, reviewReasons, scriptCheck, similarity, type PostReview, type ReviewItem } from "../review";
 import { keepParagraphs, rewrite } from "../studio";
 
 const TUNIC = { name: "Breezy Cotton Tunic", sizes: "S, M, L", color: "#FFFFFF", colorName: "white", tags: ["cotton"], description: "A light cotton tunic." };
@@ -61,6 +62,16 @@ describe("review rules", () => {
     const checks = reviewChecks(items, name);
     expect(checks.find((c) => c.label === "Only claims your business info backs")?.status).toBe("fail");
     expect(reviewReasons(items, name)[0]).toContain(name("instagram"));
+  });
+
+  it("(A8 re-test 3) the photo tip is its own row, a warning under its own label, never under the claims row", () => {
+    const checks = reviewChecks([item({}), item({ kind: "photo", status: "warn", note: "“backdrop” describes the photo, not the product." })], name);
+    expect(REVIEW_LABEL.photo).toBe("About the product, not its photo");
+    expect(checks.find((c) => c.label === REVIEW_LABEL.photo)).toMatchObject({ status: "warn", note: expect.stringContaining("backdrop") });
+    expect(checks.find((c) => c.label === REVIEW_LABEL.claims)).toMatchObject({ status: "pass" });
+    expect(checks.find((c) => c.label === REVIEW_LABEL.claims)?.note).toBeUndefined();
+    // a stored review with the new kind passes the API contract
+    expect(PostReviewSchema.shape.items.element.shape.kind.options).toContain("photo");
   });
 
   it("the score counts the review: a failing reviewer check lowers it below a clean one", () => {

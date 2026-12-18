@@ -175,7 +175,9 @@ describe("one-line headlines (A8 re-test 2)", () => {
     expect(short.cap).toBeGreaterThanOrEqual(0.034);
     expect(short.cap).toBeLessThanOrEqual(0.041);
     const long = await capShare("LASTS FROM DAY TO NIGHT");
-    expect(long.cap).toBeGreaterThanOrEqual(0.028);
+    // (A8.5 review) the whole line, never "LASTS FROM DAY": a little below 3 % when it must be (floor 2.1 %)
+    expect(long.fit.text).toBe("LASTS FROM DAY TO NIGHT");
+    expect(long.cap).toBeGreaterThanOrEqual(0.021);
     expect(long.cap).toBeLessThanOrEqual(0.041);
     // one line: the ink is no taller than a cap (no second line) and stays inside the frame's side margins
     expect(long.rows).toBeLessThan(0.05 * 1920);
@@ -195,10 +197,19 @@ describe("one-line headlines (A8 re-test 2)", () => {
     expect(phrase.text).toBe("Rose Parfum");
     const named = await fitHeadline("Supercalifragilisticexpialidociouslyfragrant candles", { ...o, fallback: "Amber Candle" });
     expect(named.text).toBe("Amber Candle");
-    // a name too long for the row loses its last words (it stays the name), drawn no smaller than the minimum
-    const longName = await fitHeadline("Water resistant to fifty metres and more", { ...o, fallback: "Steel Automatic Chronograph Diver Watch Edition" });
-    expect("Steel Automatic Chronograph Diver Watch Edition".startsWith(longName.text)).toBe(true);
-    expect(longName.size).toBeGreaterThanOrEqual((0.03 * 1920) / longName.cap - 0.5);
+    // (A8.5 review) a name that doesn't fit at the smallest size stays WHOLE, a little smaller (cap ≥ 2.1 %), in a
+    // look's spaced capitals too: "Rose Eau de Parfum" never becomes "ROSE EAU DE"
+    for (const zone of [ZONES.headline, { ...ZONES.headline, w: ZONES.headline.w * 0.85 }]) {
+      const rose = await fitHeadline("Rose Eau de Parfum", { ...o, zone, upper: true, tracking: 0.08, weak: [] });
+      expect(rose.text).toBe("Rose Eau de Parfum");
+      expect(rose.size).toBeGreaterThanOrEqual((0.021 * 1920) / rose.cap - 0.5);
+      const viaFallback = await fitHeadline("Soft rose and warm amber notes for the whole day", { ...o, zone, upper: true, tracking: 0.08, fallback: "Rose Eau de Parfum" });
+      expect(viaFallback.text).toBe("Rose Eau de Parfum");
+    }
+    // only a name too long even at that size loses its last words (it stays the name), never smaller than that floor
+    const longName = await fitHeadline("Water resistant to fifty metres and more", { ...o, fallback: "Steel Automatic Chronograph Diver Watch Edition With Extra Long Words" });
+    expect("Steel Automatic Chronograph Diver Watch Edition With Extra Long Words".startsWith(longName.text)).toBe(true);
+    expect(longName.size).toBeGreaterThanOrEqual((0.021 * 1920) / longName.cap - 0.5);
   }, 60_000);
 });
 

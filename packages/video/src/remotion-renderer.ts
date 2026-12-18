@@ -10,7 +10,9 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyFile } from "node:fs/promises";
 import { frameOf } from "@contentbee/shared/rules/video";
+import { allFaces } from "./fonts";
 import type { ReelProps } from "./remotion/props";
 import { RenderError, type RenderInput, type RenderResult, type VideoRenderer } from "./types";
 
@@ -51,7 +53,7 @@ export function remotionBundle(dir?: string): Promise<string> {
 /** Serves the files of one folder under a random path on 127.0.0.1 (only while a render runs). */
 async function assetServer(dir: string): Promise<{ url: (name: string) => string; close: () => Promise<void> }> {
   const token = randomBytes(12).toString("hex");
-  const types: Record<string, string> = { jpg: "image/jpeg", png: "image/png", m4a: "audio/mp4" };
+  const types: Record<string, string> = { jpg: "image/jpeg", png: "image/png", m4a: "audio/mp4", ttf: "font/ttf" };
   const server: Server = createServer((req, res) => {
     const m = new RegExp(`^/${token}/([\\w.-]+)$`).exec((req.url ?? "").split("?")[0]);
     const file = m ? join(dir, basename(m[1])) : null;
@@ -107,12 +109,16 @@ export class RemotionRenderer implements VideoRenderer {
         if (s.layers) {
           await writeFile(join(dir, `back${i}.jpg`), s.layers.back);
           await writeFile(join(dir, `front${i}.png`), s.layers.front);
+          if (s.layers.haze) await writeFile(join(dir, `haze${i}.png`), s.layers.haze);
         }
         const from = frameOf(s.start, fps);
         const next = input.scenes[i + 1];
         scenes.push({
           plate: server.url(`plate${i}.jpg`),
-          ...(s.layers ? { back: server.url(`back${i}.jpg`), front: server.url(`front${i}.png`), backMove: s.layers.backMove } : {}),
+          ...(s.layers ? { back: server.url(`back${i}.jpg`), front: server.url(`front${i}.png`), backMove: s.layers.backMove, haze: s.layers.haze ? server.url(`haze${i}.png`) : null } : {}),
+          ...(s.ink ? { ink: { head: { colour: s.ink.head.colour, scrim: s.ink.head.scrim }, row: { colour: s.ink.row.colour, scrim: s.ink.row.scrim } } } : {}),
+          ...(s.headline ? { headline: s.headline } : {}),
+          latin: !!s.latin,
           curve: s.curve,
           layout: s.layout,
           first: i === 0,
@@ -142,6 +148,23 @@ export class RemotionRenderer implements VideoRenderer {
         await writeFile(join(dir, "music.m4a"), input.music);
         music = server.url("music.m4a");
       }
+      // (A8.5) the look's bundled fonts, served for the render (the template loads them before the first frame)
+      const fonts: NonNullable<ReelProps["fonts"]> = [];
+      if (input.look) {
+        for (const f of allFaces()) {
+          if (!existsSync(f.path)) continue;
+          await copyFile(f.path, join(dir, f.file));
+          fonts.push({ family: f.family, weight: f.weight, url: server.url(f.file) });
+        }
+      }
+      const look: ReelProps["look"] = input.look
+        ? (() => {
+            const lk = input.look!;
+            const d = allFaces().find((f) => f.key === lk.type.display.font && f.weight === lk.type.display.weight) ?? allFaces().find((f) => f.key === lk.type.display.font)!;
+            const t = allFaces().find((f) => f.key === lk.type.text.font && f.weight === lk.type.text.weight) ?? allFaces().find((f) => f.key === lk.type.text.font)!;
+            return { family: lk.family, display: { family: d.family, weight: d.weight }, text: { family: t.family, weight: t.weight }, upper: lk.type.upper, tracking: lk.type.tracking, fill: lk.type.fill, rule: lk.type.rule, price: lk.type.price, accent: lk.accent, light: lk.light, priceFill: lk.priceFill, priceInk: lk.priceInk, ambient: lk.ambient, calm: lk.calm };
+          })()
+        : null;
       const props: ReelProps = {
         width: input.width,
         height: input.height,
@@ -155,6 +178,8 @@ export class RemotionRenderer implements VideoRenderer {
         words: input.words,
         music,
         zones: input.zones,
+        look,
+        fonts,
       };
       const { renderMedia, selectComposition } = await import("@remotion/renderer");
       const inputProps = props as unknown as Record<string, unknown>;

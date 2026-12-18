@@ -1,6 +1,27 @@
 /* The Remotion template's input (JSON, small: pictures and music are URLs served for the render). Kept free of Node
    and of the shared registries, so the browser bundle stays small; the camera curve is the shared one (tested). */
 export type Win = { x: number; y: number; s: number };
+/** (A8.5) An ink chosen by code on the frame (colour + an optional scrim behind the words). */
+export type ReelInk = { colour: string; scrim: { colour: string; alpha: number } | null };
+/** (A8.5) The look's type and motion for the template (fonts are the bundled faces, loaded from `fonts`). */
+export type ReelLook = {
+  family: string;
+  display: { family: string; weight: number };
+  text: { family: string; weight: number };
+  upper: boolean;
+  tracking: number;
+  fill: "metal" | "solid";
+  rule: boolean;
+  price: "plain" | "pill" | "block";
+  accent: string;
+  light: string;
+  /** The price label's fill and its ink (contrast checked by code). */
+  priceFill: string;
+  priceInk: string;
+  ambient: { kind: "dust" | "bokeh" | "embers" | "confetti" | "sparkle" | "none"; seed: number; sweep: boolean; haze: boolean };
+  /** Elegant looks reveal their words slowly (blur, scale, a growing rule); lively ones quickly. */
+  calm: boolean;
+};
 export type Zone = { x: number; y: number; w: number; h: number };
 
 export type ReelScene = {
@@ -10,6 +31,13 @@ export type ReelScene = {
   back?: string | null;
   front?: string | null;
   backMove?: [Win, Win] | null;
+  /** (A8.5) A haze layer between the wall and the product (PNG with alpha), drifting slowly. */
+  haze?: string | null;
+  /** (A8.5) The inks for the headline and the price/subtitle row, and this scene's headline zone. */
+  ink?: { head: ReelInk; row: ReelInk } | null;
+  headline?: Zone | null;
+  /** (A8.5) The words are Latin script: the look's fonts draw them (else the market font). */
+  latin?: boolean;
   curve: "inout" | "out";
   /** "product": the plate shows a product; "card": a brand card (the words big over its panel). */
   layout: "product" | "card";
@@ -51,6 +79,9 @@ export type ReelProps = {
   words: "centre" | "side";
   music: string | null;
   zones: Record<"logo" | "headline" | "price" | "product" | "subtitle", Zone>;
+  /** (A8.5) The look, and the bundled font files served for the render. */
+  look?: ReelLook | null;
+  fonts?: { family: string; weight: number; url: string }[];
 };
 
 /** The camera's ease (the same curves as shared/rules/video.ts `ease`). */

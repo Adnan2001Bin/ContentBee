@@ -281,10 +281,11 @@ export type Clip = { index: number; start: number; end: number; enter: number; o
 /** Where in the time a scene is alone the check reads its frame: late, where the camera slows down. */
 export const CHECK_AT = 0.8;
 
-export function timeline(scenes: Pick<VideoScene, "from" | "to" | "transition" | "motion">[]): { clips: Clip[]; total: number } {
+export function timeline(scenes: Pick<VideoScene, "from" | "to" | "transition" | "motion">[], transitionSec: number = TRANSITION_SEC): { clips: Clip[]; total: number } {
+  // (A8.5) a look sets its transitions' length (calm looks dissolve slower), inside its style's range
   const enters = scenes.map((s, i) => {
     const t = transitionOf(s.transition);
-    return i === 0 || t === "cut" ? 0 : Math.min(TRANSITION_SEC, (s.to - s.from) / 3);
+    return i === 0 || t === "cut" ? 0 : Math.min(transitionSec, (s.to - s.from) / 3);
   });
   const clips = scenes.map((s, i): Clip => {
     const enter = enters[i];
@@ -383,11 +384,14 @@ export const plateProduct = (zones: VideoZones = VIDEO_ZONES): Frac => toPlate(R
 /** The camera's first and last window for a move. A zoom keeps the product's centre still on the frame (15–25 %
  *  between its ends); a pan slides it sideways inside its zone, a little closer than rest. Every window stays inside
  *  the plate and keeps the product inside its zone (tested). */
-export function cameraMove(motion: VideoMotion, product: Frac = plateProduct(), zones: VideoZones = VIDEO_ZONES): [CamWindow, CamWindow] {
+export function cameraMove(motion: VideoMotion, product: Frac = plateProduct(), zones: VideoZones = VIDEO_ZONES, strength = 1): [CamWindow, CamWindow] {
   const cx = product.x + product.w / 2, cy = product.y + product.h / 2;
   const fx = (cx - REST.x) / REST.s, fy = (cy - REST.y) / REST.s;
+  // (A8.5) a look's camera: elegant looks move less (strength < 1), lively ones the template's full move
+  const k = clamp(strength, 0.4, 1);
   // a window that shows the product `grow` times its resting size, its centre at the same frame point as at rest
-  const at = (grow: number): CamWindow => {
+  const at = (g: number): CamWindow => {
+    const grow = 1 + (g - 1) * k;
     const s = S0 / grow;
     return { x: cx - fx * s, y: cy - fy * s, s };
   };
@@ -407,7 +411,7 @@ export function cameraMove(motion: VideoMotion, product: Frac = plateProduct(), 
         const w = at(grow);
         const onFrame = toFrame(w, product);
         const room = Math.max(0, Math.min(onFrame.x - z.x, z.x + z.w - (onFrame.x + onFrame.w))) * 0.92 * w.s;
-        const d = Math.min(room, w.x, 1 - (w.x + w.s));
+        const d = Math.min(room * k, w.x, 1 - (w.x + w.s));
         return { ...w, x: w.x + dir * d };
       };
       // the camera moves right → the product slides left on the frame
@@ -416,6 +420,17 @@ export function cameraMove(motion: VideoMotion, product: Frac = plateProduct(), 
     default:
       return [at(1), at(1.025)];
   }
+}
+
+/** (A8.5) The headline's zone for a scene: close above the product (a small gap over the product's highest point on the
+ *  frame during the camera's move), never higher than the safe area's headline zone and never lower than `maxDrop` of
+ *  the frame below it. Less dead space between the words and a short (wide) product. */
+export const HEADLINE_GAP = 0.012;
+export function headlineNear(zones: VideoZones, move: readonly [CamWindow, CamWindow], product: Frac, maxDrop = 0.12): Frac {
+  const top = Math.min(...move.map((w) => toFrame(w, product).y));
+  const z = zones.headline;
+  const y = clamp(top - HEADLINE_GAP - z.h, z.y, z.y + maxDrop);
+  return { ...z, y: r4(y) };
 }
 
 /** The curve a motion moves on. */
@@ -644,6 +659,25 @@ export type VideoOutput = {
   madeFloor?: boolean;
   /** (A8 fix) A words-only video of a post with no product. */
   words?: boolean;
+  /** (A8.5) The look code chose (rules/looks.ts): its id ("family:variant"), why, the product's uniform light match
+   *  (gain), the photo's angle and the lowest text contrast measured on the frames. A re-render keeps it; "New video"
+   *  rotates. */
+  look?: VideoLook | null;
+};
+
+/** (A8.5) The look of a finished video. */
+export type VideoLook = {
+  id: string; family: string; variant: number; name: string; why: string[]; gain: [number, number, number] | null; view: string | null; minContrast: number | null;
+  palette?: { wall: [string, string]; accent: string; light: string };
+  /** (A8.5 layer 2) The parameters drawn inside the style's ranges (a re-render keeps them). */
+  params?: { light: number; lightX: number; scale: number; camera: number; transition: VideoTransition; transitionSec: number; type: number };
+  /** (A8.5 layer 3) The scene blocks the video was assembled from. */
+  blocks?: string[];
+  /** (A8.5) The two records the look was chosen from (the samples and the owner's details show them). */
+  profile?: Record<string, { value: unknown; source: string; confidence: number }>;
+  business?: { priceTier: string; tone: string | null; audience: string | null; category: string | null };
+  /** (A8.5) A plain tip when the owner's photo holds the video back (small, blurry, dark, cluttered, from above). */
+  advice?: string | null;
 };
 
 /** (A8 re-test) Which render a post uses. `video_projects.info.used` is the render "Use video" put on the post (its MP4
@@ -675,7 +709,7 @@ export function candidateVideo(info: VideoUse | null | undefined, mediaIds: read
 }
 
 /** How the storyboard was written. */
-export type StoryboardInfo = { by: "ai" | "simple"; mood: MusicMood; fallback?: AiFallback | null; capScope?: CapScope | null; model?: string };
+export type StoryboardInfo = { by: "ai" | "simple"; mood: MusicMood; fallback?: AiFallback | null; capScope?: CapScope | null; model?: string; style?: string | null };
 
 const RENDERER_NOTE: Record<VideoFallback, string> = {
   remotion_off: "Made with the simple video maker (the main one isn't set up here).",
@@ -684,9 +718,11 @@ const RENDERER_NOTE: Record<VideoFallback, string> = {
 };
 
 /** The honest label under the video, written by code. */
-export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null; madeFloor?: boolean; words?: boolean }): string {
+export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null; madeFloor?: boolean; words?: boolean; look?: string | null }): string {
   const what = o.kind === "scene" ? "Your product photos, cut out and placed on backgrounds, with camera moves." : o.kind === "framed" ? "Your product photos, whole and framed, with camera moves." : o.words ? "Brand-colour cards with your post's own words (the post has no product)." : "Brand-colour cards with your words (no product photo).";
   const parts = [what];
+  // (A8.5) the drawn look, said plainly (written by code: rules/looks.ts lookLabel)
+  if (o.look) parts.push(o.look);
   if (o.madeFloor) parts.push("The floor under the product is made from the background's own texture.");
   if (o.storyboard?.by === "simple") parts.push(o.storyboard.fallback ? `Simple scene text: ${fallbackReason(o.storyboard.fallback, o.storyboard.capScope ?? null)}.` : "Simple scene text.");
   if (o.fallback) parts.push(RENDERER_NOTE[o.fallback]);

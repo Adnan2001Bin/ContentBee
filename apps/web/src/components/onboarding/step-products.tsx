@@ -1,5 +1,6 @@
 "use client";
 /* Onboarding step 3 · products: upload photos, the AI suggests the details, the owner reviews every product. */
+import { PhotoTips } from "@/components/brand/photo-tips";
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, Check, ChevronDown, Copy, ImagePlus, Images, Loader2, Package, PenLine, Plus, RefreshCw, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { cn } from "cn";
@@ -242,6 +243,7 @@ export function StepProducts() {
           </p>
           <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-ink-2 shadow-xs">Up to {MAX_BATCH} photos at a time</span>
         </div>
+        <PhotoTips />
         {notice && <p role="status" className="text-xs text-warn-ink">{notice}</p>}
 
         {tray.length > 0 && (

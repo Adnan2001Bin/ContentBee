@@ -46,7 +46,7 @@ export function codeItems(t: ReviewTarget, recent: { title: string; text: string
     // (A6 fix) Text that reads like instructions to an AI or a computer is never safe to publish, whatever the model
     // said: a person must look (Autopilot never publishes it).
     ...(order ? [{ platform: t.platform, lang: t.lang, kind: "safety" as const, status: "fail" as const, note: `${INSTRUCTIONS_LABEL}: ${instructionsNote(order)}` }] : []),
-    ...(shot ? [{ platform: t.platform, lang: t.lang, kind: "claims" as const, status: "warn" as const, note: photoWordNote(shot) }] : []),
+    ...(shot ? [{ platform: t.platform, lang: t.lang, kind: "photo" as const, status: "warn" as const, note: photoWordNote(shot) }] : []),
   ];
 }
 

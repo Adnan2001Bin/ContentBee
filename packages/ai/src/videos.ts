@@ -16,7 +16,11 @@ import { uuidv7, type VideoConfig } from "@contentbee/config";
 import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { orderChannels, unbackedStoryClaim, type StoryBacking } from "@contentbee/shared/rules/facts";
 import { planWordScenes } from "@contentbee/shared/rules/studio";
-import { composeFramed, composeScene, composeVideoCard, photoForCutout, type Composed, type ObjectStore, type PlateLayers } from "@contentbee/media";
+import { backStats, cleanCutout, photoQuality, composeFramed, composeLook, composeLookCard, composeScene, composeVideoCard, photoForCutout, productFacts, type Composed, type ObjectStore, type PlateLayers } from "@contentbee/media";
+import { languageFacts } from "@contentbee/shared/markets/language-facts";
+import type { LanguageCode } from "@contentbee/shared/markets/types";
+import { blockCamera, blockMotion, blocksFor, lookParams, photoAdvice, STYLE_RULES, visualProfile, type BusinessInfo, type LookParams, type PhotoQuality } from "@contentbee/shared/rules/look-params";
+import { stylesFor, exposureGain, labelColours, LOOKS, lookLabel, lookPalette, parseLookId, pickLook, priceTier, readableInk, variantsFor, type Gain, type LookFamily, type Palette, type ProductLookFacts } from "@contentbee/shared/rules/looks";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney } from "@contentbee/shared/rules/format";
@@ -24,13 +28,13 @@ import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import {
-  backMove, cameraMove, checkMoment, clockText, curveOf, headlineRule, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
+  backMove, cameraMove, isMotion, MAX_GROW, checkMoment, clockText, curveOf, headlineNear, headlineRule, TRANSITION_LABEL, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
   type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
 import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
 import {
-  checkVideo, coverImage, FakeRenderer, FfmpegRenderer, fitHeadline, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
-  type FrameProbe, type RenderInput, type RenderScene, type Track, type VideoRenderer,
+  checkVideo, coverImage, FakeRenderer, FfmpegRenderer, fitHeadline, latinOnly, lookHeadlineFont, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
+  type FrameProbe, type Ink, type RenderInput, type RenderLook, type RenderScene, type Track, type VideoRenderer,
 } from "@contentbee/video";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -135,7 +139,7 @@ export function underRenderLock<T>(fn: () => Promise<T>, key: object = PROCESS, 
 
 /* ---------- loading ---------- */
 
-type Product = { id: string; name: string; price: number | null; photo: { id: string; key: string; choice: "cutout" | "framed" | null } | null };
+type Product = { id: string; name: string; price: number | null; words?: string; photo: { id: string; key: string; choice: "cutout" | "framed" | null } | null };
 
 type Loaded = {
   title: string;
@@ -149,7 +153,9 @@ type Loaded = {
   selectedTrack: string | null;
   info: VideoInfo;
   outputMediaId: string | null;
-  ws: { name: string; initials: string; color: string; category: string; country: string; market: string | null; currency: string; locale: string; lang: string; logo: LogoPlace };
+  ws: { name: string; initials: string; color: string; category: string; country: string; market: string | null; currency: string; locale: string; lang: string; logo: LogoPlace; tone: string };
+  /** (A8.5) The shop's product prices (a product's price tier for the look). */
+  shopPrices: (number | null)[];
   colors: string[];
   logoKey: string | null;
   products: Map<string, Product>;
@@ -198,6 +204,8 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
     products.set(p.id, {
       id: p.id,
       name: names[lang] || p.name,
+      // (A8.5) what the product's own words say about its material (a nudge for the look)
+      words: [p.name, p.description, p.colorName, p.shape, ...(p.tags ?? [])].filter(Boolean).join(" "),
       price: p.priceKnown === false || !(Number(p.price) > 0) ? null : Number(p.price),
       photo: photo ? { id: photo.id, key: photo.storageKey, choice: photo.cutoutChoice === "cutout" || photo.cutoutChoice === "framed" ? photo.cutoutChoice : null } : null,
     });
@@ -227,7 +235,9 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
       locale: w?.locale ?? "en-US",
       lang,
       logo: (w?.logoOnPosts as LogoPlace) ?? "corner",
+      tone: kit?.tone ?? "",
     },
+    shopPrices: (await productsRepo.list(s)).map((p) => (p.priceKnown === false || !(Number(p.price) > 0) ? null : Number(p.price))),
     colors: colors.length ? colors : [w?.color || "#3d5a80"],
     logoKey: logo && logo.status === "ready" ? logo.storageKey : null,
     products,
@@ -237,7 +247,11 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
 
 /* ---------- plates ---------- */
 
-type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card"; sceneId: string | null; layers: PlateLayers | null };
+const isMotionOf = (m: unknown) => (isMotion(m) ? m : "zoom_in");
+/** (A8.5 review) A drawn look's product is at most this share of the plate's width (≈ 62 % of the frame). */
+const LOOK_MAX_WIDTH = 0.5;
+
+type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card"; sceneId: string | null; layers: PlateLayers | null; haze?: Buffer | null; gain?: Gain | null; palette?: Palette | null };
 
 const px = (f: { x: number; y: number; w: number; h: number }, W: number, H: number): Box => ({ x: Math.round(f.x * W), y: Math.round(f.y * H), w: Math.round(f.w * W), h: Math.round(f.h * H) });
 
@@ -272,7 +286,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const brandColour = l.colors[0] ?? l.ws.color;
 
   // the cut-outs (made once per photo, cached; the owner's choice wins), then the plates
-  const cutouts = new Map<string, { png: Buffer | null; photo: Buffer | null }>();
+  const cutouts = new Map<string, { png: Buffer | null; photo: Buffer | null; raw?: Buffer | null }>();
   for (const p of l.products.values()) {
     if (!p.photo) {
       cutouts.set(p.id, { png: null, photo: null });
@@ -285,14 +299,18 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     }
     const prepared = await photoForCutout(raw);
     let png: Buffer | null = null;
+    let rawCut: Buffer | null = null;
     if (p.photo.choice !== "framed") {
       const got = await ensurePhotoCutout(rt, ref, p.photo.id, { make: true }).catch(() => null);
       if (got?.cutout && cutoutUse(got.choice, got.cutout.edges).use === "cutout") {
         const row = await withWorkspace(rt.db, ref.workspaceId, (s) => mediaRepo.get(s, got.cutout!.mediaId));
         png = row ? await store.get(row.storageKey) : null;
+        rawCut = png;
+        // (A8.5) cut-outs cached before the mask cleaning get it now (a solid inside, no watermark showing through)
+        if (png) png = await cleanCutout(png).catch(() => png);
       }
     }
-    cutouts.set(p.id, { png, photo: prepared.jpeg });
+    cutouts.set(p.id, { png, photo: prepared.jpeg, raw: rawCut });
   }
   await progress(15);
 
@@ -308,11 +326,54 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     images: (await postsRepo.recentImageScenes(s, 20)).map((x) => x.sceneId),
     videos: await automationRepo.recentVideos(s, 6, postId),
   })).catch(() => ({ images: [] as string[], videos: [] as Awaited<ReturnType<typeof automationRepo.recentVideos>> }));
+  // (A8.5) the look (rules/looks.ts): from the hook product's own pixels (colours, lightness, shine, shape, the photo's
+  // angle), the price tier in the shop, the business and the brand tone, the storyboard's suggested style (AI suggests,
+  // code decides); seeded by product + post + attempt; a re-render keeps the video's look; "New video" and the
+  // workspace's recent videos rotate it
+  const looksOf = new Map<string, ProductLookFacts>();
+  const qualityOf = new Map<string, PhotoQuality>();
+  for (const [id, c] of cutouts) {
+    const f = c.png ? await productFacts(c.raw ?? c.png).catch(() => null) : null;
+    if (f) looksOf.set(id, f);
+    if (c.png && c.photo) {
+      const q = await photoQuality(c.photo, c.raw ?? c.png, f?.view ?? null).catch(() => null);
+      if (q) qualityOf.set(id, q);
+    }
+  }
+  const hookId = l.scenes.find((x) => cutouts.get(x.productId)?.png)?.productId ?? l.scenes.find((x) => x.productId)?.productId ?? "";
+  const hookFacts = looksOf.get(hookId) ?? null;
+  const photoScenes = rt.images.library.entries.some((e) => "file" in e);
+  // (A8.5) the two records: the product's visual profile (measured; words only where pixels can't tell) and the business
+  const hookWords = l.products.get(hookId)?.words ?? "";
+  const materialWords = languageFacts(l.ws.lang as LanguageCode)?.materialWords ?? {};
+  const profile = visualProfile(hookFacts, { quality: qualityOf.get(hookId) ?? null, words: hookWords, materialWords });
+  const business: BusinessInfo = { priceTier: priceTier(l.products.get(hookId)?.price ?? null, l.shopPrices), tone: l.ws.tone || null, audience: null, category: l.ws.category || null };
+  const keptLook = !fresh ? parseLookId(last?.look?.id) : null;
+  const pick = keptLook
+    ? { id: last!.look!.id, family: keptLook.family, variant: keptLook.variant, why: ["kept: a re-render keeps the video's look"] }
+    : pickLook({
+        product: hookFacts,
+        materials: profile.materials.value === "unknown" ? [] : profile.materials.value,
+        category: business.category,
+        tone: business.tone,
+        tier: business.priceTier,
+        suggested: l.info.storyboard?.style ?? null,
+        photoScenes,
+        seed: hashSeed(`${hookId || "none"}:${postId}:${attempt}`),
+        recent: [last?.look?.id, l.info.used?.look?.id, ...recent.videos.map((v) => v.look)],
+      });
+  const family: LookFamily = pick.family;
+  const drawn = family !== "photo_scene";
+  const spec = LOOKS[family];
+  // (A8.5 layer 2) the parameters inside the style's ranges, seeded per product + post (a re-render keeps them)
+  const params: LookParams = (keptLook && last?.look?.params) || lookParams(family, hashSeed(`${hookId || "none"}:${postId}:${attempt}:params`), { quality: qualityOf.get(hookId) ?? null, facts: hookFacts });
+  const rig = { x: params.lightX, intensity: params.light };
+  const lookType = STYLE_RULES[family].types[params.type] ?? spec.type;
   const lastVideos = recent.videos.flatMap((v) => v.sceneIds);
   const avoid = [...new Set([...(last?.sceneIds ?? []), ...lastVideos, ...recent.images])];
   const same = fresh ? [] : (last?.sceneIds ?? []);
   const brief: SceneBrief = { category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), standing: true, floor: true };
-  const needsScene = [...cutouts.values()].some((c) => c.photo);
+  const needsScene = !drawn && [...cutouts.values()].some((c) => c.photo);
   const backgrounds: SceneResult[] = [];
   if (needsScene) {
     const n = Math.max(1, Math.min(tpl.backgrounds, l.scenes.length - 1));
@@ -323,7 +384,51 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const layered = rt.videos.renderer.name === "remotion";
   const plates: Plate[] = [];
   let madeFloor = false;
-  for (const [i, scene] of l.scenes.entries()) {
+  // (A8.5) a drawn look: one plate per product (and variant) per video, reused by its scenes; Lookbook gives each
+  // product its own variant of the look
+  const lookPlates = new Map<string, Awaited<ReturnType<typeof composeLook>>>();
+  const productOrder = [...new Set(l.scenes.map((x) => x.productId).filter(Boolean))];
+  const variantOf = (productId: string) => {
+    const options = variantsFor(family, looksOf.get(productId)?.view);
+    const base = options.includes(pick.variant) ? options.indexOf(pick.variant) : 0;
+    const k = tpl.words === "side" ? Math.max(0, productOrder.indexOf(productId)) : 0;
+    return options[(base + k) % options.length] ?? pick.variant;
+  };
+  // the product as big as the style allows: the closest camera frame (its strength) must keep it in its zone
+  const peak = MAX_GROW * 0.985;
+  const scale = drawn ? Math.max(1, Math.min(params.scale, peak / (1 + (peak - 1) * blockCamera("detail", params.camera)))) : 1;
+  const grown: Box = { x: Math.round(productBox.x + (productBox.w * (1 - scale)) / 2), y: Math.round(productBox.y + productBox.h * (1 - scale)), w: Math.round(productBox.w * scale), h: Math.round(productBox.h * scale) };
+  // (A8.5 review) breathing room: a wide product is no wider than LOOK_MAX_WIDTH of the plate (≈ 62 % of the frame at
+  // rest), so the headline and price aren't crowded; an upright one keeps its full height (≥ 50 % of the frame)
+  const maxW = Math.round(PW * LOOK_MAX_WIDTH);
+  const lookBox: Box = grown.w > maxW ? { ...grown, x: Math.round(grown.x + (grown.w - maxW) / 2), w: maxW } : grown;
+  for (const scene of drawn ? l.scenes : []) {
+    const got = cutouts.get(scene.productId);
+    const f = looksOf.get(scene.productId) ?? null;
+    const variant = variantOf(scene.productId);
+    const palette = lookPalette(family, variant, f, brandColour);
+    const seed = hashSeed(`${scene.productId}:${variant}:${postId}:${attempt}`);
+    if (got?.png) {
+      const key = `${scene.productId}:${variant}`;
+      let c = lookPlates.get(key);
+      if (!c) {
+        c = await composeLook({ family, variant, palette, width: PW, height: PH, cutout: got.png, box: lookBox, seed, rig, view: f?.view ?? null, gainFor: (stage) => exposureGain(f ?? { lightness: 0.5 }, { lightness: stage, key: palette.key }) });
+        lookPlates.set(key, c);
+      }
+      if (c.exact) {
+        plates.push({ scene, c, kind: "scene", sceneId: null, layers: { back: c.layers.back, front: c.layers.front, horizon: c.layers.horizon }, haze: c.layers.haze, gain: c.gain, palette });
+        continue;
+      }
+    }
+    if (got?.photo) {
+      const wall = await composeLookCard({ family, variant, palette, width: PW, height: PH, seed, panel: productBox, rig });
+      plates.push({ scene, c: await composeFramed({ scene: wall.jpeg, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour }), kind: "framed", sceneId: null, layers: null, palette });
+      continue;
+    }
+    const panel = px(toPlate(REST, { x: zones.product.x, y: zones.product.y + zones.product.h * 0.12, w: zones.product.w, h: zones.product.h * 0.76 }), PW, PH);
+    plates.push({ scene, c: await composeLookCard({ family, variant, palette, width: PW, height: PH, seed, panel, rig }), kind: "card", sceneId: null, layers: null, palette });
+  }
+  for (const [i, scene] of (drawn ? [] : l.scenes).entries()) {
     const got = cutouts.get(scene.productId);
     const sc = backgrounds.length ? sceneFor(i) : null;
     const lightX = sc?.light === "left" ? 0.2 : sc?.light === "right" ? 0.8 : sc?.light === "top" ? 0.5 : undefined;
@@ -358,7 +463,12 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const kept = !fresh && last?.trackId ? rt.videos.music.find((t) => t.id === last.trackId) : undefined;
   // (A8 re-test 3) a new video moves away from the video on the post too, not only from the last candidate's track
   const track = chosen ?? kept ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [...tracksToAvoid(l.info), ...recent.videos.slice(0, 2).map((v) => v.track)]);
-  const { clips, total } = timeline(l.scenes);
+  // (A8.5) a drawn look joins its scenes its own way (a calm fade, a quick zoom, a slide); the hook keeps its entry
+  // (A8.5 layer 3) the scene blocks (hero, reveal, detail, ambient, cta): each block's moves inside the style's
+  const blocks = blocksFor(tpl.key, l.scenes.length, plates.map((p) => p.kind !== "card"));
+  const { clips, total } = drawn
+    ? timeline(l.scenes.map((x, i) => ({ ...x, motion: blockMotion(blocks[i], family, isMotionOf(x.motion)), ...(i === 0 || x.transition === "Cut" ? {} : { transition: TRANSITION_LABEL[params.transition] }) })), params.transitionSec)
+    : timeline(l.scenes);
   let music: Buffer | null = null;
   if (track) {
     const len = await trackSeconds(track).catch(() => 0);
@@ -377,10 +487,10 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const probes: FrameProbe[] = [];
   const scenes: RenderScene[] = clips.map((c, i) => {
     const p = plates[i];
-    const move = cameraMove(c.motion, productFrac, zones);
+    const move = cameraMove(c.motion, productFrac, zones, drawn ? blockCamera(blocks[i], params.camera) : 1);
     if (p.c.product && p.c.reference) {
       const m = checkMoment(c, move, VIDEO_FPS);
-      probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 } });
+      probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 }, ...(p.gain ? { gain: p.gain } : {}) });
     }
     // (A8 re-test) look numbers only when the looks are different products (one product's scenes are not "looks")
     const look = tpl.words === "side" && i > 0 && i < clips.length - 1 && new Set(l.scenes.map((x) => x.productId).filter(Boolean)).size > 1 ? i : undefined;
@@ -397,7 +507,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       move,
       curve: curveOf(c.motion),
       // the wall and the floor + product move apart (Remotion); a still scene has no depth to show
-      layers: p.layers && c.motion !== "still" ? { back: p.layers.back, front: p.layers.front, backMove: backMove(move, c.motion) } : null,
+      layers: p.layers && c.motion !== "still" ? { back: p.layers.back, front: p.layers.front, backMove: backMove(move, c.motion), haze: p.haze ?? null } : null,
       layout: p.kind === "card" ? "card" : "product",
       ...(look ? { look } : {}),
       // the price has its own label: a line that already ends with it (the simple storyboard's "Name · $24") drops it
@@ -409,13 +519,61 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   // (A8 re-test 2) a product scene's headline is ONE short line: measured with the market's font, as large as fits
   // (cap height HEADLINE_CAP.max down to .min of the frame), else shortened by whole words or the product's name
   const rule = headlineRule(l.ws.lang);
+  const brand = { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl };
+  // (A8.5) the look's type: its fonts for Latin-script words (else the market font), its colours, its ambient motion
+  const hookPalette = plates.find((p) => p.palette)?.palette ?? null;
+  const label = hookPalette ? labelColours(hookPalette.accent) : null;
+  const hookVariant = LOOKS[family].variants[variantOf(hookId)] ?? LOOKS[family].variants[0];
+  const look: RenderLook | null = drawn && hookPalette && label
+    ? { family, type: lookType, accent: hookPalette.accent, light: hookPalette.light, priceFill: label.fill, priceInk: label.ink, ambient: { kind: hookVariant.ambient, seed: hashSeed(`${postId}:${attempt}:ambient`), sweep: hookVariant.light.sweep, haze: hookVariant.light.haze > 0 }, calm: params.camera < 0.8 }
+    : null;
+  let minContrast: number | null = null;
+  for (const [i, s] of scenes.entries()) {
+    const p = plates[i];
+    s.latin = latinOnly(`${s.text} ${s.sub} ${s.price ?? ""}`);
+    if (look && p.palette) {
+      // the headline close above the product; the inks measured on this scene's own background (the plate under the
+      // camera at rest), with a scrim only when the background alone can't give MIN_CONTRAST
+      if (s.layout === "product" && p.c.product) s.headline = headlineNear(zones, s.move, { x: p.c.product.x / PW, y: p.c.product.y / PH, w: p.c.product.w / PW, h: p.c.product.h / PH });
+      const at = (z: { x: number; y: number; w: number; h: number }) => px(toPlate(REST, z), PW, PH);
+      const headBack = await backStats(p.c.jpeg, at(s.headline ?? zones.headline));
+      const rowBack = await backStats(p.c.jpeg, at(zones.price));
+      const metal = lookType.fill === "metal";
+      const head = readableInk(headBack, metal ? p.palette.accent : p.palette.ink, undefined, metal);
+      const row = readableInk(rowBack, s.price && lookType.price === "plain" && metal ? p.palette.accent : p.palette.inkSoft, undefined, !!(s.price && lookType.price === "plain" && metal));
+      const asInk = (r: ReturnType<typeof readableInk>): Ink => ({ colour: r.ink, scrim: r.scrim, contrast: r.contrast });
+      s.ink = { head: asInk(head), row: asInk(row) };
+      const used = [s.text.trim() ? head.contrast : Infinity, s.price || s.sub.trim() ? row.contrast : Infinity];
+      for (const c of used) if (Number.isFinite(c)) minContrast = minContrast == null ? c : Math.min(minContrast, c);
+    }
+  }
+  // (A8.5) a look's letter spacing gives way before a headline would be cut: the widest spacing at which every
+  // product headline (and the cover's name) fits whole on one line, else none
+  if (look && look.type.tracking > 0) {
+    const heads = scenes.flatMap((s) => (s.layout === "product" && s.text.trim() && s.latin ? [{ text: s.text, zone: s.headline ?? zones.headline, badge: !!(s.look || s.tip) }] : []));
+    const coverName0 = l.products.get(l.scenes[0]?.productId ?? "")?.name;
+    if (coverName0 && scenes[0]?.layout === "product" && latinOnly(coverName0)) heads.push({ text: coverName0, zone: scenes[0].headline ?? zones.headline, badge: false });
+    const base = look.type.tracking;
+    for (const t of [base, base * 0.6, base * 0.3, 0]) {
+      look.type = { ...look.type, tracking: t };
+      const font = await lookHeadlineFont(look, brand, true);
+      let whole = true;
+      for (const h of heads) {
+        const f = await fitHeadline(h.text, { width: W, height: H, zone: h.zone, side: tpl.words === "side", badge: h.badge, weak: rule.weak, ...font });
+        if (f.text.trim() !== h.text.trim()) { whole = false; break; }
+      }
+      if (whole) break;
+    }
+  }
+  // (A8 re-test 2) a product scene's headline is ONE short line: measured with the font it is drawn in, as large as
+  // fits (cap height HEADLINE_CAP.max down to .min of the frame), else shortened by whole words or the product's name
   for (const [i, s] of scenes.entries()) {
     if (s.layout !== "product" || !s.text.trim()) continue;
-    const f = await fitHeadline(s.text, { width: W, height: H, zone: zones.headline, font: style.font, side: tpl.words === "side", badge: !!(s.look || s.tip), fallback: l.products.get(l.scenes[i]?.productId ?? "")?.name ?? "", weak: rule.weak });
+    const font = await lookHeadlineFont(look, brand, !!s.latin);
+    const f = await fitHeadline(s.text, { width: W, height: H, zone: s.headline ?? zones.headline, side: tpl.words === "side", badge: !!(s.look || s.tip), fallback: l.products.get(l.scenes[i]?.productId ?? "")?.name ?? "", weak: rule.weak, ...font });
     s.text = f.text;
     s.size = f.size;
   }
-  const brand = { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl };
   const input: RenderInput = {
     width: W,
     height: H,
@@ -429,6 +587,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     words: tpl.words,
     music,
     zones: zones as unknown as RenderInput["zones"],
+    look,
   };
 
   // render (metered, one at a time), check, and fall back
@@ -494,10 +653,13 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   // (A8 fix) the cover: the hook scene, framed as its push-in ends, with the product's name and price written by code
   const hook = scenes[0];
   const hookProduct = l.products.get(l.scenes[0]?.productId ?? "");
-  const coverName = hook.layout === "product" ? await fitHeadline(shortHeadline(hookProduct?.name ?? (l.scenes[0]?.text || l.title), rule.max, "", rule.weak), { width: W, height: H, zone: zones.headline, font: style.font, side: tpl.words === "side", weak: rule.weak }) : null;
+  const coverText = shortHeadline(hookProduct?.name ?? (l.scenes[0]?.text || l.title), rule.max, "", rule.weak);
+  const coverLatin = latinOnly(coverText);
+  const coverName = hook.layout === "product" ? await fitHeadline(coverText, { width: W, height: H, zone: hook.headline ?? zones.headline, side: tpl.words === "side", weak: rule.weak, ...(await lookHeadlineFont(look, brand, coverLatin)) }) : null;
   const cover = await coverImage({
     plate: hook.plate, plateWidth: PW, plateHeight: PH, window: windowAt(hook.move, 0.85, hook.curve), width: W, height: H, zones,
     name: coverName?.text ?? hookProduct?.name ?? (l.scenes[0]?.text || l.title), price: hookProduct ? priceText(hookProduct.id) : null, textStyle: l.textStyle, brand, layout: hook.layout, words: tpl.words, ...(coverName ? { size: coverName.size } : {}),
+    style: look, ink: hook.ink ?? null, headline: hook.headline ?? null, latin: coverLatin,
   });
   const bytes = result.out.mp4.length;
   const checks = videoChecks(l.platforms, { ...facts, bytes });
@@ -518,7 +680,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     fallback: result.fallback,
     check: result.check,
     checks,
-    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check, madeFloor, words }),
+    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check, madeFloor, words, look: [drawn ? lookLabel(family) : "", photoAdvice(qualityOf.get(hookId) ?? null) ?? ""].filter(Boolean).join(" ") || null }),
     track: track?.title ?? null,
     kind,
     renderMs: result.renderMs,
@@ -528,6 +690,21 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     trackId: track?.id ?? null,
     ...(madeFloor ? { madeFloor } : {}),
     ...(words ? { words } : {}),
+    look: {
+      id: pick.id,
+      family,
+      variant: pick.variant,
+      name: spec.name,
+      why: pick.why,
+      gain: plates.find((p) => p.gain)?.gain ?? null,
+      view: hookFacts?.view ?? null,
+      minContrast,
+      ...(hookPalette ? { palette: { wall: hookPalette.wall, accent: hookPalette.accent, light: hookPalette.light } } : {}),
+      ...(drawn ? { params, blocks } : {}),
+      profile: profile as unknown as NonNullable<VideoOutput["look"]>["profile"],
+      business,
+      advice: photoAdvice(qualityOf.get(hookId) ?? null),
+    },
   };
   const now = rt.clock.now();
   const gone = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
@@ -638,7 +815,7 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     return {
       fitOn,
       // (A8 re-test 2) the music moods that fit the business and its voice (the mood registry)
-      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "", backing, moods: moodsFor(w?.category, kit?.tone) } satisfies Omit<StoryInput, "brain">,
+      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "", backing, moods: moodsFor(w?.category, kit?.tone), styles: stylesFor(w?.category, kit?.tone) } satisfies Omit<StoryInput, "brain">,
       brain: rt.llm ? brain.text : undefined,
       title: v?.title || r.title,
       caption: caps[lang] || Object.values(caps).find((c) => c?.trim()) || "",

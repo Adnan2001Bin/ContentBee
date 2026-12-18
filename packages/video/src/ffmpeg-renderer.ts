@@ -63,7 +63,7 @@ export class FfmpegRenderer implements VideoRenderer {
       // the words of each scene, then the logo
       for (let i = 0; i < input.scenes.length; i++) {
         const s = input.scenes[i];
-        const png = await sceneOverlay({ width: W, height: H, zones: input.zones, text: s.text, sub: s.sub, price: s.price, textStyle: input.textStyle, subtitles: input.subtitles, brand: input.brand, layout: s.layout, words: input.words, ...(s.look ? { look: s.look } : {}), ...(s.tip ? { tip: s.tip } : {}), ...(s.size ? { size: s.size } : {}) });
+        const png = await sceneOverlay({ width: W, height: H, zones: input.zones, text: s.text, sub: s.sub, price: s.price, textStyle: input.textStyle, subtitles: input.subtitles, brand: input.brand, layout: s.layout, words: input.words, ...(s.look ? { look: s.look } : {}), ...(s.tip ? { tip: s.tip } : {}), ...(s.size ? { size: s.size } : {}), style: input.look ?? null, ink: s.ink ?? null, headline: s.headline ?? null, latin: s.latin ?? false });
         const f = join(dir, `words${i}.png`);
         await writeFile(f, png);
         args.push("-loop", "1", "-framerate", String(fps), "-t", n6(input.seconds), "-i", f);

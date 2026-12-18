@@ -27,6 +27,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import type { ContentItem, Product, ProductImage, Workspace } from "@contentbee/shared/types";
 import { cutoutNote, SANDBOX_NOTE, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { Field } from "./fields";
+import { PhotoTips } from "./photo-tips";
 
 type Draft = Omit<Product, "id" | "price"> & { price: number | null };
 /** Real API (A1): the AI reads the owner's own first photo; the mock starts from an example photo. */
@@ -180,6 +181,7 @@ function ProductForm({
             <span className="text-sm font-semibold" id={`${id}-photos`}>Photos</span>
             {photos.length > 1 && <span className="text-xs text-muted-foreground">The first photo is the main one. Click a photo to make it the main one.</span>}
           </div>
+          <PhotoTips className="mb-2.5" />
           <input ref={fileInput} type="file" multiple accept={MEDIA_RULES.image.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="Product photo files" onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
           <div className="flex flex-wrap gap-2.5" role="group" aria-labelledby={`${id}-photos`}>
             {photos.length > 0 ? (

@@ -10,8 +10,9 @@ import { scriptsOf } from "./captions";
 import { qualityScore } from "./quality";
 import type { CapScope } from "./ai";
 
-/** What one review check is about. `copy` and the script part of `language` are decided by code. */
-export type ReviewKind = "angle" | "claims" | "tone" | "safety" | "language" | "copy";
+/** What one review check is about. `copy`, `photo` and the script part of `language` are decided by code (`photo`:
+ *  (A8 re-test 3) a caption describing the product's photo, never the AI model's answer; a tip, never a failure). */
+export type ReviewKind = "angle" | "claims" | "tone" | "safety" | "language" | "copy" | "photo";
 
 /** One finding for one platform version and caption language. */
 export type ReviewItem = { platform: PlatformId; lang: string; kind: ReviewKind; status: CheckStatus; note: string };
@@ -47,8 +48,9 @@ export const REVIEW_LABEL: Record<ReviewKind, string> = {
   safety: "Safe to post",
   language: "Written in the right language",
   copy: "Not a copy of a recent post",
+  photo: "About the product, not its photo",
 };
-const ORDER: ReviewKind[] = ["safety", "claims", "angle", "language", "copy", "tone"];
+const ORDER: ReviewKind[] = ["safety", "claims", "angle", "language", "copy", "photo", "tone"];
 const rank = (s: CheckStatus) => (s === "fail" ? 2 : s === "warn" ? 1 : 0);
 
 /** The captions of every platform version as one stable fingerprint (sorted; whitespace at the ends ignored). */

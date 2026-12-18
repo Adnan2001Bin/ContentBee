@@ -44,6 +44,7 @@ describe("storyboard agent", () => {
           { text: "Shop it today", sub: "Take a closer look.", seconds: 0.2, motion: "zoom_out" },
         ],
         mood: "elegant",
+        style: "luxurious",
       },
       input,
       "m",
@@ -69,7 +70,7 @@ describe("storyboard agent", () => {
   });
 
   it("a short answer keeps every planned scene (the simple line fills in)", () => {
-    const b = toStoryboard({ scenes: [{ text: "Hello", sub: "", seconds: 3, motion: "zoom_in" }], mood: "calm" }, input, "m");
+    const b = toStoryboard({ scenes: [{ text: "Hello", sub: "", seconds: 3, motion: "zoom_in" }], mood: "calm", style: "soft" as const }, input, "m");
     expect(b.scenes).toHaveLength(6);
     expect(b.scenes[1].text).toBe("Rose Eau de Parfum");
     expect(b.fixes.join(" ")).toMatch(/scene count/);
@@ -105,7 +106,7 @@ describe("storyboard agent", () => {
   });
 
   it("(A8 fix) invented ways to order, purposes and occasions never get through; one way to order per video", () => {
-    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const });
+    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const, style: "luxurious" as const });
     const b = toStoryboard(answer(["Made for slow evening moments", "Made for the holiday season", "Made to be noticed", "A soft rose scent", "Tap the link", "Shop the link in bio"]), input, "m");
     expect(b.scenes.map((s) => s.text).join(" | ")).not.toMatch(/made for|made to|holiday|link/i);
     expect(b.fixes.join(" ")).toMatch(/hasn't set that way to order/);
@@ -123,7 +124,7 @@ describe("storyboard agent", () => {
   });
 
   it("(A8 re-test 2) words never describe the photo; descriptions lose the photo's words before the model reads them", () => {
-    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const });
+    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const, style: "luxurious" as const });
     const b = toStoryboard(answer(["Light surface, soft backdrop", "Against a blurred outdoor background", "Small beige label", "Rose and warm amber", "", "Lasts all day"]), input, "m");
     expect(b.scenes.map((s) => s.text).join(" | ")).not.toMatch(/surface|backdrop|background|label/i);
     expect(b.scenes[3].text).toBe("Rose and warm amber");
@@ -137,21 +138,25 @@ describe("storyboard agent", () => {
   });
 
   it("(A8 re-test 2) headlines are one short line (registry letters), else the product's name", () => {
-    const answer = { scenes: Array.from({ length: 6 }, (_, i) => ({ text: i === 1 ? "A soft rose scent that lasts from morning to night" : "Rose and amber", sub: "", seconds: 2.5, motion: "zoom_in" as const })), mood: "elegant" as const };
+    const answer = { scenes: Array.from({ length: 6 }, (_, i) => ({ text: i === 1 ? "A soft rose scent that lasts from morning to night" : i === 2 ? "Rose and amber" : `Note ${i}`, sub: "", seconds: 2.5, motion: "zoom_in" as const })), mood: "elegant" as const, style: "luxurious" as const };
     const b = toStoryboard(answer, input, "m");
     for (const s of b.scenes) expect([...s.text].length, s.text).toBeLessThanOrEqual(22);
     // no comma to cut at: the product's name, never a phrase cut in the middle ("A soft rose scent that")
     expect(b.scenes[1].text).toBe(input.items[0].name);
     const clause = toStoryboard({ ...answer, scenes: answer.scenes.map((x, i) => (i === 2 ? { ...x, text: "Rose and amber, all day long" } : x)) }, input, "m");
     expect(clause.scenes[2].text).toBe("Rose and amber");
+    // (A8.5) a middle scene that repeats earlier words becomes a wordless close-up; the closing scene keeps its words
+    const repeated = toStoryboard({ ...answer, scenes: answer.scenes.map((x, i) => ({ ...x, text: i === 1 ? "Rose and amber" : i === 3 || i === 5 ? "Rose and amber" : x.text })) }, input, "m");
+    expect(repeated.scenes.map((x) => x.text)).toEqual(["Note 0", "Rose and amber", "", "", "Note 4", "Rose and amber"]);
+    expect(repeated.fixes).toContain("Repeated words on a scene removed.");
     // the simple storyboard's long title is shortened too
     expect([...simpleStoryboard({ ...input, title: "Meet our new rose perfume for every single day" }).scenes[0].text].length).toBeLessThanOrEqual(22);
   });
 
   it("(A8 re-test 2) the mood is one that fits the business and its voice (registry); without the AI it turns by product", () => {
     const fit = { ...input, moods: ["upbeat", "calm"] as const };
-    expect(toStoryboard({ scenes: [], mood: "elegant" }, fit as never, "m").info.mood).not.toBe("elegant");
-    expect(toStoryboard({ scenes: [], mood: "calm" }, fit as never, "m").info.mood).toBe("calm");
+    expect(toStoryboard({ scenes: [], mood: "elegant", style: "soft" }, fit as never, "m").info.mood).not.toBe("elegant");
+    expect(toStoryboard({ scenes: [], mood: "calm", style: "soft" }, fit as never, "m").info.mood).toBe("calm");
     expect(storyboardInput(storyboardFacts(fit as never))).toMatch(/^Moods: upbeat \| calm$/m);
     const moods = new Set(["a", "b", "c", "d", "e", "f"].map((id) => simpleStoryboard({ ...fit, items: [{ ...input.items[0], productId: id }] } as never).info.mood));
     expect([...moods].every((m) => m === "upbeat" || m === "calm")).toBe(true);

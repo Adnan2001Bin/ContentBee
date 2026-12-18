@@ -2,6 +2,26 @@
    same camera (shared/rules/video.ts), so the product check reads the same frames whichever one made the video. */
 import type { CamWindow, Frac, MoveCurve, VideoMotion, VideoTransition } from "@contentbee/shared/rules/video";
 import type { VideoTextStyle } from "@contentbee/shared/types";
+import type { AmbientKind, LookFamily, LookType } from "@contentbee/shared/rules/looks";
+
+/** (A8.5) An ink decision made by code on the frame (rules/looks.ts readableInk): the colour, and a soft scrim behind
+ *  the words when the background alone can't give MIN_CONTRAST. */
+export type Ink = { colour: string; scrim: { colour: string; alpha: number } | null; contrast: number };
+
+/** (A8.5) The look a video is drawn in: its type (bundled fonts), colours, ambient motion and light sweep. Missing: the
+ *  A8 styles (pills in the brand colour, the market font). */
+export type RenderLook = {
+  family: LookFamily;
+  type: LookType;
+  accent: string;
+  light: string;
+  /** The price label's fill and its ink (contrast checked by code). */
+  priceFill: string;
+  priceInk: string;
+  ambient: { kind: AmbientKind; seed: number; sweep: boolean; haze: boolean };
+  /** Elegant looks reveal their words slowly; lively ones quickly. */
+  calm: boolean;
+};
 
 export type RenderScene = {
   /** The composed still under the camera (JPEG), PLATE_SCALE times the frame's size. */
@@ -21,7 +41,7 @@ export type RenderScene = {
   curve: MoveCurve;
   /** (A8 fix) Parallax layers of the plate (Remotion moves them apart; the FFmpeg renderer uses the flat plate): the
    *  wall alone (JPEG) under `backMove`, the floor + product + shadows (PNG with alpha) under `move`. */
-  layers?: { back: Buffer; front: Buffer; backMove: [CamWindow, CamWindow] } | null;
+  layers?: { back: Buffer; front: Buffer; backMove: [CamWindow, CamWindow]; haze?: Buffer | null } | null;
   /** "card": a brand card (its words big over its panel); "product": a product scene. */
   layout: "product" | "card";
   /** A Lookbook look's number. */
@@ -33,6 +53,12 @@ export type RenderScene = {
   tip?: number;
   /** (A8 re-test 2) The headline's size (px) on one line (fitHeadline); missing: fitText (a brand card's words). */
   size?: number;
+  /** (A8.5) The inks code chose for the headline and for the price / subtitle row, measured on this scene's plate. */
+  ink?: { head: Ink; row: Ink } | null;
+  /** (A8.5) The headline zone for this scene (shares of the frame): close above the product. Missing: `zones.headline`. */
+  headline?: { x: number; y: number; w: number; h: number } | null;
+  /** (A8.5) The words are in a Latin script, so the look's bundled fonts can draw them (else the market font). */
+  latin?: boolean;
 };
 
 export type RenderBrand = {
@@ -65,6 +91,8 @@ export type RenderInput = {
   music: Buffer | null;
   /** The screen zones (shares of the frame). */
   zones: Record<"logo" | "headline" | "price" | "product" | "subtitle", Frac>;
+  /** (A8.5) The look (type, colours, ambient motion). */
+  look?: RenderLook | null;
 };
 
 export type RenderResult = {

@@ -496,7 +496,7 @@ export const PostReviewSchema = z.object({
   by: z.enum(["ai", "rules"]),
   at: z.string(),
   checks: z.array(z.object({ label: z.string(), status: ReviewStatus, note: z.string().optional() })),
-  items: z.array(z.object({ platform: PlatformIdSchema, lang: z.string(), kind: z.enum(["angle", "claims", "tone", "safety", "language", "copy"]), status: ReviewStatus, note: z.string() })),
+  items: z.array(z.object({ platform: PlatformIdSchema, lang: z.string(), kind: z.enum(["angle", "claims", "tone", "safety", "language", "copy", "photo"]), status: ReviewStatus, note: z.string() })),
   needsPerson: z.boolean(),
   reasons: z.array(z.string()),
   tries: z.number().int(),
