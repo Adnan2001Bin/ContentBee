@@ -14,6 +14,9 @@ export const ACTION_ACCESS: Record<TelegramAction, Action | "member"> = {
   edit_again: "edit",
   new_image: "edit",
   new_video: "edit",
+  // (A8 re-test) a new video's "Use it" / "Keep the current one"
+  use_video: "edit",
+  keep_video: "edit",
   change_time: "edit",
   time: "edit",
   undo: "edit",

@@ -31,6 +31,8 @@ export type RenderScene = {
   sub: string;
   price: string | null;
   tip?: number;
+  /** (A8 re-test 2) The headline's size (px) on one line (fitHeadline); missing: fitText (a brand card's words). */
+  size?: number;
 };
 
 export type RenderBrand = {

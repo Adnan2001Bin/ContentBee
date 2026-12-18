@@ -39,6 +39,6 @@ export { createImageEngine, fakeImageEngine, makePostImage, ensurePhotoCutout, p
 export { PhotoroomCutout, FakeCutout, type CutoutProvider, type CutoutResult } from "./providers/cutout";
 export { LibraryScenes, OpenAiScenes, FakeScenes, PROCEDURAL_SCENES, openAiSize, loadSceneFiles, type SceneProvider, type SceneResult, type LibraryScene } from "./providers/scenes";
 export { queueFirstImage } from "./jobs";
-export { createVideoEngine, fakeVideoEngine, makePostVideo, planVideo, musicList, videoPlatforms, videoSize, setRenderState, saveProgress, infoOf, underRenderLock, VideoError, type VideoEngine, type VideoRuntime, type VideoInfo, type FrameChecker, type MakeVideoOptions } from "./videos";
+export { createVideoEngine, fakeVideoEngine, makePostVideo, planVideo, musicList, videoPlatforms, videoSize, setRenderState, saveProgress, saveWaiting, infoOf, underRenderLock, VideoError, type VideoEngine, type VideoRuntime, type VideoInfo, type FrameChecker, type MakeVideoOptions } from "./videos";
 export { writeStoryboard, simpleStoryboard, toStoryboard, storyboardFacts, fakeStoryboardAnswer, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 export { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";

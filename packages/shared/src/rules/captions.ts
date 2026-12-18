@@ -358,3 +358,40 @@ export function inInterfaceLanguage(text: string, ui: string): boolean {
   const lang = likelyLanguage(text);
   return !lang || lang === ui || !languages.facts(ui)?.common.length;
 }
+
+/* ---------- (A8 re-test, an A6 regression) caption edits checked by code ---------- */
+
+/** What a typed change asks of the caption's length: "shorter", "longer" or nothing (words from the language registry). */
+export function lengthIntent(instruction: string): "shorter" | "longer" | null {
+  const t = instruction.trim();
+  if (!t) return null;
+  for (const f of allLanguageFacts()) {
+    if (f.editLength && wordHit(t, f.editLength.shorter)) return "shorter";
+    if (f.editLength && wordHit(t, f.editLength.longer)) return "longer";
+  }
+  return null;
+}
+
+/** The ways to order a text names (website, message, link, visit), by the registry's call-to-action words. */
+function orderWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const f of allLanguageFacts()) for (const [ch, words] of Object.entries(f.ctaChannels ?? {})) if (wordHit(text, words ?? [])) out.add(ch);
+  return out;
+}
+
+const bare = (t: string) => t.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, " ").replace(/\s+/g, " ").trim();
+
+/** Why an edited caption can't be used, or null. "Shorter" (the chip, or a typed "a bit shorter") must come out
+ *  shorter and "longer" longer; an edit never adds a way to order (a call to action such as "order on our website or
+ *  DM us") that the caption didn't have and the person didn't ask for. The caller then uses the rule-based edit or
+ *  says nothing changed. */
+export function editProblem(kind: string, before: string, after: string, instruction = ""): string | null {
+  if (kind === "translate") return null;
+  const a = bare(before), b = bare(after);
+  const want = kind === "shorter" ? "shorter" : kind === "instruction" ? lengthIntent(instruction) : null;
+  if (want === "shorter" && [...b].length >= [...a].length) return "The edit didn't make the caption shorter.";
+  if (want === "longer" && [...b].length <= [...a].length) return "The edit didn't make the caption longer.";
+  const had = orderWords(a), asked = orderWords(instruction);
+  for (const ch of orderWords(b)) if (!had.has(ch) && !asked.has(ch)) return "The edit added a call to action nobody asked for.";
+  return null;
+}

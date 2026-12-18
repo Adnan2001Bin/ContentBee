@@ -132,8 +132,15 @@ describe("timeline and camera", () => {
     for (const k of ["logo", "headline", "price", "subtitle", "product"] as const) {
       expect(z[k].y, k).toBeGreaterThanOrEqual(safe.top - 1e-9);
       expect(z[k].y + z[k].h, k).toBeLessThanOrEqual(1 - safe.bottom + 1e-9);
-      expect(z[k].x + z[k].w, k).toBeLessThanOrEqual(1 - safe.right + 1e-9);
+      // (A8 re-test 2) above where the right-hand buttons begin, the right edge is free
+      const below = safe.rightFrom == null || z[k].y + z[k].h > safe.rightFrom;
+      expect(z[k].x + z[k].w, k).toBeLessThanOrEqual((below ? 1 - safe.right : 1 - z.logo.x) + 1e-9);
     }
+    // the headline spans the top in one line; the logo sits in the price row's left, clear of the price and subtitle
+    expect(z.headline.w).toBeGreaterThanOrEqual(0.89);
+    expect(z.logo.y).toBeGreaterThanOrEqual(z.price.y - 1e-9);
+    expect(z.logo.x + z.logo.w).toBeLessThan(z.price.x);
+    expect(videoZones({ top: 0.09, bottom: 0.15, right: 0.12 }).headline.x + videoZones({ top: 0.09, bottom: 0.15, right: 0.12 }).headline.w).toBeCloseTo(0.88, 5);
     // a platform that says nothing keeps the default; the largest margin of several wins
     expect(safeArea([])).toEqual(DEFAULT_SAFE);
   });

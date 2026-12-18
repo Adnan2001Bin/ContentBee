@@ -74,3 +74,34 @@ function pixelPng(w: number, h: number, at: (x: number, y: number) => [number, n
   const raw = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => at(Math.floor(i / 3), y)[i % 3]))])));
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
+
+/** (A8 re-test 2) A call to the real API from the page (its session and workspace). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each test reads the fields it needs
+export async function apiCall(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+  return page.evaluate(
+    async ([method, path, body]) => {
+      const s = await (await fetch("/v1/session", { headers: { "x-cb-csrf": "1" } })).json();
+      const h: Record<string, string> = { "x-cb-csrf": "1", "x-workspace": s.workspace.id, ...(body !== undefined ? { "content-type": "application/json" } : {}) };
+      const r = await fetch(path as string, { method: method as string, headers: h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    [method, path, body] as const,
+  );
+}
+
+/** (A8 re-test 2) A reel waiting for approval: a words-only video made (the fake renderer), used on the post, then sent
+ *  for approval. Returns the post and the video on it. */
+export async function reelInReview(page: Page, title: string): Promise<{ id: string; mediaId: string }> {
+  const made = (await apiCall(page, "POST", "/v1/posts", { start: "blank" })).body as { id: string; scheduledAt: unknown };
+  const ws = (await apiCall(page, "GET", "/v1/workspace")).body as { languages: { default: string } };
+  const v = { captions: { [ws.languages.default]: "We packed every order by hand this week. Thank you for being here." }, hashtags: [], ratio: "9:16" };
+  const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt };
+  expect((await apiCall(page, "PUT", `/v1/posts/${made.id}`, draft)).status).toBe(200);
+  expect((await apiCall(page, "POST", `/v1/posts/${made.id}/video/make`, { template: "Showcase" })).status).toBe(200);
+  await expect.poll(async () => (await apiCall(page, "GET", `/v1/posts/${made.id}/video`)).body.render.state, { timeout: 60_000 }).toBe("done");
+  const used = await apiCall(page, "POST", `/v1/posts/${made.id}/video/use`, {});
+  expect(used.status, JSON.stringify(used.body)).toBe(200);
+  const sub = await apiCall(page, "POST", `/v1/posts/${made.id}/submit`, draft);
+  expect(sub.status, JSON.stringify(sub.body)).toBe(200);
+  return { id: made.id, mediaId: used.body.video.mediaId as string };
+}

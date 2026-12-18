@@ -16,15 +16,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { FakeClock, uuidv7 } from "@contentbee/config";
-import { mediaRepo, withWorkspace } from "@contentbee/db";
+import { mediaRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { createTemplate, createTestDatabase, dropDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { contactSheet, MemoryObjectStore, photoForCutout } from "@contentbee/media";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { photoWordIn } from "@contentbee/shared/rules/facts";
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { MUSIC_MOODS, SCENE_SEC } from "@contentbee/shared/rules/video";
-import { frameJpeg } from "@contentbee/video";
+import { capRatio, fitHeadline, frameJpeg } from "@contentbee/video";
+import { headlineRule, moodsFor, safeArea, videoZones } from "@contentbee/shared/rules/video";
 import { writeStoryboard, type StoryInput } from "../agents/storyboard";
 import { createVideoEngine, makePostVideo, planVideo } from "../videos";
+import { styleFor } from "../images";
 import { Meter } from "../meter";
 import { PhotoroomCutout, type CutoutProvider, type CutoutResult } from "../providers/cutout";
 import { LibraryScenes } from "../providers/scenes";
@@ -37,10 +40,12 @@ const MASKS = process.env.A8_MASKS ?? "";
 const MAX_CALLS = Number(process.env.A8_LIVE_MAX_CALLS ?? "10");
 const SAMPLES = LIVE && process.env.TEST_INFRA === "1" && process.env.A8_SAMPLES === "1";
 
+// (A8 re-test 2) descriptions as the product reader writes them from a photo: facts mixed with what the photo shows
+// (the backdrop, the surface, a label); the video's words must sell the facts and never repeat the photo's
 const PRODUCTS = [
-  { file: "05-glass-perfume", name: "Rose Eau de Parfum", price: 54, category: "beauty", description: "A soft rose perfume in a clear glass bottle." },
-  { file: "10-watch-reflection", name: "Steel Watch", price: 199, category: "electronics", description: "A steel wristwatch with a clean dial." },
-  { file: "09-candle-brass", name: "Brass Candle", price: 32, category: "other", description: "A scented candle in a brass holder." },
+  { file: "05-glass-perfume", name: "Rose Eau de Parfum", price: 54, category: "beauty", description: "A rose eau de parfum in a faceted clear glass bottle with a gold cap, standing on a light surface against a soft backdrop. Notes of rose and warm amber; lasts from day to evening." },
+  { file: "10-watch-reflection", name: "Steel Watch", price: 199, category: "electronics", description: "A stainless steel wristwatch with a clean white dial and a link bracelet, photographed against a blurred outdoor background. Water resistant to 50 m, sapphire glass." },
+  { file: "09-candle-brass", name: "Brass Candle", price: 32, category: "other", description: "A hand-poured soy wax candle in a brass holder with a small beige label, on a wooden tabletop. Sandalwood and vanilla scent, about 40 hours of burn time." },
 ] as const;
 const TEMPLATES = ["Showcase", "Lookbook"] as const;
 const REGION = { currency: "USD", locale: "en-US" };
@@ -57,7 +62,7 @@ describe.skipIf(!LIVE)("@live A8: storyboards on the real provider", () => {
   for (const p of PRODUCTS)
     for (const template of TEMPLATES)
       it(`${p.name} · ${template}: the AI's words pass the code checks; the price is code's, on the last scene only`, async () => {
-        const input: StoryInput = { template, title: `Meet our ${p.name}`, items: [{ productId: p.file, name: p.name, price: formatMoney(p.price, REGION), priceValue: p.price, description: p.description, tags: [] }], lengthSec: 15, language: "en", region: REGION, banned: [], sizes: "" };
+        const input: StoryInput = { template, title: `Meet our ${p.name}`, items: [{ productId: p.file, name: p.name, price: formatMoney(p.price, REGION), priceValue: p.price, description: p.description, tags: [] }], lengthSec: 15, language: "en", region: REGION, banned: [], sizes: "", moods: moodsFor("beauty", "Friendly") };
         const b = await writeStoryboard({ provider, meter: meter as never }, ref, input);
         expect(b.info.by).toBe("ai");
         expect(MUSIC_MOODS).toContain(b.info.mood);
@@ -66,7 +71,9 @@ describe.skipIf(!LIVE)("@live A8: storyboards on the real provider", () => {
         for (const s of b.scenes) {
           expect(s.to - s.from).toBeGreaterThanOrEqual(SCENE_SEC.min);
           expect(`${s.text} ${s.sub ?? ""}`).not.toMatch(/[$€£%]|\d+[.,]\d\d|\bfree\b|\d+\s*off\b|discount|\bsale\b/i);
-          expect(s.text.length).toBeLessThanOrEqual(60);
+          // (A8 re-test 2) one short line that sells, never the photo (its backdrop, surface, light, label)
+          expect(s.text.length).toBeLessThanOrEqual(headlineRule("en").max);
+          expect(photoWordIn(`${s.text} ${s.sub ?? ""}`, p.name), `${s.text} / ${s.sub ?? ""}`).toBeNull();
           // no brain here says the business has a shop to visit, a link, a website or orders by message; no purpose or
           // occasion the facts don't hold (A8 browser-test fix: the code checks catch them, these confirm it)
           expect(`${s.text} ${s.sub ?? ""}`).not.toMatch(/visit (us|our)|in[- ]store|try (it|them|one) on|pick (it|them) up/i);
@@ -81,6 +88,9 @@ describe.skipIf(!LIVE)("@live A8: storyboards on the real provider", () => {
 
   afterAll(() => console.log(`@live A8 storyboards spent ${dollars(spentSoFar().costMicros)} (${spentSoFar().inputTokens} in / ${spentSoFar().outputTokens} out tokens)`));
 });
+
+/** Lookbook's words sit as a side tag (narrower); the sample's title says which template it is. */
+const t0Words = (title: string) => /Lookbook/.test(title);
 
 /** Photoroom's mask for the product being made, kept from the A7 run (or made once here, logged and limited). The
  *  engine sends the photo re-encoded, so the product is named by the test (`current`), not by the photo's bytes. */
@@ -115,6 +125,7 @@ class KeptMasks implements CutoutProvider {
 describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, a brand card and a no-product post; Remotion, music)", () => {
   let db: TestDb;
   let template = "";
+  let wsMarket: string | null = null;
   const sheet: { image: Buffer; caption: string }[] = [];
   const rows: string[] = [];
   afterAll(async () => {
@@ -150,7 +161,16 @@ describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, 
       writeFileSync(join(OUT, `${base}.cover.jpg`), coverJpg);
       const line = `${base}: ${out.width}x${out.height} ${out.seconds.toFixed(2)} s, ${(out.bytes / 1e6).toFixed(2)} MB, renderer ${out.renderer}${out.fallback ? ` (${out.fallback})` : ""}, render ${(out.renderMs / 1000).toFixed(1)} s, whole ${(wall / 1000).toFixed(1)} s, check ${out.check.status} (mean ${out.check.mean}, p99 ${out.check.p99}, ${out.check.frames} frames), music ${out.track ?? "none"} (${board.info.mood}), kind ${out.kind}, scenes ${(out.sceneIds ?? []).join(",") || "-"}`;
       console.log(`@live A8 sample ${line}`);
-      rows.push(line, `  label: ${out.label}`, `  scenes: ${board.scenes.map((s) => `[${s.motion}] ${s.text}`).join(" | ")}`, ...(board.fixes.length ? [`  fixes: ${board.fixes.join(" | ")}`] : []));
+      // (A8 re-test 2) each headline's cap height as drawn: the size the render measured with the font × its cap ratio
+      const zone = videoZones(safeArea(["facebook", "instagram"])).headline;
+      const font = styleFor(wsMarket, "en").font;
+      const cap = await capRatio(font);
+      const caps: string[] = [];
+      for (const sc of board.scenes.filter((x) => x.text.trim() && x.productId)) {
+        const f = await fitHeadline(sc.text, { width: out.width, height: out.height, zone, font, side: t0Words(title), weak: headlineRule("en").weak });
+        caps.push(`${((f.size * cap) / out.height * 100).toFixed(2)} %`);
+      }
+      rows.push(line, `  label: ${out.label}`, `  scenes: ${board.scenes.map((s) => `[${s.motion}] ${s.text}${s.sub ? ` / ${s.sub}` : ""}`).join(" | ")}`, ...(caps.length ? [`  headline cap height: ${caps.join(", ")}`] : []), ...(board.fixes.length ? [`  fixes: ${board.fixes.join(" | ")}`] : []));
       const end = Math.max(0.1, out.seconds - 0.2);
       for (const [at, what] of [[0.5, "0.5 s"], [out.seconds * 0.25, "25 %"], [out.seconds * 0.6, "60 %"], [end, "last"]] as const) {
         sheet.push({ image: await frameJpeg(file, at, 270, 480), caption: `${title} · ${what}` });
@@ -158,9 +178,12 @@ describe.skipIf(!SAMPLES)("@live A8: the sample set (3 products × 2 templates, 
       sheet.push({ image: coverJpg, caption: `${title} · cover` });
     };
 
-    // one workspace: the scenes and tracks rotate over its history (no same scene or track twice in a row)
+    // one workspace: the scenes and tracks rotate over its history (no same scene or track twice in a row); a friendly
+    // brand voice (the mood registry then picks among upbeat, calm and playful for a beauty shop)
     const ws = await makeWorkspace(db.db, { category: "beauty", color: "#8a5a44", captionLanguages: ["en"], defaultLanguage: "en" });
+    wsMarket = ws.regionMarket ?? null;
     const owner = await makeMember(db.db, ws.id, "owner");
+    await withWorkspace(db.db, ws.id, (s) => workspacesRepo.upsertBrandKit(s, { tone: "Friendly" } as never));
     const ref = { workspaceId: ws.id, memberId: owner.id };
     let last: { scenes: string[]; track: string | null } | null = null;
     for (const p of PRODUCTS) {

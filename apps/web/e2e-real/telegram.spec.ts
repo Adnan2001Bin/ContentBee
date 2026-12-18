@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { EDITOR, OWNER, logIn } from "./helpers";
+import { EDITOR, OWNER, apiCall, logIn, reelInReview } from "./helpers";
 
 /* B9 on the real API: linking a chat with the code from the Telegram page, then approve, reject with a reason and a
    typed edit through the bot's buttons (sent to the real webhook, as Telegram would); the app shows each change.
@@ -126,6 +126,34 @@ test("edit from Telegram: a typed change saves a new caption the studio shows", 
   await expect(page.getByRole("log", { name: "Chat" })).toContainText("make it shorter");
   await page.goto(`/app/studio/${id}`);
   await expect(page.getByText(now).first()).toBeVisible();
+});
+
+test("(A8 re-test 2) Telegram: 🎬 New video, then Keep the current one: the post keeps its reel in the app", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page, OWNER);
+  const title = "Telegram reel keep check";
+  const { id, mediaId } = await reelInReview(page, title);
+  try {
+    await expect.poll(async () => (await sent(page, OWNER_CHAT)).some((m) => m.text.includes(title) && (m.buttons ?? []).flat().some((b) => b.text === "🎬 New video")), { timeout: 30_000 }).toBe(true);
+    await tap(page, OWNER_CHAT, "🎬 New video", title);
+    // the new video comes to the chat with Use / Keep; the post keeps its video meanwhile
+    await expect.poll(async () => (await sent(page, OWNER_CHAT)).some((m) => m.text.includes(`New video ready for “${title}”`)), { timeout: 60_000 }).toBe(true);
+    expect((await apiCall(page, "GET", `/v1/posts/${id}`)).body).toMatchObject({ video: { mediaId }, newVideo: { mediaId: expect.any(String) } });
+    await tap(page, OWNER_CHAT, "↩️ Keep the current one", title);
+    expect((await sent(page, OWNER_CHAT)).at(-1)?.text).toMatch(/keeps its current video/);
+    const after = (await apiCall(page, "GET", `/v1/posts/${id}`)).body as { video: { mediaId: string }; newVideo?: unknown };
+    expect(after.video.mediaId).toBe(mediaId);
+    expect(after.newVideo ?? null).toBeNull();
+    // the app shows the same reel (the editor and approvals), with nothing waiting
+    await page.goto(`/app/studio/${id}`);
+    await expect(page.getByTestId("post-video").first()).toHaveAttribute("src", new RegExp(mediaId));
+    await expect(page.getByTestId("new-video-ready")).toHaveCount(0);
+    await page.goto("/app/approvals");
+    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: new RegExp(title) }).click();
+    await expect(page.getByRole("region", { name: "Post details" }).locator('video[aria-label$=" reel"]').first()).toHaveAttribute("src", new RegExp(mediaId));
+  } finally {
+    await apiCall(page, "DELETE", `/v1/posts/${id}`);
+  }
 });
 
 /* A6: normal messages go to the chat agent (the e2e server's FakeLlm stands in for the model), which picks one action

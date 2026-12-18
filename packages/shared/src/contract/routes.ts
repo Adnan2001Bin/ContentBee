@@ -99,6 +99,7 @@ import {
   RewriteResultSchema,
   ToggleIdeaInputSchema,
   VideoMakeInputSchema,
+  VideoRenderInputSchema,
   VideoPatchSchema,
   VideoProjectSchema,
   UseOptionInputSchema,
@@ -360,9 +361,11 @@ export const videoRoutes = [
   defineRoute({ id: "video.update", area: "video", method: "PATCH", path: "/v1/posts/:id/video", access: "edit", in: VideoPatchSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
   /** Render. (A8) A job on the worker (progress on the project and `ai.progress`), metered and cap-checked
    *  (`plan_limit`); without the engine the stand-in finishes at once. */
-  defineRoute({ id: "video.render", area: "video", method: "POST", path: "/v1/posts/:id/video/render", access: "edit", out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit", "conflict"] }),
+  defineRoute({ id: "video.render", area: "video", method: "POST", path: "/v1/posts/:id/video/render", access: "edit", in: VideoRenderInputSchema, out: VideoProjectSchema, errors: [...POST_GONE, "invalid", "plan_limit", "conflict"] }),
   /** Puts the finished video on the post (as a reel). */
   defineRoute({ id: "video.use", area: "video", method: "POST", path: "/v1/posts/:id/video/use", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  /** (A8 re-test) "Keep the current one": the newer render that isn't on the post is thrown away; the post keeps its video. */
+  defineRoute({ id: "video.keep", area: "video", method: "POST", path: "/v1/posts/:id/video/keep", access: "edit", out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
 ] as const;
 
 export const b6Routes: readonly RouteDef[] = [...clockRoutes, ...postRoutes, ...campaignRoutes, ...researchRoutes, ...automationRoutes, ...videoRoutes];

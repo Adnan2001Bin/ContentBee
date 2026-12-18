@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
-import { PostVideo, postVideo } from "@/components/post/post-video";
+import { NewVideoReady, PostVideo, postVideo } from "@/components/post/post-video";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -532,6 +532,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {/* (A7) what the image is, and why a simpler version stands in: written by code */}
           {aiImage && !media[0] && <p className="text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
           {vid && <p className="text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
+          {/* (A8 re-test) a newer render ("New video" on Telegram or in Approvals) waits for a person: the post keeps its video */}
+          {vid && p.newVideo?.src && !locked && <NewVideoReady postId={p.id} video={p.newVideo} canEdit />}
           {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}
         </Card>
 

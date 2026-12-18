@@ -256,6 +256,18 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
       return { tone: "info", done: t.videoDone, out };
     }
+    case "use_video": {
+      // (A8 re-test) the new video goes on the post (the same as the app's "Use the new video")
+      const item = await automation.useVideo(deps, ctx, needPost());
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoUsed(item.title), linkPostId: item.id })]);
+      return { tone: "ok", done: t.videoUsedDone, out };
+    }
+    case "keep_video": {
+      const item = await automation.keepVideo(deps, ctx, needPost());
+      // (A8 re-test 2) the preview's own button was used up: another try is one tap away
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoKept(item.title), postId: item.id, buttons: [{ label: "🎬 New video", action: "new_video" }] })]);
+      return { tone: "info", done: t.videoKeptDone, out };
+    }
     case "change_time": {
       const item = await posts.get(deps, ctx, needPost());
       if (["publishing", "published"].includes(item.status)) throw new HttpError("conflict", "It's already out, so the time can't change.");

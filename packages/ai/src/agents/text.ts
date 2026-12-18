@@ -7,7 +7,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, ctasFor, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
@@ -224,6 +224,9 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
   const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
+  // (A8 re-test, an A6 regression) "shorter" must be shorter, "longer" longer, and no call to action nobody asked for
+  const wrong = editProblem(e.kind, caption, c.text, e.instruction ?? "");
+  if (wrong) throw new AiError("invalid", wrong, { retryable: false });
   if (e.kind === "price" && money && !findPrices(c.text, e.facts.region).length) throw new AiError("invalid", "The AI left the price out.", { retryable: false });
   return { text: c.text, fixes: c.fixes, model: res.model, provider: res.provider };
 }

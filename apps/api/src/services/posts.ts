@@ -17,7 +17,7 @@ import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, ImageError, 
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
-import type { VideoOutput } from "@contentbee/shared/rules/video";
+import { candidateVideo, usedVideo, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -72,14 +72,19 @@ async function views(h: Here, rows: PostRow[]): Promise<ContentItem[]> {
 export const one = async (h: Here, r: PostRow) => (await views(h, [r]))[0];
 
 /** Versions saved in the studio have a ratio; the rest are built from the captions by the editor (versionFor). */
-/** (A8) The engine's video when it is the post's media (after "Use video"), with its file addresses. */
-function videoOf(ws: string, row: automationRepo.VideoRow | undefined, media: mediaRepo.MediaRow[]): VideoOutput | null {
-  const out = (row?.info as { output?: VideoOutput | null } | null)?.output;
-  if (!out || !media.some((m) => m.id === out.mediaId)) return null;
-  return { ...out, src: fileUrl(ws, out.mediaId), coverSrc: fileUrl(ws, out.mediaId, true) };
+/** (A8) The engine's video when it is the post's media (after "Use video"), with its file addresses. (A8 re-test) The
+ *  render in use is stored on the project (`info.used`), so a newer render ("New video") never hides it; that newer
+ *  one comes as `newVideo` until a person uses it or keeps the current one. */
+function videoOf(ws: string, row: automationRepo.VideoRow | undefined, media: mediaRepo.MediaRow[]): { video: VideoOutput | null; newVideo: VideoOutput | null } {
+  if (!row) return { video: null, newVideo: null };
+  const info = (row.info ?? {}) as VideoUse;
+  const ids = media.map((m) => m.id);
+  const files = (o: VideoOutput | null): VideoOutput | null => (o ? { ...o, src: fileUrl(ws, o.mediaId), coverSrc: fileUrl(ws, o.mediaId, true) } : null);
+  return { video: files(usedVideo(info, ids)), newVideo: files(candidateVideo(info, ids, row)) };
 }
 
-function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.QualityRunRow | undefined, m: postsRepo.MetricsRow | undefined, video: VideoOutput | null = null): ContentItem {
+function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.QualityRunRow | undefined, m: postsRepo.MetricsRow | undefined, v: { video: VideoOutput | null; newVideo: VideoOutput | null } = { video: null, newVideo: null }): ContentItem {
+  const { video, newVideo } = v;
   const platforms = r.versions.map((v) => v.platform as PlatformId);
   const edited = r.versions.filter((v) => v.ratio);
   const issues = q?.blocking ? (q.checks as (QualityCheck & { issue?: string })[]).filter((c) => c.status === "fail").map((c) => c.issue ?? c.label) : [];
@@ -113,6 +118,7 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(r.plan ? { plan: r.plan as PostPlan } : {}),
     ...(r.image ? { image: withSrc(r.workspaceId, r.image as PostImage) } : {}),
     ...(video ? { video } : {}),
+    ...(video && newVideo ? { newVideo } : {}),
   };
 }
 

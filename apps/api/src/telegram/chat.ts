@@ -13,6 +13,7 @@ import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format"
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
+import { editProblem, lengthIntent } from "@contentbee/shared/rules/captions";
 import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
 import { approvalTarget, CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
@@ -377,13 +378,19 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   // One known change ("shorter", "add the price"…) uses the same text-engine edit as the app's chips; anything else
   // goes as the member's instruction.
   const one = ins.kind === "rewrite" && ins.steps.length === 1 && ins.steps[0] !== "translate" ? ins.steps[0] : null;
-  const ruled = () => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : appendSentence(base, change));
+  // (A8 re-test, an A6 regression) a typed change about the length ("a bit longer") is never added to the caption as a
+  // sentence: the rule-based edit can only shorten, so a longer text the AI couldn't write is "nothing changed"
+  const intent = ins.kind === "rewrite" ? null : lengthIntent(change);
+  const ruled = () => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : intent === "shorter" ? rewrite(base, "shorter", { price, region: p.region }) : intent ? base : appendSentence(base, change));
   const same = (x: string | null) => !x || x.trim() === base.trim();
   const byAi = await textEdit(deps, ctx, one ? { kind: one, text: base, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms } : { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
   // (A6 @live) Never say "here is a shorter version" of the same text: the rule-based rewrite when the AI's equals it;
-  // nothing saved when that does too.
-  const cap = !same(byAi) ? byAi! : ruled();
-  if (same(cap)) return say({ text: t.noChange, postId: item.id });
+  // nothing saved when that does too. (A8 re-test) Code checks the length moved the asked way and no call to action
+  // was added, for the AI's text and the rule's alike.
+  const kindOf = one ?? "instruction";
+  const fits = (x: string | null) => !same(x) && !editProblem(kindOf, base, x!, change);
+  const cap = fits(byAi) ? byAi! : ruled();
+  if (!fits(cap)) return say({ text: t.noChange, postId: item.id });
   await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
   const intro = ins.kind === "rewrite" ? changeIntro(ins.steps, !!price) : changeIntro([], false);
   return say({ text: `${intro}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });

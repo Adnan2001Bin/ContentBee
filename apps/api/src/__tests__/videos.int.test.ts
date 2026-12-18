@@ -6,7 +6,7 @@
    role) starts the same job and sends the video to the chat when it is ready; nothing crosses workspaces. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { uuidv7 } from "@contentbee/config";
-import { aiRepo, mediaRepo, withWorkspace } from "@contentbee/db";
+import { aiRepo, automationRepo, mediaRepo, withWorkspace } from "@contentbee/db";
 import { makePost, makeProduct } from "@contentbee/db/testing";
 import { photoForCutout } from "@contentbee/media";
 import { runQueued } from "@contentbee/ai";
@@ -174,9 +174,37 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     expect(v.render.state).toBe("done");
     const sent = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
     expect(sent.video?.mime).toBe("video/mp4");
-    expect(sent.text).toMatch(/New video for “Rose for summer”/);
+    // (A8 re-test 2) the post has its reel: the new one is offered, never put on by itself
+    expect(sent.text).toMatch(/New video ready for “Rose for summer”: use it\?/);
+    expect((sent.buttons ?? []).flat().map((b) => b.text)).toEqual(["✅ Use the new video", "↩️ Keep the current one"]);
     // (A8 browser test) the message says what the video is (code-written)
     expect(sent.text).toMatch(/cut out and placed on backgrounds/);
+    const first = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
+    expect(first.video!.mediaId).not.toBe(v.render.output!.mediaId);
+    expect(first.newVideo!.mediaId).toBe(v.render.output!.mediaId);
+    const tapOn = async (label: string) => {
+      const m = [...h.tg.to(chat)].reverse().find((x) => (x.buttons ?? []).flat().some((b) => b.text === label))!;
+      const b = (m.buttons ?? []).flat().find((x) => x.text === label) as { callback_data: string };
+      await webhook({ update_id: updateId++, callback_query: { id: `cb-${updateId}`, from: { id: chat }, message: { message_id: m.messageId, chat: { id: chat, type: "private" } }, data: b.callback_data } });
+    };
+    // "Keep the current one": the post keeps its reel everywhere (the app, the gate, publishing's media), the new file goes
+    await tapOn("↩️ Keep the current one");
+    expect(h.tg.sent.filter((m) => m.chatId === chat).at(-1)!.text).toMatch(/keeps its current video/);
+    const kept = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
+    expect(kept.video!.mediaId).toBe(first.video!.mediaId);
+    expect(kept.media!.map((m) => m.id)).toEqual([first.video!.mediaId]);
+    expect(kept.newVideo ?? null).toBeNull();
+    expect((await project(t.as("owner"), t.post.id)).render).toMatchObject({ state: "done", output: { mediaId: first.video!.mediaId }, usedMediaId: first.video!.mediaId });
+    expect((await t.as("owner").get(v.render.output!.src!)).statusCode).toBe(404);
+    // another New video, then "Use the new video": it is the reel now
+    await tapOn("🎬 New video");
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    const third = (await project(t.as("owner"), t.post.id)).render.output!;
+    await tapOn("✅ Use the new video");
+    expect(h.tg.sent.filter((m) => m.chatId === chat).at(-1)!.text).toMatch(/The new video is on “Rose for summer” now/);
+    const swapped = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
+    expect(swapped.video!.mediaId).toBe(third.mediaId);
+    expect(swapped.newVideo ?? null).toBeNull();
   });
 
   it("(A8 browser test) a queued render says it waits; a render whose job stopped reads as failed and can be edited and made again", async () => {
@@ -207,5 +235,103 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     expect(used.media![0]).toMatchObject({ kind: "video", thumb: expect.stringMatching(/v=thumb/) });
     expect(Object.values(used.versions ?? {}).map((x) => x.ratio)).toEqual(["9:16", "9:16"]);
     expect(used.platforms).toHaveLength(2);
+  });
+
+  /* ---------- (A8 re-test 2) ---------- */
+
+  const postOf = async (a: Agent, id: string) => ContentItemSchema.parse((await a.get(`/v1/posts/${id}`)).json());
+
+  it("(A8 re-test 2) an unused New video never hides the post's reel: the post, the gate and publishing keep the used render; Keep is a server action", async () => {
+    const t = await team();
+    await make(t.as("editor"), t.post.id);
+    const a = (await project(t.as("editor"), t.post.id)).render.output!;
+    expect((await t.as("editor").post(`/v1/posts/${t.post.id}/video/use`)).statusCode).toBe(200);
+    expect((await project(t.as("editor"), t.post.id)).render.usedMediaId).toBe(a.mediaId);
+    // a new video (as from Approvals): the newest render is not on the post
+    expect((await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`, { fresh: true })).statusCode).toBe(200);
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    const b = (await project(t.as("editor"), t.post.id)).render.output!;
+    expect(b.mediaId).not.toBe(a.mediaId);
+    const p = await postOf(t.as("viewer"), t.post.id);
+    expect(p.video).toMatchObject({ mediaId: a.mediaId, src: a.src });
+    expect(p.newVideo).toMatchObject({ mediaId: b.mediaId });
+    expect(p.media!.map((m) => m.id)).toEqual([a.mediaId]);
+    // the used file still opens; the gate reads the used render
+    expect((await t.as("viewer").get(a.src!)).statusCode).toBe(302);
+    // only editors can keep or use
+    expect((await t.as("approver").post(`/v1/posts/${t.post.id}/video/keep`)).statusCode).toBe(403);
+    const kept = ContentItemSchema.parse((await t.as("editor").post(`/v1/posts/${t.post.id}/video/keep`)).json());
+    expect(kept.video!.mediaId).toBe(a.mediaId);
+    expect(kept.newVideo ?? null).toBeNull();
+    expect((await t.as("viewer").get(b.src!)).statusCode).toBe(404);
+    // after a reload of every page the same: the studio's latest render is the used one again
+    expect((await project(t.as("viewer"), t.post.id)).render).toMatchObject({ output: { mediaId: a.mediaId }, usedMediaId: a.mediaId });
+    // a new render, then Use: the old reel's file goes
+    await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`, { fresh: true });
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    const c = (await project(t.as("editor"), t.post.id)).render.output!;
+    const used = ContentItemSchema.parse((await t.as("editor").post(`/v1/posts/${t.post.id}/video/use`)).json());
+    expect(used.video!.mediaId).toBe(c.mediaId);
+    expect((await t.as("viewer").get(a.src!)).statusCode).toBe(404);
+    // nothing to keep on a post without a video
+    const bare = await team();
+    expect((await bare.as("editor").post(`/v1/posts/${bare.post.id}/video/keep`)).statusCode).toBe(422);
+  });
+
+  it("(A8 re-test 2) a re-render keeps the scenes, crops and track; only a new video rotates them; a track the person picks is theirs", async () => {
+    const t = await team();
+    await make(t.as("editor"), t.post.id);
+    const info = async () => withWorkspace(h.db.db, t.ws.id, async (s) => (await automationRepo.video(s, t.post.id))!.info as { output: { sceneIds: string[]; trackId: string | null }; musicBy?: string });
+    const first = (await info()).output;
+    expect((await info()).musicBy).toBe("auto");
+    // subtitles on → a re-render: the same background(s) and track
+    await t.as("editor").patch(`/v1/posts/${t.post.id}/video`, { subtitles: true });
+    await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`);
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    const again = (await info()).output;
+    expect(again.sceneIds).toEqual(first.sceneIds);
+    expect(again.trackId).toBe(first.trackId);
+    // a new video: other scenes
+    await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`, { fresh: true });
+    await runQueued(h.ai!, h.ai!.memQueue.drain());
+    expect((await info()).output.sceneIds).not.toEqual(first.sceneIds);
+    // a track picked in the studio is the person's choice
+    const v = await project(t.as("editor"), t.post.id);
+    const other = v.music.find((m) => !m.selected);
+    if (other) {
+      await t.as("editor").patch(`/v1/posts/${t.post.id}/video`, { music: other.title });
+      expect((await info()).musicBy).toBe("owner");
+    }
+  });
+
+  it("(A8 re-test 2) a blank new post (no product, no caption) is refused with a sentence", async () => {
+    const t = await team();
+    const blank = ContentItemSchema.parse((await t.as("editor").post("/v1/posts", { start: "blank" })).json());
+    const r = await make(t.as("editor"), blank.id);
+    expect(r).toMatchObject({ status: 422, body: { error: { message: expect.stringMatching(/Write the post's text first/) } } });
+  });
+
+  it("(A8 re-test 2) the engine off with a file made before: the file stays usable, a new render is refused", async () => {
+    const t = await team(off, people.off);
+    await make(t.as("editor"), t.post.id, off);
+    // a file from when the engine was on
+    const id = uuidv7(), cover = uuidv7();
+    const key = storageKeys.media(t.ws.id, id, "mp4");
+    await off.store.put(key, Buffer.from("x"), "video/mp4");
+    const output = { mediaId: id, coverMediaId: cover, seconds: 15, width: 1080, height: 1920, bytes: 1, renderer: "remotion", fallback: null, check: { status: "pass", frames: 6, mean: 2, p99: 9, pixels: 100, note: "" }, checks: [], label: "Made earlier.", track: null, kind: "scene", renderMs: 1, at: new Date().toISOString(), vtt: "", sceneIds: [], trackId: null };
+    await withWorkspace(off.db.db, t.ws.id, async (s) => {
+      await mediaRepo.create(s, { id, kind: "video", source: "ai", purpose: "ai_video", storageKey: key, name: "v", mime: "video/mp4", bytes: 1, width: 1080, height: 1920, status: "ready" });
+      const v = await automationRepo.video(s, t.post.id);
+      await automationRepo.upsertVideo(s, t.post.id, { outputMediaId: id, renderState: "idle", info: { ...((v?.info ?? {}) as object), output } });
+    });
+    const v = await project(t.as("editor"), t.post.id);
+    expect(v.engine).toBe("off");
+    expect(v.render.output?.mediaId).toBe(id);
+    const again = await t.as("editor").post(`/v1/posts/${t.post.id}/video/render`);
+    expect(again.statusCode).toBe(422);
+    expect(again.json().error.message).toMatch(/new render can't be made. The current video is fine/);
+    const used = await t.as("editor").post(`/v1/posts/${t.post.id}/video/use`);
+    expect(used.statusCode, used.body).toBe(200);
+    expect(ContentItemSchema.parse(used.json()).video?.mediaId).toBe(id);
   });
 });

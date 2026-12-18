@@ -19,6 +19,7 @@ import type {
   GenerateInputSchema,
   ToggleIdeaInputSchema,
   VideoMakeInputSchema,
+  VideoRenderInputSchema,
   VideoPatchSchema,
 } from "@contentbee/shared/contract";
 import type { FastifyRequest } from "fastify";
@@ -112,7 +113,8 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "video.get": (ctx, { params }) => automation.getVideo(d, ws(ctx), params.id),
     "video.make": (ctx, { params, body }) => automation.makeVideo(d, ws(ctx), params.id, (body as In<typeof VideoMakeInputSchema>).template),
     "video.update": (ctx, { params, body }) => automation.updateVideo(d, ws(ctx), params.id, body as In<typeof VideoPatchSchema>),
-    "video.render": (ctx, { params }) => automation.renderVideo(d, ws(ctx), params.id),
+    "video.render": (ctx, { params, body }) => automation.renderVideo(d, ws(ctx), params.id, "web", { fresh: !!(body as In<typeof VideoRenderInputSchema> | undefined)?.fresh }),
     "video.use": (ctx, { params }) => automation.useVideo(d, ws(ctx), params.id),
+    "video.keep": (ctx, { params }) => automation.keepVideo(d, ws(ctx), params.id),
   };
 }

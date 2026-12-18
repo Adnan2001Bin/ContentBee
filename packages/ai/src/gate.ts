@@ -9,6 +9,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { autopilotDecision, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { gateFor } from "@contentbee/shared/rules/posts";
+import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
@@ -177,7 +178,8 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     // (A7) the engine's image: its product-pixel check is the "unchanged" line
     image: (r.image as ContentItem["image"]) ?? null,
     // (A8) the engine's video when it is the post's media: its frame check and each platform's limits
-    video: r.hasVideo ? (((await automationRepo.video(s, postId))?.info as { output?: ContentItem["video"] } | null)?.output ?? null) : null,
+    // (A8 re-test) the render in use (a newer, unused render doesn't change what the gate checks)
+    video: r.hasVideo ? usedVideo(((await automationRepo.video(s, postId))?.info ?? null) as VideoUse | null, media.map((m) => m.id)) : null,
   } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image" | "video">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },

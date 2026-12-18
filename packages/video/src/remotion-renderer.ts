@@ -129,6 +129,7 @@ export class RemotionRenderer implements VideoRenderer {
           sub: s.sub,
           price: s.price,
           ...(s.tip ? { tip: s.tip } : {}),
+          ...(s.size ? { size: s.size } : {}),
         });
       }
       let logo: string | null = null;

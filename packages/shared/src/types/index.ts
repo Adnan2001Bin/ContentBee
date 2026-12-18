@@ -216,6 +216,9 @@ export type ContentItem = {
   hasVideo?: boolean;
   /** (A8) The video on the post ("Use video"): the render, its checks and label. Publishing sends this file. */
   video?: import("../rules/video").VideoOutput | null;
+  /** (A8 re-test) A newer render than the one on the post ("New video" made it; not used yet): the page asks "New
+   *  video ready: use it?". The post keeps `video` until a person uses this one. */
+  newVideo?: import("../rules/video").VideoOutput | null;
   /** Per-platform version edited in the studio (captions, hashtags, image ratio). Missing = built from `captions`. */
   versions?: Partial<Record<PlatformId, PostVersion>>;
   /** Which AI background the image uses (New image steps through them). */
@@ -298,7 +301,7 @@ export type WeeklyReport = { title: string; lines: string[] };
 /* ---------- approvals and Telegram ---------- */
 export type TelegramAction =
   | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
-  | "reason" | "time" | "retry" | "open" | "confirm" | "cancel";
+  | "reason" | "time" | "retry" | "open" | "confirm" | "cancel" | "use_video" | "keep_video";
 /** `value` carries the choice (a reject reason, a wall time), a link (`open`), or (A6) the action a chat message asked
  *  for, as JSON, that a person confirms with the button (`confirm`; the role is checked again on the tap). */
 export type TelegramButton = { label: string; action: TelegramAction; value?: string };
@@ -360,8 +363,12 @@ export type VideoProject = {
     progress?: number;
     output?: import("../rules/video").VideoOutput | null;
     error?: string | null;
-    /** (A8 browser test) The job is queued behind another video (renders run one at a time): no progress yet. */
+    /** (A8 browser test) The job is queued behind another video (renders run one at a time): no progress yet.
+     *  (A8 re-test) Also while the job waits for the one-at-a-time render step. */
     waiting?: boolean;
+    /** (A8 re-test) The render the post uses (its media id), when there is one: the studio says "On the post" for it,
+     *  and a newer `output` is a candidate until it is used. */
+    usedMediaId?: string | null;
   };
   /** (A8 browser test) The real API says whether the video engine is on: "off" (the AI off) makes a scene preview
    *  only, with no video file to use. Missing: the demo's simulation. */

@@ -19,7 +19,7 @@ export const manifest: PlatformManifest = {
   media: {
     image: { ratios: ["9:16", "4:5", "1:1", "1.91:1"], maxMB: 10, types: ["jpeg", "png", "gif", "bmp", "tiff"] },
     carousel: { min: 2, max: 10 },
-    video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 1024, safe: { top: 0.09, bottom: 0.15, right: 0.12 } },
+    video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 1024, safe: { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 } },
   },
   limits: { notes: "Reels: 30 API posts per 24 hours. Scheduled posts must be 10 minutes to 30 days ahead. Stories: video 3–60 s." },
   oauth: { scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"], reviewRequired: true },

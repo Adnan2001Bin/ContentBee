@@ -25,7 +25,7 @@ import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
 
 import { ImageError, makePostImage } from "./images";
-import { infoOf, makePostVideo, planVideo, saveProgress, setRenderState, VideoError } from "./videos";
+import { infoOf, makePostVideo, planVideo, saveProgress, saveWaiting, setRenderState, VideoError } from "./videos";
 import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
 export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render";
@@ -116,7 +116,7 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   // A8: the post's video: the storyboard first when asked ("Make video", Telegram's "New video" with none yet), then the
   // render (Remotion, FFmpeg when it fails), the frame check and the platform checks. Progress goes to the job and the project.
   "video.render": async (rt, run, progress, final, mine) => {
-    const { postId, plan, template, via, notifyMemberId } = run.input as { postId: string; plan?: boolean; template?: string; via?: "ai" | "telegram" | "web"; notifyMemberId?: string | null };
+    const { postId, plan, template, via, notifyMemberId, fresh } = run.input as { postId: string; plan?: boolean; template?: string; via?: "ai" | "telegram" | "web"; notifyMemberId?: string | null; fresh?: boolean };
     if (!rt.videos || !rt.images) throw new AiError("invalid", "Video making is off.", { retryable: false });
     const vrt = { meter: rt.meter, images: rt.images, videos: rt.videos, db: rt.db, clock: rt.clock, llm: rt };
     const ref = { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id };
@@ -132,7 +132,8 @@ const HANDLERS: Record<AiJobKind, Handler> = {
         model = board.info.model ?? "";
         await step(10);
       }
-      const out = await makePostVideo(vrt, ref, postId, { via: via ?? "web", progress: step });
+      // (A8 re-test) a new video ("Make video", "New video") rotates scenes and music; a re-render keeps them
+      const out = await makePostVideo(vrt, ref, postId, { via: via ?? "web", progress: step, fresh: fresh ?? !!plan, onWait: (w) => saveWaiting(rt.db, run.workspaceId, postId, w).catch(() => {}) });
       await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
       if (notifyMemberId) await rt.notifier?.notify(run.workspaceId, { kind: "video_ready", postId, memberId: notifyMemberId, ok: true }).catch(() => {});
       return { output: { postId, mediaId: out.mediaId, renderer: out.renderer, fallback: out.fallback, check: out.check.status, seconds: out.seconds, bytes: out.bytes, renderMs: out.renderMs }, provider: out.renderer, model, ...(plan ? { promptVersion: STORYBOARD_PROMPT_VERSION } : {}) };
@@ -213,7 +214,7 @@ export function runAlive(r: Pick<AiRunRow, "status" | "leaseUntil">, now: Date):
 /** Runs one job. `final`: no more automatic tries after this one. A passing failure on a non-final try puts the job
  *  back to queued and throws (the queue retries it later). `owner`: this try (the worker gives each try its own id).
  *  "busy": another live try holds it (the queue looks again when its lease ends). */
-export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolean; owner?: string; onBusy?: (untilMs: number) => void; onEnd?: (r: { task: string; outcome: "done" | "failed"; output?: unknown; error?: string }) => void } = { final: true }): Promise<RunOutcome> {
+export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolean; owner?: string; onBusy?: (untilMs: number) => void; onEnd?: (r: { task: string; outcome: "done" | "failed"; output?: unknown; error?: string; starts?: number }) => void } = { final: true }): Promise<RunOutcome> {
   const owner = opts.owner ?? randomUUID();
   const leaseUntil = () => new Date(rt.clock.now().getTime() + AI_LEASE_MS);
   const claimed = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
@@ -237,7 +238,7 @@ export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolea
   if (claimed === "skipped" || claimed === "waiting" || claimed === "busy") return claimed;
   if ("stopped" in claimed) {
     await afterStopped(rt, claimed.stopped);
-    opts.onEnd?.({ task: claimed.stopped.task, outcome: "failed", error: "stopped too many times" });
+    opts.onEnd?.({ task: claimed.stopped.task, outcome: "failed", error: "stopped too many times", starts: claimed.stopped.starts });
     return "failed";
   }
   const run = claimed;
@@ -261,7 +262,7 @@ export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolea
     const out = await handler(rt, run, progress, opts.final, mine);
     await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, run.id, { output: out.output, ...(out.model ? { model: out.model } : {}), ...(out.provider ? { provider: out.provider } : {}), ...(out.promptVersion ? { promptVersion: out.promptVersion } : {}), at: rt.clock.now(), owner }));
     await emit({ type: "ai.done", jobId: run.id });
-    opts.onEnd?.({ task: run.task, outcome: "done", output: out.output });
+    opts.onEnd?.({ task: run.task, outcome: "done", output: out.output, starts: run.starts });
     return "done";
   } catch (e) {
     // (A8 fix) this try lost the run (its lease ran out and a retry took it over): nothing more to do here
@@ -273,7 +274,7 @@ export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolea
     }
     await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.failRun(s, run.id, failureText(e), rt.clock.now(), owner));
     await emit({ type: "ai.failed", jobId: run.id });
-    opts.onEnd?.({ task: run.task, outcome: "failed", error: failureText(e) });
+    opts.onEnd?.({ task: run.task, outcome: "failed", error: failureText(e), starts: run.starts });
     return "failed";
   } finally {
     clearInterval(beat);

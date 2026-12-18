@@ -4,9 +4,10 @@
    the simple line of a scene when the AI's line can't be used. The AI off, its budget used up or failing → the whole
    simple storyboard, labelled honestly. */
 import { checkCaption } from "@contentbee/shared/rules/captions";
-import { channelsIn, storyProblemText, unbackedStoryClaim, type StoryBacking } from "@contentbee/shared/rules/facts";
+import { channelsIn, photoWordIn, storyProblemText, unbackedStoryClaim, withoutPhotoWords, type StoryBacking } from "@contentbee/shared/rules/facts";
 import type { OrderChannel } from "@contentbee/shared/markets/language-facts";
-import { motionFor, planScenes, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
+import { hashSeed } from "@contentbee/shared/rules/images";
+import { headlineRule, motionFor, planScenes, shortHeadline, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
 import type { VideoScene } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
 import { capScopeOf, fallbackFor } from "../post-facts";
@@ -31,6 +32,9 @@ export type StoryInput = {
   /** (A8 fix) What backs the words: the business's real ways to order, the owner's own calls to action, the facts
    *  (product words, the campaign). Missing: no way to order may be named and no purpose or occasion claimed. */
   backing?: StoryBacking;
+  /** (A8 re-test 2) The music moods that fit the business and its brand voice (the mood registry), best first.
+   *  Missing: every mood. */
+  moods?: readonly MusicMood[];
 };
 
 const NO_BACKING: StoryBacking = { channels: new Set(), ownCtas: [], facts: "" };
@@ -46,13 +50,36 @@ const PURPOSE: Record<SceneSlot["kind"], string> = {
   close: "closing line (invite to buy or visit)",
 };
 
-/** The simple storyboard (no AI): the template's lines, moves and the template's mood. */
+/** (A8 re-test 2) The moods a video may take: the registry's for the business and its voice (else every mood). */
+const moodsOf = (input: StoryInput): readonly MusicMood[] => (input.moods?.length ? input.moods : MUSIC_MOODS);
+
+/** (A8 re-test 2) A mood that fits without the AI: the template's own when it fits, else one of the fitting moods
+ *  turned by the product (so a shop's products don't all get the same one). */
+export function simpleMood(input: Pick<StoryInput, "template" | "moods" | "items">): MusicMood {
+  const fit = moodsOf(input as StoryInput);
+  const own = templateOf(input.template).mood;
+  if (!input.moods?.length || fit.includes(own)) return own;
+  return fit[hashSeed(input.items[0]?.productId ?? input.template) % fit.length];
+}
+
+/** (A8 re-test 2) Words on screen as one short line: the language's letters per line (registry), whole words, else the
+ *  product's name. */
+export function headlineOf(text: string, lang: string, name = ""): string {
+  const r = headlineRule(lang);
+  return shortHeadline(text, r.max, name, r.weak);
+}
+
+/** The simple storyboard (no AI): the template's lines, moves and a mood that fits the brand. */
 export function simpleStoryboard(input: StoryInput, fallback: StoryboardInfo["fallback"] = null, capScope: StoryboardInfo["capScope"] = null): Storyboard {
   const scenes = planScenes(input.template, input.items, input.title, input.lengthSec);
-  // (A8 fix) the title opens the video: it passes the same honesty checks as the AI's lines (else the product's name)
+  // (A8 fix) the title opens the video: it passes the same honesty checks as the AI's lines (else the product's name);
+  // (A8 re-test 2) and no word about the photo
   const b = backingOf(input);
-  if (scenes[0] && unbackedStoryClaim(scenes[0].text, b)) scenes[0] = { ...scenes[0], text: input.items[0]?.name ?? scenes[0].text };
-  return { scenes, info: { by: "simple", mood: templateOf(input.template).mood, ...(fallback ? { fallback } : {}), ...(capScope ? { capScope } : {}) }, fixes: [] };
+  const own = input.items.map((x) => [x.name, ...x.tags].join(" ")).join(" ");
+  if (scenes[0] && (unbackedStoryClaim(scenes[0].text, b) || photoWordIn(scenes[0].text, own))) scenes[0] = { ...scenes[0], text: input.items[0]?.name ?? scenes[0].text };
+  const named = (id: string) => input.items.find((x) => x.productId === id)?.name ?? "";
+  const short = scenes.map((x) => ({ ...x, text: headlineOf(x.text, input.language, named(x.productId)) }));
+  return { scenes: short, info: { by: "simple", mood: simpleMood(input), ...(fallback ? { fallback } : {}), ...(capScope ? { capScope } : {}) }, fixes: [] };
 }
 
 /** The AI's answer → scenes, checked by code. Exported for tests. */
@@ -62,6 +89,9 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
   const fixes: string[] = [];
   const facts = { price: null, region: input.region, banned: input.banned, sizes: input.sizes, languages: [input.language] };
   const backing = backingOf(input);
+  // (A8 re-test 2) the product's own words (its name, the owner's tags) may say "label" or "surface"; a line that
+  // describes the photo instead (its backdrop, the surface, the light) never sells
+  const ownWords = input.items.map((x) => [x.name, ...x.tags].join(" ")).join(" ");
   // (A8 fix) one way to order across the whole video: the first a line names; another one in a later line goes
   let channel: OrderChannel | null = null;
   const line = (raw: string, max: number) => {
@@ -74,6 +104,11 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
     const problem = unbackedStoryClaim(text, backing);
     if (problem) {
       fixes.push(storyProblemText(problem));
+      return null;
+    }
+    const photo = photoWordIn(text, ownWords);
+    if (photo) {
+      fixes.push(storyProblemText({ kind: "photo", hit: photo }));
       return null;
     }
     for (const c of channelsIn(text)) {
@@ -100,7 +135,8 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
     // has its own label)
     const closeName = input.items.find((x) => x.productId === slot.productId)?.name ?? simple[i].text;
     const fallbackText = slot.kind === "close" ? (own ?? closeName) : simple[i].text;
-    const text = (got && line(got.text, 60)) || fallbackText;
+    // (A8 re-test 2) one short line (the language's letters per line), else the product's name
+    const text = headlineOf((got && line(got.text, 60)) || fallbackText, input.language, closeName);
     const sub = got ? line(got.sub, 120) : null;
     return {
       n: i + 1,
@@ -114,7 +150,8 @@ export function toStoryboard(a: StoryboardAnswer, input: StoryInput, model: stri
     };
   });
   if (a.scenes.length !== slots.length) fixes.push("The AI's scene count didn't match; missing scenes use the simple line.");
-  const mood: MusicMood = isMood(a.mood) ? a.mood : t.mood;
+  // (A8 re-test 2) only a mood that fits the business and its voice (the registry), else the simple one
+  const mood: MusicMood = isMood(a.mood) && moodsOf(input).includes(a.mood) ? a.mood : simpleMood(input);
   return { scenes, info: { by: "ai", mood, model }, fixes: [...new Set(fixes)] };
 }
 
@@ -137,11 +174,14 @@ export function storyboardFacts(input: StoryInput): StoryboardFacts {
     title: input.title,
     template: { key: t.key, description: t.description },
     scenes: slots.map((s) => ({ purpose: s.kind === "tip" ? `${PURPOSE.tip} (tip ${s.tip})` : PURPOSE[s.kind], product: name(s.productId), price: s.price && !!input.items[0]?.price })),
-    products: input.items.map((p) => ({ name: p.name, description: p.description.slice(0, 300), tags: p.tags.slice(0, 6) })),
+    // (A8 re-test 2) descriptions read from a photo say what the photo shows ("on a light surface, soft backdrop"):
+    // that goes, the product's facts stay
+    products: input.items.map((p) => ({ name: p.name, description: withoutPhotoWords(p.description).slice(0, 300), tags: p.tags.slice(0, 6) })),
     lengthSec: input.lengthSec,
     sceneSec: SCENE_SEC,
     motions: MOTIONS,
-    moods: MUSIC_MOODS,
+    moods: moodsOf(input),
+    headlineMax: headlineRule(input.language).max,
     orderWays: [...b.channels].sort(),
     ownCtas: b.ownCtas.slice(0, 4),
   };

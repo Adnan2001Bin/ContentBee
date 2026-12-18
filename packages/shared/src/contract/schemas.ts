@@ -555,6 +555,7 @@ export const ContentItemSchema = z.object({
   plan: PostPlanSchema.nullable().optional(),
   image: PostImageSchema.nullable().optional(),
   video: z.lazy(() => VideoOutputSchema).nullable().optional(),
+  newVideo: z.lazy(() => VideoOutputSchema).nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -765,6 +766,7 @@ export const VideoProjectSchema = z.object({
     output: VideoOutputSchema.nullable().optional(),
     error: z.string().nullable().optional(),
     waiting: z.boolean().optional(),
+    usedMediaId: z.string().nullable().optional(),
   }),
   engine: z.enum(["on", "off"]).optional(),
   textStyle: z.enum(["bold", "clean", "label"]).optional(),
@@ -772,6 +774,8 @@ export const VideoProjectSchema = z.object({
   storyboard: StoryboardInfoSchema.nullable().optional(),
 });
 export const VideoMakeInputSchema = z.object({ template: z.string().min(1).max(40) }).strict();
+/** (A8 re-test) `fresh`: "New video" (other scenes and music); a plain re-render keeps the last video's scenes and track. */
+export const VideoRenderInputSchema = z.object({ fresh: z.boolean().optional() }).strict();
 export const VideoPatchSchema = z
   .object({ template: z.string().max(40), textStyle: z.enum(["bold", "clean", "label"]), subtitles: z.boolean(), scenes: z.array(SceneSchema).max(20), music: z.string().max(120) })
   .partial()
@@ -833,7 +837,7 @@ export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAc
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
 
 /* ---------- B9 Telegram ---------- */
-const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel"]);
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video"]);
 export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
 export const TelegramMessageSchema = z.object({
   id: z.string(),

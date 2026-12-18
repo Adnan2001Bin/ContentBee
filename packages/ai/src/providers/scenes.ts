@@ -127,8 +127,9 @@ export class LibraryScenes implements SceneProvider {
     return this.entries.filter((e) => e.photo).length;
   }
 
-  async scene(brief: SceneBrief, size: { width: number; height: number }, opts: { exclude?: string[]; horizon?: number } = {}): Promise<SceneResult> {
-    const e = this.pick(brief, opts.exclude);
+  /** `same`: (A8 re-test) this scene again when the library still has it (a re-render keeps the video's scenes). */
+  async scene(brief: SceneBrief, size: { width: number; height: number }, opts: { exclude?: string[]; horizon?: number; same?: string | null } = {}): Promise<SceneResult> {
+    const e = (opts.same ? this.entries.find((x) => x.id === opts.same) : undefined) ?? this.pick(brief, opts.exclude);
     if ("draw" in e) {
       const draw = { horizon: opts.horizon ?? 0.66, ...e.draw };
       const brand = brief.colors.find((c) => /^#?[0-9a-f]{6}$/i.test(c.trim()));

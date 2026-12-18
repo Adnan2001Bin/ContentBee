@@ -32,9 +32,10 @@ export type PlatformManifest = {
   media: {
     image?: { ratios: string[]; maxMB: number; types: string[] };
     carousel?: { min: number; max: number };
-    /** (A8 fix) `safe`: the shares of a tall video the app's own buttons and captions cover (top, bottom, right edge);
+    /** (A8 fix) `safe`: the shares of a tall video the app's own buttons and captions cover (top, bottom, right edge;
+     *  (A8 re-test 2) `rightFrom`: how far down, as a share of the height, the right-hand buttons begin);
      *  a video's words stay out of them. */
-    video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number; safe?: { top: number; bottom: number; right: number } };
+    video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number; safe?: { top: number; bottom: number; right: number; rightFrom?: number } };
   };
   limits: { postsPer24h?: number; notes?: string };
   oauth: { scopes: string[]; reviewRequired: boolean };

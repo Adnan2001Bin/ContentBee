@@ -361,7 +361,7 @@ export const needsGiveawayDetails = (p: { title: string; campaignName?: string |
  *  (the product's words, the post's brief or campaign). */
 export type StoryBacking = { channels: ReadonlySet<OrderChannel>; ownCtas: readonly string[]; facts: string };
 
-export type StoryProblem = { kind: "cta" | "purpose" | "occasion"; hit: string; channel?: OrderChannel };
+export type StoryProblem = { kind: "cta" | "purpose" | "occasion" | "photo"; hit: string; channel?: OrderChannel };
 
 /** The ways to order a business has: a website (its link too), orders by message, a shop (opening hours, or a way to
  *  buy that names a visit or a pickup, in any language of the registry). */
@@ -409,8 +409,47 @@ export function unbackedStoryClaim(line: string, b: StoryBacking): StoryProblem 
   return null;
 }
 
+/** (A8 re-test) A word that describes the product's photo (its backdrop, the surface, the light, the photo itself) and
+ *  not the product, or null. Words of the registry (`photoWords`); a word the product's own name has is fine ("Label
+ *  Tee"). The video puts the product on another scene, so such words are wrong there and never sell. */
+export function photoWordIn(line: string, own = ""): string | null {
+  for (const f of allLanguageFacts()) {
+    const hit = wordHit(line, f.photoWords ?? []);
+    if (hit && !(own && wordHit(own, [hit]))) return hit;
+  }
+  return null;
+}
+
+/** (A8 re-test) A product description without what describes its photo: a clause (between commas) that names the
+ *  backdrop, the surface, the light or the photo goes; a sentence that starts with one goes whole. Product photos read
+ *  by the AI said "standing on a reflective wet surface", and the video words repeated it. */
+export function withoutPhotoWords(text: string): string {
+  const sentences = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?。！？])\s+/u).filter(Boolean);
+  const kept = sentences.flatMap((sen) => {
+    const end = /[.!?。！？]$/u.test(sen) ? sen.slice(-1) : "";
+    const parts = (end ? sen.slice(0, -1) : sen).split(/\s*[,;，；]\s*/u);
+    // the first clause keeps what comes before its first photo word when that still says something (3 words or more)
+    if (photoWordIn(parts[0])) {
+      // where the earliest photo word starts
+      let at = parts[0].length;
+      for (const f of allLanguageFacts()) for (const w of f.photoWords ?? []) {
+        const m = wordRe(w).exec(parts[0]);
+        if (m && m.index < at) at = m.index;
+      }
+      const head = parts[0].slice(0, at).trim().split(/\s+/u);
+      while (head.length && [...(head.at(-1) ?? "")].length <= 3) head.pop();
+      if (head.filter(Boolean).length < 3) return [];
+      parts[0] = head.join(" ");
+    }
+    const rest = parts.filter((x, i) => i === 0 || !photoWordIn(x)).join(", ").replace(/\s+(and|with|y|et|und|e|en)$/iu, "").trim();
+    return rest ? [`${rest}${end}`] : [];
+  });
+  return kept.join(" ");
+}
+
 /** The sentence the storyboard's fixes list shows for a problem. */
 export function storyProblemText(p: StoryProblem): string {
+  if (p.kind === "photo") return `Removed “${p.hit}”: the words describe the photo, not the product.`;
   if (p.kind === "cta") return `Removed “${p.hit}”: the business hasn't set that way to order.`;
   if (p.kind === "purpose") return `Removed “${p.hit}”: the product's facts don't say what it is made for.`;
   return `Removed “${p.hit}”: nothing in the facts names that occasion.`;

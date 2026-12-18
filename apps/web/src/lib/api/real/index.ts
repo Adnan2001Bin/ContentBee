@@ -461,8 +461,9 @@ const video: MockApi["video"] = {
   },
   make: (postId, template) => wcall<VideoProject>("video.make", { params: { id: postId }, body: { template } }),
   update: (postId, patch) => wcall<VideoProject>("video.update", { params: { id: postId }, body: patch }),
-  render: (postId) => wcall<VideoProject>("video.render", { params: { id: postId }, body: {} }),
+  render: (postId, o) => wcall<VideoProject>("video.render", { params: { id: postId }, body: o?.fresh ? { fresh: true } : {} }),
   use: async (postId) => seen(await wcall<ContentItem>("video.use", { params: { id: postId }, body: {} })),
+  keep: async (postId) => seen(await wcall<ContentItem>("video.keep", { params: { id: postId }, body: {} })),
   setTextStyle: (postId, s) => wcall<VideoProject>("video.update", { params: { id: postId }, body: { textStyle: s } }),
 };
 

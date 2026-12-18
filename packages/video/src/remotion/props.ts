@@ -31,6 +31,8 @@ export type ReelScene = {
   sub: string;
   price: string | null;
   tip?: number;
+  /** (A8 re-test 2) The headline's size (px) on one line; missing: fitText. */
+  size?: number;
   /** Frames until the next scene starts (the words leave then). */
   own: number;
 };

@@ -10,7 +10,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { aiRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { capMessage, capPeriods, type CapScope } from "@contentbee/shared/rules/ai";
-import type { AiFallback } from "@contentbee/shared/rules/captions";
+import { editProblem, type AiFallback } from "@contentbee/shared/rules/captions";
 import { calmer } from "@contentbee/shared/rules/studio";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -159,7 +159,8 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     return { brain, product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
   });
   // A3 fix: "More professional" never keeps emoji, even from an answer cached before the fix.
-  if (prep.hit) return { text: e.kind === "pro" || e.calmer ? calmer(prep.hit) : prep.hit, fallback: null, capScope: null };
+  // (A8 re-test) a cached answer passes today's edit checks too (shorter is shorter, no call to action nobody asked for)
+  if (prep.hit && !editProblem(e.kind, e.kind === "translate" ? (e.source ?? "") : e.text, prep.hit, e.instruction ?? "")) return { text: e.kind === "pro" || e.calmer ? calmer(prep.hit) : prep.hit, fallback: null, capScope: null };
   const d = prep.brain.data;
   const ids = e.platforms.filter((p) => registry.has(p));
   const max = Math.min(...(ids.length ? ids : registry.enabled().map((m) => m.id)).map((id) => registry.manifest(id).text.maxCaption));

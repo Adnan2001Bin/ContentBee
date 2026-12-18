@@ -72,6 +72,12 @@ export type ChatTexts = {
   /** (A8) "New video" started a render: the video comes to this chat when it is ready. */
   videoMaking: string;
   videoMakingDone: string;
+  /** (A8 re-test) A new video is ready next to the one on the post: use it, or keep the current one. */
+  videoReady: (title: string) => string;
+  videoUsed: (title: string) => string;
+  videoUsedDone: string;
+  videoKept: (title: string) => string;
+  videoKeptDone: string;
   whenOut: string;
   pickInApp: string;
   openInApp: string;
@@ -191,6 +197,11 @@ const EN: ChatTexts = {
   videoDone: "🎬 Opening the video studio",
   videoMaking: "🎬 Making a new video. I'll send it here when it's ready (usually a minute or two).",
   videoMakingDone: "🎬 Making a new video",
+  videoReady: (title) => `🎬 New video ready for “${title}”: use it? The post keeps its current video until you say.`,
+  videoUsed: (title) => `✅ The new video is on “${title}” now.`,
+  videoUsedDone: "✅ Using the new video",
+  videoKept: (title) => `↩️ “${title}” keeps its current video. The new one was removed.`,
+  videoKeptDone: "↩️ Kept the current video",
   whenOut: "When should it go out?",
   pickInApp: "Pick a time in the app: there are no good times left today or tomorrow.",
   openInApp: "Open in the app",

@@ -136,6 +136,62 @@ describe("words on the video (A8 browser-test fix)", () => {
   });
 });
 
+describe("one-line headlines (A8 re-test 2)", () => {
+  /** The headline's ink rows (pure white words, "clean" style) as a share of the frame height. */
+  async function capShare(words: string, W = 1080, H = 1920) {
+    const sharp = (await import("sharp")).default;
+    const { fitHeadline, sceneOverlay } = await import("../overlay");
+    const { input } = await renderInput(W, H, ["push_in"]);
+    const brand = { ...input.brand, displayFont: "Noto Sans", showLogo: false };
+    const fit = await fitHeadline(words, { width: W, height: H, zone: input.zones.headline, font: brand.displayFont, weak: ["a", "the", "and"] });
+    const png = await sceneOverlay({ width: W, height: H, zones: input.zones, text: fit.text, sub: "", price: null, textStyle: "clean", subtitles: false, brand, layout: "product", words: "centre", size: fit.size });
+    const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+    let top = -1, bottom = -1, left = info.width, right = -1;
+    for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+      const i = (y * info.width + x) * info.channels;
+      if (data[i + 3] > 200 && data[i] > 230 && data[i + 1] > 230 && data[i + 2] > 230) {
+        if (top < 0) top = y;
+        bottom = y;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+    }
+    return { fit, cap: (bottom - top + 1) / H, rows: bottom - top + 1, left, right, W };
+  }
+
+  it("a short headline is drawn at ~3.5–4 % cap height on one line; a ~22-letter one shrinks to no less than ~3 %", async () => {
+    const short = await capShare("ROSE AND AMBER");
+    expect(short.fit.text).toBe("ROSE AND AMBER");
+    expect(short.cap).toBeGreaterThanOrEqual(0.034);
+    expect(short.cap).toBeLessThanOrEqual(0.041);
+    const long = await capShare("LASTS FROM DAY TO NIGHT");
+    expect(long.cap).toBeGreaterThanOrEqual(0.028);
+    expect(long.cap).toBeLessThanOrEqual(0.041);
+    // one line: the ink is no taller than a cap (no second line) and stays inside the frame's side margins
+    expect(long.rows).toBeLessThan(0.05 * 1920);
+    expect(long.left).toBeGreaterThan(0.04 * long.W);
+    expect(long.right).toBeLessThan(0.96 * long.W);
+    console.log(`headline cap height: short ${(short.cap * 100).toFixed(2)} % (${short.fit.size.toFixed(0)} px), 22 letters ${(long.cap * 100).toFixed(2)} % (${long.fit.size.toFixed(0)} px)`);
+  }, 60_000);
+
+  it("a line that can't fit at the smallest size is cut only at a comma (never inside a phrase), else becomes the product's name", async () => {
+    const { fitHeadline } = await import("../overlay");
+    const { ZONES } = await import("./fixtures");
+    const o = { width: 1080, height: 1920, zone: ZONES.headline, font: "Noto Sans", weak: ["a", "the", "and", "to"] };
+    const clause = await fitHeadline("Soft rose, warm amber notes for the whole day", { ...o, fallback: "Rose Parfum" });
+    expect(clause.text).toBe("Soft rose");
+    expect(clause.size).toBeGreaterThanOrEqual((0.03 * 1920) / clause.cap - 0.5);
+    const phrase = await fitHeadline("Soft rose and warm amber notes for the whole day", { ...o, fallback: "Rose Parfum" });
+    expect(phrase.text).toBe("Rose Parfum");
+    const named = await fitHeadline("Supercalifragilisticexpialidociouslyfragrant candles", { ...o, fallback: "Amber Candle" });
+    expect(named.text).toBe("Amber Candle");
+    // a name too long for the row loses its last words (it stays the name), drawn no smaller than the minimum
+    const longName = await fitHeadline("Water resistant to fifty metres and more", { ...o, fallback: "Steel Automatic Chronograph Diver Watch Edition" });
+    expect("Steel Automatic Chronograph Diver Watch Edition".startsWith(longName.text)).toBe(true);
+    expect(longName.size).toBeGreaterThanOrEqual((0.03 * 1920) / longName.cap - 0.5);
+  }, 60_000);
+});
+
 describe("music loudness (A8 browser-test fix)", () => {
   it("prepares a track normalised to one loudness, with the words' ducking", async () => {
     const tracks = loadMusicLibrary(MUSIC);

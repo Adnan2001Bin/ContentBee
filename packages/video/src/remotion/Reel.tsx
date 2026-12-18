@@ -76,8 +76,10 @@ function Words({ s, p, last }: { s: ReelScene; p: ReelProps; last: boolean }) {
   const card = s.layout === "card";
   const side = p.words === "side" && !card;
   const zone = card ? { x: zones.product.x + zones.product.w * 0.06, y: zones.product.y + zones.product.h * 0.2, w: zones.product.w * 0.88, h: zones.product.h * 0.6 } : zones.headline;
-  const fit = fitText(text, { w: zone.w * W * (side ? 0.8 : 0.9), h: zone.h * H * 0.92 }, H, card ? CARD_HEADLINE_MAX : HEADLINE_MAX, card ? 4 : 2);
-  const pad = `${fit.size * 0.22}px ${fit.size * 0.45}px`;
+  // (A8 re-test 2) a product scene's headline is one line at the size fitHeadline chose (measured with the same font)
+  const one = !card && !!s.size;
+  const fit = one ? { size: s.size!, lines: 1 } : fitText(text, { w: zone.w * W * (side ? 0.8 : 0.9), h: zone.h * H * 0.92 }, H, card ? CARD_HEADLINE_MAX : HEADLINE_MAX, card ? 4 : 2);
+  const pad = `${fit.size * 0.22}px ${fit.size * (one ? 0.3 : 0.45)}px`;
   const head: React.CSSProperties = card
     ? { color: ink(colour), textShadow: ink(colour) === "#ffffff" ? "0 3px 18px rgba(0,0,0,.35)" : "none" }
     : side ? { background: colour, color: ink(colour), borderRadius: fit.size * 0.25, padding: pad }
@@ -90,7 +92,7 @@ function Words({ s, p, last }: { s: ReelScene; p: ReelProps; last: boolean }) {
     <AbsoluteFill style={{ opacity: show, transform: `translateY(${rise}px)`, direction: dir }}>
       {text && (
         <div style={{ ...box(zone, W, H), display: "flex", alignItems: "center", justifyContent: justify }}>
-          <div style={{ ...head, fontFamily: brand.displayFont, fontWeight: 800, fontSize: fit.size, lineHeight: 1.12, textAlign: side ? (brand.rtl ? "right" : "left") : "center", maxWidth: "100%", display: "flex", alignItems: "center", gap: fit.size * 0.35, letterSpacing: "-0.01em" }}>
+          <div style={{ ...head, fontFamily: brand.displayFont, fontWeight: 800, fontSize: fit.size, lineHeight: 1.12, textAlign: side ? (brand.rtl ? "right" : "left") : "center", maxWidth: one ? "none" : "100%", whiteSpace: one ? "nowrap" : undefined, display: "flex", alignItems: "center", gap: fit.size * 0.35, letterSpacing: one ? 0 : "-0.01em" }}>
             {s.tip || s.look ? <span style={{ display: "inline-grid", placeItems: "center", minWidth: fit.size * 1.15, height: fit.size * 1.15, borderRadius: 999, background: side ? ink(colour) : colour, color: side ? colour : ink(colour), fontSize: fit.size * 0.62 }}>{s.tip ?? s.look}</span> : null}
             <span>{text}</span>
           </div>

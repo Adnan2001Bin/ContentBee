@@ -434,7 +434,7 @@ const NEEDS: Record<string, Action> = {
   "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
   "analytics.undoInsight": "edit",
   "automation.update": "publish", "automation.resetRules": "publish",
-  "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.setTextStyle": "edit",
+  "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.keep": "edit", "video.setTextStyle": "edit",
   "billing.changePlan": "manage", "billing.cancel": "manage", "billing.addVideoCredits": "manage", "billing.setEmail": "manage",
 };
 for (const [key, action] of Object.entries(NEEDS)) {

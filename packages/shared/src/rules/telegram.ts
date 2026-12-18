@@ -18,6 +18,11 @@ export const APPROVE_BUTTONS: TelegramButton[] = [
 
 /** (A8) Under a video post (a reel, or a post whose media is a video): "New video" instead of "New image". */
 export const APPROVE_VIDEO_BUTTONS: TelegramButton[] = APPROVE_BUTTONS.map((b) => (b.action === "new_image" ? { label: "🎬 New video", action: "new_video" } : b));
+/** (A8 re-test) Under a new video when the post already has one: use it, or keep the current one. */
+export const NEW_VIDEO_BUTTONS: TelegramButton[] = [
+  { label: "✅ Use the new video", action: "use_video" },
+  { label: "↩️ Keep the current one", action: "keep_video" },
+];
 export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean }): TelegramButton[] => (o.format === "reel" || o.hasVideo ? APPROVE_VIDEO_BUTTONS : APPROVE_BUTTONS);
 
 /** (A8 browser test) What a new video is, for its Telegram message: the code-written label cut at a sentence (the

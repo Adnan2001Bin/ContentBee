@@ -174,6 +174,12 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     };
     await Promise.all([underRenderLock(slow), underRenderLock(slow), underRenderLock(slow)]);
     expect(most).toBe(1);
+    // (A8 re-test 2) a render that has to wait hears so (the studio says "Waiting for another video to finish"), then
+    // hears it holds the render step; the first one never waits
+    const heard: string[] = [];
+    const key = {};
+    await Promise.all([0, 1].map((i) => underRenderLock(slow, key, (w) => void heard.push(`${i}:${w}`))));
+    expect(heard).toEqual(["1:true", "1:false"]);
   });
 
   it("the job: storyboard + render with progress on the project, and the Telegram notice for the person who asked", async () => {
@@ -187,7 +193,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(infoOf(row)).toMatchObject({ jobId: null, progress: 100 });
     expect(notices).toEqual([{ kind: "video_ready", postId: w.post.id, memberId: w.owner.id, ok: true }]);
     const r = await withWorkspace(db.db, w.ws.id, (s) => aiRepo.getRun(s, job.id));
-    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-4" });
+    expect(r).toMatchObject({ status: "done", provider: "fake", promptVersion: "storyboard-5" });
 
     // a published post: the job fails with the sentence and the project says so
     await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { status: "published" }));
@@ -257,7 +263,13 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     expect(a.sceneIds!.length).toBeGreaterThan(1);
     const input = (w.videos as ReturnType<typeof fakeVideoEngine>).fake!.calls.at(-1)!;
     expect(input.words).toBe("side");
-    expect(input.scenes.filter((x) => x.look).map((x) => x.look)).toEqual(input.scenes.slice(1, -1).map((_, i) => i + 1));
+    // (A8 re-test 2) one product is not "looks 1–5" of the same item: no look numbers, still several scenes
+    expect(input.scenes.filter((x) => x.look)).toEqual([]);
+    // every product scene's words are one line at a measured size (cap height 3–4 % of the frame)
+    for (const x of input.scenes.filter((y) => y.layout === "product" && y.text.trim())) {
+      expect(x.size, x.text).toBeGreaterThan(0);
+      expect(x.size!).toBeLessThanOrEqual((0.04 * input.height) / 0.6);
+    }
     // product scenes come in two layers (the wall, and the floor + product) with the wall's own camera
     const layered = input.scenes.filter((x) => x.layers);
     expect(layered.length).toBe(input.scenes.length);

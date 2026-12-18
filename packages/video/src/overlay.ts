@@ -2,7 +2,7 @@
    aligned right). One full-frame transparent PNG per scene (headline, price, subtitle) and one for the logo. The
    Remotion templates draw the same zones in HTML. Nothing here touches the product's zone. */
 import sharp, { type OverlayOptions } from "sharp";
-import type { Frac } from "@contentbee/shared/rules/video";
+import { HEADLINE_CAP, headlineCuts, type Frac } from "@contentbee/shared/rules/video";
 import type { VideoTextStyle } from "@contentbee/shared/types";
 import type { RenderBrand } from "./types";
 import { CARD_HEADLINE_MAX, fitText, HEADLINE_MAX, PRICE_SIZE, SUBTITLE_SIZE } from "./remotion/props";
@@ -26,10 +26,15 @@ export const inkOn = (hex: string) => {
   return (1.05) / (l + 0.05) >= (l + 0.05) / (lum([20, 20, 20]) + 0.05) ? "#ffffff" : "#141414";
 };
 
-/** Words drawn by Pango: at `sizePx` (wrapped to the box width) when they fit the box, else shrunk to fit. */
-async function text(t: string, box: { w: number; h: number }, font: string, colour: string, rtl: boolean, weight = "Bold", sizePx?: number): Promise<{ png: Buffer; width: number; height: number }> {
+/** Words drawn by Pango: at `sizePx` (wrapped to the box width) when they fit the box, else shrunk to fit. `oneLine`
+ *  (A8 re-test 2: a headline): never wrapped, always at `sizePx` (fitHeadline chose a size and words that fit). */
+async function text(t: string, box: { w: number; h: number }, font: string, colour: string, rtl: boolean, weight = "Bold", sizePx?: number, oneLine = false): Promise<{ png: Buffer; width: number; height: number }> {
   const markup = `<span foreground="${colour}">${esc(t)}</span>`;
-  const base = { text: markup, width: Math.max(8, box.w), align: rtl ? ("right" as const) : ("centre" as const), rgba: true, wrap: "word" as const };
+  const base = { text: markup, width: Math.max(8, oneLine ? box.w * 4 : box.w), align: rtl ? ("right" as const) : ("centre" as const), rgba: true, wrap: "word" as const };
+  if (sizePx && oneLine) {
+    const { data, info } = await sharp({ text: { ...base, font: `${font} ${weight} ${Math.max(6, Math.round(sizePx))}`, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });
+    return { png: data, width: info.width, height: info.height };
+  }
   if (sizePx) {
     // at 72 dpi a point is a pixel
     const { data, info } = await sharp({ text: { ...base, font: `${font} ${weight} ${Math.max(6, Math.round(sizePx))}`, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });
@@ -45,7 +50,7 @@ const pill = (w: number, h: number, fill: string, opacity = 1, radius?: number) 
 /** The words of one scene as a full-frame PNG (transparent where nothing is drawn): the headline (centred, a Lookbook
  *  tag on the left, or big over a brand card's panel) and one row under the product for the price (or, without a
  *  price, the subtitle). Sizes are the Remotion template's (fitText), so both renderers look alike. */
-export async function sceneOverlay(o: { width: number; height: number; zones: Record<string, Frac>; text: string; sub: string; price: string | null; textStyle: VideoTextStyle; subtitles: boolean; brand: RenderBrand; layout?: "product" | "card"; words?: "centre" | "side"; look?: number; tip?: number }): Promise<Buffer> {
+export async function sceneOverlay(o: { width: number; height: number; zones: Record<string, Frac>; text: string; sub: string; price: string | null; textStyle: VideoTextStyle; subtitles: boolean; brand: RenderBrand; layout?: "product" | "card"; words?: "centre" | "side"; look?: number; tip?: number; size?: number }): Promise<Buffer> {
   const { width: W, height: H, brand } = o;
   const layers: OverlayOptions[] = [];
   const brandColour = brand.colors[0] ?? "#3d5a80";
@@ -56,13 +61,15 @@ export async function sceneOverlay(o: { width: number; height: number; zones: Re
     const pz = o.zones.product;
     const zone: Frac = card ? { x: pz.x + pz.w * 0.06, y: pz.y + pz.h * 0.2, w: pz.w * 0.88, h: pz.h * 0.6 } : o.zones.headline;
     const b = px(zone, W, H);
-    const fit = fitText(words, { w: b.w * (side ? 0.8 : 0.9), h: b.h * 0.92 }, H, card ? CARD_HEADLINE_MAX : HEADLINE_MAX, card ? 4 : 2);
+    // (A8 re-test 2) a product scene's headline is one line at the size fitHeadline chose
+    const one = !card && !!o.size;
+    const fit = one ? { size: o.size!, lines: 1 } : fitText(words, { w: b.w * (side ? 0.8 : 0.9), h: b.h * 0.92 }, H, card ? CARD_HEADLINE_MAX : HEADLINE_MAX, card ? 4 : 2);
     const colour = card ? inkOn(brandColour) : side || o.textStyle === "label" ? inkOn(brandColour) : "#ffffff";
-    const t = await text(words, { w: Math.round(b.w * (side ? 0.8 : 0.9)), h: Math.round(b.h * 0.92) }, brand.displayFont, colour, brand.rtl, "Heavy", fit.size);
+    const t = await text(words, { w: Math.round(b.w * (side ? 0.8 : 0.9)), h: Math.round(b.h * 0.92) }, brand.displayFont, colour, brand.rtl, "Heavy", fit.size, one);
     const badge = o.tip ?? o.look;
     const bs = badge ? Math.round(fit.size * 1.15) : 0;
-    const padX = Math.round(fit.size * 0.45), padY = Math.round(fit.size * 0.22);
-    const pw = Math.min(b.w, t.width + 2 * padX + (bs ? bs + Math.round(fit.size * 0.35) : 0)), ph = Math.min(b.h, Math.max(t.height, bs) + 2 * padY);
+    const padX = Math.round(fit.size * (one ? PAD_ONE : 0.45)), padY = Math.round(fit.size * 0.22);
+    const pw = Math.min(one ? W : b.w, t.width + 2 * padX + (bs ? bs + Math.round(fit.size * 0.35) : 0)), ph = Math.min(b.h, Math.max(t.height, bs) + 2 * padY);
     const left = side ? (brand.rtl ? b.x + b.w - pw : b.x) : brand.rtl && !card ? b.x + b.w - pw : b.x + Math.round((b.w - pw) / 2);
     const top = b.y + Math.round((b.h - ph) / 2);
     const radius = Math.round(fit.size * 0.24);
@@ -72,7 +79,7 @@ export async function sceneOverlay(o: { width: number; height: number; zones: Re
     }
     if (card || o.textStyle === "clean") {
       // a soft shadow behind light words
-      const shadow = await text(words, { w: Math.round(b.w * 0.9), h: Math.round(b.h * 0.92) }, brand.displayFont, "#000000", brand.rtl, "Heavy", fit.size);
+      const shadow = await text(words, { w: Math.round(b.w * 0.9), h: Math.round(b.h * 0.92) }, brand.displayFont, "#000000", brand.rtl, "Heavy", fit.size, one);
       layers.push({ input: await sharp(shadow.png).blur(Math.max(1, W * 0.006)).linear(0.5, 0).png().toBuffer(), left: left + Math.round((pw - shadow.width) / 2), top: top + Math.round((ph - shadow.height) / 2) + Math.max(1, Math.round(H * 0.002)) });
     }
     let x = left + padX;
@@ -122,12 +129,80 @@ export async function logoOverlay(o: { width: number; height: number; zone: Frac
 
 /** (A8 fix) The cover: the hook's picture as the camera frames it (`window` on the plate), with the product's name and
  *  its price written on it by code (and the logo), so the grid shows what the video sells. */
-export async function coverImage(o: { plate: Buffer; plateWidth: number; plateHeight: number; window: { x: number; y: number; s: number }; width: number; height: number; zones: Record<string, Frac>; name: string; price: string | null; textStyle: VideoTextStyle; brand: RenderBrand; layout: "product" | "card"; words: "centre" | "side" }): Promise<Buffer> {
+export async function coverImage(o: { plate: Buffer; plateWidth: number; plateHeight: number; window: { x: number; y: number; s: number }; width: number; height: number; zones: Record<string, Frac>; name: string; price: string | null; textStyle: VideoTextStyle; brand: RenderBrand; layout: "product" | "card"; words: "centre" | "side"; size?: number }): Promise<Buffer> {
   const { width: W, height: H } = o;
   const left = Math.max(0, Math.round(o.window.x * o.plateWidth)), top = Math.max(0, Math.round(o.window.y * o.plateHeight));
   const w = Math.min(o.plateWidth - left, Math.round(o.window.s * o.plateWidth)), h = Math.min(o.plateHeight - top, Math.round(o.window.s * o.plateHeight));
   const base = await sharp(o.plate).extract({ left, top, width: w, height: h }).resize(W, H, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
-  const words = await sceneOverlay({ width: W, height: H, zones: o.zones, text: o.name, sub: "", price: o.price, textStyle: o.textStyle, subtitles: false, brand: o.brand, layout: o.layout, words: o.words });
+  const words = await sceneOverlay({ width: W, height: H, zones: o.zones, text: o.name, sub: "", price: o.price, textStyle: o.textStyle, subtitles: false, brand: o.brand, layout: o.layout, words: o.words, ...(o.size ? { size: o.size } : {}) });
   const logo = await logoOverlay({ width: W, height: H, zone: o.zones.logo, brand: o.brand });
   return sharp(base).composite([{ input: words }, ...(logo ? [{ input: logo }] : [])]).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+}
+
+/* ---------- (A8 re-test 2) one-line headlines ---------- */
+
+/** A one-line headline's side padding in its pill (em): tighter than the two-line one's, so ~22 letters fit at ~3 %. */
+export const PAD_ONE = 0.3;
+
+const capCache = new Map<string, number>();
+/** The font's cap height as a share of its size (the ink of "H" drawn by Pango), measured once per font. */
+export async function capRatio(font: string): Promise<number> {
+  const hit = capCache.get(font);
+  if (hit) return hit;
+  const size = 200;
+  const { data, info } = await sharp({ text: { text: `<span foreground="#ffffff">H</span>`, font: `${font} Heavy ${size}`, dpi: 72, rgba: true } }).raw().toBuffer({ resolveWithObject: true });
+  let top = -1, bottom = -1;
+  for (let y = 0; y < info.height; y++) {
+    let ink = false;
+    for (let x = 0; x < info.width && !ink; x++) ink = data[(y * info.width + x) * info.channels + 3] > 128;
+    if (ink) {
+      if (top < 0) top = y;
+      bottom = y;
+    }
+  }
+  const r = top >= 0 ? (bottom - top + 1) / size : 0.714;
+  capCache.set(font, r);
+  return r;
+}
+
+/** How wide a line is at `size` px (Pango, never wrapped). */
+async function lineWidth(t: string, font: string, size: number): Promise<number> {
+  const { info } = await sharp({ text: { text: `<span>${esc(t)}</span>`, font: `${font} Heavy ${Math.round(size)}`, dpi: 72, width: 100_000, rgba: true } }).png().toBuffer({ resolveWithObject: true });
+  return info.width;
+}
+
+/** (A8 re-test 2) A product scene's headline on ONE line: the size (px) whose cap height is HEADLINE_CAP.max of the
+ *  frame, shrinking down to HEADLINE_CAP.min while the words don't fit the headline zone (with the pill's padding and a
+ *  number badge); a line that doesn't fit at the smallest size loses words from its end (a trailing little word too),
+ *  and with fewer than two words left `fallback` (the product's name) is used, shortened the same way. Both renderers
+ *  draw the returned words at the returned size. */
+export async function fitHeadline(words: string, o: { width: number; height: number; zone: Frac; font: string; side?: boolean; badge?: boolean; fallback?: string; weak?: readonly string[] }): Promise<{ text: string; size: number; cap: number }> {
+  const cap = await capRatio(o.font);
+  const max = (HEADLINE_CAP.max * o.height) / cap, min = (HEADLINE_CAP.min * o.height) / cap;
+  // one line, so a Lookbook side tag may use the row's width as a centred line does (it is left-aligned, not narrower)
+  const avail = o.zone.w * o.width * 0.96;
+  const extra = 2 * PAD_ONE + (o.badge ? 1.5 : 0);
+  const sizeFor = async (t: string) => {
+    const per = (await lineWidth(t, o.font, 100)) / 100;
+    return avail / (per + extra);
+  };
+  // (A8 re-test 2) the whole line, else its leading clauses (cut only at punctuation, never inside a phrase), else the
+  // product's name the same way; the first that fits at the smallest size wins, as large as it fits
+  const attempt = async (t: string): Promise<{ text: string; size: number } | null> => {
+    for (const line of headlineCuts(t, o.weak ?? [])) {
+      const s = await sizeFor(line);
+      if (s >= min) return { text: line, size: Math.min(max, s) };
+    }
+    return null;
+  };
+  const t = words.replace(/\s+/g, " ").trim();
+  if (!t) return { text: "", size: max, cap };
+  const got = (await attempt(t)) ?? (o.fallback?.trim() ? await attempt(o.fallback) : null);
+  if (got) return { ...got, cap };
+  // nothing fits at the smallest size: the product's name (else the line) losing its last words until it fits, never
+  // a phrase cut in the middle; a single word too long for the row gets its own, smaller size
+  const words2 = (o.fallback?.replace(/\s+/g, " ").trim() || t).split(" ");
+  while (words2.length > 1 && (await sizeFor(words2.join(" "))) < min) words2.pop();
+  const last = words2.join(" ").replace(/[\s,;:·•\-–—&+/]+$/u, "");
+  return { text: last, size: Math.max(8, Math.min(max, await sizeFor(last))), cap };
 }

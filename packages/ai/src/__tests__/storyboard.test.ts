@@ -121,4 +121,40 @@ describe("storyboard agent", () => {
     // the simple storyboard's opening (the post's title) gets the same check
     expect(simpleStoryboard({ ...input, title: "Made for the holiday season" }).scenes[0].text).toBe("Rose Eau de Parfum");
   });
+
+  it("(A8 re-test 2) words never describe the photo; descriptions lose the photo's words before the model reads them", () => {
+    const answer = (lines: string[]) => ({ scenes: lines.map((text, i) => ({ text, sub: "", seconds: 2.5, motion: (["push_in", "pan_left", "zoom_in", "pan_right", "zoom_in", "zoom_out"] as const)[i] })), mood: "elegant" as const });
+    const b = toStoryboard(answer(["Light surface, soft backdrop", "Against a blurred outdoor background", "Small beige label", "Rose and warm amber", "", "Lasts all day"]), input, "m");
+    expect(b.scenes.map((s) => s.text).join(" | ")).not.toMatch(/surface|backdrop|background|label/i);
+    expect(b.scenes[3].text).toBe("Rose and warm amber");
+    expect(b.fixes.join(" ")).toMatch(/describe the photo/);
+    const photo = { ...input, items: [{ ...input.items[0], description: "A rose perfume in a glass bottle, standing on a wet reflective surface against a soft backdrop. Notes of rose and amber." }] };
+    const text = storyboardInput(storyboardFacts(photo));
+    expect(text).toMatch(/Notes of rose and amber/);
+    expect(text).not.toMatch(/surface|backdrop/);
+    // the prompt asks for selling lines, with examples, and the letter limit
+    expect(text).toMatch(/^Words on screen: at most 22 letters each \(one line\)$/m);
+  });
+
+  it("(A8 re-test 2) headlines are one short line (registry letters), else the product's name", () => {
+    const answer = { scenes: Array.from({ length: 6 }, (_, i) => ({ text: i === 1 ? "A soft rose scent that lasts from morning to night" : "Rose and amber", sub: "", seconds: 2.5, motion: "zoom_in" as const })), mood: "elegant" as const };
+    const b = toStoryboard(answer, input, "m");
+    for (const s of b.scenes) expect([...s.text].length, s.text).toBeLessThanOrEqual(22);
+    // no comma to cut at: the product's name, never a phrase cut in the middle ("A soft rose scent that")
+    expect(b.scenes[1].text).toBe(input.items[0].name);
+    const clause = toStoryboard({ ...answer, scenes: answer.scenes.map((x, i) => (i === 2 ? { ...x, text: "Rose and amber, all day long" } : x)) }, input, "m");
+    expect(clause.scenes[2].text).toBe("Rose and amber");
+    // the simple storyboard's long title is shortened too
+    expect([...simpleStoryboard({ ...input, title: "Meet our new rose perfume for every single day" }).scenes[0].text].length).toBeLessThanOrEqual(22);
+  });
+
+  it("(A8 re-test 2) the mood is one that fits the business and its voice (registry); without the AI it turns by product", () => {
+    const fit = { ...input, moods: ["upbeat", "calm"] as const };
+    expect(toStoryboard({ scenes: [], mood: "elegant" }, fit as never, "m").info.mood).not.toBe("elegant");
+    expect(toStoryboard({ scenes: [], mood: "calm" }, fit as never, "m").info.mood).toBe("calm");
+    expect(storyboardInput(storyboardFacts(fit as never))).toMatch(/^Moods: upbeat \| calm$/m);
+    const moods = new Set(["a", "b", "c", "d", "e", "f"].map((id) => simpleStoryboard({ ...fit, items: [{ ...input.items[0], productId: id }] } as never).info.mood));
+    expect([...moods].every((m) => m === "upbeat" || m === "calm")).toBe(true);
+    expect(moods.size).toBe(2);
+  });
 });

@@ -223,10 +223,13 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   const real = isReal(v);
   const serverRendering = v.render.state === "rendering";
   const busy = rendering || serverRendering;
-  const out = v.render.state === "done" ? (v.render.output ?? null) : null;
-  const realFailed = v.render.state === "failed" && real;
-  // (A8 browser test) the AI off: a preview of the scenes, no file (nothing to check, nothing to use)
+  // (A8 browser test) the AI off: a preview of the scenes, no file (nothing to check, nothing to use). (A8 re-test 2) A
+  // file made before it was turned off stays the video (its checks, Use video), even after an edit it can't apply
   const off = v.engine === "off";
+  const out = v.render.state === "done" || (off && v.render.state !== "rendering") ? (v.render.output ?? null) : null;
+  const realFailed = v.render.state === "failed" && real;
+  // (A8 re-test) a file made before the engine was turned off is still a real video: only new renders can't be made
+  const offWithFile = off && !!out?.src;
   const waiting = serverRendering && !!v.render.waiting;
   // the job finishing (the live stream or the poll brought it): say so once
   const was = useRef(v.render.state);
@@ -295,8 +298,8 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
       <Head post={post} v={v}>
         <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground max-sm:order-last max-sm:w-full" aria-live="polite"><CloudCheck className="size-4" aria-hidden />{stale ? "Saved · Re-render to apply" : "Saved"}</span>
         <div className="flex gap-2 self-center">
-          <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={busy} loading={render.isPending && real}><RefreshCw aria-hidden />Re-render</Button>
-          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || off || (real && !out?.src)} title={off ? "Video making is off here: there is no video file to use" : undefined}><Check aria-hidden />Use video</Button>
+          <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={busy || offWithFile} title={offWithFile ? "Video making is off here, so a new render can't be made" : undefined} loading={render.isPending && real}><RefreshCw aria-hidden />Re-render</Button>
+          <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || (off && !offWithFile) || (real && !out?.src) || (!!out && v.render.usedMediaId === out.mediaId)} title={off && !offWithFile ? "Video making is off here: there is no video file to use" : out && v.render.usedMediaId === out.mediaId ? "This video is already on the post" : undefined}><Check aria-hidden />{out && v.render.usedMediaId === out.mediaId ? "On the post" : "Use video"}</Button>
         </div>
       </Head>
       {(failed || realFailed) && (
@@ -305,7 +308,8 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
           {realFailed && <Button size="sm" variant="ghost" className="ml-2" onClick={() => render.mutate()} loading={render.isPending}><RotateCw aria-hidden />Try again</Button>}
         </Alert>
       )}
-      {off && <Alert tone="info" icon={<Info />}><b>Video making is off here.</b> This is a preview of the scenes, not a video file, so it can&apos;t go on the post yet.</Alert>}
+      {offWithFile ? <Alert tone="info" icon={<Info />}><b>Video making is off here, so new renders can&apos;t be made.</b> The current video is fine and can go on the post.</Alert>
+        : off && <Alert tone="info" icon={<Info />}><b>Video making is off here.</b> This is a preview of the scenes, not a video file, so it can&apos;t go on the post yet.</Alert>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
         {/* storyboard */}

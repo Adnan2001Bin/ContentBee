@@ -4,6 +4,8 @@
    product), the music envelope (fade and ducking), platform checks from the registry, the gate's lines, subtitles and
    the honest labels. No platform, country, currency or language is named here: they come from the registries. */
 import { registry } from "../platforms/registry";
+import { languages } from "../markets/languages";
+import type { LanguageCode } from "../markets/types";
 import type { PlatformId } from "../platforms/types";
 import type { VideoScene } from "../types";
 import { fallbackReason, type AiFallback } from "./captions";
@@ -46,6 +48,86 @@ export function transitionOf(label: string | undefined): VideoTransition {
 
 export const isMotion = (m: unknown): m is VideoMotion => typeof m === "string" && (MOTIONS as readonly string[]).includes(m);
 export const isMood = (m: unknown): m is MusicMood => typeof m === "string" && (MUSIC_MOODS as readonly string[]).includes(m);
+
+/** (A8 re-test 2) The mood registry: which music moods fit a business (its category, an onboarding starter id) and its
+ *  brand voice (the brand kit's tone), best first. A video's mood is one that fits both (the AI picks among them; the
+ *  simple storyboard turns by the product), so a perfume shop with a friendly voice doesn't always get "elegant". */
+export const MOOD_FIT: { categories: Record<string, readonly MusicMood[]>; tones: Record<string, readonly MusicMood[]> } = {
+  categories: {
+    fashion: ["upbeat", "elegant", "playful"],
+    food: ["playful", "upbeat", "calm"],
+    beauty: ["elegant", "calm", "upbeat"],
+    fitness: ["upbeat", "playful"],
+    electronics: ["upbeat", "calm"],
+    other: ["calm", "upbeat", "elegant", "playful"],
+  },
+  tones: {
+    friendly: ["upbeat", "playful", "calm"],
+    elegant: ["elegant", "calm"],
+    playful: ["playful", "upbeat"],
+    professional: ["calm", "elegant", "upbeat"],
+  },
+};
+
+/** The moods that fit a business category and a brand tone (both from the registry; unknown ones fit every mood). */
+export function moodsFor(category: string | null | undefined, tone: string | null | undefined): MusicMood[] {
+  const c = MOOD_FIT.categories[(category ?? "").trim().toLowerCase()] ?? MUSIC_MOODS;
+  const t = MOOD_FIT.tones[(tone ?? "").trim().toLowerCase()] ?? MUSIC_MOODS;
+  const both = c.filter((m) => t.includes(m));
+  return [...(both.length ? both : c)];
+}
+
+/* ---------- headlines (A8 re-test 2: one short line) ---------- */
+
+/** A headline's cap height as a share of the frame height: it is drawn at up to `max` and shrinks (on one line) down
+ *  to `min`; a line that still doesn't fit is shortened by code. */
+export const HEADLINE_CAP = { max: 0.039, min: 0.03 } as const;
+/** How many letters a headline may have on one line when the language doesn't say (its script's widths). */
+export const HEADLINE_MAX_DEFAULT = 22;
+const TRAIL = /[\s,;:·•\-–—&+/]+$/u;
+
+/** A language's headline rule from the registry: its letters per line and its little words (never a headline's last). */
+export function headlineRule(lang: string): { max: number; weak: readonly string[] } {
+  const f = languages.has(lang as LanguageCode) ? languages.facts(lang as LanguageCode) : null;
+  return { max: f?.headlineMax ?? HEADLINE_MAX_DEFAULT, weak: f?.common ?? [] };
+}
+
+/** (A8 re-test 2) The ways a headline may be shortened without breaking its sense: the whole line, then its leading
+ *  clauses (cut only at punctuation: a comma, semicolon, colon, dash, middle dot or the danda), each of two words or
+ *  more, with a trailing little word removed. Never a cut inside a phrase ("Lasts from day", "Water resistant to 50"). */
+export function headlineCuts(text: string, weak: readonly string[] = []): string[] {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t) return [];
+  const little = new Set(weak.map((w) => w.toLowerCase()));
+  const parts = t.split(CLAUSE).map((x) => x.trim()).filter(Boolean);
+  const out = [t];
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const words = parts.slice(0, i).join(", ").split(" ");
+    while (words.length > 1 && little.has(words[words.length - 1].toLowerCase().replace(TRAIL, ""))) words.pop();
+    const line = words.join(" ").replace(TRAIL, "");
+    if (words.length >= 2 && !out.includes(line)) out.push(line);
+  }
+  return out;
+}
+const CLAUSE = /\s*[,;:·•|।]\s*|\s+[-–—]\s+/u;
+
+/** A headline of at most `max` letters: the whole line, else its leading clauses (`headlineCuts`); when no clause
+ *  fits, `fallback` (the product's name) shortened the same way, and only when even that can't fit, its first whole
+ *  words. A line is never cut inside a phrase. */
+export function shortHeadline(text: string, max: number, fallback = "", weak: readonly string[] = []): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if ([...t].length <= max) return t;
+  const fits = (s: string) => [...s].length <= max;
+  const own = headlineCuts(t, weak).find(fits);
+  if (own) return own;
+  const f = fallback.replace(/\s+/g, " ").trim();
+  const name = f && f !== t ? headlineCuts(f, weak).find(fits) : undefined;
+  if (name) return name;
+  const words = (f && f !== t ? f : t).split(" ");
+  while (words.length > 1 && [...words.join(" ")].length > max) words.pop();
+  const out = words.join(" ").replace(TRAIL, "");
+  return fits(out) ? out : [...out].slice(0, max).join("").trim();
+}
 
 /* ---------- templates ---------- */
 
@@ -114,7 +196,12 @@ export function sceneSlots(template: string, items: { productId: string }[], len
       return [{ kind: "open", productId: first, price: false }, ...looks.map((it, i) => ({ kind: "tip" as const, productId: it.productId, price: false, tip: i + 1 })), { kind: "close", productId: first, price: true }];
     }
     case "Lookbook": {
-      // every look on its own background; one product makes looks on several scenes
+      // every look on its own background. (A8 re-test) One product is not "looks 1–5" of the same item: its scenes are
+      // its selling points and close-ups in turn, with no look numbers
+      if (new Set(items.map((x) => x.productId)).size === 1) {
+        const middle = Array.from({ length: n - 2 }, (_, i): SceneSlot => ({ kind: i % 2 ? "detail" : "product", productId: first, price: false }));
+        return [{ kind: "open", productId: first, price: false }, ...middle, { kind: "close", productId: first, price: true }];
+      }
       const looks = Array.from({ length: n - 2 }, (_, i): SceneSlot => ({ kind: "product", productId: items[i % Math.min(items.length, 3)].productId, price: false, look: i + 1 }));
       return [{ kind: "open", productId: first, price: false }, ...looks, { kind: "close", productId: first, price: true }];
     }
@@ -213,11 +300,13 @@ export const frameOf = (seconds: number, fps = VIDEO_FPS) => Math.round(seconds 
 /* ---------- screen zones and the camera ---------- */
 
 export type Frac = { x: number; y: number; w: number; h: number };
-export type SafeArea = { top: number; bottom: number; right: number };
+/** (A8 re-test 2) `rightFrom`: where (a share of the height from the top) the right-hand buttons begin; above it the
+ *  right edge is free (missing: the buttons run the whole height). */
+export type SafeArea = { top: number; bottom: number; right: number; rightFrom?: number };
 export type VideoZones = Record<"logo" | "headline" | "price" | "product" | "subtitle", Frac>;
 
 /** Used when no platform of the post says where its buttons are. */
-export const DEFAULT_SAFE: SafeArea = { top: 0.09, bottom: 0.15, right: 0.12 };
+export const DEFAULT_SAFE: SafeArea = { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 };
 
 /** The parts of a tall video the post's platforms cover with their own buttons and captions (the largest of each side,
  *  from the registry). */
@@ -231,7 +320,8 @@ export function safeArea(platforms: readonly PlatformId[]): SafeArea {
       s = undefined;
     }
     if (!s) continue;
-    out = out ? { top: Math.max(out.top, s.top), bottom: Math.max(out.bottom, s.bottom), right: Math.max(out.right, s.right) } : { ...s };
+    const from = (x: SafeArea) => x.rightFrom ?? 0;
+    out = out ? { top: Math.max(out.top, s.top), bottom: Math.max(out.bottom, s.bottom), right: Math.max(out.right, s.right), ...(Math.min(from(out), from(s)) > 0 ? { rightFrom: Math.min(from(out), from(s)) } : {}) } : { ...s };
   }
   return out ?? DEFAULT_SAFE;
 }
@@ -247,13 +337,18 @@ export function videoZones(safe: SafeArea = DEFAULT_SAFE): VideoZones {
   const right = 1 - safe.right;
   const top = safe.top;
   const bottom = 1 - safe.bottom;
-  const head = 0.095, row = 0.07, gap = 0.006;
+  const head = 0.095, row = 0.07, gap = 0.006, logo = 0.085;
+  // (A8 re-test 2) the headline is one line across the whole top when the platforms' right-hand buttons begin below it
+  // (`rightFrom` in the registry), else up to them; the logo moves to the price row's left, and the price and the
+  // subtitle stay centred clear of it
+  const inset = logo + 0.015;
+  const headRight = safe.rightFrom != null && top + head <= safe.rightFrom ? 1 - left : right;
   return {
-    logo: { x: left, y: r4(top + 0.012), w: 0.085, h: 0.05 },
-    headline: { x: r4(left + 0.1), y: r4(top), w: r4(right - left - 0.1), h: head },
+    logo: { x: left, y: r4(bottom - row + (row - 0.05) / 2), w: logo, h: 0.05 },
+    headline: { x: left, y: r4(top), w: r4(headRight - left), h: head },
     product: { x: left, y: r4(top + head + gap), w: r4(right - left), h: r4(bottom - row - gap - (top + head + gap)) },
-    price: { x: left, y: r4(bottom - row), w: r4(right - left), h: row },
-    subtitle: { x: left, y: r4(bottom - row), w: r4(right - left), h: row },
+    price: { x: r4(left + inset), y: r4(bottom - row), w: r4(right - left - 2 * inset), h: row },
+    subtitle: { x: r4(left + inset), y: r4(bottom - row), w: r4(right - left - 2 * inset), h: row },
   };
 }
 
@@ -550,6 +645,28 @@ export type VideoOutput = {
   /** (A8 fix) A words-only video of a post with no product. */
   words?: boolean;
 };
+
+/** (A8 re-test) Which render a post uses. `video_projects.info.used` is the render "Use video" put on the post (its MP4
+ *  is the post's media); `info.output` is the latest render. A newer render than the used one is a candidate ("New
+ *  video ready: use it?") until a person uses it or keeps the current one. Projects from before the fix have no
+ *  `used`: the latest render counts when it is the post's media. */
+export type VideoUse = { used?: VideoOutput | null; output?: VideoOutput | null };
+
+/** The render on the post (its file is one of the post's media), or null. */
+export function usedVideo(info: VideoUse | null | undefined, mediaIds: readonly string[]): VideoOutput | null {
+  const on = (v: VideoOutput | null | undefined): v is VideoOutput => !!v && mediaIds.includes(v.mediaId);
+  if (on(info?.used)) return info!.used!;
+  return on(info?.output) ? info!.output! : null;
+}
+
+/** A finished render newer than the one on the post and not used yet (only when the post has a video: a first video
+ *  is the studio's "Use video"), or null. `outputMediaId` is the project's own pointer to its latest file. */
+export function candidateVideo(info: VideoUse | null | undefined, mediaIds: readonly string[], project: { outputMediaId: string | null; renderState: string }): VideoOutput | null {
+  const used = usedVideo(info, mediaIds);
+  const out = info?.output;
+  if (!used || !out || out.mediaId === used.mediaId || mediaIds.includes(out.mediaId)) return null;
+  return project.renderState === "done" && project.outputMediaId === out.mediaId ? out : null;
+}
 
 /** How the storyboard was written. */
 export type StoryboardInfo = { by: "ai" | "simple"; mood: MusicMood; fallback?: AiFallback | null; capScope?: CapScope | null; model?: string };

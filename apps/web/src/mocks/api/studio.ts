@@ -251,8 +251,10 @@ export const studioVideoApi = {
       const { music, ...rest } = patch;
       return store({ ...v, ...rest, music: music ? v.music.map((m) => ({ ...m, selected: m.title === music })) : v.music, render: { ...v.render, state: v.render.state === "done" ? "idle" : v.render.state } });
     }),
-  render: (postId: string) =>
+  /** `fresh` (A8 re-test): "New video" (the real engine takes other scenes and music; the demo has no file). */
+  render: (postId: string, o?: { fresh?: boolean }) =>
     authWrite(() => {
+      void o;
       if (studioControls.failNextRender) {
         studioControls.failNextRender = false;
         throw new ApiError("The track didn't load, so the render stopped. Your scenes are saved.");
@@ -271,6 +273,14 @@ export const studioVideoApi = {
       p.platforms = p.platforms.filter((id) => registry.manifest(id).formats.includes("reel"));
       if (!p.platforms.length) p.platforms = registry.enabled().filter((m) => m.formats.includes("reel")).map((m) => m.id);
       addAudit(me().name, "web", `Added a video to “${p.title}”`);
+      return p;
+    }),
+  /** (A8 re-test) "Keep the current one": the newer render goes; the post keeps its video (the demo has no files). */
+  keep: (postId: string) =>
+    write(() => {
+      const p = findPost(postId);
+      if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
+      p.newVideo = null;
       return p;
     }),
   setTextStyle: (postId: string, s: VideoTextStyle) => studioVideoApi.update(postId, { textStyle: s }),

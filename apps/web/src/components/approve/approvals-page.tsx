@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { studioArt } from "@/components/studio/post-editor";
-import { PostVideo, postVideo } from "@/components/post/post-video";
+import { NewVideoReady, PostVideo, postVideo } from "@/components/post/post-video";
 import { CaptionOptions } from "@/components/studio/caption-options";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -227,7 +227,8 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const renderNew = useMutation({
     mutationFn: async () => {
       const cur = await api.video.get(p.id);
-      return cur.scenes.length ? api.video.render(p.id) : api.video.make(p.id, cur.templates[0].key);
+      // (A8 re-test) "New video" is a new look (other scenes and music); the post keeps its video until one is used
+      return cur.scenes.length ? api.video.render(p.id, { fresh: true }) : api.video.make(p.id, cur.templates[0].key);
     },
     onMutate: () => setNewVid(true),
     onSuccess: (nv) => qcv.setQueryData(["video", p.id], nv),
@@ -240,6 +241,8 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   });
   const pv = newVid ? project.data : undefined;
   const pvOut = pv?.render.state === "done" ? (pv.render.output ?? null) : null;
+  // a newer render than the post's video: the one just made here, or one made before (Telegram, the studio)
+  const candidate = pvOut && pvOut.mediaId !== vid?.mediaId ? pvOut : !newVid || pv?.render.state !== "rendering" ? (p.newVideo ?? null) : null;
   const capLangs = ws.languages.captions.filter((l) => p.captions[l]?.trim());
   const art = (ratio?: string) => studioArt({ ...p, imageSeed: seed, image: aiImage }, products, 0, ratio);
 
@@ -306,20 +309,21 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
           </div>
           {vid ? <p className="mt-2 text-xs text-muted-foreground" data-testid="video-label"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />{vid.label}</p>
             : aiImage && p.format !== "text" && !isReel && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
-          {newVid && pv && (
+          {vid && candidate?.src && <NewVideoReady postId={p.id} video={candidate} canEdit={canEdit} onDone={() => { setNewVid(false); onDone(); }} />}
+          {newVid && pv && (pv.render.state !== "done" || !vid) && (
             <div className="mt-3 flex flex-col gap-2 rounded-md bg-sunken p-3.5" role="status" aria-live="polite" aria-label="New video">
               {pv.render.state === "rendering" ? (
                 <span className="text-sm">{pv.render.waiting ? "Waiting for another video to finish…" : `Making a new video… ${Math.round(pv.render.progress ?? 0)}%`}</span>
               ) : pv.render.state === "failed" ? (
                 <span className="flex flex-wrap items-center gap-2 text-sm text-danger-ink">{pv.render.error ?? "The video couldn't be made."}<Button size="sm" variant="ghost" onClick={() => renderNew.mutate()} loading={renderNew.isPending}>Try again</Button></span>
-              ) : pvOut?.src ? (
+              ) : pvOut?.src && !vid ? (
                 <>
                   <span className="text-sm font-semibold">A new video is ready. It goes on the post when you use it.</span>
                   <PostVideo video={pvOut} label="The new video" className="mx-auto aspect-[9/16] w-full max-w-[220px] rounded-md" />
                   <span className="text-xs text-muted-foreground">{pvOut.label}</span>
-                  <div className="flex gap-2"><Button size="sm" onClick={() => useNew.mutate()} loading={useNew.isPending}><Check aria-hidden />Use the new video</Button><Button size="sm" variant="ghost" onClick={() => setNewVid(false)}>Keep the current one</Button></div>
+                  <div className="flex gap-2"><Button size="sm" onClick={() => useNew.mutate()} loading={useNew.isPending}><Check aria-hidden />Use the new video</Button></div>
                 </>
-              ) : (
+              ) : pvOut?.src ? null : (
                 <span className="text-sm">The new scenes are ready. <Link href={`/app/studio/${p.id}/video`} className="font-semibold text-brand-text hover:underline">Open the video studio</Link> to use them.</span>
               )}
             </div>

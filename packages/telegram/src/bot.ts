@@ -14,12 +14,14 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
-import { approveButtonsFor, videoNote } from "@contentbee/shared/rules/telegram";
+import { approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote } from "@contentbee/shared/rules/telegram";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { languages } from "@contentbee/shared/markets/languages";
 import { plannedText } from "@contentbee/shared/rules/strategy";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { TelegramError, type BotClient, type Photo, type Video } from "./client";
-import { TELEGRAM_VIDEO_MAX_BYTES } from "@contentbee/shared/rules/video";
+import { candidateVideo, TELEGRAM_VIDEO_MAX_BYTES, type VideoUse } from "@contentbee/shared/rules/video";
 import { keyboard, textWithLink } from "./render";
 
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
@@ -284,10 +286,14 @@ export class Bot implements Notifier {
         const f = v?.outputMediaId ? await this.videoFile(s, v.outputMediaId) : null;
         // (A8 browser test) what the video is: the render's own label, written by code
         const note = videoNote((v?.info as { output?: { label?: string; seconds?: number } | null } | null)?.output);
+        // (A8 re-test) the post already has a video: the new one waits for "Use it" (the post keeps its own until then)
+        const media = ((await postsRepo.media(s, [n.postId])).get(n.postId) ?? []).map((m) => m.id);
+        const candidate = v ? !!candidateVideo((v.info ?? null) as VideoUse | null, media, v) : false;
         const link = { href: `/app/studio/${post.id}/video`, label: "Open the video studio" };
         for (const l of chats) {
           const c: Chat = { linkId: l.id, memberId: l.memberId, role: l.role, chatId: l.tgChatId };
           if (!n.ok || !f) res.push(await this.say(p, c, { text: `⚠️ The video for “${post.title}” couldn't be made. ${n.reason ?? ""}`.trim(), linkPostId: post.id, link }));
+          else if (candidate && can(l.role as Role, "edit")) res.push(await this.say(p, c, { text: `${chatTexts(languages.uiLanguages()[0]?.code ?? "").videoReady(post.title)}${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, postId: post.id, buttons: NEW_VIDEO_BUTTONS, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
           else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, linkPostId: post.id, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
         }
       }

@@ -80,6 +80,15 @@ export type LanguageFacts = {
   /** (A8 fix) Occasion words ("holiday", "festive", "gift"): a line may name one only when the product's words or the
    *  post's brief or campaign do. */
   occasions?: string[];
+  /** (A8 re-test, an A6 regression) Words of a typed change that ask for a shorter or a longer caption ("a bit
+   *  shorter", "longer"): code checks the AI's edit went that way. */
+  editLength?: { shorter: string[]; longer: string[] };
+  /** (A8 re-test) Words that describe a product photo rather than the product: its backdrop, the surface it stands on,
+   *  the light, the photo itself ("soft backdrop", "light surface", "blurred background"). A video's words never use
+   *  them (the video puts the product on another scene), and a product description loses the sentence that has one. */
+  photoWords?: string[];
+  /** (A8 re-test) How many letters a video headline may have on one line in this language (its script's widths). */
+  headlineMax?: number;
 };
 
 /** How customers can order (A8 fix): what a call to action may point to. */
@@ -128,6 +137,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["made for", "made to", "perfect for", "ideal for", "designed for", "crafted for", "meant for", "great for", "built for", "the perfect", "your new favourite", "your new favorite", "must-have", "must have"],
     occasions: ["holiday", "holidays", "holiday season", "festive", "festivities", "gift", "gifts", "gifting", "occasion", "occasions", "celebration", "celebrations", "party season", "date night", "wedding", "weddings"],
+    editLength: { shorter: ["shorter", "shorten", "trim", "cut it down", "fewer words", "less text", "more concise", "concise", "too long"], longer: ["longer", "lengthen", "expand", "more detail", "more details", "more words", "add more", "too short"] },
+    photoWords: ["backdrop", "background", "on a surface", "on the surface", "light surface", "dark surface", "wet surface", "reflective surface", "white surface", "wooden surface", "marble surface", "tabletop", "table top", "plinth", "pedestal", "studio lighting", "studio light", "lit from", "blurred", "bokeh", "in the photo", "in this photo", "the photo", "the picture", "the image", "the shot", "photographed", "pictured", "beside a", "standing on", "sitting on", "placed on", "resting on", "lying on", "set against", "label", "sticker", "price tag", "watermark"],
+    headlineMax: 22,
   },
   es: {
     offers: ["oferta", "ofertas", "rebaja", "rebajas", "rebajado", "descuento", "descuentos", "gratis", "promoción", "promocion", "liquidación", "2x1", "cupón", "cupon", "envío gratis", "últimas unidades", "solo hoy", "tiempo limitado", "precio especial", "mitad de precio"],
@@ -169,6 +181,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["hecho para", "hecha para", "perfecto para", "perfecta para", "ideal para", "diseñado para", "diseñada para", "pensado para", "pensada para"],
     occasions: ["navidad", "fiestas", "festivo", "regalo", "regalos", "ocasión", "celebración", "boda"],
+    editLength: { shorter: ["más corto", "más corta", "acorta", "acortar", "resume", "menos texto"], longer: ["más largo", "más larga", "alarga", "alargar", "amplía", "más detalles"] },
+    photoWords: ["de fondo", "fondo borroso", "sobre un fondo", "telón", "sobre una superficie", "iluminación de estudio", "desenfocado", "en la foto", "la foto", "la imagen", "sobre una mesa", "etiqueta", "pegatina"],
+    headlineMax: 22,
   },
   fr: {
     offers: ["promo", "promotion", "soldes", "réduction", "remise", "gratuit", "gratuite", "offert", "offerte", "bon plan", "code promo", "stock limité", "aujourd'hui seulement", "prix spécial", "livraison gratuite", "prix cassé"],
@@ -200,6 +215,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["fait pour", "faite pour", "parfait pour", "parfaite pour", "idéal pour", "idéale pour", "conçu pour", "conçue pour", "pensé pour", "pensée pour"],
     occasions: ["fêtes", "festif", "festive", "cadeau", "cadeaux", "occasion", "célébration", "mariage"],
+    editLength: { shorter: ["plus court", "plus courte", "raccourcis", "raccourcir", "abrège", "moins de texte"], longer: ["plus long", "plus longue", "allonge", "allonger", "développe", "plus de détails"] },
+    photoWords: ["arrière-plan", "sur fond", "fond flou", "toile de fond", "sur une surface", "éclairage de studio", "flou", "sur la photo", "la photo", "l'image", "posé sur", "étiquette", "autocollant"],
+    headlineMax: 21,
   },
   de: {
     offers: ["angebot", "sale", "rabatt", "reduziert", "gratis", "kostenlos", "gutschein", "aktion", "schnäppchen", "ausverkauf", "nur heute", "begrenzt", "sonderpreis", "versandkostenfrei"],
@@ -231,6 +249,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["gemacht für", "perfekt für", "ideal für", "entworfen für", "gedacht für", "wie geschaffen für"],
     occasions: ["feiertage", "festtage", "festlich", "geschenk", "geschenke", "anlass", "feier", "hochzeit"],
+    editLength: { shorter: ["kürzer", "kürze", "kürzen", "knapper", "weniger text"], longer: ["länger", "verlängere", "verlängern", "ausführlicher", "mehr details"] },
+    photoWords: ["hintergrund", "auf einer oberfläche", "unterlage", "studiobeleuchtung", "unscharf", "auf dem foto", "das foto", "das bild", "steht auf", "etikett", "aufkleber"],
+    headlineMax: 20,
   },
   pt: {
     offers: ["promoção", "promocao", "oferta", "ofertas", "desconto", "descontos", "grátis", "gratis", "liquidação", "cupom", "cupão", "frete grátis", "só hoje", "últimas unidades", "preço especial", "tempo limitado"],
@@ -262,6 +283,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["feito para", "feita para", "perfeito para", "perfeita para", "ideal para", "pensado para", "pensada para", "criado para", "criada para"],
     occasions: ["festas", "festivo", "presente", "presentes", "ocasião", "celebração", "casamento"],
+    editLength: { shorter: ["mais curto", "mais curta", "encurta", "encurtar", "resume", "menos texto"], longer: ["mais longo", "mais longa", "alonga", "alongar", "amplia", "mais detalhes"] },
+    photoWords: ["fundo desfocado", "sobre um fundo", "plano de fundo", "sobre uma superfície", "cenário", "iluminação de estúdio", "desfocado", "na foto", "a foto", "a imagem", "sobre uma mesa", "etiqueta", "adesivo"],
+    headlineMax: 22,
   },
   it: {
     offers: ["offerta", "offerte", "sconto", "sconti", "scontato", "saldi", "gratis", "gratuito", "gratuita", "promozione", "coupon", "spedizione gratuita", "solo oggi", "ultimi pezzi", "prezzo speciale", "tempo limitato"],
@@ -293,6 +317,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["fatto per", "fatta per", "perfetto per", "perfetta per", "ideale per", "pensato per", "pensata per", "creato per", "creata per"],
     occasions: ["feste", "festivo", "regalo", "regali", "occasione", "celebrazione", "matrimonio"],
+    editLength: { shorter: ["più corto", "più corta", "accorcia", "accorciare", "riassumi", "meno testo"], longer: ["più lungo", "più lunga", "allunga", "allungare", "più dettagli"] },
+    photoWords: ["sfondo", "su una superficie", "fondale", "illuminazione da studio", "sfocato", "nella foto", "la foto", "l'immagine", "appoggiato su", "etichetta", "adesivo"],
+    headlineMax: 22,
   },
   nl: {
     offers: ["aanbieding", "korting", "sale", "gratis", "uitverkoop", "actie", "kortingscode", "alleen vandaag", "op=op", "speciale prijs", "gratis verzending"],
@@ -324,6 +351,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["gemaakt voor", "perfect voor", "ideaal voor", "ontworpen voor", "bedoeld voor"],
     occasions: ["feestdagen", "feestelijk", "cadeau", "cadeaus", "gelegenheid", "feest", "bruiloft"],
+    editLength: { shorter: ["korter", "inkorten", "beknopter", "minder tekst"], longer: ["langer", "uitbreiden", "meer details", "uitgebreider"] },
+    photoWords: ["achtergrond", "op een oppervlak", "ondergrond", "studioverlichting", "wazig", "op de foto", "de foto", "de afbeelding", "staat op", "etiket", "sticker"],
+    headlineMax: 20,
   },
   bn: {
     offers: ["ডিসকাউন্ট", "অফার", "ফ্রি", "বিনামূল্যে", "সেল", "কুপন", "সীমিত সময়", "শুধু আজ", "বিশেষ মূল্য", "ফ্রি ডেলিভারি"],
@@ -355,6 +385,9 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     },
     madeFor: ["এর জন্য তৈরি", "জন্য উপযুক্ত", "জন্য আদর্শ"],
     occasions: ["উৎসব", "উপহার", "বিয়ে"],
+    editLength: { shorter: ["ছোট করো", "ছোট করুন", "সংক্ষেপ", "কম লেখা"], longer: ["বড় করো", "বড় করুন", "বিস্তারিত", "আরও লেখা"] },
+    photoWords: ["পটভূমি", "ব্যাকগ্রাউন্ড", "ছবিতে", "ছবির"],
+    headlineMax: 18,
   },
 };
 

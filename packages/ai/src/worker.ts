@@ -17,7 +17,7 @@ export function startAiWorker(rt: AiRuntime, opts: { connection: ConnectionOptio
       const final = job.attemptsMade >= AI_RETRY_DELAYS_MS.length;
       const t0 = Date.now();
       let busyUntil = 0;
-      let end: { task: string; output?: unknown; error?: string } | null = null;
+      let end: { task: string; output?: unknown; error?: string; starts?: number } | null = null;
       let out: RunOutcome;
       try {
         out = await runJob(rt, job.data, { final, owner: `${job.id}:${job.attemptsMade}:${randomUUID()}`, onBusy: (ms) => (busyUntil = ms), onEnd: (r) => (end = r) });
@@ -30,8 +30,9 @@ export function startAiWorker(rt: AiRuntime, opts: { connection: ConnectionOptio
         await job.moveToDelayed(at, token);
         throw new DelayedError();
       }
-      const e = end as { task: string; output?: unknown; error?: string } | null;
-      opts.onJob?.({ task: e?.task ?? null, runId: job.data.runId, workspaceId: job.data.workspaceId, outcome: out, ms: Date.now() - t0, try: job.attemptsMade + 1, ...(e?.output !== undefined ? { output: e.output } : {}), ...(e?.error ? { error: e.error } : {}) });
+      const e = end as { task: string; output?: unknown; error?: string; starts?: number } | null;
+      // (A8 re-test) the real try: the run counts every start (a takeover after a worker died is not a queue retry)
+      opts.onJob?.({ task: e?.task ?? null, runId: job.data.runId, workspaceId: job.data.workspaceId, outcome: out, ms: Date.now() - t0, try: Math.max(job.attemptsMade + 1, e?.starts ?? 0), ...(e?.output !== undefined ? { output: e.output } : {}), ...(e?.error ? { error: e.error } : {}) });
       return out;
     },
     {

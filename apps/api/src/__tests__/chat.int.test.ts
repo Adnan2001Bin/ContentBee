@@ -135,6 +135,30 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       }
     });
 
+    it("(A8 re-test 2) 'a bit shorter' that the AI made longer, with a call to action nobody asked for: code refuses it and the rule rewrite shortens", async () => {
+      const t = await team();
+      await link(t, "owner");
+      const long = "Fresh linen for warm days. Light, breathable and easy to wear all summer long. Made to last.";
+      const p = await reviewPost(t, "Linen Shirt in the sun", long);
+      const fake = t.hh.ai!.fake;
+      // the model's "shorter" is longer and adds a way to order the business never set
+      fake.on("post.rewrite", (req) => ({ text: `${req.input.find((x): x is { untrusted: string; source: string } => "untrusted" in x)?.untrusted ?? ""} Order on our website or DM us to order today!` }));
+      try {
+        await say(t, "owner", "make the caption a bit shorter");
+        const after = (await post(t, p.id)).captions.en;
+        expect(after.length).toBeLessThan(long.length);
+        expect(after).not.toMatch(/website|DM us/i);
+        // a typed "longer" the AI can't write is never a sentence glued on: nothing changes
+        const q = await reviewPost(t, "Longer one", "Fresh linen for warm days.");
+        fake.on("post.rewrite", () => ({ text: "Linen." }));
+        await say(t, "owner", "make the caption a bit longer");
+        expect((await post(t, q.id)).captions.en).toBe("Fresh linen for warm days.");
+        expect(lastText(t, "owner")).toMatch(/nothing changed/);
+      } finally {
+        fake.on("post.rewrite", fakeHandlers()["post.rewrite"]!);
+      }
+    });
+
     it("'post it tomorrow at 9 pm' moves the post (a past time is refused), with a Keep button", async () => {
       const t = await team();
       await link(t, "owner");

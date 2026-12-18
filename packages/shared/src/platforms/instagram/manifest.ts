@@ -22,7 +22,7 @@ export const manifest: PlatformManifest = {
   media: {
     image: { ratios: ["4:5", "1:1", "1.91:1"], maxMB: 8, types: ["jpeg"] },
     carousel: { min: 2, max: 10 },
-    video: { ratios: ["9:16"], minSec: 3, maxSec: 900, maxMB: 300, safe: { top: 0.09, bottom: 0.15, right: 0.12 } },
+    video: { ratios: ["9:16"], minSec: 3, maxSec: 900, maxMB: 300, safe: { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 } },
   },
   limits: {
     postsPer24h: 50,

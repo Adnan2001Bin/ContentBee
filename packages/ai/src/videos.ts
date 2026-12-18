@@ -24,18 +24,18 @@ import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import {
-  backMove, cameraMove, checkMoment, clockText, curveOf, lengthLimits, pickTrack, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
+  backMove, cameraMove, checkMoment, clockText, curveOf, headlineRule, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
   type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
 import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
 import {
-  checkVideo, coverImage, FakeRenderer, FfmpegRenderer, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
+  checkVideo, coverImage, FakeRenderer, FfmpegRenderer, fitHeadline, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
   type FrameProbe, type RenderInput, type RenderScene, type Track, type VideoRenderer,
 } from "@contentbee/video";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
+import { simpleMood, writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 import { loadBrain } from "./brain";
 import { ensurePhotoCutout, styleFor, type ImageEngine } from "./images";
 import type { SceneResult } from "./providers/scenes";
@@ -110,11 +110,25 @@ export type VideoRuntime = { meter: Meter; images: ImageEngine; videos: VideoEng
 /* ---------- the render lock: one render at a time per process (renders are CPU- and memory-heavy) ---------- */
 
 const tails = new WeakMap<object, Promise<unknown>>();
+const holders = new WeakMap<object, number>();
 const PROCESS = {};
-/** Runs `fn` after every render started before it on the same engine (one engine per process). */
-export function underRenderLock<T>(fn: () => Promise<T>, key: object = PROCESS): Promise<T> {
+/** Runs `fn` after every render started before it on the same engine (one engine per process). (A8 re-test) `onWait`
+ *  hears `true` when this render has to wait for another one, and `false` when it holds the render step. */
+export function underRenderLock<T>(fn: () => Promise<T>, key: object = PROCESS, onWait?: (waiting: boolean) => unknown): Promise<T> {
   const tail = tails.get(key) ?? Promise.resolve();
-  const run = tail.then(fn, fn);
+  const ahead = holders.get(key) ?? 0;
+  holders.set(key, ahead + 1);
+  const tell = (w: boolean) => Promise.resolve().then(() => onWait?.(w)).catch(() => {});
+  if (ahead > 0) void tell(true);
+  const go = async () => {
+    try {
+      if (ahead > 0) await tell(false);
+      return await fn();
+    } finally {
+      holders.set(key, Math.max(0, (holders.get(key) ?? 1) - 1));
+    }
+  };
+  const run = tail.then(go, go);
   tails.set(key, run.catch(() => {}));
   return run;
 }
@@ -142,8 +156,12 @@ type Loaded = {
   usedMediaIds: Set<string>;
 };
 
-/** What `video_projects.info` holds. */
-export type VideoInfo = { jobId?: string | null; progress?: number; output?: VideoOutput | null; error?: string | null; storyboard?: StoryboardInfo | null; attempt?: number; lastTrack?: string | null };
+/** What `video_projects.info` holds. (A8 re-test) `output` is the latest render; `used` the render "Use video" put on
+ *  the post (a newer `output` is a candidate until it is used or thrown away); `attempt` counts the looks ("New video"
+ *  and "Make video" take new scenes and music, a re-render keeps them); `musicBy` says whether the track was the
+ *  person's choice (kept on every render) or picked by code (a new video may take another); `waiting`: the job waits
+ *  for the one-at-a-time render step. */
+export type VideoInfo = { jobId?: string | null; progress?: number; output?: VideoOutput | null; used?: VideoOutput | null; error?: string | null; storyboard?: StoryboardInfo | null; attempt?: number; lastTrack?: string | null; musicBy?: "owner" | "auto"; waiting?: boolean };
 export const infoOf = (row: { info: unknown } | null | undefined): VideoInfo => ((row?.info ?? {}) as VideoInfo) || {};
 
 /** The platforms a post's video is for: its versions that take reels, else every enabled one that does. */
@@ -233,14 +251,20 @@ export function videoSize(ratio: string, long = 1920): { width: number; height: 
 
 /* ---------- the render ---------- */
 
-export type MakeVideoOptions = { via?: "ai" | "autopilot" | "telegram" | "web"; progress?: (pct: number) => Promise<void> };
+/** `fresh`: (A8 re-test) a new video ("New video", "Make video"): other scenes and (unless the person chose one) other
+ *  music than the last video's. Otherwise a re-render (subtitles, text style, edited words) keeps the last video's
+ *  scenes, crops and track. `onWait`: the render waits for another one (true) or holds the render step (false). */
+export type MakeVideoOptions = { via?: "ai" | "autopilot" | "telegram" | "web"; progress?: (pct: number) => Promise<void>; fresh?: boolean; onWait?: (waiting: boolean) => Promise<void> };
 
 /** Renders the post's video from its storyboard, saves it on the video project and returns it. */
 export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: string, o: MakeVideoOptions = {}): Promise<VideoOutput> {
   const progress = o.progress ?? (async () => {});
   const store = rt.videos.store;
   const l = await withWorkspace(rt.db, ref.workspaceId, (s) => load(s, postId));
-  const attempt = (l.info.attempt ?? 0) + 1;
+  // (A8 re-test) only a new video rotates; a re-render keeps the last video's look (its seed, scenes and track)
+  const last = l.info.output ?? null;
+  const fresh = o.fresh === true || !last;
+  const attempt = fresh ? (l.info.attempt ?? 0) + 1 : Math.max(1, l.info.attempt ?? 1);
   const ratio = videoRatios(l.platforms)[0];
   const { width: W, height: H } = videoSize(ratio, rt.videos.long);
   const PW = Math.round((W * PLATE_SCALE) / 2) * 2, PH = Math.round((H * PLATE_SCALE) / 2) * 2;
@@ -285,13 +309,14 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     videos: await automationRepo.recentVideos(s, 6, postId),
   })).catch(() => ({ images: [] as string[], videos: [] as Awaited<ReturnType<typeof automationRepo.recentVideos>> }));
   const lastVideos = recent.videos.flatMap((v) => v.sceneIds);
-  const avoid = [...new Set([...(l.info.output?.sceneIds ?? []), ...lastVideos, ...recent.images])];
+  const avoid = [...new Set([...(last?.sceneIds ?? []), ...lastVideos, ...recent.images])];
+  const same = fresh ? [] : (last?.sceneIds ?? []);
   const brief: SceneBrief = { category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), standing: true, floor: true };
   const needsScene = [...cutouts.values()].some((c) => c.photo);
   const backgrounds: SceneResult[] = [];
   if (needsScene) {
     const n = Math.max(1, Math.min(tpl.backgrounds, l.scenes.length - 1));
-    for (let k = 0; k < n; k++) backgrounds.push(await rt.images.library.scene({ ...brief, attempt: attempt + k * 7 }, { width: PW, height: PH }, { exclude: [...backgrounds.map((b) => b.id), ...avoid], horizon: layout.horizon }));
+    for (let k = 0; k < n; k++) backgrounds.push(await rt.images.library.scene({ ...brief, attempt: attempt + k * 7 }, { width: PW, height: PH }, { exclude: [...backgrounds.map((b) => b.id), ...avoid], horizon: layout.horizon, same: same[k] ?? null }));
   }
   // the scene each clip stands on: one for Showcase; Lookbook's looks in turn, the hook and the close on the first
   const sceneFor = (i: number) => (backgrounds.length <= 1 || i === 0 || i === l.scenes.length - 1 ? backgrounds[0] : backgrounds[1 + ((i - 1) % (backgrounds.length - 1 || 1))] ?? backgrounds[0]);
@@ -326,10 +351,12 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const words = kind === "card" && l.scenes.every((x) => !x.productId);
   await progress(30);
 
-  // the music: the person's pick, else a track for the storyboard's mood (not this post's last nor the workspace's
-  // last two videos'), at one loudness, ducked under the words
+  // the music: the person's pick, else (a re-render) the last video's track, else a track for the storyboard's mood
+  // (not this post's last nor the workspace's last two videos'), at one loudness, ducked under the words
   const mood = l.info.storyboard?.mood ?? tpl.mood;
-  const track = rt.videos.music.find((t) => t.title === l.selectedTrack) ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [l.info.lastTrack ?? null, ...recent.videos.slice(0, 2).map((v) => v.track)]);
+  const chosen = l.info.musicBy === "owner" ? rt.videos.music.find((t) => t.title === l.selectedTrack) : undefined;
+  const kept = !fresh && last?.trackId ? rt.videos.music.find((t) => t.id === last.trackId) : undefined;
+  const track = chosen ?? kept ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [l.info.lastTrack ?? null, ...recent.videos.slice(0, 2).map((v) => v.track)]);
   const { clips, total } = timeline(l.scenes);
   let music: Buffer | null = null;
   if (track) {
@@ -354,7 +381,8 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       const m = checkMoment(c, move, VIDEO_FPS);
       probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 } });
     }
-    const look = tpl.words === "side" && i > 0 && i < clips.length - 1 ? i : undefined;
+    // (A8 re-test) look numbers only when the looks are different products (one product's scenes are not "looks")
+    const look = tpl.words === "side" && i > 0 && i < clips.length - 1 && new Set(l.scenes.map((x) => x.productId).filter(Boolean)).size > 1 ? i : undefined;
     return {
       plate: p.c.jpeg,
       plateWidth: PW,
@@ -377,6 +405,15 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       price: p.scene.price ? priceText(p.scene.productId) : null,
     };
   });
+  // (A8 re-test 2) a product scene's headline is ONE short line: measured with the market's font, as large as fits
+  // (cap height HEADLINE_CAP.max down to .min of the frame), else shortened by whole words or the product's name
+  const rule = headlineRule(l.ws.lang);
+  for (const [i, s] of scenes.entries()) {
+    if (s.layout !== "product" || !s.text.trim()) continue;
+    const f = await fitHeadline(s.text, { width: W, height: H, zone: zones.headline, font: style.font, side: tpl.words === "side", badge: !!(s.look || s.tip), fallback: l.products.get(l.scenes[i]?.productId ?? "")?.name ?? "", weak: rule.weak });
+    s.text = f.text;
+    s.size = f.size;
+  }
   const brand = { name: l.ws.name, initials: l.ws.initials, colors: l.colors, logo: logoPng, showLogo: l.ws.logo !== "never", displayFont: style.font, textFont: style.font, rtl: !!style.rtl };
   const input: RenderInput = {
     width: W,
@@ -437,7 +474,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       if (e instanceof RenderError) throw new AiError("unavailable", "The video couldn't be made right now. Try again in a minute.", { retryable: true, detail: e.message.slice(0, 200) });
       throw e;
     }
-  }, rt.videos);
+  }, rt.videos, o.onWait);
   await progress(90);
 
   // what the file really is (a real renderer's output is probed), the cover and the platform checks
@@ -456,9 +493,10 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   // (A8 fix) the cover: the hook scene, framed as its push-in ends, with the product's name and price written by code
   const hook = scenes[0];
   const hookProduct = l.products.get(l.scenes[0]?.productId ?? "");
+  const coverName = hook.layout === "product" ? await fitHeadline(shortHeadline(hookProduct?.name ?? (l.scenes[0]?.text || l.title), rule.max, "", rule.weak), { width: W, height: H, zone: zones.headline, font: style.font, side: tpl.words === "side", weak: rule.weak }) : null;
   const cover = await coverImage({
     plate: hook.plate, plateWidth: PW, plateHeight: PH, window: windowAt(hook.move, 0.85, hook.curve), width: W, height: H, zones,
-    name: hookProduct?.name ?? (l.scenes[0]?.text || l.title), price: hookProduct ? priceText(hookProduct.id) : null, textStyle: l.textStyle, brand, layout: hook.layout, words: tpl.words,
+    name: coverName?.text ?? hookProduct?.name ?? (l.scenes[0]?.text || l.title), price: hookProduct ? priceText(hookProduct.id) : null, textStyle: l.textStyle, brand, layout: hook.layout, words: tpl.words, ...(coverName ? { size: coverName.size } : {}),
   });
   const bytes = result.out.mp4.length;
   const checks = videoChecks(l.platforms, { ...facts, bytes });
@@ -498,13 +536,17 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     const name = `${l.title || "Video"} (${ratio})`.slice(0, 200);
     await mediaRepo.create(s, { id: videoId, kind: "video", source: "ai", purpose: "ai_video", storageKey: videoKey, name, mime: "video/mp4", bytes, width: facts.width, height: facts.height, status: "ready", createdBy: ref.memberId });
     await mediaRepo.create(s, { id: coverId, kind: "image", source: "derived", parentId: videoId, purpose: "thumb", storageKey: coverKey, name, mime: "image/jpeg", bytes: cover.length, width: W, height: H, status: "ready", createdBy: ref.memberId });
-    // the last video goes unless the post uses it (it stays the post's media until "Use video" again)
+    // the last video goes unless the post uses it (it stays the post's media, and `info.used`, until "Use video" again)
     const v = await automationRepo.video(s, postId);
+    const was = infoOf(v);
     const old = v?.outputMediaId ?? null;
     const used = new Set(((await postsRepo.media(s, [postId])).get(postId) ?? []).map((m) => m.id));
+    if (was.used?.mediaId) used.add(was.used.mediaId);
     if (old && old !== videoId && !used.has(old)) await mediaRepo.softDelete(s, old, now);
-    const info: VideoInfo = { ...infoOf(v), jobId: null, progress: 100, output, error: null, attempt, lastTrack: track?.id ?? null };
-    await automationRepo.upsertVideo(s, postId, { outputMediaId: videoId, renderState: "done", info });
+    const info: VideoInfo = { ...was, jobId: null, progress: 100, output, error: null, attempt, lastTrack: track?.id ?? null, waiting: false };
+    // the studio's list shows the track the video has (code's pick stays code's: a new video may take another)
+    const music = rt.videos.music.length && was.musicBy !== "owner" && track ? { music: musicList(rt.videos.music, track.title) } : {};
+    await automationRepo.upsertVideo(s, postId, { outputMediaId: videoId, renderState: "done", info, ...music });
     return false;
   });
   if (gone) {
@@ -520,8 +562,18 @@ export async function setRenderState(db: VideoRuntime["db"], workspaceId: string
   await withWorkspace(db, workspaceId, async (s) => {
     const v = await automationRepo.video(s, postId);
     if (!v) return;
-    const info: VideoInfo = { ...infoOf(v), ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}), ...(patch.error !== undefined ? { error: patch.error } : {}), ...(patch.progress !== undefined ? { progress: patch.progress } : {}) };
+    const info: VideoInfo = { ...infoOf(v), waiting: false, ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}), ...(patch.error !== undefined ? { error: patch.error } : {}), ...(patch.progress !== undefined ? { progress: patch.progress } : {}) };
     await automationRepo.upsertVideo(s, postId, { renderState: patch.state, info });
+  });
+}
+
+/** (A8 re-test) The render waits for the one-at-a-time render step (true) or holds it (false): the studio says
+ *  "Waiting for another video to finish" meanwhile. */
+export async function saveWaiting(db: VideoRuntime["db"], workspaceId: string, postId: string, waiting: boolean): Promise<void> {
+  await withWorkspace(db, workspaceId, async (s) => {
+    const v = await automationRepo.video(s, postId);
+    if (!v || v.renderState !== "rendering") return;
+    await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(v), waiting } });
   });
 }
 
@@ -574,8 +626,12 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
       facts: [...products.map((x) => [x.name, ...Object.values((x.names ?? {}) as Record<string, string>), x.description ?? "", ...(x.tags ?? []), x.category ?? ""].join(" ")), camp ? `${camp.name} ${(camp as { goal?: string }).goal ?? ""}` : ""].join("\n"),
     };
     const caps = (r.versions[0]?.captions ?? {}) as Record<string, string>;
+    // (A8 re-test 2) where the headline goes and the market's font: the words are fitted as the render will draw them
+    const fitOn = { zone: videoZones(safeArea(videoPlatforms(r.versions))).headline, font: styleFor(w?.regionMarket ?? null, lang).font, lang, ratio: videoRatios(videoPlatforms(r.versions))[0] ?? "9:16" };
     return {
-      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "", backing } satisfies Omit<StoryInput, "brain">,
+      fitOn,
+      // (A8 re-test 2) the music moods that fit the business and its voice (the mood registry)
+      input: { template, title: v?.title || r.title, items, lengthSec, language: lang, region, banned: kit?.banned ?? [], sizes: products[0]?.sizes ?? "", backing, moods: moodsFor(w?.category, kit?.tone) } satisfies Omit<StoryInput, "brain">,
       brain: rt.llm ? brain.text : undefined,
       title: v?.title || r.title,
       caption: caps[lang] || Object.values(caps).find((c) => c?.trim()) || "",
@@ -586,16 +642,31 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     // a post with no product: its own words on brand cards (code only: nothing to invent)
     const scenes = planWordScenes(template, facts.title, facts.caption, facts.input.lengthSec).filter((x) => !unbackedStoryClaim(x.text, facts.input.backing));
     if (!scenes.length) throw new VideoError("Write the post's text first: a video without a product is made from its words.");
-    board = { scenes: scenes.map((x, i) => ({ ...x, n: i + 1 })), info: { by: "simple", mood: templateOf(template).mood }, fixes: [] };
-  } else board = await writeStoryboard(rt.llm, ref, { ...facts.input, ...(facts.brain ? { brain: facts.brain } : {}) });
+    board = { scenes: scenes.map((x, i) => ({ ...x, n: i + 1 })), info: { by: "simple", mood: simpleMood({ template, moods: facts.input.moods, items: [{ productId: postId }] as StoryItem[] }) }, fixes: [] };
+  } else {
+    board = await writeStoryboard(rt.llm, ref, { ...facts.input, ...(facts.brain ? { brain: facts.brain } : {}) });
+    // (A8 re-test 2) each product scene's words as the render draws them: one line, measured with the market's font
+    // (a line too wide at the smallest size loses words, or becomes the product's name), so the studio shows them
+    const { width: FW, height: FH } = videoSize(facts.fitOn.ratio, rt.videos.long);
+    const rule = headlineRule(facts.fitOn.lang);
+    const tpl = templateOf(template);
+    const names = new Map(facts.input.items.map((x) => [x.productId, x.name]));
+    for (const sc of board.scenes) {
+      if (!sc.text.trim() || !sc.productId) continue;
+      const f = await fitHeadline(sc.text, { width: FW, height: FH, zone: facts.fitOn.zone, font: facts.fitOn.font, side: tpl.words === "side", fallback: names.get(sc.productId) ?? "", weak: rule.weak });
+      sc.text = f.text;
+    }
+  }
   for (const t of rt.videos.music) await trackSeconds(t).catch(() => 0);
   await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     const v = await automationRepo.video(s, postId);
     const info = infoOf(v);
     const last = (await automationRepo.recentVideos(s, 2, postId).catch(() => [])).map((x) => x.track);
     const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), [info.lastTrack ?? null, ...last]);
-    const music = rt.videos.music.length ? musicList(rt.videos.music, track?.title ?? null) : ((v?.music ?? []) as MusicTrack[]);
-    await automationRepo.upsertVideo(s, postId, { title: facts.title, template, scenes: board.scenes, lengthSec: facts.input.lengthSec, music, info: { ...info, storyboard: board.info } });
+    // (A8 re-test) the person's own pick stays; else code's pick is shown, marked as code's (a new video may take another)
+    const own = info.musicBy === "owner" ? ((v?.music ?? []) as MusicTrack[]).find((m) => m.selected)?.title ?? null : null;
+    const music = rt.videos.music.length ? musicList(rt.videos.music, own ?? track?.title ?? null) : ((v?.music ?? []) as MusicTrack[]);
+    await automationRepo.upsertVideo(s, postId, { title: facts.title, template, scenes: board.scenes, lengthSec: facts.input.lengthSec, music, info: { ...info, storyboard: board.info, musicBy: own ? "owner" : "auto" } });
   });
   return board;
 }
