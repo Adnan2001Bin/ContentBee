@@ -11,7 +11,7 @@ import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInte
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
-import { factContext, offerBacked } from "@contentbee/shared/rules/facts";
+import { factContext, offerBacked, withoutPhotoWords } from "@contentbee/shared/rules/facts";
 import type { Giveaway } from "@contentbee/shared/types";
 import { offSeasonTag } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
@@ -63,7 +63,16 @@ export const tagInSeason = (f: Pick<PostFacts, "season">) => {
 };
 
 export const moneyOf = (f: Pick<PostFacts, "product" | "region">) => (f.product && f.product.price != null ? formatMoney(f.product.price, f.region) : null);
-export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" | "languages">): CaptionFacts => ({ price: f.product?.price ?? null, region: f.region, banned: f.banned, sizes: f.product?.sizes ?? "", languages: f.languages });
+/** (A8 re-test 3) `own`: words the person already used (the title, the brief, the caption being edited); with the
+ *  product's names they may stay even when they read like photo words ("Label Tee"). */
+export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" | "languages">, own = ""): CaptionFacts => ({
+  price: f.product?.price ?? null,
+  region: f.region,
+  banned: f.banned,
+  sizes: f.product?.sizes ?? "",
+  languages: f.languages,
+  photo: { own: [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), own].filter(Boolean).join("\n") },
+});
 
 export function productFacts(p: TextProduct): string[] {
   return [
@@ -71,7 +80,8 @@ export function productFacts(p: TextProduct): string[] {
     p.sizes ? `sizes: ${p.sizes}` : "sizes: none given (never mention sizes)",
     p.color && `colour: ${p.color}`,
     p.tags.length ? `tags: ${[...p.tags].sort().join(", ")}` : "",
-    p.description && `description: ${p.description.trim().slice(0, 400)}`,
+    // (A8 re-test 3) a description read from the photo may describe the photo ("on a dark backdrop"): that part goes
+    p.description && withoutPhotoWords(p.description) && `description: ${withoutPhotoWords(p.description).trim().slice(0, 400)}`,
     p.stock == null ? "" : p.stock > 0 ? "in stock" : "out of stock",
   ].filter(Boolean) as string[];
 }
@@ -140,7 +150,7 @@ export const feedbackText = (reasons: string[]) => reasons.slice(0, 8).map((r) =
  *  the default language. */
 export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi["versions"]; fixes: string[] } {
   const money = moneyOf(f);
-  const facts = captionFacts(f);
+  const facts = captionFacts(f, `${f.title}\n${f.brief}`);
   const fixes = new Set<string>();
   const ui = uiLanguage();
     const versions: PostAi["versions"] = {};
@@ -222,7 +232,7 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const raw0 = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
   const raw = e.kind === "pro" || e.calmer ? calmer(raw0) : raw0;
   // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
-  const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts), { max: e.max, hashtags: e.hashtags ?? [], money });
+  const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts, [e.text, e.source ?? "", e.instruction ?? ""].join("\n")), { max: e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
   // (A8 re-test, an A6 regression) "shorter" must be shorter, "longer" longer, and no call to action nobody asked for
   const wrong = editProblem(e.kind, caption, c.text, e.instruction ?? "");

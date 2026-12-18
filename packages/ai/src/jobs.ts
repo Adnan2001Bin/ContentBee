@@ -243,17 +243,20 @@ export async function runJob(rt: AiRuntime, ref: AiJobRef, opts: { final: boolea
   }
   const run = claimed;
   const emit = (e: Parameters<NonNullable<AiRuntime["events"]>["emit"]>[1]) => rt.events?.emit(ref.workspaceId, e).catch(() => {});
-  await emit({ type: "ai.progress", jobId: run.id, pct: 5 });
+  await emit({ type: "ai.progress", jobId: run.id, pct: run.progress });
   // the lease: renewed while the job runs (the progress calls renew it too)
   const renew = () => withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.renewLease(s, run.id, owner, leaseUntil())).catch(() => true);
   const beat = setInterval(() => void renew(), AI_HEARTBEAT_MS);
   beat.unref?.();
   const progress = async (pct: number) => {
-    await withWorkspace(rt.db, ref.workspaceId, async (s) => {
-      await aiRepo.progressRun(s, run.id, pct, owner);
+    // (A8 re-test 3) the run's progress never goes back (a takeover starts its steps again): the page hears the highest
+    const now = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+      const kept = await aiRepo.progressRun(s, run.id, pct, owner);
       await aiRepo.renewLease(s, run.id, owner, leaseUntil());
+      return kept;
     });
-    await emit({ type: "ai.progress", jobId: run.id, pct });
+    // a try that lost the run says nothing (the try that has it speaks for the run)
+    if (now != null) await emit({ type: "ai.progress", jobId: run.id, pct: now });
   };
   try {
     const handler = HANDLERS[run.task as AiJobKind];

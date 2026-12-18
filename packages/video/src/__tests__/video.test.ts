@@ -128,11 +128,21 @@ describe("words on the video (A8 browser-test fix)", () => {
     const plain = await coverImage({ plate: s.plate, plateWidth: s.plateWidth, plateHeight: s.plateHeight, window: s.move[1], width: 360, height: 640, zones: input.zones, name: "", price: null, textStyle: "bold", brand: { ...input.brand, showLogo: false }, layout: "product", words: "centre" });
     const named = await coverImage({ plate: s.plate, plateWidth: s.plateWidth, plateHeight: s.plateHeight, window: s.move[1], width: 360, height: 640, zones: input.zones, name: "Rose Eau de Parfum", price: "$54.00", textStyle: "bold", brand: input.brand, layout: "product", words: "centre" });
     expect(await sharp(named).metadata()).toMatchObject({ width: 360, height: 640, format: "jpeg" });
-    // the headline row and the price row changed; the image is otherwise the same picture
-    const rows = async (b: Buffer, z: { y: number; h: number }) => sharp(await sharp(b).extract({ left: 0, top: Math.round(z.y * 640), width: 360, height: Math.max(2, Math.round(z.h * 640)) }).raw().toBuffer(), { raw: { width: 360, height: Math.max(2, Math.round(z.h * 640)), channels: 3 } }).stats();
-    const diff = async (z: { y: number; h: number }) => Math.abs((await rows(named, z)).channels[0].mean - (await rows(plain, z)).channels[0].mean);
-    expect(await diff(input.zones.headline)).toBeGreaterThan(2);
-    expect(await diff(input.zones.price)).toBeGreaterThan(2);
+    // the headline row and the price row changed; the image is otherwise the same picture. (A8 re-test 3, CI) measured
+    // as the mean absolute difference per pixel: the words are white on a dark pill, so a signed channel mean lets the
+    // two cancel out, and how much depends on the system's font for "Arial" (Linux draws it with another font)
+    const rows = async (b: Buffer, z: { y: number; h: number }) => sharp(b).extract({ left: 0, top: Math.round(z.y * 640), width: 360, height: Math.max(2, Math.round(z.h * 640)) }).raw().toBuffer();
+    const diff = async (z: { y: number; h: number }) => {
+      const [a, b] = [await rows(named, z), await rows(plain, z)];
+      let sum = 0;
+      for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+      return sum / a.length;
+    };
+    expect(await diff(input.zones.headline)).toBeGreaterThan(8);
+    expect(await diff(input.zones.price)).toBeGreaterThan(8);
+    // and outside the words' rows (between them) nearly nothing changed
+    const mid = { y: input.zones.headline.y + input.zones.headline.h + 0.02, h: 0.04 };
+    if (mid.y + mid.h < input.zones.price.y) expect(await diff(mid)).toBeLessThan(2);
   });
 });
 

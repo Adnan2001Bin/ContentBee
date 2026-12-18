@@ -11,7 +11,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { inInterfaceLanguage, likelyLanguage, scriptsOf } from "@contentbee/shared/rules/captions";
 import { audienceCopy, copyItem, scriptCheck, type ReviewItem, type ReviewKind } from "@contentbee/shared/rules/review";
-import { factContext, offerBacked } from "@contentbee/shared/rules/facts";
+import { factContext, offerBacked, photoWordIn } from "@contentbee/shared/rules/facts";
 import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "@contentbee/shared/rules/injection";
 import { createHash } from "node:crypto";
 import type { CheckStatus } from "@contentbee/shared/types";
@@ -32,8 +32,10 @@ const norm = (t: string) => t.toLowerCase().replace(/[“”"'‘’«»„]/g, 
 /** Code's own checks of one caption: the script against its language, near copies of recent posts, (A3 fix) the
  *  brain's customer description copied into the caption (a failing claims item, only when it is copied) and (A6 fix)
  *  text that reads like instructions to an AI or a computer (a failing safety item). */
-export function codeItems(t: ReviewTarget, recent: { title: string; text: string }[], audience = ""): ReviewItem[] {
+export function codeItems(t: ReviewTarget, recent: { title: string; text: string }[], audience = "", photo?: { own: string } | null): ReviewItem[] {
   const sc = scriptCheck(t.text, t.lang);
+  // (A8 re-test 3) words about the product's photo (its backdrop, the surface): a tip, the product is what sells
+  const shot = photo ? photoWordIn(t.text, photo.own) : null;
   const cp = copyItem(t.text, recent);
   const aud = audience ? audienceCopy(t.text, audience) : null;
   const order = instructionHit(t.text);
@@ -44,8 +46,12 @@ export function codeItems(t: ReviewTarget, recent: { title: string; text: string
     // (A6 fix) Text that reads like instructions to an AI or a computer is never safe to publish, whatever the model
     // said: a person must look (Autopilot never publishes it).
     ...(order ? [{ platform: t.platform, lang: t.lang, kind: "safety" as const, status: "fail" as const, note: `${INSTRUCTIONS_LABEL}: ${instructionsNote(order)}` }] : []),
+    ...(shot ? [{ platform: t.platform, lang: t.lang, kind: "claims" as const, status: "warn" as const, note: photoWordNote(shot) }] : []),
   ];
 }
+
+/** (A8 re-test 3) The reviewer's tip when a caption describes the photo instead of the product. */
+export const photoWordNote = (hit: string) => `“${hit}” describes the photo, not the product. The picture can change; say something about the product instead.`;
 
 /* ---------- verdict memo (A3 fix: the same caption gets the same verdict) ---------- */
 

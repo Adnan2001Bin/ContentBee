@@ -652,6 +652,12 @@ export type VideoOutput = {
  *  `used`: the latest render counts when it is the post's media. */
 export type VideoUse = { used?: VideoOutput | null; output?: VideoOutput | null };
 
+/** (A8 re-test 3) The tracks a new video rotates away from: the one of the video on the post, the latest render's
+ *  and the last candidate's (a candidate thrown away with "Keep the current one" still counts, but never alone). */
+export function tracksToAvoid(info: (VideoUse & { lastTrack?: string | null }) | null | undefined): string[] {
+  return [...new Set([info?.used?.trackId, info?.output?.trackId, info?.lastTrack].filter((x): x is string => !!x))];
+}
+
 /** The render on the post (its file is one of the post's media), or null. */
 export function usedVideo(info: VideoUse | null | undefined, mediaIds: readonly string[]): VideoOutput | null {
   const on = (v: VideoOutput | null | undefined): v is VideoOutput => !!v && mediaIds.includes(v.mediaId);

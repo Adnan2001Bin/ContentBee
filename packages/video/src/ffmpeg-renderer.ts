@@ -48,10 +48,11 @@ export class FfmpegRenderer implements VideoRenderer {
         const lerp = (p: number, q: number) => `(${n6(p)}+(${n6(q - p)})*${e})`;
         const pw = Math.round(s.plateWidth * up / 2) * 2, ph = Math.round(s.plateHeight * up / 2) * 2;
         filters.push(
-          `[${clipIdx[i]}:v]scale=${pw}:${ph}:flags=lanczos,zoompan=z='1/${lerp(a.s, b.s)}':x='${lerp(a.x, b.x)}*iw':y='${lerp(a.y, b.y)}*ih':d=${frames}:s=${W}x${H}:fps=${fps},setsar=1,format=yuv420p,trim=end_frame=${frames},setpts=PTS-STARTPTS[c${i}]`,
+          `[${clipIdx[i]}:v]scale=${pw}:${ph}:flags=lanczos,zoompan=z='1/${lerp(a.s, b.s)}':x='${lerp(a.x, b.x)}*iw':y='${lerp(a.y, b.y)}*ih':d=${frames}:s=${W}x${H}:fps=${fps},setsar=1,format=yuv420p,trim=end_frame=${frames},setpts=PTS-STARTPTS,fps=${fps},settb=1/${fps}[c${i}]`,
         );
       }
-      // join with transitions
+      // join with transitions. (A8 re-test 3, CI) each clip says its constant frame rate (fps + settb): FFmpeg 7's xfade
+      // refuses a clip from a single image whose rate is unknown ("current rate of 1/0 is invalid"), 6.1 guessed it
       let last = "c0";
       for (let i = 1; i < input.scenes.length; i++) {
         const s = input.scenes[i];

@@ -25,6 +25,14 @@ export const NEW_VIDEO_BUTTONS: TelegramButton[] = [
 ];
 export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean }): TelegramButton[] => (o.format === "reel" || o.hasVideo ? APPROVE_VIDEO_BUTTONS : APPROVE_BUTTONS);
 
+/** (A8 re-test 3) Under the bot's replies about a new video ("making it", used, kept, couldn't be made): tapping
+ *  🎬 New video used up the preview's buttons, so while the post still waits for approval its reply carries
+ *  Approve / Reject (like the reply after a typed change), and another 🎬 New video once no render is running. */
+export function videoReplyButtons(o: { inReview: boolean; newVideo: boolean }): TelegramButton[] {
+  const decide = o.inReview ? APPROVE_VIDEO_BUTTONS.filter((b) => b.action === "approve" || b.action === "reject") : [];
+  return [...decide, ...(o.newVideo ? APPROVE_VIDEO_BUTTONS.filter((b) => b.action === "new_video") : [])];
+}
+
 /** (A8 browser test) What a new video is, for its Telegram message: the code-written label cut at a sentence (the
  *  message stays short), and its length. Written by code from the render, never by the AI. */
 export function videoNote(o: { label?: string | null; seconds?: number | null } | null | undefined, max = 280): string {
@@ -84,7 +92,8 @@ export function newLinkCode(random: (n: number) => Uint8Array): string {
 
 /** What a person typed or sent with /start, as the stored code is written; null if it can't be a code. */
 export function normalizeLinkCode(text: string): string | null {
-  const t = text.trim().toUpperCase().replace(/^\/START\s*/, "").replace(/[\s_]/g, "").replace(/^BEE-?/, "BEE-");
+  // "/start BEE-…" is what the deep link (t.me/<bot>?start=BEE-…) sends; "/start@<bot> BEE-…" too in some clients
+  const t = text.trim().toUpperCase().replace(/^\/START(?:@[A-Z0-9_]+)?\s*/, "").replace(/[\s_]/g, "").replace(/^BEE-?/, "BEE-");
   return /^BEE-[A-Z0-9]{6}$/.test(t) ? t : null;
 }
 

@@ -132,6 +132,18 @@ export async function release(s: ScopedTx, id: string, at: Date): Promise<boolea
   return true;
 }
 
+/** (A8 re-test 3) Gives back what a run's calls still hold: a try that died mid-call (a worker killed during a render)
+ *  never records or releases its reservation, which would count against the caps for ever. Called when the run is
+ *  taken over, finished or failed (also by the sweeper). Returns how many were released. */
+export async function releaseRunReservations(s: ScopedTx, runId: string, at: Date): Promise<number> {
+  const held = await s.tx.select().from(aiUsage).where(and(eq(aiUsage.workspaceId, s.workspaceId), eq(aiUsage.runId, runId), eq(aiUsage.status, "reserved"))).for("update");
+  for (const r of held) {
+    await s.tx.update(aiUsage).set({ status: "released", costMicros: 0, recordedAt: at }).where(eq(aiUsage.id, r.id));
+    await adjustGlobal(s, r.globalPeriod, -r.estimateMicros, at);
+  }
+  return held.length;
+}
+
 async function adjustGlobal(s: ScopedTx, period: string, delta: number, at: Date) {
   if (!delta) return;
   await s.tx
@@ -230,9 +242,11 @@ export async function countRunning(s: ScopedTx): Promise<number> {
 export async function startRun(s: ScopedTx, id: string, lease: { owner: string; until: Date; now: Date }): Promise<AiRunRow | null> {
   const [row] = await s.tx
     .update(aiRuns)
-    .set({ status: "running", progress: 5, owner: lease.owner, leaseUntil: lease.until, starts: sql`${aiRuns.starts} + 1` })
+    .set({ status: "running", progress: sql`greatest(${aiRuns.progress}, 5)`, owner: lease.owner, leaseUntil: lease.until, starts: sql`${aiRuns.starts} + 1` })
     .where(and(eq(aiRuns.id, id), or(eq(aiRuns.status, "queued"), and(eq(aiRuns.status, "running"), or(isNull(aiRuns.leaseUntil), lt(aiRuns.leaseUntil, lease.now))))))
     .returning();
+  // (A8 re-test 3) a later try (a takeover or a retry): what the earlier try still holds is given back
+  if (row && row.starts > 1) await releaseRunReservations(s, id, lease.now);
   return row ?? null;
 }
 
@@ -245,8 +259,16 @@ export async function renewLease(s: ScopedTx, id: string, owner: string, until: 
 /** Only the try that owns a running run may change it (when `owner` is given). */
 const owned = (owner?: string) => (owner ? or(eq(aiRuns.status, "queued"), eq(aiRuns.owner, owner)) : undefined);
 
-export async function progressRun(s: ScopedTx, id: string, progress: number, owner?: string): Promise<void> {
-  await s.tx.update(aiRuns).set({ progress: Math.max(0, Math.min(100, Math.round(progress))) }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined));
+/** (A8 re-test 3) Progress never goes back within one run: a later try (after a worker died) starts its steps again,
+ *  but the run keeps the highest share reached. Returns the run's progress now (null: not this try's). */
+export async function progressRun(s: ScopedTx, id: string, progress: number, owner?: string): Promise<number | null> {
+  const pct = Math.max(0, Math.min(100, Math.round(progress)));
+  const [row] = await s.tx
+    .update(aiRuns)
+    .set({ progress: sql`greatest(${aiRuns.progress}, ${pct})` })
+    .where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined))
+    .returning({ progress: aiRuns.progress });
+  return row ? row.progress : null;
 }
 
 export async function finishRun(s: ScopedTx, id: string, r: { output: unknown; provider?: string; model?: string; promptVersion?: string; at: Date; owner?: string }): Promise<AiRunRow | null> {
@@ -255,6 +277,7 @@ export async function finishRun(s: ScopedTx, id: string, r: { output: unknown; p
     .set({ status: "done", output: r.output, progress: 100, finishedAt: r.at, leaseUntil: null, ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), ...(r.promptVersion ? { promptVersion: r.promptVersion } : {}) })
     .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"]), owned(r.owner)))
     .returning();
+  if (row) await releaseRunReservations(s, id, r.at);
   return row ?? null;
 }
 
@@ -264,6 +287,7 @@ export async function failRun(s: ScopedTx, id: string, error: string, at: Date, 
     .set({ status: "failed", error: error.slice(0, 500), finishedAt: at, leaseUntil: null })
     .where(and(eq(aiRuns.id, id), inArray(aiRuns.status, ["queued", "running"]), owned(owner)))
     .returning();
+  if (row) await releaseRunReservations(s, id, at);
   return row ?? null;
 }
 
@@ -274,12 +298,14 @@ export async function failStaleRun(s: ScopedTx, id: string, error: string, befor
     .set({ status: "failed", error: error.slice(0, 500), finishedAt: at, leaseUntil: null })
     .where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), or(isNull(aiRuns.leaseUntil), lt(aiRuns.leaseUntil, before))))
     .returning();
+  if (row) await releaseRunReservations(s, id, at);
   return row ?? null;
 }
 
 /** Back to queued (a job retried by the queue after a passing failure). */
 export async function requeueRun(s: ScopedTx, id: string, owner?: string): Promise<void> {
-  await s.tx.update(aiRuns).set({ status: "queued", progress: 0, owner: null, leaseUntil: null }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined));
+  // (A8 re-test 3) the progress reached stays (it never goes back within one run)
+  await s.tx.update(aiRuns).set({ status: "queued", owner: null, leaseUntil: null }).where(and(eq(aiRuns.id, id), eq(aiRuns.status, "running"), owner ? eq(aiRuns.owner, owner) : undefined));
 }
 
 /* ---------- result cache ---------- */

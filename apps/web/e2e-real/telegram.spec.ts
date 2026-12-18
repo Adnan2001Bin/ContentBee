@@ -24,6 +24,7 @@ async function webhook(page: Page, body: object) {
   await expect.poll(async () => ((await (await page.request.get(`/v1/test/telegram/update?id=${id}`)).json()) as { state: string }).state, { timeout: 20_000 }).toBe("done");
 }
 const say = (page: Page, chat: number, text: string) => webhook(page, { message: { message_id: update, chat: { id: chat, type: "private" }, from: { id: chat }, text } });
+const labels = (m: Sent | undefined) => (m?.buttons ?? []).flat().map((b) => b.text);
 const sent = async (page: Page, chat: number) => (await (await page.request.get(`/v1/test/telegram/sent?chat=${chat}`)).json()) as Sent[];
 
 /** Taps the button with this label in the newest message (to the chat) that has it, and mentions `about`. */
@@ -140,7 +141,10 @@ test("(A8 re-test 2) Telegram: 🎬 New video, then Keep the current one: the po
     await expect.poll(async () => (await sent(page, OWNER_CHAT)).some((m) => m.text.includes(`New video ready for “${title}”`)), { timeout: 60_000 }).toBe(true);
     expect((await apiCall(page, "GET", `/v1/posts/${id}`)).body).toMatchObject({ video: { mediaId }, newVideo: { mediaId: expect.any(String) } });
     await tap(page, OWNER_CHAT, "↩️ Keep the current one", title);
-    expect((await sent(page, OWNER_CHAT)).at(-1)?.text).toMatch(/keeps its current video/);
+    const kept = (await sent(page, OWNER_CHAT)).at(-1);
+    expect(kept?.text).toMatch(/keeps its current video/);
+    // (A8 re-test 3) the post still waits: Approve / Reject (and another try) are on the reply
+    expect(labels(kept)).toEqual(["✅ Approve", "❌ Reject", "🎬 New video"]);
     const after = (await apiCall(page, "GET", `/v1/posts/${id}`)).body as { video: { mediaId: string }; newVideo?: unknown };
     expect(after.video.mediaId).toBe(mediaId);
     expect(after.newVideo ?? null).toBeNull();
@@ -151,6 +155,36 @@ test("(A8 re-test 2) Telegram: 🎬 New video, then Keep the current one: the po
     await page.goto("/app/approvals");
     await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: new RegExp(title) }).click();
     await expect(page.getByRole("region", { name: "Post details" }).locator('video[aria-label$=" reel"]').first()).toHaveAttribute("src", new RegExp(mediaId));
+  } finally {
+    await apiCall(page, "DELETE", `/v1/posts/${id}`);
+  }
+});
+
+test("(A8 re-test 3) Telegram: 🎬 New video, then Use it: Approve / Reject stay at hand while it is made and after, and approving works", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page, OWNER);
+  const title = "Telegram reel use check";
+  const { id, mediaId } = await reelInReview(page, title);
+  try {
+    await expect.poll(async () => (await sent(page, OWNER_CHAT)).some((m) => m.text.includes(title) && labels(m).includes("🎬 New video")), { timeout: 30_000 }).toBe(true);
+    await tap(page, OWNER_CHAT, "🎬 New video", title);
+    // while the new video is made, the reply carries Approve / Reject (the preview's buttons were used by the tap)
+    const making = (await sent(page, OWNER_CHAT)).findLast((m) => /Making a new video/.test(m.text));
+    expect(making?.text).toMatch(/Making a new video/);
+    expect(labels(making)).toEqual(["✅ Approve", "❌ Reject"]);
+    await expect.poll(async () => (await sent(page, OWNER_CHAT)).some((m) => m.text.includes(`New video ready for “${title}”`)), { timeout: 60_000 }).toBe(true);
+    await tap(page, OWNER_CHAT, "✅ Use the new video", title);
+    const used = (await sent(page, OWNER_CHAT)).at(-1);
+    expect(used?.text).toMatch(new RegExp(`The new video is on “${title}” now`));
+    expect(labels(used)).toEqual(["✅ Approve", "❌ Reject", "🎬 New video"]);
+    const swapped = (await apiCall(page, "GET", `/v1/posts/${id}`)).body as { video: { mediaId: string }; status: string };
+    expect(swapped.video.mediaId).not.toBe(mediaId);
+    // approve from that reply: the post is approved with the new video
+    await tap(page, OWNER_CHAT, "✅ Approve", title);
+    expect((await postOf(page, id)).status).toBe("scheduled");
+    await page.goto("/app/approvals");
+    await page.getByRole("radio", { name: "Approved" }).click();
+    await expect(page.getByRole("list", { name: "Posts" })).toContainText(title);
   } finally {
     await apiCall(page, "DELETE", `/v1/posts/${id}`);
   }

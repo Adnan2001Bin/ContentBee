@@ -92,7 +92,8 @@ export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Da
 export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad, o: { now: Date; tries?: number; signal?: AbortSignal; memo?: ReviewMemo | null }): Promise<PostReview> {
   const targets = targetsOf(g.captions);
   const textHash = captionsHash(g.captions);
-  const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience));
+  const own = { own: [g.title, g.facts.product?.name ?? "", ...Object.values(g.facts.product?.names ?? {})].filter(Boolean).join("\n") };
+  const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience, own));
   const base = { at: o.now, tries: o.tries ?? 0, textHash };
   // The AI's items hold the script check; code's near copies, copied audience text and instructions stay.
   const merged = (r: { items: Map<string, ReviewItem[]> }) =>

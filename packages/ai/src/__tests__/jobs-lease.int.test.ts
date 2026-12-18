@@ -65,14 +65,18 @@ describe.skipIf(!run)("AI jobs survive a worker that dies mid-job (A8 fix)", () 
     const images = fakeImageEngine(store);
     const videos = fakeVideoEngine(store, { renderer });
     const clock = new FakeClock(NOW);
-    const ai = fakeAi({ db: db.db, clock, caps: TEST_CAPS, images, videos });
+    // (A8 re-test 3) the progress the page hears, per job, from every worker
+    const heard: { jobId: string; pct: number }[] = [];
+    const events = { emit: async (_w: string, e: { type: string; jobId?: string; pct?: number }) => void (e.type === "ai.progress" && heard.push({ jobId: e.jobId!, pct: e.pct! })) };
+    const ai = fakeAi({ db: db.db, clock, caps: TEST_CAPS, images, videos, events });
     const ref = { workspaceId: ws.id, memberId: owner.id };
     // another worker process (its own engine, the same database, storage and time)
-    const other = fakeAi({ db: db.db, clock, caps: TEST_CAPS, images, videos: fakeVideoEngine(store) });
+    const other = fakeAi({ db: db.db, clock, caps: TEST_CAPS, images, videos: fakeVideoEngine(store), events });
     await planVideo({ meter: ai.meter, images, videos, db: db.db, clock, llm: null }, ref, post.id, "Showcase");
     const runRow = (id: string) => withWorkspace(db.db, ws.id, (s) => aiRepo.getRun(s, id));
     const project = () => withWorkspace(db.db, ws.id, (s) => automationRepo.video(s, post.id));
-    return { ws, post, ai, other, ref, clock, runRow, project };
+    const usage = (runId: string) => withWorkspace(db.db, ws.id, async (s) => (await aiRepo.usageRows(s, 500)).filter((u) => u.runId === runId));
+    return { ws, post, ai, other, ref, clock, runRow, project, heard, usage };
   }
 
   it("kill mid-job: the retry waits while the dead try's lease holds, then takes over and finishes; the dead try can't overwrite", async () => {
@@ -87,6 +91,10 @@ describe.skipIf(!run)("AI jobs survive a worker that dies mid-job (A8 fix)", () 
     expect((await w.project())?.renderState).toBe("rendering");
     const stuck = await w.runRow(job.id);
     expect(stuck).toMatchObject({ status: "running", owner: "dead-try", starts: 1 });
+    // (A8 re-test 3) the dead try holds the render's cost reservation
+    expect((await w.usage(job.id)).map((u) => u.status)).toContain("reserved");
+    const reached = (await w.project())?.info as { progress?: number };
+    expect(reached.progress ?? 0).toBeGreaterThan(5);
 
     // the queue re-runs the stalled job at once: the lease still holds → "busy" (looked at again when it ends)
     let busyUntil = 0;
@@ -98,6 +106,14 @@ describe.skipIf(!run)("AI jobs survive a worker that dies mid-job (A8 fix)", () 
     expect(await runJob(w.other, ref, { final: false, owner: "retry-2" })).toBe("done");
     const done = await w.runRow(job.id);
     expect(done).toMatchObject({ status: "done", owner: "retry-2", starts: 2 });
+    // (A8 re-test 3) the dead try's reservation was given back (nothing stays reserved), the retry's own is recorded
+    const rows = await w.usage(job.id);
+    expect(rows.filter((u) => u.status === "reserved")).toHaveLength(0);
+    expect(rows.map((u) => u.status)).toEqual(expect.arrayContaining(["released", "recorded"]));
+    // (A8 re-test 3) what the page heard never went back, across both tries
+    const pcts = w.heard.filter((e) => e.jobId === job.id).map((e) => e.pct);
+    expect(pcts.length).toBeGreaterThan(3);
+    for (let i = 1; i < pcts.length; i++) expect(pcts[i]).toBeGreaterThanOrEqual(pcts[i - 1]);
     const v = await w.project();
     expect(v?.renderState).toBe("done");
     expect(infoOf(v).output?.mediaId).toBeTruthy();
@@ -133,6 +149,9 @@ describe.skipIf(!run)("AI jobs survive a worker that dies mid-job (A8 fix)", () 
       await aiRepo.startRun(s, job.id, { owner: "dead", until: new Date(w.clock.now().getTime() + AI_LEASE_MS), now: w.clock.now() });
       await automationRepo.upsertVideo(s, w.post.id, { renderState: "rendering", info: { ...infoOf(await automationRepo.video(s, w.post.id)), jobId: job.id, progress: 51 } });
     });
+    // the dead try had reserved its render's cost
+    await w.ai.meter.reserve({ workspaceId: w.ws.id, memberId: null, runId: job.id, jobId: job.id }, "video.render", "fake", "fake", 5000);
+    expect((await w.usage(job.id)).map((u) => u.status)).toEqual(["reserved"]);
     // not yet: the lease ran out, but the queue's retry still has its chance
     w.clock.tick(AI_LEASE_MS + 1000);
     expect((await sweepStaleRuns(w.ai, db.db)).failed).toBe(0);
@@ -141,6 +160,8 @@ describe.skipIf(!run)("AI jobs survive a worker that dies mid-job (A8 fix)", () 
     expect((await sweepStaleRuns(w.ai, db.db)).failed).toBe(1);
     expect(await w.runRow(job.id)).toMatchObject({ status: "failed", error: VIDEO_STOPPED_TEXT });
     expect(await w.project()).toMatchObject({ renderState: "failed", info: expect.objectContaining({ error: VIDEO_STOPPED_TEXT, progress: 51 }) });
+    // (A8 re-test 3) a reservation the dead try held is given back when the sweeper fails the run
+    expect((await w.usage(job.id)).filter((u) => u.status === "reserved")).toHaveLength(0);
     // a second sweep changes nothing
     expect((await sweepStaleRuns(w.ai, db.db)).failed).toBe(0);
     // try again: a new run

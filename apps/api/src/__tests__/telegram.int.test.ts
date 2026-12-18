@@ -170,6 +170,20 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(JSON.stringify(rows)).not.toContain(second.code);
     });
 
+    it("(A8 re-test 3) a workspace with no name yet: the bot names it plainly; the deep link's /start@bot form links too", async () => {
+      resetLinkTries();
+      const t = await team();
+      await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.update(schema.workspaces).set({ name: "" }).where(eq(schema.workspaces.id, t.ws.id)));
+      const code = TelegramLinkCodeSchema.parse((await t.as("editor").post("/v1/telegram/link-code")).json());
+      await say(t.chat.editor, `/start@${TG_BOT} ${code.code}`);
+      const linked = h.tg.to(t.chat.editor).map((m) => m.text).join("\n");
+      expect(linked).toMatch(/Linked to your new ContentBee workspace as Editor \(Editor\)/);
+      expect(linked).not.toMatch(/Linked to {2}as/);
+      // /start again in a linked chat names it the same way
+      await say(t.chat.editor, "/start");
+      expect(lastText(t.chat.editor)).toMatch(/You're linked to your new ContentBee workspace\./);
+    });
+
     it("stops a chat after 5 wrong codes in 10 minutes", async () => {
       resetLinkTries();
       for (let i = 0; i < 6; i++) await say(5701, "BEE-ZZZZZZ");

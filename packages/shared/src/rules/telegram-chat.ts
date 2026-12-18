@@ -42,6 +42,8 @@ export type ChatTexts = {
   privateOnly: string;
   linkedTo: (names: string) => string;
   linked: (workspace: string, who: string, role: string) => string;
+  /** (A8 re-test 3) A workspace with no name yet (onboarding names it): said instead of an empty name. */
+  unnamedWorkspace: string;
   buttonGone: string;
   notLinked: string;
   roleCant: (role: string) => string;
@@ -169,6 +171,7 @@ const EN: ChatTexts = {
   tooManyCodes: "Too many codes that didn't work. Wait 10 minutes, then get a new code in the app.",
   privateOnly: "I only work in a private chat. Open a chat with me and send your code there.",
   linkedTo: (names) => `You're linked to ${names}. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
+  unnamedWorkspace: "your new ContentBee workspace",
   linked: (workspace, who, role) => `✅ Linked to ${workspace} as ${who} (${role}). Posts that need you will arrive here. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
   buttonGone: "That button no longer works.",
   notLinked: "This chat isn't linked any more. Link it again in the app.",

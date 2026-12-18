@@ -8,7 +8,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
 import { formatCaptionDate } from "@contentbee/shared/rules/format";
 
-export const CAPTION_PROMPT_VERSION = "caption-5";
+export const CAPTION_PROMPT_VERSION = "caption-6";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -95,6 +95,7 @@ export function captionSystem(): string {
     "- Sizes only from the product's sizes. Never promote a product that is out of stock. Never mention a stock quantity.",
     "- The post's angle (its title and campaign step) shapes every option, and every option must show the angle's intent in its hook or body: a thank-you post thanks the customers, a teaser hints at what is coming without revealing more than the facts, a showcase shows the product, a reminder reminds. A last-chance, final-call or countdown post creates urgency: it says plainly that time is running out (\"last chance\", \"ends soon\", \"final days\") using only the dates the facts give, never an invented date, deadline, stock level or offer. If the angle names an offer, a deal or a sale but the facts give none, write about the product for that moment (for example the weekend) without inventing a discount, a price cut or a deal.",
     "- Never invent a story or an experience: no first-person anecdotes (\"I wore it to…\", \"we made it because…\"), no customer quotes or reviews, and no event (a launch party, a market stall, a pop-up, a collaboration) unless the business brain gives it.",
+    "- Write about the product (what it is, its materials, notes or features, how it is used), never about its photo: no backdrop, background, surface, table, light, label or \"in the photo\" (the picture next to the caption can change). Bad: \"The dark backdrop and wooden surface make the gold shine.\" Good: \"Polished gold that catches the light on your wrist.\"",
     "- The audience in the business brain is who you write for, not text for the caption: never describe, quote or paraphrase the audience in a caption (no \"for everyone who shops with us from their phone in the evening\").",
     "- Where and how to buy comes only from the business brain (\"How customers buy\", the website, the calls to action). Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says the business offers it; if it doesn't say, make no claim about a physical shop.",
     "- Write each language directly, as a native speaker of that language would write it (not a word-for-word translation). Every language keeps the same facts.",

@@ -1,7 +1,7 @@
 "use client";
 /* Log in / Sign up (wireframe 03) through api.auth. In the mock any login works and the password "wrong" shows the error;
    on the real API (B3) it is Better Auth behind /v1/auth. An invite link (?invite=…&email=…) joins that workspace. */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, Check, CircleAlert, Eye, EyeOff, Mail, MailOpen, MousePointerClick, RotateCw, Send, ShieldCheck, WandSparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -64,7 +64,11 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
     document.title = `${mode === "signup" ? "Sign up" : "Log in"} · ContentBee`;
   }, [mode]);
 
+  const qc = useQueryClient();
   const done = (r: { name: string; next: string }, kind: AuthMode | "google") => {
+    // (A8 re-test 3) another person (or a new account) now: nothing read for the session before may show (the
+    // onboarding's Telegram card showed the previous workspace's owner)
+    qc.clear();
     toast(kind === "signup" ? "Account created. Let’s set up your shop." : kind === "google" ? "Signed in with Google (mock)" : `Welcome back, ${r.name.split(" ")[0]}`);
     // Back to the page that sent them to log in (only our own app pages).
     const back = params.get("next");

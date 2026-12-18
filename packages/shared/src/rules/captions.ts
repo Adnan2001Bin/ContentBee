@@ -13,7 +13,7 @@ import type { PlatformId, PlatformManifest } from "../platforms/types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { calmer, rewrite } from "./studio";
-import { allowedSizes, asciiDigits, isOfferText, PERCENT, sizesIn, wordHit } from "./facts";
+import { allowedSizes, asciiDigits, isOfferText, PERCENT, photoWordIn, sizesIn, wordHit } from "./facts";
 import { allLanguageFacts } from "../markets/language-facts";
 import type { CapScope } from "./ai";
 
@@ -52,6 +52,10 @@ export type CaptionFacts = {
   sizes: string;
   /** Caption languages (their digits are read as numbers too). */
   languages: string[];
+  /** (A8 re-test 3) Set for the text agent's captions: a sentence that describes the product's photo (its backdrop,
+   *  the surface, the light; registry `photoWords`) instead of the product goes. `own` holds words the person or the
+   *  product already use (its names, the title, the brief, the caption being edited): those stay. */
+  photo?: { own: string } | null;
 };
 
 /* ---------- digits and sentences ---------- */
@@ -68,6 +72,9 @@ const join = (paras: string[][]) => paras.map((s) => s.join(" ")).filter(Boolean
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Any amount with a currency sign, or with the workspace's currency code. */
 const anyMoney = (currency: string) => new RegExp(`\\p{Sc}\\s?\\d|\\d\\s?\\p{Sc}|\\b\\d[\\d.,]*\\s?${esc(currency)}\\b|\\b${esc(currency)}\\s?\\d`, "u");
+/** (A8 re-test 3) The fix line when a sentence about the photo was taken out of a caption. */
+export const PHOTO_FIX = "A sentence about the photo (its background or surface), not the product, was removed.";
+
 type SentenceVerdict = { keep: false; fix: string } | { keep: true; text: string; fix?: string };
 
 function checkSentence(s: string, f: CaptionFacts, money: string | null): SentenceVerdict {
@@ -84,6 +91,7 @@ function checkSentence(s: string, f: CaptionFacts, money: string | null): Senten
   if (PERCENT.test(asciiDigits(text, f.languages))) return { keep: false, fix: "A discount the business didn't set was removed." };
   const allowed = allowedSizes(f.sizes);
   if (sizesIn(text).some((z) => !allowed.has(z))) return { keep: false, fix: "A size the product doesn't come in was removed." };
+  if (f.photo && photoWordIn(text, f.photo.own)) return { keep: false, fix: PHOTO_FIX };
   return text === s ? { keep: true, text } : { keep: true, text, fix: "A wrong price was corrected." };
 }
 

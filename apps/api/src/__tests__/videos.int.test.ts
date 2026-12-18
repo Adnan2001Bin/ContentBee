@@ -167,7 +167,11 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     expect(h.tg.sent.filter((m) => m.chatId === chat && m.messageId === preview.messageId).at(-1)?.video?.mime).toBe("video/mp4");
     const btn = (preview.buttons ?? []).flat().find((b) => b.text === "🎬 New video") as { callback_data: string };
     await webhook({ update_id: updateId++, callback_query: { id: "cb-vid", from: { id: chat }, message: { message_id: preview.messageId, chat: { id: chat, type: "private" } }, data: btn.callback_data } });
-    expect(h.tg.sent.filter((m) => m.chatId === chat).at(-1)!.text).toMatch(/Making a new video/);
+    const making = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
+    expect(making.text).toMatch(/Making a new video/);
+    // (A8 re-test 3) the tap used up the preview's buttons: the post can still be approved or rejected meanwhile
+    expect((making.buttons ?? []).flat().map((b) => b.text)).toEqual(expect.arrayContaining(["✅ Approve", "❌ Reject"]));
+    expect((making.buttons ?? []).flat().map((b) => b.text)).not.toContain("🎬 New video");
     expect((await project(t.as("owner"), t.post.id)).render.state).toBe("rendering");
     await runQueued(h.ai!, h.ai!.memQueue.drain());
     const v = await project(t.as("owner"), t.post.id);
@@ -189,7 +193,12 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     };
     // "Keep the current one": the post keeps its reel everywhere (the app, the gate, publishing's media), the new file goes
     await tapOn("↩️ Keep the current one");
-    expect(h.tg.sent.filter((m) => m.chatId === chat).at(-1)!.text).toMatch(/keeps its current video/);
+    const keptMsg = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
+    expect(keptMsg.text).toMatch(/keeps its current video/);
+    // (A8 re-test 3) Approve / Reject and another try come back with the reply
+    expect((keptMsg.buttons ?? []).flat().map((b) => b.text)).toEqual(["✅ Approve", "❌ Reject", "🎬 New video"]);
+    // the Use / Keep message is a video: its buttons go without an edit of its (caption) text
+    expect(h.tg.edited.some((e) => e.chatId === chat && h.tg.sent.some((m) => m.messageId === e.messageId && !!m.video))).toBe(false);
     const kept = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
     expect(kept.video!.mediaId).toBe(first.video!.mediaId);
     expect(kept.media!.map((m) => m.id)).toEqual([first.video!.mediaId]);
@@ -201,10 +210,17 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     await runQueued(h.ai!, h.ai!.memQueue.drain());
     const third = (await project(t.as("owner"), t.post.id)).render.output!;
     await tapOn("✅ Use the new video");
-    expect(h.tg.sent.filter((m) => m.chatId === chat).at(-1)!.text).toMatch(/The new video is on “Rose for summer” now/);
+    const usedMsg = h.tg.sent.filter((m) => m.chatId === chat).at(-1)!;
+    expect(usedMsg.text).toMatch(/The new video is on “Rose for summer” now/);
+    expect((usedMsg.buttons ?? []).flat().map((b) => b.text)).toEqual(["✅ Approve", "❌ Reject", "🎬 New video"]);
     const swapped = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
     expect(swapped.video!.mediaId).toBe(third.mediaId);
     expect(swapped.newVideo ?? null).toBeNull();
+    // Approve from the reply: the post is approved with the new video
+    await tapOn("✅ Approve");
+    const approved = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
+    expect(approved.status).toBe("scheduled");
+    expect(approved.video!.mediaId).toBe(third.mediaId);
   });
 
   it("(A8 browser test) a queued render says it waits; a render whose job stopped reads as failed and can be edited and made again", async () => {

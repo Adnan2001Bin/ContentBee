@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/api/hooks";
 import { addDays } from "@contentbee/shared/rules/region";
 import { planFallbackText } from "@contentbee/shared/rules/strategy";
 import { graphicArt, productArt } from "@/lib/product-art";
@@ -109,7 +110,10 @@ function qrSvg(seed: number) {
 
 export function StepTelegram() {
   const { data, draft: d, set, owner } = useOb();
-  const first = owner?.name.split(" ")[0] ?? "";
+  // (A8 re-test 3) the chat is the signed-in person's (not always the workspace's owner)
+  const me = useMe().data;
+  const who = me?.name ? me : owner;
+  const first = who?.name.split(" ")[0] ?? "";
   // The real bot (B9): a real one-time code, and the step checks every 2 s until the chat sends it.
   const sim = api.telegram.simulator;
   const real = useQuery({ queryKey: ["telegram", "code"], queryFn: api.telegram.linkCode, enabled: !sim, staleTime: 9 * 60_000, retry: false });
@@ -184,7 +188,7 @@ export function StepTelegram() {
                 <span className="ob-pop grid size-10 place-items-center rounded-full bg-ok text-white"><Check className="size-5" strokeWidth={2.8} aria-hidden /></span>
                 <div>
                   <div className="type-card-title">Telegram linked ✓</div>
-                  <div className="type-micro text-muted-foreground">{owner?.name} · approvals and daily reports go here</div>
+                  <div className="type-micro text-muted-foreground">{who?.name} · approvals and daily reports go here</div>
                 </div>
               </div>
               <div className="mt-3 rounded-[12px_12px_12px_4px] bg-surface px-3 py-2 text-[13px]">🐝 Hi {first}! I&apos;m your ContentBee assistant. I&apos;ll send each new post here for your OK.</div>

@@ -24,7 +24,7 @@ import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import {
-  backMove, cameraMove, checkMoment, clockText, curveOf, headlineRule, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
+  backMove, cameraMove, checkMoment, clockText, curveOf, headlineRule, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
   type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
 import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
@@ -356,7 +356,8 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const mood = l.info.storyboard?.mood ?? tpl.mood;
   const chosen = l.info.musicBy === "owner" ? rt.videos.music.find((t) => t.title === l.selectedTrack) : undefined;
   const kept = !fresh && last?.trackId ? rt.videos.music.find((t) => t.id === last.trackId) : undefined;
-  const track = chosen ?? kept ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [l.info.lastTrack ?? null, ...recent.videos.slice(0, 2).map((v) => v.track)]);
+  // (A8 re-test 3) a new video moves away from the video on the post too, not only from the last candidate's track
+  const track = chosen ?? kept ?? pickTrack(rt.videos.music, mood, hashSeed(`${postId}:${attempt}`), [...tracksToAvoid(l.info), ...recent.videos.slice(0, 2).map((v) => v.track)]);
   const { clips, total } = timeline(l.scenes);
   let music: Buffer | null = null;
   if (track) {
@@ -562,7 +563,11 @@ export async function setRenderState(db: VideoRuntime["db"], workspaceId: string
   await withWorkspace(db, workspaceId, async (s) => {
     const v = await automationRepo.video(s, postId);
     if (!v) return;
-    const info: VideoInfo = { ...infoOf(v), waiting: false, ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}), ...(patch.error !== undefined ? { error: patch.error } : {}), ...(patch.progress !== undefined ? { progress: patch.progress } : {}) };
+    const was = infoOf(v);
+    // (A8 re-test 3) the same job starting again (a takeover after a worker died) keeps the progress it reached
+    const same = patch.state === "rendering" && v.renderState === "rendering" && !!patch.jobId && was.jobId === patch.jobId;
+    const progress = patch.progress === undefined ? undefined : same ? Math.max(was.progress ?? 0, patch.progress) : patch.progress;
+    const info: VideoInfo = { ...was, waiting: false, ...(patch.jobId !== undefined ? { jobId: patch.jobId } : {}), ...(patch.error !== undefined ? { error: patch.error } : {}), ...(progress !== undefined ? { progress } : {}) };
     await automationRepo.upsertVideo(s, postId, { renderState: patch.state, info });
   });
 }
@@ -582,7 +587,9 @@ export async function saveProgress(db: VideoRuntime["db"], workspaceId: string, 
   await withWorkspace(db, workspaceId, async (s) => {
     const v = await automationRepo.video(s, postId);
     if (!v || v.renderState !== "rendering") return;
-    await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(v), progress: Math.max(0, Math.min(100, Math.round(pct))) } });
+    // (A8 re-test 3) never back within one job (a takeover starts its steps again)
+    const was = infoOf(v);
+    await automationRepo.upsertVideo(s, postId, { info: { ...was, progress: Math.max(was.progress ?? 0, Math.min(100, Math.round(pct))) } });
   });
 }
 
@@ -662,7 +669,7 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     const v = await automationRepo.video(s, postId);
     const info = infoOf(v);
     const last = (await automationRepo.recentVideos(s, 2, postId).catch(() => [])).map((x) => x.track);
-    const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), [info.lastTrack ?? null, ...last]);
+    const track = pickTrack(rt.videos.music, board.info.mood, hashSeed(`${postId}:${(info.attempt ?? 0) + 1}`), [...tracksToAvoid(info), ...last]);
     // (A8 re-test) the person's own pick stays; else code's pick is shown, marked as code's (a new video may take another)
     const own = info.musicBy === "owner" ? ((v?.music ?? []) as MusicTrack[]).find((m) => m.selected)?.title ?? null : null;
     const music = rt.videos.music.length ? musicList(rt.videos.music, own ?? track?.title ?? null) : ((v?.music ?? []) as MusicTrack[]);

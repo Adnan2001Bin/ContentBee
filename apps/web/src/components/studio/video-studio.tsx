@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { productArt } from "@/lib/product-art";
+import { studioEditing } from "@/lib/video";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { ContentItem, Product, VideoProject, VideoTextStyle, Workspace } from "@contentbee/shared/types";
 import type { VideoOutput } from "@contentbee/shared/rules/video";
@@ -231,6 +232,9 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   // (A8 re-test) a file made before the engine was turned off is still a real video: only new renders can't be made
   const offWithFile = off && !!out?.src;
   const waiting = serverRendering && !!v.render.waiting;
+  // (A8 re-test 3) the engine off: a file made before can't change (its options are locked), a preview says so
+  const editing = studioEditing({ engine: v.engine, hasFile: offWithFile, stale });
+  const lockedTitle = editing.why ?? undefined;
   // the job finishing (the live stream or the poll brought it): say so once
   const was = useRef(v.render.state);
   useEffect(() => {
@@ -296,7 +300,7 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
   return (
     <div className="flex flex-col gap-4">
       <Head post={post} v={v}>
-        <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground max-sm:order-last max-sm:w-full" aria-live="polite"><CloudCheck className="size-4" aria-hidden />{stale ? "Saved · Re-render to apply" : "Saved"}</span>
+        <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground max-sm:order-last max-sm:w-full" aria-live="polite"><CloudCheck className="size-4" aria-hidden />{editing.saved}</span>
         <div className="flex gap-2 self-center">
           <Button variant={stale ? "primary" : "ghost"} onClick={() => render.mutate()} disabled={busy || offWithFile} title={offWithFile ? "Video making is off here, so a new render can't be made" : undefined} loading={render.isPending && real}><RefreshCw aria-hidden />Re-render</Button>
           <Button variant={stale ? "ghost" : "primary"} onClick={() => use.mutate()} loading={use.isPending} disabled={busy || failed || realFailed || (off && !offWithFile) || (real && !out?.src) || (!!out && v.render.usedMediaId === out.mediaId)} title={off && !offWithFile ? "Video making is off here: there is no video file to use" : out && v.render.usedMediaId === out.mediaId ? "This video is already on the post" : undefined}><Check aria-hidden />{out && v.render.usedMediaId === out.mediaId ? "On the post" : "Use video"}</Button>
@@ -370,20 +374,21 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
 
           <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Video options">
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Template
-              <NativeSelect value={v.template} onChange={(e) => retime.mutate(e.target.value)} disabled={busy}>{v.templates.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}</NativeSelect>
+              <NativeSelect value={v.template} onChange={(e) => retime.mutate(e.target.value)} disabled={busy || editing.locked} title={lockedTitle}>{v.templates.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}</NativeSelect>
             </label>
             <div className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Text
-              <Segmented label="Text style" size="sm" value={style} disabled={busy} onChange={(s) => update.mutate({ textStyle: s })} options={[{ value: "bold", label: "Bold" }, { value: "clean", label: "Clean" }, { value: "label", label: "Label" }]} />
+              <Segmented label="Text style" size="sm" value={style} disabled={busy || editing.locked} onChange={(s) => update.mutate({ textStyle: s })} options={[{ value: "bold", label: "Bold" }, { value: "clean", label: "Clean" }, { value: "label", label: "Label" }]} />
             </div>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Music
-              <NativeSelect ref={musicRef} value={track.title} onChange={(e) => { update.mutate({ music: e.target.value }); setFailed(false); toast(`Music: ${e.target.value}`, { icon: <Music className="size-4" /> }); }} disabled={busy}>
+              <NativeSelect ref={musicRef} value={track.title} onChange={(e) => { update.mutate({ music: e.target.value }); setFailed(false); toast(`Music: ${e.target.value}`, { icon: <Music className="size-4" /> }); }} disabled={busy || editing.locked} title={lockedTitle}>
                 {v.music.map((x) => <option key={x.title} value={x.title}>{x.title} · {x.mood}</option>)}
               </NativeSelect>
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">Subtitles
-              <span className="flex h-10 items-center"><Switch checked={subtitles} disabled={busy} onCheckedChange={(c) => update.mutate({ subtitles: c })} aria-label="Subtitles" /></span>
+              <span className="flex h-10 items-center"><Switch checked={subtitles} disabled={busy || editing.locked} onCheckedChange={(c) => update.mutate({ subtitles: c })} aria-label="Subtitles" /></span>
             </label>
           </div>
+          {editing.locked && <p className="-mt-2 text-xs text-muted-foreground" data-testid="video-options-locked">{editing.why}</p>}
 
           <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Video checks">
             {checks.map((c) => (

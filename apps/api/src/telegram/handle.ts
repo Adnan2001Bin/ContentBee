@@ -12,7 +12,7 @@ import { rewrite } from "@contentbee/shared/rules/studio";
 import { textEdit } from "../services/ai";
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import {
-  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions,
+  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions, videoReplyButtons,
 } from "@contentbee/shared/rules/telegram";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -73,7 +73,7 @@ export async function handleUpdate(deps: ServiceDeps, bot: Bot, u: TgUpdate, req
     return;
   }
   if (/^\/(start|help)\b/i.test(text)) {
-    const names = here.map((l) => l.workspaceName).join(", ");
+    const names = here.map((l) => l.workspaceName.trim() || T().unnamedWorkspace).join(", ");
     await bot.d.client.send({ chatId: m.chat.id, text: T().linkedTo(names) }).catch(() => {});
     return;
   }
@@ -168,7 +168,8 @@ async function handleTap(deps: ServiceDeps, bot: Bot, q: Tap, req: FastifyReques
   const clear = async (done?: string) => {
     if (!row.tgMessageId) return;
     const cleared = () => bot.d.client.clearButtons(chatId, row.tgMessageId!).catch(() => {});
-    if (row.kind === "preview" || !done) return cleared();
+    // a message with a photo or video has a caption, not text (Telegram refuses editMessageText there): buttons only
+    if (row.kind === "preview" || row.imageMediaId || !done) return cleared();
     const link = (row.link as { href: string; label: string } | null) ?? null;
     await bot.d.client.editText(chatId, row.tgMessageId, `${textWithLink(row.text, link, bot.d.appOrigin)}\n\n${done}`, keyboard(row.id, [], chat.role, link, bot.d.appOrigin)).catch(cleared);
   };
@@ -249,23 +250,27 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       // (A8) The video engine renders on the worker (role checked fresh by the caller); the video comes to this chat.
       const id = needPost();
       const started = await automation.newVideoFromTelegram(deps, ctx, id);
+      // (A8 re-test 3) the tap used up the preview's buttons: while the video is made the post can still be decided
+      const buttons = videoReplyButtons({ inReview: await inReview(deps, ws, id), newVideo: false });
       if (started) {
-        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoMaking, linkPostId: id, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoMaking, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
         return { tone: "info", done: t.videoMakingDone, out };
       }
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
       return { tone: "info", done: t.videoDone, out };
     }
     case "use_video": {
       // (A8 re-test) the new video goes on the post (the same as the app's "Use the new video")
       const item = await automation.useVideo(deps, ctx, needPost());
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoUsed(item.title), linkPostId: item.id })]);
+      // (A8 re-test 3) Approve / Reject (and another try) come back with the reply while the post waits
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoUsed(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
       return { tone: "ok", done: t.videoUsedDone, out };
     }
     case "keep_video": {
       const item = await automation.keepVideo(deps, ctx, needPost());
-      // (A8 re-test 2) the preview's own button was used up: another try is one tap away
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoKept(item.title), postId: item.id, buttons: [{ label: "🎬 New video", action: "new_video" }] })]);
+      // (A8 re-test 2) the preview's own button was used up: another try is one tap away; (A8 re-test 3) and while the
+      // post waits, Approve / Reject too
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoKept(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
       return { tone: "info", done: t.videoKeptDone, out };
     }
     case "change_time": {
@@ -314,6 +319,9 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return cancelTap();
   }
 }
+
+/** Whether the post still waits for approval (its reply then carries Approve / Reject). */
+const inReview = (deps: ServiceDeps, workspaceId: string, postId: string) => withWorkspace(deps.db, workspaceId, async (s) => (await postsRepo.get(s, postId))?.status === "review");
 
 /** Other people's open previews of the same post: their buttons go, with what happened. Runs after the reply. */
 async function closeOtherPreviews(deps: ServiceDeps, bot: Bot, workspaceId: string, postId: string, exceptId: string, text: string) {

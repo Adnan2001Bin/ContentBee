@@ -1,22 +1,22 @@
 {
-  "key": "post.rewrite@rewrite-3:c1c6e6ca8224d440144a5f65",
+  "key": "post.rewrite@rewrite-3:47bb32d4bbfe5053debab7e7",
   "task": "post.rewrite",
   "promptVersion": "rewrite-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
-    "text": "এই সপ্তাহান্তে সহজে পরা যায় এমন কিছু খুঁজছেন?\n\nসাদা রঙের Breezy Cotton Tunic পরে নিন আর বেরিয়ে পড়ুন। এর নরম সুতির কাপড় আর আরামদায়ক, ঢিলেঢালা ফিট সবকিছু সহজ রাখে। দাম $54, সাইজ S, M আর L।\n\nএখনই কিনুন"
+    "text": "আপনার উইকেন্ড এখন আরও হালকা হয়ে গেল।\n\nBreezy Cotton Tunic একটি হালকা কটন টিউনিক, যার রিল্যাক্সড ফিট, সপ্তাহান্তের দিনগুলোতে পরতে সহজ। সাইজ S, M এবং L, মূল্য $54।\n\nএখনই কিনুন"
   },
   "usage": {
-    "inputTokens": 196,
+    "inputTokens": 195,
     "cachedTokens": 0,
     "cacheWriteTokens": 843,
-    "outputTokens": 180,
+    "outputTokens": 153,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 215
+    "costMicros": 202
   },
   "citations": [],
-  "recordedAt": "2026-12-15T21:53:10.399Z"
+  "recordedAt": "2026-12-18T13:46:35.029Z"
 }

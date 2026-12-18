@@ -14,7 +14,7 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
-import { approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote } from "@contentbee/shared/rules/telegram";
+import { approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote, videoReplyButtons } from "@contentbee/shared/rules/telegram";
 import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { languages } from "@contentbee/shared/markets/languages";
 import { plannedText } from "@contentbee/shared/rules/strategy";
@@ -66,7 +66,8 @@ export async function place(s: ScopedTx, clock: Clock): Promise<Place> {
     tz: region.timezone,
     defaultLanguage: w.defaultLanguage && captions.includes(w.defaultLanguage) ? w.defaultLanguage : captions[0],
     captionLanguages: captions,
-    name: w.name,
+    // (A8 re-test 3) a new workspace has no name until onboarding saves one: never "Linked to  as …"
+    name: w.name.trim() || chatTexts(languages.uiLanguages()[0]?.code ?? "").unnamedWorkspace,
   };
 }
 
@@ -290,11 +291,13 @@ export class Bot implements Notifier {
         const media = ((await postsRepo.media(s, [n.postId])).get(n.postId) ?? []).map((m) => m.id);
         const candidate = v ? !!candidateVideo((v.info ?? null) as VideoUse | null, media, v) : false;
         const link = { href: `/app/studio/${post.id}/video`, label: "Open the video studio" };
+        // (A8 re-test 3) the 🎬 New video tap used up the preview's buttons: while the post waits they come back here
+        const inReview = post.status === "review";
         for (const l of chats) {
           const c: Chat = { linkId: l.id, memberId: l.memberId, role: l.role, chatId: l.tgChatId };
-          if (!n.ok || !f) res.push(await this.say(p, c, { text: `⚠️ The video for “${post.title}” couldn't be made. ${n.reason ?? ""}`.trim(), linkPostId: post.id, link }));
+          if (!n.ok || !f) res.push(await this.say(p, c, { text: `⚠️ The video for “${post.title}” couldn't be made. ${n.reason ?? ""}`.trim(), postId: post.id, buttons: videoReplyButtons({ inReview, newVideo: true }), link }));
           else if (candidate && can(l.role as Role, "edit")) res.push(await this.say(p, c, { text: `${chatTexts(languages.uiLanguages()[0]?.code ?? "").videoReady(post.title)}${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, postId: post.id, buttons: NEW_VIDEO_BUTTONS, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
-          else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, linkPostId: post.id, imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
+          else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, postId: post.id, buttons: videoReplyButtons({ inReview, newVideo: false }), imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
         }
       }
       if (n.kind === "ai_budget") {
