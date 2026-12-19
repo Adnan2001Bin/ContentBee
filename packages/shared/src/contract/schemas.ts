@@ -2,6 +2,7 @@
    They describe exactly what the mock returns, so the mock parity test and the real API parse with the same schema.
    Types stay the TypeScript types in ../types; a compile-time check below keeps schema and type in step. */
 import { z } from "zod";
+import type { StillDesign } from "../rules/still-design";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { MOTIONS, MUSIC_MOODS } from "../rules/video";
@@ -527,6 +528,10 @@ export const PostImageSchema = z.object({
   look: z.object({ id: z.string(), name: z.string(), why: z.array(z.string()) }).optional(),
   tips: z.object({ verdict: z.enum(["good", "usable"]), problems: z.array(z.enum(["cropped", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask", "extra"])), text: z.string() }).nullable().optional(),
   qa: z.object({ ok: z.boolean(), failed: z.array(z.string()), tries: z.number().int() }).nullable().optional(),
+  /** (A7.5 browser test) the saved design's parts the page needs (the label, the gate's line, the badge and "Re-render"
+   *  are written from them): how the product is shown and where it was placed. The full design stays on the server. */
+  // (the API sends only `presentation` and `background`: services/posts.ts slims it; typed as the shared design)
+  design: z.custom<StillDesign>((v) => typeof v === "object" && v !== null).optional(),
   /** (A7.5) the image this one replaced ("New image" keeps it, one level back) */
   previous: z.object({ at: z.string(), look: z.string().nullable(), renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int() })) }).nullable().optional(),
 });

@@ -316,6 +316,9 @@ export const postRoutes = [
   /** A new AI background (stand-in: the next one); the product itself never changes. */
   // (A7) The image engine runs as a job (202): the real client follows it, then reads the post (the mock answers at once).
   defineRoute({ id: "posts.newImage", area: "posts", method: "POST", path: "/v1/posts/:id/new-image", access: "edit", accepted: true, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 20, window: "1 minute" } }),
+  // (A7.5 browser test) the post's current design made again (same look, set, presentation) with the product's current
+  // name and price; the image it replaces is kept one level back
+  defineRoute({ id: "posts.rerenderImage", area: "posts", method: "POST", path: "/v1/posts/:id/rerender-image", access: "edit", accepted: true, out: AiJobSchema, errors: [...POST_GONE, "invalid", "conflict", "plan_limit", "rate_limited"], limit: { max: 20, window: "1 minute" } }),
 ] as const;
 
 export const campaignRoutes = [

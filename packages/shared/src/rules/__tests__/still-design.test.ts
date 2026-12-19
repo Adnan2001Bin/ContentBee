@@ -110,6 +110,14 @@ describe("mask verdict (A7.5)", () => {
     expect(maskVerdict({ ...good, coverage: 0.005 }).verdict).toBe("poor");
     expect(maskVerdict({ ...good, coverage: 0.95 }).verdict).toBe("poor");
   });
+  it("(A7.5 browser test) several enclosed gaps (a stand or furniture kept with the product) make it poor; a handle doesn't", () => {
+    expect(maskVerdict({ ...good, holes: 1, fill: 0.67 }).verdict).toBe("good");
+    expect(maskVerdict({ ...good, holes: 2, fill: 0.7 }).verdict).toBe("good");
+    expect(maskVerdict({ ...good, holes: 2, fill: 0.4 }).verdict).toBe("poor");
+    const v = maskVerdict({ ...good, holes: 3, fill: 0.46 });
+    expect(v.verdict).toBe("poor");
+    expect(v.why.join(" ")).toMatch(/stand or furniture/);
+  });
 });
 
 describe("still QA (A7.5)", () => {

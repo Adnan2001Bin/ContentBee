@@ -65,9 +65,17 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   await page.getByRole("button", { name: "New image" }).click();
   await expect(page.getByText("New background made")).toBeVisible({ timeout: 30_000 });
   const media = page.getByRole("region", { name: /Media$/ });
-  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and placed on a background from our library/);
+  // (A7.5 browser test) one truthful label per design kind: a cut-out on a set or a scene says so, and its badge agrees
+  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and (placed on|placed in|laid flat on) /);
   // the badge sits under the image, not over the render's logo and headline
   await expect(media.getByTestId("image-badge")).toHaveText(/Same product/);
+  // (A7.5 browser test) Re-render: the same design again with the product's current name and price, through the API
+  await expect(page.getByText("Re-render uses your product's current name and price.")).toBeVisible();
+  const before = await media.getByRole("img", { name: "Breezy Cotton Tunic photo" }).getAttribute("src");
+  await page.getByRole("button", { name: "Re-render" }).click();
+  await expect(page.getByText("Image re-rendered")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => media.getByRole("img", { name: "Breezy Cotton Tunic photo" }).getAttribute("src"), { timeout: 15_000 }).not.toBe(before);
+  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and (placed on|placed in|laid flat on) /);
   const img = media.getByRole("img", { name: "Breezy Cotton Tunic photo" });
   await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(500);
@@ -83,8 +91,8 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   await page.keyboard.press("Escape");
   await page.goto(`/app/studio/${ids["New cotton tunic just landed"]}`);
   await page.getByRole("button", { name: "New image" }).click();
-  await expect(page.getByText("New image made: your photo, framed")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toHaveText(/You chose to show this photo framed/);
+  await expect(page.getByText(/New image made: your (whole photo|photo, framed)/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toHaveText(/You chose to show this photo (whole|framed)/);
 
   // leave the demo product as it was
   await page.goto("/app/brand?tab=products");

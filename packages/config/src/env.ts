@@ -90,8 +90,10 @@ const EnvSchema = z.object({
   /** The price of one AI scene in US dollars (recorded in ai_usage; A10 measures the real one). */
   AI_SCENE_PRICE_USD: z.coerce.number().min(0).max(10).default(0.04),
   /** (A7.5) Product analysis: code (code measures; material and finish only from the product's words) or vision (the
-   *  configured LLM reads material and finish from the photo, with evidence; metered as "image.analyze"). */
-  PRODUCT_ANALYSIS: z.enum(["code", "vision"]).default("code"),
+   *  configured LLM reads material and finish from the photo, with evidence; metered as "image.analyze"). Unset: vision
+   *  when a real AI model is configured (anthropic or openai), else code (AI off, or the fake model). A vision call that
+   *  fails or is over budget falls back to code for that image. */
+  PRODUCT_ANALYSIS: z.enum(["code", "vision"]).optional(),
   /** A folder of scene images with a scenes.json (added to the procedural scenes). */
   SCENE_LIBRARY_DIR: z.string().min(1).optional(),
   /** (A8) Video rendering: remotion (our templates in headless Chrome on the worker; FFmpeg stands in when it fails),
@@ -254,7 +256,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     cutout: { provider: cutout, ...(cutout === "photoroom" ? { apiKey: e.CUTOUT_API_KEY } : {}), priceUsd: e.CUTOUT_PRICE_USD },
     scene: { provider: e.SCENE_PROVIDER, ...(e.SCENE_PROVIDER === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}), model: e.AI_SCENE_MODEL, quality: e.AI_SCENE_QUALITY, priceUsd: e.AI_SCENE_PRICE_USD },
     ...(e.SCENE_LIBRARY_DIR ? { libraryDir: e.SCENE_LIBRARY_DIR } : {}),
-    analysis: e.PRODUCT_ANALYSIS,
+    analysis: e.PRODUCT_ANALYSIS ?? (provider === "anthropic" || provider === "openai" ? "vision" : "code"),
   };
   const ai: AiConfig = {
     provider,

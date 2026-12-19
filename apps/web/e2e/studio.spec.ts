@@ -193,6 +193,15 @@ test.describe("post editor", () => {
     await expect(page.getByRole("textbox", { name: "Caption" })).toHaveValue(/\$54/);
   });
 
+  test("(A7.5 browser test) Re-render sits next to New image with its hint and re-renders the image", async ({ page }) => {
+    await page.goto("/app/studio/c08");
+    const media = page.getByRole("region", { name: /Media$/ });
+    await expect(media.getByRole("button", { name: "New image" })).toBeVisible();
+    await expect(media.getByText("Re-render uses your product's current name and price.")).toBeVisible();
+    await media.getByRole("button", { name: "Re-render" }).click();
+    await expect(page.getByText("Image re-rendered")).toBeVisible();
+  });
+
   test("forced error state", async ({ page }) => {
     await page.goto("/app/studio/c08");
     await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();

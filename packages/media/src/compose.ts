@@ -201,20 +201,101 @@ export async function cleanAlpha(raw: Buffer, w: number, h: number, rgb?: Buffer
   // (A8.5 review) background left on the product's edge (the velvet by a pendant's bail): edge pixels whose colour is
   // the photo's background and not the product's own are dropped, then any piece cut off by that
   if (rgb) m = dropBackgroundEdge(m, w, h, rgb);
+  // (A7.5 browser test) slivers of the surface kept at the product's base (a water splash by a watch)
+  if (rgb) m = dropBaseSlivers(m, w, h, rgb);
   // (A8.5 review) a smooth contour where the product is thick (watermark letters leave stair steps on glass edges);
   // thin parts (a chain, a glasses arm) keep their exact outline
   // see-through products (glass): the service's alpha wavers along the whole edge, so the contour is smoothed harder
   let partial = 0, inside = 0;
   for (let i = 0; i < n; i++) if (m[i]) { inside++; if (raw[i] > 20 && raw[i] < 230) partial++; }
   const glass = inside > 0 && partial / inside > 0.08;
-  m = await smoothContour(m, w, h, glass ? 0.012 : 0.006);
-  // feather the outer edge only: blur the binary mask; the inside (eroded by 2 px) stays fully solid
+  m = await smoothContour(m, w, h, glass ? 0.012 : 0.009);
+  // (A7.5 browser test) no stray piece survives: parts under 0.5 % of the product's area go (smoothing can split one off)
+  {
+    const fg2 = parts01(m, w, h, 1);
+    const total = fg2.sizes.reduce((t, v) => t + v, 0);
+    for (let i = 0; i < n; i++) if (m[i] && fg2.sizes[fg2.label[i]] < total * 0.005) m[i] = 0;
+  }
+  // the edge anti-aliased below a pixel (A7.5 browser test: a stepped outline read as jagged): the smoothed binary
+  // outline blurred a little, its value is the alpha within 2 px of the edge; the inside stays fully solid
   const bin = Buffer.alloc(n);
   for (let i = 0; i < n; i++) bin[i] = m[i] ? 255 : 0;
-  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(1.0), 0, n);
+  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(1.1), 0, n);
   const core = erode01(m, w, h, 2);
+  const near = dilate01(m, w, h, 2);
   const out = Buffer.alloc(n);
-  for (let i = 0; i < n; i++) out[i] = core[i] ? 255 : m[i] ? Math.max(blurred[i], 160) : Math.min(blurred[i], 110);
+  for (let i = 0; i < n; i++) out[i] = core[i] ? 255 : near[i] ? clamp255((blurred[i] - 128) * 1.6 + 128) : 0;
+  return out;
+}
+
+const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+
+/** (A7.5 browser test) Slivers at the product's base that are the surface, not the product (a water splash or a wet
+ *  line by a watch): the protrusions an opening of ~2 % of the size removes, kept only if they reach the bottom 15 % of
+ *  the product, are strip-like (no wider than the opening) and have the colour of the photo's background around the
+ *  product; anything left cut off from the body goes with them. A thin part of the product itself (a strap, a sole,
+ *  a stem) differs from the background and stays. */
+export function dropBaseSlivers(m: Uint8Array, w: number, h: number, rgb: Buffer): Uint8Array {
+  const n = w * h;
+  let area = 0, y0 = h, y1 = -1;
+  for (let i = 0; i < n; i++) if (m[i]) { area++; const y = (i / w) | 0; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (!area) return m;
+  const R = Math.max(3, Math.round(Math.max(w, h) * 0.02));
+  const opened = dilate01(erode01(m, w, h, R), w, h, R);
+  const rem = new Uint8Array(n);
+  for (let i = 0; i < n; i++) rem[i] = m[i] && !opened[i] ? 1 : 0;
+  const p = parts01(rem, w, h, 1);
+  if (!p.sizes.length) return m;
+  // the background's colour: the ring just outside the product
+  const ring = dilate01(m, w, h, R);
+  let br = 0, bg = 0, bb = 0, bk = 0;
+  for (let i = 0; i < n; i += 2) if (ring[i] && !m[i]) { br += rgb[i * 3]; bg += rgb[i * 3 + 1]; bb += rgb[i * 3 + 2]; bk++; }
+  if (!bk) return m;
+  br /= bk; bg /= bk; bb /= bk;
+  const K = p.sizes.length;
+  const st = Array.from({ length: K }, () => ({ x0: w, x1: -1, y0: h, y1: -1, r: 0, g: 0, b: 0 }));
+  for (let i = 0; i < n; i++) {
+    const k = p.label[i];
+    if (k < 0) continue;
+    const x = i % w, y = (i / w) | 0, t = st[k];
+    if (x < t.x0) t.x0 = x; if (x > t.x1) t.x1 = x; if (y < t.y0) t.y0 = y; if (y > t.y1) t.y1 = y;
+    t.r += rgb[i * 3]; t.g += rgb[i * 3 + 1]; t.b += rgb[i * 3 + 2];
+  }
+  // the body's own colour near each sliver: the deep core (eroded by R) in a window 3R around the sliver's box
+  const core = erode01(m, w, h, R);
+  const W1 = w + 1, sat = [new Float64Array(W1 * (h + 1)), new Float64Array(W1 * (h + 1)), new Float64Array(W1 * (h + 1)), new Float64Array(W1 * (h + 1))];
+  for (let y = 0; y < h; y++) {
+    const rs = [0, 0, 0, 0];
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (core[i]) { rs[0] += rgb[i * 3]; rs[1] += rgb[i * 3 + 1]; rs[2] += rgb[i * 3 + 2]; rs[3]++; }
+      for (let c = 0; c < 4; c++) sat[c][(y + 1) * W1 + x + 1] = sat[c][y * W1 + x + 1] + rs[c];
+    }
+  }
+  const boxSum = (c: number, xa: number, ya: number, xb: number, yb: number) =>
+    sat[c][(yb + 1) * W1 + xb + 1] - sat[c][ya * W1 + xb + 1] - sat[c][(yb + 1) * W1 + xa] + sat[c][ya * W1 + xa];
+  const base = y1 - (y1 - y0) * 0.15;
+  const drop = new Uint8Array(K);
+  let any = false;
+  for (let k = 0; k < K; k++) {
+    const t = st[k], size = p.sizes[k];
+    if (size < area * 0.0005 || t.y1 < base) continue;
+    const strip = size <= ((t.x1 - t.x0 + 1) + (t.y1 - t.y0 + 1)) * R * 1.5;
+    const mr = t.r / size, mg = t.g / size, mb = t.b / size;
+    const d = Math.hypot(mr - br, mg - bg, mb - bb);
+    // the background's colour, and clearly not the colour of the body beside it (a dark rim of brass on dark wood stays)
+    const xa = Math.max(0, t.x0 - 3 * R), ya = Math.max(0, t.y0 - 3 * R), xb = Math.min(w - 1, t.x1 + 3 * R), yb = Math.min(h - 1, t.y1 + 3 * R);
+    const nk = boxSum(3, xa, ya, xb, yb);
+    const dBody = nk ? Math.hypot(mr - boxSum(0, xa, ya, xb, yb) / nk, mg - boxSum(1, xa, ya, xb, yb) / nk, mb - boxSum(2, xa, ya, xb, yb) / nk) : Infinity;
+    if (strip && d < 40 && dBody > Math.max(60, d * 3)) { drop[k] = 1; any = true; }
+  }
+  if (!any) return m;
+  const out = Uint8Array.from(m);
+  for (let i = 0; i < n; i++) if (p.label[i] >= 0 && drop[p.label[i]]) out[i] = 0;
+  // pieces cut off from the body by that
+  const fg = parts01(out, w, h, 1);
+  const big = Math.max(0, ...fg.sizes);
+  for (let i = 0; i < n; i++) if (out[i] && fg.sizes[fg.label[i]] < big * 0.1) out[i] = 0;
   return out;
 }
 

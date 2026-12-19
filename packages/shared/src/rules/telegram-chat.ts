@@ -5,7 +5,7 @@
 import { languages } from "../markets/languages";
 import type { PostPlan } from "./strategy";
 import { planFallbackText } from "./strategy";
-import { imageLabel, type PostImage } from "./images";
+import { imageDesignKind, imageLabel, type PostImage } from "./images";
 
 export type ChatTexts = {
   help: string;
@@ -66,7 +66,7 @@ export type ChatTexts = {
   editToast: string;
   newImageLine: (score: string) => string;
   /** (A7) The engine's new image: what it is, honestly (code's label), and the post's quality. */
-  newImageMade: (img: Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout">>, score: string) => string;
+  newImageMade: (img: Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout" | "design">>, score: string) => string;
   newImageDone: string;
   videoInApp: string;
   videoLink: string;
@@ -193,7 +193,13 @@ const EN: ChatTexts = {
   editToast: "Type your change",
   newImageLine: (score) => `New image · same product, new background · Quality ${score}/100`,
   // (A7 browser test) "New image" for every kind: a framed photo is never announced as a new background
-  newImageMade: (img, score) => `🖼 ${img.kind === "framed" ? "New image: your photo, framed." : img.kind === "card" ? "New card." : "New background."} ${imageLabel(img)} Quality ${score}/100`,
+  newImageMade: (img, score) => {
+    // (A7.5 browser test) the headline per design kind (a whole photo or a crop is not "framed" or "a new background")
+    const k = imageDesignKind(img);
+    const head = k === "card" ? "New card." : k === "framed" ? "New image: your photo, framed." : k === "closeup" ? "New image: a close-up of your photo." : k === "full_photo" ? "New image: your whole photo." : "New background.";
+    // (the preview it goes with adds the photo tip line)
+    return `🖼 ${head} ${imageLabel(img)} Quality ${score}/100`;
+  },
   newImageDone: "🖼 New image made",
   videoInApp: "Videos are edited in the app.",
   videoLink: "Open the video studio",

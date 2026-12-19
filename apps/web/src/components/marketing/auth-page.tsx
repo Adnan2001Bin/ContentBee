@@ -354,9 +354,12 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   <ShieldCheck className="mt-px size-4 shrink-0 text-ok" aria-hidden />
                   <span>We never ask for your {platforms} password.</span>
                 </div>
-                <p className="mt-3.5 rounded-[10px] border border-dashed border-line-strong px-2.5 py-2 text-xs text-muted-foreground">
-                  <b>Demo:</b> any login works. Password <b>wrong</b> shows the error.
-                </p>
+                {/* (A7.5 browser test) the demo hint only where the demo's sign-in runs (never against the real backend) */}
+                {modeForArea("auth", readApiModeEnv()) === "mock" && (
+                  <p className="mt-3.5 rounded-[10px] border border-dashed border-line-strong px-2.5 py-2 text-xs text-muted-foreground">
+                    <b>Demo:</b> any login works. Password <b>wrong</b> shows the error.
+                  </p>
+                )}
               </div>
             )}
           </div>

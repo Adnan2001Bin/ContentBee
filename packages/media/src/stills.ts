@@ -200,6 +200,20 @@ export async function cutoutPreview(cutout: Buffer): Promise<Buffer> {
   return sharp(cutout).ensureAlpha().resize({ width: 768, height: 768, fit: "inside" }).flatten({ background: "#8a8a8a" }).jpeg({ quality: 85 }).toBuffer();
 }
 
+/** (A7.5 browser test) Pieces of the placed cut-out apart from the product's own parts: solid parts (alpha > 127) of at
+ *  least 0.02 % of the product but under a tenth of the largest part (a pair, a second shoe, stays out of the count).
+ *  A clean cut-out has none; a leftover splash or a stray sliver counts. */
+export function cutoutFragments(alpha: Raw): number {
+  const { width: w, height: h } = alpha;
+  const m = new Uint8Array(w * h);
+  let area = 0;
+  for (let i = 0; i < w * h; i++) if (alpha.data[i * alpha.channels + (alpha.channels - 1)] > 127) { m[i] = 1; area++; }
+  if (!area) return 0;
+  const { sizes } = labelParts(m, w, h);
+  const big = Math.max(...sizes);
+  return sizes.filter((s) => s < big * 0.1 && s >= area * 0.0002).length;
+}
+
 /** (A7.5 fix 1) The luminance step across the product's outline on a finished plate: for each of 24 sectors around the
  *  product, the mean just inside the outline against the mean just outside; the median sector. A white product on a
  *  white set reads ~0; a product that stands out reads 0.1 or more. */
@@ -338,7 +352,18 @@ export async function maskQuality(clean: Buffer, o: { raw?: Buffer | null; edgeH
   // watermark's letters between the product's parts), per product area. Marks the cleaning removed don't count: they
   // never reach an image. (`raw` is accepted for the record; the verdict uses what would be composed.)
   const watermark = sizes[0] ? sizes.slice(1).reduce((t, x) => t + x, 0) / sizes[0] : 0;
-  return { coverage: r3(area / (w * h)), roughness: r3(b0 / b1), islands, watermark: r3(watermark), edgeHit: !!o.edgeHit };
+  // (A7.5 browser test) enclosed see-through gaps (background not reaching the cut-out's border) and the box fill
+  const bg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) bg[i] = m[i] ? 0 : 1;
+  const parts = labelParts(bg, w, h);
+  const border = new Set<number>();
+  for (let x = 0; x < w; x++) { border.add(parts.label[x]); border.add(parts.label[(h - 1) * w + x]); }
+  for (let y = 0; y < h; y++) { border.add(parts.label[y * w]); border.add(parts.label[y * w + w - 1]); }
+  const holes = parts.sizes.filter((s, k) => !border.has(k + 1) && s >= area * 0.003).length;
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < w * h; i++) if (m[i]) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const fill = x1 >= 0 ? area / ((x1 - x0 + 1) * (y1 - y0 + 1)) : 0;
+  return { coverage: r3(area / (w * h)), roughness: r3(b0 / b1), islands, watermark: r3(watermark), edgeHit: !!o.edgeHit, holes, fill: r3(fill) };
 }
 
 /** A library photo scene measured where the product would stand (`spot`: a box in the scene's own pixels). */
@@ -422,6 +447,8 @@ export async function drawStillSet(o: { set: StillSet; family: LookFamily; palet
   const floorEls: string[] = [];
   const standEls: string[] = [];
   const propsBack: string[] = [];
+  // (A7.5 browser test) the stand's blocks as drawn: a prop behind them would show only a sliver under or beside one
+  const standBoxes: Box[] = [];
   const propsFront: string[] = [];
 
   // ---- stand geometry: where its top is (the ground line), its width, where it meets the floor
@@ -578,6 +605,7 @@ export async function drawStillSet(o: { set: StillSet; family: LookFamily; palet
     // behind first (higher, further), then the main stand, then the lower ones in front-side
     const behind = others.filter((b) => b.top < top).sort((a, b) => a.top - b.top);
     const front = others.filter((b) => b.top >= top);
+    for (const b of others) standBoxes.push({ x: b.x - b.d * 0.5, y: b.top - b.d, w: b.w + b.d, h: baseY + H * 0.02 - b.top + b.d });
     for (const [k, b] of behind.entries()) {
       standEls.push(standShadow(b.x, b.x + b.w, baseY - b.top, baseY - H * 0.012));
       standEls.push(cuboid(b.x, b.top, b.w, baseY - H * 0.012, b.d, faces(shadeHex(standBase, b.tone), lightLeft, dark, L), lightLeft, `bb${k}`, surfTex));
@@ -597,7 +625,7 @@ export async function drawStillSet(o: { set: StillSet; family: LookFamily; palet
 
   // ---- props: beside the stand, on the free side, never over the product or the words
   const avoid = [{ x: pb.x - S * 0.03, y: pb.y - S * 0.03, w: pb.w + S * 0.06, h: pb.h + S * 0.06 }, ...(geo.text ? [geo.text] : [])];
-  const clear = (b: Box) => avoid.every((a) => !overlapsBox(a, b)) && b.x > -b.w * 0.6 && b.x + b.w < W + b.w * 0.6;
+  const clear = (b: Box) => avoid.every((a) => !overlapsBox(a, b)) && standBoxes.every((a) => !overlapsBox(a, b)) && b.x > -b.w * 0.6 && b.x + b.w < W + b.w * 0.6;
   const side = geo.free === "left" ? -1 : 1;
   for (const prop of set.props) {
     switch (prop) {
@@ -685,7 +713,14 @@ export async function drawStillSet(o: { set: StillSet; family: LookFamily; palet
   // grain for the stand textures and a fine film grain everywhere (a drawn set looks less flat with it)
   defs.push(`<filter id="grainf" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${o.seed % 997}"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer></filter>`);
   defs.push(`<radialGradient id="vig" cx="${W / 2}" cy="${f1(H * 0.5)}" r="${f1(Math.hypot(W, H) * 0.62)}" gradientUnits="userSpaceOnUse"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${dark ? 0.55 : 0.14}"/></radialGradient>`);
-  const svg = `${svgOpen(W, H)}<defs>${defs.join("")}</defs>${back.join("")}${floorEls.join("")}${set.wall === "leaves" || set.wall === "window" || set.wall === "blinds" ? gobo : ""}${propsBack.join("")}${standEls.join("")}${propsFront.join("")}<rect width="${W}" height="${H}" fill="url(#vig)"/></svg>`;
+  // (A7.5 browser test) light and shadow patterns stay out of the words' block (a leaf's shadow line through a
+  // headline): masked there with a soft edge, a trace left so the wall still reads as one
+  if (geo.text) {
+    const t = geo.text, e = S * 0.04;
+    defs.push(`<mask id="nowords" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect x="${f1(t.x - e)}" y="${f1(t.y - e)}" width="${f1(t.w + e * 2)}" height="${f1(t.h + e * 2)}" rx="${f1(e)}" fill="#262626" filter="url(#b30)"/></mask>`);
+  }
+  const goboLayer = set.wall === "leaves" || set.wall === "window" || set.wall === "blinds" ? (geo.text ? `<g mask="url(#nowords)">${gobo}</g>` : gobo) : "";
+  const svg = `${svgOpen(W, H)}<defs>${defs.join("")}</defs>${back.join("")}${floorEls.join("")}${goboLayer}${propsBack.join("")}${standEls.join("")}${propsFront.join("")}<rect width="${W}" height="${H}" fill="url(#vig)"/></svg>`;
   const base = await sharp(Buffer.from(svg)).removeAlpha().png().toBuffer();
   // the film grain (very light)
   const grain = await sharp(Buffer.from(`${svgOpen(W, H)}<defs><filter id="g" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="${(o.seed >> 3) % 997}"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0.06"/></feComponentTransfer></filter></defs><rect width="${W}" height="${H}" filter="url(#g)"/></svg>`)).png().toBuffer();
@@ -988,7 +1023,7 @@ export async function composeStill(o: {
   const report: RenderReport = {
     ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
     words, lightX, castDx: Math.round(cast.dx), reflection, surface,
-    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow,
+    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha),
   };
   return { ...composed, report, gain, stage: r3(stage), layout, layer: product, seeThrough };
 }
@@ -1100,11 +1135,22 @@ async function drawWords(plate: Buffer, layout: StillLayout, w: StillWords, P: P
     const blockW = Math.max(...items.map((it) => it.width), ruleW);
     const blockBox: Box = { x: xOf(blockW), y, w: blockW, h: total };
     if (scrim) {
-      // a feathered scrim the size of the block, no box edges
+      // (A7.5 browser test) a soft elliptical glow behind the block, fading to nothing well outside it (a blurred
+      // rectangle read as a pale box): full strength over the words, no edge anywhere
       const pad = Math.round(S * 0.05);
-      const sw = blockBox.w + pad * 2, sh = blockBox.h + pad * 2;
-      const svg = `${svgOpen(sw, sh)}<defs>${blurDef("f", pad * 0.45)}</defs><rect x="${pad * 0.6}" y="${pad * 0.6}" width="${sw - pad * 1.2}" height="${sh - pad * 1.2}" fill="${scrim.colour}" fill-opacity="${Math.min(0.92, scrim.alpha * 1.1)}" filter="url(#f)"/></svg>`;
-      layers.push({ input: Buffer.from(svg), left: Math.max(0, blockBox.x - pad), top: Math.max(0, blockBox.y - pad) });
+      // (the block sits inside the full-strength core: the half-axes are the block's half-size times √2, plus the fade)
+      const rx = (blockBox.w / 2) * 1.42 / 0.55 * 0.6 + pad * 2.5, ry = (blockBox.h / 2) * 1.42 / 0.55 * 0.6 + pad * 2.5;
+      const sw = Math.round(rx * 2), sh = Math.round(ry * 2);
+      const a = Math.min(0.92, scrim.alpha * 1.1);
+      // never over the product (its pixels stay the owner's): the glow is cut away over the product's box
+      const lx0 = Math.round(blockBox.x + blockBox.w / 2 - rx), ty0 = Math.round(blockBox.y + blockBox.h / 2 - ry);
+      const cut = `<mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${sw}" height="${sh}"><rect width="${sw}" height="${sh}" fill="#fff"/><rect x="${product.x - lx0 - 2}" y="${product.y - ty0 - 2}" width="${product.w + 4}" height="${product.h + 4}" fill="#000"/></mask>`;
+      const svg = `${svgOpen(sw, sh)}<defs>${cut}<radialGradient id="sg" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${scrim.colour}" stop-opacity="${a}"/><stop offset="0.55" stop-color="${scrim.colour}" stop-opacity="${a}"/><stop offset="0.7" stop-color="${scrim.colour}" stop-opacity="${a * 0.7}"/><stop offset="0.85" stop-color="${scrim.colour}" stop-opacity="${a * 0.3}"/><stop offset="1" stop-color="${scrim.colour}" stop-opacity="0"/></radialGradient></defs><ellipse cx="${rx}" cy="${ry}" rx="${rx}" ry="${ry}" fill="url(#sg)" mask="url(#sm)"/></svg>`;
+      const lx = Math.round(blockBox.x + blockBox.w / 2 - rx), ty = Math.round(blockBox.y + blockBox.h / 2 - ry);
+      // clipped to the frame (an overlay may not reach outside it)
+      const cl = Math.max(0, -lx), ct = Math.max(0, -ty);
+      const cw = Math.min(sw - cl, W - Math.max(0, lx)), ch = Math.min(sh - ct, H - Math.max(0, ty));
+      if (cw > 0 && ch > 0) layers.push({ input: await sharp(Buffer.from(svg)).extract({ left: cl, top: ct, width: cw, height: ch }).png().toBuffer(), left: Math.max(0, lx), top: Math.max(0, ty) });
     }
     for (const [k, it] of items.entries()) {
       const x = xOf(it.width);
@@ -1161,6 +1207,37 @@ async function metalFill(img: { png: Buffer; width: number; height: number }, li
   return { ...img, png };
 }
 
+/** (A7.5 browser test) Where the subject of a photo most likely is, when no clean cut-out says it (shares of the
+ *  photo): the box holding the middle ~86 % of the photo's edge energy in each direction (a sharp subject on a softer
+ *  or plainer background carries most of it), widened by 4 %. Used to keep the words of the full-photo design clear of
+ *  the subject; null when the energy is spread over almost the whole photo (no subject to keep clear). */
+export async function saliencyBox(photo: Buffer): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const { data, info } = await sharp(photo).removeAlpha().greyscale().resize({ width: 192, height: 192, fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height;
+  const colE = new Float64Array(w), rowE = new Float64Array(h);
+  let total = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = data[i + 1] - data[i - 1], gy = data[i + w] - data[i - w];
+    // edges only (flat noise and gentle gradients carry little)
+    const e = Math.max(0, Math.hypot(gx, gy) - 6);
+    colE[x] += e; rowE[y] += e; total += e;
+  }
+  if (total <= 0) return null;
+  const span = (a: Float64Array, n: number) => {
+    let acc = 0, lo = 0, hi = n - 1;
+    for (let k = 0; k < n; k++) { acc += a[k]; if (acc >= total * 0.07) { lo = k; break; } }
+    acc = 0;
+    for (let k = n - 1; k >= 0; k--) { acc += a[k]; if (acc >= total * 0.07) { hi = k; break; } }
+    return [lo / n, (hi + 1) / n];
+  };
+  const [x0, x1] = span(colE, w), [y0, y1] = span(rowE, h);
+  const pad = 0.04;
+  const box = { x: Math.max(0, x0 - pad), y: Math.max(0, y0 - pad), w: 0, h: 0 };
+  box.w = Math.min(1, x1 + pad) - box.x; box.h = Math.min(1, y1 + pad) - box.y;
+  return box.w * box.h > 0.85 ? null : { x: r3(box.x), y: r3(box.y), w: r3(box.w), h: r3(box.h) };
+}
+
 /** The owner's whole photo, opaque (its facts are measured on it when there is no usable cut-out). */
 export async function framedPrint(photo: Buffer): Promise<Buffer> {
   return sharp(photo).removeAlpha().ensureAlpha().png().toBuffer();
@@ -1179,6 +1256,9 @@ export async function composeStillFullBleed(o: {
   /** (A7.5) A close-up: the product's box fills this share of its room (rules/presentation.ts CLOSEUP_FILL), whole,
    *  with a little margin: tight, never cut off. */
   closeup?: number | null;
+  /** (A7.5 browser test) the focus is an estimate (a poor cut-out's box, or where the photo's detail is), not a clean
+   *  product box: it only keeps the words clear (a thin margin, so the photo shrinks as little as it can). */
+  estimate?: boolean;
 }): Promise<StillComposed & { source: Buffer }> {
   const { width: W, height: H, layout } = o;
   const format = layout.format;
@@ -1223,11 +1303,12 @@ export async function composeStillFullBleed(o: {
   const known = !!(o.focus && o.focus.w > 0 && o.focus.h > 0);
   const f = known ? o.focus! : { x: 0, y: 0, w: 1, h: 1 };
   const bx = f.x * pw, by = f.y * ph, bw = Math.max(1, f.w * pw), bh = Math.max(1, f.h * ph);
-  const m = Math.round(Math.min(W, H) * 0.04);
+  const m = Math.round(Math.min(W, H) * (o.estimate ? 0.012 : 0.04));
   // a margin round the product, except on a side where the product already meets the photo's edge (it is cut there in
   // the photo itself: it may meet the frame's edge too, rather than leave a band)
   const touch = { l: bx <= pw * 0.005, r: bx + bw >= pw * 0.995, t: by <= ph * 0.005, b: by + bh >= ph * 0.995 };
-  const mg = { l: touch.l ? 0 : m, r: touch.r ? 0 : m, t: touch.t ? 0 : m, b: touch.b ? 0 : m };
+  // (A7.5 browser test) only where the product's room meets the frame's own edge: against the words' band the margin stays
+  const mg = { l: touch.l && region.x === 0 ? 0 : m, r: touch.r && region.x + region.w >= W ? 0 : m, t: touch.t && region.y === 0 ? 0 : m, b: touch.b && region.y + region.h >= H ? 0 : m };
   // the scale: a close-up fills that share of the product's room with the product's box (tight, never cutting it); a
   // full photo is a cover crop (it fills the canvas, the excess cropped, the crop sliding to keep the product and its
   // margin inside), smaller only when a cover crop would cut the product; an unknown box: a plain cover crop
@@ -1301,7 +1382,10 @@ export async function composeStillFullBleed(o: {
   if (bandStats) {
     const lightBand = luminance(bandStats.mean) > 0.62;
     fadeColour = lightBand ? "#ffffff" : "#000000";
-    const a0 = lightBand ? 0.7 : 0.62;
+    // (A7.5 browser test) a mid-tone band (neither clearly light nor dark) gets a deeper fade, so the words read on it
+    // without a scrim of their own
+    const lb = luminance(bandStats.mean);
+    const a0 = lightBand ? 0.7 : lb > 0.3 ? 0.78 : 0.62;
     if (format === "wide") {
       const gw = Math.max(1, Math.min(W, Math.round(band.w * 1.3), pb.x - 1));
       layers.push({ input: Buffer.from(`${svgOpen(gw, H)}<defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="${fadeColour}" stop-opacity="${a0}"/><stop offset="0.72" stop-color="${fadeColour}" stop-opacity="${a0 * 0.75}"/><stop offset="1" stop-color="${fadeColour}" stop-opacity="0"/></linearGradient></defs><rect width="${gw}" height="${H}" fill="url(#g)"/></svg>`), left: 0, top: 0 });
@@ -1312,12 +1396,17 @@ export async function composeStillFullBleed(o: {
   }
   const plate = await sharp(graded.data, { raw: { width: W, height: H, channels: 4 } }).composite(layers).removeAlpha().png().toBuffer();
   const bandColour = fadeColour;
+  // (A7.5 browser test) the words' inks follow the fade (light on a dark one, dark on a light one): the look's own ink
+  // when it already reads there, else white or near-black, so no scrim box is needed over the photo
+  const onDark = fadeColour === "#000000";
+  const reads = (ink: string) => (onDark ? luminance(hexToRgb(ink)) > 0.6 : luminance(hexToRgb(ink)) < 0.12);
+  const Pw: Palette = { ...P, ink: reads(P.ink) ? P.ink : onDark ? "#ffffff" : "#141414", inkSoft: reads(P.inkSoft) ? P.inkSoft : onDark ? "#f4f4f4" : "#1f1f1f" };
   const wordsBox = wordsBoxFor(band.h, band.w);
   const wl: StillLayout = { ...layout, product: pb, groundY: pb.y + pb.h, text: wordsBox, textAlign: format === "wide" ? "left" : "centre", logo: logoBox };
   let words: RenderReport["words"] = [];
   let final: Buffer = plate;
   if (overWords && (wordsBox || logoBox)) {
-    const d = await drawWords(plate, wl, wordsBox ? overWords : { ...overWords, headline: null, price: null }, P, params, o.family, pb, W, H);
+    const d = await drawWords(plate, wl, wordsBox ? overWords : { ...overWords, headline: null, price: null }, Pw, params, o.family, pb, W, H);
     words = d.words; final = d.png;
   }
   const flat = await sharp(final).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -1449,7 +1538,7 @@ export async function composeFlatLay(o: {
   const report: RenderReport = {
     ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
     words, lightX: params.lightX, castDx: Math.round(dropAt.x - at.x), reflection: 0, surface: o.set.surface,
-    productLightness: r3(pn ? pl / pn : 0.5), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow,
+    productLightness: r3(pn ? pl / pn : 0.5), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha),
   };
   return { ...composed, report, gain, stage: r3(stage), layout: flatLayout, layer: product, seeThrough };
 }
@@ -1655,6 +1744,30 @@ async function defringe(ref: Raw, rim = true): Promise<Raw> {
   return { ...ref, data: out };
 }
 
+/** (A7.5 browser test) A dark, flat part of the product (a black glaze) carries the photo's compression blocks a few
+ *  levels deep; lifting its lightness makes them read as grey squares. There (dark, and the pixel within a few levels
+ *  of its neighbourhood) the pixel takes its smoothed value; real detail (an edge, a print, a highlight) differs from
+ *  its neighbourhood by more and is kept as it is. Colour and alpha otherwise unchanged. */
+async function deblockDark(ref: Raw): Promise<Raw> {
+  const w = ref.width, h = ref.height, n = w * h;
+  const rgb = Buffer.alloc(n * 3);
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = ref.data[i * 4 + c];
+  const sigma = Math.max(1.2, Math.min(w, h) * 0.006);
+  const sm = await sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).blur(sigma).raw().toBuffer();
+  const out = Buffer.from(ref.data);
+  for (let i = 0; i < n; i++) {
+    if (ref.data[i * 4 + 3] < 250) continue;
+    const l = 0.2126 * sm[i * 3] + 0.7152 * sm[i * 3 + 1] + 0.0722 * sm[i * 3 + 2];
+    if (l > 64) continue;
+    const d = Math.max(Math.abs(rgb[i * 3] - sm[i * 3]), Math.abs(rgb[i * 3 + 1] - sm[i * 3 + 1]), Math.abs(rgb[i * 3 + 2] - sm[i * 3 + 2]));
+    if (d > 10) continue;
+    // full smoothing for the darkest, flattest pixels, fading out toward the limits
+    const t = Math.min(1, (64 - l) / 24) * Math.min(1, (10 - d) / 4);
+    for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.round(rgb[i * 3 + c] * (1 - t) + sm[i * 3 + c] * t);
+  }
+  return { ...ref, data: out };
+}
+
 /** A glossy product (glass, metal, glaze, a polished case): its measured shine (near-white highlight pixels). */
 export const glossyOf = (f: ProductLookFacts | null | undefined) => !!f && f.shine >= 0.03;
 
@@ -1666,7 +1779,7 @@ export const glossyOf = (f: ProductLookFacts | null | undefined) => !!f && f.shi
  *  the glass, keeping the photo's own highlights). */
 async function relight(ref0: Raw, o: { gain: Gain; base: Buffer; at: Box; lightX: number; seeThrough: Uint8Array | null; W: number; H: number; saturation?: number; glossy?: boolean }): Promise<Raw> {
   const { at } = o;
-  const ref = await defringe(ref0, !o.seeThrough);
+  const ref = await deblockDark(await defringe(ref0, !o.seeThrough));
   const w = ref.width, h = ref.height;
   const ex = { left: clamp(at.x, 0, o.W - 1), top: clamp(at.y, 0, o.H - 1) };
   const ew = Math.min(o.W - ex.left, w), eh = Math.min(o.H - ex.top, h);
@@ -1694,6 +1807,28 @@ async function relight(ref0: Raw, o: { gain: Gain; base: Buffer; at: Box; lightX
     ml += (0.2126 * ref.data[k] + 0.7152 * ref.data[k + 1] + 0.0722 * ref.data[k + 2]) / 255; mn++;
   }
   const meanL = mn ? ml / mn : 0.5;
+  // (A7.5 browser test) the body's own span per row: the longest solid run (a handle beside it is not the body), the
+  // edges median-smoothed over nearby rows, so the sheen never jumps where a handle or a spout starts (a step there read
+  // as a grey block)
+  {
+    const bodyL = new Int32Array(h).fill(-1), bodyR = new Int32Array(h).fill(-1);
+    for (let y = 0; y < h; y++) {
+      let best = 0, run = 0, start = 0;
+      for (let x = 0; x <= w; x++) {
+        const on = x < w && ref.data[(y * w + x) * 4 + 3] >= 128;
+        if (on) { if (!run) start = x; run++; }
+        else if (run) { if (run > best) { best = run; bodyL[y] = start; bodyR[y] = x - 1; } run = 0; }
+      }
+    }
+    const win = Math.max(3, Math.round(h * 0.12));
+    const med = (a: Int32Array, y: number) => {
+      const v: number[] = [];
+      for (let j = Math.max(0, y - win); j <= Math.min(h - 1, y + win); j++) if (a[j] >= 0) v.push(a[j]);
+      v.sort((p, q) => p - q);
+      return v.length ? v[v.length >> 1] : -1;
+    };
+    for (let y = 0; y < h; y++) if (rowL[y] >= 0) { rowL[y] = med(bodyL, y); rowR[y] = med(bodyR, y); }
+  }
   let topRow = 0;
   while (topRow < h - 1 && rowL[topRow] < 0) topRow++;
   const colourless = (o.saturation ?? 0.5) < 0.15;
@@ -1735,7 +1870,9 @@ async function relight(ref0: Raw, o: { gain: Gain; base: Buffer; at: Box; lightX
       const hl = clamp((lum - meanL - 0.04) / 0.3, 0, 1);
       const rw = rowR[y] - rowL[y];
       const xs = rw > 4 ? (leftLit ? (x - rowL[y]) / rw : (rowR[y] - x) / rw) : 0.5;
-      const band = Math.exp(-(((xs - 0.22) / 0.07) ** 2)) * (y < topRow + h * 0.1 ? 0.6 : 1) * (y > h * 0.9 ? 0.4 : 1);
+      // softer near the top and the base: smooth ramps (a hard step reads as a seam across the product)
+      const ramp = (v: number, a: number, b: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const band = Math.exp(-(((xs - 0.22) / 0.07) ** 2)) * (0.6 + 0.4 * ramp(y, topRow + h * 0.06, topRow + h * 0.14)) * (1 - 0.6 * ramp(y, h * 0.86, h * 0.94));
       // a broad, softer fill across the key half (the curved body turning toward the light)
       const broad = Math.exp(-(((xs - 0.3) / 0.22) ** 2));
       // (clear glass already shows its own rim in the photo: no added rim line)
@@ -1785,7 +1922,7 @@ async function relight(ref0: Raw, o: { gain: Gain; base: Buffer; at: Box; lightX
 
 const toLin = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 /** sRGB (0–255) → CIE Lab (D65). */
-function toLab(r: number, g: number, b: number): [number, number, number] {
+export function toLab(r: number, g: number, b: number): [number, number, number] {
   const R = toLin(r), G = toLin(g), B = toLin(b);
   const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
   const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);

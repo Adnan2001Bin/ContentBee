@@ -16,7 +16,7 @@
         is made again with the next set and smaller words (bounded); a product that melts into the set (edge separation)
         gets a contrasting look; the last resort is the full-photo design (the owner's photo full-bleed under a band) */
 import { readFileSync } from "node:fs";
-import { checkStill, composeFlatLay, composeStill, composeStillFullBleed, cutoutPreview, framedPrint, imageSize, maskQuality, measureProduct, productFacts, sceneSpotStats, type ProductMeasure, type StillComposed, type StillWords } from "@contentbee/media";
+import { checkStill, composeFlatLay, composeStill, composeStillFullBleed, cutoutPreview, framedPrint, imageSize, maskQuality, measureProduct, productFacts, saliencyBox, sceneSpotStats, type ProductMeasure, type StillComposed, type StillWords } from "@contentbee/media";
 import { fontFace, registerFonts } from "@contentbee/video";
 import { languageFacts } from "@contentbee/shared/markets/language-facts";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
@@ -161,15 +161,21 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   const edgeHit = !!i.edges && Math.max(i.edges.top ?? 0, i.edges.bottom ?? 0, i.edges.left ?? 0, i.edges.right ?? 0) > 0.02;
   if (i.cutout) {
     mask = await maskQuality(i.cutout, { raw: i.rawMask ?? null, edgeHit });
-    maskOk = maskVerdict(i.edgesDecided ? { ...mask, edgeHit: false } : mask).verdict === "good";
+    const mv = maskVerdict(i.edgesDecided ? { ...mask, edgeHit: false } : mask);
+    maskOk = mv.verdict === "good";
     measure = await measureProduct(i.photo, i.cutout, { edgeHit, mask: maskOk ? "good" : "poor" });
+    // (A7.5 browser test) the outline says more than the product was cut out (a stand, furniture): the "extra" tip
+    if (mv.extra) measure.measures = { ...measure.measures, extra: true };
   }
   const facts: ProductLookFacts | null = measure?.facts ?? (await productFacts(await framedPrint(i.photo)).catch(() => null));
   let interpretation = UNKNOWN;
+  // (A7.5 browser test) whether vision actually answered (over budget or failed: the code analysis decides alone)
+  let visionAnswered = false;
   if (i.analysis) {
     try {
       const cut = i.cutout ? { cutout: { mime: "image/jpeg" as const, data: await cutoutPreview(i.cutout) }, name: b.name, category: b.category } : null;
       interpretation = await i.analysis.provider.interpret(i.analysis.ref, { mime: "image/jpeg", data: i.photo }, cut);
+      visionAnswered = i.analysis.provider.name === "vision";
     } catch {
       interpretation = UNKNOWN;
     }
@@ -319,13 +325,24 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   const formats: StillDesign["formats"] = [];
   let tries = 0;
   let kind: "scene" | "framed" = framed ? "framed" : "scene";
-  let fallback: StillResult["fallback"] = i.cutout && !maskOk && !photoBased ? "mask_poor" : null;
+  // (A7.5 browser test) a poor cut-out is named even when the full photo was the presentation picked for it
+  let fallback: StillResult["fallback"] = i.cutout && !maskOk ? "mask_poor" : null;
   let melted = false;
   // clear glass: its see-through area shows the scene (same-product rule), found by the photo's backdrop colour
   const glass = clear && measure && i.rule !== "exact" ? { backdrop: measure.backdropRgb } : null;
   // glossy (specular lift and sheen): the measured shine, or a glossy/metallic finish, or a glass, metal or ceramic body
   const glossy = (facts?.shine ?? 0) >= 0.03 || ["glossy", "metallic", "transparent"].includes(profile.finish.value as string) || (profile.materials.value !== "unknown" && profile.materials.value.some((m) => m === "transparent" || m === "metal" || m === "ceramic" || m === "glossy")) || clear;
   const allowed = { name: b.name, price: b.price, initials: b.initials, logo: !!b.logo };
+  // (A7.5 browser test) the full photo keeps its words clear of the subject: the clean cut-out's box; else the poor
+  // cut-out's own box (it holds the product and what came with it) unless it is almost the whole photo; else where the
+  // photo's detail is (saliency); else none (a plain cover crop)
+  let subject: { x: number; y: number; w: number; h: number } | null | undefined;
+  const subjectBox = async () => {
+    if (subject !== undefined) return subject;
+    const own = i.cutout && measure ? measure.box : null;
+    subject = i.cutout && maskOk ? own : own && own.w * own.h <= 0.85 ? own : await saliencyBox(i.photo).catch(() => null);
+    return subject;
+  };
   const runAll = async (canSwitch: boolean) => {
   for (const ratio of i.ratios) {
     const { width, height } = renderSize(ratio, long);
@@ -347,7 +364,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
       try {
         if (asFramed) {
           // the full-photo design: the owner's whole photo, graded with one allowed gain, under the look's band
-          const fb = await composeStillFullBleed({ ...common, family: drawnFamily(family), photo: i.photo, focus: i.cutout && maskOk ? measure?.box ?? null : null, closeup: pres === "closeup" && kind === "framed" ? CLOSEUP_FILL : null });
+          const fb = await composeStillFullBleed({ ...common, family: drawnFamily(family), photo: i.photo, focus: await subjectBox(), estimate: !(i.cutout && maskOk), closeup: pres === "closeup" && kind === "framed" ? CLOSEUP_FILL : null });
           c = fb;
           check = await checkStill(fb.jpeg, { cutout: fb.source, placed: fb.product!, layer: fb.layer! });
         } else if (pres === "flat_lay" && s?.topView) {
@@ -418,7 +435,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
     formats,
     photoId: i.photoId ?? null,
     maskId: i.maskId ?? null,
-    analysis: { by: i.analysis?.provider.name === "vision" ? "code+vision" : "code", profile: { ...profile, interpretation } as unknown as Record<string, unknown> },
+    analysis: { by: visionAnswered ? "code+vision" : "code", profile: { ...profile, interpretation } as unknown as Record<string, unknown> },
     business: { ...business, name: b.name, price: b.price, brandColour: b.brand },
     tips,
     qa: { ok: renders.every((r) => r.qa.ok), failed, tries },

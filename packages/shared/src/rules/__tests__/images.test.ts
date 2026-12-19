@@ -6,7 +6,7 @@ import { registry } from "../../platforms/registry";
 import { markets } from "../../markets/registry";
 import type { PlatformId } from "../../platforms/types";
 import {
-  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, isFlatLay, isWallOnly, needsFloor, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
+  budgetWho, cutoutNote, cutoutUse, EDGE_LIMIT, edgeSides, fitInBox, hashSeed, imageBadge, imageDesignKind, imageTip, isFlatLay, isWallOnly, needsFloor, imageHeadline, photoCutoutView, RECENT_SCENES, SANDBOX_NOTE, sceneCrop, jpegLimits, imageGateCheck, imageLabel, imageRatios, layoutFor, moodFor, overlaps, pickScene, pixelVerdict, PIXEL_LIMITS, ratioValue, renderFor, renderSize, scenePrompt, seasonFor,
   type ImageRender, type SceneBrief, type SceneEntry,
 } from "../images";
 import { qualityChecks } from "../quality";
@@ -330,5 +330,69 @@ describe("scene crops (A7 browser test)", () => {
     const lefts = new Set(Array.from({ length: 12 }, (_, i) => sceneCrop({ width: 1920, height: 1280 }, out, { surface: null, floorY: 1000, seed: hashSeed(`p${i}`) }).left));
     expect(lefts.size).toBeGreaterThan(3);
     expect(sceneCrop({ width: 1920, height: 1280 }, out, { surface: null, floorY: 1000, seed: 1 }).onSurface).toBeNull();
+  });
+});
+
+describe("(A7.5 browser test) one truthful label, gate line and badge per design kind", () => {
+  const scene = { provider: "library" as const, id: "look:studio:plinth", label: "Studio: a plinth" };
+  const pass = { status: "pass" as const, mean: 0, p99: 0, pixels: 100, note: "", same: { iou: 0.99, aspect: 0, deltaE: [1], structure: 0.9, tile: 0.8, shown: true } };
+  const design = (type: string, source = "drawn") => ({ presentation: { type }, background: { source, label: "a plinth" } });
+  const all = [
+    { kind: "scene" as const, design: design("studio"), want: "studio", label: /cut out and placed on a set we built.*light and shine/, gate: "Same product as your photo", badge: "Same product" },
+    { kind: "scene" as const, design: design("flat_lay"), want: "flat_lay", label: /cut out and laid flat on a set we built/, gate: "Same product as your photo", badge: "Same product" },
+    { kind: "scene" as const, design: design("lifestyle", "library"), want: "lifestyle", label: /cut out and placed in a photo scene from our library/, gate: "Same product as your photo", badge: "Same product" },
+    { kind: "scene" as const, design: design("lifestyle", "openai"), want: "lifestyle", label: /placed in an AI-made background/, gate: "Same product as your photo", badge: "Same product" },
+    { kind: "scene" as const, design: design("closeup"), want: "closeup", label: /^A close-up crop of your own product photo/, gate: "Your own photo", badge: "Your photo" },
+    { kind: "scene" as const, design: design("full_photo"), want: "full_photo", label: /^Your whole product photo, with the name and price added\.$/, gate: "Your own photo", badge: "Your photo" },
+    { kind: "framed" as const, design: design("full_photo"), want: "full_photo", label: /^Your whole product photo/, gate: "Your own photo", badge: "Your photo" },
+    { kind: "scene" as const, design: undefined, want: "cutout", label: /cut out and placed on a background from our library/, gate: "Product photo is unchanged", badge: "Same product" },
+    { kind: "framed" as const, design: undefined, want: "framed", label: /whole, in a frame/, gate: "Product photo is unchanged", badge: "Your photo" },
+  ];
+  it("each kind's label, gate line and badge agree (and none claims a cut-out or a frame it isn't)", () => {
+    for (const c of all) {
+      const img = { kind: c.kind, fallback: null, scene, design: c.design, check: pass };
+      expect(imageDesignKind(img)).toBe(c.want);
+      const label = imageLabel(img);
+      expect(label).toMatch(c.label);
+      expect(imageGateCheck(img)?.label).toBe(c.gate);
+      expect(imageBadge(img)).toBe(c.badge);
+      if (c.want === "closeup" || c.want === "full_photo") {
+        expect(label).not.toMatch(/cut out|frame|check didn't pass|background from our library/);
+        expect(imageGateCheck(img)?.note).not.toMatch(/Only the background/);
+      }
+    }
+  });
+  it("a full photo says why it stands in, without a frame, for every fallback", () => {
+    const fallbacks = ["no_cutout", "cutout_limit", "cutout_failed", "check_failed", "edge_cut", "owner_framed", "mask_poor", "cap"] as const;
+    for (const f of fallbacks) {
+      const label = imageLabel({ kind: "framed", fallback: f, scene, design: design("full_photo"), capScope: "day" });
+      expect(label).toMatch(/^Your whole product photo/);
+      expect(label).not.toMatch(/in a frame|shown framed/);
+    }
+    expect(imageLabel({ kind: "framed", fallback: "mask_poor", scene, design: design("full_photo") })).toMatch(/wasn't clean enough/);
+    expect(imageLabel({ kind: "framed", fallback: "check_failed", scene, design: design("full_photo") })).toMatch(/same-product check/);
+    expect(imageLabel({ kind: "framed", fallback: "cap", scene, design: design("full_photo"), capScope: "day" })).toMatch(/Today's AI budget/);
+    // a chosen full photo with no fallback says nothing about a failed check
+    expect(imageLabel({ kind: "framed", fallback: null, scene, design: design("full_photo") })).not.toMatch(/check/);
+  });
+  it("the sandbox note only on a cut-out; headlines match the kind; a failed check is named everywhere", () => {
+    const cut = { provider: "photoroom", cached: true, sandbox: true };
+    expect(imageLabel({ kind: "scene", fallback: null, scene, design: design("studio"), cutout: cut })).toContain(SANDBOX_NOTE);
+    expect(imageLabel({ kind: "scene", fallback: null, scene, design: design("closeup"), cutout: cut })).not.toContain(SANDBOX_NOTE);
+    expect(imageHeadline({ kind: "scene", design: design("closeup") })).toMatch(/close-up/);
+    expect(imageHeadline({ kind: "framed", design: design("full_photo") })).toMatch(/whole photo/);
+    const fail = { ...pass, status: "fail" as const };
+    expect(imageBadge({ kind: "scene", check: fail, design: design("studio") })).toBe("Product check failed");
+    expect(imageGateCheck({ kind: "scene", check: fail, fallback: null, design: design("studio") })?.status).toBe("fail");
+  });
+  it("the photo tip shows only when the photo had something to improve", () => {
+    expect(imageTip({ tips: { verdict: "usable", problems: ["extra"], text: "The cut-out also holds things around the product. A photo with only the product in it works best." } })).toMatch(/only the product/);
+    expect(imageTip({ tips: { verdict: "good", problems: [], text: "Your photo works well." } })).toBeNull();
+    expect(imageTip(null)).toBeNull();
+  });
+  it("a post with no image yet gets no product line in the gate (nothing passed)", () => {
+    const base = { manifest: registry.manifest(platforms[0]), captions: { en: "Lovely." }, hashtags: [], ratio: "4:5", product: { price: 10 }, region: { currency: "USD", locale: "en-US" }, banned: [], tone: "" } as Parameters<typeof qualityChecks>[0];
+    const checks = qualityChecks({ ...base, image: null });
+    expect(checks.some((c) => /Product photo|Same product|Your own photo/.test(c.label))).toBe(false);
   });
 });

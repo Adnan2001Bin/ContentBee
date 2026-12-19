@@ -5,8 +5,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, CalendarCheck, Check, Clapperboard, Gift, CloudCheck, Languages, Lock, ShieldAlert, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
-  Smartphone, Sparkles, SunMoon, Undo2, Upload,
+  Smartphone, Sparkles, SunMoon, Undo2, Upload, ImageOff, Lightbulb, RotateCcw,
 } from "lucide-react";
+import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { cn } from "cn";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,7 +43,7 @@ import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from 
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
-import { imageBadge, imageHeadline, imageLabel, renderFor, type PostImage } from "@contentbee/shared/rules/images";
+import { imageBadge, imageHeadline, imageLabel, imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
 import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
@@ -260,6 +261,17 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     },
     onError: (e) => toast.error(e.message),
   });
+  // (A7.5 browser test) the same design again with the product's current name and price (the replaced image is kept)
+  const rerender = useMutation({
+    mutationFn: () => api.posts.rerenderImage(p.id),
+    onSuccess: (item) => {
+      setSeed(item.imageSeed ?? 0);
+      setAiImage(item.image ?? null);
+      if (media.length) { setMedia([]); touch(); }
+      toast("Image re-rendered", { description: item.image ? imageLabel(item.image) : "Same design, with your product's current name and price.", icon: <RotateCcw className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   const fix = (f: Fix) => {
     const pid = curGate.pid;
@@ -299,6 +311,10 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const vid = postVideo({ media, video: p.video });
   const slideArt = (i: number) => (i === 0 && (media[0]?.kind === "video" ? media[0].thumb : media[0]?.src)) || studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, i, v.ratio);
   const badge = aiImage ? imageBadge(aiImage) : null;
+  // (A7.5 browser test) the real engine's posts: a post with no image yet shows a neutral state, never a passed badge
+  const aiPosts = modeForArea("posts", readApiModeEnv()) === "real";
+  // Re-render: an image the engine designed (the mock's drawing stands in for one)
+  const canRerender = !vid && !media[0] && (aiImage ? !!aiImage.design : !aiPosts);
   const art = slideArt(slide);
   // (A7 browser test) a story/reel preview shows the 9:16 render, a feed preview the version's own ratio, so no text is cropped
   const pvArt = pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
@@ -511,7 +527,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {vid && slide === 0 ? <Badge tone={vid.check.status === "fail" ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.check.status === "fail" ? "Reel video: the product check failed" : "Reel video"}</Badge>
               : media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
-              : product && <Badge tone="ok"><ShieldCheck aria-hidden />Same product</Badge>}
+              : product && aiPosts && <Badge tone="neutral"><ImageOff aria-hidden />Image not made yet</Badge>}
           </div>
           {slides > 1 && (
             <div className="flex gap-2" role="group" aria-label="Slides">
@@ -524,13 +540,17 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {!vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked}><Sparkles aria-hidden />New image</Button>}
+            {!vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked || rerender.isPending}><Sparkles aria-hidden />New image</Button>}
+            {canRerender && <Button size="sm" variant="ghost" onClick={() => rerender.mutate()} loading={rerender.isPending} disabled={locked || newImage.isPending} aria-describedby="rerender-hint"><RotateCcw aria-hidden />Re-render</Button>}
             <MediaPicker disabled={locked} onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
             {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />{vid ? "Use an image instead" : "Use the AI image"}</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
           </div>
           {/* (A7) what the image is, and why a simpler version stands in: written by code */}
+          {canRerender && <p id="rerender-hint" className="-mt-1 text-xs text-muted-foreground">Re-render uses your product&apos;s current name and price.</p>}
           {aiImage && !media[0] && <p className="text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
+          {/* (A7.5 browser test) the photo tip, in the workspace language's words (never blocking) */}
+          {aiImage && !media[0] && imageTip(aiImage) && <p className="text-xs text-muted-foreground" data-testid="image-tip"><Lightbulb className="mr-1 inline size-3.5" aria-hidden /><b className="font-medium text-ink">Tip for a better photo:</b> {imageTip(aiImage)}</p>}
           {vid && <p className="text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
           {/* (A8 re-test) a newer render ("New video" on Telegram or in Approvals) waits for a person: the post keeps its video */}
           {vid && p.newVideo?.src && !locked && <NewVideoReady postId={p.id} video={p.newVideo} canEdit />}

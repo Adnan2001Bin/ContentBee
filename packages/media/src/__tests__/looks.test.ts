@@ -48,6 +48,26 @@ describe("mask cleaning (A8.5)", () => {
     expect(edge.some((v) => v > 0 && v < 255)).toBe(true);
   });
 
+  it("(A7.5) a sliver of the surface at the product's base (a water splash) is dropped; a dark part like the background but like the body too stays", async () => {
+    const w = 400, h = 300;
+    const raw = Buffer.alloc(w * h), rgb = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const body = (x - 220) ** 2 + (y - 140) ** 2 < 100 ** 2; // a silver watch body
+      const splash = x >= 60 && x < 200 && y >= 232 && y < 240; // a thin wet strip along the floor, attached at its right end
+      const c = body ? [190, 195, 200] : [40, 70, 80]; // the water around is dark cyan; the splash is water too
+      rgb[i * 3] = c[0]; rgb[i * 3 + 1] = c[1]; rgb[i * 3 + 2] = c[2];
+      raw[i] = body || splash ? 255 : 0;
+    }
+    const out = await cleanAlpha(raw, w, h, rgb);
+    expect(out[236 * w + 90]).toBe(0); // the splash went
+    expect(out[140 * w + 220]).toBe(255); // the body stayed
+    // a thin strip with the body's colour (a strap end, a sole) is the product: it stays
+    for (let y = 232; y < 240; y++) for (let x = 60; x < 200; x++) { const i = y * w + x; rgb[i * 3] = 190; rgb[i * 3 + 1] = 195; rgb[i * 3 + 2] = 200; }
+    const kept = await cleanAlpha(raw, w, h, rgb);
+    expect(kept[236 * w + 90]).toBeGreaterThan(128);
+  });
+
   it("cleanCutout keeps the photo's colours and only changes alpha", async () => {
     const png = await svg(120, 120, `<circle cx="60" cy="60" r="45" fill="#c04040"/><rect x="40" y="58" width="40" height="4" fill="#000" fill-opacity="0"/>`);
     const clean = await cleanCutout(png);

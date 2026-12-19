@@ -429,7 +429,7 @@ const NEEDS: Record<string, Action> = {
   "media.upload": "edit", "media.remove": "edit",
   "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
   "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
-  "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit", "posts.generate": "edit", "posts.useOption": "edit",
+  "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit", "posts.rerenderImage": "edit", "posts.generate": "edit", "posts.useOption": "edit",
   "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish",
   "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
   "analytics.undoInsight": "edit",

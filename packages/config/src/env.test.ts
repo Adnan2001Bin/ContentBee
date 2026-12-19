@@ -169,6 +169,17 @@ describe("AI config (A1)", () => {
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, VIDEO_RENDERER: "fake" })).toThrow(/VIDEO_RENDERER: fake is refused/);
   });
 
+  it("(A7.5 browser test) product analysis: vision by default with a real AI model, code when AI is off or fake; the env overrides", () => {
+    const K = "sk-test-value-0123456789abcdef";
+    const M = { AI_MODEL_WRITER: "model-writer", AI_MODEL_FAST: "model-fast" };
+    expect(loadConfig(valid).ai.images!.analysis).toBe("code");
+    expect(loadConfig({ ...valid, ...M, ANTHROPIC_API_KEY: K }).ai.images!.analysis).toBe("vision");
+    expect(loadConfig({ ...valid, ...M, AI_PROVIDER: "openai", OPENAI_API_KEY: K }).ai.images!.analysis).toBe("vision");
+    expect(loadConfig({ ...valid, AI_PROVIDER: "fake" }).ai.images!.analysis).toBe("code");
+    expect(loadConfig({ ...valid, ...M, ANTHROPIC_API_KEY: K, PRODUCT_ANALYSIS: "code" }).ai.images!.analysis).toBe("code");
+    expect(loadConfig({ ...valid, AI_PROVIDER: "fake", PRODUCT_ANALYSIS: "vision" }).ai.images!.analysis).toBe("vision");
+  });
+
   it("(A7) images: the library and no cut-out by default; Photoroom with its key; the fake refused in production; keys never in messages", () => {
     expect(loadConfig(valid).ai.images).toMatchObject({ cutout: { provider: "off", priceUsd: 0.02 }, scene: { provider: "library", model: "gpt-image-2", quality: "medium", priceUsd: 0.04 } });
     const KEY = "sandbox_sk_pr_test_0123456789abcdef";

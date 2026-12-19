@@ -464,30 +464,92 @@ export function fallbackText(f: ImageFallback, scope: CapScope | undefined): str
  *  at the product's edge (a paid key has none). */
 export const SANDBOX_NOTE = "Faint marks near the product's edge come from the free test key's watermark (background removal in test mode).";
 
+/** (A7.5 browser test) What the image is, from its saved design: a cut-out relit on a set (studio, flat lay,
+ *  lifestyle), a crop of the owner's photo (close-up), the whole photo with our words (full photo), or the A7 kinds
+ *  (a cut-out on a background, a framed photo, a card) for images made before A7.5. The label, the gate's line and the
+ *  badge are all written from this one value, so they always agree. */
+export type ImageDesignKind = "studio" | "flat_lay" | "lifestyle" | "closeup" | "full_photo" | "cutout" | "framed" | "card";
+
+type DesignLike = { presentation?: { type: string } | null; background?: { source: string; label: string } | null } | null;
+type LabelInput = Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout">> & { design?: DesignLike };
+
+export function imageDesignKind(img: Pick<PostImage, "kind"> & { design?: DesignLike }): ImageDesignKind {
+  if (img.kind === "card") return "card";
+  const p = img.design?.presentation?.type;
+  if (p === "closeup" || p === "full_photo") return p;
+  // a designed image shown whole (a poor cut-out, a failed check, no cut-out) is the full-photo design
+  if (img.kind === "framed") return img.design ? "full_photo" : "framed";
+  if (p === "flat_lay" || p === "lifestyle") return p;
+  if (p) return "studio";
+  return "cutout";
+}
+
+/** Why a designed image shows the whole photo instead of a cut-out (never "in a frame": the full-photo design has none). */
+const WHOLE_PHOTO_TEXT: Partial<Record<ImageFallback, string>> = {
+  no_cutout: "Background removal isn't set up, so your whole photo is used.",
+  cutout_limit: "The background-removal service's limit is reached, so your whole photo is used.",
+  cutout_failed: "Background removal didn't work this time, so your whole photo is used.",
+  check_failed: "The cut-out didn't pass the same-product check on the set, so your whole photo is used instead.",
+  edge_cut: "Part of your product reaches the photo's edge, so your whole photo is used. If the cut-out looks right, choose it on the product's page.",
+  owner_framed: "You chose to show this photo whole (on the product's page).",
+  mask_poor: "The cut-out wasn't clean enough to place on a set, so your whole photo is used instead.",
+};
+function wholePhotoText(f: ImageFallback, scope: CapScope | undefined): string {
+  if (f === "cap") return `${budgetWho(scope)} is used up, so your whole photo is used (no AI).`;
+  return WHOLE_PHOTO_TEXT[f] ?? fallbackText(f, scope);
+}
+
+/** Where a relit cut-out was placed, from the saved design's background (else the A7 scene). */
+function placedOn(img: LabelInput): string {
+  const src = img.design?.background?.source ?? (img.scene.provider === "openai" ? "openai" : "library");
+  const where = src === "openai" ? "an AI-made background" : src === "library" ? "a photo scene from our library" : "a set we built";
+  return img.scene.label ? `${where} (${img.scene.label})` : where;
+}
+
+const RELIT = "Only its light and shine were adjusted; its shape, colours and details stay as in your photo.";
+
 /** The sentence under the image: what it is, and why a simpler version stands in. Written by code, never by a model. */
-export function imageLabel(img: Pick<PostImage, "kind" | "fallback" | "scene"> & Partial<Pick<PostImage, "capScope" | "cutout">>): string {
+export function imageLabel(img: LabelInput): string {
+  const k = imageDesignKind(img);
   const what =
-    img.kind === "scene" ? `Your product photo, cut out and placed on ${img.scene.provider === "openai" ? "an AI-made background" : `a background from our library (${img.scene.label})`}.`
-      : img.kind === "framed" ? "Your product photo, whole, in a frame on a background."
-        : "A template card with your brand colours (no AI, no product photo).";
+    k === "studio" ? `Your product photo, cut out and placed on ${placedOn(img)}. ${RELIT}`
+      : k === "flat_lay" ? `Your product photo, cut out and laid flat on ${placedOn(img)}. ${RELIT}`
+        : k === "lifestyle" ? `Your product photo, cut out and placed in ${placedOn(img)}. ${RELIT}`
+          : k === "closeup" ? "A close-up crop of your own product photo, with the name and price added."
+            : k === "full_photo" ? "Your whole product photo, with the name and price added."
+              : k === "cutout" ? `Your product photo, cut out and placed on ${img.scene.provider === "openai" ? "an AI-made background" : `a background from our library (${img.scene.label})`}.`
+                : k === "framed" ? "Your product photo, whole, in a frame on a background."
+                  : "A template card with your brand colours (no AI, no product photo).";
   const parts = [what];
-  if (img.fallback) parts.push(fallbackText(img.fallback, img.capScope));
-  if (img.kind === "scene" && img.cutout?.sandbox) parts.push(SANDBOX_NOTE);
+  if (img.fallback) parts.push(k === "full_photo" ? wholePhotoText(img.fallback, img.capScope) : fallbackText(img.fallback, img.capScope));
+  if ((k === "studio" || k === "flat_lay" || k === "lifestyle" || k === "cutout") && img.cutout?.sandbox) parts.push(SANDBOX_NOTE);
   return parts.join(" ");
 }
 
-/** The toast after "New image": says what was made (a framed photo is not "a new background"). */
-export function imageHeadline(img: Pick<PostImage, "kind"> | null | undefined): string {
+/** The toast after "New image": says what was made (a whole photo is not "a new background"). */
+export function imageHeadline(img: (Pick<PostImage, "kind"> & { design?: DesignLike }) | null | undefined): string {
   if (!img) return "New background made";
-  return img.kind === "scene" ? "New background made" : img.kind === "framed" ? "New image made: your photo, framed" : "New card made";
+  const k = imageDesignKind(img);
+  return k === "card" ? "New card made" : k === "framed" ? "New image made: your photo, framed" : k === "closeup" ? "New image made: a close-up of your photo"
+    : k === "full_photo" ? "New image made: your whole photo" : "New background made";
 }
 
-/** A short badge for the image: "Same product" (a still designed under the same-product rule) or "Product untouched"
- *  (a card or template: the exact pixels) when the check passed. */
-export function imageBadge(img: Pick<PostImage, "kind" | "check">): string | null {
-  if (img.kind === "card") return "Template card";
-  // (owner decision 2026-12-19) the light may change, the product may not: "Same product" when the check passed
-  return img.check.status === "pass" ? (img.check.same ? "Same product" : "Product untouched") : img.check.status === "fail" ? "Product check failed" : null;
+/** A short badge for the image, matching its label: "Same product" (a relit cut-out that passed the same-product
+ *  check), "Your photo" (a crop or the whole photo, checked), "Product untouched" (an A7 cut-out, exact pixels),
+ *  "Template card", or "Product check failed". */
+export function imageBadge(img: Pick<PostImage, "kind" | "check"> & { design?: DesignLike }): string | null {
+  const k = imageDesignKind(img);
+  if (k === "card") return "Template card";
+  if (img.check.status === "fail") return "Product check failed";
+  if (img.check.status !== "pass") return null;
+  if (k === "closeup" || k === "full_photo" || k === "framed") return "Your photo";
+  return img.check.same ? "Same product" : "Product untouched";
+}
+
+/** The image's one-line photo tip ("Tip for a better photo"), in the language registry's words: only when the photo
+ *  had something to improve (a good photo needs no tip). Never blocking. */
+export function imageTip(img: { tips?: PhotoTipsResult | null } | null | undefined): string | null {
+  return img?.tips && img.tips.verdict === "usable" && img.tips.text ? img.tips.text : null;
 }
 
 /* ---------- the pixel check ---------- */
@@ -515,12 +577,21 @@ export function pixelVerdict(r: { mean: number; p99: number; pixels: number }, l
   };
 }
 
-/** The gate's line for the image (shared/rules/quality.ts uses it when the post has an image made by the engine). It
- *  says what happened: the cut-out on a new background (checked pixel by pixel), the photo framed, or a card with no
- *  product photo at all. */
-export function imageGateCheck(img: Pick<PostImage, "kind" | "check" | "fallback"> | null | undefined): { label: string; status: "pass" | "fail" | "warn"; note?: string } | null {
+/** The gate's line for the image (shared/rules/quality.ts uses it when the post has an image made by the engine), one
+ *  per design kind, matching the label and the badge: a relit cut-out is the same product (checked against the photo
+ *  for shape, colours and details), a crop or the whole photo is the owner's own photo (checked), an A7 cut-out kept
+ *  its exact pixels, a card used no product photo. */
+export function imageGateCheck(img: (Pick<PostImage, "kind" | "check" | "fallback"> & { design?: DesignLike }) | null | undefined): { label: string; status: "pass" | "fail" | "warn"; note?: string } | null {
   if (!img) return null;
-  if (img.kind === "card") return { label: "No product photo used", status: "pass", note: "A template card with your brand colours" };
-  if (img.check.status === "fail") return { label: "Product photo is unchanged", status: "fail", note: "The product area doesn't match your photo. Make a new image." };
-  return { label: "Product photo is unchanged", status: "pass", note: img.kind === "framed" ? "Your photo, whole and framed (not cut out)" : "Only the background was changed (checked pixel by pixel)" };
+  const k = imageDesignKind(img);
+  const relit = k === "studio" || k === "flat_lay" || k === "lifestyle";
+  if (k === "card") return { label: "No product photo used", status: "pass", note: "A template card with your brand colours" };
+  if (img.check.status === "fail") return { label: relit ? "Same product as your photo" : "Product photo is unchanged", status: "fail", note: "The product area doesn't match your photo. Make a new image." };
+  if (relit) return img.check.same
+    ? { label: "Same product as your photo", status: "pass", note: "Cut out and relit; its shape, colours and details checked against your photo" }
+    : { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed (checked pixel by pixel)" };
+  if (k === "closeup") return { label: "Your own photo", status: "pass", note: "A close-up crop of your photo; the product checked against it" };
+  if (k === "full_photo") return { label: "Your own photo", status: "pass", note: "Your whole photo with the name and price; the product checked against it" };
+  if (k === "framed") return { label: "Product photo is unchanged", status: "pass", note: "Your photo, whole and framed (not cut out)" };
+  return { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed (checked pixel by pixel)" };
 }

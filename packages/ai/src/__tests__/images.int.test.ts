@@ -280,7 +280,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(again.design!.set).toBe(first.design!.set);
     expect(again.design!.params).toEqual(first.design!.params);
     expect(again.design!.formats).toEqual(first.design!.formats);
-    // a re-render replaces in place: the replaced image's renders go, nothing kept back
-    expect(again.previous ?? null).toBeNull();
+    // (A7.5 browser test) a re-render keeps the image it replaces as the previous one (like New image)
+    expect(again.previous?.renders.map((r) => r.mediaId).sort()).toEqual(first.renders.map((r) => r.mediaId).sort());
   }, 90_000);
 });

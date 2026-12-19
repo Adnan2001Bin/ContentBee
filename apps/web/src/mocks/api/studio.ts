@@ -203,6 +203,14 @@ export const studioPostApi = {
       p.imageSeed = ((p.imageSeed ?? 0) + 1) % 5;
       return { ...p };
     }, "The image didn't generate. Try again in a moment."),
+  /** (A7.5 browser test) "Re-render": the same design again with the product's current name and price (the drawn
+   *  stand-in stays on its drawing). Not an edit. Returns the post. */
+  rerenderImage: (id: string) =>
+    authWrite(() => {
+      const p = findPost(id);
+      addAudit(me().name, "web", `Re-rendered the image for “${p.title}”`);
+      return { ...p };
+    }, "The image didn't re-render. Try again in a moment."),
 };
 
 /* ---------- video ---------- */

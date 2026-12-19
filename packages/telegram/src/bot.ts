@@ -4,7 +4,7 @@
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
 import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
-import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
+import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -214,7 +214,11 @@ export class Bot implements Notifier {
     const caption = ((post.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
     const { photo, video, mediaId, tooBig } = await this.photoOf(p.s, postId);
     const big = tooBig ? `\n${TOO_BIG}` : "";
-    return this.say(p, chat, { kind: "preview", text: text + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || post.hasVideo }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}/video`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
+    // (A7.5 browser test) the engine's image sent: its photo tip, one line (never blocking)
+    const img = post.image as PostImage | null;
+    const tip = !video && img && mediaId && img.renders.some((r) => r.mediaId === mediaId) ? imageTip(img) : null;
+    const tipLine = tip ? `\n💡 Tip for a better photo: ${tip}` : "";
+    return this.say(p, chat, { kind: "preview", text: text + tipLine + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || post.hasVideo }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${tipLine}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}/video`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
   }
 
   /* ---------- notices (Notifier) ---------- */

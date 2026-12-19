@@ -143,6 +143,19 @@ describe("log in / sign up", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/app"));
   });
 
+  it("(A7.5 browser test) the demo's sign-in hint shows only on the mock, never against the real backend", () => {
+    const { unmount } = renderWithQuery(<AuthPage initialMode="signup" />);
+    expect(screen.getByText(/any login works/)).toBeInTheDocument();
+    unmount();
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "real");
+    try {
+      renderWithQuery(<AuthPage initialMode="signup" />);
+      expect(screen.queryByText(/any login works/)).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sign-up rates the password, needs the terms, then goes to onboarding", async () => {
     renderWithQuery(<AuthPage initialMode="signup" />);
     expect(screen.getByRole("heading", { level: 1, name: "Create your account" })).toBeInTheDocument();

@@ -476,10 +476,15 @@ export type MaskQuality = {
   watermark: number;
   /** The edge contact (any side above the edge limit: cut off). */
   edgeHit: boolean;
+  /** (A7.5 browser test) See-through gaps enclosed by the outline, each ≥ 0.3 % of the product's area (a mug's handle
+   *  is one). Several mean the cut-out holds more than the product: a stool's legs and rungs, a chair, a stand. */
+  holes?: number;
+  /** The product's area against its box (0–1). */
+  fill?: number;
 };
-export const MASK_LIMITS = { coverageMin: 0.015, coverageMax: 0.9, roughness: 1.8, islands: 3, watermark: 0.04 } as const;
+export const MASK_LIMITS = { coverageMin: 0.015, coverageMax: 0.9, roughness: 1.8, islands: 3, watermark: 0.04, holes: 2, holesLoose: 1, looseFill: 0.5 } as const;
 
-export function maskVerdict(q: MaskQuality): { verdict: "good" | "poor"; why: string[] } {
+export function maskVerdict(q: MaskQuality): { verdict: "good" | "poor"; why: string[]; extra: boolean } {
   const why: string[] = [];
   if (q.coverage < MASK_LIMITS.coverageMin) why.push(`tiny product (${(q.coverage * 100).toFixed(1)} % of the photo)`);
   if (q.coverage > MASK_LIMITS.coverageMax) why.push("the mask covers almost the whole photo");
@@ -487,7 +492,12 @@ export function maskVerdict(q: MaskQuality): { verdict: "good" | "poor"; why: st
   if (q.islands > MASK_LIMITS.islands) why.push(`${q.islands} stray parts`);
   if (q.watermark > MASK_LIMITS.watermark) why.push(`watermark marks (${(q.watermark * 100).toFixed(1)} %)`);
   if (q.edgeHit) why.push("the product touches the photo's edge");
-  return { verdict: why.length ? "poor" : "good", why };
+  // (A7.5 browser test: a scarf cut out with the bust and the stool it hung on) several enclosed gaps, or two in a sparse
+  // shape, read as furniture or a stand kept with the product: no cut-out design without vision confirming it
+  const holes = q.holes ?? 0;
+  const extra = holes > MASK_LIMITS.holes || (holes > MASK_LIMITS.holesLoose && (q.fill ?? 1) < MASK_LIMITS.looseFill);
+  if (extra) why.push(`${holes} see-through gaps inside the outline (the cut-out may include a stand or furniture)`);
+  return { verdict: why.length ? "poor" : "good", why, extra };
 }
 
 /* =====================================================================================
@@ -530,6 +540,8 @@ export type RenderReport = {
   edgeSeparation?: number | null;
   /** A glow just outside the outline (media outlineGlow): a halo above OUTLINE_GLOW_MAX fails. */
   outlineGlow?: number | null;
+  /** (A7.5 browser test) Leftover pieces of the cut-out apart from the product (a splash, a sliver): QA wants none. */
+  fragments?: number | null;
   /** (A7.5 fix 1) The full-photo design (the owner's whole photo, no cut-out): `product` is the photo's box. */
   fullBleed?: boolean;
   /** (A7.5 fix 1) A see-through product (clear glass): its outline is drawn by thin dark lines, not by a tone step. */
@@ -656,6 +668,7 @@ export function stillQa(r: RenderReport, allowed: { name: string | null; price: 
     add("edge_separation", r.edgeSeparation >= min, true, `${r.edgeSeparation.toFixed(3)} across the outline (min ${min})`);
   }
   if (r.outlineGlow != null) add("no_halo", r.outlineGlow <= OUTLINE_GLOW_MAX, true, `glow ${r.outlineGlow.toFixed(3)} outside the outline (max ${OUTLINE_GLOW_MAX})`);
+  if (r.fragments != null) add("no_fragments", r.fragments === 0, true, r.fragments ? `${r.fragments} stray piece${r.fragments > 1 ? "s" : ""} of the cut-out beside the product` : "the cut-out is one clean piece");
   if (r.productLightness != null && r.stageLightness != null) {
     const d = Math.abs(r.productLightness - r.stageLightness);
     add("product_separation", d >= 0.06, false, `product ${r.productLightness.toFixed(2)} vs stage ${r.stageLightness.toFixed(2)}`);

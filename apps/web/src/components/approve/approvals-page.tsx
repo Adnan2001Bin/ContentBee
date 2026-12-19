@@ -31,7 +31,7 @@ import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { ContentItem, Product, Workspace } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { defaultRatio, videoRatio } from "@contentbee/shared/rules/studio";
-import { imageHeadline, imageLabel } from "@contentbee/shared/rules/images";
+import { imageHeadline, imageLabel, imageTip } from "@contentbee/shared/rules/images";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
@@ -90,7 +90,8 @@ export function ApprovalsPage() {
       </div>
 
       {telegramLast.data && (
-        <Alert tone="info" icon={<Send />}><b>{telegramLast.data.what} on Telegram</b> · {fmt?.time(telegramLast.data.at)}</Alert>
+        // (A7.5 browser test) the entry may name Telegram itself ("Linked Telegram"): never "… Telegram on Telegram"
+        <Alert tone="info" icon={<Send />}><b>{/telegram/i.test(telegramLast.data.what) ? telegramLast.data.what : `${telegramLast.data.what} on Telegram`}</b> · {fmt?.time(telegramLast.data.at)}</Alert>
       )}
 
       {posts.isError ? (
@@ -309,6 +310,8 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
           </div>
           {vid ? <p className="mt-2 text-xs text-muted-foreground" data-testid="video-label"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />{vid.label}</p>
             : aiImage && p.format !== "text" && !isReel && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
+          {/* (A7.5 browser test) the photo tip (the workspace language's words; never blocking) */}
+          {!vid && aiImage && p.format !== "text" && !isReel && imageTip(aiImage) && <p className="mt-1 text-xs text-muted-foreground" data-testid="image-tip"><b className="font-medium text-ink">Tip for a better photo:</b> {imageTip(aiImage)}</p>}
           {vid && candidate?.src && <NewVideoReady postId={p.id} video={candidate} canEdit={canEdit} onDone={() => { setNewVid(false); onDone(); }} />}
           {newVid && pv && (pv.render.state !== "done" || !vid) && (
             <div className="mt-3 flex flex-col gap-2 rounded-md bg-sunken p-3.5" role="status" aria-live="polite" aria-label="New video">

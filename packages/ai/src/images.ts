@@ -461,7 +461,9 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
       photoId: l.photo?.id ?? null,
       maskId: cutout?.mediaId ?? null,
     });
-    if (kind === "scene" && still.kind === "framed") { kind = "framed"; fallback = still.fallback ?? "check_failed"; }
+    // (A7.5 browser test) the designer says why it showed the whole photo (a poor cut-out, a failed check); a chosen
+    // full photo or close-up is a design, not a fallback (never "the product check didn't pass" when none failed)
+    if (kind === "scene" && still.kind === "framed") { kind = "framed"; fallback = still.fallback; }
     const bg = still.design.background;
     made = {
       out: still.renders.map((r) => ({ ratio: r.ratio, c: { jpeg: r.jpeg, width: r.width, height: r.height }, check: r.check })),
@@ -498,8 +500,8 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     attempt,
     ...(l.previous ? { history: historyAfter(l.previous) } : {}),
     ...(still ? { design: still.design, look: { id: still.design.look.id, name: still.design.look.name, why: still.design.look.why.slice(0, 4) }, tips: still.design.tips, qa: still.design.qa } : {}),
-    // "New image" keeps the image it replaces one level back (a re-render replaces it in place)
-    ...(l.previous && !keep && l.previous.renders.length ? { previous: { at: l.previous.at, look: l.previous.look?.id ?? null, renders: l.previous.renders } } : keep && l.previous?.previous ? { previous: l.previous.previous } : {}),
+    // "New image" and "Re-render" keep the image they replace one level back (the owner can go back to it)
+    ...(l.previous && l.previous.renders.length ? { previous: { at: l.previous.at, look: l.previous.look?.id ?? null, renders: l.previous.renders } } : {}),
   };
   if (o.save !== false) await saveImage(rt, ref, postId, image, o.via ?? "ai");
   await progress(95);

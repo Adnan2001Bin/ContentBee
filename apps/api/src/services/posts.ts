@@ -123,7 +123,13 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
 }
 
 /** (A7) The engine's renders with their file addresses (signed on request, like every photo). */
-const withSrc = (ws: string, img: PostImage): PostImage => ({ ...img, renders: img.renders.map((x) => ({ ...x, src: fileUrl(ws, x.mediaId), thumb: fileUrl(ws, x.mediaId, true) })) });
+// (A7.5 browser test) the page needs only the design's presentation and background (the label, the gate's line, the
+// badge and "Re-render" are written from them); the full design stays on the server
+const slimDesign = (d: PostImage["design"]) => (d ? ({ presentation: d.presentation ?? null, background: d.background } as unknown as PostImage["design"]) : undefined);
+const withSrc = (ws: string, img: PostImage): PostImage => {
+  const { design, ...rest } = img;
+  return { ...rest, ...(design ? { design: slimDesign(design) } : {}), renders: img.renders.map((x) => ({ ...x, src: fileUrl(ws, x.mediaId), thumb: fileUrl(ws, x.mediaId, true) })) };
+};
 
 export async function found(s: ScopedTx, id: string): Promise<PostRow> {
   const r = await postsRepo.get(s, id);
@@ -485,6 +491,26 @@ export async function newImage(deps: ServiceDeps, ctx: WorkspaceCtx, id: string,
   }
   await imageReady(deps, ctx, id);
   return startJob(deps.ai, ref, "image.generate", { postId: id, via }, id);
+}
+
+/** (A7.5 browser test) "Re-render": the same image job with `keep`: the post's saved design again (same look, set,
+ *  presentation, background) with the product's current name and price; the same budget, gate and job rules as "New
+ *  image", and the image it replaces is kept one level back. Only an image designed by the engine can be re-rendered;
+ *  with the AI off the stand-in's drawing stays as it is (a finished job). */
+export async function rerenderImage(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: "web" | "telegram" = "web"): Promise<JobView> {
+  const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  if (!aiOn(deps) || !deps.ai.images) {
+    const seed = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+      const r = await found(s, id);
+      if (LOCKED_STATUSES.includes(r.status as PostStatus)) throw new HttpError("conflict", refusal(r.status as PostStatus, "save"));
+      return r.imageSeed ?? 0;
+    });
+    return finishedJob({ db: deps.db, clock: deps.clock }, ref, "image.generate", { postId: id, keep: true }, { postId: id, seed });
+  }
+  await imageReady(deps, ctx, id);
+  const designed = await withWorkspace(deps.db, ctx.workspaceId, async (s) => !!((await found(s, id)).image as PostImage | null)?.design);
+  if (!designed) throw new HttpError("invalid", "This post has no designed image to re-render yet. Use New image first.");
+  return startJob(deps.ai, ref, "image.generate", { postId: id, via, keep: true }, id);
 }
 
 /** (A7) The same image engine, run now (Telegram: the update already runs on its own queue). Null when the AI is off

@@ -95,10 +95,12 @@ export function qualityChecks(i: GateInput): GateCheck[] {
         : amounts.length ? { label, status: "pass" }
           : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
     );
-    // (A7) With an engine image, the code's pixel check says it (cut-out, framed or a card with no photo); a photo the
-    // person picked is their own photo as uploaded; the mock's drawing keeps the old line.
+    // (A7) With an engine image, the code's check says it (per design kind: rules/images.ts imageGateCheck); a photo
+    // the person picked is their own photo as uploaded. (A7.5 browser test) No image made yet: no line (nothing was
+    // checked, so nothing passes).
     const img = videoLines?.[0] ?? imageGateCheck(i.image);
-    out.push(img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass", note: "Your own photo, as you uploaded it" } : { label: "Product photo is unchanged", status: "pass", note: "Only the background was changed" }));
+    const line = img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass" as const, note: "Your own photo, as you uploaded it" } : null);
+    if (line) out.push(line);
   }
   // (A7 re-test) a post without a product says its card has no product photo
   else if (videoLines && i.video?.kind === "card") out.push(videoLines[0]);

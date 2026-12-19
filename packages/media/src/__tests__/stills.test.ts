@@ -7,7 +7,7 @@ import { gainAllowed, lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/share
 import { imageSafe, lookType, MIN_TYPE, overlapsBox, pickSet, stillLayout, stillParams, stillQa } from "@contentbee/shared/rules/still-design";
 import { rawRgba, trimToAlpha } from "../looks";
 import { cutoutFromMask } from "../compose";
-import { checkStill, composeStill, composeStillFullBleed, cutoutInPhoto, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
+import { checkStill, composeStill, composeStillFullBleed, cutoutInPhoto, saliencyBox, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
 
 const svg = (w: number, h: number, body: string, bg = "") => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${bg}${body}</svg>`)).png().toBuffer();
 /** A warm orange "bottle" (left half lit, right half darker) on transparency, and the same as a photo on white. */
@@ -61,6 +61,16 @@ describe("mask quality (A7.5)", () => {
     const bad = await maskQuality(await svg(400, 400, BOTTLE + specks));
     expect(bad.islands).toBeGreaterThan(3);
     expect(bad.watermark).toBeGreaterThan(0.04);
+  });
+
+  it("(A7.5 browser test) a product kept with a stool counts the gaps between its legs; a mug's handle is one gap", async () => {
+    // a stool: a seat, three legs and a rung (three enclosed gaps), a cloth draped on top
+    const stool = `<rect x="80" y="40" width="240" height="60" fill="#a0522d"/><rect x="90" y="100" width="20" height="260" fill="#7a5a3a"/><rect x="190" y="100" width="20" height="260" fill="#7a5a3a"/><rect x="290" y="100" width="20" height="260" fill="#7a5a3a"/><rect x="90" y="250" width="220" height="16" fill="#7a5a3a"/><rect x="90" y="330" width="220" height="14" fill="#7a5a3a"/>`;
+    const q = await maskQuality(await svg(400, 400, stool));
+    expect(q.holes).toBeGreaterThanOrEqual(3);
+    const mug = `<rect x="80" y="80" width="180" height="240" rx="20" fill="#222"/><path d="M260 140 h50 a20 20 0 0 1 20 20 v80 a20 20 0 0 1 -20 20 h-50 v-24 h44 v-72 h-44 z" fill="#222"/>`;
+    const m = await maskQuality(await svg(400, 400, mug));
+    expect(m.holes).toBe(1);
   });
 });
 
@@ -246,6 +256,32 @@ describe("a composed still (A7.5)", () => {
       const br = at(W2 - 4, H2 - 4); expect(br[0]).toBeGreaterThan(150); expect(br[1]).toBeGreaterThan(120); expect(br[2]).toBeLessThan(100);
       expect(out.report.check.status).toBe("pass");
       for (const w of out.report.words) if (w.role !== "logo") expect(w.contrast).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it("(A7.5 browser test) saliency finds a sharp subject on a soft background; none on an even pattern", async () => {
+    // a detailed subject on the left half of a plain light wall
+    const stripes = Array.from({ length: 14 }, (_, i) => `<rect x="${120 + i * 12}" y="200" width="6" height="480" fill="${i % 2 ? "#3a2a1a" : "#c07030"}"/>`).join("");
+    const subj = await sharp(await svg(800, 800, stripes, `<rect width="800" height="800" fill="#e8e2da"/>`)).jpeg({ quality: 95 }).toBuffer();
+    const b = (await saliencyBox(subj))!;
+    expect(b).not.toBeNull();
+    expect(b.x).toBeLessThan(0.17); expect(b.x + b.w).toBeGreaterThan(0.38); expect(b.x + b.w).toBeLessThan(0.5);
+    expect(b.y).toBeLessThan(0.27); expect(b.y + b.h).toBeGreaterThan(0.83);
+    // an even pattern over the whole photo: no subject to keep clear
+    const all = Array.from({ length: 40 }, (_, i) => `<rect x="${i * 20}" y="0" width="10" height="800" fill="#333"/>`).join("") + Array.from({ length: 40 }, (_, i) => `<rect x="0" y="${i * 20}" width="800" height="4" fill="#999"/>`).join("");
+    expect(await saliencyBox(await sharp(await svg(800, 800, all, `<rect width="800" height="800" fill="#eee"/>`)).jpeg().toBuffer())).toBeNull();
+  });
+  it("(A7.5 browser test) a wide full photo with a subject estimate: words in a side panel, never over the subject, readable with no scrim box", async () => {
+    // a tall subject (a bust on a stool with a scarf) left of centre on a light wall, as in the owner's photo
+    const photo = await sharp(await svg(1000, 1250, `<rect x="330" y="0" width="280" height="1250" fill="#8a5a3a"/><rect x="380" y="0" width="180" height="300" fill="#f2f0ec"/>`, `<rect width="1000" height="1250" fill="#d8d2ca"/>`)).jpeg({ quality: 95 }).toBuffer();
+    const focus = { x: 0.33, y: 0, w: 0.28, h: 1 };
+    for (const [W2, H2, ratio] of [[1200, 628, "1.91:1"], [1080, 1920, "9:16"]] as const) {
+      const family = "clean_minimal" as const, params = stillParams(family, 0);
+      const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 0.8, words: true, logo: true });
+      const out = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 2, photo, words: { ...words, type: lookType(family, 0) }, ratio, focus });
+      const p = out.product!;
+      for (const w of out.report.words) { expect(overlapsBox(w.box, p), `${ratio} ${w.role}`).toBe(false); if (w.role !== "logo") expect(w.contrast).toBeGreaterThanOrEqual(4.5); }
+      if (ratio === "1.91:1") expect(p.x).toBeGreaterThan(W2 * 0.3);
+      expect(out.report.check.status, `${ratio} ${JSON.stringify(out.report.check)} ${JSON.stringify(p)}`).toBe("pass");
     }
   });
   it("a close-up crops tight to the product's whole box (it fills about 70 % of its room), never cutting it off", async () => {

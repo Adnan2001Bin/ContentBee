@@ -397,6 +397,12 @@ const posts: Posts = {
     await followJob(await wcall<AiJobView>("posts.newImage", { params: { id }, body: {} }), "The image is still being made. Check the post again in a minute.");
     return seen(await wcall<ContentItem>("posts.get", { params: { id } }));
   },
+  /** (A7.5 browser test) The same job with keep: the post's current design again (its look, set and presentation)
+   *  with the product's current name and price; the replaced image is kept one level back. Gives the post. */
+  rerenderImage: async (id) => {
+    await followJob(await wcall<AiJobView>("posts.rerenderImage", { params: { id }, body: {} }), "The image is still being made. Check the post again in a minute.");
+    return seen(await wcall<ContentItem>("posts.get", { params: { id } }));
+  },
 };
 
 type AiJobView = Awaited<ReturnType<MockApi["ai"]["job"]>>;

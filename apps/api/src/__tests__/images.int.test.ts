@@ -6,7 +6,7 @@
    render for each platform's ratio; nothing crosses workspaces. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { uuidv7 } from "@contentbee/config";
-import { aiRepo, mediaRepo, withWorkspace } from "@contentbee/db";
+import { aiRepo, mediaRepo, productsRepo, withWorkspace } from "@contentbee/db";
 import { makePost, makeProduct } from "@contentbee/db/testing";
 import { photoForCutout } from "@contentbee/media";
 import { runQueued } from "@contentbee/ai";
@@ -110,6 +110,50 @@ describe.skipIf(!run)("A7: the image engine through the API", () => {
     expect(second.image!.cutout).toMatchObject({ cached: true });
     // two full designs (3 formats each, A7.5): slower than the 30 s default under the whole suite's load
   }, 120_000);
+
+  const rerender = async (a: Agent, id: string, hh: Harness = h) => {
+    const res = await a.post(`/v1/posts/${id}/rerender-image`, {});
+    if (res.statusCode !== 202) return { status: res.statusCode, body: res.json() as { error?: { code?: string; message?: string } } };
+    const job = AiJobSchema.parse(res.json());
+    if (hh.ai) await runQueued(hh.ai, hh.ai.memQueue.drain());
+    return { status: 202, job: AiJobSchema.parse((await a.get(`/v1/ai/jobs/${job.id}`)).json()) };
+  };
+
+  it("(A7.5 browser test) Re-render: the same job with keep, the same design again, the replaced image kept; refused without a design, for viewers and on published posts; the AI off keeps the stand-in", async () => {
+    const t = await team();
+    // nothing designed yet: refused (the page offers New image)
+    expect(await rerender(t.as("editor"), t.post.id)).toMatchObject({ status: 422, body: { error: { code: "invalid" } } });
+    await newImage(t.as("editor"), t.post.id);
+    const first = await get(t.as("editor"), t.post.id);
+    expect(first.image!.design?.presentation?.type).toBeTruthy();
+    // the product's current name and price are used: rename it before the re-render
+    await withWorkspace(h.db.db, t.ws.id, (s) => productsRepo.update(s, t.product.id, { name: "Rose Eau de Parfum Intense", price: 59 }));
+    const r = await rerender(t.as("editor"), t.post.id);
+    expect(r.status).toBe(202);
+    expect(r.job!.status).toBe("done");
+    const second = await get(t.as("editor"), t.post.id);
+    expect(second.version).toBe(first.version);
+    expect(second.image!.attempt).toBe(first.image!.attempt);
+    expect(second.image!.look?.id).toBe(first.image!.look?.id);
+    expect(second.image!.design?.presentation?.type).toBe(first.image!.design?.presentation?.type);
+    expect(second.image!.scene.id).toBe(first.image!.scene.id);
+    // new files; the replaced image one level back (the owner can go back to it)
+    expect(second.image!.renders.map((x) => x.mediaId)).not.toEqual(first.image!.renders.map((x) => x.mediaId));
+    expect(second.image!.previous?.renders.map((x) => x.mediaId).sort()).toEqual(first.image!.renders.map((x) => x.mediaId).sort());
+    // the same budget: one cut-out in all (cached), each image job metered
+    const usage = await withWorkspace(h.db.db, t.ws.id, (s) => aiRepo.usageRows(s));
+    expect(usage.filter((u) => u.task === "image.cutout")).toHaveLength(1);
+    for (const role of ["viewer", "approver"] as Role[]) expect((await rerender(t.as(role), t.post.id)).status, role).toBe(403);
+    const out = await team(h, people.on, { status: "published" });
+    expect((await rerender(out.as("owner"), out.post.id)).status).toBe(409);
+    // the AI off: a finished job, the stand-in's drawing as it was
+    const o = await team(off, people.off);
+    const before = await get(o.as("editor"), o.post.id);
+    expect((await rerender(o.as("editor"), o.post.id, off)).job).toMatchObject({ status: "done" });
+    const after = await get(o.as("editor"), o.post.id);
+    expect(after.imageSeed ?? 0).toBe(before.imageSeed ?? 0);
+    expect(after.version).toBe(before.version);
+  }, 150_000);
 
   it("roles, a text post and a published post are refused", async () => {
     const t = await team();
