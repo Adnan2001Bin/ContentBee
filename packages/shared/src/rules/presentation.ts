@@ -48,9 +48,12 @@ export type PresentationContext = {
   sceneMin: number;
   /** A flat item (clothing, a scarf, sunglasses, paper goods): may lie on a surface even when shot from the front. */
   flat: boolean;
+  /** The product's box's larger side as a share of the photo's (0–1): a box that already fills the photo leaves a
+   *  tight crop nothing to add. */
+  boxMax?: number;
 };
 
-export const PRESENTATION_LIMITS = { closeupPx: 700, closeupSharpness: 0.22 } as const;
+export const PRESENTATION_LIMITS = { closeupPx: 520, closeupSharpness: 0.22, closeupBoxMax: 0.65 } as const;
 
 export function presentationValid(t: Presentation, c: PresentationContext): { ok: boolean; why: string } {
   if (!PRESENTATION_ENABLED[t]) return { ok: false, why: `${t} comes in a later chunk` };
@@ -59,6 +62,10 @@ export function presentationValid(t: Presentation, c: PresentationContext): { ok
     case "studio": return c.maskOk ? { ok: true, why: "clean cut-out" } : { ok: false, why: "the cut-out isn't clean" };
     case "lifestyle": return c.maskOk ? { ok: true, why: c.bestScene != null && c.bestScene >= c.sceneMin ? `a photo scene scores ${c.bestScene}` : "a drawn room-like set" } : { ok: false, why: "the cut-out isn't clean" };
     case "closeup":
+      // a close-up crops tight to the product's box: it needs a clean cut-out (else the box isn't the product's) and
+      // room to crop (a box that fills the photo already is the full photo)
+      if (!c.maskOk) return { ok: false, why: "the cut-out isn't clean, so the product's box isn't known for a tight crop" };
+      if (c.boxMax != null && c.boxMax > PRESENTATION_LIMITS.closeupBoxMax) return { ok: false, why: `the product already fills ${Math.round(c.boxMax * 100)} % of the photo (a tight crop adds nothing)` };
       if (c.productPx < PRESENTATION_LIMITS.closeupPx) return { ok: false, why: `the product is ${c.productPx} px in the photo (a close-up needs ${PRESENTATION_LIMITS.closeupPx})` };
       if (c.sharpness < PRESENTATION_LIMITS.closeupSharpness) return { ok: false, why: "the photo isn't sharp enough to zoom" };
       return { ok: true, why: "large and sharp enough to zoom" };
@@ -140,6 +147,6 @@ export function flatItem(category: string | null, view: PhotoView | null, aspect
   return FLAT_CATEGORIES.includes((category ?? "").toLowerCase()) && aspect != null && aspect <= 1.25;
 }
 
-/** A close-up keeps the product recognisable: the crop shows at least half of the product's box on each side,
- *  around its centre (never a crop of only background or a fragment). */
-export const CLOSEUP_KEEP = 0.5;
+/** A close-up crops tight to the product's whole box: the box fills this share of the frame's room for the product
+ *  (owner: about 60–80 %), never cut off. */
+export const CLOSEUP_FILL = 0.7;

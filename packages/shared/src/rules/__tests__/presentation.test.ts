@@ -11,6 +11,10 @@ describe("presentation type (A7.5): AI suggests, code decides", () => {
     expect(presentationValid("closeup", ctx({ productPx: PRESENTATION_LIMITS.closeupPx - 1 })).ok).toBe(false);
     expect(presentationValid("closeup", ctx({ sharpness: 0.1 })).ok).toBe(false);
     expect(presentationValid("closeup", ctx()).ok).toBe(true);
+    // a tight crop needs the product's own box (a clean cut-out) and room to crop
+    expect(presentationValid("closeup", ctx({ maskOk: false })).why).toMatch(/cut-out isn't clean/);
+    expect(presentationValid("closeup", ctx({ boxMax: 0.9 })).why).toMatch(/already fills 90 %/);
+    expect(presentationValid("closeup", ctx({ boxMax: 0.5 })).ok).toBe(true);
     expect(presentationValid("flat_lay", ctx()).ok).toBe(false);
     expect(presentationValid("flat_lay", ctx({ view: "top" })).ok).toBe(true);
     expect(presentationValid("flat_lay", ctx({ flat: true })).ok).toBe(true);

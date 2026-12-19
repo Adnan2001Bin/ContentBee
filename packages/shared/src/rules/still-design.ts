@@ -64,7 +64,8 @@ export const ALL_STILL_SETS: StillSet[] = (Object.values(STILL_SETS) as (readonl
 /** (A7.5) The flat-lay surface per family: seen from straight above, the surface fills the frame (no wall, no
  *  horizon); the product lies on it with a soft drop shadow; props lie around it. */
 const FLAT_SURFACE: Record<DrawnFamily, Surface> = { luxe_dark: "stone", soft_pastel: "linen", fresh_daylight: "linen", bold_pop: "matte", warm_cosy: "wood", clean_minimal: "matte", street_urban: "concrete", festive: "glossy" };
-const FLAT_PROPS: Record<DrawnFamily, Prop[]> = { luxe_dark: ["sphere"], soft_pastel: ["sphere", "cylinder"], fresh_daylight: ["leaf", "sprig"], bold_pop: ["cube"], warm_cosy: ["sprig", "stones"], clean_minimal: [], street_urban: ["cube"], festive: ["sparkle", "ribbon"] };
+// (no cube from above: seen flat it reads as a stray sticker, not a prop)
+const FLAT_PROPS: Record<DrawnFamily, Prop[]> = { luxe_dark: ["sphere"], soft_pastel: ["sphere", "cylinder"], fresh_daylight: ["leaf", "sprig"], bold_pop: [], warm_cosy: ["sprig", "stones"], clean_minimal: [], street_urban: [], festive: ["sparkle", "ribbon"] };
 export const FLAT_SETS: Record<DrawnFamily, StillSet> = Object.fromEntries((Object.keys(FLAT_SURFACE) as DrawnFamily[]).map((f) => [f, S(`${f.split("_").map((x) => x[0]).join("")}-flat`, f, "floor", "plain", FLAT_SURFACE[f], "soft", FLAT_PROPS[f], { topView: true })])) as Record<DrawnFamily, StillSet>;
 export const stillSet = (id: string | null | undefined): StillSet | null => ALL_STILL_SETS.find((s) => s.id === id) ?? Object.values(FLAT_SETS).find((s) => s.id === id) ?? null;
 

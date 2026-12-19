@@ -70,8 +70,56 @@ export type ProductMeasure = {
 
 /** Everything code can measure on the photo and its cut-out (same size). `edgeHit`: the cut-out touches the photo's
  *  edge (A7's edge check). `mask`: the mask verdict when known. */
-export async function measureProduct(photo: Buffer, cutout: Buffer, o: { edgeHit?: boolean; mask?: "good" | "poor" | null } = {}): Promise<ProductMeasure> {
-  const facts = await productFacts(cutout);
+/** The cut-out on a transparent canvas the photo's size, at its place in the photo. A kept cut-out is trimmed to the
+ *  product (cutoutFromMask); its solid pixels are the photo's own, so its place is found by matching them (coarse, then
+ *  exact). A cut-out already the photo's size is returned as it is; one that can't be placed (another size of the
+ *  photo) too (the measures then are of the cut-out's own frame). */
+export async function cutoutInPhoto(photo: Buffer, cutout: Buffer): Promise<{ png: Buffer; placed: boolean; at: { x: number; y: number } | null }> {
+  const pm = await sharp(photo).metadata(), cm = await sharp(cutout).metadata();
+  const pw = pm.width ?? 0, ph = pm.height ?? 0, w = cm.width ?? 0, h = cm.height ?? 0;
+  if ((w === pw && h === ph) || !w || !h || w > pw || h > ph) return { png: cutout, placed: w === pw && h === ph, at: w === pw && h === ph ? { x: 0, y: 0 } : null };
+  const P = await sharp(photo).removeAlpha().raw().toBuffer();
+  const C = await sharp(cutout).ensureAlpha().raw().toBuffer();
+  // samples: solid pixels inside the product (the photo's own colour there)
+  const pick = (count: number) => {
+    const out: number[] = [];
+    const step = Math.max(1, Math.floor((w * h) / (count * 3)));
+    for (let i = 0; i < w * h && out.length < count; i += step) if (C[i * 4 + 3] === 255) out.push(i);
+    return out;
+  };
+  const f = Math.max(1, Math.ceil(Math.max(pw, ph) / 256));
+  const coarse = pick(500);
+  let best = { x: 0, y: 0, e: Infinity };
+  for (let oy = 0; oy <= ph - h; oy += f) for (let ox = 0; ox <= pw - w; ox += f) {
+    let e = 0;
+    for (const i of coarse) {
+      const x = i % w, y = (i - x) / w, k = ((y + oy) * pw + x + ox) * 3;
+      e += Math.abs(P[k] - C[i * 4]) + Math.abs(P[k + 1] - C[i * 4 + 1]) + Math.abs(P[k + 2] - C[i * 4 + 2]);
+      if (e >= best.e) break;
+    }
+    if (e < best.e) best = { x: ox, y: oy, e };
+  }
+  const fine = pick(3000);
+  let fb = { x: best.x, y: best.y, e: Infinity };
+  for (let oy = Math.max(0, best.y - f); oy <= Math.min(ph - h, best.y + f); oy++) for (let ox = Math.max(0, best.x - f); ox <= Math.min(pw - w, best.x + f); ox++) {
+    let e = 0;
+    for (const i of fine) {
+      const x = i % w, y = (i - x) / w, k = ((y + oy) * pw + x + ox) * 3;
+      e += Math.abs(P[k] - C[i * 4]) + Math.abs(P[k + 1] - C[i * 4 + 1]) + Math.abs(P[k + 2] - C[i * 4 + 2]);
+      if (e >= fb.e) break;
+    }
+    if (e < fb.e) fb = { x: ox, y: oy, e };
+  }
+  // the photo's own pixels match almost exactly (JPEG noise only); a poor match: not this photo's frame
+  if (!fine.length || fb.e / (fine.length * 3) > 10) return { png: cutout, placed: false, at: null };
+  const png = await sharp({ create: { width: pw, height: ph, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: cutout, left: fb.x, top: fb.y }]).png().toBuffer();
+  return { png, placed: true, at: { x: fb.x, y: fb.y } };
+}
+
+export async function measureProduct(photo: Buffer, cutout0: Buffer, o: { edgeHit?: boolean; mask?: "good" | "poor" | null } = {}): Promise<ProductMeasure> {
+  const facts = await productFacts(cutout0);
+  // measured in the photo's frame (the box, the backdrop and the photo's quality are where the product really is)
+  const cutout = (await cutoutInPhoto(photo, cutout0)).png;
   const quality = await photoQuality(photo, cutout, facts.view);
   const meta = await sharp(photo).metadata();
   const { data, info } = await sharp(cutout).ensureAlpha().resize({ width: 600, height: 600, fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
@@ -108,7 +156,18 @@ export async function measureProduct(photo: Buffer, cutout: Buffer, o: { edgeHit
   const warmth = n ? (rs - bs) / n / 255 : 0;
   const lm = leftN ? left / leftN : mean, rm = rightN ? right / rightN : mean;
   const unevenness = Math.abs(lm - rm) / Math.max(0.15, (lm + rm) / 2);
-  const box = x1 >= x0 ? { x: r3(x0 / w), y: r3(y0 / h), w: r3((x1 - x0 + 1) / w), h: r3((y1 - y0 + 1) / h) } : { x: 0, y: 0, w: 0, h: 0 };
+  // the box: the product's own parts only (a part at least 3 % of the largest); specks and a test key's watermark
+  // letters elsewhere in the frame don't stretch it
+  const lp = labelParts(solid, w, h);
+  const big = Math.max(0, ...lp.sizes);
+  let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const id = lp.label[y * w + x];
+    if (!id || lp.sizes[id - 1] < big * 0.03 || data[(y * w + x) * c + 3] < 200) continue;
+    if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+  }
+  if (bx1 < bx0) { bx0 = x0; by0 = y0; bx1 = x1; by1 = y1; }
+  const box = bx1 >= bx0 ? { x: r3(bx0 / w), y: r3(by0 / h), w: r3((bx1 - bx0 + 1) / w), h: r3((by1 - by0 + 1) / h) } : { x: 0, y: 0, w: 0, h: 0 };
   const aspect = facts.aspect;
   const resolution = { width: meta.width ?? w, height: meta.height ?? h };
   const measures: PhotoMeasures = {
@@ -221,6 +280,27 @@ function boundary(m: Uint8Array, w: number, h: number): number {
   }
   return n;
 }
+/** Connected parts with a label per pixel (0: none; part k+1 has sizes[k] pixels, in discovery order). */
+function labelParts(m: Uint8Array, w: number, h: number): { label: Int32Array; sizes: number[] } {
+  const label = new Int32Array(w * h);
+  const sizes: number[] = [];
+  const stack: number[] = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!m[s] || label[s]) continue;
+    const id = sizes.length + 1;
+    let size = 0;
+    stack.push(s); label[s] = id;
+    while (stack.length) {
+      const i = stack.pop()!;
+      size++;
+      const x = i % w, y = (i - x) / w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && m[j] && !label[j]) { label[j] = id; stack.push(j); }
+    }
+    sizes.push(size);
+  }
+  return { label, sizes };
+}
+
 function components(m: Uint8Array, w: number, h: number): number[] {
   const seen = new Uint8Array(w * h);
   const sizes: number[] = [];
@@ -1096,8 +1176,8 @@ export async function composeStillFullBleed(o: {
   photo: Buffer; words: StillWords | null; ratio: string;
   /** The product's box in the photo (shares), when known: the crop keeps it whole. */
   focus?: { x: number; y: number; w: number; h: number } | null;
-  /** (A7.5) A close-up: the crop zooms into the product's centre, keeping this share of its box on each side
-   *  (rules/presentation.ts CLOSEUP_KEEP), so it stays recognisable. */
+  /** (A7.5) A close-up: the product's box fills this share of its room (rules/presentation.ts CLOSEUP_FILL), whole,
+   *  with a little margin: tight, never cut off. */
   closeup?: number | null;
 }): Promise<StillComposed & { source: Buffer }> {
   const { width: W, height: H, layout } = o;
@@ -1106,6 +1186,8 @@ export async function composeStillFullBleed(o: {
   const P = o.palette;
   const safe = layout.safe;
   const hasWords = !!(o.words && (o.words.headline || o.words.price));
+  // over a photo the price is plain type on the gradient (a loud block fights a busy photo)
+  const overWords: StillWords | null = o.words ? (o.words.type.price === "block" ? { ...o.words, type: { ...o.words.type, price: "plain" } } : o.words) : null;
   const side = Math.round(W * safe.side);
   const logoSize = Math.round(Math.min(W, H) * 0.065);
   const top = format === "tall" ? Math.round(H * safe.top) : Math.round(H * 0.04);
@@ -1124,8 +1206,8 @@ export async function composeStillFullBleed(o: {
     const blank = await sharp({ create: { width: W, height: H, channels: 3, background: { r: 128, g: 128, b: 128 } } }).png().toBuffer();
     const wb = wordsBoxFor(bandH, bandW);
     let bottom = (logoBox ? logoBox.y + logoBox.h : top);
-    for (let k = 0; wb && o.words; k++) {
-      const d = await drawWords(blank, { ...layout, text: wb, textAlign: "centre", logo: logoBox, product: { x: -10, y: -10, w: 0, h: 0 } }, o.words, P, params, o.family, { x: -10, y: -10, w: 0, h: 0 }, W, H).catch(() => null);
+    for (let k = 0; wb && overWords; k++) {
+      const d = await drawWords(blank, { ...layout, text: wb, textAlign: "centre", logo: logoBox, product: { x: -10, y: -10, w: 0, h: 0 } }, overWords, P, params, o.family, { x: -10, y: -10, w: 0, h: 0 }, W, H).catch(() => null);
       const b = d ? Math.max(...d.words.filter((x) => x.role !== "logo").map((x) => x.box.y + x.box.h), 0) : Infinity;
       if (b <= bandH - Math.round(H * 0.025) || k >= 4 || params.headline * 0.88 * wordScale(format) < MIN_HEADLINE) { bottom = Math.max(bottom, Number.isFinite(b) ? b : bandH); break; }
       params = { ...params, headline: params.headline * 0.88 };
@@ -1133,63 +1215,119 @@ export async function composeStillFullBleed(o: {
     bandH = Math.min(bandH, bottom + Math.round(H * (format === "tall" ? 0.03 : 0.04)));
   }
   const band: Box = format === "wide" ? { x: 0, y: 0, w: bandW, h: H } : { x: 0, y: 0, w: W, h: bandH };
+  // the product's room: the canvas outside the words' band (the photo itself fills the whole canvas, edge to edge)
   const region: Box = format === "wide" ? { x: band.w, y: 0, w: W - band.w, h: H } : { x: 0, y: band.h, w: W, h: H - band.h };
-  // the crop: cover the region, centred on the product; widened (never cutting into the product beyond its outer
-  // few percent, which is mostly air in its box) when cover would cut it
   const meta = await sharp(o.photo).metadata();
   const pw = meta.width!, ph = meta.height!;
-  const f = o.focus && o.focus.w > 0 && o.focus.h > 0 ? o.focus : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-  const need = { w: Math.min(pw, f.w * pw * 0.94), h: Math.min(ph, f.h * ph * 0.94) };
-  let cw = Math.min(pw, ph * (region.w / region.h)), ch = cw * (region.h / region.w);
-  if (o.closeup) {
-    // the close-up: the crop's shorter side is the product's matching side × keep (a zoom into its centre); it
-    // still shows that share of the product both ways
-    const keep = clamp(o.closeup, 0.4, 1);
-    const kw = f.w * pw * keep, kh = f.h * ph * keep;
-    cw = Math.max(kw, kh * (region.w / region.h));
-    ch = cw * (region.h / region.w);
-    if (cw > pw || ch > ph) { const k = Math.min(pw / cw, ph / ch); cw *= k; ch *= k; }
-  } else if (cw < need.w || ch < need.h) { const k = Math.max(need.w / cw, need.h / ch); cw *= k; ch *= k; }
-  const fx = (f.x + f.w / 2) * pw, fy = (f.y + f.h / 2) * ph;
-  const cropX = Math.round(clamp(fx - cw / 2, 0, Math.max(0, pw - cw))), cropY = Math.round(clamp(fy - ch / 2, 0, Math.max(0, ph - ch)));
-  const crop = { left: cropX, top: cropY, width: Math.max(1, Math.round(Math.min(cw, pw - cropX))), height: Math.max(1, Math.round(Math.min(ch, ph - cropY))) };
-  const source = await sharp(o.photo).removeAlpha().extract(crop).ensureAlpha().png().toBuffer();
-  // placed: the crop scaled to fill the region (it fills it unless the product needed a wider crop: then it's centred)
-  const scale = Math.min(region.w / crop.width, region.h / crop.height);
-  const pwPx = Math.round(crop.width * scale), phPx = Math.round(crop.height * scale);
-  const placed: Box = { x: region.x + Math.round((region.w - pwPx) / 2), y: format === "wide" ? region.y + Math.round((region.h - phPx) / 2) : region.y, w: pwPx, h: phPx };
-  const ref0 = await rawRgba(await sharp(source).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer());
+  // the product's box, known only from a clean cut-out; unknown (a poor cut-out): a plain cover crop of the photo
+  const known = !!(o.focus && o.focus.w > 0 && o.focus.h > 0);
+  const f = known ? o.focus! : { x: 0, y: 0, w: 1, h: 1 };
+  const bx = f.x * pw, by = f.y * ph, bw = Math.max(1, f.w * pw), bh = Math.max(1, f.h * ph);
+  const m = Math.round(Math.min(W, H) * 0.04);
+  // a margin round the product, except on a side where the product already meets the photo's edge (it is cut there in
+  // the photo itself: it may meet the frame's edge too, rather than leave a band)
+  const touch = { l: bx <= pw * 0.005, r: bx + bw >= pw * 0.995, t: by <= ph * 0.005, b: by + bh >= ph * 0.995 };
+  const mg = { l: touch.l ? 0 : m, r: touch.r ? 0 : m, t: touch.t ? 0 : m, b: touch.b ? 0 : m };
+  // the scale: a close-up fills that share of the product's room with the product's box (tight, never cutting it); a
+  // full photo is a cover crop (it fills the canvas, the excess cropped, the crop sliding to keep the product and its
+  // margin inside), smaller only when a cover crop would cut the product; an unknown box: a plain cover crop
+  const cover = Math.max(W / pw, H / ph);
+  const s = o.closeup && known
+    ? clamp(o.closeup, 0.5, 0.85) * Math.min(region.w / bw, region.h / bh)
+    : !known ? cover : Math.min(cover, (region.w - mg.l - mg.r) / bw, (region.h - mg.t - mg.b) / bh);
+  const PW = Math.max(1, Math.round(pw * s)), PH = Math.max(1, Math.round(ph * s));
+  // the offset: the product centred in its room, then the photo moved to cover the canvas where it can, the whole
+  // product always inside its room (that wins: never a cut-off product)
+  const offset = (canvas: number, P: number, b0: number, b1: number, r0: number, r1: number, m0: number, m1: number) => {
+    let v = (r0 + r1) / 2 - ((b0 + b1) / 2) * s;
+    if (P >= canvas) v = clamp(v, canvas - P, 0);
+    const lo = r0 + m0 - b0 * s, hi = r1 - m1 - b1 * s;
+    return Math.round(lo <= hi ? clamp(v, lo, hi) : (lo + hi) / 2);
+  };
+  const ox = known ? offset(W, PW, bx, bx + bw, region.x, region.x + region.w, mg.l, mg.r) : Math.round((W - PW) / 2);
+  const oy = known ? offset(H, PH, by, by + bh, region.y, region.y + region.h, mg.t, mg.b) : Math.round((H - PH) / 2);
+  const scaled = await sharp(o.photo).removeAlpha().resize(PW, PH, { fit: "fill", kernel: "lanczos3" }).raw().toBuffer();
+  const padL = Math.max(0, ox), padT = Math.max(0, oy), padR = Math.max(0, W - (ox + PW)), padB = Math.max(0, H - (oy + PH));
+  const window = async (buf: Buffer, w: number, h: number) => {
+    const ext = await sharp(buf, { raw: { width: w, height: h, channels: 3 } }).extend({ top: padT, bottom: padB, left: padL, right: padR, background: { r: 0, g: 0, b: 0 } }).raw().toBuffer({ resolveWithObject: true });
+    return sharp(ext.data, { raw: { width: ext.info.width, height: ext.info.height, channels: 3 } }).extract({ left: Math.max(0, -ox), top: Math.max(0, -oy), width: W, height: H }).raw().toBuffer();
+  };
+  const sharpWin = await window(scaled, PW, PH);
+  let canvasRgb = sharpWin;
+  if (padL || padT || padR || padB) {
+    // only when a cover crop would cut the product: the backdrop is the whole photo scaled to cover the canvas, heavily
+    // blurred (about 50 px at 1080) and darkened; the photo sits on it over a soft feathered edge (no inset line, no
+    // stretched edge pixels, never a flat colour block)
+    const blurred = await sharp(o.photo).removeAlpha().resize(W, H, { fit: "cover" }).blur(Math.max(8, Math.min(W, H) * 0.024)).raw().toBuffer();
+    const feather = Math.max(6, Math.min(W, H) * 0.05);
+    canvasRgb = Buffer.alloc(W * H * 3);
+    const x0 = ox, x1 = ox + PW, y0 = oy, y1 = oy + PH;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let d = Infinity;
+      if (padL) d = Math.min(d, x - x0);
+      if (padR) d = Math.min(d, x1 - 1 - x);
+      if (padT) d = Math.min(d, y - y0);
+      if (padB) d = Math.min(d, y1 - 1 - y);
+      const wgt = clamp(d / feather, 0, 1);
+      const k = (y * W + x) * 3;
+      const e = wgt * wgt * (3 - 2 * wgt);
+      for (let c = 0; c < 3; c++) canvasRgb[k + c] = Math.round(sharpWin[k + c] * e + blurred[k + c] * 0.72 * (1 - e));
+    }
+  }
+  const canvas = await rawRgba(await sharp(canvasRgb, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer());
+  // the product on the canvas (the check's reference: the owner's photo at that size, unchanged but for the grade)
+  // (an unknown box: the photo's area clear of the words' band and its fade stands for it)
+  const fadeH = Math.round(band.h * 1.35), fadeW = Math.round(band.w * 1.3);
+  const pb: Box = known
+    ? { x: clamp(Math.round(ox + bx * s), 0, W - 1), y: clamp(Math.round(oy + by * s), 0, H - 1), w: 0, h: 0 }
+    : format === "wide" ? { x: maxShare > 0 ? Math.min(W - 2, fadeW + 1) : 0, y: 0, w: 0, h: H } : { x: 0, y: maxShare > 0 ? Math.min(H - 2, fadeH + 1) : 0, w: W, h: 0 };
+  if (known) { pb.w = Math.max(1, Math.min(W - pb.x, Math.round(bw * s))); pb.h = Math.max(1, Math.min(H - pb.y, Math.round(bh * s))); }
+  else if (format === "wide") pb.w = W - pb.x; else pb.h = H - pb.y;
   // the grade: one uniform gain toward the look (a dark look a little deeper, a light one a little brighter, the key
   // light's white balance), capped like a cut-out's
   let ls = 0, ln = 0;
-  for (let i = 0; i < ref0.width * ref0.height; i += 7) { ls += luminance([ref0.data[i * 4], ref0.data[i * 4 + 1], ref0.data[i * 4 + 2]]); ln++; }
+  for (let i = 0; i < W * H; i += 7) { ls += luminance([canvas.data[i * 4], canvas.data[i * 4 + 1], canvas.data[i * 4 + 2]]); ln++; }
   const lp = ln ? ls / ln : 0.5;
   const gain = exposureGain({ lightness: lp }, { lightness: clamp(lp + (dark ? -0.16 : 0.1), 0, 1), key: P.key });
-  const product = applyGain(ref0, gain);
-  const bandColour = dark ? P.wall[1] : P.wall[0];
-  const bgc = rgbObj(bandColour);
-  const layers: OverlayOptions[] = [{ input: product.data, raw: { width: placed.w, height: placed.h, channels: 4 }, left: placed.x, top: placed.y }];
-  // a thin accent rule where the band meets the photo
-  const rule = Math.max(2, Math.round(Math.min(W, H) * 0.004));
-  if (maxShare > 0) layers.push(format === "wide" ? { input: { create: { width: rule, height: H, channels: 4, background: { ...rgbObj(P.accent), alpha: 1 } } }, left: band.w - rule, top: 0 } : { input: { create: { width: W, height: rule, channels: 4, background: { ...rgbObj(P.accent), alpha: 1 } } }, left: 0, top: band.h - rule });
-  const plate = await sharp({ create: { width: W, height: H, channels: 3, background: bgc } }).composite(layers).png().toBuffer();
-  // the words in the band (centred under the platform's top bar in a tall frame), the logo in its corner
+  const graded = applyGain(canvas, gain);
+  const cropRaw = async (r: Raw) => rawRgba(await sharp(r.data, { raw: { width: W, height: H, channels: 4 } }).extract({ left: pb.x, top: pb.y, width: pb.w, height: pb.h }).png().toBuffer());
+  const product = await cropRaw(graded);
+  const source = await sharp((await cropRaw(canvas)).data, { raw: { width: pb.w, height: pb.h, channels: 4 } }).png().toBuffer();
+  // the words' gradient: from the band's edge into the photo, stopping short of the product (its pixels stay the
+  // photo's); light ink on a dark fade, or dark ink on a light one when the photo there is light
+  const layers: OverlayOptions[] = [];
+  const bandStats = maxShare > 0 ? await backStats(await sharp(graded.data, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer(), band) : null;
+  let fadeColour = "#000000";
+  if (bandStats) {
+    const lightBand = luminance(bandStats.mean) > 0.62;
+    fadeColour = lightBand ? "#ffffff" : "#000000";
+    const a0 = lightBand ? 0.7 : 0.62;
+    if (format === "wide") {
+      const gw = Math.max(1, Math.min(W, Math.round(band.w * 1.3), pb.x - 1));
+      layers.push({ input: Buffer.from(`${svgOpen(gw, H)}<defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="${fadeColour}" stop-opacity="${a0}"/><stop offset="0.72" stop-color="${fadeColour}" stop-opacity="${a0 * 0.75}"/><stop offset="1" stop-color="${fadeColour}" stop-opacity="0"/></linearGradient></defs><rect width="${gw}" height="${H}" fill="url(#g)"/></svg>`), left: 0, top: 0 });
+    } else {
+      const gh = Math.max(1, Math.min(H, Math.round(band.h * 1.35), pb.y - 1));
+      layers.push({ input: Buffer.from(`${svgOpen(W, gh)}<defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${fadeColour}" stop-opacity="${a0}"/><stop offset="0.7" stop-color="${fadeColour}" stop-opacity="${a0 * 0.75}"/><stop offset="1" stop-color="${fadeColour}" stop-opacity="0"/></linearGradient></defs><rect width="${W}" height="${gh}" fill="url(#g)"/></svg>`), left: 0, top: 0 });
+    }
+  }
+  const plate = await sharp(graded.data, { raw: { width: W, height: H, channels: 4 } }).composite(layers).removeAlpha().png().toBuffer();
+  const bandColour = fadeColour;
   const wordsBox = wordsBoxFor(band.h, band.w);
-  const wl: StillLayout = { ...layout, product: placed, groundY: placed.y + placed.h, text: wordsBox, textAlign: format === "wide" ? "left" : "centre", logo: logoBox };
+  const wl: StillLayout = { ...layout, product: pb, groundY: pb.y + pb.h, text: wordsBox, textAlign: format === "wide" ? "left" : "centre", logo: logoBox };
   let words: RenderReport["words"] = [];
   let final: Buffer = plate;
-  if (o.words && (wordsBox || logoBox)) {
-    const d = await drawWords(plate, wl, wordsBox ? o.words : { ...o.words, headline: null, price: null }, P, params, o.family, placed, W, H);
+  if (overWords && (wordsBox || logoBox)) {
+    const d = await drawWords(plate, wl, wordsBox ? overWords : { ...overWords, headline: null, price: null }, P, params, o.family, pb, W, H);
     words = d.words; final = d.png;
   }
   const flat = await sharp(final).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const finalRaw: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
-  const exact = sameSolid(finalRaw, product, placed) === 0;
+  const exact = sameSolid(finalRaw, product, pb) === 0;
   const jpeg = await sharp(flat.data, { raw: { width: W, height: H, channels: 3 } }).jpeg(ENCODE).toBuffer();
-  const composed: Composed = { jpeg, width: W, height: H, product: placed, reference: product, exact, overlays: { boxes: words.map((w) => w.box), minContrast: words.length ? Math.min(...words.filter((w) => w.role !== "logo").map((w) => w.contrast), 99) : null } };
+  const composed: Composed = { jpeg, width: W, height: H, product: pb, reference: product, exact, overlays: { boxes: words.map((w) => w.box), minContrast: words.length ? Math.min(...words.filter((w) => w.role !== "logo").map((w) => w.contrast), 99) : null } };
   const check = await checkProduct(composed);
   const report: RenderReport = {
-    ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: placed, check, gain,
+    ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: pb, check, gain,
     words, lightX: null, castDx: null, reflection: 0, surface: null, fullBleed: true, edgeSeparation: null,
     productLightness: r3(lp), stageLightness: r3(luminance(hexToRgb(bandColour))), safe,
   };

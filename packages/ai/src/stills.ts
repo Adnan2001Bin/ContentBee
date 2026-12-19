@@ -28,7 +28,7 @@ import {
   avoidFamilies, contrastFamily, imageSafe, imageTipsFor, lookType, maskVerdict, pickSet, SCENE_FIT_MIN, sceneFit, stillLayout, stillParams, stillQa, stillScenePrompt, stillSet, STILL_DESIGN_VERSION,
   type MaskQuality, type PhotoTipsResult, type SceneStats, type QaResult, type RenderReport, type StillBackground, type StillDesign, type StillParams, type StillSet,
 } from "@contentbee/shared/rules/still-design";
-import { CLOSEUP_KEEP, familiesFor, flatItem, LIFESTYLE_SETS, pickPresentation, type Presentation, type PresentationPick } from "@contentbee/shared/rules/presentation";
+import { CLOSEUP_FILL, familiesFor, flatItem, LIFESTYLE_SETS, pickPresentation, type Presentation, type PresentationPick } from "@contentbee/shared/rules/presentation";
 import { FLAT_SETS } from "@contentbee/shared/rules/still-design";
 import type { CallRef } from "./meter";
 import { UNKNOWN, type Interpretation, type ProductAnalysisProvider } from "./providers/analysis";
@@ -210,7 +210,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   const presentation: PresentationPick = pickPresentation({
     suggestions: interpretation.presentations,
     category: b.category,
-    ctx: { maskOk: !!i.cutout && maskOk, productPx: Math.round(Math.min(box.w * photoSize.width, box.h * photoSize.height)), sharpness: measure?.quality.sharpness ?? 0, view: facts?.view ?? null, bestScene: bestScene?.score ?? null, sceneMin: SCENE_FIT_MIN, flat: flatItem(b.category, facts?.view ?? null, facts?.aspect ?? null) },
+    ctx: { maskOk: !!i.cutout && maskOk, productPx: Math.round(Math.min(box.w * photoSize.width, box.h * photoSize.height)), sharpness: measure?.quality.sharpness ?? 0, view: facts?.view ?? null, bestScene: bestScene?.score ?? null, sceneMin: SCENE_FIT_MIN, flat: flatItem(b.category, facts?.view ?? null, facts?.aspect ?? null), boxMax: measure ? Math.max(box.w, box.h) : 1 },
     seed: hashSeed(`${i.seedKey}:presentation`),
     recent: i.recentPresentations ?? [],
     kept: i.keep?.presentation?.type ?? null,
@@ -347,7 +347,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
       try {
         if (asFramed) {
           // the full-photo design: the owner's whole photo, graded with one allowed gain, under the look's band
-          const fb = await composeStillFullBleed({ ...common, family: drawnFamily(family), photo: i.photo, focus: measure?.box ?? null, closeup: pres === "closeup" && kind === "framed" ? CLOSEUP_KEEP : null });
+          const fb = await composeStillFullBleed({ ...common, family: drawnFamily(family), photo: i.photo, focus: i.cutout && maskOk ? measure?.box ?? null : null, closeup: pres === "closeup" && kind === "framed" ? CLOSEUP_FILL : null });
           c = fb;
           check = await checkStill(fb.jpeg, { cutout: fb.source, placed: fb.product!, layer: fb.layer! });
         } else if (pres === "flat_lay" && s?.topView) {

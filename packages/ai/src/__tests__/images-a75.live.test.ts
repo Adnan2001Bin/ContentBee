@@ -213,3 +213,34 @@ describe.skipIf(!RUN || !process.env.A75_PREVIEW)("A7.5 preview: old rule | new 
     writeFileSync(join(OUT, "preview-sheet.jpg"), await contactSheet(sheet, { cell: 640, columns: 2, caption: 40 }));
   }, 900_000);
 });
+
+/* A75_FORCE="file|look|presentation;…": the given look and presentation (as the owner's choice: code refuses an
+   impossible one and says why), every ratio, new rule only; code analysis only (no vision call), kept masks only. */
+/** Products only the forced renders use (kept masks from A8's live run): e.g. a close-up needs a product that doesn't
+ *  already fill its photo. */
+const FORCE_ONLY: A75Product[] = [
+  { file: "03-leather-handbag", name: "Leather Handbag", price: 140, shop: "fashion", description: "A brown leather handbag." },
+  { file: "04-sunglasses", name: "Classic Sunglasses", price: 45, shop: "fashion", description: "Sunglasses with dark lenses." },
+  { file: "07-sneakers-wood", name: "Canvas Sneakers", price: 65, shop: "fashion", description: "A pair of canvas sneakers." },
+  { file: "08-gold-pendant", name: "Gold Pendant", price: 180, shop: "jewellery", description: "A gold pendant on a fine chain." },
+];
+describe.skipIf(!RUN || !process.env.A75_FORCE)("A7.5 forced renders", () => {
+  it("renders each forced case", async () => {
+    mkdirSync(join(OUT, "forced"), { recursive: true });
+    const notes: string[] = [];
+    for (const spec of process.env.A75_FORCE!.split(";").filter(Boolean)) {
+      const [file, look, pres] = spec.split("|");
+      const p = [...A75_PRODUCTS, ...FORCE_ONLY].find((x) => x.file === file)!;
+      const photo = (await photoForCutout(readFileSync(photoPath(p.file)))).jpeg;
+      const mask = await keptMask(p.file, photo);
+      const cut = await cutoutFromMask(photo, mask, { serviceRgb: true });
+      const price = formatMoney(p.price, { currency: "USD", locale: "en-US" });
+      const business: StillBusiness = { name: p.name, price, priceValue: p.price, shopPrices: [p.price * 0.6, p.price, p.price * 1.5], category: p.shop, tone: null, words: p.description, brand: "#8a5a44", initials: "SH", logo: { initials: "SH" }, lang: "en", font: "Noto Sans", rtl: false, season: null };
+      const r = await designStill({ photo, cutout: cut.png, rawMask: mask, edges: cut.edges ?? null, edgesDecided: true, ratios: ["4:5", "1:1", "9:16"], platforms: ["facebook", "instagram"], business, seedKey: `${p.file}:forced:0`, recentLooks: [], library: null, look, presentation: pres as "studio" });
+      const tag = `${p.file}.${look.replace(":", "-")}.${pres}`;
+      for (const x of r.renders) writeFileSync(join(OUT, "forced", `${tag}.${x.ratio.replace(":", "x")}.jpg`), x.jpeg);
+      notes.push(`## ${p.name} · asked ${look} + ${pres}`, `presentation: ${r.design.presentation?.type} (${r.design.presentation?.source}) · ${r.design.presentation?.why.join(" | ")}`, `design: ${r.kind}${r.fallback ? ` (${r.fallback})` : ""} · look ${r.design.look.id} · ${r.renders.map((x) => `${x.ratio} QA ${x.qa.ok ? "ok" : "FAIL " + x.qa.checks.filter((c) => !c.ok).map((c) => c.id).join(",")} · check ${x.check.status} · product ${JSON.stringify(x.report.product)} · words ${x.report.words.map((w) => `${w.role} ${w.contrast}`).join(", ")}`).join(" || ")}`, "");
+    }
+    writeFileSync(join(OUT, "forced", `notes${process.env.A75_FORCE_TAG ?? ""}.txt`), notes.join("\n"));
+  }, 900_000);
+});

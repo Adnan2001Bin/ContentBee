@@ -7,6 +7,7 @@ import { renderSize } from "../images";
 import {
   ALL_STILL_SETS, formatClass, imageSafe, imageTipsFor, MASK_LIMITS, maskVerdict, MIN_HEADLINE, SAME_PRODUCT, sameProductVerdict, avoidFamilies, contrastFamily, EDGE_SEPARATION_MIN, overlapsBox, pickSet, SCENE_FIT_MIN, sceneFit, STILL_SETS, stillLayout, stillParams,
   stillQa, stillScenePrompt, stillViolations, type PhotoMeasures, type RenderReport,
+  FLAT_SETS,
 } from "../still-design";
 
 const facts = (o: Partial<ProductLookFacts> = {}): ProductLookFacts => ({
@@ -218,5 +219,8 @@ describe("recognisably the same product (owner decision 2026-12-19)", () => {
     expect(SAME_PRODUCT.relight.wb).toBeLessThanOrEqual(0.01);
     expect(sameProductVerdict({ ...ok, tile: 0.2 }).failed[0]).toMatch(/part of the product/);
     expect(sameProductVerdict({ ...ok, shown: false }).ok).toBe(false);
+  });
+  it("a flat lay has no cube from above (it reads as a stray sticker)", () => {
+    for (const set of Object.values(FLAT_SETS)) expect(set.props).not.toContain("cube");
   });
 });

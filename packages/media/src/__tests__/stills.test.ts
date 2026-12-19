@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { gainAllowed, lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/shared/rules/looks";
 import { imageSafe, lookType, MIN_TYPE, overlapsBox, pickSet, stillLayout, stillParams, stillQa } from "@contentbee/shared/rules/still-design";
 import { rawRgba, trimToAlpha } from "../looks";
-import { checkStill, composeStill, composeStillFullBleed, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
+import { cutoutFromMask } from "../compose";
+import { checkStill, composeStill, composeStillFullBleed, cutoutInPhoto, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
 
 const svg = (w: number, h: number, body: string, bg = "") => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${bg}${body}</svg>`)).png().toBuffer();
 /** A warm orange "bottle" (left half lit, right half darker) on transparency, and the same as a photo on white. */
@@ -17,6 +18,18 @@ const photo = async () => sharp(await svg(400, 400, BOTTLE, `<rect width="400" h
 const words = { headline: "Copper Cologne", price: "$38", logo: { initials: "SH" }, fonts: { display: { family: "Sans", style: "Bold", path: null }, text: { family: "Sans", style: "", path: null } }, fallback: { font: "Sans", rtl: false } } as const;
 
 describe("measuring a product (A7.5)", () => {
+  it("a kept cut-out (trimmed to the product) is measured where it is in the photo, not as the whole frame", async () => {
+    // a small product low and right in a large photo; the kept cut-out is cutoutFromMask's (trimmed, with a margin)
+    const big = await sharp(await svg(800, 600, `<rect x="500" y="320" width="120" height="200" fill="#e07020"/>`, `<rect width="800" height="600" fill="#f4f1ec"/>`)).jpeg({ quality: 95 }).toBuffer();
+    const mask = await sharp(await svg(800, 600, `<rect x="500" y="320" width="120" height="200" fill="#fff"/>`, `<rect width="800" height="600" fill="#000"/>`)).removeAlpha().png().toBuffer();
+    const cut = await cutoutFromMask(big, mask);
+    expect(cut.width).toBeLessThan(800);
+    const placed = await cutoutInPhoto(big, cut.png);
+    expect(placed.placed).toBe(true);
+    const m = await measureProduct(big, cut.png);
+    expect(m.box.x).toBeCloseTo(500 / 800, 1); expect(m.box.y).toBeCloseTo(320 / 600, 1);
+    expect(m.box.w).toBeCloseTo(120 / 800, 1); expect(m.box.h).toBeCloseTo(200 / 600, 1);
+  });
   it("measures box, orientation, temperature, contrast and evenness; never guesses", async () => {
     const m = await measureProduct(await photo(), await cutout());
     expect(m.resolution).toEqual({ width: 400, height: 400 });
@@ -189,11 +202,67 @@ describe("a composed still (A7.5)", () => {
       expect(gainAllowed(out.gain)).toBe(true);
       expect(out.report.fullBleed).toBe(true);
       expect(out.report.check.status).toBe("pass");
-      // the photo covers the whole frame (no words: no band): full-bleed, not a small print
-      expect(out.product!.w).toBe(W2);
-      expect(out.product!.h).toBe(H2);
-      expect((await checkStill(out.jpeg, { cutout: out.source, placed: out.product!, layer: out.layer! })).status).toBe("pass");
+      // the product (its box) whole inside the frame
+      const p = out.product!;
+      expect(p.x).toBeGreaterThanOrEqual(0); expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.x + p.w).toBeLessThanOrEqual(W2); expect(p.y + p.h).toBeLessThanOrEqual(H2);
+      expect((await checkStill(out.jpeg, { cutout: out.source, placed: p, layer: out.layer! })).status).toBe("pass");
     }
+  });
+  it("full photo: the photo fills the canvas edge to edge with the words on a gradient (no frame, no flat block, plain price)", async () => {
+    // a dark photo with a candle-like product; the bold look's price would be a block on a set
+    const dark = await sharp(await svg(600, 800, `<rect x="250" y="200" width="100" height="420" fill="#d9a040"/>`, `<rect width="600" height="800" fill="#1a1410"/><rect y="600" width="600" height="200" fill="#3a2a1a"/>`)).jpeg({ quality: 95 }).toBuffer();
+    for (const [W2, H2, ratio] of [[1080, 1350, "4:5"], [1080, 1920, "9:16"], [1200, 628, "1.91:1"]] as const) {
+      const family = "bold_pop" as const, params = stillParams(family, 4);
+      const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 0.25, words: true, logo: true });
+      const out = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#3366ff"), params, layout, seed: 4, photo: dark, words: { ...words, type: lookType(family, 4) }, ratio, focus: { x: 250 / 600, y: 200 / 800, w: 100 / 600, h: 420 / 800 } });
+      const raw = await sharp(out.jpeg).raw().toBuffer({ resolveWithObject: true });
+      const at = (x: number, y: number) => { const k = (y * W2 + x) * 3; return [raw.data[k], raw.data[k + 1], raw.data[k + 2]]; };
+      // no blue/cream frame: every corner and edge midpoint is the photo's own dark colours (or its blurred extension)
+      for (const [x, y] of [[2, H2 - 3], [W2 - 3, H2 - 3], [2, Math.round(H2 / 2)], [W2 - 3, Math.round(H2 / 2)], [Math.round(W2 / 2), H2 - 3]]) {
+        const [r, g, b] = at(x, y);
+        expect(b).toBeLessThan(120);
+        expect(Math.max(r, g, b)).toBeLessThan(150);
+      }
+      // the product whole, clear of the words, and the words still readable
+      const p = out.product!;
+      expect(p.y + p.h).toBeLessThanOrEqual(H2);
+      for (const w of out.report.words) if (w.role !== "logo") { expect(overlapsBox(w.box, p)).toBe(false); expect(w.contrast).toBeGreaterThanOrEqual(4.5); }
+      expect(out.report.check.status).toBe("pass");
+    }
+  });
+  it("full photo with an unknown product box (a poor cut-out): a plain cover crop, the photo to every edge (no inset, no bands)", async () => {
+    // four coloured quadrants: every corner of the frame must be the photo's own corner colour
+    const quad = await sharp(await svg(600, 800, "", `<rect width="300" height="400" fill="#c03030"/><rect x="300" width="300" height="400" fill="#30a040"/><rect y="400" width="300" height="400" fill="#3050c0"/><rect x="300" y="400" width="300" height="400" fill="#c0a030"/>`)).jpeg({ quality: 95 }).toBuffer();
+    for (const [W2, H2, ratio] of [[1080, 1350, "4:5"], [1080, 1920, "9:16"], [1080, 1080, "1:1"]] as const) {
+      const family = "warm_cosy" as const, params = stillParams(family, 1);
+      const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 0.75, words: true, logo: false });
+      const out = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 1, photo: quad, words: { ...words, logo: null, type: lookType(family, 1) }, ratio, focus: null });
+      const raw = await sharp(out.jpeg).raw().toBuffer({ resolveWithObject: true });
+      const at = (x: number, y: number) => { const k = (y * W2 + x) * 3; return [raw.data[k], raw.data[k + 1], raw.data[k + 2]]; };
+      const dom = (x: number, y: number) => { const c = at(x, y); return c.indexOf(Math.max(...c)); };
+      // bottom corners and side midpoints low down: the quadrants' own colours (blue left, yellow-red right), sharp to the edge
+      expect(dom(3, H2 - 4)).toBe(2);
+      const br = at(W2 - 4, H2 - 4); expect(br[0]).toBeGreaterThan(150); expect(br[1]).toBeGreaterThan(120); expect(br[2]).toBeLessThan(100);
+      expect(out.report.check.status).toBe("pass");
+      for (const w of out.report.words) if (w.role !== "logo") expect(w.contrast).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it("a close-up crops tight to the product's whole box (it fills about 70 % of its room), never cutting it off", async () => {
+    // a small cake low in a busy photo (a wall above it)
+    const busy = await sharp(await svg(800, 800, `<rect x="300" y="560" width="220" height="180" fill="#6b3b1f"/>`, `<rect width="800" height="800" fill="#8a4a3a"/>${Array.from({ length: 12 }, (_, i) => `<rect y="${i * 46}" width="800" height="6" fill="#ccc"/>`).join("")}<rect y="740" width="800" height="60" fill="#ddd"/>`)).jpeg({ quality: 95 }).toBuffer();
+    const W2 = 1080, H2 = 1350, family = "warm_cosy" as const, params = stillParams(family, 2);
+    const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 1.2, words: true, logo: false });
+    const out = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 2, photo: busy, words: { ...words, logo: null, type: lookType(family, 2) }, ratio: "4:5", focus: { x: 300 / 800, y: 560 / 800, w: 220 / 800, h: 180 / 800 }, closeup: 0.7 });
+    const p = out.product!;
+    // whole: nothing of its box cut off at any edge (the bottom included)
+    expect(p.y + p.h).toBeLessThan(H2);
+    expect(p.x).toBeGreaterThan(0); expect(p.x + p.w).toBeLessThan(W2);
+    // tight: the box takes 60–80 % of the room below the words in its limiting direction; the biggest thing in frame
+    const room = { w: W2, h: H2 - out.layout.text!.y - out.layout.text!.h };
+    const fill = Math.max(p.w / room.w, p.h / room.h);
+    expect(fill).toBeGreaterThan(0.6); expect(fill).toBeLessThan(0.85);
+    expect(p.w * p.h).toBeGreaterThan(W2 * H2 * 0.25);
   });
   it("edge separation: a white product on a white set reads low, on a dark set high", async () => {
     const W2 = 400, H2 = 400;
