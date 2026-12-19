@@ -18,7 +18,7 @@ const f1 = (n: number) => (Math.round(n * 10) / 10).toString();
 const ENCODE = { quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true } as const;
 
 /** A tiny seeded random (mulberry32), so a look draws the same way for the same seed. */
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0 || 1;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -439,7 +439,7 @@ export function applyGain(ref: Raw, g: Gain | null | undefined): Raw {
 }
 
 /** Mean lightness (HSL L, 0–1) of a picture inside a box. */
-async function boxLightness(png: Buffer, box: Box): Promise<number> {
+export async function boxLightness(png: Buffer, box: Box): Promise<number> {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let sum = 0, n = 0;
   for (let y = Math.max(0, box.y); y < Math.min(info.height, box.y + box.h); y += 3) for (let x = Math.max(0, box.x); x < Math.min(info.width, box.x + box.w); x += 3) {
@@ -559,12 +559,12 @@ export async function composeLookCard(o: { family: LookFamily; variant: number; 
   return { jpeg, width: W, height: H, product: null, reference: null, exact: true, overlays: { boxes: [], minContrast: null } };
 }
 
-async function rawRgba(png: Buffer): Promise<Raw> {
+export async function rawRgba(png: Buffer): Promise<Raw> {
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height, channels: info.channels };
 }
 
-async function trimToAlpha(cutout: Buffer): Promise<Buffer> {
+export async function trimToAlpha(cutout: Buffer): Promise<Buffer> {
   const { data, info } = await sharp(cutout, { failOn: "error" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const w = info.width, h = info.height, c = info.channels;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -574,7 +574,7 @@ async function trimToAlpha(cutout: Buffer): Promise<Buffer> {
 }
 
 /** The largest per-channel difference on the product's solid pixels between the flat plate and the (gained) product. */
-function sameSolid(img: Raw, ref: Raw, at: Box): number {
+export function sameSolid(img: Raw, ref: Raw, at: Box): number {
   let max = 0;
   for (let y = 0; y < ref.height; y++) for (let x = 0; x < ref.width; x++) {
     const ri = (y * ref.width + x) * 4;
@@ -587,13 +587,13 @@ function sameSolid(img: Raw, ref: Raw, at: Box): number {
   return max;
 }
 
-function ellipse(W: number, H: number, cx: number, cy: number, rx: number, ry: number, blur: number, opacity: number): OverlayOptions {
+export function ellipse(W: number, H: number, cx: number, cy: number, rx: number, ry: number, blur: number, opacity: number): OverlayOptions {
   const svg = `${svgOpen(W, H)}<defs>${blurDef("b", blur)}</defs><ellipse cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(Math.max(1, rx))}" ry="${f1(Math.max(0.5, ry))}" fill="#000" fill-opacity="${opacity}" filter="url(#b)"/></svg>`;
   return { input: Buffer.from(svg), left: 0, top: 0 };
 }
 
 /** The product's silhouette (its alpha) as a blurred colour glow or shadow, full-frame, at `at`. */
-async function silhouette(alpha: Raw, W: number, H: number, at: { x: number; y: number }, blur: number, colour: string, opacity: number): Promise<OverlayOptions> {
+export async function silhouette(alpha: Raw, W: number, H: number, at: { x: number; y: number }, blur: number, colour: string, opacity: number): Promise<OverlayOptions> {
   const pad = Math.ceil(blur * 3);
   const { data, info } = await sharp(alpha.data, { raw: { width: alpha.width, height: alpha.height, channels: 1 } })
     .extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 1 } })
@@ -618,7 +618,7 @@ async function silhouette(alpha: Raw, W: number, H: number, at: { x: number; y: 
 }
 
 /** The product's own pixels mirrored under the ground line, faded out over a third of its height, slightly soft. */
-async function reflectionLayer(product: Raw, at: Box, groundY: number, W: number, H: number, strength: number): Promise<OverlayOptions> {
+export async function reflectionLayer(product: Raw, at: Box, groundY: number, W: number, H: number, strength: number): Promise<OverlayOptions> {
   const { data, info } = await sharp(product.data, { raw: { width: product.width, height: product.height, channels: 4 } }).flip().blur(1.2).raw().toBuffer({ resolveWithObject: true });
   const out = Buffer.alloc(W * H * 4);
   const fade = Math.max(4, product.height * 0.38);

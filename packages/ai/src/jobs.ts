@@ -99,7 +99,7 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   },
   // A7: the post's image in every ratio its platforms take (a simpler image when a service or the budget can't).
   "image.generate": async (rt, run, progress) => {
-    const { postId, via, first } = run.input as { postId: string; via?: "ai" | "autopilot" | "telegram" | "web"; first?: boolean };
+    const { postId, via, first, keep } = run.input as { postId: string; via?: "ai" | "autopilot" | "telegram" | "web"; first?: boolean; keep?: boolean };
     if (!rt.images) throw new AiError("invalid", "Image making is off.", { retryable: false });
     if (first) {
       // the first image only: a person's photo or a "New image" since it was queued wins
@@ -109,9 +109,9 @@ const HANDLERS: Record<AiJobKind, Handler> = {
       });
       if (skip) return { output: { postId, skipped: true }, provider: "none", model: "" };
     }
-    const image = await makePostImage({ meter: rt.meter, images: rt.images, db: rt.db, clock: rt.clock }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id }, postId, { via: via ?? "web", progress });
+    const image = await makePostImage({ meter: rt.meter, images: rt.images, db: rt.db, clock: rt.clock }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, jobId: run.id }, postId, { via: via ?? "web", progress, ...(keep ? { keep: true } : {}) });
     await rt.events?.emit(run.workspaceId, { type: "post.updated", postId }).catch(() => {});
-    return { output: { postId, kind: image.kind, fallback: image.fallback, check: image.check.status, renders: image.renders.length, costMicros: image.costMicros }, provider: image.scene.provider, model: image.cutout?.provider ?? "" };
+    return { output: { postId, kind: image.kind, look: image.look?.id ?? null, fallback: image.fallback, check: image.check.status, renders: image.renders.length, costMicros: image.costMicros }, provider: image.scene.provider, model: image.cutout?.provider ?? "" };
   },
   // A8: the post's video: the storyboard first when asked ("Make video", Telegram's "New video" with none yet), then the
   // render (Remotion, FFmpeg when it fails), the frame check and the platform checks. Progress goes to the job and the project.

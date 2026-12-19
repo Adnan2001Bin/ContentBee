@@ -12,7 +12,7 @@
    Fallbacks (never a failed post): no cut-out service, its limit, the workspace's cap or a failure → the original photo
    framed; the AI scene failing → a library scene; a failed pixel check → framed; no product photo → a template card. */
 import { uuidv7, type ImagesConfig } from "@contentbee/config";
-import { auditRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { auditRepo, automationRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { checkProduct, composeCard, composeFramed, composeScene, CutoutEmpty, cutoutFromMask, edgeContact, photoForCutout, type Composed, type ObjectStore, type Overlays, type TextStyle } from "@contentbee/media";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -34,6 +34,8 @@ import type { CallRef, Meter } from "./meter";
 import { FakeCutout, PhotoroomCutout, type CutoutProvider } from "./providers/cutout";
 import { FakeScenes, LibraryScenes, OpenAiScenes, type SceneProvider, type SceneResult } from "./providers/scenes";
 import { AiError, NO_USAGE } from "./types";
+import { designStill, type StillResult } from "./stills";
+import type { ProductAnalysisProvider } from "./providers/analysis";
 
 export { photoCutoutView } from "@contentbee/shared/rules/images";
 
@@ -45,6 +47,10 @@ export type ImageEngine = {
   /** The library: the fallback when a paid scene fails or the cap is reached. */
   library: LibraryScenes;
   store: ObjectStore;
+  /** (A7.5) The product analysis (code, or the configured LLM's vision for material and finish). Absent: code only. */
+  analysis?: ProductAnalysisProvider | null;
+  /** (A7.5) From env PRODUCT_ANALYSIS: "vision" makes the runtime attach the LLM's vision analysis (createAiWith). */
+  analysisMode?: "code" | "vision";
 };
 
 /** The engine from config. Paid services are refused under NODE_ENV=test unless AI_LIVE=1 (no test calls a paid API). */
@@ -62,7 +68,7 @@ export function createImageEngine(cfg: ImagesConfig, store: ObjectStore, env: Re
     if (testing) throw new Error('Scene provider "openai" is refused in tests (set AI_LIVE=1 for the @live suite).');
     scenes = new OpenAiScenes({ apiKey: cfg.scene.apiKey, model: cfg.scene.model, quality: cfg.scene.quality, priceMicros: Math.round(cfg.scene.priceUsd * 1e6), ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   }
-  return { cutout, scenes, library, store };
+  return { cutout, scenes, library, store, analysisMode: cfg.analysis ?? "code" };
 }
 
 /** Tests and the e2e server: the fake cut-out (priced like Photoroom, so the meter is exercised) and the library. */
@@ -127,6 +133,11 @@ type Loaded = {
   cached: CachedCutout | null;
   /** Scenes not to use again now: the product's recent ones and the workspace's newest (RECENT_SCENES). */
   recent: string[];
+  /** (A7.5) Looks not to repeat: the workspace's recent images' and videos' ("family:variant"), newest first. */
+  recentLooks: string[];
+  tone: string;
+  words: string;
+  shopPrices: (number | null)[];
 };
 
 /** A cut-out kept next to its photo: the file, the service that made it, and what code measured (edges, test key). */
@@ -200,7 +211,21 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
     photo: photo ? { id: photo.id, key: photo.storageKey, choice: photo.cutoutChoice === "cutout" || photo.cutoutChoice === "framed" ? photo.cutoutChoice : null } : null,
     cached: cachedOf(cut),
     recent: recentScenes(await postsRepo.recentImageScenes(s), postId, p?.id ?? null, (r.image as PostImage | null) ?? null),
+    recentLooks: [
+      ...(await postsRepo.recentImageScenes(s, 12)).filter((x) => x.postId !== postId).map((x) => lookOfScene(x.sceneId)),
+      ...(await automationRepo.recentVideos(s, 4, postId).catch(() => [])).map((v) => v.look),
+    ].filter((x): x is string => !!x),
+    tone: kit?.tone ?? "",
+    words: p ? [p.name, p.description, p.colorName, ...(p.tags ?? [])].filter(Boolean).join(" ") : "",
+    shopPrices: p ? (await productsRepo.list(s)).map((x) => (x.priceKnown === false || !(Number(x.price) > 0) ? null : Number(x.price))) : [],
   };
+}
+
+/** (A7.5) A designed image's scene id carries its look: "look:<family>:<variant>:<background ref>". */
+export const sceneIdOf = (lookId: string, ref: string) => `look:${lookId}:${ref}`;
+export function lookOfScene(sceneId: string): string | null {
+  const m = /^look:([a-z_]+:\d+):/.exec(sceneId);
+  return m ? m[1] : null;
 }
 
 type Spent = { costMicros: number };
@@ -297,14 +322,23 @@ export function cutoutInfo(row: { info: unknown } | null | undefined): { edges: 
   return { edges: i.edges ?? null, sandbox: !!i.sandbox };
 }
 
-export type MakeImageOptions = { via?: "ai" | "autopilot" | "telegram" | "web"; progress?: (pct: number) => Promise<void>; /** Re-checks before saving that the post may still change (default true). */ save?: boolean };
+export type MakeImageOptions = {
+  via?: "ai" | "autopilot" | "telegram" | "web";
+  progress?: (pct: number) => Promise<void>;
+  /** Re-checks before saving that the post may still change (default true). */
+  save?: boolean;
+  /** (A7.5) A re-render: the post's current design again (same look, set, parameters, background). Default: a new
+   *  image ("New image"), which picks another direction and keeps the current image one level back. */
+  keep?: boolean;
+};
 
 /** Makes and saves the post's image (every ratio), and returns it. */
 export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: string, o: MakeImageOptions = {}): Promise<PostImage> {
   const progress = o.progress ?? (async () => {});
   const store = rt.images.store;
   const l = await withWorkspace(rt.db, ref.workspaceId, (s) => load(s, postId));
-  const attempt = l.previous ? l.previous.attempt + 1 : 0;
+  const keep = !!o.keep && !!l.previous?.design;
+  const attempt = l.previous ? l.previous.attempt + (keep ? 0 : 1) : 0;
   const ratios = imageRatios(l.platforms, l.format as Parameters<typeof imageRatios>[1]);
   const spent: Spent = { costMicros: 0 };
   const style = styleFor(l.ws.market, l.ws.lang);
@@ -349,20 +383,8 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
   const exclude = l.recent;
   // the crop and position of a scene photo vary per post and attempt
   const placeSeed = hashSeed(`${postId}:${attempt}`);
-  let paidScene: SceneResult | null = null;
-  if (kind !== "card" && rt.images.scenes.paid && fallback !== "cap") {
-    const svc = rt.images.scenes;
-    const first = renderSize(ratios[0], 1024);
-    try {
-      paidScene = await metered(rt.meter, ref, "image.scene", svc.name, svc.estimateMicros(), () => svc.scene(brief(ratios[0]), first), spent);
-    } catch (e) {
-      if (!(e instanceof AiError)) throw e;
-      if (e.kind === "cap" && !fallback) {
-        cap = capScope(e);
-        fallback = "scene_cap";
-      } else if (!fallback) fallback = "scene_failed";
-    }
-  }
+  // (A7.5) a paid background is asked for by the designer (per look), not here
+  const paidScene: SceneResult | null = null;
   await progress(55);
 
   const headline = l.product ? l.product.name : cardLine(l.caption, l.title);
@@ -396,12 +418,44 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     return { out, scene };
   };
 
-  let made = await renderAll(kind);
-  if (kind === "scene" && made.out.some((x) => x.check.status === "fail")) {
-    // the product isn't exactly the photo on the scene: never use it; the framed photo instead
-    kind = "framed";
-    fallback = "check_failed";
-    made = await renderAll("framed");
+  // (A7.5) a product photo: the designed still (look, built set or a fitting scene, layout per format, QA); a card as before
+  let still: StillResult | null = null;
+  let made: { out: { ratio: string; c: { jpeg: Buffer; width: number; height: number }; check: ImageCheck }[]; scene: { provider: PostImage["scene"]["provider"]; id: string; label: string } };
+  if (kind !== "card" && photo) {
+    const svc = rt.images.scenes;
+    const paidBackground = svc.paid && fallback !== "cap" && fallback !== "scene_cap"
+      ? async (prompt: string, ratio: string) => {
+          try {
+            return await metered(rt.meter, ref, "image.scene", svc.name, svc.estimateMicros(), () => svc.scene({ ...brief(ratio), style: prompt }, renderSize(ratio, 1024)), spent);
+          } catch (e) {
+            if (!(e instanceof AiError)) throw e;
+            if (e.kind === "cap" && !fallback) { cap = capScope(e); fallback = "scene_cap"; } else if (!fallback) fallback = "scene_failed";
+            return null;
+          }
+        }
+      : null;
+    const logo = overlays.logo ? ("png" in overlays.logo ? { png: overlays.logo.png } : { initials: l.ws.initials }) : null;
+    still = await designStill({
+      photo, cutout: kind === "scene" && cutout ? cutout.png : null, edges, edgesDecided: true, ratios, platforms: l.platforms,
+      business: { name: l.product?.name ?? null, price, priceValue: l.product?.price ?? null, shopPrices: l.shopPrices, category: l.ws.category, tone: l.tone || null, words: l.words, brand, initials: l.ws.initials, logo, lang: l.ws.lang, font: style.font, rtl: !!style.rtl, season: seasonFor(l.date, l.ws.country) },
+      seedKey: `${l.product?.id ?? "none"}:${postId}:${attempt}`,
+      recentLooks: [keep ? null : l.previous?.design?.look.id ?? null, ...(l.previous?.design ? [] : []), ...l.recentLooks],
+      recentSets: keep ? [] : [l.previous?.design?.set ?? null, ...l.recent],
+      keep: keep ? l.previous!.design! : null,
+      library: rt.images.library,
+      paidBackground,
+      analysis: rt.images.analysis && rt.images.analysis.name !== "code" ? { provider: rt.images.analysis, ref } : null,
+      photoId: l.photo?.id ?? null,
+      maskId: cutout?.mediaId ?? null,
+    });
+    if (kind === "scene" && still.kind === "framed") { kind = "framed"; fallback = still.fallback ?? "check_failed"; }
+    const bg = still.design.background;
+    made = {
+      out: still.renders.map((r) => ({ ratio: r.ratio, c: { jpeg: r.jpeg, width: r.width, height: r.height }, check: r.check })),
+      scene: { provider: bg.source === "drawn" ? "library" : bg.source === "openai" ? "openai" : bg.source === "fake" ? "fake" : "library", id: sceneIdOf(still.design.look.id, bg.ref), label: `${still.design.look.name}: ${bg.label}` },
+    };
+  } else {
+    made = await renderAll("card");
   }
   await progress(80);
 
@@ -430,6 +484,9 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     costMicros: spent.costMicros,
     attempt,
     ...(l.previous ? { history: historyAfter(l.previous) } : {}),
+    ...(still ? { design: still.design, look: { id: still.design.look.id, name: still.design.look.name, why: still.design.look.why.slice(0, 4) }, tips: still.design.tips, qa: still.design.qa } : {}),
+    // "New image" keeps the image it replaces one level back (a re-render replaces it in place)
+    ...(l.previous && !keep && l.previous.renders.length ? { previous: { at: l.previous.at, look: l.previous.look?.id ?? null, renders: l.previous.renders } } : keep && l.previous?.previous ? { previous: l.previous.previous } : {}),
   };
   if (o.save !== false) await saveImage(rt, ref, postId, image, o.via ?? "ai");
   await progress(95);
@@ -446,7 +503,9 @@ async function saveImage(rt: ImageRuntime, ref: CallRef, postId: string, image: 
     await postsRepo.lock(s, postId);
     const r = await postsRepo.get(s, postId);
     if (!r || LOCKED_STATUSES.includes(r.status as PostStatus)) return true;
-    const old = (r.image as PostImage | null)?.renders ?? [];
+    const was = r.image as PostImage | null;
+    const keepIds = new Set((image.previous?.renders ?? []).map((x) => x.mediaId));
+    const old = [...(was?.renders ?? []), ...(was?.previous?.renders ?? [])].filter((x) => !keepIds.has(x.mediaId));
     for (const x of old) await mediaRepo.softDelete(s, x.mediaId, now);
     await postsRepo.setImage(s, postId, image);
     const what = image.kind === "card" ? `Made a template card for “${r.title}”` : `Made a new image for “${r.title}” (${image.kind === "scene" ? "product on a new background" : "product photo framed"})`;

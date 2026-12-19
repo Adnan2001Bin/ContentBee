@@ -17,7 +17,7 @@ export const manifest: PlatformManifest = {
   formats: ["text", "image", "carousel", "video", "reel", "story"],
   text: { maxCaption: 63206, hashtagsAdvised: 3, linksClickable: true, textOnlyPosts: true },
   media: {
-    image: { ratios: ["9:16", "4:5", "1:1", "1.91:1"], maxMB: 10, types: ["jpeg", "png", "gif", "bmp", "tiff"] },
+    image: { ratios: ["9:16", "4:5", "1:1", "1.91:1"], maxMB: 10, types: ["jpeg", "png", "gif", "bmp", "tiff"], safe: { top: 0.14, bottom: 0.2, side: 0.06 } },
     carousel: { min: 2, max: 10 },
     video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 1024, safe: { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 } },
   },

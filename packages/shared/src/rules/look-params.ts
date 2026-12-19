@@ -18,7 +18,8 @@ import type { VideoMotion, VideoTransition } from "./video";
    ===================================================================================== */
 
 /** Where a value came from: measured on the pixels or the mask (preferred), read from the product's words, or unknown. */
-export type FieldSource = "pixels" | "mask" | "words" | "unknown";
+/** (A7.5) "vision": the configured AI read it from the photo (material, finish only; with its evidence). */
+export type FieldSource = "pixels" | "mask" | "words" | "vision" | "unknown";
 export type Field<T> = { value: T | "unknown"; source: FieldSource; confidence: number };
 const known = <T>(value: T, source: FieldSource, confidence: number): Field<T> => ({ value, source, confidence: Math.round(confidence * 100) / 100 });
 const unknown = <T>(): Field<T> => ({ value: "unknown", source: "unknown", confidence: 0 });
@@ -53,6 +54,14 @@ export type VisualProfile = {
   reflectivity: Field<"high" | "low">;
   angle: Field<PhotoView>;
   quality: Field<PhotoQuality>;
+  /** (A7.5, images) More measured fields: the luminance contrast on the product (RMS, 0–1), its colour temperature
+   *  (warm / neutral / cool from its red-blue balance), the photo's resolution, the product's box in the photo (shares)
+   *  and its orientation. Optional: the video's records from A8.5 don't carry them. */
+  contrast?: Field<number>;
+  temperature?: Field<"warm" | "neutral" | "cool">;
+  resolution?: Field<{ width: number; height: number }>;
+  box?: Field<{ x: number; y: number; w: number; h: number }>;
+  orientation?: Field<"upright" | "wide" | "square">;
 };
 
 export type BusinessInfo = {

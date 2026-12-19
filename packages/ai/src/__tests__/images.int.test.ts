@@ -97,19 +97,28 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(usage.find((u) => u.task === "image.cutout")).toMatchObject({ provider: "fake", model: "fake-segment", costMicros: 20_000, images: 1 });
   });
 
-  it("'Another image' reuses the cut-out, takes another scene and removes the old renders", async () => {
+  it("'Another image' reuses the cut-out, takes another direction, keeps the image it replaced one level back", async () => {
     const w = await world();
     const first = await makePostImage(w.rt, w.ref, w.post.id);
     const second = await makePostImage(w.rt, w.ref, w.post.id);
     expect(second).toMatchObject({ kind: "scene", attempt: 1, cutout: { cached: true }, costMicros: 0 });
     expect(second.scene.id).not.toBe(first.scene.id);
+    // (A7.5) a new direction: another look than the image it replaces
+    expect(second.look!.id).not.toBe(first.look!.id);
+    expect(second.previous).toMatchObject({ look: first.look!.id, renders: first.renders });
     expect(w.images.fakeCutout!.calls).toHaveLength(1);
     await withWorkspace(db.db, w.ws.id, async (s) => {
-      for (const r of first.renders) expect((await mediaRepo.get(s, r.mediaId))?.deletedAt ?? "gone").toBeTruthy();
+      for (const r of first.renders) expect((await mediaRepo.get(s, r.mediaId))?.deletedAt).toBeNull();
       for (const r of second.renders) expect((await mediaRepo.get(s, r.mediaId))?.deletedAt).toBeNull();
     });
+    // a third: the first image's renders go (one level back only)
+    const third = await makePostImage(w.rt, w.ref, w.post.id);
+    expect(third.previous?.renders).toEqual(second.renders);
+    await withWorkspace(db.db, w.ws.id, async (s) => {
+      for (const r of first.renders) expect((await mediaRepo.get(s, r.mediaId))?.deletedAt ?? "gone").toBeTruthy();
+    });
     expect((await w.usage()).filter((u) => u.task === "image.cutout")).toHaveLength(1);
-  });
+  }, 90_000);
 
   it.each([
     ["no cut-out service", null, "no_cutout"],
@@ -220,7 +229,8 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect((await makePostImage(later.rt, later.ref, later.post.id)).kind).toBe("scene");
     await withWorkspace(db.db, later.ws.id, (s) => mediaRepo.setCutoutChoice(s, later.photoId!, "framed"));
     expect(await makePostImage(later.rt, later.ref, later.post.id)).toMatchObject({ kind: "framed", fallback: "owner_framed" });
-  });
+    // (A7.5) four designed images in every ratio: slower than A7's library scenes
+  }, 120_000);
 
   it("a test-key cut-out is marked (the label names the watermark), a paid one is not", async () => {
     const sandbox = Object.assign(new FakeCutout(0), { sandbox: true });
@@ -255,4 +265,22 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(await ensurePhotoCutout(off.rt, off.ref, off.photoId!, { make: true })).toMatchObject({ cutout: null, fallback: "no_cutout" });
     await expect(ensurePhotoCutout(w.rt, w.ref, uuidv7(), { make: true })).rejects.toMatchObject({ code: "gone" });
   });
+
+  it("(A7.5) the saved design: a re-render keeps it exactly; every render passes QA; tips and look are on the image", async () => {
+    const w = await world();
+    const first = await makePostImage(w.rt, w.ref, w.post.id);
+    expect(first.design).toBeTruthy();
+    expect(first.design!.formats.map((f) => f.ratio).sort()).toEqual(["1.91:1", "1:1", "4:5", "9:16"]);
+    expect(first.qa).toMatchObject({ ok: true });
+    expect(first.look?.name).toBeTruthy();
+    expect(first.design!.background.source).toMatch(/drawn|library/);
+    const again = await makePostImage(w.rt, w.ref, w.post.id, { keep: true });
+    expect(again.attempt).toBe(first.attempt);
+    expect(again.design!.look).toEqual(first.design!.look);
+    expect(again.design!.set).toBe(first.design!.set);
+    expect(again.design!.params).toEqual(first.design!.params);
+    expect(again.design!.formats).toEqual(first.design!.formats);
+    // a re-render replaces in place: the replaced image's renders go, nothing kept back
+    expect(again.previous ?? null).toBeNull();
+  }, 60_000);
 });

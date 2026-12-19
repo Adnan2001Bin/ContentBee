@@ -31,7 +31,7 @@ type PlatformManifest = {
   formats: Format[];                 // "text" | "image" | "carousel" | "video" | "reel" | "story"
   text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean };
   media: {
-    image?: { ratios: string[]; maxMB: number; types: string[] };
+    image?: { ratios: string[]; maxMB: number; types: string[]; safe?: { top: number; bottom: number; side: number } }; // safe: shares kept free of words on tall images (A7.5)
     carousel?: { min: number; max: number };
     video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number };
   };

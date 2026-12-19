@@ -516,13 +516,19 @@ export const PostImageSchema = z.object({
   cutout: z.object({ provider: z.string(), cached: z.boolean(), sandbox: z.boolean().optional() }).nullable(),
   /** (A7 browser test) the cut-out's edge contact when one was looked at */
   edges: EdgeContactSchema.nullable().optional(),
-  fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo", "edge_cut", "owner_framed"]).nullable(),
+  fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo", "edge_cut", "owner_framed", "mask_poor"]).nullable(),
   capScope: z.enum(["day", "month", "global"]).optional(),
   check: z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), note: z.string() }),
   renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int(), src: z.string().optional(), thumb: z.string().optional() })),
   costMicros: z.number().int().min(0),
   attempt: z.number().int().min(0),
   history: z.array(z.string()).optional(),
+  /** (A7.5) the look shown (name and why), the photo tips (never blocking), the QA summary */
+  look: z.object({ id: z.string(), name: z.string(), why: z.array(z.string()) }).optional(),
+  tips: z.object({ verdict: z.enum(["good", "usable"]), problems: z.array(z.enum(["cropped", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask"])), text: z.string() }).nullable().optional(),
+  qa: z.object({ ok: z.boolean(), failed: z.array(z.string()), tries: z.number().int() }).nullable().optional(),
+  /** (A7.5) the image this one replaced ("New image" keeps it, one level back) */
+  previous: z.object({ at: z.string(), look: z.string().nullable(), renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int() })) }).nullable().optional(),
 });
 
 export const ContentItemSchema = z.object({

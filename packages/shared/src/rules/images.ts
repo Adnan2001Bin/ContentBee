@@ -5,6 +5,7 @@
    and the pixel-check thresholds.
 
    The hard rule: the product's pixels are always the real photo (the cut-out). No model ever draws the product. */
+import type { StillDesign, PhotoTipsResult } from "./still-design";
 import { registry } from "../platforms/registry";
 import type { Format, PlatformId } from "../platforms/types";
 import { markets } from "../markets/registry";
@@ -26,7 +27,7 @@ export type ImageKind = "scene" | "framed" | "card";
  *  - `no_photo`: the product has no photo yet (a template card)
  *  - `edge_cut`: the cut-out touches the photo's edge (part of the product, or something held or worn, is cut off), so
  *    the photo is shown framed (A7 browser test) · `owner_framed`: the owner chose "Show this photo framed" */
-export type ImageFallback = "no_cutout" | "cutout_limit" | "cutout_failed" | "cap" | "scene_cap" | "scene_failed" | "check_failed" | "no_photo" | "edge_cut" | "owner_framed";
+export type ImageFallback = "no_cutout" | "cutout_limit" | "cutout_failed" | "cap" | "scene_cap" | "scene_failed" | "check_failed" | "no_photo" | "edge_cut" | "owner_framed" | "mask_poor";
 
 export type ImageRender = { ratio: string; mediaId: string; width: number; height: number; src?: string; thumb?: string };
 
@@ -57,6 +58,16 @@ export type PostImage = {
   /** (A7 browser test) The post's earlier scenes, newest first (at most RECENT_SCENES.product), so "Another image"
    *  doesn't come back to one of them. */
   history?: string[];
+  /** (A7.5) The full creative config (rules/still-design.ts StillDesign): a re-render keeps it, "New image" picks
+   *  another direction. Absent on cards and on images made before A7.5. */
+  design?: StillDesign;
+  /** (A7.5) The look shown, for the label and the rotation. */
+  look?: { id: string; name: string; why: string[] };
+  /** (A7.5) Friendly photo tips (never blocking) and the QA summary. */
+  tips?: PhotoTipsResult | null;
+  qa?: { ok: boolean; failed: string[]; tries: number } | null;
+  /** (A7.5) The image this one replaced: kept (its renders stay) one level back, so the owner can go back to it. */
+  previous?: { at: string; look: string | null; renders: ImageRender[] } | null;
 };
 
 /* ---------- sizes from the registry ---------- */
@@ -237,6 +248,8 @@ export type SceneMood = "calm" | "warm" | "fresh" | "bold";
 
 /** What the scene should be. Built by code from the workspace and the post; no country, platform or language names. */
 export type SceneBrief = {
+  /** (A7.5) The look's environment for the production background (rules/still-design.ts stillScenePrompt). */
+  style?: string;
   /** The business category (an onboarding starter id: "fashion", "food", …). */
   category: string;
   season: Season | null;
@@ -398,6 +411,12 @@ export function scenePrompt(b: SceneBrief): string {
   const surface = CATEGORY_SURFACES[b.category] ?? "a simple studio table top and a seamless backdrop";
   const light = b.season ? SEASON_LIGHT[b.season] : "soft, even studio light";
   const colours = b.colors.filter((c) => hex(c)).slice(0, 2);
+  if (b.style) return [
+    `An empty product photography background. ${b.style}`,
+    "The stand or surface in the lower middle is completely empty: a product will be placed there later; leave it clear and in sharp focus.",
+    colours.length ? `Use a colour palette that goes with ${colours.join(" and ")} without being loud.` : "Use a gentle, harmonious colour palette.",
+    "Photorealistic, depth of field on the far background, no products, no people, no hands, no text, no letters, no logos, no watermarks.",
+  ].join(" ");
   return [
     `An empty product photography background: ${surface}, ${MOOD_WORDS[b.mood]}, lit by ${light} from the upper left.`,
     "The lower middle of the frame is an empty, flat surface where an item will be placed later; leave it completely clear.",
@@ -417,6 +436,7 @@ const FALLBACK_TEXT: Record<Exclude<ImageFallback, "cap" | "scene_cap">, string>
   no_photo: "This product has no photo yet, so this is a template card. Add a photo for a product image.",
   edge_cut: "Part of your product reaches the photo's edge, so it's shown framed. If the cut-out looks right, choose it on the product's page.",
   owner_framed: "You chose to show this photo framed (on the product's page).",
+  mask_poor: "The cut-out's outline wasn't clean enough, so your whole photo is shown on the set instead.",
 };
 
 /** Whose budget is used up, as the A2 cap messages say it: today's or this month's for the workspace, or ContentBee's

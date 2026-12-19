@@ -22,6 +22,7 @@ import { safePageFetcher, type PageFetcher } from "./web";
 import type { ImageEngine } from "./images";
 import type { VideoEngine } from "./videos";
 import { fakeStoryboardAnswer } from "./agents/storyboard";
+import { fakeAnalysisAnswer, VisionAnalysis } from "./providers/analysis";
 
 export type AiRuntime = Runner & {
   db: Db;
@@ -48,7 +49,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {
@@ -85,7 +86,8 @@ export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): A
     search: deps.search ?? null,
     researchMaxSearches: deps.researchMaxSearches ?? 3,
     checkPage: deps.checkPage !== undefined ? deps.checkPage : safePageFetcher({ maxText: CHECK_PAGE_TEXT }),
-    images: deps.images ?? null,
+    // (A7.5) PRODUCT_ANALYSIS=vision: the product analysis reads material and finish with this runtime's model (metered)
+    images: deps.images ? (deps.images.analysisMode === "vision" && !deps.images.analysis ? { ...deps.images, analysis: new VisionAnalysis({ provider, meter }) } : deps.images) : null,
     videos: deps.videos ?? null,
   };
 }

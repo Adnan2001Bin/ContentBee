@@ -20,7 +20,10 @@ export type AiTask =
   | "video.storyboard"
   /** (A8) One video render (the renderer's licence per render + render time at the CPU price). */
   | "video.render"
-  | "learn.lessons";
+  | "learn.lessons"
+  /** (A7.5) The product's material and finish read from its photo (ProductAnalysisProvider "vision"): only what code
+   *  can't measure, with visual evidence; everything measurable is code's. */
+  | "image.analyze";
 
 /** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
 export type ModelRole = "writer" | "fast";
