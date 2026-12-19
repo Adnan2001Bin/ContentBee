@@ -511,7 +511,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {vid && slide === 0 ? <Badge tone={vid.check.status === "fail" ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.check.status === "fail" ? "Reel video: the product check failed" : "Reel video"}</Badge>
               : media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
-              : product && <Badge tone="ok"><ShieldCheck aria-hidden />Product untouched</Badge>}
+              : product && <Badge tone="ok"><ShieldCheck aria-hidden />Same product</Badge>}
           </div>
           {slides > 1 && (
             <div className="flex gap-2" role="group" aria-label="Slides">

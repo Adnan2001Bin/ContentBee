@@ -98,7 +98,7 @@ export type LanguageFacts = {
   /** (A7.5) The photo suitability tip for images (interface text): `good` when nothing is off; otherwise
    *  `visibleBut` ("{issues}" = the problems joined by `and`) or `lead` when the product is hard to see, then one
    *  piece of advice per problem. Keys: rules/still-design.ts TipKey. */
-  imageTips?: { good: string; visibleBut: string; lead: string; and: string; issues: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask", string>; advice: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask", string> };
+  imageTips?: { good: string; visibleBut: string; lead: string; and: string; issues: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask" | "extra", string>; advice: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask" | "extra", string> };
 };
 
 /** How customers can order (A8 fix): what a call to action may point to. */
@@ -113,8 +113,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       visibleBut: "Your product is clearly visible, but {issues}.",
       lead: "{issues}.",
       and: " and ",
-      issues: { small: "the product is small in the photo", low_res: "the photo is small", blurry: "the photo is a little soft", dark: "the photo is quite dark", bright: "parts of the product are washed out", uneven: "the lighting is uneven", cluttered: "there is a lot around the product", cropped: "part of the product is cut off at the edge", mask: "its outline is hard to separate from the background" },
-      advice: { small: "A closer photo will look sharper.", low_res: "A larger photo will look sharper.", blurry: "A sharper photo may give a better result.", dark: "A brighter photo may give a better result.", bright: "Softer light may give a better result.", uneven: "A brighter, evenly lit photo may give a better result.", cluttered: "A plain background helps the product stand out.", cropped: "A photo with the whole product in it works best.", mask: "A plain background behind the product helps." },
+      issues: { small: "the product is small in the photo", low_res: "the photo is small", blurry: "the photo is a little soft", dark: "the photo is quite dark", bright: "parts of the product are washed out", uneven: "the lighting is uneven", cluttered: "there is a lot around the product", cropped: "part of the product is cut off at the edge", mask: "its outline is hard to separate from the background", extra: "the cut-out also holds things around the product" },
+      advice: { small: "A closer photo will look sharper.", low_res: "A larger photo will look sharper.", blurry: "A sharper photo may give a better result.", dark: "A brighter photo may give a better result.", bright: "Softer light may give a better result.", uneven: "A brighter, evenly lit photo may give a better result.", cluttered: "A plain background helps the product stand out.", cropped: "A photo with the whole product in it works best.", mask: "A plain background behind the product helps.", extra: "A photo with only the product in it works best." },
     },
     offers: ["sale", "on sale", "discount", "discounted", "free", "freebie", "deal", "deals", "bogo", "buy one get one", "clearance", "promo", "promo code", "coupon", "voucher", "limited stock", "limited time", "limited offer", "only today", "today only", "while stocks last", "half price", "special price", "cheapest", "free shipping", "free delivery", "price drop", "markdown"],
     notOffers: ["free size", "feel free", "free to", "hands-free", "stress-free", "worry-free", "carefree", "free time", "free spirit"],
@@ -167,8 +167,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       visibleBut: "Tu producto se ve con claridad, pero {issues}.",
       lead: "{issues}.",
       and: " y ",
-      issues: { small: "el producto sale pequeño en la foto", low_res: "la foto es pequeña", blurry: "la foto está un poco desenfocada", dark: "la foto está bastante oscura", bright: "partes del producto están quemadas", uneven: "la luz no es uniforme", cluttered: "hay muchas cosas alrededor del producto", cropped: "una parte del producto queda cortada en el borde", mask: "su contorno se separa mal del fondo" },
-      advice: { small: "Una foto más cercana se verá más nítida.", low_res: "Una foto más grande se verá más nítida.", blurry: "Una foto más nítida puede dar mejor resultado.", dark: "Una foto más luminosa puede dar mejor resultado.", bright: "Una luz más suave puede dar mejor resultado.", uneven: "Una foto más luminosa y con luz uniforme puede dar mejor resultado.", cluttered: "Un fondo liso ayuda a destacar el producto.", cropped: "Lo mejor es una foto con el producto entero.", mask: "Un fondo liso detrás del producto ayuda." },
+      issues: { small: "el producto sale pequeño en la foto", low_res: "la foto es pequeña", blurry: "la foto está un poco desenfocada", dark: "la foto está bastante oscura", bright: "partes del producto están quemadas", uneven: "la luz no es uniforme", cluttered: "hay muchas cosas alrededor del producto", cropped: "una parte del producto queda cortada en el borde", mask: "su contorno se separa mal del fondo", extra: "el recorte incluye también cosas alrededor del producto" },
+      advice: { small: "Una foto más cercana se verá más nítida.", low_res: "Una foto más grande se verá más nítida.", blurry: "Una foto más nítida puede dar mejor resultado.", dark: "Una foto más luminosa puede dar mejor resultado.", bright: "Una luz más suave puede dar mejor resultado.", uneven: "Una foto más luminosa y con luz uniforme puede dar mejor resultado.", cluttered: "Un fondo liso ayuda a destacar el producto.", cropped: "Lo mejor es una foto con el producto entero.", mask: "Un fondo liso detrás del producto ayuda.", extra: "Lo mejor es una foto solo con el producto." },
     },
     offers: ["oferta", "ofertas", "rebaja", "rebajas", "rebajado", "descuento", "descuentos", "gratis", "promoción", "promocion", "liquidación", "2x1", "cupón", "cupon", "envío gratis", "últimas unidades", "solo hoy", "tiempo limitado", "precio especial", "mitad de precio"],
     notOffers: [],
@@ -398,8 +398,8 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       visibleBut: "আপনার পণ্যটি পরিষ্কার দেখা যাচ্ছে, তবে {issues}।",
       lead: "{issues}।",
       and: " এবং ",
-      issues: { small: "ছবিতে পণ্যটি ছোট", low_res: "ছবিটি ছোট", blurry: "ছবিটি একটু ঝাপসা", dark: "ছবিটি বেশ অন্ধকার", bright: "পণ্যের কিছু অংশ বেশি উজ্জ্বল", uneven: "আলো সমান নয়", cluttered: "পণ্যের চারপাশে অনেক কিছু আছে", cropped: "পণ্যের একটি অংশ কিনারায় কেটে গেছে", mask: "পটভূমি থেকে এর রেখা আলাদা করা কঠিন" },
-      advice: { small: "আরও কাছ থেকে তোলা ছবি বেশি স্পষ্ট হবে।", low_res: "বড় ছবি বেশি স্পষ্ট হবে।", blurry: "আরও স্পষ্ট ছবি ভালো ফল দিতে পারে।", dark: "আরও উজ্জ্বল ছবি ভালো ফল দিতে পারে।", bright: "নরম আলো ভালো ফল দিতে পারে।", uneven: "উজ্জ্বল ও সমান আলোর ছবি ভালো ফল দিতে পারে।", cluttered: "সাদামাটা পটভূমি পণ্যকে আলাদা করে তোলে।", cropped: "পুরো পণ্যসহ ছবি সবচেয়ে ভালো।", mask: "পণ্যের পেছনে সাদামাটা পটভূমি সাহায্য করে।" },
+      issues: { small: "ছবিতে পণ্যটি ছোট", low_res: "ছবিটি ছোট", blurry: "ছবিটি একটু ঝাপসা", dark: "ছবিটি বেশ অন্ধকার", bright: "পণ্যের কিছু অংশ বেশি উজ্জ্বল", uneven: "আলো সমান নয়", cluttered: "পণ্যের চারপাশে অনেক কিছু আছে", cropped: "পণ্যের একটি অংশ কিনারায় কেটে গেছে", mask: "পটভূমি থেকে এর রেখা আলাদা করা কঠিন", extra: "কাট-আউটে পণ্যের আশেপাশের জিনিসও এসেছে" },
+      advice: { small: "আরও কাছ থেকে তোলা ছবি বেশি স্পষ্ট হবে।", low_res: "বড় ছবি বেশি স্পষ্ট হবে।", blurry: "আরও স্পষ্ট ছবি ভালো ফল দিতে পারে।", dark: "আরও উজ্জ্বল ছবি ভালো ফল দিতে পারে।", bright: "নরম আলো ভালো ফল দিতে পারে।", uneven: "উজ্জ্বল ও সমান আলোর ছবি ভালো ফল দিতে পারে।", cluttered: "সাদামাটা পটভূমি পণ্যকে আলাদা করে তোলে।", cropped: "পুরো পণ্যসহ ছবি সবচেয়ে ভালো।", mask: "পণ্যের পেছনে সাদামাটা পটভূমি সাহায্য করে।", extra: "শুধু পণ্যটির একটি ছবি সবচেয়ে ভালো কাজ করে।" },
     },
     offers: ["ডিসকাউন্ট", "অফার", "ফ্রি", "বিনামূল্যে", "সেল", "কুপন", "সীমিত সময়", "শুধু আজ", "বিশেষ মূল্য", "ফ্রি ডেলিভারি"],
     notOffers: [],

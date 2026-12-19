@@ -17,7 +17,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import { contrastRatio, exposureGain, hexToRgb, LOOKS, readableInk, rgbToHsl, labelColours, luminance, type Gain, type LookFamily, type LookType, type Palette, type PhotoView, type ProductLookFacts, type Rgb } from "@contentbee/shared/rules/looks";
 import { fitInBox, type Box, type ImageCheck } from "@contentbee/shared/rules/images";
 import type { PhotoMeasures, MaskQuality, RenderReport, StillLayout, StillParams, StillSet, SceneStats, Surface } from "@contentbee/shared/rules/still-design";
-import { MIN_TYPE, overlapsBox } from "@contentbee/shared/rules/still-design";
+import { MIN_HEADLINE, MIN_TYPE, overlapsBox, SAME_PRODUCT, sameProductVerdict } from "@contentbee/shared/rules/still-design";
 import { checkProduct, fitScene, footprint, type Composed, type Raw } from "./compose";
 import { applyGain, backStats, boxLightness, ellipse, productFacts, photoQuality, rawRgba, reflectionLayer, rng, sameSolid, silhouette, trimToAlpha } from "./looks";
 import type { PhotoQuality } from "@contentbee/shared/rules/look-params";
@@ -59,6 +59,13 @@ export type ProductMeasure = {
   /** The product's box in the photo (shares) and its orientation. */
   box: { x: number; y: number; w: number; h: number };
   orientation: "upright" | "wide" | "square";
+  /** (A7.5 fix 1) The photo's backdrop lightness (mean luminance outside the cut-out, 0–1): clear glass shows it. */
+  backdrop: number;
+  /** The backdrop's mean colour (clear glass shows it: its see-through area is found by it). */
+  backdropRgb: Rgb;
+  /** (A7.5 fix 1) The cut-out holds a second large part apart from the main one (a stand, a stool): its share of the
+   *  main part (0 when one piece). */
+  secondPart: number;
 };
 
 /** Everything code can measure on the photo and its cut-out (same size). `edgeHit`: the cut-out touches the photo's
@@ -69,6 +76,17 @@ export async function measureProduct(photo: Buffer, cutout: Buffer, o: { edgeHit
   const meta = await sharp(photo).metadata();
   const { data, info } = await sharp(cutout).ensureAlpha().resize({ width: 600, height: 600, fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
   const w = info.width, h = info.height, c = info.channels;
+  // the backdrop: the photo's own pixels where the cut-out is empty
+  const ph = await sharp(photo).removeAlpha().resize(w, h, { fit: "fill" }).raw().toBuffer();
+  let bl = 0, bn = 0, br = 0, bg = 0, bb = 0;
+  const solid = new Uint8Array(w * h);
+  for (let k = 0; k < w * h; k++) {
+    if (data[k * c + 3] >= 128) solid[k] = 1;
+    if (data[k * c + 3] > 12) continue;
+    bl += (0.2126 * ph[k * 3] + 0.7152 * ph[k * 3 + 1] + 0.0722 * ph[k * 3 + 2]) / 255; bn++;
+    br += ph[k * 3]; bg += ph[k * 3 + 1]; bb += ph[k * 3 + 2];
+  }
+  const parts = components(solid, w, h);
   let n = 0, ls = 0, lq = 0, rs = 0, bs = 0, x0 = w, y0 = h, x1 = -1, y1 = -1, left = 0, leftN = 0, right = 0, rightN = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * c;
@@ -112,7 +130,86 @@ export async function measureProduct(photo: Buffer, cutout: Buffer, o: { edgeHit
     temperature: warmth > 0.06 ? "warm" : warmth < -0.04 ? "cool" : "neutral",
     resolution, box,
     orientation: aspect >= 1.15 ? "upright" : aspect <= 0.87 ? "wide" : "square",
+    backdrop: r3(bn ? bl / bn : 0.5),
+    backdropRgb: bn ? [Math.round(br / bn), Math.round(bg / bn), Math.round(bb / bn)] : [128, 128, 128],
+    secondPart: r3(parts.length > 1 && parts[0] ? parts[1] / parts[0] : 0),
   };
+}
+
+/** (A7.5 fix 1) The cut-out on neutral grey (a JPEG for the vision check "is this only the product?"). */
+export async function cutoutPreview(cutout: Buffer): Promise<Buffer> {
+  return sharp(cutout).ensureAlpha().resize({ width: 768, height: 768, fit: "inside" }).flatten({ background: "#8a8a8a" }).jpeg({ quality: 85 }).toBuffer();
+}
+
+/** (A7.5 fix 1) The luminance step across the product's outline on a finished plate: for each of 24 sectors around the
+ *  product, the mean just inside the outline against the mean just outside; the median sector. A white product on a
+ *  white set reads ~0; a product that stands out reads 0.1 or more. */
+/** A glow around the product (a halo that reads as a cut-out edge): the mean luminance of the thin ring just outside
+ *  the outline minus that of a ring a little further out (0 when the ring isn't brighter). */
+export async function outlineGlow(plate: Buffer, alpha: Raw, at: Box): Promise<number> {
+  const meta = await sharp(plate).metadata();
+  const W = meta.width!, H = meta.height!;
+  const pad = Math.max(8, Math.round(Math.min(at.w, at.h) * 0.08));
+  const box = { x: Math.max(0, at.x - pad), y: Math.max(0, at.y - pad), w: 0, h: 0 };
+  box.w = Math.min(W, at.x + at.w + pad) - box.x; box.h = Math.min(H, at.y + at.h + pad) - box.y;
+  const m = Buffer.alloc(box.w * box.h);
+  for (let y = 0; y < alpha.height; y++) for (let x = 0; x < alpha.width; x++) {
+    const X = at.x + x - box.x, Y = at.y + y - box.y;
+    if (X >= 0 && Y >= 0 && X < box.w && Y < box.h && alpha.data[y * alpha.width + x] > 127) m[Y * box.w + X] = 255;
+  }
+  const r = Math.max(2, Math.min(at.w, at.h) * 0.012);
+  const near = await sharp(m, { raw: { width: box.w, height: box.h, channels: 1 } }).blur(r).extractChannel(0).raw().toBuffer();
+  const far = await sharp(m, { raw: { width: box.w, height: box.h, channels: 1 } }).blur(r * 4).extractChannel(0).raw().toBuffer();
+  const px = await sharp(plate).extract({ left: box.x, top: box.y, width: box.w, height: box.h }).removeAlpha().raw().toBuffer();
+  // per sector around the product (a halo runs all the way round; a lit plinth top or a lamp behind it is local): the
+  // median of the sectors' near-minus-far step
+  const SECT = 24;
+  const acc = Array.from({ length: SECT }, () => [0, 0, 0, 0]);
+  const cx = at.x + at.w / 2 - box.x, cy = at.y + at.h / 2 - box.y;
+  for (let i = 0; i < box.w * box.h; i++) {
+    if (m[i]) continue;
+    const x = i % box.w, y = (i - x) / box.w;
+    const k = Math.min(SECT - 1, Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * SECT));
+    const l = (0.2126 * px[i * 3] + 0.7152 * px[i * 3 + 1] + 0.0722 * px[i * 3 + 2]) / 255;
+    if (near[i] > 40) { acc[k][0] += l; acc[k][1]++; } else if (far[i] > 8 && far[i] < 60) { acc[k][2] += l; acc[k][3]++; }
+  }
+  const steps = acc.filter((v) => v[1] > 5 && v[3] > 5).map((v) => v[0] / v[1] - v[2] / v[3]).sort((p, q) => p - q);
+  return steps.length >= 8 ? r3(Math.max(0, steps[Math.floor(steps.length / 2)])) : 0;
+}
+
+export async function edgeSeparation(plate: Buffer, alpha: Raw, at: Box): Promise<number> {
+  const w = alpha.width, h = alpha.height;
+  const k = Math.max(3, Math.round(Math.min(w, h) * 0.015));
+  const pad = k * 3;
+  const pw = w + pad * 2, phh = h + pad * 2;
+  const A = new Uint8Array(pw * phh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) A[(y + pad) * pw + x + pad] = alpha.data[y * w + x];
+  const blur = await sharp(Buffer.from(A), { raw: { width: pw, height: phh, channels: 1 } }).blur(k).extractChannel(0).raw().toBuffer();
+  const meta = await sharp(plate).metadata();
+  const W = meta.width!, H = meta.height!;
+  const left = at.x - pad, top = at.y - pad;
+  const ex = { left: Math.max(0, left), top: Math.max(0, top) };
+  const ew = Math.min(W, left + pw) - ex.left, eh = Math.min(H, top + phh) - ex.top;
+  if (ew <= 0 || eh <= 0) return 1;
+  const pix = await sharp(plate).removeAlpha().extract({ left: ex.left, top: ex.top, width: ew, height: eh }).raw().toBuffer();
+  const lum = (px: number, py: number) => { const X = px + left - ex.left, Y = py + top - ex.top; if (X < 0 || Y < 0 || X >= ew || Y >= eh) return -1; const i = (Y * ew + X) * 3; return (0.2126 * pix[i] + 0.7152 * pix[i + 1] + 0.0722 * pix[i + 2]) / 255; };
+  const cx = pw / 2, cy = phh / 2, SECT = 24;
+  const inS = new Float64Array(SECT), inN = new Float64Array(SECT), outS = new Float64Array(SECT), outN = new Float64Array(SECT);
+  for (let y = 0; y < phh; y += 2) for (let x = 0; x < pw; x += 2) {
+    const a = A[y * pw + x], b = blur[y * pw + x];
+    const inner = a >= 230 && b < 235;
+    const outer = a <= 10 && b > 20;
+    if (!inner && !outer) continue;
+    const l = lum(x, y);
+    if (l < 0) continue;
+    const sct = Math.min(SECT - 1, Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * SECT));
+    if (inner) { inS[sct] += l; inN[sct]++; } else { outS[sct] += l; outN[sct]++; }
+  }
+  const d: number[] = [];
+  for (let i = 0; i < SECT; i++) if (inN[i] >= 4 && outN[i] >= 4) d.push(Math.abs(inS[i] / inN[i] - outS[i] / outN[i]));
+  if (!d.length) return 1;
+  d.sort((a, b) => a - b);
+  return r3(d[Math.floor(d.length / 2)]);
 }
 
 function boundary(m: Uint8Array, w: number, h: number): number {
@@ -567,6 +664,11 @@ export type StillComposed = Composed & {
   report: RenderReport;
   gain: Gain;
   stage: number;
+  /** The layout as drawn (the product zone may have moved under the words' measured block). */
+  layout: StillLayout;
+  /** The product layer as composed (relit, RGBA at the placed box) and the see-through map used (clear glass). */
+  layer?: Raw;
+  seeThrough?: Uint8Array | null;
 };
 
 /** The product's cast shadow: its own silhouette thrown on the floor behind it, leaning away from the light (a point at
@@ -680,9 +782,20 @@ export async function composeStill(o: {
   ratio: string;
   /** "none": the product's pixels get no gain at all (a framed photo). */
   gain?: "auto" | "none";
+  /** Clear glass: the photo's backdrop colour (its see-through area shows the scene instead, tinted). */
+  glass?: { backdrop: Rgb } | null;
+  /** "exact": the rule before 2026-12-19 (one capped uniform gain, the photo's own pixels; kept for side-by-side
+   *  comparisons only). Default "same": recognisably the same product, relit to the scene. */
+  rule?: "same" | "exact";
+  /** A glossy product (the analysis's finish or material, or its measured shine): specular lift and sheen. */
+  glossy?: boolean;
 }): Promise<StillComposed> {
-  const { width: W, height: H, layout, params } = o;
+  const { width: W, height: H, params } = o;
   const S = Math.min(W, H);
+  // the words' real block first: a long name that wraps (or a price tag) takes more height than the plan's block, so
+  // the product zone starts under the words actually drawn (every format keeps the same design; the words never
+  // reach the product, so no format has to fall back)
+  const layout = o.words && o.layout.text ? await clearOfWords(o.layout, o.words, o.palette, params, o.family, W, H) : o.layout;
   const trimmed = await trimToAlpha(o.cutout);
   const meta = await sharp(trimmed).metadata();
   const placed = fitInBox(meta.width!, meta.height!, layout.product, 2.5);
@@ -716,8 +829,12 @@ export async function composeStill(o: {
     base = set.png;
   }
   const stage = await boxLightness(base, at);
-  const gain: Gain = o.gain === "none" ? [1, 1, 1] : exposureGain(o.facts ?? { lightness: 0.5 }, { lightness: stage, key: o.palette.key });
-  const product = applyGain(reference0, gain);
+  // the light match (same-product rule): a bounded exposure and white-balance move toward the stage, the key light's
+  // falloff across the product, the scene's light wrapping its outline; clear glass shows the scene through it
+  const exactRule = o.rule === "exact" || o.gain === "none";
+  const gain: Gain = o.gain === "none" ? [1, 1, 1] : o.rule === "exact" ? exposureGain(o.facts ?? { lightness: 0.5 }, { lightness: stage, key: o.palette.key }) : relightGain(o.facts?.lightness ?? 0.5, stage, o.palette.key, o.facts?.saturation ?? 0.5);
+  const seeThrough = o.glass && !exactRule ? seeThroughMap(reference0, o.glass.backdrop) : null;
+  const product = exactRule ? applyGain(reference0, gain) : await relight(reference0, { gain, base, at, lightX: params.lightX, seeThrough, W, H, saturation: o.facts?.saturation ?? 0.5, glossy: o.glossy ?? glossyOf(o.facts) });
 
   const layers: OverlayOptions[] = [];
   // reflection (glossy only), contact shadow, cast shadow, rim: each its own layer, all under the product
@@ -737,12 +854,17 @@ export async function composeStill(o: {
   let pl = 0, pn = 0;
   for (let i = 0; i < at.w * at.h; i += 3) { const a = reference0.data[i * 4 + 3] / 255; pl += a * luminance([reference0.data[i * 4], reference0.data[i * 4 + 1], reference0.data[i * 4 + 2]]); pn += a; }
   const productL = pn ? pl / pn : 0.5;
-  if (dark && !o.background) {
+  // (never on a dark product: on it the glow reads as a halo, a cut-out edge; its gloss and the key light separate it)
+  // (the same-product rule: no rim glow at all; it reads as a halo, a cut-out edge. The key light, the gloss and the
+  // contrast check separate the product)
+  if (dark && !o.background && exactRule) {
     const rim = LOOKS[o.family].variants[0].light.rim * params.light * Math.max(0.3, Math.min(1, 1 - (productL - stage) * 1.4));
     if (rim > 0.05) layers.push(await silhouette(alpha, W, H, at, Math.max(6, at.h * 0.025), o.palette.accent, Math.min(0.8, rim * 0.5)));
   }
   layers.push({ input: product.data, raw: { width: at.w, height: at.h, channels: 4 }, left: at.x, top: at.y });
   const plate = await sharp(base).composite(layers).removeAlpha().png().toBuffer();
+  const separation = await edgeSeparation(plate, alpha, at);
+  const glow = await outlineGlow(plate, alpha, at);
 
   // the words
   const words: RenderReport["words"] = [];
@@ -757,7 +879,7 @@ export async function composeStill(o: {
         try {
           return await drawWords(plate, layout, o.words!, o.palette, p2, o.family, at, W, H, alpha);
         } catch (e) {
-          if (k >= 4 || p2.headline * 0.88 < MIN_TYPE.headline) throw e;
+          if (k >= 4 || p2.headline * 0.88 * wordScale(layout.format) < MIN_HEADLINE) throw e;
           p2 = { ...p2, headline: p2.headline * 0.88 };
         }
       }
@@ -781,21 +903,53 @@ export async function composeStill(o: {
   const exact = sameSolid(finalRaw, product, at) === 0;
   const jpeg = await sharp(flat.data, { raw: { width: W, height: H, channels: 3 } }).jpeg(ENCODE).toBuffer();
   const composed: Composed = { jpeg, width: W, height: H, product: at, reference: product, exact, overlays: { boxes: words.map((w) => w.box), minContrast: words.length ? Math.min(...words.filter((w) => w.role !== "logo").map((w) => w.contrast), 99) : null } };
-  const check = await checkProduct(composed);
+  // the same-product check on what was drawn (the caller runs it again on its own)
+  const check = exactRule ? await checkProduct(composed) : await checkStill(jpeg, { cutout: o.cutout, placed: at, layer: product, glass: o.glass ?? null });
   const report: RenderReport = {
     ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
     words, lightX, castDx: Math.round(cast.dx), reflection, surface,
-    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe,
+    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow,
   };
-  return { ...composed, report, gain, stage: r3(stage) };
+  return { ...composed, report, gain, stage: r3(stage), layout, layer: product, seeThrough };
 }
+
+/** The layout with the product zone moved under (or above) the words' measured block when they need more room than
+ *  planned (the zone keeps at least a fifth of the frame; else the layout stays and the caller's retry shrinks words). */
+async function clearOfWords(layout: StillLayout, w: StillWords, P: Palette, params: StillParams, family: LookFamily, W: number, H: number): Promise<StillLayout> {
+  const blank = await sharp({ create: { width: W, height: H, channels: 3, background: { r: 128, g: 128, b: 128 } } }).png().toBuffer();
+  let drawn: { words: RenderReport["words"] };
+  try {
+    drawn = await drawWords(blank, layout, w, P, params, family, { x: -10, y: -10, w: 0, h: 0 }, W, H);
+  } catch {
+    return layout;
+  }
+  const boxes = drawn.words.filter((x) => x.role !== "logo").map((x) => x.box);
+  if (!boxes.length) return layout;
+  const gap = Math.round(H * 0.03);
+  const z = layout.product;
+  const hits = boxes.filter((b) => overlapsBox({ x: b.x - gap, y: b.y - gap, w: b.w + gap * 2, h: b.h + gap * 2 }, z));
+  if (!hits.length) return layout;
+  const above = hits.every((b) => b.y + b.h / 2 < z.y + z.h / 2);
+  if (above) {
+    const y = Math.max(...hits.map((b) => b.y + b.h)) + gap;
+    const h = z.y + z.h - y;
+    if (h < H * 0.2) return layout;
+    return { ...layout, product: { ...z, y, h } };
+  }
+  const bottom = Math.min(...hits.map((b) => b.y)) - gap;
+  const h = bottom - z.y;
+  if (h < H * 0.2) return layout;
+  return { ...layout, product: { ...z, h }, groundY: Math.min(layout.groundY, bottom) };
+}
+
+const wordScale = (f: StillLayout["format"]) => (f === "tall" ? 1.3 : f === "wide" ? 1.08 : 1);
 
 /** The words in the look's type. The block's ink is chosen on the frame's own pixels behind it (4.5:1); when no ink
  *  reaches it, a feathered scrim (no box, no rounded corners) with the least opacity that does. */
 async function drawWords(plate: Buffer, layout: StillLayout, w: StillWords, P: Palette, params: StillParams, family: LookFamily, product: Box, W: number, H: number, minScrim = 0): Promise<{ png: Buffer; words: RenderReport["words"] }> {
   const S0 = Math.min(W, H);
   // a story-like frame is seen bigger on the phone: its words a little larger; a wide one a little too
-  const S = S0 * (layout.format === "tall" ? 1.4 : layout.format === "wide" ? 1.08 : 1);
+  const S = S0 * wordScale(layout.format);
   const out: RenderReport["words"] = [];
   const layers: OverlayOptions[] = [];
   const t = w.type;
@@ -816,7 +970,8 @@ async function drawWords(plate: Buffer, layout: StillLayout, w: StillWords, P: P
   if (minScrim > (scrim?.alpha ?? 0)) scrim = { colour: luminance(hexToRgb(headInk.ink)) > 0.4 ? "#000000" : "#ffffff", alpha: minScrim };
   if (box && head) {
     const font = useBundled(head) ? w.fonts.display : null;
-    const minCap = 0.026 * S;
+    // never below the minimum name size (a share of the frame's short side): a long name wraps instead
+    const minCap = MIN_HEADLINE * S0;
     if (font) {
       const fit = await fitHeadline(head, font, Math.max(minCap, params.headline * S), minCap, box.w, { tracking: t.tracking, align: pangoAlign });
       // a metal fill only where its darker end still reads (else the solid ink)
@@ -926,32 +1081,604 @@ async function metalFill(img: { png: Buffer; width: number; height: number }, li
   return { ...img, png };
 }
 
-/** The framed fallback in the look: the owner's whole photo as a print with a white border, standing on the look's set
- *  (its shadows follow the set's light), with the words. The photo's pixels are untouched. */
-/** The owner's whole photo as a print: a thin white border, fully opaque (the framed fallback's "product"). */
+/** The owner's whole photo, opaque (its facts are measured on it when there is no usable cut-out). */
 export async function framedPrint(photo: Buffer): Promise<Buffer> {
-  const meta = await sharp(photo).metadata();
-  const border = Math.round(Math.max(meta.width!, meta.height!) * 0.035);
-  return sharp(photo).extend({ top: border, bottom: border, left: border, right: border, background: "#fbfaf7" }).removeAlpha().ensureAlpha().png().toBuffer();
+  return sharp(photo).removeAlpha().ensureAlpha().png().toBuffer();
 }
 
-export async function composeStillFramed(o: Omit<Parameters<typeof composeStill>[0], "cutout"> & { photo: Buffer }): Promise<StillComposed> {
-  const print = await framedPrint(o.photo);
-  // a photo gets no gain at all: its pixels stay exactly the owner's
-  return composeStill({ ...o, cutout: print, facts: null, gain: "none" });
+/** (A7.5 fix 1) The full-photo design: when the cut-out can't be trusted (a rough outline, an outline cut by the
+ *  photo's edge, a cut-out that holds more than the product), the owner's whole photo fills the frame under a clean
+ *  band in the look's colour that carries the words. The photo is cropped around the product (never through it) and
+ *  graded with one uniform, capped gain toward the look; its pixels are otherwise the owner's (checked like a cut-out).
+ *  No card, no stand: a designed post, not a slideshow. */
+export async function composeStillFullBleed(o: {
+  width: number; height: number; family: LookFamily; palette: Palette; params: StillParams; layout: StillLayout; seed: number;
+  photo: Buffer; words: StillWords | null; ratio: string;
+  /** The product's box in the photo (shares), when known: the crop keeps it whole. */
+  focus?: { x: number; y: number; w: number; h: number } | null;
+  /** (A7.5) A close-up: the crop zooms into the product's centre, keeping this share of its box on each side
+   *  (rules/presentation.ts CLOSEUP_KEEP), so it stays recognisable. */
+  closeup?: number | null;
+}): Promise<StillComposed & { source: Buffer }> {
+  const { width: W, height: H, layout } = o;
+  const format = layout.format;
+  const dark = LOOKS[o.family].tone === "dark";
+  const P = o.palette;
+  const safe = layout.safe;
+  const hasWords = !!(o.words && (o.words.headline || o.words.price));
+  const side = Math.round(W * safe.side);
+  const logoSize = Math.round(Math.min(W, H) * 0.065);
+  const top = format === "tall" ? Math.round(H * safe.top) : Math.round(H * 0.04);
+  // the band: a top band (the words where every format's scene design has them), a left column in a wide frame; its
+  // height fits the words actually drawn (measured first), so the photo gets the rest
+  const maxShare = !hasWords && !o.words?.logo ? 0 : format === "tall" ? safe.top + 0.2 : format === "portrait" ? 0.28 : format === "square" ? 0.26 : 0.38;
+  const wordsBoxFor = (bandH: number, bandW: number): Box | null => !hasWords ? null : format === "wide"
+    ? { x: side, y: Math.round(H * 0.1), w: bandW - side * 2, h: Math.round(H * 0.8) }
+    : { x: side + logoSize + Math.round(W * 0.02), y: top, w: W - 2 * (side + logoSize + Math.round(W * 0.02)), h: bandH - top - Math.round(H * 0.02) };
+  const logoBox: Box | null = o.words?.logo ? (format === "wide" ? { x: side, y: Math.round(H * 0.04), w: logoSize, h: logoSize } : { x: side, y: top, w: logoSize, h: logoSize }) : null;
+  let bandH = format === "wide" ? H : Math.round(H * maxShare);
+  const bandW = format === "wide" ? Math.round(W * maxShare) : W;
+  let params = o.params;
+  if (format !== "wide" && maxShare > 0) {
+    // measure the words in the largest band (a long name gets smaller down to the minimum, then wraps)
+    const blank = await sharp({ create: { width: W, height: H, channels: 3, background: { r: 128, g: 128, b: 128 } } }).png().toBuffer();
+    const wb = wordsBoxFor(bandH, bandW);
+    let bottom = (logoBox ? logoBox.y + logoBox.h : top);
+    for (let k = 0; wb && o.words; k++) {
+      const d = await drawWords(blank, { ...layout, text: wb, textAlign: "centre", logo: logoBox, product: { x: -10, y: -10, w: 0, h: 0 } }, o.words, P, params, o.family, { x: -10, y: -10, w: 0, h: 0 }, W, H).catch(() => null);
+      const b = d ? Math.max(...d.words.filter((x) => x.role !== "logo").map((x) => x.box.y + x.box.h), 0) : Infinity;
+      if (b <= bandH - Math.round(H * 0.025) || k >= 4 || params.headline * 0.88 * wordScale(format) < MIN_HEADLINE) { bottom = Math.max(bottom, Number.isFinite(b) ? b : bandH); break; }
+      params = { ...params, headline: params.headline * 0.88 };
+    }
+    bandH = Math.min(bandH, bottom + Math.round(H * (format === "tall" ? 0.03 : 0.04)));
+  }
+  const band: Box = format === "wide" ? { x: 0, y: 0, w: bandW, h: H } : { x: 0, y: 0, w: W, h: bandH };
+  const region: Box = format === "wide" ? { x: band.w, y: 0, w: W - band.w, h: H } : { x: 0, y: band.h, w: W, h: H - band.h };
+  // the crop: cover the region, centred on the product; widened (never cutting into the product beyond its outer
+  // few percent, which is mostly air in its box) when cover would cut it
+  const meta = await sharp(o.photo).metadata();
+  const pw = meta.width!, ph = meta.height!;
+  const f = o.focus && o.focus.w > 0 && o.focus.h > 0 ? o.focus : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+  const need = { w: Math.min(pw, f.w * pw * 0.94), h: Math.min(ph, f.h * ph * 0.94) };
+  let cw = Math.min(pw, ph * (region.w / region.h)), ch = cw * (region.h / region.w);
+  if (o.closeup) {
+    // the close-up: the crop's shorter side is the product's matching side × keep (a zoom into its centre); it
+    // still shows that share of the product both ways
+    const keep = clamp(o.closeup, 0.4, 1);
+    const kw = f.w * pw * keep, kh = f.h * ph * keep;
+    cw = Math.max(kw, kh * (region.w / region.h));
+    ch = cw * (region.h / region.w);
+    if (cw > pw || ch > ph) { const k = Math.min(pw / cw, ph / ch); cw *= k; ch *= k; }
+  } else if (cw < need.w || ch < need.h) { const k = Math.max(need.w / cw, need.h / ch); cw *= k; ch *= k; }
+  const fx = (f.x + f.w / 2) * pw, fy = (f.y + f.h / 2) * ph;
+  const cropX = Math.round(clamp(fx - cw / 2, 0, Math.max(0, pw - cw))), cropY = Math.round(clamp(fy - ch / 2, 0, Math.max(0, ph - ch)));
+  const crop = { left: cropX, top: cropY, width: Math.max(1, Math.round(Math.min(cw, pw - cropX))), height: Math.max(1, Math.round(Math.min(ch, ph - cropY))) };
+  const source = await sharp(o.photo).removeAlpha().extract(crop).ensureAlpha().png().toBuffer();
+  // placed: the crop scaled to fill the region (it fills it unless the product needed a wider crop: then it's centred)
+  const scale = Math.min(region.w / crop.width, region.h / crop.height);
+  const pwPx = Math.round(crop.width * scale), phPx = Math.round(crop.height * scale);
+  const placed: Box = { x: region.x + Math.round((region.w - pwPx) / 2), y: format === "wide" ? region.y + Math.round((region.h - phPx) / 2) : region.y, w: pwPx, h: phPx };
+  const ref0 = await rawRgba(await sharp(source).resize(placed.w, placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer());
+  // the grade: one uniform gain toward the look (a dark look a little deeper, a light one a little brighter, the key
+  // light's white balance), capped like a cut-out's
+  let ls = 0, ln = 0;
+  for (let i = 0; i < ref0.width * ref0.height; i += 7) { ls += luminance([ref0.data[i * 4], ref0.data[i * 4 + 1], ref0.data[i * 4 + 2]]); ln++; }
+  const lp = ln ? ls / ln : 0.5;
+  const gain = exposureGain({ lightness: lp }, { lightness: clamp(lp + (dark ? -0.16 : 0.1), 0, 1), key: P.key });
+  const product = applyGain(ref0, gain);
+  const bandColour = dark ? P.wall[1] : P.wall[0];
+  const bgc = rgbObj(bandColour);
+  const layers: OverlayOptions[] = [{ input: product.data, raw: { width: placed.w, height: placed.h, channels: 4 }, left: placed.x, top: placed.y }];
+  // a thin accent rule where the band meets the photo
+  const rule = Math.max(2, Math.round(Math.min(W, H) * 0.004));
+  if (maxShare > 0) layers.push(format === "wide" ? { input: { create: { width: rule, height: H, channels: 4, background: { ...rgbObj(P.accent), alpha: 1 } } }, left: band.w - rule, top: 0 } : { input: { create: { width: W, height: rule, channels: 4, background: { ...rgbObj(P.accent), alpha: 1 } } }, left: 0, top: band.h - rule });
+  const plate = await sharp({ create: { width: W, height: H, channels: 3, background: bgc } }).composite(layers).png().toBuffer();
+  // the words in the band (centred under the platform's top bar in a tall frame), the logo in its corner
+  const wordsBox = wordsBoxFor(band.h, band.w);
+  const wl: StillLayout = { ...layout, product: placed, groundY: placed.y + placed.h, text: wordsBox, textAlign: format === "wide" ? "left" : "centre", logo: logoBox };
+  let words: RenderReport["words"] = [];
+  let final: Buffer = plate;
+  if (o.words && (wordsBox || logoBox)) {
+    const d = await drawWords(plate, wl, wordsBox ? o.words : { ...o.words, headline: null, price: null }, P, params, o.family, placed, W, H);
+    words = d.words; final = d.png;
+  }
+  const flat = await sharp(final).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const finalRaw: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
+  const exact = sameSolid(finalRaw, product, placed) === 0;
+  const jpeg = await sharp(flat.data, { raw: { width: W, height: H, channels: 3 } }).jpeg(ENCODE).toBuffer();
+  const composed: Composed = { jpeg, width: W, height: H, product: placed, reference: product, exact, overlays: { boxes: words.map((w) => w.box), minContrast: words.length ? Math.min(...words.filter((w) => w.role !== "logo").map((w) => w.contrast), 99) : null } };
+  const check = await checkProduct(composed);
+  const report: RenderReport = {
+    ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: placed, check, gain,
+    words, lightX: null, castDx: null, reflection: 0, surface: null, fullBleed: true, edgeSeparation: null,
+    productLightness: r3(lp), stageLightness: r3(luminance(hexToRgb(bandColour))), safe,
+  };
+  return { ...composed, report, gain, stage: r3(luminance(hexToRgb(bandColour))), source, layout: wl, layer: product, seeThrough: null };
+}
+
+/** (A7.5) The flat lay: seen from straight above, the look's surface fills the frame (no wall, no horizon); the
+ *  owner's cut-out lies on it, relit like on a set, with a soft drop shadow away from the key light; a few props lie
+ *  around it, never under the product or the words. Words and checks as on a set. */
+export async function composeFlatLay(o: {
+  width: number; height: number; family: LookFamily; set: StillSet; palette: Palette; params: StillParams; layout: StillLayout; seed: number;
+  cutout: Buffer; facts?: ProductLookFacts | null; words: StillWords | null; ratio: string;
+  glass?: { backdrop: Rgb } | null;
+  glossy?: boolean;
+}): Promise<StillComposed> {
+  const { width: W, height: H, params, palette: P } = o;
+  const S = Math.min(W, H);
+  const dark = LOOKS[o.family].tone === "dark";
+  const layout = o.words && o.layout.text ? await clearOfWords(o.layout, o.words, P, params, o.family, W, H) : o.layout;
+  const trimmed = await trimToAlpha(o.cutout);
+  const meta = await sharp(trimmed).metadata();
+  // the product centred in the room under the words (a flat lay has no ground line)
+  const top = layout.text && layout.format !== "wide" ? layout.text.y + layout.text.h + Math.round(H * 0.03) : Math.round(H * 0.07);
+  const left = layout.text && layout.format === "wide" ? layout.text.x + layout.text.w + Math.round(W * 0.03) : Math.round(W * 0.07);
+  const room: Box = { x: left, y: top, w: W - left - Math.round(W * 0.07), h: H - top - Math.round(H * 0.07) };
+  const zone: Box = { x: room.x + Math.round(room.w * 0.06), y: room.y + Math.round(room.h * 0.04), w: Math.round(room.w * 0.88), h: Math.round(room.h * 0.92) };
+  const at = fitInBox(meta.width!, meta.height!, zone, 2.5);
+  const reference0 = await rawRgba(await sharp(trimmed).resize(at.w, at.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer());
+  const alpha: Raw = { data: Buffer.alloc(at.w * at.h), width: at.w, height: at.h, channels: 1 };
+  for (let i = 0; i < at.w * at.h; i++) alpha.data[i] = reference0.data[i * 4 + 3];
+  const lightLeft = params.lightX < 0.5;
+  const r = rng(o.seed + 17);
+  // the surface: the look's floor colours, lit from the key light's corner, its texture, a soft vignette
+  const defs: string[] = [];
+  defs.push(`<filter id="grainf" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${o.seed % 997}"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer></filter>`);
+  defs.push(`<linearGradient id="fl" x1="${lightLeft ? 0 : 1}" y1="0" x2="${lightLeft ? 1 : 0}" y2="1"><stop offset="0" stop-color="${P.floor[1]}"/><stop offset="1" stop-color="${P.floor[0]}"/></linearGradient>`);
+  defs.push(`<radialGradient id="key" cx="${lightLeft ? 0.15 : 0.85}" cy="0.05" r="0.9"><stop offset="0" stop-color="#ffffff" stop-opacity="${dark ? 0.1 : 0.22}"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>`);
+  defs.push(`<radialGradient id="vig" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${dark ? 0.35 : 0.12}"/></radialGradient>`);
+  defs.push(blurDef("pb", S * 0.006));
+  const tex = surfaceTexture(o.set.surface, o.seed, P, dark, defs, W, H, 0);
+  // props lying around the product, clear of it and of the words
+  const taken: Box[] = [{ x: at.x - S * 0.03, y: at.y - S * 0.03, w: at.w + S * 0.06, h: at.h + S * 0.06 }];
+  if (layout.text) taken.push(layout.text);
+  if (layout.logo) taken.push(layout.logo);
+  const free = (b: Box) => b.x >= 0 && b.y >= 0 && b.x + b.w <= W && b.y + b.h <= H && !taken.some((t) => overlapsBox(t, b));
+  const spots = [[0.1, 0.9], [0.9, 0.9], [0.9, 0.12], [0.1, 0.12], [0.9, 0.5], [0.1, 0.5]].map(([x, y]) => ({ x: x * W, y: y * H }));
+  const props: string[] = [];
+  const sh = (d: string) => `<g transform="translate(${f1((lightLeft ? 1 : -1) * S * 0.01)} ${f1(S * 0.012)})" opacity="${dark ? 0.55 : 0.3}" filter="url(#pb)">${d.replace(/fill="[^"]*"/g, 'fill="#000"').replace(/stroke="[^"]*"/g, 'stroke="#000"')}</g>${d}`;
+  let k = 0;
+  for (const prop of o.set.props) {
+    for (; k < spots.length; k++) {
+      const c = spots[k];
+      const rad = S * (0.04 + r() * 0.03);
+      const box = { x: c.x - rad * 1.6, y: c.y - rad * 1.6, w: rad * 3.2, h: rad * 3.2 };
+      if (!free(box)) continue;
+      taken.push(box);
+      const col = dark ? P.accent : mix(P.accent2, "#ffffff", 0.15);
+      let d = "";
+      if (prop === "sphere" || prop === "cylinder") {
+        defs.push(`<radialGradient id="ps${k}" cx="${lightLeft ? 0.35 : 0.65}" cy="0.35" r="0.75"><stop offset="0" stop-color="${shadeHex(col, 0.35)}"/><stop offset="1" stop-color="${shadeHex(col, -0.3)}"/></radialGradient>`);
+        d = `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(rad)}" fill="url(#ps${k})"/>` + (prop === "cylinder" ? `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(rad * 0.7)}" fill="none" stroke="${shadeHex(col, -0.2)}" stroke-width="${f1(S * 0.003)}"/>` : "");
+      } else if (prop === "cube") {
+        d = `<rect x="${f1(c.x - rad)}" y="${f1(c.y - rad)}" width="${f1(rad * 2)}" height="${f1(rad * 2)}" rx="${f1(rad * 0.08)}" fill="${shadeHex(col, -0.05)}" transform="rotate(${f1(r() * 50 - 25)} ${f1(c.x)} ${f1(c.y)})"/>`;
+      } else if (prop === "sprig" || prop === "leaf") {
+        const leaves: string[] = [];
+        const ang = r() * 360;
+        for (let j = 0; j < 7; j++) {
+          const t = j / 6, x = c.x + Math.cos((ang * Math.PI) / 180) * rad * (t * 2 - 1), y = c.y + Math.sin((ang * Math.PI) / 180) * rad * (t * 2 - 1);
+          leaves.push(`<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(rad * 0.18)}" ry="${f1(rad * 0.42)}" transform="rotate(${f1(ang + (j % 2 ? 50 : -50))} ${f1(x)} ${f1(y)})" fill="${prop === "leaf" ? mix("#4f7a4a", "#ffffff", r() * 0.2) : mix(dark ? P.accent : "#b48a64", "#ffffff", r() * 0.3)}"/>`);
+        }
+        d = leaves.join("");
+      } else if (prop === "stones") {
+        d = [0, 1, 2].map((j) => `<ellipse cx="${f1(c.x + (j - 1) * rad * 0.9)}" cy="${f1(c.y + (j % 2) * rad * 0.4)}" rx="${f1(rad * (0.5 - j * 0.08))}" ry="${f1(rad * (0.36 - j * 0.05))}" fill="${mix(dark ? "#555049" : "#b9b2a6", "#ffffff", j * 0.12)}"/>`).join("");
+      } else if (prop === "sparkle") {
+        d = [0, 1, 2, 3, 4].map(() => { const x = c.x + (r() - 0.5) * rad * 2.4, y = c.y + (r() - 0.5) * rad * 2.4, z = S * (0.004 + r() * 0.006); return `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(z)}" fill="${P.accent}"/>`; }).join("");
+      } else if (prop === "ribbon") {
+        d = `<path d="M${f1(c.x - rad * 1.4)} ${f1(c.y)} C ${f1(c.x - rad * 0.4)} ${f1(c.y - rad)} ${f1(c.x + rad * 0.4)} ${f1(c.y + rad)} ${f1(c.x + rad * 1.4)} ${f1(c.y)}" stroke="${P.accent}" stroke-width="${f1(S * 0.012)}" fill="none" stroke-linecap="round"/>`;
+      }
+      if (d) props.push(sh(d));
+      k++;
+      break;
+    }
+  }
+  const svg = `${svgOpen(W, H)}<defs>${defs.join("")}</defs><rect width="${W}" height="${H}" fill="url(#fl)"/>${tex}<rect width="${W}" height="${H}" fill="url(#key)"/>${props.join("")}<rect width="${W}" height="${H}" fill="url(#vig)"/></svg>`;
+  const base = await sharp(Buffer.from(svg)).png().toBuffer();
+  const stage = await boxLightness(base, at);
+  const gain = relightGain(o.facts?.lightness ?? 0.5, stage, P.key, o.facts?.saturation ?? 0.5);
+  const seeThrough = o.glass ? seeThroughMap(reference0, o.glass.backdrop) : null;
+  const product = await relight(reference0, { gain, base, at, lightX: params.lightX, seeThrough, W, H, saturation: o.facts?.saturation ?? 0.5, glossy: o.glossy ?? glossyOf(o.facts) });
+  // the drop shadow: the product's own outline, blurred, offset away from the key light; a tight one where it touches
+  const dropAt = { x: Math.round(at.x + (lightLeft ? 1 : -1) * S * 0.014), y: Math.round(at.y + S * 0.018) };
+  const layers: OverlayOptions[] = [
+    await silhouette(alpha, W, H, dropAt, Math.max(4, S * 0.016), "#000000", dark ? 0.6 : 0.34),
+    await silhouette(alpha, W, H, { x: at.x, y: at.y + Math.round(S * 0.003) }, Math.max(2, S * 0.004), "#000000", dark ? 0.45 : 0.22),
+    { input: product.data, raw: { width: at.w, height: at.h, channels: 4 }, left: at.x, top: at.y },
+  ];
+  const plate = await sharp(base).composite(layers).removeAlpha().png().toBuffer();
+  const separation = await edgeSeparation(plate, alpha, at);
+  const glow = await outlineGlow(plate, alpha, at);
+  const words: RenderReport["words"] = [];
+  let final: Buffer = plate;
+  if (o.words && (layout.text || layout.logo)) {
+    let drawn = await drawWords(plate, layout, layout.text ? o.words : { ...o.words, headline: null, price: null }, P, params, o.family, at, W, H);
+    for (const a of [0.45, 0.7, 0.85]) {
+      if (drawn.words.every((x) => x.role === "logo" || x.contrast === 0 || x.contrast >= 4.5)) break;
+      drawn = await drawWords(plate, layout, o.words, P, params, o.family, at, W, H, a);
+    }
+    final = await sharp(drawn.png).composite([{ input: product.data, raw: { width: at.w, height: at.h, channels: 4 }, left: at.x, top: at.y }]).png().toBuffer();
+    words.push(...drawn.words);
+  }
+  const flat = await sharp(final).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const finalRaw: Raw = { data: flat.data, width: flat.info.width, height: flat.info.height, channels: flat.info.channels };
+  const jpeg = await sharp(flat.data, { raw: { width: W, height: H, channels: 3 } }).jpeg(ENCODE).toBuffer();
+  const composed: Composed = { jpeg, width: W, height: H, product: at, reference: product, exact: sameSolid(finalRaw, product, at) === 0, overlays: { boxes: words.map((w) => w.box), minContrast: words.length ? Math.min(...words.filter((w) => w.role !== "logo").map((w) => w.contrast), 99) : null } };
+  const check = await checkStill(jpeg, { cutout: o.cutout, placed: at, layer: product, glass: o.glass ?? null });
+  let pl = 0, pn = 0;
+  for (let i = 0; i < at.w * at.h; i += 3) { const a = reference0.data[i * 4 + 3] / 255; pl += a * luminance([reference0.data[i * 4], reference0.data[i * 4 + 1], reference0.data[i * 4 + 2]]); pn += a; }
+  const flatLayout: StillLayout = { ...layout, product: at, groundY: at.y + at.h };
+  const report: RenderReport = {
+    ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
+    words, lightX: params.lightX, castDx: Math.round(dropAt.x - at.x), reflection: 0, surface: o.set.surface,
+    productLightness: r3(pn ? pl / pn : 0.5), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow,
+  };
+  return { ...composed, report, gain, stage: r3(stage), layout: flatLayout, layer: product, seeThrough };
 }
 
 /* =====================================================================================
    4. The independent product check
    ===================================================================================== */
 
-/** The product's pixels in a finished still against the owner's cut-out, re-derived here (trimmed, resized to the
- *  placed box, the uniform gain applied): a swapped, warped or recoloured product fails; the allowed gain passes. */
-export async function checkStill(jpeg: Buffer, o: { cutout: Buffer; placed: Box; gain: Gain | null }): Promise<ImageCheck> {
+/** "Recognisably the same product" (rules/still-design.ts SAME_PRODUCT; owner decision 2026-12-19), checked apart from
+ *  the composer: the frame must show the product layer where it is opaque (nothing drawn over it); the layer's
+ *  silhouette must match the owner's cut-out at the placed size (IoU) without stretching; its dominant colours may move
+ *  only a little (ΔE, lightness at half weight); its edge structure (logo, label, text, pattern) must correlate, as a
+ *  whole and in every detailed tile. Light, shading, highlights and a clear product's see-through area may change. */
+export async function checkStill(jpeg: Buffer, o: { cutout: Buffer; placed: Box; layer: Raw; glass?: { backdrop: Rgb } | null }): Promise<ImageCheck> {
   const trimmed = await trimToAlpha(o.cutout);
+  const meta = await sharp(trimmed).metadata();
   const ref = await rawRgba(await sharp(trimmed).resize(o.placed.w, o.placed.h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer());
-  const expected = applyGain(ref, o.gain);
-  return checkProduct({ jpeg, product: o.placed, reference: expected, exact: true });
+  const L = o.layer;
+  const aspect = r3(Math.abs((o.placed.h / o.placed.w) / (meta.height! / meta.width!) - 1));
+  const shownCheck = await checkProduct({ jpeg, product: o.placed, reference: L, exact: true });
+  if (L.width !== ref.width || L.height !== ref.height) {
+    const same = { iou: 0, aspect, deltaE: [], structure: 0, tile: 0, shown: shownCheck.status !== "fail" };
+    return { ...shownCheck, status: "fail", note: "The product layer doesn't match the placed size.", same };
+  }
+  const w = ref.width, h = ref.height, n = w * h;
+  // silhouette
+  let inter = 0, uni = 0;
+  for (let i = 0; i < n; i++) { const a = ref.data[i * 4 + 3] > 127, b = L.data[i * 4 + 3] > 127; if (a && b) inter++; if (a || b) uni++; }
+  const iou = uni ? inter / uni : 0;
+  // the opaque product apart from a clear product's see-through area
+  const see = o.glass ? seeThroughMap(ref, o.glass.backdrop) : null;
+  const solid = new Uint8Array(n);
+  let solidN = 0;
+  for (let i = 0; i < n; i++) if (ref.data[i * 4 + 3] >= 250 && L.data[i * 4 + 3] >= 250 && (!see || see[i] < 64)) { solid[i] = 1; solidN++; }
+  // the product's inside, away from the outline (where the scene's light may wrap it)
+  const inner = await erode(solid, w, h, Math.max(2, Math.round(Math.min(w, h) * 0.02)));
+  let innerN = 0;
+  for (let i = 0; i < n; i++) innerN += inner[i];
+  const body = innerN >= 200 ? inner : solid;
+  // a halo: the outline band brighter (against the band just inside it) than in the owner's photo, a glow that reads
+  // as a cut-out edge
+  const inner2 = await erode(inner, w, h, Math.max(2, Math.round(Math.min(w, h) * 0.02)));
+  const lumAt = (r: Raw, i: number) => (0.2126 * r.data[i * 4] + 0.7152 * r.data[i * 4 + 1] + 0.0722 * r.data[i * 4 + 2]) / 255;
+  let ra = 0, rb = 0, rn = 0, ia = 0, ib = 0, inn = 0;
+  for (let i = 0; i < n; i++) {
+    if (solid[i] && !inner[i]) { ra += lumAt(ref, i); rb += lumAt(L, i); rn++; }
+    else if (inner[i] && !inner2[i]) { ia += lumAt(ref, i); ib += lumAt(L, i); inn++; }
+  }
+  // (clear glass: its outline is the glass's own thin wall, its inside mostly see-through: the label line below judges it)
+  const halo = !see && rn > 50 && inn > 50 ? r3(Math.max(0, (rb / rn - ib / inn) - (ra / rn - ia / inn))) : 0;
+  // clear glass: a bright line around what stays (a label, a cap) where the see-through area meets it: the band just
+  // outside the see-through area lighter than both the glass beside it and the part further in, beyond the photo's own
+  let labelHalo = 0;
+  if (see) {
+    const bin = Buffer.alloc(n);
+    for (let i = 0; i < n; i++) bin[i] = see[i] >= 128 && ref.data[i * 4 + 3] >= 250 ? 255 : 0;
+    const r1 = Math.max(1.5, Math.min(w, h) * 0.008);
+    const near = await sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(r1).extractChannel(0).raw().toBuffer();
+    const mid = await sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(r1 * 4).extractChannel(0).raw().toBuffer();
+    const acc = { R: [0, 0, 0], I: [0, 0, 0], O: [0, 0, 0] } as Record<"R" | "I" | "O", number[]>;
+    for (let i = 0; i < n; i++) {
+      if (ref.data[i * 4 + 3] < 250) continue;
+      const g = bin[i] ? (near[i] < 235 ? "O" : null) : near[i] > 25 ? "R" : mid[i] > 10 ? "I" : null;
+      if (!g) continue;
+      acc[g][0] += lumAt(ref, i); acc[g][1] += lumAt(L, i); acc[g][2]++;
+    }
+    if (acc.R[2] > 30 && acc.I[2] > 30 && acc.O[2] > 30) {
+      const m = (g: "R" | "I" | "O", k: 0 | 1) => acc[g][k] / acc[g][2];
+      const lineB = m("R", 1) - Math.max(m("I", 1), m("O", 1)), lineA = m("R", 0) - Math.max(m("I", 0), m("O", 0));
+      labelHalo = r3(Math.max(0, lineB - Math.max(0, lineA)));
+    }
+  }
+  // dominant colours (k-means in Lab on the original) and how far each moved
+  const step = Math.max(1, Math.floor((innerN >= 200 ? innerN : solidN) / 20000));
+  const idx: number[] = [];
+  for (let i = 0, c = 0; i < n; i++) if (body[i] && c++ % step === 0) idx.push(i);
+  const labA = idx.map((i) => toLab(ref.data[i * 4], ref.data[i * 4 + 1], ref.data[i * 4 + 2]));
+  const labB = idx.map((i) => toLab(L.data[i * 4], L.data[i * 4 + 1], L.data[i * 4 + 2]));
+  const K = Math.min(4, labA.length);
+  const sorted = labA.map((x, k) => [x[0], k] as const).sort((p, q) => p[0] - q[0]);
+  let cent = Array.from({ length: K }, (_, k) => labA[sorted[Math.floor(((k + 0.5) / K) * sorted.length)][1]].slice() as number[]);
+  const assign = new Int32Array(labA.length);
+  for (let it = 0; it < 8; it++) {
+    for (let j = 0; j < labA.length; j++) { let best = 0, bd = Infinity; for (let k = 0; k < K; k++) { const d = (labA[j][0] - cent[k][0]) ** 2 + (labA[j][1] - cent[k][1]) ** 2 + (labA[j][2] - cent[k][2]) ** 2; if (d < bd) { bd = d; best = k; } } assign[j] = best; }
+    cent = cent.map((c, k) => { let s0 = 0, s1 = 0, s2 = 0, m = 0; for (let j = 0; j < labA.length; j++) if (assign[j] === k) { s0 += labA[j][0]; s1 += labA[j][1]; s2 += labA[j][2]; m++; } return m ? [s0 / m, s1 / m, s2 / m] : c; });
+  }
+  const deltaE: number[] = [];
+  const deltaAB: number[] = [];
+  for (let k = 0; k < K; k++) {
+    let m = 0; const a = [0, 0, 0], b = [0, 0, 0];
+    for (let j = 0; j < labA.length; j++) if (assign[j] === k) { m++; for (let c = 0; c < 3; c++) { a[c] += labA[j][c]; b[c] += labB[j][c]; } }
+    if (m < labA.length * SAME_PRODUCT.dominantShare) continue;
+    deltaE.push(Math.round(Math.sqrt(((a[0] - b[0]) / m / 2) ** 2 + ((a[1] - b[1]) / m) ** 2 + ((a[2] - b[2]) / m) ** 2) * 10) / 10);
+    deltaAB.push(Math.round(Math.sqrt(((a[1] - b[1]) / m) ** 2 + ((a[2] - b[2]) / m) ** 2) * 10) / 10);
+  }
+  // edge structure inside the product
+  const gA = sobel(ref, w, h), gB = sobel(L, w, h);
+  // normalised cross-correlation of the two gradient maps over the inner body within a rectangle (one pass: sums)
+  const ncc = (x0 = 0, x1 = w, y0 = 0, y1 = h) => {
+    let m = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0, i = y * w + x0; x < x1; x++, i++) {
+      if (inner[i] !== 1) continue;
+      const p = gA[i], q = gB[i];
+      m++; sa += p; sb += q; saa += p * p; sbb += q * q; sab += p * q;
+    }
+    if (m < 50) return { r: 1, m, energy: 0 };
+    const va = Math.max(0, saa - (sa * sa) / m), vb = Math.max(0, sbb - (sb * sb) / m), cov = sab - (sa * sb) / m;
+    return { r: va > 1e-9 && vb > 1e-9 ? cov / Math.sqrt(va * vb) : va <= 1e-9 && vb <= 1e-9 ? 1 : 0, m, energy: Math.sqrt(va / m) };
+  };
+  // a plain body with no detail of its own (energy below the tiles' bar) has no structure to lose: light and gloss may
+  // shade it freely
+  const whole0 = ncc();
+  const whole = whole0.energy < 6 ? { ...whole0, r: 1 } : whole0;
+  let tile = 1;
+  const T = 6;
+  for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
+    const x0 = Math.floor((tx * w) / T), x1 = Math.floor(((tx + 1) * w) / T), y0 = Math.floor((ty * h) / T), y1 = Math.floor(((ty + 1) * h) / T);
+    const r = ncc(x0, x1, y0, y1);
+    // only tiles with real detail (a label, a logo, a pattern) decide; flat glass or a plain body says nothing
+    if (r.m >= 150 && r.energy >= 6) tile = Math.min(tile, r.r);
+  }
+  const same = { iou: r3(iou), aspect, deltaE, deltaAB, halo, labelHalo, structure: r3(whole.r), tile: r3(tile), shown: shownCheck.status !== "fail" };
+  const v = sameProductVerdict(same);
+  return { status: v.ok ? "pass" : "fail", mean: shownCheck.mean, p99: shownCheck.p99, pixels: solidN, note: v.ok ? "Recognisably the same product." : v.failed.join("; "), same };
+}
+
+/* ---------- relight (same-product rule: light may change, the product may not) ---------- */
+
+/** The exposure and white balance toward the stage: about a third of the way in exposure, a quarter toward the key
+ *  light's colour (less for a colourless product), inside SAME_PRODUCT.relight. */
+export function relightGain(productL: number, stageL: number, key: string, productSat = 0.5): Gain {
+  const [lo, hi] = SAME_PRODUCT.relight.exposure;
+  const e = clamp(1 + 0.3 * (stageL - productL), lo, hi);
+  const k = hexToRgb(key);
+  const km = (k[0] + k[1] + k[2]) / 3 || 1;
+  // the colour stays the photo's: a minimal white-balance move, none at all for a white, grey or black product (it
+  // would read as cream or blue)
+  const wb = productSat < 0.15 ? 0 : SAME_PRODUCT.relight.wb;
+  const g = k.map((c) => clamp(1 + 0.25 * (c / km - 1), 1 - wb, 1 + wb));
+  const gm = (g[0] + g[1] + g[2]) / 3;
+  return g.map((x) => Math.round(e * (x / gm) * 1000) / 1000) as Gain;
+}
+
+/** A clear product's see-through area: pixels close to the photo's backdrop colour, away from the outline (the edges,
+ *  the cap, the label and the highlights differ from the backdrop and stay). 0–255 per pixel. */
+export function seeThroughMap(ref: Raw, backdrop: Rgb): Uint8Array {
+  const w = ref.width, h = ref.height;
+  const out = new Uint8Array(w * h);
+  const band = Math.max(2, Math.round(Math.min(w, h) * 0.025));
+  // distance to the nearest transparent pixel along rows and columns (cheap, enough to keep the outline)
+  const edge = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (ref.data[i * 4 + 3] < 250) { edge[i] = 1; continue; }
+    for (let d = 1; d <= band && !edge[i]; d++) {
+      if (x - d < 0 || x + d >= w || y - d < 0 || y + d >= h) { edge[i] = 1; break; }
+      if (ref.data[(i - d) * 4 + 3] < 250 || ref.data[(i + d) * 4 + 3] < 250 || ref.data[(i - d * w) * 4 + 3] < 250 || ref.data[(i + d * w) * 4 + 3] < 250) edge[i] = 1;
+    }
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (edge[i]) continue;
+    const d = Math.hypot(ref.data[i * 4] - backdrop[0], ref.data[i * 4 + 1] - backdrop[1], ref.data[i * 4 + 2] - backdrop[2]);
+    // close to the backdrop only (a pale label or a cream cap differs from it and stays); the relight widens it by a
+    // pixel or so into the anti-aliased rim around a label, so no bright line of the old backdrop stays there
+    if (d < 34) out[i] = Math.round(255 * Math.min(1, (34 - d) / 18));
+  }
+  return out;
+}
+
+/** The cut-out's soft outline pixels carry the photo's old backdrop (a light fringe that reads as a halo on a dark
+ *  set): their colour becomes the nearest solid colour of the product (alpha kept). */
+async function defringe(ref: Raw, rim = true): Promise<Raw> {
+  const w = ref.width, h = ref.height, n = w * h;
+  // the solid outline band (a cut-out whose mask kept a line of the light backdrop): there, a pixel much lighter than
+  // the product just inside it is backdrop, not product (clear glass keeps its own bright rim: not done there)
+  const solidM = new Uint8Array(n);
+  for (let i = 0; i < n; i++) solidM[i] = ref.data[i * 4 + 3] >= 250 ? 1 : 0;
+  const k = Math.max(2, Math.round(Math.min(w, h) * 0.006));
+  const core = rim ? await erode(solidM, w, h, k) : solidM;
+  // the core's colour premultiplied, blurred as 3 plain channels, and its weight blurred alone (no alpha channel: the
+  // blur must not unpremultiply), so colour / weight = the nearest solid colour
+  const pre = Buffer.alloc(n * 3), wt = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) {
+    const solid = core[i] ? 1 : 0;
+    for (let c = 0; c < 3; c++) pre[i * 3 + c] = solid ? ref.data[i * 4 + c] : 0;
+    wt[i] = solid * 255;
+  }
+  const r = Math.max(2, k + Math.min(w, h) * 0.008);
+  const blc = await sharp(pre, { raw: { width: w, height: h, channels: 3 } }).blur(r).raw().toBuffer();
+  const blw = await sharp(wt, { raw: { width: w, height: h, channels: 1 } }).blur(r).extractChannel(0).raw().toBuffer();
+  const out = Buffer.from(ref.data);
+  const lum = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  for (let i = 0; i < n; i++) {
+    const a = ref.data[i * 4 + 3];
+    if (a === 0 || core[i]) continue;
+    const m = blw[i];
+    if (m < 1) continue;
+    const inner = [0, 1, 2].map((c) => clamp(Math.round((blc[i * 3 + c] * 255) / m), 0, 255));
+    // soft outline pixels always; solid band pixels only when clearly lighter than the product inside them
+    if (a >= 250 && lum(ref.data[i * 4], ref.data[i * 4 + 1], ref.data[i * 4 + 2]) - lum(inner[0], inner[1], inner[2]) < 0.15) continue;
+    for (let c = 0; c < 3; c++) out[i * 4 + c] = inner[c];
+  }
+  return { ...ref, data: out };
+}
+
+/** A glossy product (glass, metal, glaze, a polished case): its measured shine (near-white highlight pixels). */
+export const glossyOf = (f: ProductLookFacts | null | undefined) => !!f && f.shine >= 0.03;
+
+/** The product in the stage's light, its colour kept (owner, 2026-12-19: "maintain the colour"): the bounded exposure,
+ *  the key light across it (brighter on the key side, darker on the shadow side, the base a little darker), on a
+ *  glossy product a stronger specular lift and a sheen band on the key side; all of these are one factor on all three
+ *  channels (lightness only: hue and chroma stay). A minimal white balance and a gentle light wrap at the outline
+ *  (none on a colourless product); a clear product's see-through area shows the scene behind it (blurred, tinted by
+ *  the glass, keeping the photo's own highlights). */
+async function relight(ref0: Raw, o: { gain: Gain; base: Buffer; at: Box; lightX: number; seeThrough: Uint8Array | null; W: number; H: number; saturation?: number; glossy?: boolean }): Promise<Raw> {
+  const { at } = o;
+  const ref = await defringe(ref0, !o.seeThrough);
+  const w = ref.width, h = ref.height;
+  const ex = { left: clamp(at.x, 0, o.W - 1), top: clamp(at.y, 0, o.H - 1) };
+  const ew = Math.min(o.W - ex.left, w), eh = Math.min(o.H - ex.top, h);
+  // the scene behind glass, softened (its stripes still read through, as in real glass) and, toward the thick base,
+  // much softer (heavy glass smears it: no wavy step edges there)
+  const sigma = Math.max(2, Math.min(w, h) * 0.03);
+  const behind = ew > 0 && eh > 0
+    ? (await sharp(o.base).removeAlpha().extract({ left: ex.left, top: ex.top, width: ew, height: eh }).resize(w, h, { fit: "fill" }).blur(sigma).raw().toBuffer())
+    : null;
+  const behindThick = behind && o.seeThrough ? await sharp(behind, { raw: { width: w, height: h, channels: 3 } }).blur(Math.max(4, Math.min(w, h) * 0.08)).raw().toBuffer() : null;
+  // the alpha's inner falloff: 0 at the outline → 1 inside (light wrap weight)
+  const alpha = Buffer.alloc(w * h);
+  for (let i = 0; i < w * h; i++) alpha[i] = ref.data[i * 4 + 3];
+  const soft = await sharp(alpha, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(1.2, Math.min(w, h) * 0.012)).extractChannel(0).raw().toBuffer();
+  const out = Buffer.from(ref.data);
+  const D = SAME_PRODUCT.relight.directional;
+  // the product's own mean lightness and its width per row (a curved body's sheen follows its outline)
+  let ml = 0, mn = 0;
+  const rowL = new Int32Array(h).fill(-1), rowR = new Int32Array(h).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = (y * w + x) * 4;
+    if (ref.data[k + 3] < 128) continue;
+    if (rowL[y] < 0) rowL[y] = x;
+    rowR[y] = x;
+    ml += (0.2126 * ref.data[k] + 0.7152 * ref.data[k + 1] + 0.0722 * ref.data[k + 2]) / 255; mn++;
+  }
+  const meanL = mn ? ml / mn : 0.5;
+  let topRow = 0;
+  while (topRow < h - 1 && rowL[topRow] < 0) topRow++;
+  const colourless = (o.saturation ?? 0.5) < 0.15;
+  // the light wrap: gentle, none on a colourless product, and none on a dark one (it would read as a glowing halo)
+  const wrap = colourless ? 0 : SAME_PRODUCT.relight.wrap * clamp((meanL - 0.25) / 0.35, 0, 1);
+  const spec = o.glossy ? SAME_PRODUCT.relight.specular : 0, sheen = o.glossy ? SAME_PRODUCT.relight.sheen : 0;
+  // the see-through map, smoothed (a hard, patchy threshold would show as blotches in the glass)
+  const seeSoft = o.seeThrough ? await sharp(Buffer.from(o.seeThrough), { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(1, Math.min(w, h) * 0.006)).extractChannel(0).raw().toBuffer() : null;
+  const leftLit = o.lightX < 0.5;
+  // the glass tint: the mean colour of its solid, non-see-through body (its liquid and its edges), mostly neutral
+  let tr = 0, tg = 0, tb = 0, tn = 0;
+  if (o.seeThrough) for (let i = 0; i < w * h; i++) if (ref.data[i * 4 + 3] >= 250 && o.seeThrough[i] < 32) { tr += ref.data[i * 4]; tg += ref.data[i * 4 + 1]; tb += ref.data[i * 4 + 2]; tn++; }
+  const tm = tn ? (tr + tg + tb) / (3 * tn) : 1;
+  const tint = tn ? [tr / tn / tm, tg / tn / tm, tb / tn / tm].map((x) => 0.88 + 0.12 * clamp(x, 0.6, 1.4)) : [1, 1, 1];
+  const shift = Math.round(w * 0.015) * (leftLit ? 1 : -1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, k = i * 4;
+    if (!ref.data[k + 3]) continue;
+    const s = leftLit ? 0.5 - x / w : x / w - 0.5;
+    // the key light across the product: the lit side up to +D/2, the far side down to −D/2; a little more light at the
+    // top, the base a little darker where it meets the ground
+    const m = 1 + D * s * 2 * 0.5 + 0.06 * (0.5 - y / h) - (y > h * 0.85 ? 0.08 * ((y - h * 0.85) / (h * 0.15)) : 0);
+    const wrapW = behind && wrap ? wrap * Math.max(0, 1 - soft[i] / 255) * 2 : 0;
+    // the glass's thick base refracts more and shows less of the scene (no busy texture at the bottom)
+    const see = seeSoft ? Math.max(o.seeThrough![i], seeSoft[i]) / 255 : 0;
+    const thick = y > h * 0.7 ? Math.min(1, (y - h * 0.7) / (h * 0.22)) : 0;
+    // exposure on the luminance with a highlight shoulder (a cream stays cream, never clips to white), the same factor
+    // on all three channels (hue kept), capped so no channel clips; white balance on top (bounded)
+    const r0 = ref.data[k], g0 = ref.data[k + 1], b0 = ref.data[k + 2];
+    const lum = (0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0) / 255;
+    const ge = ((o.gain[0] + o.gain[1] + o.gain[2]) / 3) * m;
+    let lum2 = ge >= 1 ? (lum * ge) / (1 + (ge - 1) * lum) : lum * ge;
+    let glossAdd = 0;
+    if (spec || sheen) {
+      // glossy: the photo's own highlights (brighter than the product's mean) lifted on the key side; a sheen band down
+      // the curved body on the key side (placed within each row's own width, so it follows the outline) and along the
+      // rim at the top; on a dark product the lift is a lightness added (it would not show as a factor)
+      const key = clamp(0.5 + s * 1.6, 0, 1);
+      const hl = clamp((lum - meanL - 0.04) / 0.3, 0, 1);
+      const rw = rowR[y] - rowL[y];
+      const xs = rw > 4 ? (leftLit ? (x - rowL[y]) / rw : (rowR[y] - x) / rw) : 0.5;
+      const band = Math.exp(-(((xs - 0.22) / 0.07) ** 2)) * (y < topRow + h * 0.1 ? 0.6 : 1) * (y > h * 0.9 ? 0.4 : 1);
+      // a broad, softer fill across the key half (the curved body turning toward the light)
+      const broad = Math.exp(-(((xs - 0.3) / 0.22) ** 2));
+      // (clear glass already shows its own rim in the photo: no added rim line)
+      const rim = o.seeThrough ? 0 : Math.exp(-(((y - topRow - h * 0.02) / (h * 0.018)) ** 2)) * clamp(0.3 + key, 0, 1);
+      // only near-neutral pixels take the lift (a highlight is the light's colour; lifting a coloured pixel by a factor
+      // would make it more saturated, another colour)
+      const mx = Math.max(r0, g0, b0), mnc = Math.min(r0, g0, b0);
+      // (measured as the absolute spread of the channels: a near-black pixel's noise isn't a colour)
+      const neutral = clamp(1.25 - (mx - mnc) / 48, 0, 1);
+      const lift = (spec * hl * key + sheen * band * key) * neutral;
+      // the sheen follows the photo's own shading (a facet darker than its neighbour stays darker)
+      const shade = clamp(0.45 + lum / (meanL * 2 + 0.01), 0.45, 1.8);
+      const add = shade * (meanL < 0.35
+        ? sheen * (3.2 * band + 0.7 * broad) * key + spec * rim * 0.7
+        : 0.12 * (sheen * band * key * 1.6 + spec * rim * 0.6));
+      lum2 *= 1 + lift;
+      // the added light is neutral grey (the light's own colour), only where the pixel itself is near-neutral
+      glossAdd = clamp(add * neutral * 255, 0, 110);
+    }
+    let f = Math.min(lum > 0.002 ? lum2 / lum : ge, 3);
+    // what a capped factor can't reach on a near-black colourless pixel: neutral grey added (no hue to change)
+    const grey = colourless && lum2 > lum * f ? clamp((lum2 - lum * f) * 255, 0, 120) : 0;
+    if (!Number.isFinite(f)) f = 1;
+    const gm = (o.gain[0] + o.gain[1] + o.gain[2]) / 3;
+    // the lightness move in Lab: L changes, a and b (hue and chroma, the colour itself) stay the photo's
+    const lab = toLab(r0, g0, b0);
+    const Y = ((lab[0] + 16) / 116) ** 3;
+    const lit = fromLab(116 * Math.cbrt(Math.min(1, Y * f ** 2.2)) - 16, lab[1], lab[2]);
+    for (let c = 0; c < 3; c++) {
+      let v = lit[c] * (o.gain[c] / gm);
+      if (behind) {
+        const j = (y * w + clamp(x + shift, 0, w - 1)) * 3 + c;
+        const bv = behindThick && thick > 0 ? behind[j] * (1 - thick) + behindThick[j] * thick : behind[j];
+        if (see > 0) {
+          // the scene through the glass, tinted and a little darker, keeping the photo's own deviation (a highlight,
+          // a reflection) from its flat backdrop
+          const through = bv * tint[c] * 0.9 + Math.max(0, ref.data[k + c] - 235) * 0.8;
+          v = v * (1 - see * 0.85) + through * see * 0.85;
+        }
+        if (wrapW > 0) v = v * (1 - Math.min(0.25, wrapW)) + behind[i * 3 + c] * Math.min(0.25, wrapW);
+      }
+      out[k + c] = clamp(Math.round(v + grey + glossAdd), 0, 255);
+    }
+  }
+  return { ...ref, data: out };
+}
+
+const toLin = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** sRGB (0–255) → CIE Lab (D65). */
+function toLab(r: number, g: number, b: number): [number, number, number] {
+  const R = toLin(r), G = toLin(g), B = toLin(b);
+  const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+}
+/** CIE Lab (D65) → sRGB (0–255, clipped per channel). */
+function fromLab(L: number, a: number, b: number): [number, number, number] {
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+  const inv = (t: number) => (t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787);
+  const X = inv(fx) * 0.95047, Y = inv(fy), Z = inv(fz) * 1.08883;
+  const lin = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
+  return lin.map((c) => { const v = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.max(0, c) ** (1 / 2.4) - 0.055; return clamp(v * 255, 0, 255); }) as [number, number, number];
+}
+/** Sobel gradient magnitude of the luminance (RGBA raw). */
+function sobel(r: Raw, w: number, h: number): Float32Array {
+  const l = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) l[i] = 0.2126 * r.data[i * 4] + 0.7152 * r.data[i * 4 + 1] + 0.0722 * r.data[i * 4 + 2];
+  const g = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = l[i - w + 1] + 2 * l[i + 1] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - 1] - l[i + w - 1];
+    const gy = l[i + w - 1] + 2 * l[i + w] + l[i + w + 1] - l[i - w - 1] - 2 * l[i - w] - l[i - w + 1];
+    g[i] = Math.hypot(gx, gy);
+  }
+  return g;
+}
+async function erode(m: Uint8Array, w: number, h: number, r: number): Promise<Uint8Array> {
+  const b = await sharp(Buffer.from(m.map((x) => x * 255)), { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(0.6, r / 2)).extractChannel(0).raw().toBuffer();
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) out[i] = m[i] && b[i] >= 250 ? 1 : 0;
+  return out;
 }
 
 /** An image's size. */

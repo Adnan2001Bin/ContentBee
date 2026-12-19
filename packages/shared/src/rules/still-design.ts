@@ -10,6 +10,7 @@
    owner's photo tips, the mask verdict, the deterministic QA and the saved creative config. No country, currency,
    language or platform is named here. */
 import { registry } from "../platforms/registry";
+import type { Presentation } from "./presentation";
 import type { PlatformId } from "../platforms/types";
 import { languageFacts } from "../markets/language-facts";
 import { STYLE_RULES, type PhotoQuality } from "./look-params";
@@ -60,7 +61,12 @@ export const STILL_SETS: Record<DrawnFamily, readonly StillSet[]> = {
 
 /** Every set (for tests and the samples). */
 export const ALL_STILL_SETS: StillSet[] = (Object.values(STILL_SETS) as (readonly StillSet[])[]).flatMap((x) => [...x]);
-export const stillSet = (id: string | null | undefined): StillSet | null => ALL_STILL_SETS.find((s) => s.id === id) ?? null;
+/** (A7.5) The flat-lay surface per family: seen from straight above, the surface fills the frame (no wall, no
+ *  horizon); the product lies on it with a soft drop shadow; props lie around it. */
+const FLAT_SURFACE: Record<DrawnFamily, Surface> = { luxe_dark: "stone", soft_pastel: "linen", fresh_daylight: "linen", bold_pop: "matte", warm_cosy: "wood", clean_minimal: "matte", street_urban: "concrete", festive: "glossy" };
+const FLAT_PROPS: Record<DrawnFamily, Prop[]> = { luxe_dark: ["sphere"], soft_pastel: ["sphere", "cylinder"], fresh_daylight: ["leaf", "sprig"], bold_pop: ["cube"], warm_cosy: ["sprig", "stones"], clean_minimal: [], street_urban: ["cube"], festive: ["sparkle", "ribbon"] };
+export const FLAT_SETS: Record<DrawnFamily, StillSet> = Object.fromEntries((Object.keys(FLAT_SURFACE) as DrawnFamily[]).map((f) => [f, S(`${f.split("_").map((x) => x[0]).join("")}-flat`, f, "floor", "plain", FLAT_SURFACE[f], "soft", FLAT_PROPS[f], { topView: true })])) as Record<DrawnFamily, StillSet>;
+export const stillSet = (id: string | null | undefined): StillSet | null => ALL_STILL_SETS.find((s) => s.id === id) ?? Object.values(FLAT_SETS).find((s) => s.id === id) ?? null;
 
 /** The sets of a family that suit the photo's angle: from straight above → a floor set (no stand); from a little above
  *  → no glossy floor (its reflection would show the wrong side). Never empty. */
@@ -106,15 +112,15 @@ export type StillRules = {
 };
 
 export const STILL_RULES: Record<DrawnFamily | "photo_scene", StillRules> = {
-  luxe_dark: { light: [0.9, 1.15], lightX: [0.25, 0.4], scale: [0.92, 1], align: ["centre", "right"], text: ["top"], headline: [0.028, 0.036], contact: [0.7, 0.85], cast: [0.9, 1.4], castOpacity: [0.3, 0.45], reflection: [0.18, 0.3] },
-  soft_pastel: { light: [0.9, 1.1], lightX: [0.3, 0.42], scale: [0.9, 1], align: ["centre", "right", "left"], text: ["top"], headline: [0.03, 0.04], contact: [0.45, 0.6], cast: [0.8, 1.3], castOpacity: [0.14, 0.24], reflection: [0.08, 0.14] },
-  fresh_daylight: { light: [0.95, 1.2], lightX: [0.15, 0.3], scale: [0.9, 1], align: ["right", "left", "centre"], text: ["top"], headline: [0.032, 0.044], contact: [0.5, 0.65], cast: [1.4, 2.2], castOpacity: [0.2, 0.32], reflection: [0, 0.06] },
+  luxe_dark: { light: [0.9, 1.15], lightX: [0.25, 0.4], scale: [0.92, 1], align: ["centre", "right"], text: ["top"], headline: [0.04, 0.048], contact: [0.7, 0.85], cast: [0.9, 1.4], castOpacity: [0.3, 0.45], reflection: [0.18, 0.3] },
+  soft_pastel: { light: [0.9, 1.1], lightX: [0.3, 0.42], scale: [0.9, 1], align: ["centre", "right", "left"], text: ["top"], headline: [0.04, 0.048], contact: [0.45, 0.6], cast: [0.8, 1.3], castOpacity: [0.14, 0.24], reflection: [0.08, 0.14] },
+  fresh_daylight: { light: [0.95, 1.2], lightX: [0.15, 0.3], scale: [0.9, 1], align: ["right", "left", "centre"], text: ["top"], headline: [0.04, 0.05], contact: [0.5, 0.65], cast: [1.4, 2.2], castOpacity: [0.2, 0.32], reflection: [0, 0.06] },
   bold_pop: { light: [0.95, 1.2], lightX: [0.25, 0.4], scale: [0.92, 1], align: ["centre", "left", "right"], text: ["top"], headline: [0.045, 0.06], contact: [0.55, 0.7], cast: [1.2, 1.8], castOpacity: [0.25, 0.38], reflection: [0, 0.06] },
-  warm_cosy: { light: [0.85, 1.1], lightX: [0.2, 0.35], scale: [0.9, 1], align: ["right", "centre"], text: ["top"], headline: [0.034, 0.044], contact: [0.6, 0.75], cast: [1, 1.6], castOpacity: [0.25, 0.4], reflection: [0, 0.05] },
-  clean_minimal: { light: [0.9, 1.1], lightX: [0.2, 0.35], scale: [0.92, 1], align: ["centre", "right"], text: ["top"], headline: [0.026, 0.034], contact: [0.5, 0.65], cast: [1.4, 2.2], castOpacity: [0.18, 0.3], reflection: [0.1, 0.2] },
+  warm_cosy: { light: [0.85, 1.1], lightX: [0.2, 0.35], scale: [0.9, 1], align: ["right", "centre"], text: ["top"], headline: [0.04, 0.05], contact: [0.6, 0.75], cast: [1, 1.6], castOpacity: [0.25, 0.4], reflection: [0, 0.05] },
+  clean_minimal: { light: [0.9, 1.1], lightX: [0.2, 0.35], scale: [0.92, 1], align: ["centre", "right"], text: ["top"], headline: [0.04, 0.046], contact: [0.5, 0.65], cast: [1.4, 2.2], castOpacity: [0.18, 0.3], reflection: [0.1, 0.2] },
   street_urban: { light: [0.95, 1.2], lightX: [0.6, 0.8], scale: [0.92, 1], align: ["left", "centre"], text: ["top"], headline: [0.045, 0.058], contact: [0.65, 0.8], cast: [1.2, 1.8], castOpacity: [0.3, 0.45], reflection: [0, 0.08] },
-  festive: { light: [0.95, 1.2], lightX: [0.3, 0.45], scale: [0.9, 1], align: ["centre"], text: ["top"], headline: [0.034, 0.044], contact: [0.65, 0.8], cast: [0.9, 1.3], castOpacity: [0.3, 0.42], reflection: [0.15, 0.26] },
-  photo_scene: { light: [1, 1], lightX: [0.3, 0.7], scale: [0.9, 1], align: ["centre", "right"], text: ["top"], headline: [0.032, 0.042], contact: [0.55, 0.7], cast: [0.8, 1.2], castOpacity: [0.15, 0.25], reflection: [0, 0] },
+  festive: { light: [0.95, 1.2], lightX: [0.3, 0.45], scale: [0.9, 1], align: ["centre"], text: ["top"], headline: [0.04, 0.05], contact: [0.65, 0.8], cast: [0.9, 1.3], castOpacity: [0.3, 0.42], reflection: [0.15, 0.26] },
+  photo_scene: { light: [1, 1], lightX: [0.3, 0.7], scale: [0.9, 1], align: ["centre", "right"], text: ["top"], headline: [0.04, 0.048], contact: [0.55, 0.7], cast: [0.8, 1.2], castOpacity: [0.15, 0.25], reflection: [0, 0] },
 };
 
 /** The values drawn for one image (inside its style's ranges), shared by every format of it. */
@@ -245,12 +251,12 @@ export type StillLayout = {
 /** Each format's own composition (product zone size and place, the words' block): shares of the frame. */
 const FORMAT_PLAN: Record<FormatClass, { productH: number; productW: number; ground: number; textH: number; textW: number }> = {
   // a story-like frame: product low-centre and large, words high, lots of air above them is the platform's bar
-  tall: { productH: 0.46, productW: 0.7, ground: 0.72, textH: 0.15, textW: 0.86 },
+  tall: { productH: 0.6, productW: 0.88, ground: 0.86, textH: 0.13, textW: 0.7 },
   // 4:5: the product big, the words in one corner block
-  portrait: { productH: 0.5, productW: 0.5, ground: 0.8, textH: 0.17, textW: 0.5 },
-  square: { productH: 0.52, productW: 0.46, ground: 0.82, textH: 0.18, textW: 0.46 },
+  portrait: { productH: 0.62, productW: 0.62, ground: 0.87, textH: 0.17, textW: 0.56 },
+  square: { productH: 0.6, productW: 0.56, ground: 0.88, textH: 0.18, textW: 0.46 },
   // wide: words in the left column, the product on the right
-  wide: { productH: 0.66, productW: 0.4, ground: 0.84, textH: 0.6, textW: 0.36 },
+  wide: { productH: 0.74, productW: 0.44, ground: 0.9, textH: 0.6, textW: 0.36 },
 };
 
 /** The layout for one format. The product never shares space with the words or the logo (the composer checks it on the
@@ -267,6 +273,8 @@ export function stillLayout(width: number, height: number, p: Pick<StillParams, 
   // product; a wide frame's in the left column
   let align: Align = p.align;
   if (format === "wide") align = "right";
+  // (A7.5 fix 1) a story-like frame is narrow: the product stands centred under the centred words, using the full width
+  if (format === "tall") align = "centre";
   let textPlace: TextPlace = p.text;
   if (format === "tall") textPlace = "top";
   const textAlign: Align = format === "tall" || (align === "centre" && format !== "wide") ? "centre" : align === "right" || format === "wide" ? "left" : "right";
@@ -281,10 +289,12 @@ export function stillLayout(width: number, height: number, p: Pick<StillParams, 
   // the logo: a small mark in the top row, never on the set (beside the words; above them when they are centred)
   let logo: Box | null = null;
   if (o.logo) {
-    if (text && textAlign === "centre") {
+    if (text && textAlign === "centre" && text.x < left + logoSize + Math.round(W * 0.02)) {
+      // words as wide as the frame: the logo above them
       logo = { x: Math.round((W - logoSize) / 2), y: top, w: logoSize, h: logoSize };
       text = { ...text, y: text.y + logoSize + Math.round(H * 0.018) };
-    } else if (text && textAlign === "left") logo = { x: right - logoSize, y: top, w: logoSize, h: logoSize };
+    } else if (text && textAlign === "centre") logo = { x: left, y: top, w: logoSize, h: logoSize };
+    else if (text && textAlign === "left") logo = { x: right - logoSize, y: top, w: logoSize, h: logoSize };
     else logo = { x: left, y: top, w: logoSize, h: logoSize };
   }
   // the product zone
@@ -296,7 +306,7 @@ export function stillLayout(width: number, height: number, p: Pick<StillParams, 
   // an upright product uses the height; a wide one the width (never wider than the plan allows)
   if (o.productAspect < 1) zoneH = Math.min(zoneH, Math.round(zoneW * Math.max(0.35, o.productAspect) * 1.05));
   let groundY = Math.round(H * plan.ground);
-  if (format === "tall") groundY = Math.min(groundY, bottom - Math.round(H * 0.02));
+  // (A7.5 fix 1) a tall frame's product may stand in the bottom bar's area: only words must keep out of it
   // words at the bottom: the product moves up above them, a gap of 3 %
   if (text && textPlace === "bottom" && format !== "wide" && align === "centre") groundY = Math.min(groundY, text.y - Math.round(H * 0.06));
   if (text && textPlace === "top" && format !== "wide" && align === "centre") zoneH = Math.min(zoneH, groundY - (text.y + text.h) - Math.round(H * 0.035));
@@ -408,9 +418,11 @@ export type PhotoMeasures = {
   cropped: boolean;
   /** The cut-out's mask verdict (null: no cut-out). */
   mask: "good" | "poor" | null;
+  /** (A7.5 fix 1) The cut-out holds more than the named product (a stand, a sculpture, a stool). */
+  extra?: boolean;
 };
-export type TipKey = "small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask";
-export const TIP_KEYS: readonly TipKey[] = ["cropped", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask"];
+export type TipKey = "small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask" | "extra";
+export const TIP_KEYS: readonly TipKey[] = ["cropped", "extra", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask"];
 
 /** The thresholds (measured numbers; the spec explains them). */
 export const TIP_LIMITS = { productPx: 500, shortSide: 800, coverage: 0.06, sharpness: 0.18, unevenness: 0.28, clutter: 0.22 } as const;
@@ -418,6 +430,7 @@ export const TIP_LIMITS = { productPx: 500, shortSide: 800, coverage: 0.06, shar
 export function photoProblems(m: PhotoMeasures): TipKey[] {
   const out: TipKey[] = [];
   if (m.cropped) out.push("cropped");
+  if (m.extra) out.push("extra");
   if (m.productPx < TIP_LIMITS.productPx || m.coverage < TIP_LIMITS.coverage) out.push("small");
   if (Math.min(m.width, m.height) < TIP_LIMITS.shortSide) out.push("low_res");
   if (m.sharpness < TIP_LIMITS.sharpness) out.push("blurry");
@@ -425,7 +438,7 @@ export function photoProblems(m: PhotoMeasures): TipKey[] {
   if (m.exposure === "bright") out.push("bright");
   if (m.unevenness > TIP_LIMITS.unevenness) out.push("uneven");
   if (m.clutter > TIP_LIMITS.clutter) out.push("cluttered");
-  if (m.mask === "poor") out.push("mask");
+  if (m.mask === "poor" && !m.extra) out.push("mask");
   return out;
 }
 
@@ -438,7 +451,7 @@ export function imageTipsFor(m: PhotoMeasures, lang: string | null | undefined):
   const code = (lang ?? "").toLowerCase();
   const t = languageFacts(code)?.imageTips ?? languageFacts(code.split("-")[0])?.imageTips ?? languageFacts("en")!.imageTips!;
   if (!problems.length) return { verdict: "good", problems, text: t.good };
-  const visible = !problems.includes("small") && !problems.includes("cropped");
+  const visible = !problems.includes("small") && !problems.includes("cropped") && !problems.includes("extra");
   const first = problems.slice(0, 2);
   const issues = first.map((k) => t.issues[k]).join(t.and);
   const advice = first.map((k) => t.advice[k]).join(" ");
@@ -483,6 +496,9 @@ export function maskVerdict(q: MaskQuality): { verdict: "good" | "poor"; why: st
 /** The smallest readable sizes on a phone (cap height as a share of the image's short side): a 1080 px image shows at
  *  ~390 pt wide, so 2.6 % ≈ 10 pt caps. */
 export const MIN_TYPE = { headline: 0.026, secondary: 0.017 } as const;
+/** (A7.5 fix 1) The product name's cap height never goes below this share of the frame's short side (thin serif and
+ *  light sans names read at phone size); a long name wraps to more lines instead. */
+export const MIN_HEADLINE = 0.04;
 /** The words never cover more than this share of the frame (platforms advise little text on images). */
 export const MAX_TEXT_SHARE = 0.12;
 
@@ -509,6 +525,14 @@ export type RenderReport = {
   castDx: number | null;
   reflection: number;
   surface: Surface | null;
+  /** (A7.5 fix 1) Luminance difference across the product's silhouette edge (just inside vs just outside), 0–1. */
+  edgeSeparation?: number | null;
+  /** A glow just outside the outline (media outlineGlow): a halo above OUTLINE_GLOW_MAX fails. */
+  outlineGlow?: number | null;
+  /** (A7.5 fix 1) The full-photo design (the owner's whole photo, no cut-out): `product` is the photo's box. */
+  fullBleed?: boolean;
+  /** (A7.5 fix 1) A see-through product (clear glass): its outline is drawn by thin dark lines, not by a tone step. */
+  clear?: boolean;
   /** The product's and the stage's lightness, the stage's hue/saturation (colour harmony). */
   productLightness: number | null;
   stageLightness: number | null;
@@ -518,6 +542,67 @@ export type RenderReport = {
 export type QaCheck = { id: string; ok: boolean; hard: boolean; note: string };
 export type QaResult = { ok: boolean; checks: QaCheck[] };
 
+/* =====================================================================================
+   "Recognisably the same product" (owner decision 2026-12-19; replaces "the product's pixels are the photo's")
+   MAY change: lighting, shading, highlights, reflections, the see-through area of glass or clear parts, shadows,
+   colour and exposure harmonised with the scene, small clean-up, the background.
+   MUST stay: product type, shape and proportions (silhouette), main colours (a small shift, still the same colour
+   name), pattern and material, logo, label and printed text, number of items, key parts (cap, strap, buttons, handle).
+   ===================================================================================== */
+
+export const SAME_PRODUCT = {
+  /** The rendered silhouette against the original mask at the same scale (intersection over union). */
+  iouMin: 0.95,
+  /** The product's box aspect (h/w) may change by at most this share (no stretching). */
+  aspectMax: 0.02,
+  /** Each dominant colour (≥ 10 % of the opaque product) may move at most this ΔE (CIE76 with the lightness difference
+   *  at half weight: relighting moves lightness on purpose; hue and chroma carry the colour's name). */
+  deltaEMax: 9,
+  /** (owner, 2026-12-19: "maintain the colour") Each main colour's hue and chroma: ΔE on a and b only. Lightness may
+   *  move (within deltaEMax); the colour itself barely. */
+  deltaABMax: 4,
+  /** The outline band may not get brighter against the band just inside it than in the owner's photo by more than
+   *  this (luminance 0–1): a glow there reads as a cut-out edge (a halo). */
+  haloMax: 0.04,
+  /** Clear glass: the band where the see-through area meets what stays (a label, a cap) may not be lighter than both
+   *  the glass beside it and the part further in by more than this (beyond the photo's own). */
+  labelHaloMax: 0.06,
+  dominantShare: 0.1,
+  /** Edge structure inside the opaque product (Sobel magnitude, normalised correlation; scale-free, so relighting
+   *  keeps it): the whole product, and the weakest of the detailed tiles (a changed logo or text drops its tile). */
+  structureMin: 0.7,
+  tileMin: 0.45,
+  /** The bounded relight the composer may apply: exposure range, white balance toward the key light (per channel),
+   *  the side-to-side key light across the product (lightness only), the gentle light wrap from the scene at the outline
+   *  (none on a colourless product), the specular lift and sheen on a glossy product (lightness only, on the key side). */
+  relight: { exposure: [0.86, 1.25] as const, wb: 0.01, directional: 0.3, wrap: 0.12, specular: 0.22, sheen: 0.09 },
+} as const;
+
+/** The verdict on the measures: every failure named. */
+export function sameProductVerdict(m: { iou: number; aspect: number; deltaE: number[]; deltaAB?: number[]; halo?: number; labelHalo?: number; structure: number; tile: number; shown: boolean }): { ok: boolean; failed: string[] } {
+  const failed: string[] = [];
+  if (!m.shown) failed.push("something is drawn over the product");
+  if (m.iou < SAME_PRODUCT.iouMin) failed.push(`silhouette changed (IoU ${m.iou.toFixed(3)} < ${SAME_PRODUCT.iouMin})`);
+  if (m.aspect > SAME_PRODUCT.aspectMax) failed.push(`proportions changed (${(m.aspect * 100).toFixed(1)} %)`);
+  const worst = Math.max(0, ...m.deltaE);
+  if (worst > SAME_PRODUCT.deltaEMax) failed.push(`a main colour changed (ΔE ${worst.toFixed(1)} > ${SAME_PRODUCT.deltaEMax})`);
+  const ab = Math.max(0, ...(m.deltaAB ?? []));
+  if (ab > SAME_PRODUCT.deltaABMax) failed.push(`a main colour's hue or saturation changed (ΔE a,b ${ab.toFixed(1)} > ${SAME_PRODUCT.deltaABMax})`);
+  if ((m.halo ?? 0) > SAME_PRODUCT.haloMax) failed.push(`a glowing halo along the outline (${(m.halo ?? 0).toFixed(3)} > ${SAME_PRODUCT.haloMax})`);
+  if ((m.labelHalo ?? 0) > SAME_PRODUCT.labelHaloMax) failed.push(`a bright line around the label in the glass (${(m.labelHalo ?? 0).toFixed(3)} > ${SAME_PRODUCT.labelHaloMax})`);
+  if (m.structure < SAME_PRODUCT.structureMin) failed.push(`surface detail changed (${m.structure.toFixed(2)} < ${SAME_PRODUCT.structureMin})`);
+  if (m.tile < SAME_PRODUCT.tileMin) failed.push(`part of the product changed (tile ${m.tile.toFixed(2)} < ${SAME_PRODUCT.tileMin})`);
+  return { ok: !failed.length, failed };
+}
+
+/** (A7.5 fix 1) The least luminance step across the product's outline: below it the product melts into the set. */
+export const EDGE_SEPARATION_MIN = 0.07;
+/** Clear glass (on the light looks it is limited to) reads by its thin outline lines: a lower step suffices. */
+export const EDGE_SEPARATION_MIN_CLEAR = 0.045;
+/** A ring just outside the outline brighter than the set a little further out by more than this reads as a glowing
+ *  halo (a cut-out edge): hard QA failure. */
+export const OUTLINE_GLOW_MAX = 0.02;
+
 /** The deterministic QA of one render: integrity, visibility, position, scale, light, shadows, type size and contrast,
  *  spacing, honest words, size. `allowed`: the only words that may appear (the product's name, its price as code wrote
  *  it, the business's initials). Hard failures → the image is made again or falls back. */
@@ -525,23 +610,27 @@ export function stillQa(r: RenderReport, allowed: { name: string | null; price: 
   const c: QaCheck[] = [];
   const add = (id: string, ok: boolean, hard: boolean, note: string) => c.push({ id, ok, hard, note });
   add("size", r.width === r.expected.width && r.height === r.expected.height, true, `${r.width}×${r.height} (want ${r.expected.width}×${r.expected.height})`);
-  add("product_integrity", r.check.status !== "fail" && gainAllowed(r.gain ?? null), true, `mean ${r.check.mean}, p99 ${r.check.p99}${r.gain ? `, gain ${r.gain.join("/")}` : ""}`);
+  // the same product (owner decision 2026-12-19): the check's own measures decide; a card's exact check keeps the gain cap
+  const sameNote = r.check.same ? `IoU ${r.check.same.iou}, ΔE ${r.check.same.deltaE.join("/")}, structure ${r.check.same.structure}/${r.check.same.tile}` : `mean ${r.check.mean}, p99 ${r.check.p99}`;
+  add("product_integrity", r.check.status !== "fail" && (!!r.check.same || gainAllowed(r.gain ?? null)), true, `${sameNote}${r.check.note ? ` · ${r.check.note}` : ""}${r.gain ? `, gain ${r.gain.join("/")}` : ""}`);
   const W = r.width, H = r.height;
   if (r.product) {
     const p = r.product;
     const share = (p.w * p.h) / (W * H);
     const hShare = p.h / H, wShare = p.w / W;
     add("product_visible", share >= 0.05 && (hShare >= 0.25 || wShare >= 0.35), true, `area ${(share * 100).toFixed(1)} %, height ${(hShare * 100).toFixed(0)} %, width ${(wShare * 100).toFixed(0)} %`);
-    add("product_scale", hShare <= 0.82 && wShare <= 0.8, false, "not overpowering the frame");
+    // the full-photo design and a close-up fill the frame with the owner's photo by design: scale and position are the
+    // crop's (its band keeps the words clear)
+    if (!r.fullBleed) add("product_scale", hShare <= 0.82 && wShare <= 0.8, false, "not overpowering the frame");
     const inside = p.x >= -1 && p.y >= -1 && p.x + p.w <= W + 1 && p.y + p.h <= H + 1;
     add("product_whole", inside, true, inside ? "whole product in frame" : "product cut by the frame");
     const sx = Math.round(W * r.safe.side), st = Math.round(H * r.safe.top), sb = Math.round(H * (1 - r.safe.bottom));
-    add("product_position", p.x >= sx * 0.5 && p.x + p.w <= W - sx * 0.5 && p.y >= st * 0.5 && p.y + p.h <= sb + (H - sb) * 0.5, false, "inside the safe area");
+    if (!r.fullBleed) add("product_position", p.x >= sx * 0.5 && p.x + p.w <= W - sx * 0.5 && p.y >= st * 0.5 && p.y + p.h <= sb + (H - sb) * 0.5, false, "inside the safe area");
     for (const w of r.words) if (overlapsBox(w.box, p)) add("words_clear", false, true, `${w.role} over the product`);
   }
   for (const w of r.words) {
     if (w.role === "logo") continue;
-    const min = (w.role === "headline" ? MIN_TYPE.headline : MIN_TYPE.secondary) * Math.min(W, H);
+    const min = (w.role === "headline" ? MIN_HEADLINE : MIN_TYPE.secondary) * Math.min(W, H);
     add(`${w.role}_size`, w.cap >= min - 0.5, true, `cap ${w.cap.toFixed(1)} px (min ${min.toFixed(1)})`);
     add(`${w.role}_contrast`, w.contrast >= MIN_CONTRAST - 0.01, true, `${w.contrast.toFixed(2)}:1`);
     const b = w.box;
@@ -561,6 +650,11 @@ export function stillQa(r: RenderReport, allowed: { name: string | null; price: 
     add("shadow_direction", away, true, `light from ${r.lightX < 0.5 ? "left" : "right"}, shadow ${r.castDx > 0 ? "right" : "left"}`);
   }
   add("reflection", r.surface === "glossy" || r.reflection === 0, true, r.reflection ? `reflection ${r.reflection} on ${r.surface}` : "no reflection");
+  if (r.edgeSeparation != null) {
+    const min = r.clear ? EDGE_SEPARATION_MIN_CLEAR : EDGE_SEPARATION_MIN;
+    add("edge_separation", r.edgeSeparation >= min, true, `${r.edgeSeparation.toFixed(3)} across the outline (min ${min})`);
+  }
+  if (r.outlineGlow != null) add("no_halo", r.outlineGlow <= OUTLINE_GLOW_MAX, true, `glow ${r.outlineGlow.toFixed(3)} outside the outline (max ${OUTLINE_GLOW_MAX})`);
   if (r.productLightness != null && r.stageLightness != null) {
     const d = Math.abs(r.productLightness - r.stageLightness);
     add("product_separation", d >= 0.06, false, `product ${r.productLightness.toFixed(2)} vs stage ${r.stageLightness.toFixed(2)}`);
@@ -596,6 +690,8 @@ export type StillDesign = {
   business: Record<string, unknown> | null;
   tips: PhotoTipsResult | null;
   qa: { ok: boolean; failed: string[]; tries: number } | null;
+  /** (A7.5) How the product is shown (rules/presentation.ts): kept on a re-render, may change on a new image. */
+  presentation?: { type: Presentation; source: "vision" | "rules" | "kept" | "chosen"; why: string[] } | null;
 };
 
 /** A design's look id for the rotation (shared with videos: "family:variant"). */
@@ -645,4 +741,28 @@ export function stillScenePrompt(family: LookFamily, set: StillSet | null, o: { 
   else parts.push(`light from the ${side}`);
   if (o.category) parts.push(`suits a ${o.category.replace(/[^\p{L}\p{N} -]/gu, "").slice(0, 40)} business`);
   return `${parts.join("; ")}.`;
+}
+
+/* =====================================================================================
+   (A7.5 fix 1) Looks a photo can't carry
+   ===================================================================================== */
+
+export const LIGHT_SET_FAMILIES: readonly LookFamily[] = ["soft_pastel", "fresh_daylight", "clean_minimal"];
+export const DARK_SET_FAMILIES: readonly LookFamily[] = ["luxe_dark", "warm_cosy", "street_urban", "festive"];
+
+/** Families to avoid for this product photo: a light, colourless, solid product melts into a light set. (Clear glass
+ *  shot on a light backdrop no longer avoids dark sets: under the same-product rule its see-through area shows the
+ *  scene behind it, tinted, so it sits on any look.) */
+export function avoidFamilies(f: Pick<ProductLookFacts, "lightness" | "saturation"> | null, o: { clear: boolean; backdrop: number | null }): { avoid: LookFamily[]; why: string[] } {
+  const avoid: LookFamily[] = [];
+  const why: string[] = [];
+  if (!f) return { avoid, why };
+  if (!o.clear && f.lightness >= 0.7 && f.saturation < 0.3) { avoid.push(...LIGHT_SET_FAMILIES); why.push(`a light product (${f.lightness.toFixed(2)}) avoids light sets`); }
+  return { avoid, why };
+}
+
+/** A contrasting family for a retry when the product melted into the set. */
+export function contrastFamily(f: Pick<ProductLookFacts, "lightness">, current: LookFamily, clear: boolean): LookFamily {
+  if (clear) return current === "bold_pop" ? "fresh_daylight" : "bold_pop";
+  return f.lightness >= 0.5 ? (current === "luxe_dark" ? "bold_pop" : "luxe_dark") : current === "clean_minimal" ? "fresh_daylight" : "clean_minimal";
 }

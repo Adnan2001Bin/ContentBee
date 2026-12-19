@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OWNER, logIn, postIds } from "./helpers";
+import { OWNER, firstImageSettled, logIn, postIds } from "./helpers";
 
 /* A2 on the real API with the e2e server's FakeLlm (never a paid model): "Write with AI" writes an idea post for
    every platform in two caption languages (one in a non-Latin script), with options to swap and prices only from the
@@ -25,6 +25,9 @@ test("Write with AI: an idea post gets captions in English and Bangla, options t
     await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Office-to-evening top");
     await page.getByRole("button", { name: "Write with AI" }).click();
     await expect(page.getByText("The AI wrote the captions")).toBeVisible({ timeout: 30_000 });
+    // the post's first image renders in the background after the captions; it re-runs the gate when saved, so the
+    // edits below wait for it (it takes longer under load since A7.5's designer)
+    await firstImageSettled(page, ids["Office-to-evening top"]);
     const caption = page.getByRole("textbox", { name: "Caption" });
     await expect(caption).toHaveValue(/Georgette Party Top/);
     // prices only from the product ($72), never the fake's invented discount
@@ -141,6 +144,7 @@ test("A3: the AI review shows after writing; Check with AI flags a claim the bus
   await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Office-to-evening top");
   await page.getByRole("button", { name: /Write (with AI|again)/ }).click();
   await expect(page.getByRole("button", { name: "Write again" })).toBeEnabled({ timeout: 30_000 });
+  await firstImageSettled(page, ids["Office-to-evening top"]);
   const review = page.getByRole("region", { name: "Quality check" });
   await expect(review.getByRole("heading", { name: "AI review" })).toBeVisible();
 
@@ -150,7 +154,7 @@ test("A3: the AI review shows after writing; Check with AI flags a claim the bus
   await page.getByRole("button", { name: "Save" }).first().click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Check with AI" }).click();
-  await expect(review.getByText("Needs a person")).toBeVisible({ timeout: 20_000 });
+  await expect(review.getByText("Needs a person", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(review.getByRole("list", { name: "AI review checks" })).toContainText("Only claims your business info backs");
 
   // A rewrite chip: the caption and Save wait for the answer (typed text is never overwritten).

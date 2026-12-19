@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { LOOK_FAMILIES, pickLook, type DrawnFamily, type ProductLookFacts } from "../looks";
 import { renderSize } from "../images";
 import {
-  ALL_STILL_SETS, formatClass, imageSafe, imageTipsFor, MASK_LIMITS, maskVerdict, MIN_TYPE, overlapsBox, pickSet, SCENE_FIT_MIN, sceneFit, STILL_SETS, stillLayout, stillParams,
+  ALL_STILL_SETS, formatClass, imageSafe, imageTipsFor, MASK_LIMITS, maskVerdict, MIN_HEADLINE, SAME_PRODUCT, sameProductVerdict, avoidFamilies, contrastFamily, EDGE_SEPARATION_MIN, overlapsBox, pickSet, SCENE_FIT_MIN, sceneFit, STILL_SETS, stillLayout, stillParams,
   stillQa, stillScenePrompt, stillViolations, type PhotoMeasures, type RenderReport,
 } from "../still-design";
 
@@ -115,7 +115,7 @@ describe("still QA (A7.5)", () => {
   const base = (): RenderReport => ({
     ratio: "4:5", width: 1080, height: 1350, expected: { width: 1080, height: 1350 }, product: { x: 300, y: 400, w: 480, h: 700 },
     check: { status: "pass", mean: 0.5, p99: 4, pixels: 1000, note: "" }, gain: [1.02, 1.02, 1.02],
-    words: [{ role: "headline", text: "Copper Cologne", box: { x: 80, y: 90, w: 500, h: 60 }, cap: 40, contrast: 7 }, { role: "price", text: "$38", box: { x: 80, y: 170, w: 100, h: 30 }, cap: 22, contrast: 6 }],
+    words: [{ role: "headline", text: "Copper Cologne", box: { x: 80, y: 90, w: 500, h: 60 }, cap: 48, contrast: 7 }, { role: "price", text: "$38", box: { x: 80, y: 170, w: 100, h: 30 }, cap: 22, contrast: 6 }],
     lightX: 0.25, castDx: 30, reflection: 0, surface: "matte", productLightness: 0.7, stageLightness: 0.4, safe: { top: 0.06, bottom: 0.06, side: 0.06 },
   });
   const allowed = { name: "Copper Cologne", price: "$38", initials: "SH", logo: false };
@@ -128,7 +128,7 @@ describe("still QA (A7.5)", () => {
   it("low contrast, too-small words, words over the product, invented words, wrong size, shadow toward the light fail", () => {
     const r = base();
     expect(stillQa({ ...r, words: [{ ...r.words[0], contrast: 3.2 }] }, allowed).ok).toBe(false);
-    expect(stillQa({ ...r, words: [{ ...r.words[0], cap: MIN_TYPE.headline * 1080 - 5 }] }, allowed).ok).toBe(false);
+    expect(stillQa({ ...r, words: [{ ...r.words[0], cap: MIN_HEADLINE * 1080 - 5 }] }, allowed).ok).toBe(false);
     expect(stillQa({ ...r, words: [{ ...r.words[0], box: { x: 320, y: 500, w: 200, h: 50 } }] }, allowed).ok).toBe(false);
     expect(stillQa({ ...r, words: [r.words[0], { ...r.words[1], text: "$19 (50% off)" }] }, allowed).ok).toBe(false);
     expect(stillQa({ ...r, width: 1000 }, allowed).ok).toBe(false);
@@ -159,5 +159,64 @@ describe("one look system for images and videos (A7.5)", () => {
     const p = stillScenePrompt("luxe_dark", set, { lightX: 0.2, category: "beauty" });
     expect(p).toMatch(/empty/);
     expect(p).toMatch(/from the left/);
+  });
+});
+
+describe("A7.5 fix round 1", () => {
+  const base = (): RenderReport => ({
+    ratio: "4:5", width: 1080, height: 1350, expected: { width: 1080, height: 1350 }, product: { x: 300, y: 400, w: 480, h: 700 },
+    check: { status: "pass", mean: 0.5, p99: 4, pixels: 1000, note: "" }, gain: [1.02, 1.02, 1.02],
+    words: [{ role: "headline", text: "Copper Cologne", box: { x: 80, y: 90, w: 500, h: 60 }, cap: 48, contrast: 7 }, { role: "price", text: "$38", box: { x: 80, y: 170, w: 100, h: 30 }, cap: 22, contrast: 6 }],
+    lightX: 0.25, castDx: 30, reflection: 0, surface: "matte", productLightness: 0.7, stageLightness: 0.4, safe: { top: 0.06, bottom: 0.06, side: 0.06 },
+  });
+  const allowed = { name: "Copper Cologne", price: "$38", initials: "SH", logo: false };
+  it("a light colourless product avoids light sets; clear glass may stand on any look", () => {
+    const white = avoidFamilies({ lightness: 0.85, saturation: 0.05 }, { clear: false, backdrop: 0.9 });
+    expect(white.avoid).toEqual(expect.arrayContaining(["soft_pastel", "clean_minimal", "fresh_daylight"]));
+    // clear glass shows the scene through it (same-product rule): any look
+    expect(avoidFamilies({ lightness: 0.78, saturation: 0.3 }, { clear: true, backdrop: 0.92 }).avoid).toEqual([]);
+    expect(avoidFamilies({ lightness: 0.3, saturation: 0.4 }, { clear: false, backdrop: 0.9 }).avoid).toEqual([]);
+  });
+  it("pickLook never picks an avoided family while another is in the running", () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const pick = pickLook({ product: { lightness: 0.9, saturation: 0.05, colours: [{ hex: "#eeeeee", share: 1 }], shine: 0.1, aspect: 1, view: "eye" }, materials: [], category: "electronics", tone: "friendly", tier: "mid", suggested: null, photoScenes: false, seed: seed * 7919, recent: [], avoid: ["soft_pastel", "clean_minimal", "fresh_daylight"] });
+      expect(["soft_pastel", "clean_minimal", "fresh_daylight"]).not.toContain(pick.family);
+    }
+  });
+  it("a melted outline fails QA (a retry, not a note); a contrasting family is offered", () => {
+    const r = { ...base(), edgeSeparation: EDGE_SEPARATION_MIN - 0.02 };
+    const qa = stillQa(r, allowed);
+    expect(qa.ok).toBe(false);
+    expect(contrastFamily({ lightness: 0.85 }, "soft_pastel", false)).toBe("luxe_dark");
+    expect(contrastFamily({ lightness: 0.2 }, "luxe_dark", false)).toBe("clean_minimal");
+  });
+  it("the hero is large: 4:5 and 9:16 zones are at least 55 % of the height", () => {
+    const safe = imageSafe(["instagram"], 1080, 1920);
+    const tall = stillLayout(1080, 1920, { align: "centre", text: "top", scale: 1 }, { safe, productAspect: 1.6, words: true, logo: true });
+    expect(tall.product.h / 1920).toBeGreaterThanOrEqual(0.55);
+    const portrait = stillLayout(1080, 1350, { align: "centre", text: "top", scale: 1 }, { safe: imageSafe(["instagram"], 1080, 1350), productAspect: 1.6, words: true, logo: true });
+    expect(portrait.product.h / 1350).toBeGreaterThanOrEqual(0.55);
+    expect(overlapsBox(tall.product, tall.text!)).toBe(false);
+    expect(MIN_HEADLINE).toBeGreaterThanOrEqual(0.04);
+  });
+});
+
+describe("recognisably the same product (owner decision 2026-12-19)", () => {
+  const ok = { iou: 0.99, aspect: 0.003, deltaE: [3, 5], structure: 0.9, tile: 0.8, shown: true };
+  it("a relit product with the same silhouette, colours and detail passes", () => {
+    expect(sameProductVerdict(ok)).toEqual({ ok: true, failed: [] });
+  });
+  it("a changed silhouette, stretch, colour, detail or something over it fails, each named", () => {
+    expect(sameProductVerdict({ ...ok, iou: SAME_PRODUCT.iouMin - 0.01 }).failed[0]).toMatch(/silhouette/);
+    expect(sameProductVerdict({ ...ok, aspect: 0.05 }).failed[0]).toMatch(/proportions/);
+    expect(sameProductVerdict({ ...ok, deltaE: [3, SAME_PRODUCT.deltaEMax + 1] }).failed[0]).toMatch(/colour/);
+    // (owner: "maintain the colour") lightness may move within ΔE 9, the colour itself (a, b) only by deltaABMax
+    expect(sameProductVerdict({ ...ok, deltaE: [8], deltaAB: [1] }).ok).toBe(true);
+    expect(sameProductVerdict({ ...ok, deltaE: [5], deltaAB: [SAME_PRODUCT.deltaABMax + 0.5] }).failed[0]).toMatch(/hue or saturation/);
+    expect(sameProductVerdict({ ...ok, halo: SAME_PRODUCT.haloMax + 0.01 }).failed[0]).toMatch(/halo/);
+    expect(sameProductVerdict({ ...ok, labelHalo: SAME_PRODUCT.labelHaloMax + 0.01 }).failed[0]).toMatch(/around the label/);
+    expect(SAME_PRODUCT.relight.wb).toBeLessThanOrEqual(0.01);
+    expect(sameProductVerdict({ ...ok, tile: 0.2 }).failed[0]).toMatch(/part of the product/);
+    expect(sameProductVerdict({ ...ok, shown: false }).ok).toBe(false);
   });
 });

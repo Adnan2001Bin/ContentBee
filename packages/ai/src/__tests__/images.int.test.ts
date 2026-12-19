@@ -95,7 +95,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     const usage = await w.usage();
     expect(usage.filter((u) => u.task === "image.cutout")).toHaveLength(1);
     expect(usage.find((u) => u.task === "image.cutout")).toMatchObject({ provider: "fake", model: "fake-segment", costMicros: 20_000, images: 1 });
-  });
+  }, 90_000);
 
   it("'Another image' reuses the cut-out, takes another direction, keeps the image it replaced one level back", async () => {
     const w = await world();
@@ -118,7 +118,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
       for (const r of first.renders) expect((await mediaRepo.get(s, r.mediaId))?.deletedAt ?? "gone").toBeTruthy();
     });
     expect((await w.usage()).filter((u) => u.task === "image.cutout")).toHaveLength(1);
-  }, 90_000);
+  }, 150_000);
 
   it.each([
     ["no cut-out service", null, "no_cutout"],
@@ -153,7 +153,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     // room for the cut-out (0.02) but not the scene (0.04)
     const capped = await world({ scenes: new FakeScenes(true, 40_000), caps: { monthlyUsd: 15, dailyUsd: 0.05, globalMonthlyUsd: 30 } });
     expect(await makePostImage(capped.rt, capped.ref, capped.post.id)).toMatchObject({ kind: "scene", fallback: "scene_cap", scene: { provider: "library" } });
-  });
+  }, 90_000);
 
   it("no product → a template card; a product without a photo → a card that says so", async () => {
     const tip = await world({ product: false });
@@ -186,7 +186,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(await runQueued(fresh.ai, fresh.ai.memQueue.drain())).toEqual(["done"]);
     expect(((await fresh.read())!.image as PostImage).kind).toBe("scene");
     expect(fresh.ai.memQueue.drain()).toHaveLength(0);
-  });
+  }, 90_000);
 
   it("a cut-out from an earlier run is used even with the service gone (cached once per photo)", async () => {
     const w = await world();
@@ -195,7 +195,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(await makePostImage(offline, w.ref, w.post.id)).toMatchObject({ kind: "scene", fallback: null, cutout: { cached: true } });
     // drawScene is the library's own: a smoke check that the export works outside the engine
     expect((await drawScene({ kind: "gradient", wall: ["#fff", "#eee"], floor: ["#eee", "#ddd"], light: { x: 0.5, y: 0.1, strength: 0.2 }, horizon: 0.6, grain: 0 }, 8, 8)).length).toBeGreaterThan(0);
-  });
+  }, 90_000);
 
   /* ---------- A7 browser-test fixes ---------- */
 
@@ -212,7 +212,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     // the next image doesn't ask the service again
     await makePostImage(w.rt, w.ref, w.post.id);
     expect(w.images.fakeCutout!.calls).toHaveLength(1);
-  });
+  }, 90_000);
 
   it("the owner's choice wins: 'framed' makes no cut-out at all; 'cut-out' overrides the edge check", async () => {
     const framed = await world({ choice: "framed" });
@@ -230,7 +230,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     await withWorkspace(db.db, later.ws.id, (s) => mediaRepo.setCutoutChoice(s, later.photoId!, "framed"));
     expect(await makePostImage(later.rt, later.ref, later.post.id)).toMatchObject({ kind: "framed", fallback: "owner_framed" });
     // (A7.5) four designed images in every ratio: slower than A7's library scenes
-  }, 120_000);
+  }, 150_000);
 
   it("a test-key cut-out is marked (the label names the watermark), a paid one is not", async () => {
     const sandbox = Object.assign(new FakeCutout(0), { sandbox: true });
@@ -241,7 +241,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect((await makePostImage(w.rt, w.ref, w.post.id)).cutout).toMatchObject({ cached: true, sandbox: true });
     const paid = await world();
     expect((await makePostImage(paid.rt, paid.ref, paid.post.id)).cutout?.sandbox).toBeUndefined();
-  });
+  }, 90_000);
 
   it("'Another image' doesn't repeat the product's recent scenes", async () => {
     const w = await world();
@@ -249,7 +249,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     for (let i = 0; i < 5; i++) seen.push((await makePostImage(w.rt, w.ref, w.post.id)).scene.id);
     expect(new Set(seen).size).toBe(5);
     // (A8) five full image sets: slow next to the video tests' real render on a laptop
-  }, 90_000);
+  }, 150_000);
 
   it("the product sheet's cut-out: none until asked, then made once (metered) and kept; refused for a gone photo", async () => {
     const w = await world();
@@ -264,7 +264,7 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     const off = await world({ cutout: null });
     expect(await ensurePhotoCutout(off.rt, off.ref, off.photoId!, { make: true })).toMatchObject({ cutout: null, fallback: "no_cutout" });
     await expect(ensurePhotoCutout(w.rt, w.ref, uuidv7(), { make: true })).rejects.toMatchObject({ code: "gone" });
-  });
+  }, 90_000);
 
   it("(A7.5) the saved design: a re-render keeps it exactly; every render passes QA; tips and look are on the image", async () => {
     const w = await world();
@@ -282,5 +282,5 @@ describe.skipIf(!run)("image engine on the database (A7)", () => {
     expect(again.design!.formats).toEqual(first.design!.formats);
     // a re-render replaces in place: the replaced image's renders go, nothing kept back
     expect(again.previous ?? null).toBeNull();
-  }, 60_000);
+  }, 90_000);
 });

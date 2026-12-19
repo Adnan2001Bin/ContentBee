@@ -33,7 +33,15 @@ export type ImageRender = { ratio: string; mediaId: string; width: number; heigh
 
 /** The product-pixel check (code, after encoding): mean and 99th-percentile difference (0–255) of the product's
  *  opaque pixels against the photo, and the share of pixels compared. */
-export type ImageCheck = { status: "pass" | "fail" | "skip"; mean: number; p99: number; pixels: number; note: string };
+export type ImageCheck = {
+  status: "pass" | "fail" | "skip"; mean: number; p99: number; pixels: number; note: string;
+  /** (A7.5, owner decision 2026-12-19) The "recognisably the same product" measures (rules/still-design.ts SAME_PRODUCT). */
+  same?: SameProductMeasures;
+};
+/** Silhouette overlap with the original mask (IoU), the box's aspect change, ΔE per dominant colour, edge-structure
+ *  correlation inside the product (whole and the weakest detailed tile), and whether the frame shows the checked layer. */
+/** deltaAB: per main colour, the colour shift without lightness (a, b only): hue and chroma, the colour itself. */
+export type SameProductMeasures = { iou: number; aspect: number; deltaE: number[]; deltaAB?: number[]; halo?: number; labelHalo?: number; structure: number; tile: number; shown: boolean };
 
 export type PostImage = {
   runId: string | null;
@@ -474,10 +482,12 @@ export function imageHeadline(img: Pick<PostImage, "kind"> | null | undefined): 
   return img.kind === "scene" ? "New background made" : img.kind === "framed" ? "New image made: your photo, framed" : "New card made";
 }
 
-/** A short badge for the image: "Product untouched" when the check passed. */
+/** A short badge for the image: "Same product" (a still designed under the same-product rule) or "Product untouched"
+ *  (a card or template: the exact pixels) when the check passed. */
 export function imageBadge(img: Pick<PostImage, "kind" | "check">): string | null {
   if (img.kind === "card") return "Template card";
-  return img.check.status === "pass" ? "Product untouched" : img.check.status === "fail" ? "Product check failed" : null;
+  // (owner decision 2026-12-19) the light may change, the product may not: "Same product" when the check passed
+  return img.check.status === "pass" ? (img.check.same ? "Same product" : "Product untouched") : img.check.status === "fail" ? "Product check failed" : null;
 }
 
 /* ---------- the pixel check ---------- */

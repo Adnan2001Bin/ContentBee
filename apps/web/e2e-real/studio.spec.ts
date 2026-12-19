@@ -67,7 +67,7 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   const media = page.getByRole("region", { name: /Media$/ });
   await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and placed on a background from our library/);
   // the badge sits under the image, not over the render's logo and headline
-  await expect(media.getByTestId("image-badge")).toHaveText(/Product untouched/);
+  await expect(media.getByTestId("image-badge")).toHaveText(/Same product/);
   const img = media.getByRole("img", { name: "Breezy Cotton Tunic photo" });
   await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(500);

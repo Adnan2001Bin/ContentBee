@@ -135,6 +135,8 @@ type Loaded = {
   recent: string[];
   /** (A7.5) Looks not to repeat: the workspace's recent images' and videos' ("family:variant"), newest first. */
   recentLooks: string[];
+  /** (A7.5) The workspace's recent images' presentations, newest first (the rotation). */
+  recentPresentations: string[];
   tone: string;
   words: string;
   shopPrices: (number | null)[];
@@ -215,14 +217,22 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
       ...(await postsRepo.recentImageScenes(s, 12)).filter((x) => x.postId !== postId).map((x) => lookOfScene(x.sceneId)),
       ...(await automationRepo.recentVideos(s, 4, postId).catch(() => [])).map((v) => v.look),
     ].filter((x): x is string => !!x),
+    recentPresentations: (await postsRepo.recentImageScenes(s, 6)).filter((x) => x.postId !== postId).map((x) => presentationOfScene(x.sceneId)).filter((x): x is string => !!x),
     tone: kit?.tone ?? "",
     words: p ? [p.name, p.description, p.colorName, ...(p.tags ?? [])].filter(Boolean).join(" ") : "",
     shopPrices: p ? (await productsRepo.list(s)).map((x) => (x.priceKnown === false || !(Number(x.price) > 0) ? null : Number(x.price))) : [],
   };
 }
 
-/** (A7.5) A designed image's scene id carries its look: "look:<family>:<variant>:<background ref>". */
-export const sceneIdOf = (lookId: string, ref: string) => `look:${lookId}:${ref}`;
+/** (A7.5) A designed image's scene id carries its look, background and presentation:
+ *  "look:<family>:<variant>:<background ref>[:<presentation>]". */
+export const sceneIdOf = (lookId: string, ref: string, presentation?: string | null) => `look:${lookId}:${ref}${presentation ? `:${presentation}` : ""}`;
+export function presentationOfScene(sceneId: string): string | null {
+  const m = /^look:[a-z_]+:\d+:[^:]*:([a-z_]+)$/.exec(sceneId);
+  return m ? m[1] : null;
+}
+/** The background ref of a designed image's scene id (a set or library scene id); other scene ids as they are. */
+export const refOfScene = (sceneId: string) => (sceneId.startsWith("look:") ? sceneId.split(":")[3] ?? sceneId : sceneId);
 export function lookOfScene(sceneId: string): string | null {
   const m = /^look:([a-z_]+:\d+):/.exec(sceneId);
   return m ? m[1] : null;
@@ -425,6 +435,8 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     const svc = rt.images.scenes;
     const paidBackground = svc.paid && fallback !== "cap" && fallback !== "scene_cap"
       ? async (prompt: string, ratio: string) => {
+          // one failure (or the cap) ends paid scenes for this image: the rest comes from the library, said once
+          if (fallback === "scene_failed" || fallback === "scene_cap") return null;
           try {
             return await metered(rt.meter, ref, "image.scene", svc.name, svc.estimateMicros(), () => svc.scene({ ...brief(ratio), style: prompt }, renderSize(ratio, 1024)), spent);
           } catch (e) {
@@ -440,7 +452,8 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
       business: { name: l.product?.name ?? null, price, priceValue: l.product?.price ?? null, shopPrices: l.shopPrices, category: l.ws.category, tone: l.tone || null, words: l.words, brand, initials: l.ws.initials, logo, lang: l.ws.lang, font: style.font, rtl: !!style.rtl, season: seasonFor(l.date, l.ws.country) },
       seedKey: `${l.product?.id ?? "none"}:${postId}:${attempt}`,
       recentLooks: [keep ? null : l.previous?.design?.look.id ?? null, ...(l.previous?.design ? [] : []), ...l.recentLooks],
-      recentSets: keep ? [] : [l.previous?.design?.set ?? null, ...l.recent],
+      recentSets: keep ? [] : [l.previous?.design?.set ?? null, ...l.recent.map(refOfScene)],
+      recentPresentations: keep ? [] : [l.previous?.design?.presentation?.type ?? null, ...l.recentPresentations],
       keep: keep ? l.previous!.design! : null,
       library: rt.images.library,
       paidBackground,
@@ -452,7 +465,7 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
     const bg = still.design.background;
     made = {
       out: still.renders.map((r) => ({ ratio: r.ratio, c: { jpeg: r.jpeg, width: r.width, height: r.height }, check: r.check })),
-      scene: { provider: bg.source === "drawn" ? "library" : bg.source === "openai" ? "openai" : bg.source === "fake" ? "fake" : "library", id: sceneIdOf(still.design.look.id, bg.ref), label: `${still.design.look.name}: ${bg.label}` },
+      scene: { provider: bg.source === "drawn" ? "library" : bg.source === "openai" ? "openai" : bg.source === "fake" ? "fake" : "library", id: sceneIdOf(still.design.look.id, bg.ref, still.design.presentation?.type ?? null), label: `${still.design.look.name}: ${bg.label}` },
     };
   } else {
     made = await renderAll("card");

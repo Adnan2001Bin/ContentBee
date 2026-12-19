@@ -518,14 +518,14 @@ export const PostImageSchema = z.object({
   edges: EdgeContactSchema.nullable().optional(),
   fallback: z.enum(["no_cutout", "cutout_limit", "cutout_failed", "cap", "scene_cap", "scene_failed", "check_failed", "no_photo", "edge_cut", "owner_framed", "mask_poor"]).nullable(),
   capScope: z.enum(["day", "month", "global"]).optional(),
-  check: z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), note: z.string() }),
+  check: z.object({ status: z.enum(["pass", "fail", "skip"]), mean: z.number(), p99: z.number(), pixels: z.number(), note: z.string(), same: z.object({ iou: z.number(), aspect: z.number(), deltaE: z.array(z.number()), deltaAB: z.array(z.number()).optional(), halo: z.number().optional(), labelHalo: z.number().optional(), structure: z.number(), tile: z.number(), shown: z.boolean() }).optional() }),
   renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int(), src: z.string().optional(), thumb: z.string().optional() })),
   costMicros: z.number().int().min(0),
   attempt: z.number().int().min(0),
   history: z.array(z.string()).optional(),
   /** (A7.5) the look shown (name and why), the photo tips (never blocking), the QA summary */
   look: z.object({ id: z.string(), name: z.string(), why: z.array(z.string()) }).optional(),
-  tips: z.object({ verdict: z.enum(["good", "usable"]), problems: z.array(z.enum(["cropped", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask"])), text: z.string() }).nullable().optional(),
+  tips: z.object({ verdict: z.enum(["good", "usable"]), problems: z.array(z.enum(["cropped", "small", "low_res", "blurry", "dark", "bright", "uneven", "cluttered", "mask", "extra"])), text: z.string() }).nullable().optional(),
   qa: z.object({ ok: z.boolean(), failed: z.array(z.string()), tries: z.number().int() }).nullable().optional(),
   /** (A7.5) the image this one replaced ("New image" keeps it, one level back) */
   previous: z.object({ at: z.string(), look: z.string().nullable(), renders: z.array(z.object({ ratio: z.string(), mediaId: z.string(), width: z.number().int(), height: z.number().int() })) }).nullable().optional(),

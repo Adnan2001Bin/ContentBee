@@ -266,6 +266,9 @@ export type LookInput = {
   /** Looks to avoid: the workspace's recent videos' look ids ("family:variant"), most recent first, and this post's
    *  current video's (so "New video" rotates). */
   recent: readonly (string | null | undefined)[];
+  /** (A7.5 fix 1) Families that can't work for this photo (a light product on a light set; clear glass shot on a light
+   *  backdrop on a dark set): never picked while another family is in the running. */
+  avoid?: readonly LookFamily[];
 };
 
 export type LookPick = {
@@ -374,7 +377,9 @@ export const LOOK_SPREAD = 0.3;
  *  the workspace's last video and any look used in its last few videos (while another fits), then one by the seed
  *  (better fits more often), and a variant by the seed among those that suit the photo's angle. Deterministic. */
 export function pickLook(i: LookInput): LookPick {
-  const ranked = scoreLooks(i);
+  const all = scoreLooks(i);
+  const allowed = all.filter((r) => !i.avoid?.includes(r.family));
+  const ranked = allowed.length ? allowed : all;
   const best = ranked[0]?.score ?? 0;
   let pool = ranked.filter((r) => r.score >= best - LOOK_SPREAD).slice(0, LOOK_POOL);
   if (pool.length < 2) pool = ranked.slice(0, 2);

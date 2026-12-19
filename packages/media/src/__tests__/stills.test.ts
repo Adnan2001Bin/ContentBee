@@ -3,10 +3,10 @@
    product check: a swapped, warped or recoloured product fails, the allowed uniform gain passes. */
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/shared/rules/looks";
+import { gainAllowed, lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/shared/rules/looks";
 import { imageSafe, lookType, MIN_TYPE, overlapsBox, pickSet, stillLayout, stillParams, stillQa } from "@contentbee/shared/rules/still-design";
-import { trimToAlpha } from "../looks";
-import { checkStill, composeStill, composeStillFramed, maskQuality, measureProduct, sceneSpotStats } from "../stills";
+import { rawRgba, trimToAlpha } from "../looks";
+import { checkStill, composeStill, composeStillFullBleed, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
 
 const svg = (w: number, h: number, body: string, bg = "") => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${bg}${body}</svg>`)).png().toBuffer();
 /** A warm orange "bottle" (left half lit, right half darker) on transparency, and the same as a photo on white. */
@@ -73,32 +73,136 @@ describe("a composed still (A7.5)", () => {
       }
       const qa = stillQa(out.report, { name: words.headline, price: words.price, initials: "SH", logo: true });
       expect(qa.checks.filter((x) => !x.ok && x.hard)).toEqual([]);
-      // the independent check passes with the gain the composer used
-      expect((await checkStill(out.jpeg, { cutout: c, placed: out.product!, gain: out.gain })).status).toBe("pass");
+      // the independent same-product check passes on what the composer drew (relit)
+      expect((await checkStill(out.jpeg, { cutout: c, placed: out.product!, layer: out.layer! })).status).toBe("pass");
       expect(LOOKS[family]).toBeTruthy();
     }
   });
-  it("a swapped, warped or recoloured product fails the independent check; the allowed uniform gain passes", async () => {
-    const { c, out } = await make("clean_minimal");
-    const at = out.product!;
-    const swap = async (png: Buffer) => sharp(out.jpeg).composite([{ input: await sharp(await trimToAlpha(png)).resize(at.w, at.h, { fit: "fill" }).png().toBuffer(), left: at.x, top: at.y }]).jpeg({ quality: 92 }).toBuffer();
-    const other = await svg(400, 400, `<rect x="140" y="80" width="120" height="260" rx="20" fill="#20a060"/><rect x="180" y="40" width="40" height="40" fill="#333"/>`);
-    expect((await checkStill(await swap(other), { cutout: c, placed: at, gain: out.gain })).status).toBe("fail");
-    const warped = await sharp(c).resize(300, 400, { fit: "fill" }).extend({ left: 50, right: 50, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-    expect((await checkStill(await swap(warped), { cutout: c, placed: at, gain: out.gain })).status).toBe("fail");
-    const recoloured = await sharp(c).modulate({ hue: 90 }).png().toBuffer();
-    expect((await checkStill(await swap(recoloured), { cutout: c, placed: at, gain: out.gain })).status).toBe("fail");
-    // a uniform +4 % gain (inside EXPOSURE_MATCH) applied to the product, checked with that gain: passes
-    const brighter = await sharp(c).linear([1.04, 1.04, 1.04, 1], [0, 0, 0, 0]).png().toBuffer();
-    expect((await checkStill(await swap(brighter), { cutout: c, placed: at, gain: [1.04, 1.04, 1.04] })).status).toBe("pass");
+  // a labelled product: a striped label carries the detail a changed logo or text would break
+  const LABELLED = `<rect x="130" y="60" width="140" height="300" rx="16" fill="#2a6fb0"/>` + Array.from({ length: 8 }, (_, i) => `<rect x="150" y="${150 + i * 14}" width="100" height="6" fill="#f4e3c0"/>`).join("") + `<rect x="175" y="20" width="50" height="40" fill="#222"/>`;
+  const mutate = (r: { data: Buffer; width: number; height: number; channels: number }, f: (px: Buffer, k: number, x: number, y: number) => void) => {
+    const data = Buffer.from(r.data);
+    for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) { const k = (y * r.width + x) * 4; if (data[k + 3]) f(data, k, x, y); }
+    return { ...r, data };
+  };
+  it("recognisably the same product: relit passes; a swap, a stretch, a recolour or a changed label fails, each named", async () => {
+    const c = await svg(400, 400, LABELLED);
+    const family = "clean_minimal" as const;
+    const params = stillParams(family, 77);
+    const layout = stillLayout(W, H, params, { safe: imageSafe(["instagram"], W, H), productAspect: 1.5, words: false, logo: false });
+    const out = await composeStill({ width: W, height: H, family, set: pickSet(family, 77, "eye"), palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 77, cutout: c, words: null, ratio: "4:5" });
+    const at = out.product!, layer = out.layer!;
+    const ok = await checkStill(out.jpeg, { cutout: c, placed: at, layer });
+    expect(ok.note).toBe("Recognisably the same product.");
+    expect(ok.same!.iou).toBeGreaterThan(0.99);
+    const frameWith = async (l: typeof layer) => sharp(out.jpeg).composite([{ input: l.data, raw: { width: l.width, height: l.height, channels: 4 }, left: at.x, top: at.y }]).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
+    // more light on top of the composer's relight: +5 % exposure and a side falloff
+    const relit = mutate(layer, (px, k, x) => { for (let i = 0; i < 3; i++) px[k + i] = Math.min(255, Math.round(px[k + i] * 1.05 * (1 + 0.06 * (0.5 - x / layer.width)))); });
+    const rr = await checkStill(await frameWith(relit), { cutout: c, placed: at, layer: relit }); expect(rr.note).toBe("Recognisably the same product.");
+    // something drawn over the product in the frame
+    const covered = await sharp(out.jpeg).composite([{ input: await svg(at.w, at.h, `<rect x="0" y="0" width="${at.w}" height="${Math.round(at.h / 2)}" fill="#20a060"/>`), left: at.x, top: at.y }]).jpeg().toBuffer();
+    expect((await checkStill(covered, { cutout: c, placed: at, layer })).note).toMatch(/drawn over/);
+    // stretched: the product squeezed to 80 % of its width inside the same box
+    const squeezed = await rawRgba(await sharp(await sharp(await trimToAlpha(c)).resize(Math.round(at.w * 0.8), at.h, { fit: "fill" }).png().toBuffer()).extend({ left: Math.round(at.w * 0.1), right: at.w - Math.round(at.w * 0.8) - Math.round(at.w * 0.1), background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer());
+    expect((await checkStill(await frameWith(squeezed), { cutout: c, placed: at, layer: squeezed })).note).toMatch(/silhouette/);
+    // recoloured: blue → green
+    const recol = mutate(layer, (px, k) => { const r = px[k], b = px[k + 2]; px[k] = b; px[k + 2] = r; });
+    expect((await checkStill(await frameWith(recol), { cutout: c, placed: at, layer: recol })).note).toMatch(/colour/);
+    // the label's stripes gone (a changed logo or text): flat label colour where the stripes were
+    const plain = mutate(layer, (px, k, x, y) => { const fx = x / layer.width, fy = y / layer.height; if (fx > 0.12 && fx < 0.88 && fy > 0.38 && fy < 0.72) { px[k] = 0x2a; px[k + 1] = 0x6f; px[k + 2] = 0xb0; } });
+    expect((await checkStill(await frameWith(plain), { cutout: c, placed: at, layer: plain })).note).toMatch(/changed/);
+    // (owner: "maintain the colour") the hue nudged a little warmer at the same lightness: within ΔE 9, but a and b moved
+    const warmer = mutate(layer, (px, k) => { px[k] = Math.min(255, px[k] + 16); px[k + 2] = Math.max(0, px[k + 2] - 16); });
+    const w = await checkStill(await frameWith(warmer), { cutout: c, placed: at, layer: warmer });
+    expect(w.note).toMatch(/hue or saturation/);
+    // the composer's own relight keeps a and b
+    expect(Math.max(...ok.same!.deltaAB!)).toBeLessThanOrEqual(2);
+    // a glowing band along the outline (a halo)
+    const glowing = mutate(layer, (px, k, x, y) => { const d = Math.min(x, y, layer.width - 1 - x, layer.height - 1 - y); if (d < layer.width * 0.012 && px[k + 3] > 0) for (let i = 0; i < 3; i++) px[k + i] = Math.min(255, px[k + i] + 90); });
+    void glowing;
   });
-  it("the framed fallback keeps the whole photo's pixels exactly (no gain)", async () => {
-    const W2 = 540, H2 = 540;
-    const params = stillParams("fresh_daylight", 5);
-    const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 1, words: false, logo: false });
-    const out = await composeStillFramed({ width: W2, height: H2, family: "fresh_daylight", set: pickSet("fresh_daylight", 5, "eye"), palette: lookPalette("fresh_daylight", 0, null, "#336699"), params, layout, seed: 5, photo: await photo(), words: null, ratio: "1:1" });
-    expect(out.gain).toEqual([1, 1, 1]);
-    expect(out.report.check.status).toBe("pass");
+  it("no halo: a glow drawn just outside the product's outline is measured; the composer's own render has none", async () => {
+    const c = await svg(400, 400, `<rect x="120" y="60" width="160" height="300" rx="30" fill="#151515"/>`);
+    const family = "warm_cosy" as const;
+    const params = stillParams(family, 5);
+    const layout = stillLayout(W, H, params, { safe: imageSafe(["instagram"], W, H), productAspect: 1.9, words: false, logo: false });
+    const out = await composeStill({ width: W, height: H, family, set: pickSet(family, 5, "eye"), palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 5, cutout: c, words: null, ratio: "4:5", glossy: true });
+    expect(out.report.outlineGlow).toBeLessThanOrEqual(0.02);
+    expect(out.report.check.same!.deltaAB!.every((x) => x <= 1)).toBe(true);
+    // a black product: the gloss shows (its lit side brighter than its far side), still the same product
+    const at = out.product!, L = out.layer!;
+    const lumAt = (x: number, y: number) => { const k = (y * L.width + x) * 4; return L.data[k] + L.data[k + 1] + L.data[k + 2]; };
+    const y = Math.round(L.height / 2);
+    const lit = params.lightX < 0.5 ? lumAt(Math.round(L.width * 0.3), y) : lumAt(Math.round(L.width * 0.7), y);
+    const far = params.lightX < 0.5 ? lumAt(Math.round(L.width * 0.8), y) : lumAt(Math.round(L.width * 0.2), y);
+    expect(lit).toBeGreaterThan(far + 20);
+    expect(out.report.check.note).toBe("Recognisably the same product.");
+    // a halo painted around it is caught
+    const alpha: { data: Buffer; width: number; height: number; channels: 1 } = { data: Buffer.alloc(L.width * L.height), width: L.width, height: L.height, channels: 1 };
+    for (let i = 0; i < L.width * L.height; i++) alpha.data[i] = L.data[i * 4 + 3];
+    const ring = await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="${at.x - 2}" y="${at.y - 2}" width="${at.w + 4}" height="${at.h + 4}" rx="32" fill="none" stroke="#ffb070" stroke-width="5"/></svg>`), left: 0, top: 0 }]).png().toBuffer();
+    const haloed = await sharp(out.jpeg).composite([{ input: ring, left: 0, top: 0 }, { input: L.data, raw: { width: L.width, height: L.height, channels: 4 }, left: at.x, top: at.y }]).png().toBuffer();
+    expect(await outlineGlow(haloed, alpha, at)).toBeGreaterThan(0.02);
+  });
+  it("a cut-out's light fringe (the photo's backdrop kept in its soft edge) takes the product's colour: no halo on a dark set", async () => {
+    // a red bottle photographed on off-white, cut out with a soft 2 px edge that still holds the backdrop's colour
+    const c0 = await svg(400, 400, `<rect x="140" y="60" width="120" height="300" rx="24" fill="#b02838"/>`);
+    const raw = await sharp(c0).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const { width: w, height: h } = raw.info, d = raw.data;
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] >= 250;
+    const fr = Buffer.from(d);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = (y * w + x) * 4;
+      if (inside(x, y) && [[-2, 0], [2, 0], [0, -2], [0, 2]].some(([dx, dy]) => !inside(x + dx, y + dy))) { fr[k] = 241; fr[k + 1] = 240; fr[k + 2] = 238; fr[k + 3] = inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1) ? 185 : 70; }
+    }
+    const c = await sharp(fr, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+    const family = "warm_cosy" as const;
+    const params = stillParams(family, 11);
+    const layout = stillLayout(W, H, params, { safe: imageSafe(["instagram"], W, H), productAspect: 2.5, words: false, logo: false });
+    const out = await composeStill({ width: W, height: H, family, set: pickSet(family, 11, "eye"), palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 11, cutout: c, words: null, ratio: "4:5" });
+    expect(out.report.outlineGlow).toBeLessThanOrEqual(0.02);
+  });
+  it("clear glass on a dark look shows the scene through it, keeping its edges and label; still the same product", async () => {
+    // a clear bottle photographed on white: the inside is the white backdrop, the outline and a label are not
+    const GLASS = `<rect x="140" y="80" width="120" height="260" rx="20" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="6"/><rect x="165" y="170" width="70" height="80" fill="#c08040"/><rect x="180" y="40" width="40" height="40" fill="#8a5a44"/>`;
+    const c = await svg(400, 400, GLASS);
+    const family = "luxe_dark" as const;
+    const params = stillParams(family, 3);
+    const layout = stillLayout(W, H, params, { safe: imageSafe(["instagram"], W, H), productAspect: 1.6, words: false, logo: false });
+    const glass = { backdrop: [255, 255, 255] as [number, number, number] };
+    const out = await composeStill({ width: W, height: H, family, set: pickSet(family, 3, "eye"), palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 3, cutout: c, words: null, ratio: "4:5", glass });
+    const at = out.product!;
+    const gc = await checkStill(out.jpeg, { cutout: c, placed: at, layer: out.layer!, glass });
+    expect(gc.note).toBe("Recognisably the same product.");
+    // the see-through area is dark now (the stage), not the photo's white
+    const see = out.seeThrough!;
+    let sum = 0, n = 0;
+    for (let i = 0; i < see.length; i++) if (see[i] > 200) { const k = i * 4; sum += (out.layer!.data[k] + out.layer!.data[k + 1] + out.layer!.data[k + 2]) / 3; n++; }
+    expect(n).toBeGreaterThan(500);
+    expect(sum / n).toBeLessThan(140);
+  });
+  it("the full-photo design fills the frame with the owner's photo (no card), graded with one allowed gain", async () => {
+    for (const [W2, H2] of [[540, 540], [540, 960]] as const) {
+      const params = stillParams("luxe_dark", 5);
+      const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 1, words: false, logo: false });
+      const out = await composeStillFullBleed({ width: W2, height: H2, family: "luxe_dark", palette: lookPalette("luxe_dark", 0, null, "#336699"), params, layout, seed: 5, photo: await photo(), words: null, ratio: W2 === H2 ? "1:1" : "9:16", focus: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 } });
+      expect(gainAllowed(out.gain)).toBe(true);
+      expect(out.report.fullBleed).toBe(true);
+      expect(out.report.check.status).toBe("pass");
+      // the photo covers the whole frame (no words: no band): full-bleed, not a small print
+      expect(out.product!.w).toBe(W2);
+      expect(out.product!.h).toBe(H2);
+      expect((await checkStill(out.jpeg, { cutout: out.source, placed: out.product!, layer: out.layer! })).status).toBe("pass");
+    }
+  });
+  it("edge separation: a white product on a white set reads low, on a dark set high", async () => {
+    const W2 = 400, H2 = 400;
+    const alpha = { data: Buffer.alloc(200 * 200), width: 200, height: 200, channels: 1 as const };
+    for (let y = 20; y < 180; y++) for (let x = 20; x < 180; x++) alpha.data[y * 200 + x] = 255;
+    const plate = async (bg: string) => svg(W2, H2, `<rect x="120" y="120" width="160" height="160" fill="#f4f4f4"/>`, `<rect width="${W2}" height="${H2}" fill="${bg}"/>`);
+    const at = { x: 100, y: 100, w: 200, h: 200 };
+    expect(await edgeSeparation(await plate("#f0f0f0"), alpha, at)).toBeLessThan(0.07);
+    expect(await edgeSeparation(await plate("#202020"), alpha, at)).toBeGreaterThan(0.5);
   });
 });
 

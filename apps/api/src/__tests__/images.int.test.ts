@@ -108,7 +108,8 @@ describe.skipIf(!run)("A7: the image engine through the API", () => {
     expect(second.image!.attempt).toBe(1);
     expect(second.image!.scene.id).not.toBe(first.image!.scene.id);
     expect(second.image!.cutout).toMatchObject({ cached: true });
-  });
+    // two full designs (3 formats each, A7.5): slower than the 30 s default under the whole suite's load
+  }, 120_000);
 
   it("roles, a text post and a published post are refused", async () => {
     const t = await team();

@@ -89,6 +89,20 @@ export async function apiCall(page: Page, method: string, path: string, body?: u
   );
 }
 
+/** (A7.5 fix 1) After the AI writes a post's captions it queues the post's first image (a few seconds of rendering on
+ *  this server). Saving the image re-runs the quality gate, so a test that then saves, reloads or reads the review must
+ *  wait for it: until the post has its image (or can't get one: a text post, or the owner's own photos). */
+export async function firstImageSettled(page: Page, postId: string, timeout = 90_000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    const r = await apiCall(page, "GET", `/v1/posts/${postId}`);
+    const p = r.body as { format?: string; image?: unknown; media?: unknown[] } | null;
+    if (r.status === 200 && p && (p.image || p.format === "text" || (p.media?.length ?? 0) > 0)) return;
+    if (Date.now() - start > timeout) throw new Error(`The post's first image wasn't ready after ${timeout} ms (status ${r.status}).`);
+    await page.waitForTimeout(500);
+  }
+}
+
 /** (A8 re-test 2) A reel waiting for approval: a words-only video made (the fake renderer), used on the post, then sent
  *  for approval. Returns the post and the video on it. */
 export async function reelInReview(page: Page, title: string): Promise<{ id: string; mediaId: string }> {
