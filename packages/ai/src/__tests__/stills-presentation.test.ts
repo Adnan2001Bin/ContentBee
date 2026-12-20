@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { cutoutFromMask, photoForCutout } from "@contentbee/media";
 import { FakeCutout } from "../providers/cutout";
@@ -7,9 +5,10 @@ import { designStill, type StillBusiness } from "../stills";
 
 /* (A7.5) The presentation per product in the still designer: chosen before the look, saved in the design, kept on a
    re-render; a presentation this photo can't carry is refused by code (the rule table decides then). No AI here. */
-const PHOTO = fileURLToPath(new URL("../../../../test-assets/product-photos/03-leather-handbag.jpg", import.meta.url));
+/* A drawn product photo (the owner's test photos are git-ignored, so CI has none): a folded brown knit on a light table. */
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="100%" height="100%" fill="#efece6"/><rect x="200" y="260" width="400" height="300" rx="40" fill="#8a5a44"/><rect x="200" y="330" width="400" height="22" fill="#6e4636"/><rect x="200" y="420" width="400" height="22" fill="#6e4636"/><rect x="200" y="500" width="400" height="22" fill="#a2735a"/></svg>`;
 async function inputs() {
-  const photo = (await photoForCutout(readFileSync(PHOTO))).jpeg;
+  const photo = (await photoForCutout(Buffer.from(SVG))).jpeg;
   const mask = (await new FakeCutout().cutout(photo)).png;
   const cut = await cutoutFromMask(photo, mask, { serviceRgb: true });
   return { photo, cutout: cut.png };
