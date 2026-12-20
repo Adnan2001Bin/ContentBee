@@ -3,7 +3,9 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { EXPOSURE_MATCH, exposureGain, gainAllowed, gained, LOOK_FAMILIES, LOOKS, lookPalette } from "@contentbee/shared/rules/looks";
+import { MASK_LIMITS } from "@contentbee/shared/rules/still-design";
 import { cleanAlpha } from "../compose";
+import { cutoutSpurs } from "../stills";
 import { backStats, baseDepth, cleanCutout, composeLook, composeLookCard, productFacts } from "../looks";
 
 const svg = (w: number, h: number, body: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`)).png().toBuffer();
@@ -62,10 +64,43 @@ describe("mask cleaning (A8.5)", () => {
     const out = await cleanAlpha(raw, w, h, rgb);
     expect(out[236 * w + 90]).toBe(0); // the splash went
     expect(out[140 * w + 220]).toBe(255); // the body stayed
-    // a thin strip with the body's colour (a strap end, a sole) is the product: it stays
-    for (let y = 232; y < 240; y++) for (let x = 60; x < 200; x++) { const i = y * w + x; rgb[i * 3] = 190; rgb[i * 3 + 1] = 195; rgb[i * 3 + 2] = 200; }
+    // a strip as thick as a strap end or a sole, in the body's colour, is the product: it stays
+    for (let y = 214; y < 240; y++) for (let x = 60; x < 200; x++) { const i = y * w + x; raw[i] = 255; rgb[i * 3] = 190; rgb[i * 3 + 1] = 195; rgb[i * 3 + 2] = 200; }
     const kept = await cleanAlpha(raw, w, h, rgb);
-    expect(kept[236 * w + 90]).toBeGreaterThan(128);
+    expect(kept[230 * w + 90]).toBeGreaterThan(128);
+  });
+
+  it("(A7.5 re-test) a thin fin joined to the base and a thin line rising from it go whatever their colour, QA fails them, a handle and a thick foot stay", async () => {
+    const w = 400, h = 300;
+    const raw = Buffer.alloc(w * h), rgb = Buffer.alloc(w * h * 3);
+    const body = (x: number, y: number) => (x - 220) ** 2 + (y - 140) ** 2 < 100 ** 2;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      // a fin in the case's own silver, tapering from the base out to the left, and a 3-px dark line rising from it
+      const fin = x >= 70 && x < 190 && y >= 240 - Math.max(2, Math.round(10 * (x - 70) / 120)) && y < 240;
+      const line = x >= 100 && x < 103 && y >= 160 && y < 240;
+      const c = line ? [50, 52, 55] : [190, 195, 200];
+      rgb[i * 3] = c[0]; rgb[i * 3 + 1] = c[1]; rgb[i * 3 + 2] = c[2];
+      raw[i] = body(x, y) || fin || line ? 255 : 0;
+    }
+    const spurs = (b: Buffer) => cutoutSpurs({ data: b, width: w, height: h, channels: 1 } as never);
+    expect(spurs(raw)).toBeGreaterThan(MASK_LIMITS.spurs);
+    const out = await cleanAlpha(raw, w, h, rgb);
+    expect(out[237 * w + 110]).toBe(0); // the fin went
+    expect(out[200 * w + 101]).toBe(0); // the line went
+    expect(out[140 * w + 220]).toBe(255); // the body stayed
+    expect(spurs(out)).toBeLessThanOrEqual(MASK_LIMITS.spurs);
+    // a mug: its handle (thin, beside the body, not at the base) and a thick foot stay
+    const mug = Buffer.alloc(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const inBody = x >= 120 && x < 260 && y >= 60 && y < 240;
+      const handle = ((x - 275) ** 2 + (y - 130) ** 2 < 45 ** 2) && ((x - 275) ** 2 + (y - 130) ** 2 > 33 ** 2) && x > 255;
+      const foot = x >= 110 && x < 270 && y >= 226 && y < 240;
+      mug[y * w + x] = inBody || handle || foot ? 255 : 0;
+    }
+    const m2 = await cleanAlpha(mug, w, h, null);
+    expect(m2[130 * w + 315]).toBe(255);
+    expect(m2[233 * w + 115]).toBe(255);
   });
 
   it("cleanCutout keeps the photo's colours and only changes alpha", async () => {

@@ -158,7 +158,7 @@ const STEPS: Step[] = [
             <img src={productImg(productById(s, post.productId))} alt="" className="aspect-[4/5] w-full rounded-[12px] object-cover" />
             <Badge tone="ok" className="absolute bottom-2 left-2">
               <Check aria-hidden />
-              Product unchanged
+              Same product
             </Badge>
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-3">

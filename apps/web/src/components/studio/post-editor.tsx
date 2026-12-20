@@ -250,27 +250,31 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   });
   const options = p.ai?.versions[plat]?.captions[lang];
   const noWords = !included.some((pid) => versions[pid]?.captions[defLang]?.trim());
+  // (A7.5 re-test) a toast shows the progress while the image is made (it outlives a refresh of the editor when the
+  // job's live event updates the post), then becomes the result
   const newImage = useMutation({
     mutationFn: () => api.posts.newImage(p.id),
+    onMutate: () => { toast.loading("Making a new image…", { id: `image-${p.id}` }); },
     onSuccess: (item) => {
       setSeed(item.imageSeed ?? 0);
       setAiImage(item.image ?? null);
       if (media.length) { setMedia([]); touch(); }
       // (A7 browser test) the toast says what was made: a framed photo is not "a new background"
-      toast(imageHeadline(item.image), { description: item.image ? imageLabel(item.image) : product ? "Your product photo is unchanged." : undefined, icon: <Sparkles className="size-4" /> });
+      toast(imageHeadline(item.image), { id: `image-${p.id}`, description: item.image ? imageLabel(item.image) : product ? "Your product stays recognisably the same." : undefined, icon: <Sparkles className="size-4" /> });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(e.message, { id: `image-${p.id}` }),
   });
   // (A7.5 browser test) the same design again with the product's current name and price (the replaced image is kept)
   const rerender = useMutation({
     mutationFn: () => api.posts.rerenderImage(p.id),
+    onMutate: () => { toast.loading("Re-rendering your image…", { id: `image-${p.id}` }); },
     onSuccess: (item) => {
       setSeed(item.imageSeed ?? 0);
       setAiImage(item.image ?? null);
       if (media.length) { setMedia([]); touch(); }
-      toast("Image re-rendered", { description: item.image ? imageLabel(item.image) : "Same design, with your product's current name and price.", icon: <RotateCcw className="size-4" /> });
+      toast("Image re-rendered", { id: `image-${p.id}`, description: item.image ? imageLabel(item.image) : "Same design, with your product's current name and price.", icon: <RotateCcw className="size-4" /> });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(e.message, { id: `image-${p.id}` }),
   });
 
   const fix = (f: Fix) => {

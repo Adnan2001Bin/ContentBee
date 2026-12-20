@@ -219,7 +219,7 @@ function ProductForm({
               </button>
             )}
           </div>
-          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />Your product is never changed in AI images. Only the background around it.</p>
+          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />AI images keep your product recognisably the same: its shape, colours, label and details. We may adjust its light and shine to fit the scene.</p>
           {photos[0] && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
         </div>
 

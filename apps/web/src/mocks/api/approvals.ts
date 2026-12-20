@@ -145,7 +145,7 @@ export const telegramApi = {
         case "new_image": {
           markDone(m, "info", "🖼 Making a new image…");
           p!.imageSeed = ((p!.imageSeed ?? 0) + 1) % 5;
-          addAudit("ContentBee AI", "ai", `Made a new image for “${p!.title}” (product unchanged)`);
+          addAudit("ContentBee AI", "ai", `Made a new image for “${p!.title}” (same product)`);
           preview(p!, `New image · same product, new background · Quality ${p!.score ?? "–"}/100`, p!.imageSeed);
           break;
         }

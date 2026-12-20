@@ -129,6 +129,12 @@ describe("still QA (A7.5)", () => {
   });
   const allowed = { name: "Copper Cologne", price: "$38", initials: "SH", logo: false };
   it("a good render passes", () => expect(stillQa(base(), allowed).ok).toBe(true));
+  it("(A7.5 re-test) thin spurs left at the base fail QA (a water-splash fin); none pass", () => {
+    const qa = (spurs: number) => stillQa({ ...base(), spurs }, allowed);
+    expect(qa(0.0045).ok).toBe(false);
+    expect(qa(0.0045).checks.find((c) => c.id === "no_base_spurs")).toMatchObject({ ok: false, hard: true });
+    expect(qa(0).ok).toBe(true);
+  });
   it("a swapped, warped or recoloured product (the pixel check fails) fails; an allowed uniform match passes", () => {
     expect(stillQa({ ...base(), check: { status: "fail", mean: 30, p99: 120, pixels: 1000, note: "" } }, allowed).ok).toBe(false);
     expect(stillQa({ ...base(), gain: [1.3, 1, 0.8] }, allowed).ok).toBe(false);

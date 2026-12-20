@@ -482,7 +482,7 @@ export type MaskQuality = {
   /** The product's area against its box (0–1). */
   fill?: number;
 };
-export const MASK_LIMITS = { coverageMin: 0.015, coverageMax: 0.9, roughness: 1.8, islands: 3, watermark: 0.04, holes: 2, holesLoose: 1, looseFill: 0.5 } as const;
+export const MASK_LIMITS = { coverageMin: 0.015, coverageMax: 0.9, roughness: 1.8, islands: 3, watermark: 0.04, holes: 2, holesLoose: 1, looseFill: 0.5, spurs: 0.002 } as const;
 
 export function maskVerdict(q: MaskQuality): { verdict: "good" | "poor"; why: string[]; extra: boolean } {
   const why: string[] = [];
@@ -542,6 +542,8 @@ export type RenderReport = {
   outlineGlow?: number | null;
   /** (A7.5 browser test) Leftover pieces of the cut-out apart from the product (a splash, a sliver): QA wants none. */
   fragments?: number | null;
+  /** (A7.5 re-test) Share of the cut-out that is thin spurs joined to its base (a splash fin). */
+  spurs?: number | null;
   /** (A7.5 fix 1) The full-photo design (the owner's whole photo, no cut-out): `product` is the photo's box. */
   fullBleed?: boolean;
   /** (A7.5 fix 1) A see-through product (clear glass): its outline is drawn by thin dark lines, not by a tone step. */
@@ -668,6 +670,8 @@ export function stillQa(r: RenderReport, allowed: { name: string | null; price: 
     add("edge_separation", r.edgeSeparation >= min, true, `${r.edgeSeparation.toFixed(3)} across the outline (min ${min})`);
   }
   if (r.outlineGlow != null) add("no_halo", r.outlineGlow <= OUTLINE_GLOW_MAX, true, `glow ${r.outlineGlow.toFixed(3)} outside the outline (max ${OUTLINE_GLOW_MAX})`);
+  // (A7.5 re-test) thin spurs joined to the base (a water-splash fin, a line of the surface): none left
+  if (r.spurs != null) add("no_base_spurs", r.spurs <= MASK_LIMITS.spurs, true, r.spurs > MASK_LIMITS.spurs ? `thin spurs at the product's base (${(r.spurs * 100).toFixed(2)} % of the cut-out): the splash or surface beside it was cut out with it` : "no spurs at the base");
   if (r.fragments != null) add("no_fragments", r.fragments === 0, true, r.fragments ? `${r.fragments} stray piece${r.fragments > 1 ? "s" : ""} of the cut-out beside the product` : "the cut-out is one clean piece");
   if (r.productLightness != null && r.stageLightness != null) {
     const d = Math.abs(r.productLightness - r.stageLightness);

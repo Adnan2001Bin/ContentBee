@@ -162,7 +162,7 @@ const EN: ChatTexts = {
       .join("\n"),
   what: {
     edit_post: ({ change }) => `change it: “${change ?? ""}”`,
-    new_image: () => "make a new image (same product photo, new background)",
+    new_image: () => "make a new image (the same product, a new scene)",
     change_time: ({ when }) => `move it to ${when ?? ""}`,
     explain: () => "say why it was planned",
   },

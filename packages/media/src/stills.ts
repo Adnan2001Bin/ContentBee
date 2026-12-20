@@ -18,7 +18,7 @@ import { contrastRatio, exposureGain, hexToRgb, LOOKS, readableInk, rgbToHsl, la
 import { fitInBox, type Box, type ImageCheck } from "@contentbee/shared/rules/images";
 import type { PhotoMeasures, MaskQuality, RenderReport, StillLayout, StillParams, StillSet, SceneStats, Surface } from "@contentbee/shared/rules/still-design";
 import { MIN_HEADLINE, MIN_TYPE, overlapsBox, SAME_PRODUCT, sameProductVerdict } from "@contentbee/shared/rules/still-design";
-import { checkProduct, fitScene, footprint, type Composed, type Raw } from "./compose";
+import { checkProduct, dropBaseSpurs, fitScene, footprint, type Composed, type Raw } from "./compose";
 import { applyGain, backStats, boxLightness, ellipse, productFacts, photoQuality, rawRgba, reflectionLayer, rng, sameSolid, silhouette, trimToAlpha } from "./looks";
 import type { PhotoQuality } from "@contentbee/shared/rules/look-params";
 
@@ -203,6 +203,14 @@ export async function cutoutPreview(cutout: Buffer): Promise<Buffer> {
 /** (A7.5 browser test) Pieces of the placed cut-out apart from the product's own parts: solid parts (alpha > 127) of at
  *  least 0.02 % of the product but under a tenth of the largest part (a pair, a second shoe, stays out of the count).
  *  A clean cut-out has none; a leftover splash or a stray sliver counts. */
+/** (A7.5 re-test) The share of the cut-out that is thin spurs joined to its base (QA: none may be left). */
+export function cutoutSpurs(alpha: Raw): number {
+  const n = alpha.width * alpha.height;
+  const m = new Uint8Array(n);
+  for (let i = 0; i < n; i++) m[i] = alpha.data[i * alpha.channels + (alpha.channels - 1)] > 128 ? 1 : 0;
+  return Math.round(dropBaseSpurs(m, alpha.width, alpha.height).share * 10000) / 10000;
+}
+
 export function cutoutFragments(alpha: Raw): number {
   const { width: w, height: h } = alpha;
   const m = new Uint8Array(w * h);
@@ -1023,7 +1031,7 @@ export async function composeStill(o: {
   const report: RenderReport = {
     ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
     words, lightX, castDx: Math.round(cast.dx), reflection, surface,
-    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha),
+    productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha), spurs: cutoutSpurs(alpha),
   };
   return { ...composed, report, gain, stage: r3(stage), layout, layer: product, seeThrough };
 }
@@ -1144,7 +1152,10 @@ async function drawWords(plate: Buffer, layout: StillLayout, w: StillWords, P: P
       const a = Math.min(0.92, scrim.alpha * 1.1);
       // never over the product (its pixels stay the owner's): the glow is cut away over the product's box
       const lx0 = Math.round(blockBox.x + blockBox.w / 2 - rx), ty0 = Math.round(blockBox.y + blockBox.h / 2 - ry);
-      const cut = `<mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${sw}" height="${sh}"><rect width="${sw}" height="${sh}" fill="#fff"/><rect x="${product.x - lx0 - 2}" y="${product.y - ty0 - 2}" width="${product.w + 4}" height="${product.h + 4}" fill="#000"/></mask>`;
+      // (A7.5 re-test) a soft cut: the box grown by the feather, then blurred (σ = feather/3), so the glow is still
+      // zero over the product and fades out around it with no edge
+      const fe = Math.max(6, Math.round(S * 0.04));
+      const cut = `${blurDef("smb", fe / 3)}<mask id="sm" maskUnits="userSpaceOnUse" x="0" y="0" width="${sw}" height="${sh}"><rect width="${sw}" height="${sh}" fill="#fff"/><rect x="${product.x - lx0 - fe}" y="${product.y - ty0 - fe}" width="${product.w + fe * 2}" height="${product.h + fe * 2}" fill="#000" filter="url(#smb)"/></mask>`;
       const svg = `${svgOpen(sw, sh)}<defs>${cut}<radialGradient id="sg" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${scrim.colour}" stop-opacity="${a}"/><stop offset="0.55" stop-color="${scrim.colour}" stop-opacity="${a}"/><stop offset="0.7" stop-color="${scrim.colour}" stop-opacity="${a * 0.7}"/><stop offset="0.85" stop-color="${scrim.colour}" stop-opacity="${a * 0.3}"/><stop offset="1" stop-color="${scrim.colour}" stop-opacity="0"/></radialGradient></defs><ellipse cx="${rx}" cy="${ry}" rx="${rx}" ry="${ry}" fill="url(#sg)" mask="url(#sm)"/></svg>`;
       const lx = Math.round(blockBox.x + blockBox.w / 2 - rx), ty = Math.round(blockBox.y + blockBox.h / 2 - ry);
       // clipped to the frame (an overlay may not reach outside it)
@@ -1301,6 +1312,9 @@ export async function composeStillFullBleed(o: {
   const pw = meta.width!, ph = meta.height!;
   // the product's box, known only from a clean cut-out; unknown (a poor cut-out): a plain cover crop of the photo
   const known = !!(o.focus && o.focus.w > 0 && o.focus.h > 0);
+  // (A7.5 re-test) an estimated subject (a poor cut-out's box or the saliency box): a plain cover crop centred on it,
+  // allowed to crop it; never the inset over a blurred copy (that is only for a clean product box a cover crop cuts)
+  const est = known && !!o.estimate;
   const f = known ? o.focus! : { x: 0, y: 0, w: 1, h: 1 };
   const bx = f.x * pw, by = f.y * ph, bw = Math.max(1, f.w * pw), bh = Math.max(1, f.h * ph);
   const m = Math.round(Math.min(W, H) * (o.estimate ? 0.012 : 0.04));
@@ -1313,7 +1327,9 @@ export async function composeStillFullBleed(o: {
   // full photo is a cover crop (it fills the canvas, the excess cropped, the crop sliding to keep the product and its
   // margin inside), smaller only when a cover crop would cut the product; an unknown box: a plain cover crop
   const cover = Math.max(W / pw, H / ph);
-  const s = o.closeup && known
+  // (a wide frame: the words' side panel, the photo cover-cropped into the rest beside it; else the whole canvas)
+  const panel = est && format === "wide" && maxShare > 0;
+  const s = panel ? Math.max(region.w / pw, region.h / ph) : est ? Math.max(W / pw, H / ph) : o.closeup && known
     ? clamp(o.closeup, 0.5, 0.85) * Math.min(region.w / bw, region.h / bh)
     : !known ? cover : Math.min(cover, (region.w - mg.l - mg.r) / bw, (region.h - mg.t - mg.b) / bh);
   const PW = Math.max(1, Math.round(pw * s)), PH = Math.max(1, Math.round(ph * s));
@@ -1325,8 +1341,11 @@ export async function composeStillFullBleed(o: {
     const lo = r0 + m0 - b0 * s, hi = r1 - m1 - b1 * s;
     return Math.round(lo <= hi ? clamp(v, lo, hi) : (lo + hi) / 2);
   };
-  const ox = known ? offset(W, PW, bx, bx + bw, region.x, region.x + region.w, mg.l, mg.r) : Math.round((W - PW) / 2);
-  const oy = known ? offset(H, PH, by, by + bh, region.y, region.y + region.h, mg.t, mg.b) : Math.round((H - PH) / 2);
+  const centre = (canvas: number, P: number, c: number, r0: number, r1: number) => Math.round(clamp((r0 + r1) / 2 - c * s, canvas - P, 0));
+  const ox = panel ? Math.round(region.x + clamp(region.w / 2 - (bx + bw / 2) * s, region.w - PW, 0)) : est ? centre(W, PW, bx + bw / 2, region.x, region.x + region.w) : known ? offset(W, PW, bx, bx + bw, region.x, region.x + region.w, mg.l, mg.r) : Math.round((W - PW) / 2);
+  // (vertically, the subject's top goes just under the words where the crop allows: a head stays clear of a headline
+  // before the subject's foot does)
+  const oy = est ? Math.round(clamp(region.y + m - by * s, H - PH, 0)) : known ? offset(H, PH, by, by + bh, region.y, region.y + region.h, mg.t, mg.b) : Math.round((H - PH) / 2);
   const scaled = await sharp(o.photo).removeAlpha().resize(PW, PH, { fit: "fill", kernel: "lanczos3" }).raw().toBuffer();
   const padL = Math.max(0, ox), padT = Math.max(0, oy), padR = Math.max(0, W - (ox + PW)), padB = Math.max(0, H - (oy + PH));
   const window = async (buf: Buffer, w: number, h: number) => {
@@ -1359,10 +1378,10 @@ export async function composeStillFullBleed(o: {
   // the product on the canvas (the check's reference: the owner's photo at that size, unchanged but for the grade)
   // (an unknown box: the photo's area clear of the words' band and its fade stands for it)
   const fadeH = Math.round(band.h * 1.35), fadeW = Math.round(band.w * 1.3);
-  const pb: Box = known
+  const pb: Box = known && !est
     ? { x: clamp(Math.round(ox + bx * s), 0, W - 1), y: clamp(Math.round(oy + by * s), 0, H - 1), w: 0, h: 0 }
     : format === "wide" ? { x: maxShare > 0 ? Math.min(W - 2, fadeW + 1) : 0, y: 0, w: 0, h: H } : { x: 0, y: maxShare > 0 ? Math.min(H - 2, fadeH + 1) : 0, w: W, h: 0 };
-  if (known) { pb.w = Math.max(1, Math.min(W - pb.x, Math.round(bw * s))); pb.h = Math.max(1, Math.min(H - pb.y, Math.round(bh * s))); }
+  if (known && !est) { pb.w = Math.max(1, Math.min(W - pb.x, Math.round(bw * s))); pb.h = Math.max(1, Math.min(H - pb.y, Math.round(bh * s))); }
   else if (format === "wide") pb.w = W - pb.x; else pb.h = H - pb.y;
   // the grade: one uniform gain toward the look (a dark look a little deeper, a light one a little brighter, the key
   // light's white balance), capped like a cut-out's
@@ -1538,7 +1557,7 @@ export async function composeFlatLay(o: {
   const report: RenderReport = {
     ratio: o.ratio, width: W, height: H, expected: { width: W, height: H }, product: at, check, gain,
     words, lightX: params.lightX, castDx: Math.round(dropAt.x - at.x), reflection: 0, surface: o.set.surface,
-    productLightness: r3(pn ? pl / pn : 0.5), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha),
+    productLightness: r3(pn ? pl / pn : 0.5), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha), spurs: cutoutSpurs(alpha),
   };
   return { ...composed, report, gain, stage: r3(stage), layout: flatLayout, layer: product, seeThrough };
 }

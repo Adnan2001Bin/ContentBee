@@ -284,6 +284,34 @@ describe("a composed still (A7.5)", () => {
       expect(out.report.check.status, `${ratio} ${JSON.stringify(out.report.check)} ${JSON.stringify(p)}`).toBe("pass");
     }
   });
+  it("(A7.5 re-test) a poor cut-out's full photo is a plain cover crop (no inset, no blurred copies) and its shading has no hard edge", async () => {
+    // quadrants: a cover crop shows the photo's own saturated colours right to every edge (a blurred, darkened copy would not)
+    const quad = await sharp(await svg(600, 800, "", `<rect width="300" height="400" fill="#c03030"/><rect x="300" width="300" height="400" fill="#30a040"/><rect y="400" width="300" height="400" fill="#3050c0"/><rect x="300" y="400" width="300" height="400" fill="#c0a030"/>`)).jpeg({ quality: 95 }).toBuffer();
+    // a plain mid-grey photo: the words need shading; it must fade with no step anywhere
+    const grey = await sharp({ create: { width: 800, height: 1000, channels: 3, background: { r: 150, g: 146, b: 140 } } }).jpeg({ quality: 98 }).toBuffer();
+    for (const [W2, H2, ratio] of [[1080, 1080, "1:1"], [1080, 1350, "4:5"], [1080, 1920, "9:16"], [1200, 628, "1.91:1"]] as const) {
+      const family = "warm_cosy" as const, params = stillParams(family, 1);
+      const layout = stillLayout(W2, H2, params, { safe: imageSafe(["instagram"], W2, H2), productAspect: 0.75, words: true, logo: false });
+      const out = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 1, photo: quad, words: { ...words, logo: null, type: lookType(family, 1) }, ratio, focus: { x: 0.2, y: 0.1, w: 0.5, h: 0.85 }, estimate: true });
+      const raw = await sharp(out.jpeg).raw().toBuffer({ resolveWithObject: true });
+      const at = (x: number, y: number) => { const k = (y * W2 + x) * 3; return [raw.data[k], raw.data[k + 1], raw.data[k + 2]]; };
+      const bl = at(3, H2 - 4), br = at(W2 - 4, H2 - 4);
+      // (wide: the left is under the words' side fade)
+      if (ratio !== "1.91:1") { expect(bl[2], `${ratio} bottom-left`).toBeGreaterThan(160); expect(bl[0]).toBeLessThan(90); }
+      expect(br[0], `${ratio} bottom-right`).toBeGreaterThan(160); expect(br[2]).toBeLessThan(90);
+      const g = await composeStillFullBleed({ width: W2, height: H2, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 1, photo: grey, words: { ...words, logo: null, type: lookType(family, 1) }, ratio, focus: { x: 0.3, y: 0.2, w: 0.4, h: 0.7 }, estimate: true });
+      const r2 = await sharp(g.jpeg).raw().toBuffer({ resolveWithObject: true });
+      const pad = Math.round(Math.min(W2, H2) * 0.03);
+      const inWords = (x: number, y: number) => g.report.words.some((w) => x >= w.box.x - pad && x <= w.box.x + w.box.w + pad && y >= w.box.y - pad && y <= w.box.y + w.box.h + pad);
+      let step = 0;
+      for (let y = 1; y < H2 - 1; y += 2) for (let x = 1; x < W2 - 1; x += 2) {
+        if (inWords(x, y)) continue;
+        const k = (y * W2 + x) * 3;
+        step = Math.max(step, Math.abs(r2.data[k] - r2.data[k + 3]), Math.abs(r2.data[k] - r2.data[k + W2 * 3]));
+      }
+      expect(step, `${ratio} hard edge in the shading`).toBeLessThanOrEqual(6);
+    }
+  });
   it("a close-up crops tight to the product's whole box (it fills about 70 % of its room), never cutting it off", async () => {
     // a small cake low in a busy photo (a wall above it)
     const busy = await sharp(await svg(800, 800, `<rect x="300" y="560" width="220" height="180" fill="#6b3b1f"/>`, `<rect width="800" height="800" fill="#8a4a3a"/>${Array.from({ length: 12 }, (_, i) => `<rect y="${i * 46}" width="800" height="6" fill="#ccc"/>`).join("")}<rect y="740" width="800" height="60" fill="#ddd"/>`)).jpeg({ quality: 95 }).toBuffer();

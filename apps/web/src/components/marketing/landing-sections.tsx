@@ -43,7 +43,7 @@ export function Features() {
               <ArtPlaceholder className={cn("h-28", q.isPending && "skel")} />
             </Tile>
           )}
-          <Tile icon={<ImageIcon />} title="Your real product, never altered" body="New backgrounds and text. Your product stays exactly as it is.">
+          <Tile icon={<ImageIcon />} title="Your real product, recognisably the same" body="New scenes and text around it. Its shape, colours, label and details stay; only its light and shine may be adjusted.">
             {d ? (
               <div className="grid grid-cols-3 gap-2">
                 {VARIANT_BG.map((bg) => (

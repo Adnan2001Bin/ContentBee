@@ -203,13 +203,13 @@ export async function cleanAlpha(raw: Buffer, w: number, h: number, rgb?: Buffer
   if (rgb) m = dropBackgroundEdge(m, w, h, rgb);
   // (A7.5 browser test) slivers of the surface kept at the product's base (a water splash by a watch)
   if (rgb) m = dropBaseSlivers(m, w, h, rgb);
+  // (A7.5 re-test) thin spurs joined to the base (a water-splash fin, a thin line of the surface beside the case):
+  // whatever their colour, they are not the product
+  m = dropBaseSpurs(m, w, h).mask;
   // (A8.5 review) a smooth contour where the product is thick (watermark letters leave stair steps on glass edges);
   // thin parts (a chain, a glasses arm) keep their exact outline
-  // see-through products (glass): the service's alpha wavers along the whole edge, so the contour is smoothed harder
-  let partial = 0, inside = 0;
-  for (let i = 0; i < n; i++) if (m[i]) { inside++; if (raw[i] > 20 && raw[i] < 230) partial++; }
-  const glass = inside > 0 && partial / inside > 0.08;
-  m = await smoothContour(m, w, h, glass ? 0.012 : 0.009);
+  // (A7.5 re-test) every product at the share glass had (1.2 %): an opaque rim smoothed at 0.9 % kept stair steps
+  m = await smoothContour(m, w, h, 0.012);
   // (A7.5 browser test) no stray piece survives: parts under 0.5 % of the product's area go (smoothing can split one off)
   {
     const fg2 = parts01(m, w, h, 1);
@@ -220,11 +220,11 @@ export async function cleanAlpha(raw: Buffer, w: number, h: number, rgb?: Buffer
   // outline blurred a little, its value is the alpha within 2 px of the edge; the inside stays fully solid
   const bin = Buffer.alloc(n);
   for (let i = 0; i < n; i++) bin[i] = m[i] ? 255 : 0;
-  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(1.1), 0, n);
+  const blurred = await oneChannel(sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(1.1, Math.max(w, h) / 1000)), 0, n);
   const core = erode01(m, w, h, 2);
   const near = dilate01(m, w, h, 2);
   const out = Buffer.alloc(n);
-  for (let i = 0; i < n; i++) out[i] = core[i] ? 255 : near[i] ? clamp255((blurred[i] - 128) * 1.6 + 128) : 0;
+  for (let i = 0; i < n; i++) out[i] = core[i] ? 255 : near[i] ? clamp255((blurred[i] - 128) * 1.3 + 128) : 0;
   return out;
 }
 
@@ -297,6 +297,51 @@ export function dropBaseSlivers(m: Uint8Array, w: number, h: number, rgb: Buffer
   const big = Math.max(0, ...fg.sizes);
   for (let i = 0; i < n; i++) if (out[i] && fg.sizes[fg.label[i]] < big * 0.1) out[i] = 0;
   return out;
+}
+
+/** (A7.5 re-test) Thin spurs joined to the product's base: an opening (a disc of radius 2.5 % of the product's width)
+ *  of the mask; what it removes in the lower 60 % of the product and reaching its base line, thin (its area ≤ its length × 2.4 R) and long
+ *  (≥ 2 R), and mostly outside the opened body's own span on its rows (it sticks out of the product; a lug or a strap
+ *  inside the outline stays) is a spur. Returns the mask without them and their share of the area (the QA measure). */
+export function dropBaseSpurs(m: Uint8Array, w: number, h: number): { mask: Uint8Array; share: number } {
+  const n = w * h;
+  let area = 0, x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < n; i++) if (m[i]) { area++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (!area) return { mask: m, share: 0 };
+  const R = Math.max(2, Math.round((x1 - x0 + 1) * 0.025));
+  const opened = dilate01(erode01(m, w, h, R), w, h, R);
+  // the opened body's span per row
+  const rowL = new Int32Array(h).fill(w), rowR = new Int32Array(h).fill(-1);
+  for (let i = 0; i < n; i++) if (opened[i]) { const x = i % w, y = (i / w) | 0; if (x < rowL[y]) rowL[y] = x; if (x > rowR[y]) rowR[y] = x; }
+  const rem = new Uint8Array(n);
+  for (let i = 0; i < n; i++) rem[i] = m[i] && !opened[i] ? 1 : 0;
+  const p = parts01(rem, w, h, 1);
+  const K = p.sizes.length;
+  if (!K) return { mask: m, share: 0 };
+  const st = Array.from({ length: K }, () => ({ x0: w, x1: -1, y0: h, y1: -1, out: 0 }));
+  for (let i = 0; i < n; i++) {
+    const k = p.label[i];
+    if (k < 0) continue;
+    const x = i % w, y = (i / w) | 0, t = st[k];
+    if (x < t.x0) t.x0 = x; if (x > t.x1) t.x1 = x; if (y < t.y0) t.y0 = y; if (y > t.y1) t.y1 = y;
+    if (x < rowL[y] - 1 || x > rowR[y] + 1) t.out++;
+  }
+  const drop = new Uint8Array(K);
+  let dropped = 0;
+  for (let k = 0; k < K; k++) {
+    const t = st[k], size = p.sizes[k];
+    // (at the base line itself: a handle or a thin part higher up is the product's own)
+    if (size < 4 || t.y0 < y0 + (y1 - y0) * 0.4 || t.y1 < y1 - (y1 - y0) * 0.06) continue;
+    const len = Math.max(t.x1 - t.x0 + 1, t.y1 - t.y0 + 1);
+    if (len >= 2 * R && size <= len * 2.4 * R && t.out >= size * 0.6) { drop[k] = 1; dropped += size; }
+  }
+  if (!dropped) return { mask: m, share: 0 };
+  const out = Uint8Array.from(m);
+  for (let i = 0; i < n; i++) if (p.label[i] >= 0 && drop[p.label[i]]) out[i] = 0;
+  const fg = parts01(out, w, h, 1);
+  const big = Math.max(0, ...fg.sizes);
+  for (let i = 0; i < n; i++) if (out[i] && fg.sizes[fg.label[i]] < big * 0.1) out[i] = 0;
+  return { mask: out, share: dropped / area };
 }
 
 /** Edge pixels (within ~0.8 % of the size of the outline) whose colour is near the photo's background (the ring just
