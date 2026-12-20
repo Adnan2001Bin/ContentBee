@@ -14,7 +14,7 @@ This list is the source of truth for wireframes (F2) and the frontend chunks (F4
 | 8 | Content calendar | `/app/calendar` | F7 | `s-calendar` |
 | 9 | Campaigns (list + detail) | `/app/campaigns`, `/app/campaigns/[id]` | F7 | `s-campaign` |
 | 10 | Content studio: post editor | `/app/studio/[postId]` | F8 | `s-editor` |
-| 11 | Content studio: video | `/app/studio/[postId]/video` | F8 | `s-video` |
+| 11 | Content studio: video (**off**: 404 unless `VIDEO_MAKER_ENABLED`; V1 2026-12-20) | `/app/studio/[postId]/video` | F8 | `s-video` |
 | 12 | Approvals inbox | `/app/approvals` | F9 | `s-approvals` |
 | 13 | Telegram preview (simulator) | `/app/telegram` | F9 | `s-telegram` |
 | 14 | Automation (Autopilot rules) | `/app/automation` | F9 | `s-automation` |
@@ -63,7 +63,7 @@ The full layout of every page is in `../design/design-plan.md` §7. Sections add
 
 ## Changes from F2 (wireframes), 2026-12-07
 The wireframes are in `../../design/wireframes/` (start at `index.html`). Sections added or changed compared with design-plan §7, and why:
-- **App shell**: the sidebar has a **Create** group (Post editor, Video studio) between Plan and Approve. *Why: the studio needs a way in besides opening a post; it matches the weekly loop order.* The Queue item shows a red count for failed or needs-reconnect posts.
+- **App shell**: the sidebar has a **Create** group (Post editor; the Video studio item was removed in V1, 2026-12-20) between Plan and Approve. *Why: the studio needs a way in besides opening a post; it matches the weekly loop order.* The Queue item shows a red count for failed or needs-reconnect posts.
 - **Home**: the page header has **Pause** and **Weekly report** (the top bar already has + Create, so a second Create button was removed). "Publishing now" and "Next up" share one tall tile.
 - **Calendar**: added a **campaign filter**, a **status-colour legend** popover, a "now" line, past hours hatched, and holiday tags (from the market calendar) in the day header. Dropping a post on a weak hour shows a hint with **Keep / Move to the best time**.
 - **Approvals**: added **keyboard shortcuts** (A approve, R reject, J/K next) and an **Activity** timeline per post (who did what, in the app or on Telegram). Posts with failed checks show **Fix in editor** instead of Approve.
@@ -172,3 +172,10 @@ Every page keeps only its main job; these parts were removed from the wireframes
 
 - **A4 browser-test fixes (2026-12-16):** Research's Why? drawer shows, per web source, what code saw when it opened the page itself ("We found these words on the page." / "We opened the page but couldn't find the quoted words on it." / "We couldn't open the page to check it." / "We didn't open this page to check it."), the page's own date, and "How sure are we?" from the sources (`howSure`: "we counted" only for the business's own numbers). Run again: the first step is "Starting this week's research"; a run that wrote no AI report shows at once with "No new research: …, so this week's report stays" or "Simple version made: …"; a kept report keeps its "Updated" time. Post editor: Undo after a rewrite chip or an option, with nothing else changed, leaves the editor saved (Write again works without a Save).
 - **A6 fixes (2026-12-16):** Research with no report yet (a fresh workspace, or forced Empty) shows no week number and no "Updated" time: "No report yet · runs every <weekday>". The calendar's "best" hour (drag hint and the drawer's time list) reads the planner's grid for the post's own platforms (`planGrid`: own data, else the starting guess), so it matches the post's reason. The campaign Fill-slots toast and the "new posts planned" notice use plural rules ("It comes to you for approval" for one post).
+
+## V1 · Own videos (2026-12-20, owner decision: ContentBee doesn't make videos)
+- **Post editor**: "Upload" takes a photo **or a video** (MP4, MOV or WebM, up to 500 MB); the library lists photos and videos (a play badge on videos). The video plays in the media card and the phone preview with its cover as the poster; the badge reads "Your video · Reel". With Facebook only, a **Post the video as** choice (Reel / Feed video) appears (only the formats every platform on the post takes, from the registry). "Remove the video" takes it off. A video post without a video shows "This is a video post. Upload your own video…". No "Make a reel" / "Edit the reel".
+- **Checks**: the owner's video replaces the image lines with each platform's placement checks (length, shape, file size, file type, video codec) with fixes ("Facebook Reels need 3–90 seconds; yours is 2 minutes. Trim it and upload it again."); Instagram shape is a tip, not a failure, when it isn't 9:16.
+- **Approvals / calendar sheet**: the owner's video plays in its own shape with the label "Your own video · length · shape. ContentBee posts it as you uploaded it."; no "New video" button; a video post without a video says "Waiting for your video: upload it in the editor."
+- **Billing / pricing / landing**: no video credits, no video top-up, no video usage meter; every plan lists "Post your own product videos (Reels and videos)"; the landing's video tile shows the owner's video with the Reels checks from the registry.
+- **Video studio** (`/app/studio/[postId]/video`): answers 404 unless the server's `VIDEO_MAKER_ENABLED` is on.

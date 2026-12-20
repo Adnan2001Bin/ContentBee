@@ -7,7 +7,7 @@ export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type WorkspacePatch = Partial<Omit<typeof workspaces.$inferInsert, "id" | "createdAt" | "createdBy">>;
 export type BrandKitRow = typeof brandKits.$inferSelect;
 export type BrandKitPatch = Partial<Omit<typeof brandKits.$inferInsert, "workspaceId" | "updatedAt">>;
-export type PlanLimits = { posts?: number; images?: number; video?: number; workspaces?: number; seats?: number };
+export type PlanLimits = { posts?: number; images?: number; workspaces?: number; seats?: number };
 
 export async function getCurrent(s: ScopedTx): Promise<WorkspaceRow | null> {
   const [row] = await s.tx.select().from(workspaces).where(eq(workspaces.id, s.workspaceId));
@@ -83,7 +83,7 @@ export async function firstPlanId(s: ScopedTx): Promise<string | null> {
   return row?.id ?? null;
 }
 
-/** Usage in the latest counted period for one key ("posts", "ai_images", "video_credits"); 0 when nothing was counted yet. */
+/** Usage in the latest counted period for one key ("posts", "ai_images"); 0 when nothing was counted yet. */
 export async function usageNow(s: ScopedTx, key: string): Promise<number> {
   const [row] = await s.tx
     .select({ used: usageCounters.used })

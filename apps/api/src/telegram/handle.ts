@@ -39,6 +39,8 @@ export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?
  *  the only interface language today). */
 const T = () => chatTexts(uiLanguage());
 export const HOW_TO_LINK = chatTexts("en").howToLink;
+/** (V1) Said when an old "New video" button is tapped: ContentBee doesn't make videos any more. */
+export const NO_VIDEO_MAKER = "ContentBee doesn't make videos. Upload your own video in the editor and it goes out as it is.";
 
 /* ---------- wrong codes: 5 per Telegram user per 10 minutes (one API instance; B12 moves it to Redis) ---------- */
 const MAX_WRONG_CODES = 5;
@@ -211,6 +213,40 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     if (!postId) throw new HttpError("not_found", "That post no longer exists.");
     return postId;
   };
+  // (A8) The video maker's buttons, only with VIDEO_MAKER_ENABLED (the switch below sends them here).
+  const videoMakerButton = async (action: TelegramButton["action"]): Promise<Acted> => {
+    switch (action) {
+      case "new_video": {
+        // (A8) The video engine renders on the worker (role checked fresh by the caller); the video comes to this chat.
+        const id = needPost();
+        const started = await automation.newVideoFromTelegram(deps, ctx, id);
+        // (A8 re-test 3) the tap used up the preview's buttons: while the video is made the post can still be decided
+        const buttons = videoReplyButtons({ inReview: await inReview(deps, ws, id), newVideo: false });
+        if (started) {
+          const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoMaking, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+          return { tone: "info", done: t.videoMakingDone, out };
+        }
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
+        return { tone: "info", done: t.videoDone, out };
+      }
+      case "use_video": {
+        // (A8 re-test) the new video goes on the post (the same as the app's "Use the new video")
+        const item = await automation.useVideo(deps, ctx, needPost());
+        // (A8 re-test 3) Approve / Reject (and another try) come back with the reply while the post waits
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoUsed(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
+        return { tone: "ok", done: t.videoUsedDone, out };
+      }
+      case "keep_video": {
+        const item = await automation.keepVideo(deps, ctx, needPost());
+        // (A8 re-test 2) the preview's own button was used up: another try is one tap away; (A8 re-test 3) and while the
+        // post waits, Approve / Reject too
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoKept(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
+        return { tone: "info", done: t.videoKeptDone, out };
+      }
+      default:
+        throw new HttpError("invalid", "That button doesn't work any more.");
+    }
+  };
   switch (b.action) {
     case "approve": {
       const item = await posts.approve(deps, ctx, needPost(), "telegram");
@@ -246,33 +282,16 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       });
       return { tone: "info", done: t.newImageDone, out };
     }
-    case "new_video": {
-      // (A8) The video engine renders on the worker (role checked fresh by the caller); the video comes to this chat.
-      const id = needPost();
-      const started = await automation.newVideoFromTelegram(deps, ctx, id);
-      // (A8 re-test 3) the tap used up the preview's buttons: while the video is made the post can still be decided
-      const buttons = videoReplyButtons({ inReview: await inReview(deps, ws, id), newVideo: false });
-      if (started) {
-        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoMaking, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
-        return { tone: "info", done: t.videoMakingDone, out };
+    case "use_video":
+    case "keep_video":
+    case "new_video":
+      // (V1, owner decision 2026-12-20) the video maker is off: a button on an old message points to the upload
+      if (!deps.videoMaker) {
+        const id = needPost();
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: NO_VIDEO_MAKER, postId: id, buttons: videoReplyButtons({ inReview: await inReview(deps, ws, id), newVideo: false }), link: { href: `/app/studio/${id}`, label: "Open the editor" } })]);
+        return { tone: "info", done: "🎬 Upload your video in the editor", out };
       }
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoInApp, postId: id, buttons, link: { href: `/app/studio/${id}/video`, label: t.videoLink } })]);
-      return { tone: "info", done: t.videoDone, out };
-    }
-    case "use_video": {
-      // (A8 re-test) the new video goes on the post (the same as the app's "Use the new video")
-      const item = await automation.useVideo(deps, ctx, needPost());
-      // (A8 re-test 3) Approve / Reject (and another try) come back with the reply while the post waits
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoUsed(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
-      return { tone: "ok", done: t.videoUsedDone, out };
-    }
-    case "keep_video": {
-      const item = await automation.keepVideo(deps, ctx, needPost());
-      // (A8 re-test 2) the preview's own button was used up: another try is one tap away; (A8 re-test 3) and while the
-      // post waits, Approve / Reject too
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.videoKept(item.title), postId: item.id, buttons: videoReplyButtons({ inReview: item.status === "review", newVideo: true }) })]);
-      return { tone: "info", done: t.videoKeptDone, out };
-    }
+      return videoMakerButton(b.action);
     case "change_time": {
       const item = await posts.get(deps, ctx, needPost());
       if (["publishing", "published"].includes(item.status)) throw new HttpError("conflict", "It's already out, so the time can't change.");

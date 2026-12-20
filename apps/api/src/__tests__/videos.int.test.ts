@@ -1,4 +1,4 @@
-/* A8 through the API (TEST_INFRA=1), with the fake renderer, the fake AI and an in-memory `ai` queue: "Make video" is a
+/* A8 through the API (TEST_INFRA=1), with the video maker switched on (VIDEO_MAKER_ENABLED; off by default since V1), with the fake renderer, the fake AI and an in-memory `ai` queue: "Make video" is a
    job (the project says "rendering" with the job id), then the project carries the finished video (a file the browser
    can open, its cover, the label, the frame check and each platform's checks) and the storyboard's facts; "Use video"
    puts the MP4 on the post as a reel and the gate's lines come from the video; roles, published posts, a second render
@@ -26,9 +26,10 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
   const people: Record<string, Record<Role, Awaited<ReturnType<typeof signUp>>>> = {};
   let updateId = 19_000;
   beforeAll(async () => {
-    h = await makeHarness({ ai: true, telegram: true });
-    off = await makeHarness();
-    capped = await makeHarness({ ai: { caps: { monthlyUsd: 15, dailyUsd: 0, globalMonthlyUsd: 30 } } });
+    // (V1) the video maker is off by default (VIDEO_MAKER_ENABLED): these tests switch it on
+    h = await makeHarness({ ai: true, telegram: true, videoMaker: true });
+    off = await makeHarness({ videoMaker: true });
+    capped = await makeHarness({ ai: { caps: { monthlyUsd: 15, dailyUsd: 0, globalMonthlyUsd: 30 } }, videoMaker: true });
     const four = async (hh: Harness) => ({ owner: await signUp(hh.app), editor: await signUp(hh.app), approver: await signUp(hh.app), viewer: await signUp(hh.app) });
     people.on = await four(h);
     people.off = await four(off);

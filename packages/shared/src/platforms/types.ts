@@ -38,6 +38,9 @@ export type PlatformManifest = {
      *  (A8 re-test 2) `rightFrom`: how far down, as a share of the height, the right-hand buttons begin);
      *  a video's words stay out of them. */
     video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number; safe?: { top: number; bottom: number; right: number; rightFrom?: number } };
+    /** (V1, own videos) The rules for the owner's own video per placement (a Reel, a feed video, a story): length,
+     *  shape, file size, containers and codecs. A format missing here falls back to `video` (shared/rules/own-video.ts). */
+    videoFormats?: Partial<Record<Format, VideoRule>>;
   };
   limits: { postsPer24h?: number; notes?: string };
   oauth: { scopes: string[]; reviewRequired: boolean };
@@ -49,6 +52,12 @@ export type PlatformManifest = {
   /** Where the values came from. */
   docs?: string[];
 };
+
+/** (V1) What one placement takes from an uploaded video. `ratios`: the shapes it accepts (anything between the
+ *  narrowest and the widest listed); `advised`: the shapes that fill the screen (others show with bars or are cropped:
+ *  a tip, not a failure). `containers`: file types ("mp4", "mov", "webm"); `codecs`: video codecs as FFmpeg names them
+ *  ("h264", "hevc", "vp9", "av1"). Missing = not checked. */
+export type VideoRule = { ratios: string[]; advised?: string[]; minSec: number; maxSec: number; maxMB: number; containers?: string[]; codecs?: string[] };
 
 /* ---------- adapter (behaviour) ---------- */
 export type TokenStatus = { state: "ok" | "expiring" | "expired"; expiresAt: string | null };

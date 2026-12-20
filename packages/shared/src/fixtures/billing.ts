@@ -1,5 +1,6 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
+import { OWN_VIDEO_FEATURE } from "../rules/own-video";
 import type { Billing, Invoice, Plan, Usage } from "../types";
 
 /** ContentBee's own prices, in the billing currency (mock until the billing decision). */
@@ -16,7 +17,8 @@ export const billing: Billing = {
   localNote: "Local currencies and payment methods come with market packs."
 };
 
-/** "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. */
+/** "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. (V1, 2026-12-20) No video quota:
+ *  ContentBee doesn't make videos; every plan posts the owner's own videos (they cost about as little as a text post). */
 export const plans: Plan[] = [
   {
     id: "starter",
@@ -26,10 +28,9 @@ export const plans: Plan[] = [
     for: "One shop getting started",
     posts: 30,
     images: 30,
-    video: 4,
     workspaces: 1,
     seats: 2,
-    features: ["{enabledPlatforms}", "Captions in {captionLanguageCount} languages", "Telegram approvals", "Weekly research"]
+    features: ["{enabledPlatforms}", "Captions in {captionLanguageCount} languages", OWN_VIDEO_FEATURE, "Telegram approvals", "Weekly research"]
   },
   {
     id: "growth",
@@ -39,12 +40,12 @@ export const plans: Plan[] = [
     for: "Shops posting every day",
     posts: 90,
     images: 90,
-    video: 15,
     workspaces: 1,
     seats: 5,
     popular: true,
     features: [
       "Everything in Starter",
+      OWN_VIDEO_FEATURE,
       "Autopilot with rules",
       "Campaigns",
       "Best-time scheduling",
@@ -59,10 +60,9 @@ export const plans: Plan[] = [
     for: "Agencies and multi-brand owners",
     posts: 300,
     images: 300,
-    video: 50,
     workspaces: 5,
     seats: 15,
-    features: ["Everything in Growth", "5 client workspaces", "All-clients overview", "Client approval links"]
+    features: ["Everything in Growth", OWN_VIDEO_FEATURE, "5 client workspaces", "All-clients overview", "Client approval links"]
   }
 ];
 
@@ -76,11 +76,6 @@ export const usage: Usage[] = [
     key: "AI images",
     used: 41,
     of: 90
-  },
-  {
-    key: "Video credits",
-    used: 11,
-    of: 15
   },
   {
     key: "Team seats",

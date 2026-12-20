@@ -23,7 +23,13 @@ export const NEW_VIDEO_BUTTONS: TelegramButton[] = [
   { label: "✅ Use the new video", action: "use_video" },
   { label: "↩️ Keep the current one", action: "keep_video" },
 ];
-export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean }): TelegramButton[] => (o.format === "reel" || o.hasVideo ? APPROVE_VIDEO_BUTTONS : APPROVE_BUTTONS);
+/** (V1, owner decision 2026-12-20) Under a post with the owner's own video (or a video post waiting for it): no
+ *  "New image" and no "New video" (ContentBee doesn't make videos), just Approve, Edit, Reject and Change time. */
+export const OWN_VIDEO_BUTTONS: TelegramButton[] = APPROVE_BUTTONS.filter((b) => b.action !== "new_image");
+/** The buttons under a post. A video post gets OWN_VIDEO_BUTTONS; only with the video maker switched on (off by
+ *  default, VIDEO_MAKER_ENABLED) does it get "🎬 New video". */
+export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean; videoMaker?: boolean }): TelegramButton[] =>
+  o.format === "reel" || o.format === "video" || o.hasVideo ? (o.videoMaker ? APPROVE_VIDEO_BUTTONS : OWN_VIDEO_BUTTONS) : APPROVE_BUTTONS;
 
 /** (A8 re-test 3) Under the bot's replies about a new video ("making it", used, kept, couldn't be made): tapping
  *  🎬 New video used up the preview's buttons, so while the post still waits for approval its reply carries

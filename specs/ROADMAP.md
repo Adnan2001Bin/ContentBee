@@ -205,12 +205,18 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 - **Do**: the storyboard from the text engine (scenes, on-screen text, timing, transitions, music mood); `VideoRenderer` (Remotion templates; a simple FFmpeg-only renderer with zoom, slide, fade and captions as the fallback if Remotion fails or its licence becomes a problem) in the worker; every video through the gate and approval; 9:16 MP4 + cover, sized per platform; subtitles from scene text; render progress over SSE; the video studio and "Use video" on the real API.
 - **Done when**: a 15-second product video renders on the local worker from real photos, plays in the studio and passes the platform checks; tests on the fake renderer pass.
 
-### A8.5 · Video quality (owner approved 2026-12-18)
+### A8.5 · Video quality (owner approved 2026-12-18) · **shelved (video maker off by owner decision 2026-12-20)**
+- **Shelved**: ContentBee no longer makes videos (V1 below). The code stays, switched off behind `VIDEO_MAKER_ENABLED` (default off); its package tests keep running. Not done: the browser test with a quality judgement never ran.
 - **Read**: `ai/architecture.md` §22.4–22.5, `ai/testing.md` §10
 - **Needs**: nothing new from the owner (no backgrounds or music to add); the bundled fonts are SIL OFL 1.1.
 - **Do**: looks per product in three layers (code-drawn styles with variants; parameters drawn inside each style's ranges; scene blocks); the product's visual profile (measured, "unknown" when not) and business info kept apart and stored with the video; product lighting (contact + cast shadow, own-pixel reflection, rim glow, one capped uniform exposure/white-balance gain the frame check undoes); mask cleaning (no sandbox watermark); type per look with measured 4.5:1 contrast; larger product, slower camera for calm styles; photo quality tips; the FFmpeg fallback keeps the look; the AI may suggest a style, code decides.
 - **Done when**: samples of ≥ 8 different products (plus the prototype perfumes, a brand card and a no-product post) each get a fitting look, pass the frame check and read at ≥ 4.5:1; tests cover look selection, every style's parameter constraints, contrast, exposure bounds and the product check (swap, warp, recolour fail; the known uniform gain passes); the browser test judges the quality.
 - **Follow-up (later chunk)**: the owner's own background photos as an optional look source (upload, cut to the stage, lit by the look's rig); a production music source (still open); beat-synced cuts; Meta ads safe zones as a registry field.
+
+### V1 · Own videos (owner decision 2026-12-20)
+- **Read**: `product/overview.md` (own videos), `platforms/plugin-contract.md` (`media.videoFormats`), `ai/architecture.md` §22 (video maker off), `backend/billing.md`, DECISIONS 2026-12-20
+- **Do**: the customer uploads their own product video (MP4/MOV/WebM ≤ 500 MB; FFmpeg reads length, shape and codec and takes a cover); it plays in the editor, previews, the calendar sheet and approvals; the post becomes a Reel (or a feed video when every platform takes one); platform checks per placement from each plug-in's `videoFormats` with friendly fixes; publishing through the official video APIs (Facebook Page video or Reel, Instagram Reel); captions see the video's cover frame (context only, never facts); Telegram previews the video with Approve / Edit / Reject; Autopilot waits for the video; the video maker (A8/A8.5) switched off behind `VIDEO_MAKER_ENABLED` (default off: no UI, route, Telegram button, Autopilot or planner path makes videos); plans without a video quota (posts, AI images, workspaces, seats; prices unchanged).
+- **Done when**: upload, platform checks (pass and fail), caption with the cover frame, approval and publish of a video post (mock and fake Meta) and the flag-off guard are tested; all suites pass.
 
 ### A7.5 · Image quality (owner approved 2026-12-19)
 - **Read**: `ai/architecture.md` §23, `ai/testing.md`

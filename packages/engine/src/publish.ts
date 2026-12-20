@@ -3,6 +3,7 @@
    the four error classes. Nothing here can post twice: a live job per (post, platform) is unique in the database, the
    adapter gets the job's idempotency key, and after a crash between "publish called" and "result saved" the next run
    asks the platform (`findExisting`) before it publishes again. */
+import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
 import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
@@ -242,12 +243,16 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
     const row = render ? await mediaRepo.get(h.s, render.mediaId) : null;
     if (row && row.status === "ready") files = [row];
   }
+  // (V1) A Reel or video post sends the owner's own video, never a photo or a stand-in: without a video its media is
+  // empty and the platform's check refuses it ("This format needs a photo or video"), so nothing empty is posted.
+  const needsVideo = isVideoFormat(post.format);
+  if (needsVideo) files = files.filter((f) => f.kind === "video");
   return {
     id: post.id,
     platform: platform as PlatformId,
     format: post.format as PlatformPost["format"],
     caption: captionFor((v?.captions ?? {}) as Record<string, string>, v?.hashtags ?? [], lang),
-    media: files.length ? files.map((f) => ({ ...mediaRefOf(f, smaller), mediaId: f.id })) : standInMedia(post.format as PlatformPost["format"]),
+    media: files.length ? files.map((f) => ({ ...mediaRefOf(f, smaller), mediaId: f.id })) : needsVideo ? [] : standInMedia(post.format as PlatformPost["format"]),
   };
 }
 

@@ -22,13 +22,13 @@ export function defaultRatio(m: PlatformManifest): string {
 
 /** (A8 browser test) The ratio of a video on this platform: the registry's video ratio that matches the video's shape,
  *  else the platform's first video ratio (null: the platform takes no video). */
-export function videoRatio(m: PlatformManifest, size?: { width: number; height: number } | null): string | null {
+export function videoRatio(m: PlatformManifest, size?: { width?: number; height?: number } | null): string | null {
   const r = m.media.video?.ratios ?? [];
   if (!r.length) return null;
   if (size?.width && size.height) {
     const hit = r.find((x) => {
       const [a, b] = x.split(":").map(Number);
-      return a > 0 && b > 0 && Math.abs(size.width / size.height - a / b) < 0.01;
+      return a > 0 && b > 0 && Math.abs(size.width! / size.height! - a / b) < 0.01;
     });
     if (hit) return hit;
   }

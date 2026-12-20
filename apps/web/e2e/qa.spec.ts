@@ -17,7 +17,6 @@ const PAGES: [string, string][] = [
   ["campaigns", "/app/campaigns"],
   ["campaign", "/app/campaigns/mothers"],
   ["studio", "/app/studio/c08"],
-  ["video", "/app/studio/c09/video"],
   ["approvals", "/app/approvals"],
   ["telegram", "/app/telegram"],
   ["automation", "/app/automation"],

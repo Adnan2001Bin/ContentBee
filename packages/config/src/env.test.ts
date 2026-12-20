@@ -160,9 +160,17 @@ describe("AI config (A1)", () => {
     }
     expect(loadConfig({ ...valid, AI_PROVIDER: "off", ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" }).ai.provider).toBe("off");
   });
-  it("(A8) video: Remotion by default, render concurrency 1, no music without a folder; the fake refused in production", () => {
-    expect(loadConfig(valid).ai.video).toEqual({ renderer: "remotion", concurrency: 1, renderPriceUsd: 0, cpuPriceUsdPerHour: 0.05 });
-    const v = loadConfig({ ...valid, VIDEO_RENDERER: "ffmpeg", VIDEO_RENDER_CONCURRENCY: "2", MUSIC_LIBRARY_DIR: "/srv/music", REMOTION_BUNDLE_DIR: "/app/remotion", FFMPEG_PATH: "/usr/bin/ffmpeg", VIDEO_CPU_PRICE_USD_PER_HOUR: "0.1" }).ai.video!;
+  it("(V1) the video maker is off by default: no video engine config; VIDEO_MAKER_ENABLED turns it back on", () => {
+    expect(loadConfig(valid).videoMaker).toBe(false);
+    expect(loadConfig(valid).ai.video).toBeUndefined();
+    for (const on of ["true", "on", "1"]) expect(loadConfig({ ...valid, VIDEO_MAKER_ENABLED: on }).videoMaker).toBe(true);
+    for (const off of ["false", "off", "0"]) expect(loadConfig({ ...valid, VIDEO_MAKER_ENABLED: off }).ai.video).toBeUndefined();
+    expect(() => loadConfig({ ...valid, VIDEO_MAKER_ENABLED: "maybe" })).toThrow(/VIDEO_MAKER_ENABLED/);
+  });
+  it("(A8) video (with VIDEO_MAKER_ENABLED): Remotion by default, render concurrency 1, no music without a folder; the fake refused in production", () => {
+    const on = { ...valid, VIDEO_MAKER_ENABLED: "true" };
+    expect(loadConfig(on).ai.video).toEqual({ renderer: "remotion", concurrency: 1, renderPriceUsd: 0, cpuPriceUsdPerHour: 0.05 });
+    const v = loadConfig({ ...on, VIDEO_RENDERER: "ffmpeg", VIDEO_RENDER_CONCURRENCY: "2", MUSIC_LIBRARY_DIR: "/srv/music", REMOTION_BUNDLE_DIR: "/app/remotion", FFMPEG_PATH: "/usr/bin/ffmpeg", VIDEO_CPU_PRICE_USD_PER_HOUR: "0.1" }).ai.video!;
     expect(v).toEqual({ renderer: "ffmpeg", concurrency: 2, musicDir: "/srv/music", bundleDir: "/app/remotion", ffmpegPath: "/usr/bin/ffmpeg", renderPriceUsd: 0, cpuPriceUsdPerHour: 0.1 });
     expect(() => loadConfig({ ...valid, VIDEO_RENDERER: "nope" })).toThrow(/VIDEO_RENDERER/);
     expect(() => loadConfig({ ...valid, VIDEO_RENDER_CONCURRENCY: "0" })).toThrow(/VIDEO_RENDER_CONCURRENCY/);

@@ -19,7 +19,7 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
   let h: Harness;
   let people: Record<Role, Awaited<ReturnType<typeof signUp>>>;
   beforeAll(async () => {
-    h = await makeHarness();
+    h = await makeHarness({ videoMaker: true }); // (V1) the "video" tests below need the video maker on (off by default)
     people = { owner: await signUp(h.app, { name: "Olive Owner" }), editor: await signUp(h.app, { name: "Ed Editor" }), approver: await signUp(h.app, { name: "Ann Approver" }), viewer: await signUp(h.app) };
   });
   afterAll(async () => h?.close());

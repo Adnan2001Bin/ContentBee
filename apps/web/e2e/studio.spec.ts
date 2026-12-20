@@ -1,3 +1,4 @@
+import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -210,45 +211,29 @@ test.describe("post editor", () => {
   });
 });
 
-test.describe("video studio", () => {
-  test("play, edit a scene, change music and render", async ({ page }) => {
-    await page.goto("/app/studio/c09/video");
-    await expect(page.getByRole("heading", { level: 1, name: "3 ways to style a cotton scarf" })).toBeVisible();
-    await page.getByRole("button", { name: "Play" }).click();
-    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
-    await page.getByRole("button", { name: "Pause" }).click();
-    await page.getByRole("textbox", { name: "Scene 2 text" }).fill("Office: one shoulder");
-    await page.getByRole("textbox", { name: "Scene 2 text" }).press("Enter");
-    await page.getByRole("combobox", { name: "Music" }).selectOption("Golden Hour");
-    await expect(page.getByText("Saved · Re-render to apply")).toBeVisible();
-    await expect(page.getByRole("list", { name: "Video checks" })).toContainText("Music is licensed: “Golden Hour”");
-    await page.getByRole("button", { name: "Re-render" }).click();
-    await expect(page.getByRole("status", { name: "Rendering" })).toBeVisible();
-    await expect(page.getByText("Render finished")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Use video" }).click();
-    await expect(page).toHaveURL(/\/app\/studio\/c09$/);
-    await expect(page.getByText("This post uses a video from the video studio.")).toBeVisible();
+// (V1, owner decision 2026-12-20) ContentBee doesn't make videos: the video studio is switched off (VIDEO_MAKER_ENABLED,
+// off by default) and the owner uploads their own video instead. The video file is a tiny committed fixture (2.6 KB).
+test.describe("the owner's own video", () => {
+  test("the video studio is gone: its page is not found and the editor offers no reel making", async ({ page }) => {
+    const res = await page.goto("/app/studio/c09/video");
+    expect(res?.status()).toBe(404);
+    await page.goto("/app/studio/c09");
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Make a reel|Edit the reel/ })).toHaveCount(0);
+    await expect(page.getByText("This post uses a video from the video studio.")).toHaveCount(0);
   });
 
-  test("a post without a video: pick a template and make one", async ({ page }) => {
-    await page.goto("/app/studio/c14/video");
-    await expect(page.getByText("No video for this post yet")).toBeVisible();
-    await page.getByRole("radio", { name: /Tips/ }).click();
-    await page.getByRole("button", { name: "Make my video" }).click();
-    await expect(page.getByRole("textbox", { name: "Scene 2 text" })).toHaveValue(/^Tip 1/, { timeout: 10_000 });
-  });
-
-  test("a failed render offers retry or another track", async ({ page }) => {
-    await page.goto("/app/studio/c09/video");
-    await expect(page.getByRole("button", { name: "Re-render" })).toBeVisible();
-    await page.getByRole("button", { name: "Open the scenario panel" }).click();
-    await page.getByRole("button", { name: "Fail the next video render" }).click();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Re-render" }).click();
-    const failed = page.getByRole("alert").filter({ hasText: "Pick another track" });
-    await expect(failed).toBeVisible({ timeout: 10_000 });
-    await failed.getByRole("button", { name: "Pick another track" }).click();
-    await expect(page.getByRole("combobox", { name: "Music" })).toBeFocused();
+  test("upload a video: it plays in the editor, the post becomes a Reel and the platform checks show", async ({ page }) => {
+    await page.goto("/app/studio/c14");
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    await page.getByLabel("Photo or video to upload").setInputFiles(path.join(__dirname, "fixtures", "own-video.mp4"));
+    await expect(page.getByText("Video added")).toBeVisible();
+    await expect(page.getByTestId("post-video").first()).toBeVisible();
+    await expect(page.getByText(/Your video · Reel/).first()).toBeVisible();
+    // a 4-second tall clip: Reels need 3 seconds or more, so the length check passes on every platform
+    const checks = page.getByRole("list", { name: /checks/i }).first();
+    await expect(checks).toContainText(/Reels/);
+    await expect(page.getByRole("button", { name: "Remove the video" })).toBeVisible();
   });
 });
 
@@ -257,7 +242,6 @@ test("studio pages pass axe", async ({ page }) => {
   for (const [path, ready] of [
     ["/app/studio/c08", "Caption"],
     ["/app/studio/new", null],
-    ["/app/studio/c09/video", "Scene 1 text"],
   ] as const) {
     await page.goto(path);
     if (ready) await expect(page.getByRole("textbox", { name: ready })).toBeVisible();

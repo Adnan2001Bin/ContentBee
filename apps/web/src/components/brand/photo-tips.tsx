@@ -1,4 +1,4 @@
-/* (A8 re-test 3) A short, calm tip by a product's photo upload: what photos make the best videos. The words come from
+/* (A8 re-test 3) A short, calm tip by a product's photo upload: what photos make the best posts. The words come from
    the language registry in the interface language (shared `photoTipsFor`), never written here. */
 import { Lightbulb } from "lucide-react";
 import { cn } from "cn";

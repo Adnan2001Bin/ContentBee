@@ -20,7 +20,7 @@ import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, c
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
-import { AiError, type LlmRequest } from "../types";
+import { AiError, type ImageInput, type LlmRequest } from "../types";
 
 export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number | null };
 
@@ -52,7 +52,15 @@ export type PostFacts = {
   /** (A6 fix) Words of the shop's other products that this post's product doesn't have: an AI hashtag using one is
    *  left out (#cableknit on a jumper that isn't cable knit). Not part of the prompt. */
   otherProductWords?: string[];
+  /** (V1, own videos) The owner's own video goes with this post: its cover frame (and the video's length) so the
+   *  writer knows what kind of clip it is. It is context only: the caption never describes what the frame shows (the
+   *  photo-words rule drops such sentences, as for photos). Null/missing: no video. */
+  ownVideo?: { seconds: number | null; frames: ImageInput[] } | null;
 };
+
+/** (V1) Said with the owner's video frames: what they are for, and that nothing seen in them is a fact. */
+export const OWN_VIDEO_NOTE =
+  "The business filmed its own video for this post; its cover frame is attached so you know what kind of clip it is. Write the caption for that video, about the product and the post's angle. Never describe what the frame shows (no colours, setting, people, props, light or actions seen in it) and never invent details from it: only the facts above are facts.";
 
 /** (A5 fix) Whether a hashtag fits the post's season. */
 export const tagInSeason = (f: Pick<PostFacts, "season">) => {
@@ -130,6 +138,8 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
         }),
       },
       ...briefPart(f.brief),
+      // (V1) the owner's own video: its cover frame (and length) as context, never as facts
+      ...(f.ownVideo?.frames.length ? [{ text: `${OWN_VIDEO_NOTE}${f.ownVideo.seconds ? ` The video is ${Math.round(f.ownVideo.seconds)} seconds long.` : ""}` }, ...f.ownVideo.frames.slice(0, 3).map((image) => ({ image }))] : []),
       // A3: a regeneration after the reviewer failed the last version (the first try's request is unchanged).
       // The reviewer's reasons quote caption text, so they travel as data (never as instructions).
       ...(opts.feedback?.length ? [{ text: FEEDBACK_INTRO }, { untrusted: feedbackText(opts.feedback), source: "the quality reviewer's reasons" }] : []),

@@ -5,7 +5,7 @@ import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
-import { AFTER_CHANGE_BUTTONS, APPROVE_BUTTONS, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
+import { AFTER_CHANGE_BUTTONS, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { publishPostNow } from "../publishing";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
@@ -74,7 +74,7 @@ function withState(m: TelegramMessage): TelegramMessage {
 
 function preview(p: ContentItem, text?: string, imageSeed?: number) {
   getDb().telegramActive = p.id;
-  return say({ kind: "preview", postId: p.id, text: text ?? `New post for ${names(p)} · ${fmt().when(p.scheduledAt)} · Quality ${p.score ?? "–"}/100`, buttons: APPROVE_BUTTONS, imageSeed });
+  return say({ kind: "preview", postId: p.id, text: text ?? `New post for ${names(p)} · ${fmt().when(p.scheduledAt)} · Quality ${p.score ?? "–"}/100`, buttons: approveButtonsFor({ format: p.format, hasVideo: p.media?.some((x) => x.kind === "video") }), imageSeed });
 }
 
 function setCaption(p: ContentItem, text: string, lang = getDb().workspace.languages.default) {
@@ -150,8 +150,9 @@ export const telegramApi = {
           break;
         }
         case "new_video":
-          markDone(m, "info", "🎬 Opening the video studio");
-          say({ kind: "bot", text: "Videos are edited in the app.", link: { href: `/app/studio/${p!.id}/video`, label: "Open the video studio" } });
+          // (V1) ContentBee doesn't make videos: an old message's button points to the editor's upload
+          markDone(m, "info", "🎬 Upload your video in the editor");
+          say({ kind: "bot", text: "ContentBee doesn't make videos. Upload your own video in the editor.", link: { href: `/app/studio/${p!.id}`, label: "Open the editor" } });
           break;
         case "change_time":
           markDone(m, "info", "🕒 Picking a time");

@@ -1,7 +1,7 @@
 "use client";
 /* Landing sections after the weekly loop: features, approve on Telegram, pricing teaser, FAQ and the final CTA. */
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, Check, Clapperboard, FileText, Gauge, Hand, Image as ImageIcon, Languages, MessageCircle, Music, PauseCircle, Plane, Plus, Rocket, RotateCcw, Send, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import { ArrowRight, CalendarClock, Check, Clapperboard, FileText, Gauge, Hand, Image as ImageIcon, Languages, MessageCircle, PauseCircle, Plane, Play, Plus, Rocket, RotateCcw, Send, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,12 +16,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { durationText, placementName, videoRuleFor } from "@contentbee/shared/rules/own-video";
 import type { PublishMode } from "@contentbee/shared/types";
 import { PreviewBubble } from "./landing-hero";
 import { PeriodToggle, PlanGrid, type Period } from "./plans";
 import { automationKey, faqKey } from "./keys";
 import { loadAutomation, loadFaq } from "./public-data";
-import { ArtPlaceholder, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
+import { ArtPlaceholder, captionLangs, fmt, isShowcaseEmpty, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
 import { LOGIN_HREF, SIGNUP_HREF, SectionHead } from "./site-shell";
 
 /* ---------- features ---------- */
@@ -55,8 +56,8 @@ export function Features() {
               <ArtPlaceholder className={cn("h-36", q.isPending && "skel")} />
             )}
           </Tile>
-          <Tile icon={<Clapperboard />} title="Reels made for you" body="Short reels from your photos, with licensed music.">
-            {d ? <ReelArt d={d} /> : <ArtPlaceholder className={cn("h-56", q.isPending && "skel")} />}
+          <Tile icon={<Clapperboard />} title="Your own videos, posted right" body="Upload your product video. ContentBee checks it for every platform, writes the caption and posts it as a Reel.">
+            {d ? <OwnVideoArt d={d} /> : <ArtPlaceholder className={cn("h-56", q.isPending && "skel")} />}
           </Tile>
           <Tile icon={<ShieldCheck />} title="Checked before you see it" body="Price, photo and tone are checked on every post." aside={d?.hero.score != null && <ScoreRing score={d.hero.score} size="lg" />}>
             {d ? (
@@ -128,36 +129,25 @@ function CaptionTile({ d, body }: { d: Showcase; body: string }) {
   );
 }
 
-function ReelArt({ d }: { d: Showcase }) {
-  const scene = d.video.scenes[0];
-  const music = d.video.music.find((m) => m.selected) ?? d.video.music[0];
+/** (V1) The owner's own video: a reel frame and each enabled platform's Reel check (rules from the registry). */
+function OwnVideoArt({ d }: { d: Showcase }) {
+  const reels = registry.enabled().map((m) => ({ m, rule: videoRuleFor(m, "reel") })).filter((x) => x.rule);
   return (
     <div className="flex items-end gap-3">
       <div className="reel">
         {/* eslint-disable-next-line @next/next/no-img-element -- generated art */}
-        <img src={productImg(productById(d, scene?.productId))} alt="" />
-        <div className="segs" aria-hidden>
-          <i className="on" />
-          <i className="on" />
-          <i />
-          <i />
-        </div>
-        {scene && <div className="txt">{scene.text}</div>}
+        <img src={productImg(d.products[0])} alt="" />
+        <div className="txt flex items-center gap-1.5"><Play className="size-4 fill-current" aria-hidden />{d.products[0]?.name}</div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="grid grid-cols-4 gap-1.5">
-          {d.video.scenes.map((s) => (
-            // eslint-disable-next-line @next/next/no-img-element -- generated art
-            <img key={s.n} src={productImg(productById(d, s.productId))} alt="" className="aspect-[9/14] w-full rounded-[8px] object-cover" />
-          ))}
-        </div>
-        {music && (
-          <span className="inline-flex h-[26px] items-center gap-1.5 self-start rounded-full border border-line bg-surface px-2.5 text-xs">
-            <Music className="size-3.5" aria-hidden />
-            {music.title}
-          </span>
-        )}
-      </div>
+      <ul className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
+        {reels.map(({ m, rule }) => (
+          <li key={m.id} className="flex items-center gap-2 rounded-[10px] bg-sunken px-3 py-2">
+            <Check className="size-4 shrink-0 text-ok" aria-hidden />
+            <span className="min-w-0">Fits {placementName(m, "reel")} <span className="text-muted-foreground">({rule!.minSec}–{rule!.maxSec < 120 ? `${rule!.maxSec} s` : durationText(rule!.maxSec)})</span></span>
+          </li>
+        ))}
+        <li className="flex items-center gap-2 rounded-[10px] bg-sunken px-3 py-2"><Check className="size-4 shrink-0 text-ok" aria-hidden />Caption written for it</li>
+      </ul>
     </div>
   );
 }

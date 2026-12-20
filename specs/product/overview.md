@@ -7,7 +7,7 @@ An AI marketing team for small businesses. The owner sets up the business once: 
 
 1. **Research**: trends, competitors, the account's own results, and seasonal events.
 2. **Plan**: a weekly content calendar and campaigns (e.g. "Summer Collection", "Mother’s Day Gift Edit").
-3. **Create**: captions per platform, images (from real product photos) and short videos.
+3. **Create**: captions per platform and images (from real product photos). **Videos are the owner's own** (owner decision 2026-12-20): the owner uploads a product video; ContentBee writes its caption and hashtags, checks it against each platform's rules (length, shape, size, file type, codec per Reel / feed video) and posts it as uploaded as a Reel or video. ContentBee does not make videos (the A8 video maker is switched off behind `VIDEO_MAKER_ENABLED`, default off).
 4. **Quality gate**: checks facts, brand, platform rules and safety.
 5. **Approve**: by Telegram or the dashboard (Approval mode), or automatically (Autopilot, with rules).
 6. **Publish**: through official platform APIs at the best time.

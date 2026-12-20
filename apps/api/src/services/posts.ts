@@ -18,6 +18,7 @@ import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
 import { candidateVideo, usedVideo, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
+import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -238,7 +239,7 @@ export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promi
 
 /* ---------- studio ---------- */
 
-export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[]; giveaway?: Giveaway | null };
+export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[]; giveaway?: Giveaway | null; format?: "reel" | "video" };
 
 /** A new post from the studio's start screen. With an Idempotency-Key a repeated request returns the first post. */
 export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string, via: AuditVia = "web"): Promise<ContentItem> {
@@ -298,6 +299,12 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
     }),
   );
   if (d.media) await postsRepo.setMedia(h.s, r.id, d.media);
+  // (V1) the owner's video makes it a video post (a format its platforms take); photos make a video idea a photo post
+  if (d.media || d.format) {
+    const kinds = ((await postsRepo.media(h.s, [r.id])).get(r.id) ?? []).map((m) => ({ kind: m.kind === "video" ? ("video" as const) : ("image" as const) }));
+    const format = formatForMedia(r.format as Format, kinds, d.platforms.map((id) => registry.manifest(id)), d.format);
+    if (format !== r.format) await postsRepo.update(h.s, r.id, { format });
+  }
   return found(h.s, r.id);
 }
 

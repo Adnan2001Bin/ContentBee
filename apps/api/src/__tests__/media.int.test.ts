@@ -7,7 +7,7 @@ import { FakeClock } from "@contentbee/config";
 import { eq, or } from "drizzle-orm";
 import { mediaRepo, withWorkspace } from "@contentbee/db";
 import { mediaAssets } from "@contentbee/db/schema";
-import { cleanupMedia, noScanner, S3ObjectStore, type Scanner } from "@contentbee/media";
+import { cleanupMedia, makeTestVideo, noScanner, S3ObjectStore, type Scanner } from "@contentbee/media";
 import { MediaAssetSchema, ProductSchema, StartUploadOutSchema, WorkspaceSchema } from "@contentbee/shared/contract";
 import { MB } from "@contentbee/shared/rules/media";
 import * as media from "../services/media";
@@ -165,9 +165,23 @@ describe.skipIf(!run)("media (B5)", () => {
     const bad = await upload(me.agent, mp4(MARK), { kind: "video", mime: "video/mp4", name: "clip.mp4" });
     expect(bad.done.statusCode).toBe(422);
     expect(bad.done.json().error.message).toMatch(/virus check/);
-    const good = await upload(me.agent, mp4("clean"), { kind: "video", mime: "video/mp4", name: "clip.mp4" });
-    expect(good.done.json()).toMatchObject({ status: "ready", kind: "video", mime: "video/mp4" });
-  });
+    // (V1) a real (tiny, made here) video: FFmpeg reads its length, size and codec and takes a cover as its thumbnail
+    const good = await upload(me.agent, await makeTestVideo({ seconds: 4, width: 108, height: 192 }), { kind: "video", mime: "video/mp4", name: "clip.mp4" });
+    expect(good.done.statusCode, good.done.body).toBe(200);
+    const asset = MediaAssetSchema.parse(good.done.json());
+    expect(asset).toMatchObject({ status: "ready", kind: "video", mime: "video/mp4", width: 108, height: 192, codec: "h264" });
+    expect(asset.seconds).toBeGreaterThan(3.5);
+    const cover = await sharp(await follow(me.agent, asset.thumb)).metadata();
+    expect([cover.format, cover.width, cover.height]).toEqual(["webp", 108, 192]);
+    // the video itself is kept exactly as uploaded
+    expect((await follow(me.agent, asset.src)).subarray(4, 8).toString()).toBe("ftyp");
+  }, 60_000);
+
+  it("(V1) a file that claims to be a video but FFmpeg can't read is refused, with what to do", async () => {
+    const bad = await upload(me.agent, mp4("not really a video"), { kind: "video", mime: "video/mp4", name: "broken.mp4" });
+    expect(bad.done.statusCode).toBe(422);
+    expect(bad.done.json().error.message).toBe("We couldn't read this video. Save it as an MP4 and upload it again.");
+  }, 60_000);
 
   it("the same photo twice is stored once", async () => {
     const body = await jpeg(300, 300, "#00AA00");

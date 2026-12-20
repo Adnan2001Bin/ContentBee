@@ -389,13 +389,13 @@ export const mockApi = {
         (the real product serves it with the page). Forced Loading / Error / Empty still apply. */
     showcase: async () => {
       const a = mockApi;
-      const [clock, workspace, members, products, posts, accounts, research, analytics, video, automation] = await instant(() =>
-        Promise.all([a.clock.now(), a.workspace.get(), a.members.list(), a.products.list(), a.posts.list(), a.accounts.list(), a.research.get(), a.analytics.get(), a.video.get(), a.automation.get()]),
+      const [clock, workspace, members, products, posts, accounts, research, analytics, automation] = await instant(() =>
+        Promise.all([a.clock.now(), a.workspace.get(), a.members.list(), a.products.list(), a.posts.list(), a.accounts.list(), a.research.get(), a.analytics.get(), a.automation.get()]),
       );
       // The post the illustrations follow: the next one waiting for approval, with a product picture.
       const hero = posts.find((p) => p.status === "review" && p.productId && p.score) ?? posts.find((p) => p.productId) ?? posts[0];
       const checks = hero ? await instant(() => a.posts.qualityChecks(hero.id)) : [];
-      return { clock, workspace, members, products, posts, accounts, research, analytics, video, automation, hero, checks };
+      return { clock, workspace, members, products, posts, accounts, research, analytics, automation, hero, checks };
     },
   },
 };
@@ -435,7 +435,7 @@ const NEEDS: Record<string, Action> = {
   "analytics.undoInsight": "edit",
   "automation.update": "publish", "automation.resetRules": "publish",
   "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.keep": "edit", "video.setTextStyle": "edit",
-  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.addVideoCredits": "manage", "billing.setEmail": "manage",
+  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.setEmail": "manage",
 };
 for (const [key, action] of Object.entries(NEEDS)) {
   const [ns, name] = key.split(".");

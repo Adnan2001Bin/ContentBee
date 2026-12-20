@@ -23,6 +23,13 @@ export const manifest: PlatformManifest = {
     image: { ratios: ["4:5", "1:1", "1.91:1"], maxMB: 8, types: ["jpeg"], safe: { top: 0.14, bottom: 0.2, side: 0.06 } },
     carousel: { min: 2, max: 10 },
     video: { ratios: ["9:16"], minSec: 3, maxSec: 900, maxMB: 300, safe: { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 } },
+    // (V1) the owner's own video per placement (content publishing guide): MOV or MP4, H.264 or HEVC; Reels 3 s to
+    // 15 min, up to 300 MB, any shape from 0.01:1 to 10:1 but 9:16 fills the screen (others are cropped or get bars);
+    // stories 3–60 s, up to 100 MB. Re-check before App Review (B12).
+    videoFormats: {
+      reel: { ratios: ["1:100", "10:1"], advised: ["9:16"], minSec: 3, maxSec: 900, maxMB: 300, containers: ["mp4", "mov"], codecs: ["h264", "hevc"] },
+      story: { ratios: ["1:100", "10:1"], advised: ["9:16"], minSec: 3, maxSec: 60, maxMB: 100, containers: ["mp4", "mov"], codecs: ["h264", "hevc"] },
+    },
   },
   limits: {
     postsPer24h: 50,

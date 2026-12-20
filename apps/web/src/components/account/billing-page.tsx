@@ -3,7 +3,7 @@
    ContentBee's own prices are in the billing currency (api.billing), never the shop's currency. Card details are
    only ever entered on the payment provider's own page (mock). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CreditCard, Download, FileText, Globe, Pencil, Receipt, Sparkles, Video } from "lucide-react";
+import { Check, CreditCard, Download, FileText, Globe, Pencil, Receipt, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Alert, Meter } from "@/components/ui/misc";
+import { Meter } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
@@ -45,7 +45,6 @@ export function BillingPage() {
   const [editEmail, setEditEmail] = useState<string | null>(null);
   const done = () => { void qc.invalidateQueries({ queryKey: ["billing"] }); void qc.invalidateQueries({ queryKey: ["workspace"] }); void qc.invalidateQueries({ queryKey: ["audit"] }); };
   const cancel = useMutation({ mutationFn: (undo: boolean) => api.billing.cancel(undo), onSuccess: (_b, undo) => { done(); setCancelling(false); toast(undo ? "Your plan stays active" : "Your plan ends at the end of this period"); }, onError: (e) => toast.error(e.message) });
-  const credits = useMutation({ mutationFn: api.billing.addVideoCredits, onSuccess: () => { done(); toast.success("10 video credits added"); }, onError: (e) => toast.error(e.message) });
   const email = useMutation({ mutationFn: (v: string) => api.billing.setEmail(v), onSuccess: () => { done(); setEditEmail(null); toast("Billing email saved"); }, onError: (e) => toast.error(e.message) });
 
   const head = <PageHeader title="Billing" sub="Your plan, usage and invoices." />;
@@ -72,7 +71,6 @@ export function BillingPage() {
   }
 
   const yearly = d.billing.cycle === "year";
-  const video = d.usage.find((u) => u.key.startsWith("Video"));
   const usage = [...d.usage, ...(d.workspaces > 1 ? [{ key: "Workspaces", used: d.workspaces, of: d.plans.find((p) => p.id === "agency")?.workspaces ?? d.workspaces }] : [])];
   const planOf = (amount: number) => d.plans.find((p) => p.month === amount || p.year === amount);
 
@@ -142,11 +140,6 @@ export function BillingPage() {
               );
             })}
           </div>
-          {video && video.used / video.of >= 0.7 && (
-            <Alert tone="warn" icon={<Video />} action={<Button size="sm" variant="ink" onClick={() => credits.mutate()} loading={credits.isPending} disabled={!canManage}>Add</Button>}>
-              Video credits low. Add 10 for {money(8)}.
-            </Alert>
-          )}
         </Card>
 
         <Card pad="none" className="relative overflow-hidden lg:col-span-2" role="region" aria-labelledby="inv-h">
@@ -210,7 +203,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
               <span className="font-heading text-2xl font-semibold tabular-nums">{money(cycle === "year" ? x.year : x.month)}<span className="text-sm font-normal text-muted-foreground"> / {cycle}</span></span>
               <span className="text-xs text-muted-foreground">{x.for}</span>
               <ul className="mt-1 flex flex-col gap-1 text-xs">
-                {[`${x.posts} posts a month`, `${x.video} video credits`, `${x.workspaces} workspace${x.workspaces > 1 ? "s" : ""} · ${x.seats} seats`].map((t) => <li key={t} className="flex gap-1.5"><Check className="size-3.5 shrink-0 text-ok" aria-hidden />{t}</li>)}
+                {[`${x.posts} posts a month`, `${x.images} AI images`, `${x.workspaces} workspace${x.workspaces > 1 ? "s" : ""} · ${x.seats} seats`].map((t) => <li key={t} className="flex gap-1.5"><Check className="size-3.5 shrink-0 text-ok" aria-hidden />{t}</li>)}
               </ul>
             </button>
           ))}
@@ -219,7 +212,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
           <span className="text-sm"><b className="block">{same ? "No change" : `${p.name}, paid ${cycle === "year" ? "yearly" : "monthly"}`}</b><span className="text-muted-foreground">{same ? "You are already on this plan." : cycle === "year" ? `Then ${money(p.year)} a year.` : p.month > cur.month ? "You pay the difference today." : `Starts on ${day(d.billing.renewsOn)}.`}</span></span>
           <b className="font-heading text-xl tabular-nums">{same ? "–" : <>{money(today)} <span className="text-sm font-normal text-muted-foreground">today</span></>}</b>
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} languages and Telegram approvals.</p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} languages, your own product videos and Telegram approvals.</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Keep {d.trialEndsOn ? "trial" : cur.name}</Button>
           <Button disabled={same} loading={change.isPending} onClick={() => change.mutate()}><Receipt aria-hidden />Confirm change</Button>

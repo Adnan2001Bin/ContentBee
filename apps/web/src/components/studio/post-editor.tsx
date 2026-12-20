@@ -36,6 +36,8 @@ import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, remo
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { photoOf, submitOutcome, videoInUse } from "@contentbee/shared/rules/posts";
+import { formatForMedia, isVideoFormat, ownVideoOf, shapeName, videoFormatChoices } from "@contentbee/shared/rules/own-video";
+import { MEDIA_RULES } from "@contentbee/shared/rules/media";
 import { sendButton } from "@/lib/approvals";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
@@ -137,6 +139,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     setAiImage(p.image);
   }
   const [media, setMedia] = useState<ProductImage[]>(p.media ?? []);
+  // (V1) the owner's video: posted as a Reel or a feed video (a format every platform of the post takes)
+  const [videoFmt, setVideoFmt] = useState<"reel" | "video" | null>(p.format === "reel" || p.format === "video" ? p.format : null);
   const [slide, setSlide] = useState(0);
   const [pvFmt, setPvFmt] = useState<PreviewFormat | null>(null);
   const [pvDark, setPvDark] = useState(false);
@@ -161,11 +165,16 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   // A3: the fact rules (offers, sizes, colours) run with the hard rules; the AI reviewer's checks count while the
   // captions are the ones it checked (saved and unchanged).
   const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step, giveawaySet(give) ? give : null);
+  // (V1) the format the post will have once saved: the owner's video makes it a Reel or feed video, photos make a
+  // video idea a photo post (the same rule the server and the demo use)
+  const hasOwnVideo = media.some((x) => x.kind === "video");
+  const format = formatForMedia(p.format, media, included.map((pid) => registry.manifest(pid)), videoFmt);
+  const fmtChoices = hasOwnVideo ? videoFormatChoices(included.map((pid) => registry.manifest(pid))) : [];
   const review = p.review && reviewFresh(p.review, Object.fromEntries(included.map((pid) => [pid, versions[pid]!.captions]))) ? p.review : null;
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }) });
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }), ownVideo: videoInUse({ media, video: p.video }) ? null : ownVideoOf(media), format });
     return { pid, checks, score: review ? gateScore(checks, review) : qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];
@@ -187,6 +196,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const savedGiveProblem = giveOn ? giveawayProblem(p.giveaway, fmt.today) : null;
   const draft = (): PostDraft => ({
     title, platforms: included, versions: Object.fromEntries(included.map((pid) => [pid, versions[pid]!])), scheduledAt: at, media,
+    ...(hasOwnVideo && (format === "reel" || format === "video") ? { format } : {}),
     ...(giveOn ? { giveaway: giveEmpty ? null : give } : {}),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
@@ -308,7 +318,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   };
 
   const fmts = previewFormats(m);
-  const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : p.format === "reel" && fmts.includes("reel") ? "reel" : p.format === "story" && fmts.includes("story") ? "story" : fmts[0];
+  const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : format === "reel" && fmts.includes("reel") ? "reel" : format === "story" && fmts.includes("story") ? "story" : fmts[0];
   const slides = p.format === "carousel" ? 3 : 1;
   // An uploaded or picked photo replaces the AI image (on the first slide of a carousel).
   // (A8 browser test) the post's video plays (its cover is the still); a video is never put in an <img>
@@ -337,7 +347,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={p.status} changesRequested={p.changesRequested} />
             {camp && <Badge tone="brand" className="max-w-full"><Megaphone aria-hidden /><span className="truncate">{camp.name}{p.step ? ` · ${p.step}` : ""}</span></Badge>}
-            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {fmt.when(at)}</span>
+            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[format]} · {fmt.when(at)}</span>
           </div>
           <h1 className="sr-only">Edit post: {title}</h1>
           <input
@@ -516,10 +526,10 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
         <Card pad="lg" className={cn("flex flex-col gap-3", mView === "preview" && "max-md:hidden")} aria-labelledby="media-h" role="region">
           <div className="flex items-center justify-between">
             <h2 id="media-h" className="flex items-center gap-2 text-[17px] font-semibold"><Num n={2} />Media</h2>
-            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {v.ratio}</span>
+            <span className="text-xs text-muted-foreground">{FORMAT_LABEL[format]} · {vid?.own && vid.width && vid.height ? shapeName(vid.width, vid.height) : v.ratio}</span>
           </div>
           <div className={cn("relative overflow-hidden rounded-md bg-sunken", vid && slide === 0 && "mx-auto w-full max-w-[320px]")} style={{ aspectRatio: v.ratio.replace(":", "/") }}>
-            {vid && slide === 0 ? <PostVideo video={vid} label="The post's reel" className="absolute inset-0 size-full" />
+            {vid && slide === 0 ? <PostVideo video={vid} label={vid.own ? "Your video" : "The post's reel"} className="absolute inset-0 size-full" />
               : (
                 // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo
                 <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
@@ -528,7 +538,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           </div>
           {/* (A7 browser test) the badge sits under the image, never over the render's logo or headline */}
           <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="image-badge">
-            {vid && slide === 0 ? <Badge tone={vid.check.status === "fail" ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.check.status === "fail" ? "Reel video: the product check failed" : "Reel video"}</Badge>
+            {vid && slide === 0 ? <Badge tone={vid.failed ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.own ? `Your video · ${FORMAT_LABEL[format]}` : vid.failed ? "Reel video: the product check failed" : "Reel video"}</Badge>
               : media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
               : product && aiPosts && <Badge tone="neutral"><ImageOff aria-hidden />Image not made yet</Badge>}
@@ -546,10 +556,20 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <div className="flex flex-wrap gap-2">
             {!vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked || rerender.isPending}><Sparkles aria-hidden />New image</Button>}
             {canRerender && <Button size="sm" variant="ghost" onClick={() => rerender.mutate()} loading={rerender.isPending} disabled={locked || newImage.isPending} aria-describedby="rerender-hint"><RotateCcw aria-hidden />Re-render</Button>}
-            <MediaPicker disabled={locked} onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
-            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />{vid ? "Use an image instead" : "Use the AI image"}</Button>}
-            <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}/video`}><Clapperboard aria-hidden />{p.hasVideo ? "Edit the reel" : "Make a reel"}</Link></Button>
+            <MediaPicker disabled={locked} videos onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
+            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />{vid ? "Remove the video" : "Use the AI image"}</Button>}
           </div>
+          {/* (V1) the owner's video goes out as a Reel or a feed video: only the formats these platforms take */}
+          {hasOwnVideo && fmtChoices.length > 1 && (
+            <Segmented label="Post the video as" size="sm" value={format === "video" ? "video" : "reel"} onChange={(f) => { setVideoFmt(f as "reel" | "video"); touch(); }} className="self-start"
+              options={fmtChoices.map((f) => ({ value: f, label: f === "reel" ? "Reel" : "Feed video" }))} />
+          )}
+          {/* (V1) a video post without the owner's video waits for it: ContentBee doesn't make videos */}
+          {isVideoFormat(format) && !vid && (
+            <Alert tone="info" icon={<Clapperboard />}>
+              <span data-testid="needs-video">This is a video post.</span> Upload your own video (MP4, MOV or WebM, up to {Math.round(MEDIA_RULES.video.maxBytes / 1024 / 1024)} MB); ContentBee checks it for each platform and posts it as it is.
+            </Alert>
+          )}
           {/* (A7) what the image is, and why a simpler version stands in: written by code */}
           {canRerender && <p id="rerender-hint" className="-mt-1 text-xs text-muted-foreground">Re-render uses your product&apos;s current name and price.</p>}
           {aiImage && !media[0] && <p className="text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
@@ -558,7 +578,6 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {vid && <p className="text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
           {/* (A8 re-test) a newer render ("New video" on Telegram or in Approvals) waits for a person: the post keeps its video */}
           {vid && p.newVideo?.src && !locked && <NewVideoReady postId={p.id} video={p.newVideo} canEdit />}
-          {p.hasVideo && <p className="text-xs text-muted-foreground"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />This post uses a video from the video studio.</p>}
         </Card>
 
         {/* 3 preview */}

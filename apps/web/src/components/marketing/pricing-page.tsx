@@ -196,7 +196,7 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Pl
         {[
           [plan.posts, "posts a month"],
           [plan.images, "AI images"],
-          [plan.video, "video credits"],
+          [plan.workspaces, plan.workspaces === 1 ? "workspace" : "workspaces"],
           [plan.seats, "team seats"],
         ].map(([n, l]) => (
           <div key={l} className="flex flex-col-reverse rounded-[12px] bg-sunken px-3 py-2.5">
@@ -228,7 +228,6 @@ function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: Plan
   const numbers: [string, (p: Plan) => number][] = [
     ["Posts", (p) => p.posts],
     ["AI images", (p) => p.images],
-    ["Video credits", (p) => p.video],
     ["Workspaces", (p) => p.workspaces],
     ["Team seats", (p) => p.seats],
   ];

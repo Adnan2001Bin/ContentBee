@@ -122,7 +122,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   // (A7 browser test) the version's own shape, so the image engine's render shows whole (its text is not cropped)
   // (A8 browser test) the post's video plays (its own shape from the registry)
   const vid = postVideo(p);
-  const shape = vid ? (videoRatio(registry.manifest(pf), vid) ?? "9:16") : p.format === "reel" || p.format === "story" ? "9:16" : p.versions?.[pf]?.ratio ?? ratio.replace("/", ":");
+  // (V1) the owner's own video keeps its own shape
+  const shape = vid ? (vid.own && vid.width && vid.height ? `${vid.width}:${vid.height}` : videoRatio(registry.manifest(pf), vid) ?? "9:16") : p.format === "reel" || p.format === "story" ? "9:16" : p.versions?.[pf]?.ratio ?? ratio.replace("/", ":");
 
   return (
     <>

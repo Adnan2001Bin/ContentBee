@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { uuidv7 } from "@contentbee/config";
 import { mediaRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { MediaGone, MediaRejected, platformVariant, processImage, publicLink, type Encoded } from "@contentbee/media";
+import { MediaGone, MediaRejected, platformVariant, processImage, publicLink, readOwnVideo, type Encoded } from "@contentbee/media";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import {
   EXT, MEDIA_RULES, PUBLIC_LINK_MINUTES, READ_URL_SECONDS, UPLOAD_URL_SECONDS, contentError, mediaError, sniffMime, storageKeys, type MediaKind,
@@ -42,11 +42,18 @@ export function toAsset(r: Row): MediaAsset {
     thumb: fileUrl(r.workspaceId, r.id, true),
     rejectReason: r.rejectReason,
     createdAt: r.createdAt.toISOString(),
+    ...(r.kind === "video" ? { seconds: r.durationMs != null ? Math.round(r.durationMs / 100) / 10 : null, codec: (r.info as { videoCodec?: string } | null)?.videoCodec ?? null } : {}),
   };
 }
 
 /** How a product or a post refers to a photo. */
-export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}), ...(r.kind === "video" ? { kind: "video" as const } : {}) });
+export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}), ...(r.kind === "video" ? { kind: "video" as const, ...videoFacts(r) } : {}) });
+
+/** (V1) What FFmpeg read from an uploaded video (its length, size, type and codec), for the platform checks. */
+function videoFacts(r: Row): { seconds?: number; bytes: number; mime: string; codec?: string } {
+  const codec = (r.info as { videoCodec?: string } | null)?.videoCodec;
+  return { ...(r.durationMs != null ? { seconds: Math.round(r.durationMs / 100) / 10 } : {}), bytes: r.bytes, mime: r.mime, ...(codec ? { codec } : {}) };
+}
 
 async function found(s: ScopedTx, id: string): Promise<Row> {
   const r = await mediaRepo.get(s, id);
@@ -122,8 +129,17 @@ export async function complete(deps: ServiceDeps, ctx: WorkspaceCtx, id: string)
         const result = await deps.scanner.scan(body);
         if (!result.clean) return await reject("This file didn't pass the virus check, so it was deleted.");
       }
-      // Videos are kept as uploaded (FFmpeg probe and transcode arrive with the worker's media queue in B7).
-      ready = await withWorkspace(deps.db, ws, (s) => mediaRepo.update(s, id, { status: "ready", mime, bytes: body.length, sha256: hash }));
+      // (V1) Videos are kept as uploaded: FFmpeg reads their length, size and codecs (for the platform checks) and
+      // takes a cover frame as the thumbnail. Nothing about the video itself changes.
+      const read = await readOwnVideo(body);
+      const thumbId = uuidv7();
+      const thumbKey = storageKeys.media(ws, thumbId, EXT[read.cover.mime] ?? "webp");
+      await deps.store.put(thumbKey, read.cover.body, read.cover.mime);
+      const { info } = read;
+      ready = await withWorkspace(deps.db, ws, async (s) => {
+        await mediaRepo.create(s, { id: thumbId, kind, source: "derived", parentId: id, purpose: "thumb", storageKey: thumbKey, name: row.name, mime: read.cover.mime, bytes: read.cover.body.length, width: read.cover.width, height: read.cover.height, status: "ready", createdBy: row.createdBy });
+        return mediaRepo.update(s, id, { status: "ready", mime, bytes: body.length, sha256: hash, width: info.width, height: info.height, durationMs: Math.round(info.seconds * 1000), info: { videoCodec: info.videoCodec, audioCodec: info.audioCodec, rotation: info.rotation } });
+      });
     } else {
       const out = await processImage(body, kind);
       const key = storageKeys.media(ws, id, EXT[out.main.mime]);

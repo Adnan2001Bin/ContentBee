@@ -136,11 +136,10 @@ test.describe("settings", () => {
 });
 
 test.describe("billing", () => {
-  test("change plan, cancel and keep, add video credits", async ({ page }) => {
+  test("change plan, cancel and keep; no video credits (V1: plans have no video quota)", async ({ page }) => {
     await page.goto("/app/billing");
     await expect(page.getByRole("region", { name: "Current plan" })).toContainText("Growth");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("10 video credits added")).toBeVisible();
+    await expect(page.getByText(/video credits/i)).toHaveCount(0);
     await page.getByRole("button", { name: "Change plan" }).click();
     const d = page.getByRole("dialog");
     await d.getByRole("radio", { name: /Yearly/ }).click();

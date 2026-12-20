@@ -1,6 +1,6 @@
 /* The facts the text engine and the quality gate read about one post (A2/A3): the post, its product and campaign, the
    brain block; and how an AI failure maps to the simple version's reason. Read inside withWorkspace. */
-import { campaignsRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { campaignsRepo, mediaRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { markets } from "@contentbee/shared/markets/registry";
 import { dayKey } from "@contentbee/shared/rules/format";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
@@ -37,7 +37,7 @@ export const toTextProduct = (p: productsRepo.ProductRow): TextProduct => ({
 });
 
 /** The post's facts and the brain block, read inside the workspace. */
-export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ facts: PostFacts; brain: string; status: PostStatus; version: number }> {
+export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ facts: PostFacts; brain: string; status: PostStatus; version: number; ownVideo: OwnVideoRef | null }> {
   const r = await postsRepo.get(s, postId);
   if (!r) throw new PostTextError("That post no longer exists.");
   const brain = await loadBrain(s);
@@ -56,6 +56,9 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
   // (A6 fix) Hashtags must fit the post's own product.
   const others = product ? otherProductWords({ name: product.name, tags: product.tags, category: product.category, description: product.description, color: product.colorName ?? "" }, all.filter((p) => p.id !== product.id), r.title) : [];
   const fits = tagInSeason({ season });
+  // (V1) the owner's own video on the post: its cover (the upload's thumbnail) for the writer to look at
+  const clip = ((await postsRepo.media(s, [postId])).get(postId) ?? []).find((m) => m.kind === "video" && m.status === "ready");
+  const cover = clip ? await mediaRepo.derived(s, clip.id, "thumb") : null;
   return {
     facts: {
       title: r.title,
@@ -79,7 +82,19 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
     brain: brain.text,
     status: r.status as PostStatus,
     version: r.version,
+    ownVideo: clip ? { seconds: clip.durationMs != null ? clip.durationMs / 1000 : null, coverKey: cover?.storageKey ?? null, coverMime: cover?.mime ?? null } : null,
   };
+}
+
+/** (V1) Where the post's own video's cover is stored (read by the caller with the object store). */
+export type OwnVideoRef = { seconds: number | null; coverKey: string | null; coverMime: string | null };
+
+/** The frames the writer sees for the owner's video: its cover (cheap: one small image). Missing store or file: none. */
+export async function ownVideoFrames(ref: OwnVideoRef | null, store: { get(key: string): Promise<Buffer | null> } | null | undefined): Promise<PostFacts["ownVideo"]> {
+  if (!ref) return null;
+  const mime = ref.coverMime === "image/jpeg" || ref.coverMime === "image/png" || ref.coverMime === "image/webp" ? ref.coverMime : null;
+  const data = ref.coverKey && mime && store ? await store.get(ref.coverKey).catch(() => null) : null;
+  return { seconds: ref.seconds, frames: data && mime ? [{ mime, data }] : [] };
 }
 
 /** With a reached cap: which one (the meter puts the scope in the error's detail). */

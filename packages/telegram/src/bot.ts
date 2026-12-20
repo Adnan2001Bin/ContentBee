@@ -22,6 +22,7 @@ import { needsPersonText, type PostReview } from "@contentbee/shared/rules/revie
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { TelegramError, type BotClient, type Photo, type Video } from "./client";
 import { candidateVideo, TELEGRAM_VIDEO_MAX_BYTES, type VideoUse } from "@contentbee/shared/rules/video";
+import { isVideoFormat, WAITING_FOR_VIDEO } from "@contentbee/shared/rules/own-video";
 import { keyboard, textWithLink } from "./render";
 
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
@@ -37,6 +38,8 @@ export type BotDeps = {
   appOrigin: string;
   files?: Files;
   log?: Log;
+  /** (V1) VIDEO_MAKER_ENABLED (default off): only then does a video post get "🎬 New video". */
+  videoMaker?: boolean;
 };
 
 const quiet: Log = { info: () => {}, warn: () => {}, error: () => {} };
@@ -218,7 +221,9 @@ export class Bot implements Notifier {
     const img = post.image as PostImage | null;
     const tip = !video && img && mediaId && img.renders.some((r) => r.mediaId === mediaId) ? imageTip(img) : null;
     const tipLine = tip ? `\n💡 Tip for a better photo: ${tip}` : "";
-    return this.say(p, chat, { kind: "preview", text: text + tipLine + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || post.hasVideo }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${tipLine}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}/video`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
+    // (V1) a video post without the owner's video yet: it waits for the upload (never an empty video post)
+    const waitLine = isVideoFormat(post.format) && !video && !tooBig ? `\n🎬 ${WAITING_FOR_VIDEO}` : "";
+    return this.say(p, chat, { kind: "preview", text: text + waitLine + tipLine + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || !!tooBig || post.hasVideo, videoMaker: this.d.videoMaker }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${waitLine}${tipLine}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
   }
 
   /* ---------- notices (Notifier) ---------- */

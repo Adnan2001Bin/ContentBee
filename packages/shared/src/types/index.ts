@@ -406,7 +406,6 @@ export type Plan = {
   for: string;
   posts: number;
   images: number;
-  video: number;
   workspaces: number;
   seats: number;
   popular?: boolean;
@@ -501,7 +500,9 @@ export type DraftLogo = { name: string; type: string; width: number; height: num
  *  file's pixels when known (the quality gate checks its shape against each platform). */
 /** A product photo. `cutout` (A7 browser test): its cut-out, the edge check and the owner's choice for images (real API only). */
 /** `kind` (A8 browser test): "video" for a video file (its `thumb` is the cover); missing = a photo. */
-export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number; kind?: "image" | "video"; cutout?: PhotoCutout };
+/** (V1, own videos) A video also carries what the server read from it: `seconds`, `bytes`, `mime` and the video
+ *  `codec` (FFmpeg's name: "h264", "hevc"…), so the platform checks run in the editor too; `thumb` is its cover. */
+export type ProductImage = { id: string; src: string | null; name: string; thumb?: string; width?: number; height?: number; kind?: "image" | "video"; cutout?: PhotoCutout; seconds?: number; bytes?: number; mime?: string; codec?: string };
 
 /** An uploaded file (specs/backend/api.md, media). Not usable until `ready`; `rejected` says why in rejectReason. */
 export type MediaAsset = {
@@ -519,6 +520,9 @@ export type MediaAsset = {
   rejectReason: string | null;
   /** ISO instant. */
   createdAt: string;
+  /** (V1) A video: its length in seconds and video codec, read by FFmpeg on upload (null = unknown). */
+  seconds?: number | null;
+  codec?: string | null;
 };
 export type DraftProduct = {
   key: string;

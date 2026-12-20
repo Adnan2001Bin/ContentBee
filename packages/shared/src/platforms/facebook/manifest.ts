@@ -20,6 +20,14 @@ export const manifest: PlatformManifest = {
     image: { ratios: ["9:16", "4:5", "1:1", "1.91:1"], maxMB: 10, types: ["jpeg", "png", "gif", "bmp", "tiff"], safe: { top: 0.14, bottom: 0.2, side: 0.06 } },
     carousel: { min: 2, max: 10 },
     video: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 1024, safe: { top: 0.09, bottom: 0.15, right: 0.12, rightFrom: 0.45 } },
+    // (V1) the owner's own video per placement. Reels: 9:16, 3–90 s (Reels publishing guide); feed videos: up to
+    // 240 minutes and 10 GB, any shape from 9:16 to 16:9; stories: 9:16, 3–60 s. The story file size is not stated
+    // (kept as the Reels one). Re-check before App Review (B12).
+    videoFormats: {
+      reel: { ratios: ["9:16"], minSec: 3, maxSec: 90, maxMB: 1024, containers: ["mp4", "mov"], codecs: ["h264", "hevc", "vp9", "av1"] },
+      video: { ratios: ["9:16", "16:9"], minSec: 1, maxSec: 14400, maxMB: 10240, containers: ["mp4", "mov"], codecs: ["h264", "hevc", "vp9", "av1"] },
+      story: { ratios: ["9:16"], minSec: 3, maxSec: 60, maxMB: 1024, containers: ["mp4", "mov"], codecs: ["h264", "hevc"] },
+    },
   },
   limits: { notes: "Reels: 30 API posts per 24 hours. Scheduled posts must be 10 minutes to 30 days ahead. Stories: video 3–60 s." },
   oauth: { scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"], reviewRequired: true },

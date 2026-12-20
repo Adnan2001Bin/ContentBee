@@ -3,6 +3,7 @@
    "needs a person" flag, and Autopilot's decision on the real score. The same functions run on submit in the app, after
    a Telegram change, after the text engine writes, and when Autopilot hands a pre-written post on. Reads and writes go
    through withWorkspace; the AI call itself runs outside any transaction (a quick call, 20 s). */
+import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { aiRepo, automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -175,13 +176,15 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     giveaway: (r.giveaway as ContentItem["giveaway"]) ?? null,
     captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) },
     versions: Object.fromEntries(r.versions.filter((v) => v.ratio).map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])),
-    media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}) })),
+    media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.durationMs != null ? { seconds: m.durationMs / 1000 } : {}), ...((m.info as { videoCodec?: string } | null)?.videoCodec ? { codec: (m.info as { videoCodec: string }).videoCodec } : {}) } : {}) })),
+    // (V1) the format: a Reel or video post is checked for the owner's video (each platform's rules), or waits for it
+    format: r.format as ContentItem["format"],
     // (A7) the engine's image: its product-pixel check is the "unchanged" line
     image: (r.image as ContentItem["image"]) ?? null,
     // (A8) the engine's video when it is the post's media: its frame check and each platform's limits
     // (A8 re-test) the render in use (a newer, unused render doesn't change what the gate checks)
     video: r.hasVideo ? usedVideo(((await automationRepo.video(s, postId))?.info ?? null) as VideoUse | null, media.map((m) => m.id)) : null,
-  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image" | "video">;
+  } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image" | "video" | "format">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
     brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },
@@ -231,8 +234,10 @@ export type AutopilotPostIn = {
  *  none is over its daily cap that day. Returns the first reason it doesn't. */
 export async function autopilotCheck(s: ScopedTx, p: AutopilotPostIn, o: { tz: string; modes: Record<string, string>; rules: Rules }): Promise<{ auto: boolean; reason: string }> {
   if (!p.platforms.length) return { auto: false, reason: "It isn't on any platform" };
+  // (V1) a Reel or video post goes out by itself only with the owner's own video on it (else it waits for the upload)
+  const hasOwnVideo = isVideoFormat(p.format) ? ((await postsRepo.media(s, [p.id])).get(p.id) ?? []).some((m) => m.kind === "video" && m.status === "ready") : undefined;
   for (const id of p.platforms) {
-    const d = autopilotDecision(p, { id, name: name(id) }, o.modes[id] as PublishMode | undefined, o.rules);
+    const d = autopilotDecision({ ...p, ...(hasOwnVideo !== undefined ? { hasOwnVideo } : {}) }, { id, name: name(id) }, o.modes[id] as PublishMode | undefined, o.rules);
     if (!d.auto) return d;
   }
   if (!p.scheduledAt) return { auto: false, reason: "It has no time yet" };

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type APIRequestContext, type Cookie, type Page } from "@playwright/test";
 
@@ -112,19 +114,38 @@ export async function firstImageSettled(page: Page, postId: string, timeout = 90
   }
 }
 
-/** (A8 re-test 2) A reel waiting for approval: a words-only video made (the fake renderer), used on the post, then sent
- *  for approval. Returns the post and the video on it. */
+/** (V1) The tiny committed test video (2.6 KB, 4 s, 108×192 H.264; made with FFmpeg). */
+export const OWN_VIDEO = path.join(__dirname, "..", "e2e", "fixtures", "own-video.mp4");
+
+/** (V1) Uploads the owner's own video the way the browser does (start, PUT to storage, complete). Returns the media. */
+export async function uploadOwnVideo(page: Page): Promise<{ id: string; seconds: number; codec: string; width: number; height: number }> {
+  const bytes = [...readFileSync(OWN_VIDEO)];
+  const r = await page.evaluate(async (bytes) => {
+    const s = await (await fetch("/v1/session", { headers: { "x-cb-csrf": "1" } })).json();
+    const h = { "x-cb-csrf": "1", "x-workspace": s.workspace.id, "content-type": "application/json" };
+    const body = new Uint8Array(bytes);
+    const started = await (await fetch("/v1/media/uploads", { method: "POST", headers: h, body: JSON.stringify({ kind: "video", name: "own-video.mp4", mime: "video/mp4", bytes: body.length }) })).json();
+    const put = await fetch(started.upload.url, { method: "PUT", headers: { ...started.upload.headers, "content-type": "video/mp4" }, body });
+    if (!put.ok) return { status: put.status, body: null };
+    const done = await fetch(`/v1/media/${started.media.id}/complete`, { method: "POST", headers: h, body: "{}" });
+    return { status: done.status, body: await done.json() };
+  }, bytes);
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}
+
+/** (V1) A Reel waiting for approval with the owner's own video on it (ContentBee doesn't make videos). Returns the
+ *  post and its video. */
 export async function reelInReview(page: Page, title: string): Promise<{ id: string; mediaId: string }> {
   const made = (await apiCall(page, "POST", "/v1/posts", { start: "blank" })).body as { id: string; scheduledAt: unknown };
   const ws = (await apiCall(page, "GET", "/v1/workspace")).body as { languages: { default: string } };
+  const video = await uploadOwnVideo(page);
   const v = { captions: { [ws.languages.default]: "We packed every order by hand this week. Thank you for being here." }, hashtags: [], ratio: "9:16" };
-  const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt };
-  expect((await apiCall(page, "PUT", `/v1/posts/${made.id}`, draft)).status).toBe(200);
-  expect((await apiCall(page, "POST", `/v1/posts/${made.id}/video/make`, { template: "Showcase" })).status).toBe(200);
-  await expect.poll(async () => (await apiCall(page, "GET", `/v1/posts/${made.id}/video`)).body.render.state, { timeout: 60_000 }).toBe("done");
-  const used = await apiCall(page, "POST", `/v1/posts/${made.id}/video/use`, {});
-  expect(used.status, JSON.stringify(used.body)).toBe(200);
+  const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt, media: [video.id] };
+  const saved = await apiCall(page, "PUT", `/v1/posts/${made.id}`, draft);
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  expect(saved.body.format).toBe("reel");
   const sub = await apiCall(page, "POST", `/v1/posts/${made.id}/submit`, draft);
   expect(sub.status, JSON.stringify(sub.body)).toBe(200);
-  return { id: made.id, mediaId: used.body.video.mediaId as string };
+  return { id: made.id, mediaId: video.id };
 }

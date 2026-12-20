@@ -16,7 +16,7 @@ import type { Role } from "@contentbee/shared/types";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { PostStatus } from "@contentbee/shared/types";
 import { moneyOf, writeCaptions, type PostFacts } from "./agents/text";
-import { capScopeOf, fallbackFor, loadPostFacts, PostTextError } from "./post-facts";
+import { capScopeOf, fallbackFor, loadPostFacts, ownVideoFrames, PostTextError } from "./post-facts";
 export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 import { chainMemo, codeItems, memoryMemo, reviewTexts, type ReviewMemo, type ReviewTarget } from "./agents/reviewer";
@@ -164,7 +164,7 @@ export async function reviewOptions(
  *  MAX_REGENERATIONS times); what is saved carries its review, score and "needs a person" flag. An Autopilot
  *  pre-write is then scheduled when the gate passes, else sent to a person with the reasons. */
 export async function writePost(
-  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"] },
+  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"]; images?: AiRuntime["images"] },
   ref: { workspaceId: string; memberId: string | null; runId: string | null },
   postId: string,
   o: { final: boolean; brief?: string; via?: "ai" | "autopilot"; progress?: (pct: number) => Promise<void> },
@@ -174,7 +174,8 @@ export async function writePost(
     return { ...(await loadPostFacts(s, postId)), gate: await loadGate(s, postId) };
   });
   if (!nextStatus(loaded.status, "save")) throw new PostTextError("This post is already out, so it can't be changed.");
-  const facts = { ...loaded.facts, brief: o.brief ?? "" };
+  // (V1) the owner's own video: the writer sees its cover frame (context only, never facts)
+  const facts = { ...loaded.facts, brief: o.brief ?? "", ownVideo: await ownVideoFrames(loaded.ownVideo, rt.images?.store) };
   if (!facts.platforms.length) throw new PostTextError("The post isn't on any platform yet.");
   // A3 fix: a giveaway post without its details could never pass the offer rule; the owner adds them first.
   if (needsGiveawayDetails({ title: facts.title, campaignName: facts.campaign?.name, giveaway: facts.giveaway })) throw new PostTextError(GIVEAWAY_MISSING);

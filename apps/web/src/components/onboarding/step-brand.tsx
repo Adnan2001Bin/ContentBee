@@ -29,7 +29,7 @@ export function StepBrand() {
   const [finding, setFinding] = useState(false);
   return (
     <>
-      <StepHead step={2} name="Brand" title="Your look and your voice" lead="ContentBee uses these on every image, video and caption it makes for you." />
+      <StepHead step={2} name="Brand" title="Your look and your voice" lead="ContentBee uses these on every image and caption it makes for you." />
       <div className="flex flex-col gap-8">
         <LogoSection onColors={setFinding} />
         <ColoursSection finding={finding} setFinding={setFinding} />
@@ -132,7 +132,7 @@ function LogoSection({ onColors }: { onColors: (busy: boolean) => void }) {
   };
 
   return (
-    <Section title="Logo" hint="Used on your branded images and videos." aside={logo && !pending ? <Badge tone="ok" dot>Uploaded</Badge> : undefined}>
+    <Section title="Logo" hint="Used on your branded images." aside={logo && !pending ? <Badge tone="ok" dot>Uploaded</Badge> : undefined}>
       <input ref={input} type="file" accept={Object.keys(LOGO_TYPES).join(",")} className="sr-only" tabIndex={-1} aria-label="Logo file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
       <input ref={darkInput} type="file" accept={Object.keys(LOGO_TYPES).join(",")} className="sr-only" tabIndex={-1} aria-label="Logo file for dark backgrounds" onChange={(e) => { const f = e.target.files?.[0]; if (f) dark.mutate(f); e.target.value = ""; }} />
       <div className="rounded-lg border border-line bg-surface">

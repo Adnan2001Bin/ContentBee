@@ -1,6 +1,7 @@
 /* The post lifecycle as one state machine (roadmap B6), and the pure planning helpers the mock API and the real API
    share: idea posts, the best free hour, "generate next week", campaign slot filling, studio starts and the quality
    gate for every platform of a post. No I/O and no fixtures: callers pass the workspace, products and posts. */
+import { ownVideoOf } from "./own-video";
 import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
@@ -336,7 +337,7 @@ export const photoOf = (media?: { width?: number; height?: number }[]) => {
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"] },
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"]; format?: ContentItem["format"] },
   ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
@@ -344,7 +345,7 @@ export function gateFor(
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p) });
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p), ownVideo: videoInUse(p) ? null : ownVideoOf(p.media), ...(p.format ? { format: p.format } : {}) });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }

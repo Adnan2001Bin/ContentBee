@@ -7,6 +7,7 @@ import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { captionsHash, copyItem, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
@@ -32,6 +33,8 @@ export type PostDraft = {
   media?: ProductImage[];
   /** (A3 fix) The giveaway the owner set (null = none; missing = unchanged). */
   giveaway?: Giveaway | null;
+  /** (V1) With the owner's video: a Reel or a feed video (kept only when every platform takes it). */
+  format?: "reel" | "video";
 };
 
 function apply(p: ContentItem, d: PostDraft) {
@@ -52,6 +55,8 @@ function apply(p: ContentItem, d: PostDraft) {
   p.versions = d.versions;
   p.scheduledAt = d.scheduledAt;
   if (d.media) p.media = d.media.length ? d.media : undefined;
+  // (V1) the owner's video makes it a video post (a format its platforms take); photos make a video idea a photo post
+  if (d.media || d.format) p.format = formatForMedia(p.format, p.media ?? [], p.platforms.map((id) => registry.manifest(id)), d.format);
   const first = d.versions[d.platforms[0]];
   if (first) p.captions = { ...first.captions };
 }

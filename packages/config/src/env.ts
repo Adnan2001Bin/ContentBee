@@ -96,6 +96,10 @@ const EnvSchema = z.object({
   PRODUCT_ANALYSIS: z.enum(["code", "vision"]).optional(),
   /** A folder of scene images with a scenes.json (added to the procedural scenes). */
   SCENE_LIBRARY_DIR: z.string().min(1).optional(),
+  /** (V1, owner decision 2026-12-20) The video maker (A8/A8.5: storyboards, Remotion and FFmpeg renders) is switched
+   *  off: customers upload their own videos. Off by default; on, the old video studio, its API routes, Telegram's
+   *  "New video" and the render jobs come back (kept for later, never on for customers now). */
+  VIDEO_MAKER_ENABLED: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
   /** (A8) Video rendering: remotion (our templates in headless Chrome on the worker; FFmpeg stands in when it fails),
    *  ffmpeg (the simple FFmpeg-only renderer), fake (tests, dev; refused in production) or off (no videos). */
   VIDEO_RENDERER: z.enum(["remotion", "ffmpeg", "fake", "off"]).default("remotion"),
@@ -151,6 +155,8 @@ export type Config = {
   telegram: { token: string; username: string; webhookSecret: string } | null;
   /** (A1) The AI provider and its limits. `provider: "off"` = the rule-based stand-ins only. */
   ai: AiConfig;
+  /** (V1) VIDEO_MAKER_ENABLED: the video maker is on (default off: no video studio, routes, buttons or render jobs). */
+  videoMaker: boolean;
 };
 
 export type AiConfig = {
@@ -164,7 +170,7 @@ export type AiConfig = {
   researchAutorun: boolean;
   /** (A7) The image engine's services (keys never logged). Missing: the library and no cut-out service. */
   images?: ImagesConfig;
-  /** (A8) The video engine. Missing: no videos (the studio keeps the stand-in). */
+  /** (A8) The video engine. Missing: no videos (the studio keeps the stand-in). (V1) Only with VIDEO_MAKER_ENABLED. */
   video?: VideoConfig;
 };
 
@@ -258,6 +264,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     ...(e.SCENE_LIBRARY_DIR ? { libraryDir: e.SCENE_LIBRARY_DIR } : {}),
     analysis: e.PRODUCT_ANALYSIS ?? (provider === "anthropic" || provider === "openai" ? "vision" : "code"),
   };
+  const videoMaker = ["true", "on", "1"].includes(e.VIDEO_MAKER_ENABLED);
   const ai: AiConfig = {
     provider,
     ...(provider === "anthropic" ? { apiKey: e.ANTHROPIC_API_KEY } : provider === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}),
@@ -266,7 +273,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
     images,
-    video: {
+    ...(videoMaker ? { video: {
       renderer: e.VIDEO_RENDERER,
       concurrency: e.VIDEO_RENDER_CONCURRENCY,
       ...(e.REMOTION_BUNDLE_DIR ? { bundleDir: e.REMOTION_BUNDLE_DIR } : {}),
@@ -274,7 +281,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       ...(e.MUSIC_LIBRARY_DIR ? { musicDir: e.MUSIC_LIBRARY_DIR } : {}),
       renderPriceUsd: e.VIDEO_RENDER_PRICE_USD,
       cpuPriceUsdPerHour: e.VIDEO_CPU_PRICE_USD_PER_HOUR,
-    },
+    } } : {}),
   };
   return {
     env: e.NODE_ENV,
@@ -300,6 +307,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     pinnedClock: e.APP_CLOCK,
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
+    videoMaker,
     telegram: e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_BOT_USERNAME && e.TELEGRAM_WEBHOOK_SECRET ? { token: e.TELEGRAM_BOT_TOKEN, username: e.TELEGRAM_BOT_USERNAME.replace(/^@/, ""), webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : null,
     ai,
   };

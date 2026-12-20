@@ -1,4 +1,4 @@
-/* (A8 re-test 3) By the product photo upload: a short tip on what photos make the best videos, in the interface
+/* (A8 re-test 3) By the product photo upload: a short tip on what photos make the best posts, in the interface
    language from the language registry (never written in the component). */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";

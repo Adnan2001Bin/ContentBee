@@ -12,7 +12,7 @@ Maps every type in `packages/shared/src/types/index.ts` to tables. **Built in B2
 - Encrypted values store their nonce: `social_accounts.token_nonce`, `refresh_nonce`; `pending_connections.candidates_nonce` and `key_id`.
 - `telegram_messages` adds `link_post_id`, `link jsonb` and `image_seed` (the stand-in image) next to `image_media_id`. Its post links use `ON DELETE SET NULL (post_id)` (column list, Postgres 15+), so deleting a post keeps the message.
 - `subscriptions` adds `currency` and `payment_method jsonb` (display only, e.g. "Visa ending 4242"); `invoices` adds `number`; `plans` adds `tagline` and `position`.
-- Usage counter keys are `posts`, `ai_images`, `video_credits` (seats are counted from members).
+- Usage counter keys are `posts`, `ai_images` (seats are counted from members). (V1, 2026-12-20) `video_credits` is no longer used: plans have no video quota.
 - Not yet created: `email_outbox` (B11) and `data_requests` (B12).
 - **B4:** products list newest-added first (`created_at desc`; the demo seed staggers `created_at` to keep the fixture order); a new `setup` workspace has an empty `onboarding_drafts` row (`{}` = no draft yet); `member_prefs` is created on a member's first change (defaults from `shared/rules/notify.ts`); `deletion_pending` workspaces are invisible to membership checks (B4 sets it, B12 deletes).
 - Security layer (migration `0001_security`): FORCE RLS on every scoped table, `cb_app` / `cb_system` get SELECT/INSERT/UPDATE/DELETE (and default privileges for future tables), `cb_app` loses UPDATE/DELETE on `audit_events` and writes on `plans`. Roles are created by `packages/db/src/sql/bootstrap-roles.ts` (`pnpm db:roles`).
@@ -123,10 +123,10 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 |---|---|---|
 | `notifications` | `id, workspace_id, member_id null (all), kind, text, link, read_at, at` | `Notification` |
 | `audit_events` | `id, workspace_id, at, actor_member_id null, actor_label, via ('web'\|'telegram'\|'ai'\|'autopilot'\|'system'), action, target_type, target_id, detail jsonb`; **append-only** (`cb_app` has INSERT and SELECT only); index `(workspace_id, at desc)` | `AuditEvent` |
-| `plans` | `id, name, prices jsonb (currency → month/year), limits jsonb (posts, images, video, workspaces, seats), features jsonb, popular, provider_price_ids jsonb` — global catalogue, seeded | `Plan` |
+| `plans` | `id, name, prices jsonb (currency → month/year), limits jsonb (posts, images, workspaces, seats; `video` removed in V1 2026-12-20), features jsonb, popular, provider_price_ids jsonb` — global catalogue, seeded | `Plan` |
 | `subscriptions` | `workspace_id pk, plan_id, status ('trialing'\|'active'\|'past_due'\|'canceled'), cycle, trial_ends_on, current_period_end, cancel_at, billing_email, provider, provider_customer_id, provider_subscription_id` | `Billing`, `trialEndsOn` |
 | `usage_counters` | `(workspace_id, key, period_start) pk, used` ; `usage_events (id, workspace_id, key, amount, ref, at)` with `unique (workspace_id, key, ref)` so a retry never counts twice | `Usage` |
-| `video_credit_ledger` | `id, workspace_id, delta, reason, ref, at` | `addVideoCredits` |
+| `video_credit_ledger` | `id, workspace_id, delta, reason, ref, at` | unused since V1 (2026-12-20: no video quota; the table stays until B11 tidies billing) |
 | `invoices` | `id, workspace_id, provider_invoice_id, date, amount, currency, status, url` | `Invoice` |
 | `billing_events` | `(provider, event_id) pk, received_at, payload jsonb, processed_at` — webhook idempotency | — |
 | `email_outbox` | `id, workspace_id null, to, template, data jsonb, status, attempts, send_after, sent_at` (B11) | — |

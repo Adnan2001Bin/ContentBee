@@ -62,7 +62,7 @@ describe.skipIf(!run)("role matrix", () => {
   let people: Record<Role | "outsider", Awaited<ReturnType<typeof signUp>>>;
 
   beforeAll(async () => {
-    h = await makeHarness();
+    h = await makeHarness({ videoMaker: true }); // (V1) every contract route, the video maker's too (off by default: own-videos.int.test.ts)
     people = {
       owner: await signUp(h.app),
       editor: await signUp(h.app),

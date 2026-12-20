@@ -12,6 +12,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { OWN_VIDEO_FEATURE } from "@contentbee/shared/rules/own-video";
 import type { Billing, Plan } from "@contentbee/shared/types";
 import { SIGNUP_HREF } from "./site-shell";
 import { plansKey } from "./keys";
@@ -49,8 +50,8 @@ export function PlanCard({ plan, billing, period, features = "summary", current 
   const price = period === "month" ? plan.month : plan.year;
   const lines =
     features === "full"
-      ? [`${plan.posts} posts a month`, `${plan.images} AI images · ${plan.video} videos`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features]
-      : [`${plan.posts} posts a month`, `${plan.images} AI images · ${plan.video} videos`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`];
+      ? [`${plan.posts} posts a month`, `${plan.images} AI images`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features]
+      : [`${plan.posts} posts a month`, `${plan.images} AI images`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features.filter((f) => f === OWN_VIDEO_FEATURE)];
   return (
     <Card
       pad="none"

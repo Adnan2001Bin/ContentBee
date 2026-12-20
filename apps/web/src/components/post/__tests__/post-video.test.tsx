@@ -48,6 +48,19 @@ describe("a post's video", () => {
   });
 });
 
+describe("(V1) the owner's own video", () => {
+  const own = { id: "u1", src: "/v1/media/u1/file", thumb: "/v1/media/u1/file?v=thumb", name: "clip.mp4", kind: "video" as const, width: 1080, height: 1920, seconds: 14, bytes: 9_000_000, mime: "video/mp4" };
+  it("plays the uploaded video with its cover, says it goes out as uploaded", () => {
+    const v = postVideo({ media: [own] })!;
+    expect(v).toMatchObject({ src: own.src, coverSrc: own.thumb, mediaId: "u1", own: true, failed: false, width: 1080, height: 1920 });
+    expect(v.label).toBe("Your own video · 14 seconds · 9:16. ContentBee posts it as you uploaded it.");
+    expect(studioArt({ id: "p2", title: "Linen", productId: null, imageSeed: 0, image: null, media: [own] }, [], 0, "9:16")).toBe(own.thumb);
+  });
+  it("a photo post has no video", () => {
+    expect(postVideo({ media: [{ id: "i1", src: "/a.jpg", name: "a.jpg" }] })).toBeNull();
+  });
+});
+
 describe("the demo: a post without a product", () => {
   beforeEach(() => resetDemo());
   it("gets a video of its own words, never other products", async () => {

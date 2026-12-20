@@ -7,6 +7,8 @@ import { formatMoney } from "./format";
 import { factChecks, type FactContext } from "./facts";
 import { imageGateCheck, type PostImage } from "./images";
 import { videoGateChecks, type VideoOutput } from "./video";
+import { isVideoFormat, NO_VIDEO_CHECK, ownVideoChecks, type OwnVideoFacts } from "./own-video";
+import type { Format } from "../platforms/types";
 
 export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
@@ -66,6 +68,10 @@ export type GateInput = {
   /** (A8) The engine's video, when the post uses it: its frame check is the "unchanged" line and each platform's
    *  length, shape and size replace the image ratio line. */
   video?: (Pick<VideoOutput, "kind" | "check" | "seconds" | "width" | "height" | "bytes"> & Partial<Pick<VideoOutput, "designs">>) | null;
+  /** (V1) The owner's own uploaded video: each platform's rules for the post's format replace the image lines. */
+  ownVideo?: OwnVideoFacts | null;
+  /** (V1) The post's format: a Reel or video post without a video fails "Your video is uploaded". */
+  format?: Format;
 };
 
 const ratioValue = (r: string) => {
@@ -86,6 +92,9 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   const all = Object.values(i.captions).join("\n");
   const money = (n: number) => formatMoney(n, i.region);
   const videoLines = i.video ? videoGateChecks(i.video, i.manifest.id) : null;
+  // (V1) the owner's own video: its platform checks for the post's format (a Reel unless the post says otherwise)
+  const own = !videoLines && i.ownVideo ? ownVideoChecks(i.manifest, i.format && isVideoFormat(i.format) ? i.format : i.format === "story" ? "story" : "reel", i.ownVideo) : null;
+  const waiting = !videoLines && !own && isVideoFormat(i.format);
   if (i.product) {
     const amounts = findPrices(all, i.region);
     const wrong = amounts.find((a) => a !== i.product!.price);
@@ -98,17 +107,19 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     // (A7) With an engine image, the code's check says it (per design kind: rules/images.ts imageGateCheck); a photo
     // the person picked is their own photo as uploaded. (A7.5 browser test) No image made yet: no line (nothing was
     // checked, so nothing passes).
-    const img = videoLines?.[0] ?? imageGateCheck(i.image);
-    const line = img ?? (i.photo ? { label: "Product photo is unchanged", status: "pass" as const, note: "Your own photo, as you uploaded it" } : null);
+    const img = videoLines?.[0] ?? (own ? { label: "Your own video", status: "pass" as const, note: "Posted as you uploaded it: ContentBee doesn't change it" } : waiting ? null : imageGateCheck(i.image));
+    const line = img ?? (i.photo && !own && !waiting ? { label: "Product photo is unchanged", status: "pass" as const, note: "Your own photo, as you uploaded it" } : null);
     if (line) out.push(line);
   }
   // (A7 re-test) a post without a product says its card has no product photo
   else if (videoLines && i.video?.kind === "card") out.push(videoLines[0]);
-  else if (!videoLines && i.image?.kind === "card") out.push(imageGateCheck(i.image)!);
+  else if (!videoLines && !own && !waiting && i.image?.kind === "card") out.push(imageGateCheck(i.image)!);
   const ratios = i.manifest.media.image?.ratios ?? [];
   const ph = i.photo;
   // (A8) a video: each platform's own length, shape and size
   if (videoLines) out.push(...videoLines.slice(1));
+  else if (own) out.push(...own);
+  else if (waiting) out.push(NO_VIDEO_CHECK);
   else if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
     out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
   else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }

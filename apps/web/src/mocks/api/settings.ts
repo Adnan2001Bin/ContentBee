@@ -190,7 +190,7 @@ export const billingExtraApi = {
       db.workspace.plan = p.id;
       db.billing.cycle = cycle;
       db.billing.cancelAt = null;
-      db.usage = db.usage.map((u) => ({ ...u, of: u.key === "Posts" ? p.posts : u.key === "AI images" ? p.images : u.key.startsWith("Video") ? p.video : u.of }));
+      db.usage = db.usage.map((u) => ({ ...u, of: u.key === "Posts" ? p.posts : u.key === "AI images" ? p.images : u.of }));
       addAudit(me().name, "web", `Changed the plan to ${p.name}, paid ${cycle === "year" ? "yearly" : "monthly"}`);
       return { plan: p.name, charged: charge };
     }),
@@ -200,17 +200,6 @@ export const billingExtraApi = {
       db.billing.cancelAt = undo ? null : (db.billing.renewsOn ?? addDays(nowWall().slice(0, 10), 30));
       addAudit(me().name, "web", undo ? "Kept the plan" : "Cancelled the plan at the end of the period");
       return db.billing;
-    }),
-  addVideoCredits: () =>
-    write(() => {
-      const db = getDb();
-      const u = db.usage.find((x) => x.key.startsWith("Video"));
-      if (!u) throw new ApiError("Video credits aren't on this plan.", "invalid");
-      u.of += 10;
-      const today = nowWall().slice(0, 10);
-      db.invoices.unshift({ id: `INV-${today.replace(/-/g, "")}-${db.invoices.length + 1}`, date: today, amount: 8, status: "paid" });
-      addAudit(me().name, "web", "Added 10 video credits");
-      return u;
     }),
   setEmail: (email: string) =>
     write(() => {

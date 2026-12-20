@@ -12,7 +12,7 @@ export function regions(): WorkspaceRegion[] {
 }
 
 type Prices = Record<string, { month: number; year: number }>;
-type Limits = { posts?: number; images?: number; video?: number; workspaces?: number; seats?: number };
+type Limits = { posts?: number; images?: number; workspaces?: number; seats?: number };
 
 /** Plans in ContentBee's billing currency (until B11 sets the provider's currencies, the catalogue's own). */
 export async function plans(deps: ServiceDeps) {
@@ -31,7 +31,6 @@ export async function plans(deps: ServiceDeps) {
         for: r.tagline,
         posts: l.posts ?? 0,
         images: l.images ?? 0,
-        video: l.video ?? 0,
         workspaces: l.workspaces ?? 1,
         seats: l.seats ?? 1,
         ...(r.popular ? { popular: true } : {}),

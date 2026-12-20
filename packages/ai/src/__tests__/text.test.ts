@@ -7,7 +7,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
 import { ctasFor } from "@contentbee/shared/rules/captions";
-import { checkAnswer, editCaption, fakeCaptionAnswer, writeCaptions, type PostFacts } from "../agents/text";
+import { checkAnswer, editCaption, fakeCaptionAnswer, OWN_VIDEO_NOTE, writeCaptions, type PostFacts } from "../agents/text";
 import type { Meter } from "../meter";
 import { captionAnswerSchema, captionInput, captionSystem, fromKeyed } from "../prompts/caption";
 import { RewriteAnswerSchema, rewriteInput, rewriteSystem } from "../prompts/rewrite";
@@ -246,5 +246,32 @@ describe("caption input after the A3 browser test", () => {
   it("the answer schema asks for reasons in the interface language", () => {
     const js = JSON.stringify(strictJsonSchema(captionAnswerSchema(["facebook"], ["es"], "en")));
     expect(js).toContain(`written in ${languages.get("en").name} (${languages.get("en").native}) whatever the caption`);
+  });
+});
+
+describe("(V1) a caption for the owner's own video", () => {
+  it("sends the video's cover frame and length as context, with the rule not to describe it; no frames, no image part", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const cover = { mime: "image/webp" as const, data: Buffer.from("cover-frame") };
+    const r = await writeCaptions({ provider: fake, meter: memMeter().meter }, ref, { ...POST_FACTS, ownVideo: { seconds: 14.6, frames: [cover] } }, BRAIN);
+    expect(r.versions.instagram).toBeTruthy();
+    const req = fake.calls.find((c) => c.task === "post.generate")!.req;
+    const images = req.input.filter((p) => "image" in p);
+    expect(images).toEqual([{ image: cover }]);
+    expect(textOf(req)).toContain(OWN_VIDEO_NOTE);
+    expect(textOf(req)).toContain("The video is 15 seconds long.");
+
+    const plain = new FakeLlm(fakeHandlers());
+    await writeCaptions({ provider: plain, meter: memMeter().meter }, ref, { ...POST_FACTS, ownVideo: { seconds: 10, frames: [] } }, BRAIN);
+    const req2 = plain.calls.find((c) => c.task === "post.generate")!.req;
+    expect(req2.input.some((p) => "image" in p)).toBe(false);
+    expect(textOf(req2)).not.toContain(OWN_VIDEO_NOTE);
+  });
+
+  it("at most three frames go to the writer", async () => {
+    const fake = new FakeLlm(fakeHandlers());
+    const f = (n: number) => ({ mime: "image/jpeg" as const, data: Buffer.from(`f${n}`) });
+    await writeCaptions({ provider: fake, meter: memMeter().meter }, ref, { ...POST_FACTS, ownVideo: { seconds: null, frames: [f(1), f(2), f(3), f(4)] } }, BRAIN);
+    expect(fake.calls.find((c) => c.task === "post.generate")!.req.input.filter((p) => "image" in p)).toHaveLength(3);
   });
 });

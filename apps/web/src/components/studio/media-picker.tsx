@@ -1,8 +1,10 @@
 "use client";
 /* Studio media picker: upload a photo or pick one from the workspace's library (uploads and product photos).
-   Uploads go through api.media (real API: straight to storage, then checked and re-encoded on the server). */
+   Uploads go through api.media (real API: straight to storage, then checked and re-encoded on the server).
+   (V1) With `videos`, the owner's own video too (MP4, MOV or WebM): stored as uploaded, read by FFmpeg on the server
+   for its length, shape and codec, with a cover frame. ContentBee never edits it. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ImageIcon, Images, Upload } from "lucide-react";
+import { Check, ImageIcon, Images, Play, Upload } from "lucide-react";
 import { cn } from "cn";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -14,10 +16,13 @@ import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 
 const LIBRARY = ["media", "library"] as const;
-export const toImageRef = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(m.width && m.height ? { width: m.width, height: m.height } : {}) });
+export const toImageRef = (m: MediaAsset): ProductImage => ({
+  id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(m.width && m.height ? { width: m.width, height: m.height } : {}),
+  ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.seconds ? { seconds: m.seconds } : {}), ...(m.codec ? { codec: m.codec } : {}) } : {}),
+});
 
-/** "Upload" and "Library" buttons. `onPick` gets the chosen photo. */
-export function MediaPicker({ onPick, disabled }: { onPick: (img: ProductImage) => void; disabled?: boolean }) {
+/** "Upload" and "Library" buttons. `onPick` gets the chosen photo (or, with `videos`, the owner's video). */
+export function MediaPicker({ onPick, disabled, videos = false }: { onPick: (img: ProductImage) => void; disabled?: boolean; videos?: boolean }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -25,14 +30,16 @@ export function MediaPicker({ onPick, disabled }: { onPick: (img: ProductImage) 
 
   const upload = async (file?: File | null) => {
     if (!file) return;
-    const bad = mediaError("image", { type: file.type, size: file.size });
-    if (bad) return void toast.error(bad);
+    const kind = videos && file.type.startsWith("video/") ? "video" : "image";
+    const bad = mediaError(kind, { type: file.type, size: file.size });
+    if (bad) return void toast.error(kind === "image" && videos ? `Use a JPG, PNG or WebP photo, or an MP4, MOV or WebM video.` : bad);
     setBusy(true);
     try {
-      const m = await api.media.upload(file, "image");
+      const m = await api.media.upload(file, kind);
       void qc.invalidateQueries({ queryKey: LIBRARY });
       onPick(toImageRef(m));
-      toast("Photo added", { description: "It replaces the AI image in this post.", icon: <Check className="size-4" /> });
+      if (kind === "video") toast("Video added", { description: "ContentBee checks it for each platform and posts it as it is.", icon: <Check className="size-4" /> });
+      else toast("Photo added", { description: "It replaces the AI image in this post.", icon: <Check className="size-4" /> });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -42,16 +49,16 @@ export function MediaPicker({ onPick, disabled }: { onPick: (img: ProductImage) 
 
   return (
     <>
-      <input ref={input} type="file" accept={MEDIA_RULES.image.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="Photo to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={input} type="file" accept={[...MEDIA_RULES.image.mimes, ...(videos ? MEDIA_RULES.video.mimes : [])].join(",")} className="sr-only" tabIndex={-1} aria-label={videos ? "Photo or video to upload" : "Photo to upload"} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
       <Button size="sm" variant="quiet" disabled={disabled} loading={busy} onClick={() => input.current?.click()}><Upload aria-hidden />Upload</Button>
       <Button size="sm" variant="quiet" disabled={disabled} onClick={() => setOpen(true)}><Images aria-hidden />Library</Button>
-      <LibraryDialog open={open} onOpenChange={setOpen} onPick={(img) => { onPick(img); setOpen(false); }} />
+      <LibraryDialog open={open} onOpenChange={setOpen} videos={videos} onPick={(img) => { onPick(img); setOpen(false); }} />
     </>
   );
 }
 
-function LibraryDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (img: ProductImage) => void }) {
-  const lib = useQuery({ queryKey: LIBRARY, queryFn: () => api.media.list("image"), enabled: open });
+function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (img: ProductImage) => void; videos?: boolean }) {
+  const lib = useQuery({ queryKey: [...LIBRARY, videos ? "all" : "image"], queryFn: async () => [...(await api.media.list("image")), ...(videos ? await api.media.list("video") : [])], enabled: open });
   const products = useQuery({ queryKey: ["media", "product-photos"], queryFn: () => api.products.list(), enabled: open });
   const [pick, setPick] = useState<ProductImage | null>(null);
   // Uploaded files first, then product photos that aren't in the list already.
@@ -63,8 +70,8 @@ function LibraryDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenCh
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setPick(null); }}>
       <DialogContent className="sm:max-w-[640px]">
         <DialogHeader>
-          <DialogTitle>Your photos</DialogTitle>
-          <DialogDescription>Photos you uploaded and your product photos.</DialogDescription>
+          <DialogTitle>{videos ? "Your photos and videos" : "Your photos"}</DialogTitle>
+          <DialogDescription>{videos ? "Photos and videos you uploaded, and your product photos." : "Photos you uploaded and your product photos."}</DialogDescription>
         </DialogHeader>
         {loading ? (
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-md" />)}</div>
@@ -79,10 +86,11 @@ function LibraryDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenCh
         ) : (
           <div role="radiogroup" aria-label="Photos" className="grid max-h-[50vh] grid-cols-3 gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-4">
             {items.map((im) => (
-              <button key={im.id} type="button" role="radio" aria-checked={pick?.id === im.id} aria-label={im.name || "Photo"} onClick={() => setPick(im)} onDoubleClick={() => onPick(im)}
+              <button key={im.id} type="button" role="radio" aria-checked={pick?.id === im.id} aria-label={im.name || (im.kind === "video" ? "Video" : "Photo")} onClick={() => setPick(im)} onDoubleClick={() => onPick(im)}
                 className={cn("relative aspect-square overflow-hidden rounded-md border-2", pick?.id === im.id ? "border-brand-600 shadow-glow" : "border-transparent hover:border-line-strong")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
                 <img src={im.thumb ?? im.src ?? ""} alt="" className="size-full object-cover" loading="lazy" />
+                {im.kind === "video" && <span className="absolute bottom-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-black/60 text-white"><Play className="size-3 fill-current" aria-hidden /><span className="sr-only">Video</span></span>}
                 {pick?.id === im.id && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-brand-600 text-white"><Check className="size-3.5" aria-hidden /></span>}
               </button>
             ))}
@@ -90,7 +98,7 @@ function LibraryDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenCh
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={!pick} onClick={() => pick && onPick(pick)}>Use this photo</Button>
+          <Button disabled={!pick} onClick={() => pick && onPick(pick)}>{pick?.kind === "video" ? "Use this video" : "Use this photo"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -28,8 +28,10 @@ export const TG_SECRET = "test-telegram-webhook-secret-0123456789";
 export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
+/** `videoMaker` (V1): the A8 video maker's routes and Telegram buttons, off unless a test turns them on (like
+ *  VIDEO_MAKER_ENABLED in production). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -39,7 +41,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const clock = engine.clock;
   // Telegram (B9): a fake Bot API that records every message; the bot is also the engine's notifier.
   const tg = new FakeTelegram();
-  const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store }) : null;
+  const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store, videoMaker: !!opts.videoMaker }) : null;
   if (bot) engine.e.notifier = bot;
   // AI (A1): off unless asked for; on, it is FakeLlm with an in-memory `ai` queue (`runQueued(h.ai, h.ai.memQueue.drain())`
   // plays the worker). Never a paid API in tests.
@@ -53,7 +55,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker },
   });
   return {
     app,

@@ -185,7 +185,7 @@ export const PhotoCutoutSchema = z.object({
   note: z.string().optional(),
 });
 export const CutoutChoiceInputSchema = z.object({ choice: CutoutChoiceSchema.nullable() }).strict();
-export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional(), width: z.number().optional(), height: z.number().optional(), kind: z.enum(["image", "video"]).optional(), cutout: PhotoCutoutSchema.optional() });
+export const ImageRefSchema = z.object({ id: z.string(), src: z.string().nullable(), name: z.string(), thumb: z.string().optional(), width: z.number().optional(), height: z.number().optional(), kind: z.enum(["image", "video"]).optional(), cutout: PhotoCutoutSchema.optional(), seconds: z.number().optional(), bytes: z.number().optional(), mime: z.string().optional(), codec: z.string().optional() });
 export const MediaKindSchema = z.enum(MEDIA_KINDS);
 export const MediaAssetSchema = z.object({
   id: z.string(),
@@ -200,6 +200,8 @@ export const MediaAssetSchema = z.object({
   thumb: z.string(),
   rejectReason: z.string().nullable(),
   createdAt: z.string(),
+  seconds: z.number().nullable().optional(),
+  codec: z.string().nullable().optional(),
 });
 export const StartUploadInputSchema = z
   .object({ kind: MediaKindSchema, name: z.string().trim().min(1).max(200), mime: z.string().max(100), bytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
@@ -311,7 +313,6 @@ export const PlanSchema = z.object({
   for: z.string(),
   posts: z.number().int(),
   images: z.number().int(),
-  video: z.number().int(),
   workspaces: z.number().int(),
   seats: z.number().int(),
   popular: z.boolean().optional(),
@@ -603,6 +604,8 @@ export const PostDraftSchema = z
     versions: z.partialRecord(PlatformIdSchema, VersionInput),
     scheduledAt: WallTimeSchema,
     media: z.array(z.uuid()).max(10).optional(),
+    /** (V1) With the owner's video: post it as a Reel or a feed video (the server keeps a format every platform takes). */
+    format: z.enum(["reel", "video"]).optional(),
     /** (A3 fix) The giveaway the owner set (null = none; missing = unchanged). */
     giveaway: GiveawaySchema.nullable().optional(),
   })

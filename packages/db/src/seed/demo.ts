@@ -438,7 +438,7 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   await tx.insert(t.invoices).values(
     F.invoices.map((i) => ({ id: seedId(NS, `invoice:${i.id}`), workspaceId: ws, number: i.id, date: i.date, amount: i.amount, currency: b.currency, status: i.status })),
   );
-  const USAGE_KEYS: Record<string, string> = { Posts: "posts", "AI images": "ai_images", "Video credits": "video_credits" };
+  const USAGE_KEYS: Record<string, string> = { Posts: "posts", "AI images": "ai_images" };
   const periodStart = F.invoices[0]?.date ?? F.DEMO_NOW.slice(0, 10);
   const counters = F.usage.filter((u) => USAGE_KEYS[u.key]).map((u) => ({ workspaceId: ws, key: USAGE_KEYS[u.key], periodStart, used: u.used }));
   if (counters.length) await tx.insert(t.usageCounters).values(counters);

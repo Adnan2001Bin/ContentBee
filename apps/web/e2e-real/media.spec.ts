@@ -140,7 +140,7 @@ test("studio media picker: upload a photo, then pick it from the library", async
   await page.goto(`/app/studio/${(await postIds(page))["Linen dress, three colours"]}`); // posts are real since B6
   const media = page.getByRole("region", { name: /Media/ });
   await expect(media).toBeVisible({ timeout: 20_000 });
-  await media.locator('input[aria-label="Photo to upload"]').setInputFiles({ name: "studio-shot.png", mimeType: "image/png", buffer: png(80, 100, [14, 124, 107]) });
+  await media.locator('input[aria-label="Photo or video to upload"]').setInputFiles({ name: "studio-shot.png", mimeType: "image/png", buffer: png(80, 100, [14, 124, 107]) });
   await expect(media.getByText("Your photo")).toBeVisible({ timeout: 20_000 });
   await expectLoaded(media.getByRole("img", { name: "studio-shot.png" }));
 

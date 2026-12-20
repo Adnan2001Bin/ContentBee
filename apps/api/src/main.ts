@@ -45,7 +45,7 @@ async function main() {
   const queue = new BullJobQueue({ connection: new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) });
   // The Telegram bot (B9): replies to the webhook, tells approvers about posts waiting, and is the engine's notifier
   // for what "publish now" and retries start here.
-  const bot = config.telegram ? new Bot({ db: database.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log }) : null;
+  const bot = config.telegram ? new Bot({ db: database.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log, videoMaker: config.videoMaker }) : null;
   const publishing = engine({ db: database.db, clock, adapters: createAdapters({ now: () => clock.now().getTime(), real: realAdapters(config) }), events, queue, tokenKeys: config.tokenKeys, log, ...(bot ? { notifier: bot } : {}) });
   // The AI (A1): routes start AI jobs on the `ai` queue (the worker runs them) and read photos inline, metered and
   // capped. AI_PROVIDER=off keeps the rule-based stand-ins.
@@ -58,7 +58,7 @@ async function main() {
   log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast, cutout: config.ai.images?.cutout.provider ?? "off", scenes: config.ai.images?.scene.provider ?? "library", video: config.ai.video?.renderer ?? "off" }, ai ? "AI is on" : "AI is off (stand-ins answer)");
   // (A6 fix) The webhook answers at once and hands each update to the `telegram` queue; its worker runs in this process.
   const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret, queue: { bull: { connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }) } } } : undefined;
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, ...(telegram ? { telegram } : {}) } });
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, videoMaker: config.videoMaker, ...(telegram ? { telegram } : {}) } });
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.

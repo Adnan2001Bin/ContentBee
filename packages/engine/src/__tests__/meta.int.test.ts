@@ -69,8 +69,8 @@ describe.skipIf(!run)("publishing engine with the Meta plug-ins (B8)", () => {
     await withSystem(db.db, async (s) => {
       for (let i = 0; i < files; i++) {
         const id = uuidv7();
-        const video = format === "reel";
-        await s.tx.insert(schema.mediaAssets).values({ id, workspaceId: ws, kind: video ? "video" : "image", source: "upload", storageKey: `k/${id}`, mime: video ? "video/mp4" : "image/jpeg", bytes: 900_000, width: video ? 1080 : 1080, height: video ? 1920 : 1350, durationMs: video ? 12_000 : null, status: "ready" });
+        const video = format === "reel" || format === "video";
+        await s.tx.insert(schema.mediaAssets).values({ id, workspaceId: ws, kind: video ? "video" : "image", source: "upload", storageKey: `k/${id}`, mime: video ? "video/mp4" : "image/jpeg", bytes: 900_000, width: 1080, height: video ? 1920 : 1350, durationMs: video ? 12_000 : null, status: "ready" });
         await s.tx.insert(schema.postMedia).values({ workspaceId: ws, postId: p.id, mediaId: id, position: i });
       }
     });
@@ -201,6 +201,40 @@ describe.skipIf(!run)("publishing engine with the Meta plug-ins (B8)", () => {
     expect(await runAll()).toEqual(["held"]);
     expect(await status(ws.id, p.id)).toBe("reconnect");
     expect((await withWorkspace(db.db, ws.id, (s) => accountsRepo.forPlatform(s, "facebook")))!.status).toBe("needs_reconnect");
+  });
+
+  // (V1, own videos) the owner's own uploaded video goes out as it is, through the official video APIs
+  it("(V1) the owner's video on a Reel post: a Facebook Reel (upload, then finish) and an Instagram Reel container", async () => {
+    const { ws, t, graph, runAll } = await world();
+    const p = await post(ws.id, ["facebook", "instagram"], "reel");
+    expect((await tick(t.e)).started).toBe(2);
+    expect(await runAll()).toEqual(["published", "published"]);
+    expect(await status(ws.id, p.id)).toBe("published");
+    expect(graph.calls.filter((c) => c.path.endsWith("/video_reels")).map((c) => c.params.upload_phase)).toEqual(["start", "finish"]);
+    expect(graph.calls.find((c) => c.host === "rupload.facebook.com")!.headers.file_url).toMatch(/\/v1\/public\/media\/facebook-/);
+    expect(graph.calls.find((c) => c.path.endsWith(`/${FAKE_IDS.ig}/media`))!.params).toMatchObject({ media_type: "REELS", video_url: expect.stringMatching(/\/v1\/public\/media\/instagram-/) });
+    expect(graph.calls.some((c) => c.path.endsWith("/photos"))).toBe(false);
+  });
+
+  it("(V1) the owner's video as a Facebook feed video goes to the Page's videos", async () => {
+    const { ws, t, graph, runAll } = await world();
+    await post(ws.id, ["facebook"], "video");
+    await tick(t.e);
+    expect(await runAll()).toEqual(["published"]);
+    expect(graph.calls.find((c) => c.path.endsWith(`/${FAKE_IDS.page}/videos`))!.params.file_url).toMatch(/\/v1\/public\/media\/facebook-/);
+    expect(graph.calls.some((c) => c.path.endsWith("/video_reels"))).toBe(false);
+  });
+
+  it("(V1) a Reel post without the owner's video is never posted (no stand-in, no image): it fails with what to do", async () => {
+    const { ws, t, graph, runAll } = await world();
+    const p = await post(ws.id, ["facebook", "instagram"], "reel", 0);
+    await tick(t.e);
+    const out = await runAll();
+    expect(out.every((x) => x === "failed")).toBe(true);
+    expect(await status(ws.id, p.id)).toBe("failed");
+    const js = await jobs(ws.id, p.id);
+    expect(js.every((j) => j.attempts[0]?.errorCode === "media_missing" && /no video yet/.test(j.attempts[0]?.result ?? ""))).toBe(true);
+    expect(graph.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("metrics come from Meta's insights with the stored token", async () => {

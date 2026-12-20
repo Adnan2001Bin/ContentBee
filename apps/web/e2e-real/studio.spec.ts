@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { EDITOR, OWNER, logIn, postIds, productPng } from "./helpers";
 
 /* B6 on the real API: the server's quality gate refuses a failing post, the fixes are saved and it is sent (the
-   refused draft is kept, so sending again is not a conflict); the video studio saves edits and puts the video on the post. */
+   refused draft is kept, so sending again is not a conflict). (V1) The video studio is off: see video-use.spec.ts. */
 
 test("quality gate on send: refused, fixed, sent and saved", async ({ page }) => {
   await logIn(page, OWNER);
@@ -102,50 +102,5 @@ test("(A7) New image: the product photo cut out and placed on a scene, its label
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
-test("video studio: edits are saved, render, use the video", async ({ page }) => {
-  await logIn(page, OWNER);
-  const ids = await postIds(page);
-  const id = ids["3 ways to style a cotton scarf"];
-  await page.goto(`/app/studio/${id}/video`);
-  await page.getByRole("textbox", { name: "Scene 2 text" }).fill("Office: one shoulder");
-  await page.getByRole("textbox", { name: "Scene 2 text" }).press("Enter");
-  await page.getByRole("combobox", { name: "Music" }).selectOption("Golden Hour");
-  await expect(page.getByText("Saved · Re-render to apply")).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("textbox", { name: "Scene 2 text" })).toHaveValue("Office: one shoulder");
-  await expect(page.getByRole("combobox", { name: "Music" })).toHaveValue("Golden Hour");
-  // (A8) the render is a job on the worker (the fake renderer here): progress, then the real file in the player
-  await page.getByRole("button", { name: /Re-render|Render/ }).first().click();
-  await expect(page.getByText("Your video is ready")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("video-player")).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
-  await expect(page.getByTestId("video-label")).toBeVisible();
-  await page.getByRole("button", { name: "Use video" }).click();
-  await expect(page).toHaveURL(new RegExp(`/app/studio/${id}$`));
-  await expect(page.getByText("This post uses a video from the video studio.")).toBeVisible();
-});
-
-test("(A8) Make video from a product post: the storyboard and render as one job, the video plays with its label and checks", async ({ page }) => {
-  test.setTimeout(90_000);
-  await logIn(page, EDITOR);
-  const ids = await postIds(page);
-  const id = ids["New cotton tunic just landed"];
-  await page.goto(`/app/studio/${id}/video`);
-  await expect(page.getByText("No video for this post yet")).toBeVisible();
-  await page.getByRole("radio", { name: /Showcase/ }).click();
-  await page.getByRole("button", { name: "Make my video" }).click();
-  // the scenes come from the storyboard job, then the render
-  await expect(page.getByRole("textbox", { name: "Scene 1 text" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("video-player")).toBeVisible({ timeout: 30_000 });
-  const player = page.getByTestId("video-player");
-  await expect(player).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file\?w=/);
-  await expect(player).toHaveAttribute("poster", /v=thumb/);
-  await expect(page.getByTestId("video-label")).toContainText(/1080×1920|360×640/);
-  const checks = page.getByRole("list", { name: "Video checks" });
-  await expect(checks.getByText(/Fits Facebook|Fits Instagram/).first()).toBeVisible();
-  // the file opens (the signed file route)
-  const src = await player.getAttribute("src");
-  expect((await page.request.get(src!, { maxRedirects: 0 })).status()).toBe(302);
-  // kept after a reload
-  await page.reload();
-  await expect(page.getByTestId("video-player")).toBeVisible();
-});
+// (V1, owner decision 2026-12-20) the video studio is switched off (VIDEO_MAKER_ENABLED): video-use.spec.ts checks
+// that its page and API answer 404 and that the owner's own video is uploaded and posted instead.

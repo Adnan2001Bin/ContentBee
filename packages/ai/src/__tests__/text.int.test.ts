@@ -4,16 +4,18 @@
    the last try leaves the simple version (no failed job); a member who lost the right to edit stops the job; Autopilot's
    sweep writes only idea posts on Autopilot platforms. */
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { FakeClock } from "@contentbee/config";
+import { FakeClock, uuidv7 } from "@contentbee/config";
+import { MemoryObjectStore } from "@contentbee/media";
 import { aiRepo, auditRepo, postsRepo, productsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
-import { workspacePlatformModes, members } from "@contentbee/db/schema";
+import { mediaAssets, postMedia, workspacePlatformModes, members } from "@contentbee/db/schema";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import type { PostAi } from "@contentbee/shared/rules/captions";
 import { eq } from "drizzle-orm";
 import { runJob, runQueued, startJob } from "../jobs";
 import { prewriteSweep } from "../prewrite";
 import { CAPTION_PROMPT_VERSION } from "../prompts/caption";
+import { textOf } from "../providers/fake";
 import { fakeAi, TEST_CAPS } from "../testing";
 
 const run = process.env.TEST_INFRA === "1";
@@ -65,6 +67,27 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", targetId: w.post.id });
     expect(w.events).toContainEqual({ type: "post.updated", postId: w.post.id });
     expect(w.events).toContainEqual({ type: "ai.done", jobId: job.id });
+  });
+
+  it("(V1) a post with the owner's own video: the writer sees the video's cover frame (from storage) and its length", async () => {
+    const w = await world();
+    const store = new MemoryObjectStore();
+    const ai = fakeAi({ db: db.db, clock: new FakeClock(NOW), caps: { ...TEST_CAPS }, store });
+    const video = uuidv7();
+    const cover = uuidv7();
+    await store.put(`k/${cover}`, Buffer.from("webp-cover"), "image/webp");
+    await withSystem(db.db, async (s) => {
+      await s.tx.insert(mediaAssets).values({ id: video, workspaceId: w.ws.id, kind: "video", source: "upload", storageKey: `k/${video}`, mime: "video/mp4", bytes: 900_000, width: 1080, height: 1920, durationMs: 12_400, status: "ready" });
+      await s.tx.insert(mediaAssets).values({ id: cover, workspaceId: w.ws.id, kind: "image", source: "derived", parentId: video, purpose: "thumb", storageKey: `k/${cover}`, mime: "image/webp", bytes: 10, width: 270, height: 480, status: "ready" });
+      await s.tx.insert(postMedia).values({ workspaceId: w.ws.id, postId: w.post.id, mediaId: video, position: 0 });
+    });
+    await startJob(ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
+    expect(await runQueued(ai, ai.memQueue.drain())).toEqual(["done"]);
+    const req = ai.fake.calls.find((c) => c.task === "post.generate")!.req;
+    const frames = req.input.filter((p) => "image" in p) as { image: { mime: string; data: Buffer } }[];
+    expect(frames.map((f) => [f.image.mime, f.image.data.toString()])).toEqual([["image/webp", "webp-cover"]]);
+    expect(textOf(req)).toContain("The video is 12 seconds long.");
+    expect(((await w.read())!.versions[0].captions as Record<string, string>).en).toContain("Breezy Cotton Tunic");
   });
 
   it("words a person saved while the model was writing are kept; only empty captions are filled", async () => {

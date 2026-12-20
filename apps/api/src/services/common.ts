@@ -28,6 +28,8 @@ export type ServiceDeps = {
   ai?: AiRuntime | null;
   /** The AI caps from config (shown on the usage page even when AI is off). */
   aiCaps?: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
+  /** (V1) VIDEO_MAKER_ENABLED (default off): the video studio, "New video" and render jobs exist only when on. */
+  videoMaker?: boolean;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

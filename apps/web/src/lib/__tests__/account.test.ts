@@ -144,9 +144,10 @@ describe("settings, team and billing", () => {
     expect((await api.billing.get()).billing.cancelAt).toBeTruthy();
     await api.billing.cancel(true);
     expect((await api.billing.get()).billing.cancelAt).toBeNull();
-    const before = getDb().usage.find((u) => u.key.startsWith("Video"))!.of;
-    await api.billing.addVideoCredits();
-    expect(getDb().usage.find((u) => u.key.startsWith("Video"))!.of).toBe(before + 10);
+    // (V1) no video credits: plans count posts, AI images, workspaces and seats; no video top-up exists
+    expect(getDb().usage.map((u) => u.key)).not.toContainEqual(expect.stringMatching(/video/i));
+    expect("addVideoCredits" in api.billing).toBe(false);
+    expect((await api.billing.get()).plans.every((p) => !("video" in p) && p.features.some((f) => /own product videos/.test(f)))).toBe(true);
   });
 
   it("notification switches and disconnect all", async () => {

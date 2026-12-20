@@ -10,7 +10,7 @@ export async function seedPlans(s: SystemTx): Promise<void> {
     name: p.name,
     tagline: p.for,
     prices: { [billing.currency]: { month: p.month, year: p.year } },
-    limits: { posts: p.posts, images: p.images, video: p.video, workspaces: p.workspaces, seats: p.seats },
+    limits: { posts: p.posts, images: p.images, workspaces: p.workspaces, seats: p.seats },
     features: p.features,
     popular: p.popular ?? false,
     position: i,

@@ -1,4 +1,4 @@
-/* (A8 re-test 3) The tip by a product's photo upload: what photos make the best videos. The words come from the
+/* (A8 re-test 3) The tip by a product's photo upload: what photos make the best posts. The words come from the
    language registry (`photoTips` in markets/language-facts.ts), so a language a market pack adds brings its own. */
 import { languageFacts } from "../markets/language-facts";
 

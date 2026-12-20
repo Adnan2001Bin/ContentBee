@@ -65,6 +65,9 @@ export type CoreDeps = {
   authLimitMax?: number;
   /** (CI e2e) The global per-IP limit (default 600 a minute): the e2e web server proxies every browser call from one IP. */
   globalLimitMax?: number;
+  /** (V1) VIDEO_MAKER_ENABLED: the video maker's routes (`video.*`) exist only when it is on; off (the default), they
+   *  answer not_found like any unknown route. */
+  videoMaker?: boolean;
   /** Extra handlers and routes (tests register a probe route this way). */
   extra?: { routes: readonly RouteDef[]; handlers: Handlers };
 };
@@ -125,14 +128,17 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}) };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker };
   const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
   app.auth = auth;
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
   await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...(core.extra?.handlers ?? {}) };
-  await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...routes, ...(core.extra?.routes ?? [])] }, handlers);
+  // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
+  const live = core.videoMaker ? routes : routes.filter((r) => r.area !== "video");
+  if (!core.videoMaker) for (const r of routes) if (r.area === "video") delete handlers[r.id];
+  await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...live, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });
   await telegramWebhookRoutes(app, { services, queue: telegramQueue(app, services, core.telegram?.queue) });

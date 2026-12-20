@@ -1,52 +1,49 @@
 import { expect, test } from "@playwright/test";
-import { OWNER, apiCall, logIn, reelInReview } from "./helpers";
+import { EDITOR, OWNER, apiCall, logIn, OWN_VIDEO, reelInReview } from "./helpers";
 
-/* A8 re-test 2 on the real API: a reel's video stays on the post after an unused "New video". In Approvals, "Keep the
-   current one" is a server action (after a reload the post, the approvals preview and the editor still play the same
-   file, and no "New video ready" is offered); "Use the new video" swaps it. The post is removed at the end. */
+/* V1 · Own videos on the real API (owner decision 2026-12-20): ContentBee doesn't make videos. The owner uploads their
+   own video (a tiny committed fixture, 2.6 KB); the server reads it with FFmpeg (length, shape, codec, a cover); the
+   post becomes a Reel and plays the file everywhere (editor, approvals); the platform checks come from the registry;
+   the video maker's page and API answer 404 (VIDEO_MAKER_ENABLED is off on this server). Posts are removed at the end. */
 
-test("(A8 re-test 2) Approvals: New video → Keep the current one keeps the reel after a reload; Use the new video swaps it", async ({ page }) => {
-  test.setTimeout(180_000);
+test("(V1) the video maker is off: its page and its API answer 404, approvals offer no New video", async ({ page }) => {
+  test.setTimeout(120_000);
   await logIn(page, OWNER);
-  const { id, mediaId } = await reelInReview(page, "Reel keep check");
+  const { id, mediaId } = await reelInReview(page, "Own reel check");
   try {
+    expect((await page.goto(`/app/studio/${id}/video`))?.status()).toBe(404);
+    expect((await apiCall(page, "GET", `/v1/posts/${id}/video`)).status).toBe(404);
+    expect((await apiCall(page, "POST", `/v1/posts/${id}/video/make`, { template: "Showcase" })).status).toBe(404);
     await page.goto("/app/approvals");
-    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: /Reel keep check/ }).click();
+    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: /Own reel check/ }).click();
     const detail = page.getByRole("region", { name: "Post details" });
-    const reel = detail.locator('video[aria-label$=" reel"]').first();
-    await expect(reel).toHaveAttribute("src", new RegExp(mediaId));
-    await detail.getByRole("button", { name: "New video" }).click();
-    const ready = detail.getByTestId("new-video-ready");
-    await expect(ready).toBeVisible({ timeout: 60_000 });
-    await expect(ready.getByText("New video ready: use it?")).toBeVisible();
-    // the post keeps its video while the new one waits
-    await expect(reel).toHaveAttribute("src", new RegExp(mediaId));
-    await ready.getByRole("button", { name: "Keep the current one" }).click();
-    await expect(page.getByText("Kept the current video")).toBeVisible();
-    await expect(ready).toHaveCount(0);
-
-    await page.reload();
-    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: /Reel keep check/ }).click();
-    await expect(detail.locator('video[aria-label$=" reel"]').first()).toHaveAttribute("src", new RegExp(mediaId));
-    await expect(detail.getByTestId("new-video-ready")).toHaveCount(0);
-    expect((await apiCall(page, "GET", `/v1/posts/${id}`)).body).toMatchObject({ video: { mediaId } });
-    await page.goto(`/app/studio/${id}`);
-    await expect(page.getByTestId("post-video").first()).toHaveAttribute("src", new RegExp(mediaId));
-    await expect(page.getByTestId("new-video-ready")).toHaveCount(0);
-
-    // another new video, used this time: the post plays the new file
-    await page.goto("/app/approvals");
-    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: /Reel keep check/ }).click();
-    await detail.getByRole("button", { name: "New video" }).click();
-    await expect(detail.getByTestId("new-video-ready")).toBeVisible({ timeout: 60_000 });
-    await detail.getByTestId("new-video-ready").getByRole("button", { name: "Use the new video" }).click();
-    await expect(page.getByText("The new video is on the post")).toBeVisible();
-    const now = (await apiCall(page, "GET", `/v1/posts/${id}`)).body as { video: { mediaId: string } };
-    expect(now.video.mediaId).not.toBe(mediaId);
-    await page.reload();
-    await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: /Reel keep check/ }).click();
-    await expect(detail.locator('video[aria-label$=" reel"]').first()).toHaveAttribute("src", new RegExp(now.video.mediaId));
+    await expect(detail.locator('video[aria-label$=" video"]').first()).toHaveAttribute("src", new RegExp(mediaId));
+    await expect(detail.getByTestId("video-label")).toContainText("Your own video");
+    await expect(detail.getByRole("button", { name: "New video" })).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Another image" })).toHaveCount(0);
   } finally {
     await apiCall(page, "DELETE", `/v1/posts/${id}`);
+  }
+});
+
+test("(V1) upload a video in the editor: it plays, the post becomes a Reel and the platform checks pass", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, EDITOR);
+  const made = (await apiCall(page, "POST", "/v1/posts", { start: "blank" })).body as { id: string };
+  try {
+    await page.goto(`/app/studio/${made.id}`);
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    await page.getByLabel("Photo or video to upload").setInputFiles(OWN_VIDEO);
+    await expect(page.getByText("Video added")).toBeVisible({ timeout: 60_000 });
+    const player = page.getByTestId("post-video").first();
+    await expect(player).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
+    await expect(player).toHaveAttribute("poster", /v=thumb/);
+    await expect(page.getByText(/Your video · Reel/).first()).toBeVisible();
+    // the length, shape, size, type and codec checks of each platform's Reels (from the registry) pass
+    const checks = page.getByRole("list", { name: "Checks" }).first();
+    await expect(checks).toContainText(/Reels/);
+    await expect(checks).toContainText(/Video codec/);
+  } finally {
+    await apiCall(page, "DELETE", `/v1/posts/${made.id}`);
   }
 });

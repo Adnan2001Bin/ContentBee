@@ -5,6 +5,8 @@ import { getDb } from "@/mocks/state";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices } from "@contentbee/shared/rules/quality";
 import { planScenes, rewrite, versionFor } from "@contentbee/shared/rules/studio";
+import { videoRuleFor } from "@contentbee/shared/rules/own-video";
+import { gateFor } from "@/mocks/api/studio";
 
 /* F8 (testing.md): caption limit comes from the manifest; platform preview switches (e2e); quality-gate warnings show. */
 
@@ -157,5 +159,38 @@ describe("studio API", () => {
     expect(p).toMatchObject({ hasVideo: true, format: "reel" });
     expect(p.platforms.every((id) => registry.manifest(id).formats.includes("reel"))).toBe(true);
     expect((await api.video.get()).postId).toBe("c09");
+  });
+});
+
+describe("(V1) the owner's own video in the demo", () => {
+  beforeEach(() => resetDemo());
+  const ws = () => getDb().workspace;
+  const draftOf = (id: string) => {
+    const p = getDb().posts.find((x) => x.id === id)!;
+    return { title: p.title, platforms: p.platforms, scheduledAt: p.scheduledAt, versions: Object.fromEntries(p.platforms.map((pid) => [pid, versionFor(p, registry.manifest(pid), ws().brand.hashtags)])) };
+  };
+  const editable = () => getDb().posts.find((p) => ["draft", "review", "idea"].includes(p.status) && p.platforms.length > 0 && p.scheduledAt > "2026-04-07")!;
+
+  it("an uploaded video is kept in the library as a video; a non-video file is refused with what to do", async () => {
+    const v = await api.media.upload(new File([new Uint8Array(2048)], "clip.mp4", { type: "video/mp4" }), "video");
+    expect(v).toMatchObject({ kind: "video", mime: "video/mp4", status: "ready" });
+    expect((await api.media.list("video")).map((m) => m.id)).toContain(v.id);
+    await expect(api.media.upload(new File([new Uint8Array(10)], "notes.txt", { type: "text/plain" }), "video")).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("a video on a post makes it a Reel (a feed video only when every platform takes one); the gate checks the video", async () => {
+    const p = editable();
+    const d = draftOf(p.id);
+    const clip = { id: "own1", src: "blob:clip", thumb: "blob:cover", name: "clip.mp4", kind: "video" as const, width: 1080, height: 1920, seconds: 14, bytes: 12_000_000, mime: "video/mp4" };
+    const saved = await api.posts.save(p.id, { ...d, media: [clip] });
+    expect(saved.format).toBe("reel");
+    const asVideo = await api.posts.save(p.id, { ...d, media: [clip], format: "video" });
+    expect(asVideo.format).toBe(p.platforms.every((pid) => registry.manifest(pid).formats.includes("video")) ? "video" : "reel");
+    // longer than every platform's Reels take: the gate says so with the fix, and it can't be sent for approval
+    const longest = Math.max(...p.platforms.map((pid) => videoRuleFor(registry.manifest(pid), "reel")?.maxSec ?? 0));
+    const long = await api.posts.save(p.id, { ...d, media: [{ ...clip, seconds: longest + 60 }], format: "reel" });
+    const gate = gateFor(getDb().posts.find((x) => x.id === long.id)!);
+    expect(gate.every((g) => g.checks.some((c) => c.status === "fail" && /Reels need .*; yours is .*Trim it and upload it again\./.test(c.note ?? "")))).toBe(true);
+    await expect(api.posts.submit(p.id, { ...d, media: [{ ...clip, seconds: longest + 60 }], format: "reel" })).rejects.toMatchObject({ code: "invalid" });
   });
 });

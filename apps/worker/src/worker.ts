@@ -44,7 +44,7 @@ export function startWorker(config: Config): WorkerHandle {
   const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: true }));
   const queue = new BullJobQueue({ connection });
   const rateRedis = new Redis(config.redisUrl, { lazyConnect: true });
-  const bot = config.telegram ? new Bot({ db: app.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log }) : null;
+  const bot = config.telegram ? new Bot({ db: app.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log, videoMaker: config.videoMaker }) : null;
   const e = engine({
     db: app.db,
     systemDb: system.db,

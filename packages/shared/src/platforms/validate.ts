@@ -1,4 +1,5 @@
 import type { Format, PlatformManifest, PlatformPost, ValidationIssue, ValidationResult } from "./types";
+import { durationText, placementName, videoRuleFor } from "../rules/own-video";
 
 const ratioValue = (r: string): number => {
   const [a, b] = r.split(":").map(Number);
@@ -26,7 +27,8 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
   else if (m.text.hashtagsAdvised != null && tags > m.text.hashtagsAdvised)
     add("hashtags_advised", `${tags} hashtags; ${m.text.hashtagsAdvised} or fewer work best on ${m.name}.`, "warning");
 
-  if (post.media.length === 0 && NEEDS_MEDIA.includes(post.format)) add("media_missing", "This format needs a photo or video.");
+  if (post.media.length === 0 && (post.format === "reel" || post.format === "video")) add("media_missing", "This video post has no video yet, so nothing was posted. Upload your video in the editor.");
+  else if (post.media.length === 0 && NEEDS_MEDIA.includes(post.format)) add("media_missing", "This format needs a photo or video.");
   if (post.format === "text" && !m.text.textOnlyPosts) add("text_only", `${m.name} doesn't allow text-only posts.`);
 
   if (post.format === "carousel" && m.media.carousel) {
@@ -35,7 +37,8 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
   }
 
   for (const item of post.media) {
-    const rule = item.kind === "image" ? m.media.image : m.media.video;
+    // (V1) a video follows its placement's rule (a Reel, a feed video, a story), else the platform's general one
+    const rule = item.kind === "image" ? m.media.image : videoRuleFor(m, post.format) ?? m.media.video;
     if (!rule) {
       add("media_kind", `${m.name} doesn't take ${item.kind}s here.`);
       continue;
@@ -50,9 +53,13 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
     }
     if (item.kind === "image" && m.media.image && !m.media.image.types.includes(item.type))
       add("media_type", `${m.name} needs ${m.media.image.types.join(" or ").toUpperCase()} images.`);
-    if (item.kind === "video" && m.media.video && item.durationSec != null) {
-      const { minSec, maxSec } = m.media.video;
-      if (item.durationSec < minSec || item.durationSec > maxSec) add("video_length", `Video must be ${minSec}–${maxSec} seconds on ${m.name}.`);
+    if (item.kind === "video") {
+      const vr = videoRuleFor(m, post.format) ?? m.media.video;
+      if (vr && item.durationSec != null && (item.durationSec < vr.minSec || item.durationSec > vr.maxSec))
+        add("video_length", `${placementName(m, post.format)} need ${vr.minSec}–${vr.maxSec} seconds; this video is ${durationText(item.durationSec)}.`);
+      const types = vr && "containers" in vr ? vr.containers : undefined;
+      if (types?.length && item.type && !types.includes(item.type === "quicktime" ? "mov" : item.type))
+        add("media_type", `${placementName(m, post.format)} need ${types.join(" or ").toUpperCase()} videos.`);
     }
   }
 

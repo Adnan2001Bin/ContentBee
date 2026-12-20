@@ -1,5 +1,6 @@
 /* Autopilot rules: does a post publish by itself or come to the owner? Pure, so the automation page's projection,
    the approvals inbox and later the backend agree. Topic matching is a simple keyword stand-in for the AI check. */
+import { isVideoFormat, WAITING_FOR_VIDEO } from "./own-video";
 import type { AutomationRules, ContentItem, PublishMode } from "../types";
 import type { PlatformId } from "../platforms/types";
 import { needsPersonText, type PostReview } from "./review";
@@ -28,6 +29,8 @@ const FORMAT_NAME: Record<string, string> = { text: "Text posts", image: "Images
 export type AutopilotPost = Pick<ContentItem, "format" | "score" | "title" | "captions" | "step"> & {
   review?: Pick<PostReview, "needsPerson" | "reasons" | "by"> | null;
   ai?: { fallback: unknown } | null;
+  /** (V1) The post has the owner's video (a Reel or video post without one waits; missing = not known, no check). */
+  hasOwnVideo?: boolean;
 };
 
 export function autopilotDecision(
@@ -38,6 +41,9 @@ export function autopilotDecision(
 ): Decision {
   if (mode !== "autopilot") return { auto: false, reason: `${platform.name} is on Approval` };
   if (!rules.formats[post.format]) return { auto: false, reason: `${FORMAT_NAME[post.format] ?? post.format} always come to you` };
+  // (V1, DECISIONS 2026-12-20) ContentBee doesn't make videos: a video post without the owner's video waits for it
+  // (never an empty video post, never swapped for a photo without the owner knowing)
+  if (isVideoFormat(post.format) && post.hasOwnVideo === false) return { auto: false, reason: WAITING_FOR_VIDEO };
   if (post.score == null) return { auto: false, reason: "Not checked yet" };
   if (post.score < rules.minScore) return { auto: false, reason: `Quality ${post.score} is below your minimum (${rules.minScore})` };
   // A3: a person must look when the gate says so, and AI text only goes out by itself once the AI reviewer passed it.

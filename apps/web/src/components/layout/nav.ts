@@ -1,5 +1,5 @@
 import {
-  Brain, CalendarDays, ChartColumn, Clapperboard, CreditCard, House, Inbox, LayoutGrid, LinkHorizontal, ListChecks, Megaphone,
+  Brain, CalendarDays, ChartColumn, CreditCard, House, Inbox, LayoutGrid, LinkHorizontal, ListChecks, Megaphone,
   PenLine, Send, Settings, Telescope, Workflow, type LucideIcon,
 } from "lucide-react";
 
@@ -22,7 +22,6 @@ export const NAV: NavGroup[] = [
     label: "Create",
     items: [
       { href: "/app/studio/new", label: "Post editor", icon: PenLine, chunk: "F8", match: "/app/studio/[^/]+$" },
-      { href: "/app/studio/new/video", label: "Video studio", icon: Clapperboard, chunk: "F8", match: "/app/studio/[^/]+/video$" },
     ],
   },
   {

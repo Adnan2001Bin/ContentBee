@@ -34,6 +34,10 @@ type PlatformManifest = {
     image?: { ratios: string[]; maxMB: number; types: string[]; safe?: { top: number; bottom: number; side: number } }; // safe: shares kept free of words on tall images (A7.5)
     carousel?: { min: number; max: number };
     video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number };
+    // (V1, 2026-12-20) the owner's own video per placement: shapes (or a range "1:100".."10:1"), advised shapes (a tip,
+    // not a failure), length, size, containers ("mp4", "mov") and codecs ("h264", "hevc"…). Pure checks with friendly
+    // fixes in shared/rules/own-video.ts; validateAgainstManifest uses the placement's rule. Re-checked before B12.
+    videoFormats?: Partial<Record<Format, { ratios: string[]; advised?: string[]; minSec: number; maxSec: number; maxMB: number; containers?: string[]; codecs?: string[] }>>;
   };
   limits: { postsPer24h?: number; notes?: string };
   oauth: { scopes: string[]; reviewRequired: boolean };
