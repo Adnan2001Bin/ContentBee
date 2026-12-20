@@ -121,15 +121,19 @@ class KeptMasks implements CutoutProvider {
 /** (A8.5) The v4 sample set: products of several kinds in several businesses (looks change per product and rotate
  *  per workspace), the prototype's perfumes B and C (A shows a real brand, so it is left out), a brand card and a
  *  no-product post. */
-type Sample = { file: string; photo?: string; name: string; price: number; description: string; template: "Showcase" | "Lookbook"; shop: string };
+type Sample = { file: string; photo?: string; name: string; price: number; description: string; template: "Showcase" | "Lookbook"; shop: string; out?: string };
 const SHOPS: Record<string, { category: string; tone: string; color: string; prices: number[] }> = {
   beauty: { category: "beauty", tone: "Elegant", color: "#8a5a44", prices: [18, 24, 32, 45] },
   home: { category: "other", tone: "Friendly", color: "#5b7553", prices: [12, 20, 28, 40] },
   fashion: { category: "fashion", tone: "Playful", color: "#c2477a", prices: [25, 40, 60, 90] },
   tech: { category: "electronics", tone: "Professional", color: "#2f5d8a", prices: [49, 99, 149, 250] },
   food: { category: "food", tone: "Friendly", color: "#b5651d", prices: [4, 6, 9, 14] },
+  // (A8.5 fix 1) the owner's luxury perfume brief: a premium house (high prices, an elegant tone)
+  luxury: { category: "beauty", tone: "Luxurious, calm and refined", color: "#b08d57", prices: [95, 140, 180, 260] },
 };
 const SAMPLE_SET: Sample[] = [
+  { file: "01-knit-scarf", name: "Chunky Knit Scarf", price: 40, template: "Showcase", shop: "fashion", description: "A chunky hand-knit wool scarf in warm oatmeal, soft and long enough to wrap twice." },
+  { file: "perfume-B", photo: "perfume-B", out: "premium-perfume", name: "Ambre Nocturne", price: 240, template: "Showcase", shop: "luxury", description: "An extrait de parfum of amber, labdanum and smoked vanilla in a hand-cut crystal bottle. Lasts into the night." },
   { file: "05-glass-perfume", name: "Rose Eau de Parfum", price: 54, template: "Showcase", shop: "beauty", description: "A rose eau de parfum in a round clear glass bottle with a faceted crystal cap. Notes of rose and warm amber; lasts from day to evening." },
   { file: "08-gold-pendant", name: "Gold Sphere Pendant", price: 120, template: "Showcase", shop: "beauty", description: "A gold-plated pendant with a textured sphere on a fine chain, 45 cm. Hypoallergenic clasp." },
   { file: "09-candle-brass", name: "Brass Candle", price: 32, template: "Lookbook", shop: "home", description: "A hand-poured soy wax candle in a brass holder. Sandalwood and vanilla scent, about 40 hours of burn time." },
@@ -145,14 +149,16 @@ const SAMPLE_SET: Sample[] = [
 ];
 const PROTOTYPE_PHOTOS = process.env.A8_PROTOTYPE_PHOTOS ?? "";
 
-describe.skipIf(!SAMPLES)("@live A8.5: the v4 sample set (products of many kinds, looks per product; Remotion, music)", () => {
+describe.skipIf(!SAMPLES)("@live A8.5: the v5 sample set (products of many kinds, looks per product; Remotion, music)", () => {
   let db: TestDb;
   let template = "";
   const sheet: { image: Buffer; caption: string }[] = [];
   const rows: string[] = [];
+  const notes: string[] = [];
   afterAll(async () => {
     if (sheet.length) writeFileSync(join(OUT, "contact-sheet.jpg"), await contactSheet(sheet, { cell: 270, columns: 8, caption: 40 }));
     if (rows.length) writeFileSync(join(OUT, "samples.txt"), rows.join("\n") + "\n");
+    if (notes.length) writeFileSync(join(OUT, "notes.txt"), notes.join("\n") + "\n");
     await db?.drop();
     if (template) await dropDatabase(template);
   });
@@ -199,6 +205,11 @@ describe.skipIf(!SAMPLES)("@live A8.5: the v4 sample set (products of many kinds
       for (const [at, what] of [[0.6, "hook"], [out.seconds * 0.35, "35 %"], [out.seconds * 0.65, "65 %"], [end, "close"]] as const) {
         sheet.push({ image: await frameJpeg(file, at, 270, 480), caption: `${title} · ${what}` });
       }
+      // (A8.5 fix 1) one contact sheet per video (6 frames) and one notes line: look, presentation, why
+      const six: { image: Buffer; caption: string }[] = [];
+      for (const f of [0.04, 0.2, 0.38, 0.55, 0.75, 0.96]) six.push({ image: await frameJpeg(file, Math.min(end, out.seconds * f), 360, 640), caption: `${(out.seconds * f).toFixed(1)} s` });
+      writeFileSync(join(OUT, `${base}.sheet.jpg`), await contactSheet(six, { cell: 360, columns: 6, caption: 30 }));
+      notes.push(`${base}: look ${lk?.name ?? "-"} (${lk?.id ?? "-"}); presentation ${lk?.presentation?.type ?? out.kind}${lk?.set ? ` on ${lk.set}` : ""}; designs ${out.designs?.join(", ") ?? "-"}; qa ${lk?.qa ? `${lk.qa.ok ? "ok" : `failed ${lk.qa.failed.join(", ")}`}, ${lk.qa.tries} retries` : "-"}; why: ${lk?.why.join("; ") ?? "-"}`);
     };
 
     const shops = new Map<string, { id: string; ref: { workspaceId: string; memberId: string } }>();
@@ -229,7 +240,7 @@ describe.skipIf(!SAMPLES)("@live A8.5: the v4 sample set (products of many kinds
       const board = await planVideo(rt, shop.ref, post.id, p.template);
       const t0 = Date.now();
       const out = await makePostVideo(rt, shop.ref, post.id);
-      await keep(shop.id, `${p.file}.${p.template.toLowerCase()}`, out, Date.now() - t0, board, `${p.name} · ${out.look?.name ?? ""}`);
+      await keep(shop.id, `${p.out ?? p.file}.${p.template.toLowerCase()}`, out, Date.now() - t0, board, `${p.name} · ${out.look?.name ?? ""}`);
       // a cut-out the A7 checks refuse (a busy photo) is framed instead: still a product video in its look
       expect(out).toMatchObject({ width: 1080, height: 1920 });
       expect(["scene", "framed"]).toContain(out.kind);

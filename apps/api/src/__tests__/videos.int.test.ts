@@ -82,7 +82,8 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     const out = v.render.output!;
     expect(out).toMatchObject({ kind: "scene", renderer: "fake", check: { status: "skip" }, src: `/v1/media/${out.mediaId}/file?w=${t.ws.id}` });
     expect(out.coverSrc).toBe(`/v1/media/${out.mediaId}/file?w=${t.ws.id}&v=thumb`);
-    expect(out.label).toMatch(/cut out and placed on backgrounds/);
+    expect(out.label).toMatch(/cut out and (placed|laid)|your own product photo|whole product photo/i);
+    expect(out.designs?.length).toBeGreaterThan(0);
     expect(out.checks.every((c) => c.ok)).toBe(true);
     expect((await t.as("viewer").get(out.src!)).statusCode).toBe(302);
     expect((await t.as("viewer").get(out.coverSrc!)).statusCode).toBe(302);
@@ -182,7 +183,7 @@ describe.skipIf(!run)("A8: the video engine through the API", () => {
     expect(sent.text).toMatch(/New video ready for “Rose for summer”: use it\?/);
     expect((sent.buttons ?? []).flat().map((b) => b.text)).toEqual(["✅ Use the new video", "↩️ Keep the current one"]);
     // (A8 browser test) the message says what the video is (code-written)
-    expect(sent.text).toMatch(/cut out and placed on backgrounds/);
+    expect(sent.text).toMatch(/cut out and (placed|laid)|your own product photo|whole product photo/i);
     const first = ContentItemSchema.parse((await t.as("owner").get(`/v1/posts/${t.post.id}`)).json());
     expect(first.video!.mediaId).not.toBe(v.render.output!.mediaId);
     expect(first.newVideo!.mediaId).toBe(v.render.output!.mediaId);

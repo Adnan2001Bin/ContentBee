@@ -792,6 +792,8 @@ export type StillComposed = Composed & {
   /** The product layer as composed (relit, RGBA at the placed box) and the see-through map used (clear glass). */
   layer?: Raw;
   seeThrough?: Uint8Array | null;
+  /** (A8.5 fix 1) A video plate's layers: the set alone and the product with its shadows (see composeStill `layers`). */
+  split?: { back: Buffer; front: Buffer } | null;
 };
 
 /** The product's cast shadow: its own silhouette thrown on the floor behind it, leaning away from the light (a point at
@@ -912,6 +914,9 @@ export async function composeStill(o: {
   rule?: "same" | "exact";
   /** A glossy product (the analysis's finish or material, or its measured shine): specular lift and sheen. */
   glossy?: boolean;
+  /** (A8.5 fix 1) A video plate: also return the set alone (JPEG) and the product with its shadows and reflection
+   *  (PNG with alpha), so the renderer can draw ambient motion between them. */
+  layers?: boolean;
 }): Promise<StillComposed> {
   const { width: W, height: H, params } = o;
   const S = Math.min(W, H);
@@ -986,6 +991,9 @@ export async function composeStill(o: {
   }
   layers.push({ input: product.data, raw: { width: at.w, height: at.h, channels: 4 }, left: at.x, top: at.y });
   const plate = await sharp(base).composite(layers).removeAlpha().png().toBuffer();
+  const split = o.layers
+    ? { back: await sharp(base).removeAlpha().jpeg(ENCODE).toBuffer(), front: await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(layers).png().toBuffer() }
+    : null;
   const separation = await edgeSeparation(plate, alpha, at);
   const glow = await outlineGlow(plate, alpha, at);
 
@@ -1033,7 +1041,7 @@ export async function composeStill(o: {
     words, lightX, castDx: Math.round(cast.dx), reflection, surface,
     productLightness: r3(productL), stageLightness: r3(stage), safe: layout.safe, edgeSeparation: separation, outlineGlow: glow, fragments: cutoutFragments(alpha), spurs: cutoutSpurs(alpha),
   };
-  return { ...composed, report, gain, stage: r3(stage), layout, layer: product, seeThrough };
+  return { ...composed, report, gain, stage: r3(stage), layout, layer: product, seeThrough, ...(split ? { split } : {}) };
 }
 
 /** The layout with the product zone moved under (or above) the words' measured block when they need more room than
@@ -1270,6 +1278,10 @@ export async function composeStillFullBleed(o: {
   /** (A7.5 browser test) the focus is an estimate (a poor cut-out's box, or where the photo's detail is), not a clean
    *  product box: it only keeps the words clear (a thin margin, so the photo shrinks as little as it can). */
   estimate?: boolean;
+  /** (A8.5 fix 1) A video plate: the product's room on the canvas (the video's product zone; the words are drawn by
+   *  the renderer above and below it). The photo still covers the whole canvas; an unknown or estimated subject's
+   *  checked area is this room. */
+  room?: Box | null;
 }): Promise<StillComposed & { source: Buffer }> {
   const { width: W, height: H, layout } = o;
   const format = layout.format;
@@ -1307,7 +1319,7 @@ export async function composeStillFullBleed(o: {
   }
   const band: Box = format === "wide" ? { x: 0, y: 0, w: bandW, h: H } : { x: 0, y: 0, w: W, h: bandH };
   // the product's room: the canvas outside the words' band (the photo itself fills the whole canvas, edge to edge)
-  const region: Box = format === "wide" ? { x: band.w, y: 0, w: W - band.w, h: H } : { x: 0, y: band.h, w: W, h: H - band.h };
+  const region: Box = o.room ?? (format === "wide" ? { x: band.w, y: 0, w: W - band.w, h: H } : { x: 0, y: band.h, w: W, h: H - band.h });
   const meta = await sharp(o.photo).metadata();
   const pw = meta.width!, ph = meta.height!;
   // the product's box, known only from a clean cut-out; unknown (a poor cut-out): a plain cover crop of the photo
@@ -1380,8 +1392,10 @@ export async function composeStillFullBleed(o: {
   const fadeH = Math.round(band.h * 1.35), fadeW = Math.round(band.w * 1.3);
   const pb: Box = known && !est
     ? { x: clamp(Math.round(ox + bx * s), 0, W - 1), y: clamp(Math.round(oy + by * s), 0, H - 1), w: 0, h: 0 }
-    : format === "wide" ? { x: maxShare > 0 ? Math.min(W - 2, fadeW + 1) : 0, y: 0, w: 0, h: H } : { x: 0, y: maxShare > 0 ? Math.min(H - 2, fadeH + 1) : 0, w: W, h: 0 };
+    : o.room ? { ...o.room }
+      : format === "wide" ? { x: maxShare > 0 ? Math.min(W - 2, fadeW + 1) : 0, y: 0, w: 0, h: H } : { x: 0, y: maxShare > 0 ? Math.min(H - 2, fadeH + 1) : 0, w: W, h: 0 };
   if (known && !est) { pb.w = Math.max(1, Math.min(W - pb.x, Math.round(bw * s))); pb.h = Math.max(1, Math.min(H - pb.y, Math.round(bh * s))); }
+  else if (o.room) { /* the room as given */ }
   else if (format === "wide") pb.w = W - pb.x; else pb.h = H - pb.y;
   // the grade: one uniform gain toward the look (a dark look a little deeper, a light one a little brighter, the key
   // light's white balance), capped like a cut-out's
@@ -1987,4 +2001,16 @@ export async function sceneSpotStats(png: Buffer, surface: [number, number] | nu
   const band = surface ?? [0.55, 0.95];
   const top = Math.max(0, band[0] - 0.35);
   return sceneStats(png, { x: Math.round(W * 0.3), y: Math.round(top * H), w: Math.round(W * 0.4), h: Math.round(Math.min(1 - top, band[0] - top + 0.08) * H) });
+}
+
+/** (A8.5 fix 1) The words over a full photo sit on a soft gradient (never a box): dark from the plate's top down to
+ *  the product's room, and from its room down to the bottom; it never reaches the product's box. */
+export async function fadeForWords(jpeg: Buffer, W: number, H: number, product: Box, room: Box): Promise<Buffer> {
+  const topEnd = Math.max(0, Math.min(room.y, product.y) - 1);
+  const botStart = Math.min(H, Math.max(room.y + room.h, product.y + product.h) + 1);
+  const layers: OverlayOptions[] = [];
+  if (topEnd > 4) layers.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${topEnd}"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.62"/><stop offset="0.62" stop-color="#000" stop-opacity="0.46"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><rect width="${W}" height="${topEnd}" fill="url(#g)"/></svg>`), left: 0, top: 0 });
+  if (H - botStart > 4) layers.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H - botStart}"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="0.4" stop-color="#000" stop-opacity="0.42"/><stop offset="1" stop-color="#000" stop-opacity="0.6"/></linearGradient></defs><rect width="${W}" height="${H - botStart}" fill="url(#g)"/></svg>`), left: 0, top: botStart });
+  if (!layers.length) return jpeg;
+  return sharp(jpeg).composite(layers).jpeg(ENCODE).toBuffer();
 }

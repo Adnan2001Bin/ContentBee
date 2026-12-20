@@ -7,6 +7,7 @@ import { musicGain } from "@contentbee/shared/rules/video";
 import { compareFrame, type Raw } from "../check";
 import { FakeRenderer, TINY_MP4 } from "../fake-renderer";
 import { probe } from "../ffmpeg";
+import { fontFace } from "../fonts";
 import { applyEnvelope, loadMusicLibrary, prepareMusic } from "../music";
 import { renderInput } from "./fixtures";
 
@@ -224,4 +225,16 @@ describe("music loudness (A8 browser-test fix)", () => {
     expect(p.audio).toBe(true);
     expect(p.seconds).toBeGreaterThan(5.5);
   }, 60_000);
+});
+
+describe("(A8.5 fix 1) every look's headline is drawn in the weight it asks for", () => {
+  it("each style's display font and weight has its own bundled face (no fallback to a thinner one)", async () => {
+    const { STYLE_RULES } = await import("@contentbee/shared/rules/look-params");
+    const { existsSync } = await import("node:fs");
+    for (const [family, r] of Object.entries(STYLE_RULES)) for (const t of r.types) {
+      const face = fontFace(t.display.font as Parameters<typeof fontFace>[0], t.display.weight as Parameters<typeof fontFace>[1]);
+      expect(face.weight, `${family} ${t.display.font} ${t.display.weight}`).toBe(t.display.weight);
+      expect(existsSync(face.path)).toBe(true);
+    }
+  });
 });

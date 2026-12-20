@@ -85,7 +85,7 @@ const V = (backdrop: Backdrop, floor: FloorKind, ambient: AmbientKind, light: Pa
 export const LOOKS: Record<LookFamily, LookSpec> = {
   luxe_dark: {
     family: "luxe_dark", name: "Luxury dark", style: "luxurious", tone: "dark", transition: "fade", camera: 0.6, moods: ["elegant", "calm"], key: "warm",
-    type: { display: { font: "cinzel", weight: 500 }, text: { font: "montserrat", weight: 500 }, upper: true, tracking: 0.14, fill: "metal", rule: true, price: "plain" },
+    type: { display: { font: "cinzel", weight: 700 }, text: { font: "montserrat", weight: 500 }, upper: true, tracking: 0.08, fill: "metal", rule: true, price: "plain" },
     variants: [V("stage", "pedestal", "dust", { x: 0.7, spot: 0.9, rim: 0.85, sweep: true }), V("chains", "glossy", "sparkle", { spot: 0.75, rim: 0.8 }), V("smoke", "glossy", "embers", { spot: 0.7, rim: 0.9, haze: 0.9, sweep: true })],
   },
   soft_pastel: {
@@ -110,7 +110,7 @@ export const LOOKS: Record<LookFamily, LookSpec> = {
   },
   clean_minimal: {
     family: "clean_minimal", name: "Clean minimal", style: "minimal", tone: "light", transition: "fade", camera: 0.65, moods: ["calm", "upbeat"], key: "cool",
-    type: { display: { font: "montserrat", weight: 300 }, text: { font: "montserrat", weight: 500 }, upper: true, tracking: 0.18, fill: "solid", rule: true, price: "plain" },
+    type: { display: { font: "montserrat", weight: 600 }, text: { font: "montserrat", weight: 500 }, upper: true, tracking: 0.08, fill: "solid", rule: true, price: "plain" },
     variants: [V("grid", "glossy", "none", { spot: 0.4, rim: 0.2, sweep: true }), V("cube", "pedestal", "dust", { x: 0.3, spot: 0.45, rim: 0.25 }), V("graphite", "glossy", "dust", { spot: 0.6, rim: 0.55, sweep: true })],
   },
   street_urban: {
@@ -128,6 +128,43 @@ export const LOOKS: Record<LookFamily, LookSpec> = {
     type: { display: { font: "montserrat", weight: 800 }, text: { font: "montserrat", weight: 500 }, upper: false, tracking: -0.01, fill: "solid", rule: false, price: "pill" },
     variants: [V("photo", "matte", "dust", { spot: 0, rim: 0.3 })],
   },
+};
+
+/* ---------- (A8.5 review) type rules: readable headlines on a phone ---------- */
+
+/** What kind of face a font key is (the minimum headline weight depends on it). */
+export const FONT_CLASS: Record<FontKey, "serif" | "sans" | "display"> = { cinzel: "serif", playfair: "serif", montserrat: "sans", bebas: "display" };
+/** The thinnest weight a headline may use per face kind (thin and hairline weights are unreadable at 3 % cap height on a
+ *  phone): sans ≥ 500, serif display ≥ 600; a condensed display face (one heavy weight) its own 400. Body text ≥ 500. */
+export const HEADLINE_MIN_WEIGHT = { serif: 600, sans: 500, display: 400 } as const;
+export const TEXT_MIN_WEIGHT = 500;
+/** A headline's letter spacing at most (em): wide spacing makes a line too long to reach the cap height. */
+export const HEADLINE_MAX_TRACKING = 0.08;
+/** What breaks the type rules for a type pairing (empty: fine). Tests run every style's pairings through this. */
+export function typeViolations(t: LookType): string[] {
+  const out: string[] = [];
+  const min = HEADLINE_MIN_WEIGHT[FONT_CLASS[t.display.font]];
+  if (t.display.weight < min) out.push(`headline ${t.display.font} ${t.display.weight} < ${min}`);
+  if (t.text.weight < TEXT_MIN_WEIGHT) out.push(`text ${t.text.font} ${t.text.weight} < ${TEXT_MIN_WEIGHT}`);
+  if (t.tracking > HEADLINE_MAX_TRACKING + 1e-9) out.push(`tracking ${t.tracking} > ${HEADLINE_MAX_TRACKING}`);
+  return out;
+}
+
+/* ---------- (A8.5 review) brand cards and no-product videos: a designed layout per style ---------- */
+
+/** How a look lays out a card (no product photo): the words' alignment, a shape behind them in the brand's colour, the
+ *  brand's name as a small line under the headline. Honest: shapes and type only, never an invented product. */
+export type CardDesign = { align: "centre" | "left"; shape: "frame" | "arch" | "band" | "block" | "disc" | "lines" | "tape" | "ring" | "none"; brandLine: boolean };
+export const CARD_DESIGN: Record<LookFamily, CardDesign> = {
+  luxe_dark: { align: "centre", shape: "frame", brandLine: true },
+  soft_pastel: { align: "centre", shape: "arch", brandLine: true },
+  fresh_daylight: { align: "left", shape: "band", brandLine: true },
+  bold_pop: { align: "left", shape: "block", brandLine: true },
+  warm_cosy: { align: "centre", shape: "disc", brandLine: true },
+  clean_minimal: { align: "left", shape: "lines", brandLine: true },
+  street_urban: { align: "left", shape: "tape", brandLine: true },
+  festive: { align: "centre", shape: "ring", brandLine: true },
+  photo_scene: { align: "centre", shape: "none", brandLine: true },
 };
 
 /* ---------- product facts (from the product's own pixels) ---------- */
@@ -157,6 +194,13 @@ export type ProductLookFacts = {
    *  on the mask BEFORE cleaning; and how detailed it is (0–1: surface texture and the number of distinct colours). */
   seeThrough?: number;
   detail?: number;
+  /** (A8.5 review) How far the base bows (per its width; `baseDepth`), and whether the angle read from it is sure (a
+   *  round or bulging product bows at eye level too: then the angle is "unknown" in the profile). */
+  depth?: number;
+  viewSure?: boolean;
+  /** (A8.5 review) How ragged the cleaned outline is (its perimeter against a smoothed one's, minus 1): a see-through
+   *  product with a ragged edge is shown whole (full-bleed) instead of cut out. */
+  roughness?: number;
 };
 
 /** (A8.5) Materials and finishes a look can flatter: read from the product's pixels and from its description's words
@@ -175,26 +219,33 @@ export function shapeOf(p: Pick<ProductLookFacts, "aspect" | "fill">): Shape {
   return "compact";
 }
 
+/** (A8.5 review) Thresholds for what the pixels may claim (prefer "unknown" over a wrong value). */
+export const GLOSSY_SHINE = 0.08;
+export const isMatte = (p: Pick<ProductLookFacts, "shine" | "texture" | "seeThrough">) => p.shine < 0.004 && p.texture != null && p.texture < 0.04 && (p.seeThrough ?? 0) < 0.05;
+
 /** (A8.5) The product's materials: from its pixels (shine → glossy, a smooth surface → matte, a busy one → fabric or
  *  organic) and from whole words of its description in the registry's `materialWords` of its language. */
 export function materialsOf(p: ProductLookFacts | null, text = "", words: Partial<Record<Material, readonly string[]>> = {}): Material[] {
   const out = new Set<Material>();
+  // (A8.5 review) the pixels only say what they can show: strong highlights (glossy) and, on an opaque product, a
+  // smooth surface with no highlight at all (matte). A busy surface is NOT fabric or organic (a watch dial is busy):
+  // those come from the product's words only. No evidence: nothing (the profile says "unknown").
   if (p) {
-    if (p.shine > 0.06) out.add("glossy");
-    if (p.shine < 0.012 && (p.texture ?? 0.05) < 0.06) out.add("matte");
-    if ((p.texture ?? 0) > 0.14 && p.saturation < 0.35) out.add("fabric");
-    if ((p.texture ?? 0) > 0.14 && p.saturation >= 0.35) out.add("organic");
+    if (p.shine > GLOSSY_SHINE) out.add("glossy");
+    if (isMatte(p)) out.add("matte");
   }
   const t = ` ${text.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, " ")} `;
   for (const m of MATERIALS) if ((words[m] ?? []).some((w) => t.includes(` ${w.toLowerCase()} `))) out.add(m);
   return [...out];
 }
 
-/** Where the product's price sits in the shop's range: "high" in the top third, "low" in the bottom third. One product
- *  or no price: "mid". */
-export function priceTier(price: number | null | undefined, shop: readonly (number | null | undefined)[]): "low" | "mid" | "high" {
+/** Where the product's price sits in the shop's range: "high" in the top third, "low" in the bottom third, "mid"
+ *  between. (A8.5 fix 1: prefer "unknown" over a guess) no price, or fewer than 3 priced products in the shop:
+ *  "unknown" (it moves no look). */
+export type PriceTier = "low" | "mid" | "high" | "unknown";
+export function priceTier(price: number | null | undefined, shop: readonly (number | null | undefined)[]): PriceTier {
   const list = shop.filter((p): p is number => typeof p === "number" && p > 0).sort((a, b) => a - b);
-  if (price == null || !(price > 0) || list.length < 3) return "mid";
+  if (price == null || !(price > 0) || list.length < 3) return "unknown";
   const below = list.filter((p) => p < price).length;
   const share = below / Math.max(1, list.length - 1);
   return share >= 0.67 ? "high" : share <= 0.33 ? "low" : "mid";
@@ -256,7 +307,7 @@ export type LookInput = {
   product: ProductLookFacts | null;
   category: string | null | undefined;
   tone: string | null | undefined;
-  tier: "low" | "mid" | "high";
+  tier: PriceTier;
   /** A style the storyboard's AI suggested (a family's `style` word or its id); only one of `allowed` counts. */
   suggested?: string | null;
   /** Photographed / AI scenes are on offer (a scene library or service is set up). */
@@ -411,7 +462,7 @@ export const LOOK_STYLES = ["luxurious", "soft", "fresh", "bold", "cosy", "minim
 
 /** The styles the storyboard's AI may suggest for a business (the families that fit it best), best first. */
 export function stylesFor(category: string | null | undefined, tone: string | null | undefined): string[] {
-  return scoreLooks({ product: null, category, tone, tier: "mid", photoScenes: false }).slice(0, 5).map((r) => LOOKS[r.family].style);
+  return scoreLooks({ product: null, category, tone, tier: "unknown", photoScenes: false }).slice(0, 5).map((r) => LOOKS[r.family].style);
 }
 
 /* ---------- palette: from the product's own colours ---------- */
@@ -485,12 +536,8 @@ export function lookPalette(family: LookFamily, variant: number, product: Produc
     }
     case "fresh_daylight":
       return { wall: [hsl(h, grey ? 0.06 : 0.14, 0.86), hsl(h, grey ? 0.06 : 0.12, 0.78)], floor: [hsl(h, 0.1, 0.78), hsl(h, 0.08, 0.86)], accent: hsl(comp, 0.45, 0.4), accent2: hsl(110, 0.3, 0.45), light: "#ffffff", ink: hsl(comp, 0.4, 0.16), inkSoft: hsl(comp, 0.25, 0.26), key: "#fffdf8" };
-    case "bold_pop": {
-      // the complementary hue, saturated: the product's own colour pops against it
-      const bgH = grey ? (h + 30) % 360 : comp;
-      const bgL = variant === 1 ? 0.55 : 0.5;
-      return { wall: [hsl(bgH, 0.75, bgL + 0.04), hsl(bgH, 0.7, bgL - 0.06)], floor: [hsl(bgH, 0.65, bgL - 0.1), hsl(bgH, 0.6, bgL - 0.04)], accent: hsl(grey ? (bgH + 180) % 360 : h, 0.85, 0.55), accent2: hsl((bgH + 60) % 360, 0.85, 0.6), light: "#ffffff", ink: "#ffffff", inkSoft: "#ffffff", key: "#ffffff" };
-    }
+    case "bold_pop":
+      return popPalette(product, brand, variant);
     case "warm_cosy":
       return { wall: [hsl(28, 0.4, 0.16), hsl(22, 0.35, 0.07)], floor: [hsl(26, 0.35, 0.2), hsl(24, 0.3, 0.1)], accent: hsl(warmHue ? h : 34, 0.75, 0.6), accent2: hsl(18, 0.7, 0.45), light: "#ffd9a0", ink: "#fff3e2", inkSoft: "#f2e2cc", key: "#ffd8a8" };
     case "clean_minimal": {
@@ -511,6 +558,76 @@ export function lookPalette(family: LookFamily, variant: number, product: Produc
     default:
       return { wall: ["#e9e6e1", "#cfc9c0"], floor: ["#bdb5aa", "#d8d2c8"], accent: hsl(h, Math.max(0.3, s), 0.45), accent2: hsl(comp, 0.4, 0.5), light: "#ffffff", ink: "#ffffff", inkSoft: "#ffffff", key: "#ffffff" };
   }
+}
+
+/* ---------- (A8.5 review) Colour pop: a background that harmonises with the product ---------- */
+
+/** Colour pop's limits: the wall's saturation and lightness, the green band where a saturated wall reads as neon (and
+ *  cheap), how far it must stand apart from the product (WCAG contrast of the product's mean colour and the wall), and a
+ *  dark product's lighter, softer wall. */
+export const POP = { maxSat: 0.6, light: [0.34, 0.84] as const, green: [70, 170] as const, greenSat: 0.32, separation: 2.4, darkProduct: 0.3, darkWallL: 0.7 } as const;
+/** Hues a colourless product's pop wall may take (coral, apricot, sky, lilac, rose): harmonious with greys and blacks. */
+const NEUTRAL_POP_HUES = [12, 32, 205, 262, 338];
+const inGreen = (h: number) => { const x = ((h % 360) + 360) % 360; return x >= POP.green[0] && x <= POP.green[1]; };
+
+/** The product's mean colour (its main colours weighted by share), or a grey of its lightness. */
+export function productMean(p: ProductLookFacts | null): Rgb {
+  const cs = p?.colours ?? [];
+  const tot = cs.reduce((t, c) => t + c.share, 0);
+  if (!tot) { const l = (p?.lightness ?? 0.5) * 255; return [l, l, l]; }
+  const m = [0, 0, 0];
+  for (const c of cs) { const rgb = hexToRgb(c.hex); for (let k = 0; k < 3; k++) m[k] += (rgb[k] * c.share) / tot; }
+  return m as Rgb;
+}
+
+/** Colour pop's palette: the wall's hue is the product's complement (a split complement when that lands in the green
+ *  band), a colourless product's from a harmonious set near the brand's hue; saturation capped; a dark product gets a
+ *  lighter, softer wall; the wall's lightness moves until it stands apart from the product (POP.separation). */
+export function popPalette(product: ProductLookFacts | null, brand: string, variant: number): Palette {
+  const { h, s, grey } = productHue(product, brand);
+  const mean = productMean(product);
+  const dark = (product?.lightness ?? 0.5) < POP.darkProduct;
+  let bgH: number;
+  if (grey) {
+    const bh = rgbToHsl(hexToRgb(brand))[0];
+    bgH = NEUTRAL_POP_HUES.reduce((best, x) => (hueDist(x, bh + 25) < hueDist(best, bh + 25) ? x : best), NEUTRAL_POP_HUES[0]);
+  } else {
+    const comp = (h + 180) % 360;
+    bgH = !inGreen(comp) ? comp : [comp - 35, comp + 35].map((x) => (x + 360) % 360).sort((a, b) => Number(inGreen(a)) - Number(inGreen(b)) || hueDist(a, comp) - hueDist(b, comp))[0];
+  }
+  let bgS = Math.min(POP.maxSat, dark || grey ? 0.42 : Math.max(0.45, s * 0.8));
+  if (inGreen(bgH)) bgS = Math.min(bgS, POP.greenSat);
+  let bgL = dark ? POP.darkWallL + (variant === 1 ? 0.04 : 0) : variant === 1 ? 0.62 : 0.58;
+  // stand apart from the product: lighter (or, for a very light product, darker) until the separation holds
+  const sep = (l: number) => contrastRatio(mean, hexToRgb(hsl(bgH, bgS, l)));
+  const lighter = luminance(mean) < 0.3;
+  for (let k = 0; k < 30 && sep(bgL) < POP.separation; k++) bgL = clamp(bgL + (lighter ? 0.02 : -0.02), POP.light[0], POP.light[1]);
+  const acc = grey ? (bgH + 180) % 360 : h;
+  const accS = inGreen(acc) ? 0.45 : 0.68;
+  const a2 = inGreen((bgH + 40) % 360) ? (bgH + 320) % 360 : (bgH + 40) % 360;
+  return {
+    wall: [hsl(bgH, bgS, Math.min(POP.light[1], bgL + 0.04)), hsl(bgH, bgS * 0.95, Math.max(POP.light[0], bgL - 0.05))],
+    floor: [hsl(bgH, bgS * 0.9, Math.max(POP.light[0], bgL - 0.09)), hsl(bgH, bgS * 0.85, Math.max(POP.light[0], bgL - 0.03))],
+    accent: hsl(acc, accS, 0.5),
+    accent2: hsl(a2, Math.min(0.55, bgS + 0.1), Math.min(0.8, bgL + 0.12)),
+    light: "#ffffff", ink: bgL > 0.6 ? hsl(bgH, 0.35, 0.14) : "#ffffff", inkSoft: bgL > 0.6 ? hsl(bgH, 0.25, 0.22) : "#ffffff", key: "#ffffff",
+  };
+}
+const hueDist = (a: number, b: number) => { const d = Math.abs((((a - b) % 360) + 360) % 360); return Math.min(d, 360 - d); };
+
+/** What breaks Colour pop's harmony for a product (empty: fine). Tests run many products through this. */
+export function popHarmony(p: Palette, product: ProductLookFacts | null): string[] {
+  const out: string[] = [];
+  const [h, s, l] = rgbToHsl(hexToRgb(p.wall[0]));
+  const [, , l2] = rgbToHsl(hexToRgb(p.wall[1]));
+  if (s > POP.maxSat + 0.02) out.push(`wall saturation ${s.toFixed(2)} > ${POP.maxSat}`);
+  if (inGreen(h) && s > POP.greenSat + 0.02) out.push(`neon green wall (hue ${Math.round(h)}, saturation ${s.toFixed(2)})`);
+  if (l < POP.light[0] - 0.02 || l > POP.light[1] + 0.02) out.push(`wall lightness ${l.toFixed(2)} outside ${POP.light.join("–")}`);
+  const mid = hexToRgb(hsl(h, s, (l + l2) / 2));
+  const sep = contrastRatio(productMean(product), mid);
+  if (sep < POP.separation - 0.15) out.push(`product and wall too close (${sep.toFixed(2)} < ${POP.separation})`);
+  if ((product?.lightness ?? 0.5) < POP.darkProduct && l < POP.darkWallL - 0.02) out.push(`dark product on a dark wall (${l.toFixed(2)})`);
+  return out;
 }
 
 /* ---------- contrast (WCAG) ---------- */

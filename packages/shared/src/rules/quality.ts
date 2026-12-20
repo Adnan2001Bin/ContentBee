@@ -65,7 +65,7 @@ export type GateInput = {
   image?: Pick<PostImage, "kind" | "check" | "fallback"> | null;
   /** (A8) The engine's video, when the post uses it: its frame check is the "unchanged" line and each platform's
    *  length, shape and size replace the image ratio line. */
-  video?: Pick<VideoOutput, "kind" | "check" | "seconds" | "width" | "height" | "bytes"> | null;
+  video?: (Pick<VideoOutput, "kind" | "check" | "seconds" | "width" | "height" | "bytes"> & Partial<Pick<VideoOutput, "designs">>) | null;
 };
 
 const ratioValue = (r: string) => {

@@ -81,8 +81,11 @@ describe("the two records: visual profile (measured first) and business info", (
     expect(prof.finish.value).toBe("glossy");
     expect(prof.complexity.value).toBe("simple");
     // a ceramic mug: the word says ceramic, the pixels say matte; a word cue never outranks a measurement
-    const mug = visualProfile(P({ hex: "#3355aa", shine: 0.005, texture: 0.03, seeThrough: 0 }), { words: "Blue ceramic mug", materialWords: words });
+    const mug = visualProfile(P({ hex: "#3355aa", shine: 0.002, texture: 0.03, seeThrough: 0 }), { words: "Blue ceramic mug", materialWords: words });
     expect(mug.materials.value).toEqual(expect.arrayContaining(["ceramic", "matte"]));
+    // (A8.5 fix 1) a little shine is not evidence either way: the finish stays unknown (no guess)
+    const unsure = visualProfile(P({ hex: "#3355aa", shine: 0.02, texture: 0.03, seeThrough: 0 }), { words: "", materialWords: words });
+    expect(unsure.finish.value).toBe("unknown");
     expect(mug.transparency.value).toBe("solid");
     // nothing measured, no words: unknown, not assumed
     const none = visualProfile(null);

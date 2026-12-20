@@ -3,11 +3,11 @@
    product check: a swapped, warped or recoloured product fails, the allowed uniform gain passes. */
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { gainAllowed, lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/shared/rules/looks";
+import { CARD_DESIGN, gainAllowed, lookPalette, LOOKS, MIN_CONTRAST } from "@contentbee/shared/rules/looks";
 import { imageSafe, lookType, MIN_TYPE, overlapsBox, pickSet, stillLayout, stillParams, stillQa } from "@contentbee/shared/rules/still-design";
-import { rawRgba, trimToAlpha } from "../looks";
+import { cardShape, rawRgba, trimToAlpha } from "../looks";
 import { cutoutFromMask } from "../compose";
-import { checkStill, composeStill, composeStillFullBleed, cutoutInPhoto, saliencyBox, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
+import { checkStill, composeStill, composeStillFullBleed, cutoutInPhoto, fadeForWords, saliencyBox, edgeSeparation, outlineGlow, maskQuality, measureProduct, sceneSpotStats } from "../stills";
 
 const svg = (w: number, h: number, body: string, bg = "") => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${bg}${body}</svg>`)).png().toBuffer();
 /** A warm orange "bottle" (left half lit, right half darker) on transparency, and the same as a photo on white. */
@@ -346,5 +346,64 @@ describe("library scene stats (A7.5)", () => {
     const busy = await svg(600, 600, stripes, `<rect width="600" height="600" fill="#eee"/>`);
     expect((await sceneSpotStats(calm, [0.6, 0.95])).spotBusy).toBeLessThan(0.05);
     expect((await sceneSpotStats(busy, [0.6, 0.95])).spotBusy).toBeGreaterThan(0.22);
+  });
+});
+
+describe("video plates on the still system (A8.5 fix 1)", () => {
+  const W = 270, H = 480;
+  it("a relit still comes apart into its set and its product layer (Remotion draws ambient motion between them)", async () => {
+    const c = await cutout();
+    const family = "luxe_dark" as const;
+    const params = stillParams(family, 9);
+    const zone = { x: 60, y: 150, w: 150, h: 220 };
+    const layout = { format: "tall" as const, product: zone, groundY: zone.y + zone.h, standCx: zone.x + zone.w / 2, horizon: zone.y + zone.h - 48, text: null, textAlign: "centre" as const, logo: null, safe: { top: 0, bottom: 0, side: 0 } };
+    const out = await composeStill({ width: W, height: H, family, set: pickSet(family, 9, "eye"), palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 9, cutout: c, words: null, ratio: "9:16", layers: true });
+    expect(out.split).toBeTruthy();
+    const back = await sharp(out.split!.back).metadata();
+    expect([back.width, back.height]).toEqual([W, H]);
+    // the front layer is transparent away from the product, opaque on it
+    const front = await rawRgba(out.split!.front);
+    const at = out.product!;
+    expect(front.data[(5 * W + 5) * 4 + 3]).toBe(0);
+    // a point inside the bottle's lit half (away from its two-tone edge, where JPEG blurs)
+    const cx = Math.round(at.x + at.w * 0.25), cy = Math.round(at.y + at.h * 0.6);
+    expect(front.data[(cy * W + cx) * 4 + 3]).toBe(255);
+    // set + front = the flat plate (within JPEG noise) on the product
+    const flat = await sharp(out.split!.back).composite([{ input: out.split!.front }]).removeAlpha().raw().toBuffer();
+    const plate = await sharp(out.jpeg).raw().toBuffer();
+    const k = (cy * W + cx) * 3;
+    for (let i = 0; i < 3; i++) expect(Math.abs(flat[k + i] - plate[k + i])).toBeLessThan(12);
+    expect(stillQa({ ...out.report, check: await checkStill(out.jpeg, { cutout: c, placed: at, layer: out.layer! }) }, { name: null, price: null, initials: null, logo: false }).ok).toBe(true);
+  });
+
+  it("a full photo stays inside the room it is given, and the words' gradient never reaches the product", async () => {
+    const family = "clean_minimal" as const;
+    const params = stillParams(family, 3);
+    const room = { x: 20, y: 140, w: 230, h: 260 };
+    const layout = { format: "tall" as const, product: room, groundY: room.y + room.h, standCx: room.x + room.w / 2, horizon: room.y + room.h - 48, text: null, textAlign: "centre" as const, logo: null, safe: { top: 0, bottom: 0, side: 0 } };
+    const fb = await composeStillFullBleed({ width: W, height: H, family, palette: lookPalette(family, 0, null, "#8a5a44"), params, layout, seed: 3, photo: await photo(), words: null, ratio: "9:16", focus: { x: 140 / 400, y: 40 / 400, w: 120 / 400, h: 300 / 400 }, room });
+    const p = fb.product!;
+    expect(p.y).toBeGreaterThanOrEqual(room.y - 2);
+    expect(p.y + p.h).toBeLessThanOrEqual(room.y + room.h + 2);
+    const faded = await fadeForWords(fb.jpeg, W, H, p, room);
+    const a = await sharp(fb.jpeg).raw().toBuffer(), b = await sharp(faded).raw().toBuffer();
+    // darker at the very top, the same on the product
+    expect(b[(2 * W + 2) * 3]).toBeLessThan(a[(2 * W + 2) * 3] - 20);
+    const cx = Math.round(p.x + p.w / 2), cy = Math.round(p.y + p.h / 2);
+    for (let i = 0; i < 3; i++) expect(Math.abs(b[(cy * W + cx) * 3 + i] - a[(cy * W + cx) * 3 + i])).toBeLessThan(6);
+  });
+
+  it("every look's brand card draws its own shape", async () => {
+    const panel = { x: 30, y: 140, w: 210, h: 200 };
+    const shapes = new Set<string>();
+    for (const family of Object.keys(LOOKS) as (keyof typeof LOOKS)[]) {
+      const card = CARD_DESIGN[family];
+      const svgText = cardShape(card, lookPalette(family === "photo_scene" ? "clean_minimal" : family, 0, null, "#8a5a44"), W, H, panel, LOOKS[family].tone === "dark");
+      if (card.shape !== "none") expect(svgText.length, family).toBeGreaterThan(200);
+      shapes.add(svgText.replace(/[\d.]+/g, ""));
+      const png = await sharp(Buffer.from(svgText)).png().toBuffer();
+      expect((await sharp(png).metadata()).width).toBe(W);
+    }
+    expect(shapes.size).toBeGreaterThan(4);
   });
 });

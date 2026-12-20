@@ -10,7 +10,7 @@
    The look is chosen from two SEPARATE records: the visual product profile (measured on the product's pixels and mask;
    words only where the pixels can't tell; every field may be "unknown", with its source and confidence) and the
    business info (price position, brand tone, audience, category). Pure code, no I/O. */
-import { LOOKS, materialsOf, shapeOf, type LookFamily, type LookType, type Material, type PhotoView, type ProductLookFacts, type Shape } from "./looks";
+import { GLOSSY_SHINE, isMatte, LOOKS, priceTier, type PriceTier, materialsOf, shapeOf, type LookFamily, type LookType, type Material, type PhotoView, type ProductLookFacts, type Shape } from "./looks";
 import type { VideoMotion, VideoTransition } from "./video";
 
 /* =====================================================================================
@@ -65,11 +65,19 @@ export type VisualProfile = {
 };
 
 export type BusinessInfo = {
-  priceTier: "low" | "mid" | "high";
+  priceTier: PriceTier;
   tone: string | null;
   audience: string | null;
   category: string | null;
 };
+
+/** (A8.5 fix 1) The business record with "unknown" (null) where the shop didn't say: no price tier from too few
+ *  prices, no category from the onboarding's "other", no tone from an empty field, no audience (not stored yet). One
+ *  function for images and videos, so both read the business the same way. */
+export function businessInfo(o: { price: number | null | undefined; shopPrices: readonly (number | null | undefined)[]; tone: string | null | undefined; category: string | null | undefined }): BusinessInfo {
+  const category = o.category?.trim() || null;
+  return { priceTier: priceTier(o.price, o.shopPrices), tone: o.tone?.trim() || null, audience: null, category: category && category !== "other" ? category : null };
+}
 
 /** The visual profile from what code measured (null: no cut-out) and the product's own words (only for what pixels
  *  can't tell: transparency, materials). Measured values win; a word cue is lower confidence; nothing is guessed. */
@@ -86,8 +94,11 @@ export function visualProfile(f: ProductLookFacts | null, o: { quality?: PhotoQu
   }
   const pix = materialsOf(f);
   const mats = [...new Set([...pix, ...fromWords])];
-  const texture = f.texture ?? null;
   const seeThrough = f.seeThrough ?? null;
+  // (A8.5 review) prefer "unknown" over a wrong value: a finish only with clear evidence (strong highlights, or an opaque
+  // smooth surface with none); the angle only when the base's bow can't come from the product's own round shape
+  const finish: Field<"glossy" | "matte" | "mixed"> = f.shine > GLOSSY_SHINE ? known("glossy", "pixels", 0.6) : isMatte(f) ? known("matte", "pixels", 0.55) : unknown();
+  const angle: Field<PhotoView> = f.viewSure === false ? unknown() : known(f.view, "mask", f.view === "eye" ? 0.6 : 0.5);
   const transparency: Field<"clear" | "solid"> =
     seeThrough != null && seeThrough > 0.08 ? known("clear", "mask", 0.75)
       : fromWords.includes("transparent") ? known("clear", "words", 0.5)
@@ -99,11 +110,11 @@ export function visualProfile(f: ProductLookFacts | null, o: { quality?: PhotoQu
     shape: f.fill != null ? known(shapeOf(f), "mask", 0.85) : unknown(),
     aspect: known(f.aspect, "mask", 0.95),
     materials: mats.length ? known(mats, fromWords.length && !pix.length ? "words" : "pixels", fromWords.length && pix.length ? 0.7 : 0.55) : unknown(),
-    finish: f.shine > 0.06 ? known("glossy", "pixels", 0.7) : f.shine < 0.012 && texture != null && texture < 0.06 ? known("matte", "pixels", 0.6) : texture == null ? unknown() : known("mixed", "pixels", 0.4),
+    finish,
     complexity: f.detail != null ? known(f.detail > 0.45 ? "detailed" : "simple", "pixels", 0.7) : unknown(),
     transparency,
-    reflectivity: known(f.shine > 0.06 ? "high" : "low", "pixels", 0.65),
-    angle: known(f.view, "mask", 0.7),
+    reflectivity: f.shine > GLOSSY_SHINE ? known("high", "pixels", 0.6) : f.shine < 0.01 && (seeThrough ?? 0) < 0.05 ? known("low", "pixels", 0.5) : unknown(),
+    angle,
     quality: o.quality ? known(o.quality, "pixels", 0.8) : unknown(),
   };
 }
@@ -176,15 +187,15 @@ const T = (display: LookType["display"], text: LookType["text"], o: Partial<Look
 const ALL: VideoMotion[] = ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right", "still"];
 
 export const STYLE_RULES: Record<LookFamily, StyleRules> = {
-  luxe_dark: { light: [0.85, 1.15], lightX: [0.25, 0.75], scale: [1, 1.06], camera: [0.5, 0.65], transitions: ["fade"], transitionSec: [0.45, 0.6], types: [LOOKS.luxe_dark.type, T({ font: "playfair", weight: 600 }, { font: "montserrat", weight: 300 }, { upper: true, tracking: 0.1, fill: "metal", rule: true, price: "plain" })], wall: [0, 0.3], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
-  soft_pastel: { light: [0.85, 1.1], lightX: [0.3, 0.7], scale: [1, 1.05], camera: [0.6, 0.75], transitions: ["fade"], transitionSec: [0.35, 0.5], types: [LOOKS.soft_pastel.type, T({ font: "montserrat", weight: 300 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.16, rule: true, price: "plain" })], wall: [0.62, 1], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
-  fresh_daylight: { light: [0.9, 1.2], lightX: [0.15, 0.85], scale: [1, 1.04], camera: [0.7, 0.85], transitions: ["fade", "slide"], transitionSec: [0.3, 0.45], types: [LOOKS.fresh_daylight.type, T({ font: "playfair", weight: 800 }, { font: "montserrat", weight: 500 }, { price: "pill" })], wall: [0.62, 1], motions: ALL.filter((m) => m !== "still") },
-  bold_pop: { light: [0.9, 1.2], lightX: [0.3, 0.7], scale: [1, 1.02], camera: [0.9, 1], transitions: ["zoom", "slide", "cut"], transitionSec: [0.18, 0.3], types: [LOOKS.bold_pop.type, T({ font: "montserrat", weight: 800 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.02, price: "block" })], wall: [0.3, 0.8], motions: ALL.filter((m) => m !== "still") },
+  luxe_dark: { light: [0.85, 1.15], lightX: [0.25, 0.75], scale: [1, 1.06], camera: [0.5, 0.65], transitions: ["fade"], transitionSec: [0.45, 0.6], types: [LOOKS.luxe_dark.type, T({ font: "playfair", weight: 600 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.06, fill: "metal", rule: true, price: "plain" })], wall: [0, 0.3], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
+  soft_pastel: { light: [0.85, 1.1], lightX: [0.3, 0.7], scale: [1, 1.05], camera: [0.6, 0.75], transitions: ["fade"], transitionSec: [0.35, 0.5], types: [LOOKS.soft_pastel.type, T({ font: "montserrat", weight: 600 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.06, rule: true, price: "plain" })], wall: [0.62, 1], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
+  fresh_daylight: { light: [0.9, 1.2], lightX: [0.15, 0.85], scale: [1, 1.04], camera: [0.7, 0.85], transitions: ["fade", "zoom"], transitionSec: [0.3, 0.45], types: [LOOKS.fresh_daylight.type, T({ font: "playfair", weight: 800 }, { font: "montserrat", weight: 500 }, { price: "pill" })], wall: [0.62, 1], motions: ALL.filter((m) => m !== "still") },
+  bold_pop: { light: [0.9, 1.2], lightX: [0.3, 0.7], scale: [1, 1.02], camera: [0.9, 1], transitions: ["zoom", "cut"], transitionSec: [0.18, 0.3], types: [LOOKS.bold_pop.type, T({ font: "montserrat", weight: 800 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.02, price: "block" })], wall: [0.3, 0.8], motions: ALL.filter((m) => m !== "still") },
   warm_cosy: { light: [0.8, 1.1], lightX: [0.2, 0.8], scale: [1, 1.05], camera: [0.6, 0.8], transitions: ["fade"], transitionSec: [0.4, 0.55], types: [LOOKS.warm_cosy.type, T({ font: "playfair", weight: 600 }, { font: "montserrat", weight: 500 }, { price: "plain", rule: true })], wall: [0, 0.35], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
-  clean_minimal: { light: [0.8, 1.05], lightX: [0.35, 0.65], scale: [1, 1.05], camera: [0.55, 0.7], transitions: ["fade", "slide"], transitionSec: [0.35, 0.5], types: [LOOKS.clean_minimal.type, T({ font: "montserrat", weight: 500 }, { font: "montserrat", weight: 300 }, { upper: true, tracking: 0.12, price: "plain", rule: true })], wall: [0.12, 1], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
-  street_urban: { light: [0.9, 1.2], lightX: [0.2, 0.8], scale: [1, 1.02], camera: [0.85, 1], transitions: ["slide", "cut", "zoom"], transitionSec: [0.2, 0.35], types: [LOOKS.street_urban.type, T({ font: "montserrat", weight: 800 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.04, price: "block" })], wall: [0, 0.4], motions: ALL.filter((m) => m !== "still") },
-  festive: { light: [0.9, 1.2], lightX: [0.3, 0.7], scale: [1, 1.04], camera: [0.7, 0.85], transitions: ["fade", "zoom"], transitionSec: [0.3, 0.45], types: [LOOKS.festive.type, T({ font: "cinzel", weight: 700 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.1, fill: "metal", rule: true, price: "pill" })], wall: [0, 0.4], motions: ALL.filter((m) => m !== "still") },
-  photo_scene: { light: [1, 1], lightX: [0.2, 0.8], scale: [1, 1], camera: [0.8, 0.9], transitions: ["fade", "slide"], transitionSec: [0.3, 0.4], types: [LOOKS.photo_scene.type], wall: [0, 1], motions: ALL },
+  clean_minimal: { light: [0.8, 1.05], lightX: [0.35, 0.65], scale: [1, 1.05], camera: [0.55, 0.7], transitions: ["fade"], transitionSec: [0.35, 0.5], types: [LOOKS.clean_minimal.type, T({ font: "montserrat", weight: 800 }, { font: "montserrat", weight: 500 }, { upper: false, tracking: 0, price: "plain", rule: true })], wall: [0.12, 1], motions: ["push_in", "zoom_in", "zoom_out", "pan_left", "pan_right"] },
+  street_urban: { light: [0.9, 1.2], lightX: [0.2, 0.8], scale: [1, 1.02], camera: [0.85, 1], transitions: ["cut", "zoom"], transitionSec: [0.2, 0.35], types: [LOOKS.street_urban.type, T({ font: "montserrat", weight: 800 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.04, price: "block" })], wall: [0, 0.4], motions: ALL.filter((m) => m !== "still") },
+  festive: { light: [0.9, 1.2], lightX: [0.3, 0.7], scale: [1, 1.04], camera: [0.7, 0.85], transitions: ["fade", "zoom"], transitionSec: [0.3, 0.45], types: [LOOKS.festive.type, T({ font: "cinzel", weight: 700 }, { font: "montserrat", weight: 500 }, { upper: true, tracking: 0.06, fill: "metal", rule: true, price: "pill" })], wall: [0, 0.4], motions: ALL.filter((m) => m !== "still") },
+  photo_scene: { light: [1, 1], lightX: [0.2, 0.8], scale: [1, 1], camera: [0.8, 0.9], transitions: ["fade"], transitionSec: [0.3, 0.4], types: [LOOKS.photo_scene.type], wall: [0, 1], motions: ALL },
 };
 
 /** The parameters drawn for one video (inside its style's ranges). */

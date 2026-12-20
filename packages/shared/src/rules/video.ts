@@ -39,6 +39,13 @@ export type VideoTransition = (typeof TRANSITIONS)[number];
 /** What the studio shows for a transition (the scene list's right-hand label). */
 export const TRANSITION_LABEL: Record<VideoTransition, string> = { fade: "Fade", slide: "Slide", zoom: "Zoom in", cut: "Cut" };
 
+/** (A8.5 review) A transition that never shows two half products: a slide between two scenes that both show a product
+ *  leaves the outgoing product half on screen while the incoming one slides in, so it becomes a fade (a dissolve on a
+ *  matched camera, `matchedMove`). A slide stays only where at least one side has no product (a card). */
+export function productTransition(t: VideoTransition, outProduct: boolean, inProduct: boolean): VideoTransition {
+  return t === "slide" && outProduct && inProduct ? "fade" : t;
+}
+
 export function transitionOf(label: string | undefined): VideoTransition {
   const t = (label ?? "").trim().toLowerCase();
   if ((TRANSITIONS as readonly string[]).includes(t)) return t as VideoTransition;
@@ -82,6 +89,10 @@ export function moodsFor(category: string | null | undefined, tone: string | nul
 /** A headline's cap height as a share of the frame height: it is drawn at up to `max` and shrinks (on one line) down
  *  to `min`; a line that still doesn't fit is shortened by code. */
 export const HEADLINE_CAP = { max: 0.039, min: 0.03 } as const;
+/** (A8.5 review) The cap height a headline should reach (3.5–4 % reads on a phone): below it, a look's letter spacing
+ *  narrows before the line shrinks toward `min` (never below `min`). (A8.5 fix 1) Still one line: two lines would
+ *  crowd the product, which stands at half the frame's height or more. */
+export const HEADLINE_TARGET = 0.035;
 /** How many letters a headline may have on one line when the language doesn't say (its script's widths). */
 export const HEADLINE_MAX_DEFAULT = 22;
 const TRAIL = /[\s,;:·•\-–—&+/]+$/u;
@@ -433,6 +444,14 @@ export function headlineNear(zones: VideoZones, move: readonly [CamWindow, CamWi
   return { ...z, y: r4(y) };
 }
 
+/** (A8.5 review) A dissolve between two scenes of the SAME plate (one product's scenes in a look): the incoming scene's
+ *  camera starts where the outgoing one ends, so mid-dissolve both show the same picture (no doubled product, no ghost).
+ *  Both windows already keep the product in its zone and inside the plate, and those limits are linear in the window,
+ *  so every window between them does too. */
+export function matchedMove(prev: readonly [CamWindow, CamWindow], move: readonly [CamWindow, CamWindow]): [CamWindow, CamWindow] {
+  return [{ ...prev[1] }, { ...move[1] }];
+}
+
 /** The curve a motion moves on. */
 export const curveOf = (motion: VideoMotion): MoveCurve => (motion === "push_in" ? "out" : "inout");
 
@@ -663,7 +682,26 @@ export type VideoOutput = {
    *  (gain), the photo's angle and the lowest text contrast measured on the frames. A re-render keeps it; "New video"
    *  rotates. */
   look?: VideoLook | null;
+  /** (A8.5 fix 1) How the products show, one entry per kind used (the same kinds as images, rules/images.ts): a relit
+   *  cut-out on a built set (studio, flat lay, lifestyle) or the owner's own photo (a close-up crop, the whole photo).
+   *  The label, the gate's line and the badge are written from it. Missing: a video made before (its `kind`). */
+  designs?: VideoDesignKind[];
 };
+
+/** (A8.5 fix 1) How a product shows in a video: the shared presentation types (rules/presentation.ts), as images. */
+export type VideoDesignKind = "studio" | "flat_lay" | "lifestyle" | "closeup" | "full_photo";
+const RELIT_KINDS: readonly VideoDesignKind[] = ["studio", "flat_lay", "lifestyle"];
+export const relitDesign = (d: readonly VideoDesignKind[] | null | undefined) => !!d?.some((k) => RELIT_KINDS.includes(k));
+/** The video's design kinds from its plates' presentations (unknown ones are a full photo: the owner's photo). */
+export function videoDesigns(presentations: readonly (string | null | undefined)[]): VideoDesignKind[] {
+  const out: VideoDesignKind[] = [];
+  for (const p of presentations) {
+    if (!p) continue;
+    const k: VideoDesignKind = p === "studio" || p === "flat_lay" || p === "lifestyle" || p === "closeup" ? p : "full_photo";
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
 
 /** (A8.5) The look of a finished video. */
 export type VideoLook = {
@@ -678,6 +716,13 @@ export type VideoLook = {
   business?: { priceTier: string; tone: string | null; audience: string | null; category: string | null };
   /** (A8.5) A plain tip when the owner's photo holds the video back (small, blurry, dark, cluttered, from above). */
   advice?: string | null;
+  /** (A8.5 fix 1) The shared still system's choices for the hook product: its presentation (and why), the built set,
+   *  the still parameters, whether the look came from the post's image (one campaign), and each plate's QA. */
+  presentation?: { type: string; source: string; why: string[] } | null;
+  set?: string | null;
+  still?: Record<string, unknown> | null;
+  campaign?: boolean;
+  qa?: { ok: boolean; failed: string[]; tries: number } | null;
 };
 
 /** (A8 re-test) Which render a post uses. `video_projects.info.used` is the render "Use video" put on the post (its MP4
@@ -718,8 +763,21 @@ const RENDERER_NOTE: Record<VideoFallback, string> = {
 };
 
 /** The honest label under the video, written by code. */
-export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null; madeFloor?: boolean; words?: boolean; look?: string | null }): string {
-  const what = o.kind === "scene" ? "Your product photos, cut out and placed on backgrounds, with camera moves." : o.kind === "framed" ? "Your product photos, whole and framed, with camera moves." : o.words ? "Brand-colour cards with your post's own words (the post has no product)." : "Brand-colour cards with your words (no product photo).";
+/** (A8.5 fix 1) What each design kind is, said plainly (the same wording as an image's label). */
+const DESIGN_TEXT: Record<VideoDesignKind, string> = {
+  studio: "Your product photo, cut out and placed on a set we built.",
+  flat_lay: "Your product photo, cut out and laid flat on a surface we built.",
+  lifestyle: "Your product photo, cut out and placed in a room-like set we built.",
+  closeup: "A close-up crop of your own product photo.",
+  full_photo: "Your whole product photo, edge to edge.",
+};
+const RELIT_TEXT = "Only its light and shine were adjusted; its shape, colours and details stay as in your photo.";
+
+export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallback | null; track: string | null; storyboard?: StoryboardInfo | null; check?: Pick<VideoCheck, "status"> | null; madeFloor?: boolean; words?: boolean; look?: string | null; designs?: readonly VideoDesignKind[] | null }): string {
+  const designed = o.kind !== "card" && !!o.designs?.length;
+  const what = designed
+    ? [...o.designs!.map((k) => DESIGN_TEXT[k]), ...(relitDesign(o.designs) ? [RELIT_TEXT] : []), "With camera moves."].join(" ")
+    : o.kind === "scene" ? "Your product photos, cut out and placed on backgrounds, with camera moves." : o.kind === "framed" ? "Your product photos, whole and framed, with camera moves." : o.words ? "Brand-colour cards with your post's own words (the post has no product)." : "Brand-colour cards with your words (no product photo).";
   const parts = [what];
   // (A8.5) the drawn look, said plainly (written by code: rules/looks.ts lookLabel)
   if (o.look) parts.push(o.look);
@@ -732,12 +790,20 @@ export function videoLabel(o: { kind: VideoOutput["kind"]; fallback: VideoFallba
 }
 
 /** The gate's lines for a post's video: the product check and each platform's length, shape and size. */
-export function videoGateChecks(v: Pick<VideoOutput, "check" | "seconds" | "width" | "height" | "bytes" | "kind"> | null | undefined, platform: PlatformId): { label: string; status: "pass" | "fail" | "warn"; note?: string }[] {
+export function videoGateChecks(v: (Pick<VideoOutput, "check" | "seconds" | "width" | "height" | "bytes" | "kind"> & Partial<Pick<VideoOutput, "designs">>) | null | undefined, platform: PlatformId): { label: string; status: "pass" | "fail" | "warn"; note?: string }[] {
   if (!v) return [];
   const out: { label: string; status: "pass" | "fail" | "warn"; note?: string }[] = [];
+  // (A8.5 fix 1) one line per design kind, matching the label: a relit cut-out is the same product (checked against
+  // the photo on its set, then on the video's frames); a crop or the whole photo is the owner's own photo
+  const designed = v.kind !== "card" && !!v.designs?.length;
+  const relit = designed && relitDesign(v.designs);
+  const label = !designed ? "Product photo is unchanged" : relit ? "Same product as your photo" : "Your own photo";
+  const frames = v.check.status === "pass" ? ` and on ${v.check.frames} video ${v.check.frames === 1 ? "frame" : "frames"}` : "";
   if (v.kind === "card") out.push({ label: "No product photo used", status: "pass", note: "Brand-colour cards" });
-  else if (v.check.status === "fail") out.push({ label: "Product photo is unchanged", status: "fail", note: "The product in the video doesn't match your photo. Make the video again." });
-  else out.push({ label: "Product photo is unchanged", status: "pass", note: v.check.status === "pass" ? `Checked on ${v.check.frames} video ${v.check.frames === 1 ? "frame" : "frames"}` : "Your photos, moved by the camera only" });
+  else if (v.check.status === "fail") out.push({ label, status: "fail", note: "The product in the video doesn't match your photo. Make the video again." });
+  else if (relit) out.push({ label, status: "pass", note: `Cut out and relit; its shape, colours and details checked against your photo${frames}` });
+  else if (designed) out.push({ label, status: "pass", note: `Your photo with camera moves${frames ? `; checked${frames.replace(" and", "")}` : ""}` });
+  else out.push({ label, status: "pass", note: v.check.status === "pass" ? `Checked on ${v.check.frames} video ${v.check.frames === 1 ? "frame" : "frames"}` : "Your photos, moved by the camera only" });
   for (const c of videoChecks([platform], v)) out.push({ label: c.label, status: c.ok ? "pass" : "fail", ...(c.note ? { note: c.note } : {}) });
   return out;
 }

@@ -16,14 +16,14 @@
         is made again with the next set and smaller words (bounded); a product that melts into the set (edge separation)
         gets a contrasting look; the last resort is the full-photo design (the owner's photo full-bleed under a band) */
 import { readFileSync } from "node:fs";
-import { checkStill, composeFlatLay, composeStill, composeStillFullBleed, cutoutPreview, framedPrint, imageSize, maskQuality, measureProduct, productFacts, saliencyBox, sceneSpotStats, type ProductMeasure, type StillComposed, type StillWords } from "@contentbee/media";
+import { checkStill, edgeRoughness, ROUGH_GLASS, composeFlatLay, composeStill, composeStillFullBleed, cutoutPreview, framedPrint, imageSize, maskQuality, measureProduct, productFacts, saliencyBox, sceneSpotStats, type ProductMeasure, type StillComposed, type StillWords } from "@contentbee/media";
 import { fontFace, registerFonts } from "@contentbee/video";
 import { languageFacts } from "@contentbee/shared/markets/language-facts";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { hashSeed, renderSize, type EdgeContact, type ImageCheck } from "@contentbee/shared/rules/images";
-import { visualProfile, type BusinessInfo, type VisualProfile } from "@contentbee/shared/rules/look-params";
-import { hexToRgb, LOOKS, lookPalette, luminance, parseLookId, pickLook, priceTier, type DrawnFamily, type LookFamily, type Palette, type ProductLookFacts } from "@contentbee/shared/rules/looks";
+import { businessInfo, visualProfile, type BusinessInfo, type VisualProfile } from "@contentbee/shared/rules/look-params";
+import { hexToRgb, LOOKS, lookPalette, luminance, parseLookId, pickLook, type DrawnFamily, type LookFamily, type Palette, type ProductLookFacts } from "@contentbee/shared/rules/looks";
 import {
   avoidFamilies, contrastFamily, imageSafe, imageTipsFor, lookType, maskVerdict, pickSet, SCENE_FIT_MIN, sceneFit, stillLayout, stillParams, stillQa, stillScenePrompt, stillSet, STILL_DESIGN_VERSION,
   type MaskQuality, type PhotoTipsResult, type SceneStats, type QaResult, type RenderReport, type StillBackground, type StillDesign, type StillParams, type StillSet,
@@ -149,12 +149,25 @@ function fontsFor(family: LookFamily, typeIndex: number): StillWords["fonts"] & 
 /** A second disconnected part at least this share of the main one: the cut-out holds more than one object. */
 export const EXTRA_PART = 0.15;
 
-export async function designStill(i: StillInput): Promise<StillResult> {
-  await registerFonts();
+/** (A8.5 fix 1) Step 1 of the design, shared by images and videos: code measures the product and the photo, the
+ *  analysis provider may add the material and the finish (with evidence) and say the cut-out holds more than the
+ *  product; the visual profile and the business info are separate records. */
+export type StillAnalysis = {
+  measure: ProductMeasure | null;
+  mask: MaskQuality | null;
+  /** The cut-out can be placed on a set (a clean outline that holds only the product). */
+  maskOk: boolean;
+  extra: boolean;
+  /** (A8.5 fix 1) The outline's roughness when a see-through product's cut-out was refused for it (else null). */
+  roughGlass: number | null;
+  facts: ProductLookFacts | null;
+  profile: VisualProfile;
+  business: BusinessInfo;
+  interpretation: Interpretation;
+  visionAnswered: boolean;
+};
+export async function analyseStill(i: Pick<StillInput, "photo" | "cutout" | "rawMask" | "edges" | "edgesDecided" | "analysis"> & { business: Pick<StillBusiness, "name" | "category" | "words" | "lang" | "priceValue" | "shopPrices" | "tone"> }): Promise<StillAnalysis> {
   const b = i.business;
-  const long = i.long ?? 1440;
-
-  // 1. analysis: code measures; the provider may only add material + finish
   let measure: ProductMeasure | null = null;
   let mask: MaskQuality | null = null;
   let maskOk = true;
@@ -193,7 +206,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   if (profile.finish.value === "unknown" && (interpretation.finish.value === "glossy" || interpretation.finish.value === "matte")) {
     profile.finish = { value: interpretation.finish.value, source: "vision", confidence: interpretation.finish.confidence };
   }
-  const business: BusinessInfo = { priceTier: priceTier(b.priceValue, b.shopPrices), tone: b.tone, audience: null, category: b.category };
+  const business = businessInfo({ price: b.priceValue, shopPrices: b.shopPrices, tone: b.tone, category: b.category });
 
   // the cut-out holds more than the product (a stand, a bust, a stool): a second large part, or the vision says so
   // with confidence. It can't be composed honestly as "the product": the full-photo design, with a tip.
@@ -202,6 +215,36 @@ export async function designStill(i: StillInput): Promise<StillResult> {
     maskOk = false;
     measure.measures = { ...measure.measures, extra: true };
   }
+  // (A8.5 fix 1) clear glass with a ragged outline (its edges sit near half alpha, so a cut-out service tears them):
+  // its edge would show against any set, so the owner's whole photo is used (the photo tip says why)
+  let roughGlass: number | null = null;
+  if (i.cutout && maskOk && profile.transparency.value === "clear") {
+    const r = await edgeRoughness(i.cutout).catch(() => 0);
+    if (r > ROUGH_GLASS) {
+      roughGlass = r;
+      maskOk = false;
+      if (measure) measure.measures = { ...measure.measures, mask: "poor" };
+    }
+  }
+  return { measure, mask, maskOk, extra, roughGlass, facts, profile, business, interpretation, visionAnswered };
+}
+
+/** Whether the product reads as glossy (specular lift and sheen): the measured shine, or a glossy/metallic finish, or a
+ *  glass, metal or ceramic body (shared by images and videos). */
+export function glossyProduct(facts: ProductLookFacts | null, profile: VisualProfile): boolean {
+  const clear = profile.transparency.value === "clear";
+  return (facts?.shine ?? 0) >= 0.03 || ["glossy", "metallic", "transparent"].includes(profile.finish.value as string) || (profile.materials.value !== "unknown" && profile.materials.value.some((m) => m === "transparent" || m === "metal" || m === "ceramic" || m === "glossy")) || clear;
+}
+
+export async function designStill(i: StillInput): Promise<StillResult> {
+  await registerFonts();
+  const b = i.business;
+  const long = i.long ?? 1440;
+
+  // 1. analysis: code measures; the provider may only add material + finish
+  const an = await analyseStill(i);
+  const { measure, mask, extra, facts, profile, business, interpretation, visionAnswered } = an;
+  const maskOk = an.maskOk;
 
   // 2. tips (never blocking)
   const tips: PhotoTipsResult | null = measure ? imageTipsFor(measure.measures, b.lang) : null;
@@ -241,6 +284,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
     : pickLook({ product: facts, materials, category: business.category, tone: business.tone, tier: business.priceTier, suggested: bestScene && bestScene.score >= 0.8 ? "photo_scene" : null, photoScenes: (!!bestScene || paid) && pres !== "flat_lay", seed, recent: i.recentLooks, avoid: [...avoided.avoid, ...presAvoid] });
   let family: LookFamily = pick.family;
   const why = kept ? [...pick.why] : [...presentation.why.map((x) => `presentation: ${x}`), ...pick.why, ...avoided.why];
+  if (an.roughGlass != null) why.push(`clear glass with a ragged cut-out outline (roughness ${an.roughGlass} > ${ROUGH_GLASS}): the full-photo design`);
   if (extra) why.push(`the cut-out holds more than the product (${interpretation.onlyProduct.extras ?? `a second part ${measure?.secondPart}`}): the full-photo design`);
   if (scored.length) why.push(`library photo scenes scored for this product: best ${scored.slice(0, 3).map((x) => `${x.entry.id} ${x.score}`).join(", ")} (use needs ≥ ${SCENE_FIT_MIN}; ${scored.filter((x) => x.score >= SCENE_FIT_MIN).length} of ${scored.length} pass)`);
 
@@ -331,7 +375,7 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   // clear glass: its see-through area shows the scene (same-product rule), found by the photo's backdrop colour
   const glass = clear && measure && i.rule !== "exact" ? { backdrop: measure.backdropRgb } : null;
   // glossy (specular lift and sheen): the measured shine, or a glossy/metallic finish, or a glass, metal or ceramic body
-  const glossy = (facts?.shine ?? 0) >= 0.03 || ["glossy", "metallic", "transparent"].includes(profile.finish.value as string) || (profile.materials.value !== "unknown" && profile.materials.value.some((m) => m === "transparent" || m === "metal" || m === "ceramic" || m === "glossy")) || clear;
+  const glossy = glossyProduct(facts, profile);
   const allowed = { name: b.name, price: b.price, initials: b.initials, logo: !!b.logo };
   // (A7.5 browser test) the full photo keeps its words clear of the subject: the clean cut-out's box; else the poor
   // cut-out's own box (it holds the product and what came with it) unless it is almost the whole photo; else where the

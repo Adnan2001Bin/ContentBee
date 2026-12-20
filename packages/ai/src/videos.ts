@@ -16,20 +16,23 @@ import { uuidv7, type VideoConfig } from "@contentbee/config";
 import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { orderChannels, unbackedStoryClaim, type StoryBacking } from "@contentbee/shared/rules/facts";
 import { planWordScenes } from "@contentbee/shared/rules/studio";
-import { backStats, cleanCutout, photoQuality, composeFramed, composeLook, composeLookCard, composeScene, composeVideoCard, photoForCutout, productFacts, type Composed, type ObjectStore, type PlateLayers } from "@contentbee/media";
+import { backStats, cleanCutout, photoQuality, composeLookCard, photoForCutout, type Composed, type ObjectStore, type PlateLayers } from "@contentbee/media";
 import { languageFacts } from "@contentbee/shared/markets/language-facts";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { blockCamera, blockMotion, blocksFor, lookParams, photoAdvice, STYLE_RULES, visualProfile, type BusinessInfo, type LookParams, type PhotoQuality } from "@contentbee/shared/rules/look-params";
-import { stylesFor, exposureGain, labelColours, LOOKS, lookLabel, lookPalette, parseLookId, pickLook, priceTier, readableInk, variantsFor, type Gain, type LookFamily, type Palette, type ProductLookFacts } from "@contentbee/shared/rules/looks";
+import { blockCamera, blockMotion, blocksFor, businessInfo, lookParams, photoAdvice, STYLE_RULES, visualProfile, type BusinessInfo, type LookParams, type PhotoQuality } from "@contentbee/shared/rules/look-params";
+import { CARD_DESIGN, stylesFor, hexToRgb, labelColours, LOOKS, lookLabel, lookPalette, luminance, parseLookId, pickLook, readableInk, variantsFor, type DrawnFamily, type Gain, type LookFamily, type Palette, type ProductLookFacts } from "@contentbee/shared/rules/looks";
+import { familiesFor, flatItem, LIFESTYLE_SETS, pickPresentation, presentationValid, type Presentation, type PresentationContext, type PresentationPick } from "@contentbee/shared/rules/presentation";
+import { avoidFamilies, contrastFamily, DARK_SET_FAMILIES, FLAT_SETS, pickSet, SCENE_FIT_MIN, stillParams, stillSet, type StillDesign, type StillParams, type StillSet } from "@contentbee/shared/rules/still-design";
+import type { PostImage } from "@contentbee/shared/rules/images";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney } from "@contentbee/shared/rules/format";
-import { cutoutUse, hashSeed, moodFor, seasonFor, type Box, type LogoPlace, type SceneBrief } from "@contentbee/shared/rules/images";
+import { cutoutUse, hashSeed, seasonFor, type Box, type LogoPlace } from "@contentbee/shared/rules/images";
 import { storageKeys } from "@contentbee/shared/rules/media";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import {
-  backMove, cameraMove, isMotion, MAX_GROW, checkMoment, clockText, curveOf, headlineNear, headlineRule, TRANSITION_LABEL, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
-  type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
+  HEADLINE_TARGET, matchedMove, productTransition, videoDesigns, backMove, cameraMove, isMotion, MAX_GROW, checkMoment, clockText, curveOf, headlineNear, headlineRule, TRANSITION_LABEL, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
+  type CamWindow, type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
 import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
 import {
@@ -39,10 +42,12 @@ import {
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { analyseStill, scoreScenes, type StillAnalysis } from "./stills";
+import { videoPlate, type VideoPlate } from "./video-design";
 import { simpleMood, writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 import { loadBrain } from "./brain";
 import { ensurePhotoCutout, styleFor, type ImageEngine } from "./images";
-import type { SceneResult } from "./providers/scenes";
 import type { Runner } from "./run";
 import type { CallRef, Meter } from "./meter";
 import { AiError, NO_USAGE } from "./types";
@@ -160,6 +165,8 @@ type Loaded = {
   logoKey: string | null;
   products: Map<string, Product>;
   usedMediaIds: Set<string>;
+  /** (A8.5 fix 1) The post's image design and its product (a first video takes its look: one campaign). */
+  image: { design: StillDesign; productId: string | null } | null;
 };
 
 /** What `video_projects.info` holds. (A8 re-test) `output` is the latest render; `used` the render "Use video" put on
@@ -242,6 +249,7 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
     logoKey: logo && logo.status === "ready" ? logo.storageKey : null,
     products,
     usedMediaIds: new Set(((await postsRepo.media(s, [postId])).get(postId) ?? []).map((m) => m.id)),
+    image: (r.image as PostImage | null)?.design ? { design: (r.image as PostImage).design as StillDesign, productId: r.productId ?? null } : null,
   };
 }
 
@@ -250,8 +258,23 @@ async function load(s: ScopedTx, postId: string): Promise<Loaded> {
 const isMotionOf = (m: unknown) => (isMotion(m) ? m : "zoom_in");
 /** (A8.5 review) A drawn look's product is at most this share of the plate's width (≈ 62 % of the frame). */
 const LOOK_MAX_WIDTH = 0.5;
+/** (A8.5 fix 1) A product wider than this (height/width) is "wide": it may use the product zone's whole width under a
+ *  gentler camera. The owner's photo (a full photo or close-up) gets the same gentle camera. */
+export const WIDE_ASPECT = 0.6;
+/** (A8.5 fix 1) A photo backdrop at least this light stays visible inside clear glass (see the dark-set rule). */
+export const GLASS_LIGHT_BACKDROP = 0.7;
+/** How far a gentle camera lets the product grow (and so how much of the zone it may fill at rest). */
+export const GENTLE_GROW = 1.06;
+/** The camera strength (cameraMove) that grows the product by at most GENTLE_GROW. */
+export const GENTLE_K = (GENTLE_GROW - 1) / (MAX_GROW * 0.985 - 1);
 
-type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card"; sceneId: string | null; layers: PlateLayers | null; haze?: Buffer | null; gain?: Gain | null; palette?: Palette | null };
+/** A light colourless product on a light wall melts into it (the still system's palette check, ai/stills.ts). */
+function clashFree(pl: Palette, f: ProductLookFacts | null, an: StillAnalysis): boolean {
+  const wall = (luminance(hexToRgb(pl.wall[0])) + luminance(hexToRgb(pl.wall[1]))) / 2;
+  return !(an.profile.transparency.value !== "clear" && !!f && f.lightness >= 0.7 && f.saturation < 0.3 && wall > 0.7);
+}
+
+type Plate = { scene: VideoScene; c: Composed; kind: "scene" | "framed" | "card"; sceneId: string | null; layers: PlateLayers | null; haze?: Buffer | null; gain?: Gain | null; palette?: Palette | null; design?: VideoPlate; gentle?: boolean };
 
 const px = (f: { x: number; y: number; w: number; h: number }, W: number, H: number): Box => ({ x: Math.round(f.x * W), y: Math.round(f.y * H), w: Math.round(f.w * W), h: Math.round(f.h * H) });
 
@@ -318,141 +341,232 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const zones = videoZones(safeArea(l.platforms));
   const tpl = templateOf(l.template);
   const productBox = px(plateProduct(zones), PW, PH);
-  const layout = { product: productBox, headline: null, price: null, logo: null, horizon: (productBox.y + productBox.h) / PH };
-  const none = { headline: null, price: null, logo: null };
   // (A8 fix) the scenes: not the workspace's last videos' (no same scene twice in a row, another template's last
   // video's either), nor its recent images', while others fit; Lookbook puts each look on its own scene
   const recent = await withWorkspace(rt.db, ref.workspaceId, async (s) => ({
     images: (await postsRepo.recentImageScenes(s, 20)).map((x) => x.sceneId),
     videos: await automationRepo.recentVideos(s, 6, postId),
   })).catch(() => ({ images: [] as string[], videos: [] as Awaited<ReturnType<typeof automationRepo.recentVideos>> }));
-  // (A8.5) the look (rules/looks.ts): from the hook product's own pixels (colours, lightness, shine, shape, the photo's
-  // angle), the price tier in the shop, the business and the brand tone, the storyboard's suggested style (AI suggests,
-  // code decides); seeded by product + post + attempt; a re-render keeps the video's look; "New video" and the
-  // workspace's recent videos rotate it
-  const looksOf = new Map<string, ProductLookFacts>();
+
+  // (A8.5 fix 1) one design system with the post's images (ai/stills.ts, rules/still-design.ts, rules/presentation.ts):
+  // the same analysis per product (code measures; the vision call may add material, finish and presentation ideas on
+  // a new video), the same presentation types, looks, built sets, relight, mask clean-up and same-product QA
+  const keptLook = !fresh ? last?.look ?? null : null;
+  const keptId = keptLook ? parseLookId(keptLook.id) : null;
+  const analyses = new Map<string, StillAnalysis>();
   const qualityOf = new Map<string, PhotoQuality>();
+  const vision = fresh && rt.images.analysis && rt.images.analysis.name !== "code" ? { provider: rt.images.analysis, ref } : null;
   for (const [id, c] of cutouts) {
-    const f = c.png ? await productFacts(c.raw ?? c.png).catch(() => null) : null;
-    if (f) looksOf.set(id, f);
-    if (c.png && c.photo) {
-      const q = await photoQuality(c.photo, c.raw ?? c.png, f?.view ?? null).catch(() => null);
+    if (!c.photo) continue;
+    const p = l.products.get(id);
+    const an = await analyseStill({
+      photo: c.photo, cutout: c.png, rawMask: c.raw ?? null, edgesDecided: true, analysis: vision,
+      business: { name: p?.name ?? null, category: l.ws.category, words: p?.words ?? "", lang: l.ws.lang, priceValue: p?.price ?? null, shopPrices: l.shopPrices, tone: l.ws.tone },
+    });
+    analyses.set(id, an);
+    if (c.png) {
+      const q = await photoQuality(c.photo, c.raw ?? c.png, an.facts?.view ?? null).catch(() => null);
       if (q) qualityOf.set(id, q);
     }
   }
-  const hookId = l.scenes.find((x) => cutouts.get(x.productId)?.png)?.productId ?? l.scenes.find((x) => x.productId)?.productId ?? "";
-  const hookFacts = looksOf.get(hookId) ?? null;
-  const photoScenes = rt.images.library.entries.some((e) => "file" in e);
-  // (A8.5) the two records: the product's visual profile (measured; words only where pixels can't tell) and the business
+  const hookId = l.scenes.find((x) => analyses.has(x.productId))?.productId ?? l.scenes.find((x) => x.productId)?.productId ?? "";
+  const hookAn = analyses.get(hookId) ?? null;
+  const hookFacts = hookAn?.facts ?? null;
   const hookWords = l.products.get(hookId)?.words ?? "";
   const materialWords = languageFacts(l.ws.lang as LanguageCode)?.materialWords ?? {};
-  const profile = visualProfile(hookFacts, { quality: qualityOf.get(hookId) ?? null, words: hookWords, materialWords });
-  const business: BusinessInfo = { priceTier: priceTier(l.products.get(hookId)?.price ?? null, l.shopPrices), tone: l.ws.tone || null, audience: null, category: l.ws.category || null };
-  const keptLook = !fresh ? parseLookId(last?.look?.id) : null;
-  const pick = keptLook
-    ? { id: last!.look!.id, family: keptLook.family, variant: keptLook.variant, why: ["kept: a re-render keeps the video's look"] }
-    : pickLook({
-        product: hookFacts,
-        materials: profile.materials.value === "unknown" ? [] : profile.materials.value,
+  // the two records: the product's visual profile (measured; words only where pixels can't tell) and the business
+  const profile = hookAn?.profile ?? visualProfile(null, { quality: null, words: hookWords, materialWords });
+  const business: BusinessInfo = hookAn?.business ?? businessInfo({ price: l.products.get(hookId)?.price ?? null, shopPrices: l.shopPrices, tone: l.ws.tone, category: l.ws.category });
+  // one campaign: a new post's first video takes the look (and presentation) of the post's image of the same product
+  const campaign = fresh && attempt === 1 && l.image && l.image.productId === hookId ? l.image.design : null;
+  const season = seasonFor(l.date, l.ws.country);
+  const scored = hookAn?.maskOk && cutouts.get(hookId)?.png ? await scoreScenes(rt.images.library, hookFacts, { category: business.category, season }) : [];
+  const avoidScenes = [...new Set([...(last?.sceneIds ?? []), ...recent.videos.flatMap((v) => v.sceneIds), ...recent.images])];
+  const bestScene = scored.find((s) => s.score >= SCENE_FIT_MIN && !avoidScenes.includes(s.entry.id)) ?? null;
+  const ctxOf = (id: string): PresentationContext | null => {
+    const an = analyses.get(id);
+    if (!an) return null;
+    const m = an.measure;
+    const box = m?.box ?? { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+    const size = m?.resolution ?? { width: 1000, height: 1000 };
+    return { maskOk: !!cutouts.get(id)?.png && an.maskOk, productPx: Math.round(Math.min(box.w * size.width, box.h * size.height)), sharpness: m?.quality.sharpness ?? 0, view: an.facts?.view ?? null, bestScene: id === hookId ? bestScene?.score ?? null : null, sceneMin: SCENE_FIT_MIN, flat: flatItem(business.category, an.facts?.view ?? null, an.facts?.aspect ?? null), boxMax: m ? Math.max(box.w, box.h) : 1 };
+  };
+  const hookCtx = ctxOf(hookId);
+  const presentation: PresentationPick | null = hookCtx
+    ? pickPresentation({
+        suggestions: hookAn?.interpretation.presentations ?? [],
         category: business.category,
-        tone: business.tone,
-        tier: business.priceTier,
-        suggested: l.info.storyboard?.style ?? null,
-        photoScenes,
-        seed: hashSeed(`${hookId || "none"}:${postId}:${attempt}`),
-        recent: [last?.look?.id, l.info.used?.look?.id, ...recent.videos.map((v) => v.look)],
-      });
-  const family: LookFamily = pick.family;
-  const drawn = family !== "photo_scene";
-  const spec = LOOKS[family];
-  // (A8.5 layer 2) the parameters inside the style's ranges, seeded per product + post (a re-render keeps them)
-  const params: LookParams = (keptLook && last?.look?.params) || lookParams(family, hashSeed(`${hookId || "none"}:${postId}:${attempt}:params`), { quality: qualityOf.get(hookId) ?? null, facts: hookFacts });
-  const rig = { x: params.lightX, intensity: params.light };
-  const lookType = STYLE_RULES[family].types[params.type] ?? spec.type;
-  const lastVideos = recent.videos.flatMap((v) => v.sceneIds);
-  const avoid = [...new Set([...(last?.sceneIds ?? []), ...lastVideos, ...recent.images])];
-  const same = fresh ? [] : (last?.sceneIds ?? []);
-  const brief: SceneBrief = { category: l.ws.category, season: seasonFor(l.date, l.ws.country), mood: moodFor(l.colors), colors: l.colors, ratio, attempt, seed: hashSeed(postId), standing: true, floor: true };
-  const needsScene = !drawn && [...cutouts.values()].some((c) => c.photo);
-  const backgrounds: SceneResult[] = [];
-  if (needsScene) {
-    const n = Math.max(1, Math.min(tpl.backgrounds, l.scenes.length - 1));
-    for (let k = 0; k < n; k++) backgrounds.push(await rt.images.library.scene({ ...brief, attempt: attempt + k * 7 }, { width: PW, height: PH }, { exclude: [...backgrounds.map((b) => b.id), ...avoid], horizon: layout.horizon, same: same[k] ?? null }));
+        ctx: hookCtx,
+        seed: hashSeed(`${hookId}:${postId}:${attempt}:presentation`),
+        recent: [fresh ? (last?.look?.presentation?.type ?? null) : null, ...recent.videos.map((v) => v.presentation)],
+        kept: (keptLook?.presentation?.type as Presentation | undefined) ?? null,
+        chosen: (campaign?.presentation?.type as Presentation | undefined) ?? null,
+      })
+    : null;
+  const pres: Presentation = presentation?.type ?? "studio";
+  // (A8.5) the look: from the hook product's measured profile, the business, the storyboard's suggested style (AI
+  // suggests, code decides), the presentation (lifestyle needs a room-like look); seeded by product + post + attempt;
+  // a re-render keeps it; "New video" and the workspace's recent videos rotate it; the image's look for one campaign
+  const clear = profile.transparency.value === "clear";
+  const avoided = avoidFamilies(hookFacts, { clear, backdrop: hookAn?.measure?.backdrop ?? null });
+  // (A8.5 fix 1) clear glass photographed on a light backdrop keeps that backdrop inside the glass: on a dark set it
+  // reads as white specks and a milky cap (the v5 perfume on luxe dark), so a video puts it on a light set
+  if (clear && (hookAn?.measure?.backdrop ?? 0) >= GLASS_LIGHT_BACKDROP) {
+    avoided.avoid.push(...DARK_SET_FAMILIES);
+    avoided.why.push(`clear glass shot on a light backdrop (${hookAn!.measure!.backdrop}) avoids dark sets`);
   }
-  // the scene each clip stands on: one for Showcase; Lookbook's looks in turn, the hook and the close on the first
-  const sceneFor = (i: number) => (backgrounds.length <= 1 || i === 0 || i === l.scenes.length - 1 ? backgrounds[0] : backgrounds[1 + ((i - 1) % (backgrounds.length - 1 || 1))] ?? backgrounds[0]);
+  const fits = familiesFor(pres);
+  const presAvoid = (Object.keys(LOOKS) as LookFamily[]).filter((f) => (fits !== "any" && !fits.includes(f)) || (pres === "flat_lay" && f === "photo_scene"));
+  const campaignId = campaign ? parseLookId(campaign.look.id) : null;
+  const pick = keptId
+    ? { id: keptLook!.id, family: keptId.family, variant: keptId.variant, why: ["kept: a re-render keeps the video's look"] }
+    : campaignId
+      ? { id: campaign!.look.id, family: campaignId.family, variant: campaignId.variant, why: [`the post's image look (${campaign!.look.name}): image and video as one campaign`] }
+      : pickLook({
+          product: hookFacts,
+          materials: profile.materials.value === "unknown" ? [] : profile.materials.value,
+          category: business.category,
+          tone: business.tone,
+          tier: business.priceTier,
+          suggested: l.info.storyboard?.style ?? (bestScene && bestScene.score >= 0.8 ? "photo_scene" : null),
+          photoScenes: !!bestScene && pres !== "flat_lay",
+          seed: hashSeed(`${hookId || "none"}:${postId}:${attempt}`),
+          recent: [last?.look?.id, l.info.used?.look?.id, ...recent.videos.map((v) => v.look)],
+          avoid: [...avoided.avoid, ...presAvoid],
+        });
+  let family: LookFamily = pick.family;
+  const why = [...(presentation && !keptId ? presentation.why.map((x) => `presentation: ${x}`) : []), ...pick.why, ...(keptId || campaignId ? [] : avoided.why)];
+  // a photo-scene look needs a library scene that scores for this product; else its drawn stand-in
+  const drawnFamily = (f: LookFamily): DrawnFamily => (f === "photo_scene" ? (hookFacts && hookFacts.lightness < 0.45 ? "clean_minimal" : "fresh_daylight") : f);
+  if (family === "photo_scene" && !bestScene) {
+    family = drawnFamily(family);
+    why.push(`no library scene scores ≥ ${SCENE_FIT_MIN} (best ${scored[0]?.score ?? "none"}): a drawn ${family} set`);
+  }
+  const drawn = true;
+  // (A8.5 layer 2) the parameters inside the style's ranges, seeded per product + post (a re-render keeps them): the
+  // video's (camera, transitions, type) and the still system's (light, shadows, reflection) for the plates
+  let params: LookParams = (keptId && keptLook?.params) || lookParams(family, hashSeed(`${hookId || "none"}:${postId}:${attempt}:params`), { quality: qualityOf.get(hookId) ?? null, facts: hookFacts });
+  const rig = () => ({ x: params.lightX, intensity: params.light });
+  let spec = LOOKS[family];
+  let lookType = STYLE_RULES[family].types[params.type] ?? spec.type;
   const layered = rt.videos.renderer.name === "remotion";
   const plates: Plate[] = [];
-  let madeFloor = false;
-  // (A8.5) a drawn look: one plate per product (and variant) per video, reused by its scenes; Lookbook gives each
-  // product its own variant of the look
-  const lookPlates = new Map<string, Awaited<ReturnType<typeof composeLook>>>();
   const productOrder = [...new Set(l.scenes.map((x) => x.productId).filter(Boolean))];
-  const variantOf = (productId: string) => {
-    const options = variantsFor(family, looksOf.get(productId)?.view);
+  const variantOf = (productId: string, fam: LookFamily = family) => {
+    const options = variantsFor(fam, analyses.get(productId)?.facts?.view);
     const base = options.includes(pick.variant) ? options.indexOf(pick.variant) : 0;
     const k = tpl.words === "side" ? Math.max(0, productOrder.indexOf(productId)) : 0;
     return options[(base + k) % options.length] ?? pick.variant;
   };
   // the product as big as the style allows: the closest camera frame (its strength) must keep it in its zone
   const peak = MAX_GROW * 0.985;
-  const scale = drawn ? Math.max(1, Math.min(params.scale, peak / (1 + (peak - 1) * blockCamera("detail", params.camera)))) : 1;
-  const grown: Box = { x: Math.round(productBox.x + (productBox.w * (1 - scale)) / 2), y: Math.round(productBox.y + productBox.h * (1 - scale)), w: Math.round(productBox.w * scale), h: Math.round(productBox.h * scale) };
-  // (A8.5 review) breathing room: a wide product is no wider than LOOK_MAX_WIDTH of the plate (≈ 62 % of the frame at
-  // rest), so the headline and price aren't crowded; an upright one keeps its full height (≥ 50 % of the frame)
-  const maxW = Math.round(PW * LOOK_MAX_WIDTH);
-  const lookBox: Box = grown.w > maxW ? { ...grown, x: Math.round(grown.x + (grown.w - maxW) / 2), w: maxW } : grown;
-  for (const scene of drawn ? l.scenes : []) {
-    const got = cutouts.get(scene.productId);
-    const f = looksOf.get(scene.productId) ?? null;
-    const variant = variantOf(scene.productId);
-    const palette = lookPalette(family, variant, f, brandColour);
-    const seed = hashSeed(`${scene.productId}:${variant}:${postId}:${attempt}`);
-    if (got?.png) {
-      const key = `${scene.productId}:${variant}`;
-      let c = lookPlates.get(key);
-      if (!c) {
-        c = await composeLook({ family, variant, palette, width: PW, height: PH, cutout: got.png, box: lookBox, seed, rig, view: f?.view ?? null, gainFor: (stage) => exposureGain(f ?? { lightness: 0.5 }, { lightness: stage, key: palette.key }) });
-        lookPlates.set(key, c);
-      }
-      if (c.exact) {
-        plates.push({ scene, c, kind: "scene", sceneId: null, layers: { back: c.layers.back, front: c.layers.front, horizon: c.layers.horizon }, haze: c.layers.haze, gain: c.gain, palette });
+  const zp = zones.product;
+  const zoneAt = (grow: number): Box => px(toPlate(REST, { x: zp.x + (zp.w * (1 - 1 / grow)) / 2, y: zp.y + (zp.h * (1 - 1 / grow)) / 2, w: zp.w / grow, h: zp.h / grow }), PW, PH);
+  // (A8.5 fix 1) a wide product (sunglasses, a bag on its side) and the owner's photo get a gentler camera (it grows
+  // at most GENTLE_GROW), so they may fill the product zone's width: never tiny
+  const room = zoneAt(GENTLE_GROW);
+  const wideOf = (id: string) => (analyses.get(id)?.facts?.aspect ?? 1) < WIDE_ASPECT;
+  const zoneFor = (id: string): Box => {
+    if (wideOf(id)) return room;
+    const scale = Math.max(1, Math.min(params.scale, peak / (1 + (peak - 1) * blockCamera("detail", params.camera))));
+    const grown: Box = { x: Math.round(productBox.x + (productBox.w * (1 - scale)) / 2), y: Math.round(productBox.y + productBox.h * (1 - scale)), w: Math.round(productBox.w * scale), h: Math.round(productBox.h * scale) };
+    // (A8.5 review) breathing room: an upright product is no wider than LOOK_MAX_WIDTH of the plate
+    const maxW = Math.round(PW * LOOK_MAX_WIDTH);
+    return grown.w > maxW ? { ...grown, x: Math.round(grown.x + (grown.w - maxW) / 2), w: maxW } : grown;
+  };
+  // the set per product: kept (re-render), the image's (one campaign), the presentation's (flat lay: the family's
+  // top-down surface; lifestyle: a room-like set), else one by seed avoiding the workspace's recent sets; Lookbook
+  // gives each product its own
+  const usedSets: string[] = [];
+  const recentSets = [...recent.images.map((x) => (x.startsWith("look:") ? x.split(":")[3] ?? "" : x)), ...recent.videos.flatMap((v) => v.sceneIds)];
+  const setFor = (id: string, df: DrawnFamily, p: Presentation, switched: boolean): StillSet | null => {
+    const view = analyses.get(id)?.facts?.view ?? null;
+    if (id === hookId && !switched) {
+      const keptSet = keptLook?.set ? stillSet(keptLook.set) : campaign?.set && campaign.look.family === family ? stillSet(campaign.set) : null;
+      if (keptSet && keptSet.family === df) return keptSet;
+    }
+    if (p === "flat_lay") return FLAT_SETS[df];
+    if (p === "lifestyle") {
+      const life = (LIFESTYLE_SETS[df] ?? []).map((x) => stillSet(x)).filter((x): x is StillSet => !!x);
+      const fresh2 = life.filter((x) => !usedSets.includes(x.id) && !recentSets.includes(x.id));
+      if (life.length) return (fresh2.length ? fresh2 : life)[hashSeed(`${id}:${postId}:${attempt}:set`) % (fresh2.length || life.length)];
+    }
+    return pickSet(df, hashSeed(`${id}:${postId}:${attempt}:set`), view, [...usedSets, ...recentSets]);
+  };
+  // each product's presentation: the hook's when its own photo can carry it, else the best valid one
+  const presFor = (id: string): Presentation => {
+    if (id === hookId) return pres;
+    const c = ctxOf(id);
+    if (!c) return "full_photo";
+    return presentationValid(pres, c).ok ? pres : c.maskOk ? "studio" : "full_photo";
+  };
+  const makePlates = async (fam: LookFamily, switched: boolean): Promise<{ melted: boolean; failed: string[] }> => {
+    plates.length = 0;
+    usedSets.length = 0;
+    const df = drawnFamily(fam);
+    const byProduct = new Map<string, VideoPlate>();
+    const failed: string[] = [];
+    for (const [i, scene] of l.scenes.entries()) {
+      const got = cutouts.get(scene.productId);
+      const variant = variantOf(scene.productId, fam);
+      const f = analyses.get(scene.productId)?.facts ?? null;
+      let palette = lookPalette(fam === "photo_scene" ? "clean_minimal" : fam, variant, f, brandColour);
+      const an = analyses.get(scene.productId);
+      if (got?.photo && an) {
+        let vp = byProduct.get(scene.productId);
+        if (!vp) {
+          const p = presFor(scene.productId);
+          const set = fam === "photo_scene" ? null : setFor(scene.productId, df, p, switched);
+          if (set) usedSets.push(set.id);
+          // a light colourless product never stands on a light wall (the still system's palette check)
+          if (!keptId && !campaignId && !clashFree(palette, f, an)) {
+            for (let v = 0; v < LOOKS[df].variants.length; v++) {
+              const alt = lookPalette(df, v, f, brandColour);
+              if (clashFree(alt, f, an)) { why.push(`variant ${variant} of ${df} clashes with this photo (wall tone): variant ${v}`); palette = alt; break; }
+            }
+          }
+          const stillP: StillParams = (scene.productId === hookId && keptLook?.still ? (keptLook.still as unknown as StillParams) : null) ?? stillParams(fam, hashSeed(`${scene.productId}:${postId}:${attempt}:still`), { facts: f, quality: an.measure?.quality ?? null, surface: set?.surface ?? null });
+          const background = fam === "photo_scene" && bestScene && scene.productId === hookId ? { png: readFileSync(bestScene.entry.file), surface: bestScene.entry.surface ?? null, lightX: bestScene.entry.light === "left" ? 0.2 : bestScene.entry.light === "right" ? 0.8 : null } : null;
+          vp = await videoPlate({
+            width: PW, height: PH, zone: zoneFor(scene.productId), room, photo: got.photo, cutout: got.png, an, family: df, palette, params: stillP, set, presentation: p,
+            seed: hashSeed(`${scene.productId}:${variant}:${postId}:${attempt}`), layers: layered, background, canMelt: !switched && !keptId && !campaignId,
+          });
+          if (vp.melted) return { melted: true, failed };
+          if (!vp.qa.ok) failed.push(...vp.qa.checks.filter((x) => !x.ok && x.hard).map((x) => `${scene.productId.slice(0, 8)} ${x.id}`));
+          why.push(...vp.why.map((x) => `${l.products.get(scene.productId)?.name ?? "product"}: ${x}`));
+          byProduct.set(scene.productId, vp);
+          stillOf.set(scene.productId, stillP);
+        }
+        const relit = vp.presentation === "studio" || vp.presentation === "flat_lay" || vp.presentation === "lifestyle";
+        plates.push({ scene, c: vp.c, kind: relit ? "scene" : "framed", sceneId: background0(vp), layers: vp.split ? { back: vp.split.back, front: vp.split.front, horizon: 0 } : null, palette, design: vp, gentle: !relit || wideOf(scene.productId) });
         continue;
       }
+      // no product photo: a brand card in the look (its shape, the brand's line)
+      const panel = px(toPlate(REST, { x: zones.product.x, y: zones.product.y + zones.product.h * 0.12, w: zones.product.w, h: zones.product.h * 0.76 }), PW, PH);
+      plates.push({ scene, c: await composeLookCard({ family: df, variant, palette, width: PW, height: PH, seed: hashSeed(`${postId}:${attempt}:${i}`), panel, rig: rig(), card: CARD_DESIGN[fam] }), kind: "card", sceneId: null, layers: null, palette });
     }
-    if (got?.photo) {
-      const wall = await composeLookCard({ family, variant, palette, width: PW, height: PH, seed, panel: productBox, rig });
-      plates.push({ scene, c: await composeFramed({ scene: wall.jpeg, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour }), kind: "framed", sceneId: null, layers: null, palette });
-      continue;
-    }
-    const panel = px(toPlate(REST, { x: zones.product.x, y: zones.product.y + zones.product.h * 0.12, w: zones.product.w, h: zones.product.h * 0.76 }), PW, PH);
-    plates.push({ scene, c: await composeLookCard({ family, variant, palette, width: PW, height: PH, seed, panel, rig }), kind: "card", sceneId: null, layers: null, palette });
+    return { melted: false, failed };
+  };
+  const stillOf = new Map<string, StillParams>();
+  const background0 = (vp: VideoPlate) => (vp.set ? `look:${family}:${pick.variant}:${vp.set}:${vp.presentation}` : null);
+  let made = await makePlates(family, false);
+  let qaTries = 0;
+  if (made.melted) {
+    // the product melts into the set (its outline barely differs from what's around it): a contrasting look for the
+    // whole video, once (the still system's rule)
+    qaTries++;
+    const from = family;
+    family = contrastFamily(hookFacts ?? { lightness: 0.5 }, drawnFamily(family), clear);
+    why.push(`the product melts into the ${from} set: a contrasting look (${family})`);
+    params = lookParams(family, hashSeed(`${hookId || "none"}:${postId}:${attempt}:params`), { quality: qualityOf.get(hookId) ?? null, facts: hookFacts });
+    spec = LOOKS[family];
+    lookType = STYLE_RULES[family].types[params.type] ?? spec.type;
+    made = await makePlates(family, true);
   }
-  for (const [i, scene] of (drawn ? [] : l.scenes).entries()) {
-    const got = cutouts.get(scene.productId);
-    const sc = backgrounds.length ? sceneFor(i) : null;
-    const lightX = sc?.light === "left" ? 0.2 : sc?.light === "right" ? 0.8 : sc?.light === "top" ? 0.5 : undefined;
-    const photoScene = !!sc && (sc.provider !== "library" || sc.id.startsWith("file:"));
-    const place = sc && photoScene ? { surface: sc.surface ?? null, seed: hashSeed(`${postId}:${attempt}:${i}`) } : undefined;
-    // a photographed wall with no floor gets one made from its own texture
-    const floor = sc && photoScene && sc.provider === "library" && !sc.surface ? ("make" as const) : null;
-    if (got?.png && sc) {
-      const c = await composeScene({ scene: sc.png, width: PW, height: PH, cutout: got.png, layout, overlays: none, brand: brandColour, ...(lightX != null ? { lightX } : {}), ...(place ? { place } : {}), floor, layers: layered });
-      if (c.exact) {
-        if (floor) madeFloor = true;
-        plates.push({ scene, c, kind: "scene", sceneId: sc.id, layers: c.layers ?? null });
-        continue;
-      }
-    }
-    if (got?.photo && sc) {
-      plates.push({ scene, c: await composeFramed({ scene: sc.png, width: PW, height: PH, photo: got.photo, layout, overlays: none, brand: brandColour, ...(place ? { place } : {}) }), kind: "framed", sceneId: sc.id, layers: null });
-      continue;
-    }
-    // no product photo: a brand card with shapes and a panel where the words go
-    const panel = px(toPlate(REST, { x: zones.product.x, y: zones.product.y + zones.product.h * 0.12, w: zones.product.w, h: zones.product.h * 0.76 }), PW, PH);
-    plates.push({ scene, c: await composeVideoCard({ width: PW, height: PH, colors: l.colors, seed: hashSeed(`${postId}:${attempt}:${i}`), panel }), kind: "card", sceneId: null, layers: null });
-  }
-  const kind: VideoOutput["kind"] = plates.every((p) => p.kind === "card") ? "card" : plates.some((p) => p.kind === "framed") ? "framed" : "scene";
+  const madeFloor = false;
+  const hookPlate = plates.find((p) => p.scene.productId === hookId)?.design ?? null;
+  const kind: VideoOutput["kind"] = plates.every((p) => p.kind === "card") ? "card" : plates.some((p) => p.kind === "scene") ? "scene" : "framed";
+  const designs = videoDesigns(plates.map((p) => p.design?.presentation ?? null));
   const words = kind === "card" && l.scenes.every((x) => !x.productId);
   await progress(30);
 
@@ -469,6 +583,14 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const { clips, total } = drawn
     ? timeline(l.scenes.map((x, i) => ({ ...x, motion: blockMotion(blocks[i], family, isMotionOf(x.motion)), ...(i === 0 || x.transition === "Cut" ? {} : { transition: TRANSITION_LABEL[params.transition] }) })), params.transitionSec)
     : timeline(l.scenes);
+  // (A8.5 fix 1) never two half products on screen: a slide between two product scenes becomes a dissolve, and a
+  // dissolve or zoom between two scenes of the same plate becomes a dissolve on a matched camera (below)
+  for (const [i, c] of clips.entries()) {
+    if (i === 0) continue;
+    const a = plates[i - 1], b = plates[i];
+    c.transition = productTransition(c.transition, a.kind !== "card", b.kind !== "card");
+    if (a.c === b.c && c.transition !== "cut") c.transition = "fade";
+  }
   let music: Buffer | null = null;
   if (track) {
     const len = await trackSeconds(track).catch(() => 0);
@@ -485,9 +607,15 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   };
   const productFrac = plateProduct(zones);
   const probes: FrameProbe[] = [];
+  const moves: [CamWindow, CamWindow][] = [];
   const scenes: RenderScene[] = clips.map((c, i) => {
     const p = plates[i];
-    const move = cameraMove(c.motion, productFrac, zones, drawn ? blockCamera(blocks[i], params.camera) : 1);
+    // (A8.5 fix 1) a wide product or the owner's photo: a gentle camera (it fills more of the zone at rest)
+    const strength = Math.min(drawn ? blockCamera(blocks[i], params.camera) : 1, p.gentle ? GENTLE_K : 1);
+    let move = cameraMove(c.motion, productFrac, zones, strength);
+    // the same plate dissolving into itself: the new scene's camera starts where the last one ends (no ghost)
+    if (i > 0 && plates[i - 1].c === p.c && c.transition === "fade" && c.enter > 0) move = matchedMove(moves[i - 1], move);
+    moves.push(move);
     if (p.c.product && p.c.reference) {
       const m = checkMoment(c, move, VIDEO_FPS);
       probes.push({ time: m.time, window: m.window, plateWidth: PW, plateHeight: PH, box: p.c.product, reference: { data: p.c.reference.data, width: p.c.reference.width, height: p.c.reference.height, channels: 4 }, ...(p.gain ? { gain: p.gain } : {}) });
@@ -507,7 +635,9 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       move,
       curve: curveOf(c.motion),
       // the wall and the floor + product move apart (Remotion); a still scene has no depth to show
-      layers: p.layers && c.motion !== "still" ? { back: p.layers.back, front: p.layers.front, backMove: backMove(move, c.motion), haze: p.haze ?? null } : null,
+      // (A8.5 fix 1) a built set's stand is part of the set: the set moves with the product (no parallax) and the
+      // look's ambient motion plays between them
+      layers: p.layers && (p.design || c.motion !== "still") ? { back: p.layers.back, front: p.layers.front, backMove: p.design ? move : backMove(move, c.motion), haze: p.haze ?? null } : null,
       layout: p.kind === "card" ? "card" : "product",
       ...(look ? { look } : {}),
       // the price has its own label: a line that already ends with it (the simple storyboard's "Name · $24") drops it
@@ -548,22 +678,28 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     }
   }
   // (A8.5) a look's letter spacing gives way before a headline would be cut: the widest spacing at which every
-  // product headline (and the cover's name) fits whole on one line, else none
+  // product headline (and the cover's name) fits whole on one line, else none. (A8.5 fix 1) and big enough: the widest
+  // at which each also reaches HEADLINE_TARGET (a phone reads it), else the widest at which all are whole
   if (look && look.type.tracking > 0) {
     const heads = scenes.flatMap((s) => (s.layout === "product" && s.text.trim() && s.latin ? [{ text: s.text, zone: s.headline ?? zones.headline, badge: !!(s.look || s.tip) }] : []));
     const coverName0 = l.products.get(l.scenes[0]?.productId ?? "")?.name;
     if (coverName0 && scenes[0]?.layout === "product" && latinOnly(coverName0)) heads.push({ text: coverName0, zone: scenes[0].headline ?? zones.headline, badge: false });
     const base = look.type.tracking;
+    let wholeAt: number | null = null;
+    let chosen: number | null = null;
     for (const t of [base, base * 0.6, base * 0.3, 0]) {
       look.type = { ...look.type, tracking: t };
       const font = await lookHeadlineFont(look, brand, true);
-      let whole = true;
+      let whole = true, big = true;
       for (const h of heads) {
         const f = await fitHeadline(h.text, { width: W, height: H, zone: h.zone, side: tpl.words === "side", badge: h.badge, weak: rule.weak, ...font });
         if (f.text.trim() !== h.text.trim()) { whole = false; break; }
+        if ((f.size * f.cap) / H < HEADLINE_TARGET - 1e-4) big = false;
       }
-      if (whole) break;
+      if (whole && wholeAt == null) wholeAt = t;
+      if (whole && big) { chosen = t; break; }
     }
+    look.type = { ...look.type, tracking: chosen ?? wholeAt ?? 0 };
   }
   // (A8 re-test 2) a product scene's headline is ONE short line: measured with the font it is drawn in, as large as
   // fits (cap height HEADLINE_CAP.max down to .min of the frame), else shortened by whole words or the product's name
@@ -680,7 +816,7 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     fallback: result.fallback,
     check: result.check,
     checks,
-    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check, madeFloor, words, look: [drawn ? lookLabel(family) : "", photoAdvice(qualityOf.get(hookId) ?? null) ?? ""].filter(Boolean).join(" ") || null }),
+    label: videoLabel({ kind, fallback: result.fallback, track: track?.title ?? null, storyboard, check: result.check, madeFloor, words, designs, look: [drawn ? lookLabel(family) : "", photoAdvice(qualityOf.get(hookId) ?? null) ?? ""].filter(Boolean).join(" ") || null }),
     track: track?.title ?? null,
     kind,
     renderMs: result.renderMs,
@@ -690,12 +826,13 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
     trackId: track?.id ?? null,
     ...(madeFloor ? { madeFloor } : {}),
     ...(words ? { words } : {}),
+    ...(designs.length ? { designs } : {}),
     look: {
-      id: pick.id,
+      id: family === pick.family ? pick.id : `${family}:${variantOf(hookId)}`,
       family,
-      variant: pick.variant,
+      variant: family === pick.family ? pick.variant : variantOf(hookId),
       name: spec.name,
-      why: pick.why,
+      why,
       gain: plates.find((p) => p.gain)?.gain ?? null,
       view: hookFacts?.view ?? null,
       minContrast,
@@ -704,6 +841,11 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
       profile: profile as unknown as NonNullable<VideoOutput["look"]>["profile"],
       business,
       advice: photoAdvice(qualityOf.get(hookId) ?? null),
+      ...(presentation ? { presentation: { type: hookPlate?.presentation ?? pres, source: presentation.source, why: presentation.why } } : {}),
+      ...(hookPlate?.set ? { set: hookPlate.set } : {}),
+      ...(stillOf.get(hookId) ? { still: stillOf.get(hookId) as unknown as Record<string, unknown> } : {}),
+      ...(campaign ? { campaign: true } : {}),
+      qa: { ok: !made.failed.length, tries: qaTries + plates.reduce((n, p) => n + (p.design?.tries ?? 0), 0), failed: made.failed },
     },
   };
   const now = rt.clock.now();

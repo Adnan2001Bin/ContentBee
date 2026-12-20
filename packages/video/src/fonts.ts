@@ -26,6 +26,7 @@ export const FONT_FILES: Record<FontKey, FontFile[]> = {
   montserrat: [
     { file: "Montserrat-Light.ttf", family: "Montserrat", style: "Light", weight: 300 },
     { file: "Montserrat-Medium.ttf", family: "Montserrat", style: "Medium", weight: 500 },
+    { file: "Montserrat-SemiBold.ttf", family: "Montserrat", style: "SemiBold", weight: 600 },
     { file: "Montserrat-ExtraBold.ttf", family: "Montserrat", style: "ExtraBold", weight: 800 },
   ],
   bebas: [{ file: "BebasNeue-Regular.ttf", family: "Bebas Neue", style: "Regular", weight: 400 }],

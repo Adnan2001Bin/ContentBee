@@ -8,7 +8,7 @@
    the product: PNG with alpha). Also: what the product's pixels say (its colours, lightness, shine, shape, the angle the
    photo was taken from) for the look's pick. */
 import sharp, { type OverlayOptions } from "sharp";
-import { gained, hexToRgb, LOOKS, type BackStats, type Gain, type LookFamily, type LookVariant, type Palette, type PhotoView, type ProductLookFacts, type Rgb, rgbToHex, rgbToHsl } from "@contentbee/shared/rules/looks";
+import { gained, hexToRgb, LOOKS, type BackStats, type CardDesign, type Gain, type LookFamily, type LookVariant, type Palette, type PhotoView, type ProductLookFacts, type Rgb, rgbToHex, rgbToHsl } from "@contentbee/shared/rules/looks";
 import { fitInBox, type Box } from "@contentbee/shared/rules/images";
 import { cleanAlpha, footprint, type Composed, type Raw } from "./compose";
 import { photoIssues, type PhotoQuality } from "@contentbee/shared/rules/look-params";
@@ -84,10 +84,10 @@ export async function productFacts(cutoutPng: Buffer): Promise<ProductLookFacts>
       const total = acc.reduce((t, a) => t + a.n, 0) || 1;
       counts = acc.map((a) => a.n / total);
       const out = acc.map((a, k) => ({ hex: rgbToHex(centres[k]), share: Math.round((a.n / total) * 1000) / 1000 })).filter((x) => x.share > 0).sort((a, b) => b.share - a.share);
-      return { colours: out, lightness: round3(n ? lsum / n : 0.5), saturation: round3(n ? ssum / n : 0), shine: round3(n ? shine / n : 0), aspect: round3(x1 >= x0 ? (y1 - y0 + 1) / (x1 - x0 + 1) : 1), view: photoView(data, w, h, c), ...shapeFacts() };
+      return { colours: out, lightness: round3(n ? lsum / n : 0.5), saturation: round3(n ? ssum / n : 0), shine: round3(n ? shine / n : 0), aspect: round3(x1 >= x0 ? (y1 - y0 + 1) / (x1 - x0 + 1) : 1), ...angleOf(data, w, h, c), ...shapeFacts() };
     }
   }
-  return { colours: [], lightness: round3(n ? lsum / n : 0.5), saturation: round3(n ? ssum / n : 0), shine: round3(n ? shine / n : 0), aspect: round3(x1 >= x0 ? (y1 - y0 + 1) / (x1 - x0 + 1) : 1), view: photoView(data, w, h, c), ...shapeFacts() };
+  return { colours: [], lightness: round3(n ? lsum / n : 0.5), saturation: round3(n ? ssum / n : 0), shine: round3(n ? shine / n : 0), aspect: round3(x1 >= x0 ? (y1 - y0 + 1) / (x1 - x0 + 1) : 1), ...angleOf(data, w, h, c), ...shapeFacts() };
 }
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
@@ -116,14 +116,41 @@ export function baseDepth(data: Buffer, w: number, h: number, c: number): number
   return Math.max(0, (mid - ends) / width);
 }
 
-function photoView(data: Buffer, w: number, h: number, c: number): PhotoView {
+/** (A8.5 review) The photo's angle, and whether code is sure of it. The base's bow is the only cue, and a round or
+ *  bulging product (a round bottle, a mug, a watch case: a compact outline that fills its box) bows at eye level too,
+ *  so for those a bow says nothing: the layout takes "eye" and the profile says "unknown". "top" (a flat lay) only for
+ *  a very deep bow on an open outline. Thresholds checked on the 12 test photos (round perfume 0.33, mug 0.32 at eye
+ *  level; sunglasses 0.32, candle 0.26 seen from a little above). */
+export const VIEW_BOW = { eye: 0.1, sureEye: 0.06, top: 0.5 } as const;
+export function angleOf(data: Buffer, w: number, h: number, c: number): { view: PhotoView; depth: number; viewSure: boolean } {
   const d = baseDepth(data, w, h, c);
-  // a round outline all the way down (a plate, a lid, a ring from above) is taken as from above: a floorless stage
-  // suits it even when it was a ball seen level, while a floor under a thing shot from above never does
-  let x0 = w, x1 = -1, y0 = h, y1 = -1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * c + 3] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  let x0 = w, x1 = -1, y0 = h, y1 = -1, area = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * c + 3] >= 128) { area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   const aspect = x1 >= x0 ? (y1 - y0 + 1) / (x1 - x0 + 1) : 1;
-  return d > 0.3 || (d > 0.2 && aspect <= 1.15) ? "top" : d > 0.09 ? "high" : "eye";
+  const fill = x1 >= x0 ? area / ((x1 - x0 + 1) * (y1 - y0 + 1)) : 0;
+  const bulging = fill >= 0.5 && aspect >= 0.6 && aspect <= 1.8;
+  const depth = round3(d);
+  if (d <= VIEW_BOW.eye) return { view: "eye", depth, viewSure: d <= VIEW_BOW.sureEye || !bulging };
+  if (bulging) return { view: "eye", depth, viewSure: false };
+  return d > VIEW_BOW.top ? { view: "top", depth, viewSure: true } : { view: "high", depth, viewSure: true };
+}
+
+/** (A8.5 review) How ragged a cut-out's outline is: its perimeter (alpha ≥ 128) against the perimeter of the same shape
+ *  smoothed (a blur of σ = 1 % of its size), minus 1. A clean bottle ≈ 0.01–0.03; a torn glass edge > 0.12. */
+export const ROUGH_GLASS = 0.12;
+export async function edgeRoughness(cutoutPng: Buffer): Promise<number> {
+  const { data, info } = await sharp(cutoutPng, { failOn: "error" }).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height;
+  const bin = Buffer.alloc(w * h);
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < w * h; i++) if (data[i] >= 128) { bin[i] = 255; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < x0) return 0;
+  const per = (b: Buffer) => { let p = 0; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (b[i] && (!b[i - 1] || !b[i + 1] || !b[i - w] || !b[i + w])) p++; } return p; };
+  const sig = Math.max(1, Math.max(x1 - x0, y1 - y0) * 0.01);
+  const sm = await sharp(bin, { raw: { width: w, height: h, channels: 1 } }).blur(sig).extractChannel(0).raw().toBuffer();
+  const sb = Buffer.alloc(w * h);
+  for (let i = 0; i < w * h; i++) sb[i] = sm[i] >= 128 ? 255 : 0;
+  return round3(Math.max(0, per(bin) / Math.max(1, per(sb)) - 1));
 }
 
 /* =====================================================================================
@@ -250,9 +277,14 @@ export async function drawLookSet(o: { family: LookFamily; variant: number; pale
       wall.push(`<g fill="${P.accent2}" fill-opacity="0.3" filter="url(#b20)">${g.join("")}</g>`);
       break;
     }
-    case "plinth": {
+    case "plinth":
+    case "cube": {
+      // (A8.5 review) a soft shaft of light falling from the key light's side onto the plinth (a gradient that fades at
+      // both ends, never a block with edges)
       wall.push(spot);
-      wall.push(`<rect x="${f1(W * 0.62)}" y="${f1(H * 0.08)}" width="${f1(W * 0.5)}" height="${f1(H * 0.8)}" fill="${P.light}" fill-opacity="0.35" filter="url(#b40)"/>`);
+      const sx = W * (v.light.x < 0.5 ? 0.18 : 0.82);
+      defs.push(`<linearGradient id="shaft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.light}" stop-opacity="0"/><stop offset="0.35" stop-color="${P.light}" stop-opacity="0.5"/><stop offset="1" stop-color="${P.light}" stop-opacity="0"/></linearGradient>`);
+      wall.push(`<g transform="rotate(${f1((v.light.x < 0.5 ? -1 : 1) * 16)} ${f1(sx)} 0)"><rect x="${f1(sx - W * 0.16)}" y="${f1(-H * 0.1)}" width="${f1(W * 0.32)}" height="${f1(geo.groundY + H * 0.12)}" fill="url(#shaft)" filter="url(#b80)"/></g>`);
       break;
     }
     case "blocks": {
@@ -300,11 +332,6 @@ export async function drawLookSet(o: { family: LookFamily; variant: number; pale
       for (let x = step / 2; x < W; x += step) g.push(`<line x1="${f1(x)}" y1="0" x2="${f1(x)}" y2="${f1(hz)}"/>`);
       for (let y = step / 2; y < hz; y += step) g.push(`<line x1="0" y1="${f1(y)}" x2="${W}" y2="${f1(y)}"/>`);
       wall.push(`<g stroke="${P.accent2}" stroke-opacity="0.18" stroke-width="${f1(Math.max(1, W * 0.0015))}">${g.join("")}</g>`, spot);
-      break;
-    }
-    case "cube": {
-      wall.push(spot);
-      wall.push(`<rect x="${f1(W * 0.68)}" y="${f1(H * 0.18)}" width="${f1(W * 0.08)}" height="${f1(H * 0.5)}" fill="${P.light}" fill-opacity="0.5" filter="url(#b20)"/>`);
       break;
     }
     case "graphite": {
@@ -383,21 +410,30 @@ export async function drawLookSet(o: { family: LookFamily; variant: number; pale
       }
     }
     if (v.floor === "pedestal") {
-      // a cylinder (dark sets) or a block (light sets) that the product stands on
-      const pw = clamp(Math.max(pb.w * 1.45, pb.h * 0.62), W * 0.42, W * 0.92);
-      const px0 = cx - pw / 2;
-      const topH = pw * 0.16, body = fy - geo.groundY + topH * 0.5;
-      const top = geo.groundY - topH * 0.5;
+      // (A8.5 review) a designed plinth under the product: sized to the product (not the frame), centred under it, a
+      // lit top face seen a little from above, a front face shaded away from the key light, a crisp front edge, and a
+      // soft shadow where it meets the floor. Dark sets: a round plinth (a cylinder), light sets: a block.
+      const pw = clamp(Math.max(pb.w * 1.3, pb.h * 0.5), W * 0.38, W * 0.78);
+      const pcx = clamp(cx, pw / 2 + W * 0.04, W - pw / 2 - W * 0.04);
+      const px0 = pcx - pw / 2;
+      const topH = pw * 0.12, frontTop = geo.groundY + topH * 0.4, body = Math.max(H * 0.04, fy - frontTop);
+      const keyLeft = v.light.x < 0.5;
+      floor.push(`<ellipse cx="${f1(pcx)}" cy="${f1(frontTop + body)}" rx="${f1(pw * 0.62)}" ry="${f1(H * 0.012)}" fill="#000" fill-opacity="${dark ? 0.6 : 0.22}" filter="url(#b20)"/>`);
       if (v.backdrop === "cube" || v.backdrop === "plinth") {
-        floor.push(`<rect x="${f1(px0)}" y="${f1(geo.groundY)}" width="${f1(pw)}" height="${f1(fy - geo.groundY + 2)}" fill="${P.light}"/>`);
-        floor.push(`<rect x="${f1(px0)}" y="${f1(geo.groundY)}" width="${f1(pw)}" height="${f1(fy - geo.groundY + 2)}" fill="url(#wall)" fill-opacity="0.35"/>`);
-        floor.push(`<rect x="${f1(px0 + pw * 0.7)}" y="${f1(geo.groundY)}" width="${f1(pw * 0.3)}" height="${f1(fy - geo.groundY + 2)}" fill="#000" fill-opacity="0.07"/>`);
-        floor.push(`<rect x="${f1(px0)}" y="${f1(geo.groundY - 1)}" width="${f1(pw)}" height="${f1(Math.max(2, H * 0.002))}" fill="#fff" fill-opacity="0.9"/>`);
+        defs.push(`<linearGradient id="pfront" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${keyLeft ? P.light : P.floor[0]}"/><stop offset="0.55" stop-color="${P.floor[1]}"/><stop offset="1" stop-color="${keyLeft ? P.floor[0] : P.light}"/></linearGradient>`);
+        defs.push(`<linearGradient id="pdown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.12"/></linearGradient>`);
+        defs.push(`<linearGradient id="ptop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.floor[1]}"/><stop offset="1" stop-color="${P.light}"/></linearGradient>`);
+        const inset = pw * 0.035;
+        floor.push(`<rect x="${f1(px0)}" y="${f1(frontTop)}" width="${f1(pw)}" height="${f1(body)}" fill="url(#pfront)"/>`);
+        floor.push(`<rect x="${f1(px0)}" y="${f1(frontTop)}" width="${f1(pw)}" height="${f1(body)}" fill="url(#pdown)"/>`);
+        floor.push(`<path d="M${f1(px0 + inset)} ${f1(frontTop - topH)} L${f1(px0 + pw - inset)} ${f1(frontTop - topH)} L${f1(px0 + pw)} ${f1(frontTop)} L${f1(px0)} ${f1(frontTop)} Z" fill="url(#ptop)"/>`);
+        floor.push(`<rect x="${f1(px0)}" y="${f1(frontTop - 1)}" width="${f1(pw)}" height="${f1(Math.max(2, H * 0.0018))}" fill="#ffffff" fill-opacity="0.85"/>`);
       } else {
         defs.push(`<linearGradient id="ped" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${dark ? "#050505" : P.floor[0]}"/><stop offset="0.35" stop-color="${dark ? "#17140f" : P.floor[1]}"/><stop offset="0.75" stop-color="${dark ? "#2b251c" : P.light}"/><stop offset="0.9" stop-color="${P.accent}" stop-opacity="${dark ? 0.55 : 0.4}"/><stop offset="1" stop-color="${dark ? "#0b0a08" : P.floor[0]}"/></linearGradient>`);
         defs.push(`<radialGradient id="pedtop" cx="0.6" cy="0.45" r="0.7"><stop offset="0" stop-color="${dark ? "#3a3226" : P.light}"/><stop offset="1" stop-color="${dark ? "#0e0c09" : P.floor[0]}"/></radialGradient>`);
-        floor.push(`<path d="M${f1(px0)} ${f1(top + topH / 2)} L${f1(px0)} ${f1(top + topH / 2 + body)} A${f1(pw / 2)} ${f1(topH / 2)} 0 0 0 ${f1(px0 + pw)} ${f1(top + topH / 2 + body)} L${f1(px0 + pw)} ${f1(top + topH / 2)} Z" fill="url(#ped)"/>`);
-        floor.push(`<ellipse cx="${f1(cx)}" cy="${f1(top + topH / 2)}" rx="${f1(pw / 2)}" ry="${f1(topH / 2)}" fill="url(#pedtop)" stroke="${P.accent}" stroke-opacity="${dark ? 0.6 : 0.35}" stroke-width="${f1(Math.max(1.5, W * 0.002))}"/>`);
+        const top = frontTop - topH / 2;
+        floor.push(`<path d="M${f1(px0)} ${f1(top)} L${f1(px0)} ${f1(top + body)} A${f1(pw / 2)} ${f1(topH / 2)} 0 0 0 ${f1(px0 + pw)} ${f1(top + body)} L${f1(px0 + pw)} ${f1(top)} Z" fill="url(#ped)"/>`);
+        floor.push(`<ellipse cx="${f1(pcx)}" cy="${f1(top)}" rx="${f1(pw / 2)}" ry="${f1(topH / 2)}" fill="url(#pedtop)" stroke="${P.accent}" stroke-opacity="${dark ? 0.6 : 0.35}" stroke-width="${f1(Math.max(1.5, W * 0.002))}"/>`);
       }
     }
     floorSvg = `${svgOpen(W, H)}<defs>${defs.join("")}</defs>${floor.join("")}</svg>`;
@@ -545,8 +581,11 @@ export async function composeLook(o: {
   return { jpeg, width: W, height: H, product: placed, reference, exact, overlays: { boxes: [], minContrast: null }, layers: { back, front, haze: set.haze, horizon }, gain, stage: Math.round(stage * 1000) / 1000 };
 }
 
-/** A look's set alone (no product): a brand card's background in the look (the words go over it). */
-export async function composeLookCard(o: { family: LookFamily; variant: number; palette: Palette; width: number; height: number; seed: number; panel: Box; rig?: Rig | null }): Promise<Composed> {
+/** A look's set alone (no product): a brand card's background in the look (the words go over it). (A8.5 fix 1) With a
+ *  `card` design the card is designed per look (rules/looks.ts CARD_DESIGN): a frame, an arch, a band, a colour block,
+ *  a soft disc, two rules, a tape strip or a ring behind the words' panel, in the look's own colours; shapes only,
+ *  never a product. */
+export async function composeLookCard(o: { family: LookFamily; variant: number; palette: Palette; width: number; height: number; seed: number; panel: Box; rig?: Rig | null; card?: CardDesign | null }): Promise<Composed> {
   const { width: W, height: H } = o;
   // a floorless set: the floor's line would cut through the words
   const fam = LOOKS[o.family];
@@ -555,8 +594,71 @@ export async function composeLookCard(o: { family: LookFamily; variant: number; 
   const geo: LookGeometry = { product: o.panel, groundY: o.panel.y + o.panel.h, horizon: Math.round(o.panel.y + o.panel.h + H * 0.08) };
   const set = await drawLookSet({ family: o.family, variant, palette: o.palette, width: W, height: H, geo, seed: o.seed, rig: o.rig ?? null });
   const layers: OverlayOptions[] = [...(set.haze ? [{ input: set.haze }] : []), ...(set.floor ? [{ input: set.floor }] : [])];
+  if (o.card && o.card.shape !== "none") layers.push({ input: Buffer.from(cardShape(o.card, o.palette, W, H, o.panel, LOOKS[o.family].tone === "dark")), left: 0, top: 0 });
   const jpeg = await sharp(set.wall).composite(layers).removeAlpha().jpeg(ENCODE).toBuffer();
   return { jpeg, width: W, height: H, product: null, reference: null, exact: true, overlays: { boxes: [], minContrast: null } };
+}
+
+/** (A8.5 fix 1) The card's shape behind its words (SVG, full frame). The words' panel is `p`; inks are measured on the
+ *  result by the caller (readableInk), so a shape never costs readability. */
+export function cardShape(card: CardDesign, P: Palette, W: number, H: number, p: Box, dark: boolean): string {
+  const S = Math.min(W, H);
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  const sw = Math.max(2, S * 0.0035);
+  const g: string[] = [];
+  switch (card.shape) {
+    case "frame": {
+      // a thin double frame in the look's metal, inset, with a short gap at the top for the brand's line
+      const fx = p.x + p.w * 0.04, fy = p.y + p.h * 0.02, fw = p.w * 0.92, fh = p.h * 0.96;
+      g.push(`<rect x="${f1(fx)}" y="${f1(fy)}" width="${f1(fw)}" height="${f1(fh)}" fill="none" stroke="${P.accent}" stroke-opacity="0.75" stroke-width="${f1(sw)}"/>`);
+      g.push(`<rect x="${f1(fx + S * 0.018)}" y="${f1(fy + S * 0.018)}" width="${f1(fw - S * 0.036)}" height="${f1(fh - S * 0.036)}" fill="none" stroke="${P.accent}" stroke-opacity="0.4" stroke-width="${f1(sw * 0.6)}"/>`);
+      break;
+    }
+    case "arch": {
+      const aw = p.w * 0.82, ah = p.h * 0.98, ax = cx - aw / 2, ay = p.y + p.h * 0.01;
+      g.push(`<path d="M${f1(ax)} ${f1(ay + ah)} L${f1(ax)} ${f1(ay + aw / 2)} A${f1(aw / 2)} ${f1(aw / 2)} 0 0 1 ${f1(ax + aw)} ${f1(ay + aw / 2)} L${f1(ax + aw)} ${f1(ay + ah)} Z" fill="${P.light}" fill-opacity="${dark ? 0.1 : 0.55}"/>`);
+      g.push(`<path d="M${f1(ax)} ${f1(ay + ah)} L${f1(ax)} ${f1(ay + aw / 2)} A${f1(aw / 2)} ${f1(aw / 2)} 0 0 1 ${f1(ax + aw)} ${f1(ay + aw / 2)} L${f1(ax + aw)} ${f1(ay + ah)}" fill="none" stroke="${P.accent}" stroke-opacity="0.5" stroke-width="${f1(sw)}"/>`);
+      break;
+    }
+    case "band": {
+      // a soft band of light across the words, with an accent bar on the left
+      g.push(`<rect x="0" y="${f1(cy - p.h * 0.3)}" width="${W}" height="${f1(p.h * 0.6)}" fill="${P.light}" fill-opacity="${dark ? 0.08 : 0.45}"/>`);
+      // thin accent rules along the band's edges (the renderer centres the words, so no side bar)
+      g.push(`<rect x="0" y="${f1(cy - p.h * 0.3)}" width="${W}" height="${f1(Math.max(2, S * 0.004))}" fill="${P.accent}" fill-opacity="0.85"/>`);
+      g.push(`<rect x="0" y="${f1(cy + p.h * 0.3 - Math.max(2, S * 0.004))}" width="${W}" height="${f1(Math.max(2, S * 0.004))}" fill="${P.accent}" fill-opacity="0.85"/>`);
+      break;
+    }
+    case "block": {
+      // a bold colour block offset behind the words, and a second smaller one
+      g.push(`<rect x="${f1(p.x - W * 0.02)}" y="${f1(cy - p.h * 0.34)}" width="${f1(p.w * 0.86)}" height="${f1(p.h * 0.62)}" fill="${P.accent}" transform="rotate(-3 ${f1(cx)} ${f1(cy)})"/>`);
+      g.push(`<rect x="${f1(p.x + p.w * 0.62)}" y="${f1(cy + p.h * 0.2)}" width="${f1(p.w * 0.34)}" height="${f1(p.h * 0.18)}" fill="${P.accent2}" transform="rotate(4 ${f1(cx)} ${f1(cy)})"/>`);
+      break;
+    }
+    case "disc": {
+      g.push(`<defs><radialGradient id="cd" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${P.accent}" stop-opacity="${dark ? 0.32 : 0.4}"/><stop offset="0.7" stop-color="${P.accent}" stop-opacity="${dark ? 0.16 : 0.2}"/><stop offset="1" stop-color="${P.accent}" stop-opacity="0"/></radialGradient></defs>`);
+      g.push(`<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(Math.max(p.w, p.h) * 0.52)}" fill="url(#cd)"/>`);
+      break;
+    }
+    case "lines": {
+      // the renderer centres a card's words: centred rules
+      const x0 = p.x + p.w * 0.3, x1 = p.x + p.w * 0.7;
+      g.push(`<rect x="${f1(x0)}" y="${f1(cy - p.h * 0.3)}" width="${f1(x1 - x0)}" height="${f1(sw)}" fill="${P.ink}" fill-opacity="0.8"/>`);
+      g.push(`<rect x="${f1(cx - (x1 - x0) * 0.2)}" y="${f1(cy + p.h * 0.3)}" width="${f1((x1 - x0) * 0.4)}" height="${f1(sw)}" fill="${P.accent}"/>`);
+      break;
+    }
+    case "tape": {
+      g.push(`<rect x="${f1(-W * 0.1)}" y="${f1(cy - p.h * 0.17)}" width="${f1(W * 1.2)}" height="${f1(p.h * 0.34)}" fill="${P.accent}" fill-opacity="0.9" transform="rotate(-6 ${f1(cx)} ${f1(cy)})"/>`);
+      g.push(`<rect x="${f1(-W * 0.1)}" y="${f1(cy + p.h * 0.24)}" width="${f1(W * 1.2)}" height="${f1(S * 0.01)}" fill="${P.accent2}" transform="rotate(-6 ${f1(cx)} ${f1(cy)})"/>`);
+      break;
+    }
+    case "ring": {
+      const r = Math.min(p.w, p.h) * 0.5;
+      g.push(`<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r)}" fill="none" stroke="${P.accent}" stroke-opacity="0.8" stroke-width="${f1(sw * 1.4)}"/>`);
+      g.push(`<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r * 0.93)}" fill="none" stroke="${P.light}" stroke-opacity="0.35" stroke-width="${f1(sw * 0.7)}"/>`);
+      break;
+    }
+  }
+  return `${svgOpen(W, H)}${g.join("")}</svg>`;
 }
 
 export async function rawRgba(png: Buffer): Promise<Raw> {

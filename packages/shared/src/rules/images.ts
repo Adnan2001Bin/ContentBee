@@ -250,6 +250,31 @@ export function fitInBox(w: number, h: number, box: Box, maxScale = 3): Box {
   return { x: box.x + Math.round((box.w - fw) / 2), y: box.y + box.h - fh, w: fw, h: fh };
 }
 
+/** (A8.5 review) The full-bleed placement of a product photo that is shown whole (its cut-out refused): the photo as
+ *  large as fills the plate (cover), unless that would cut the product's box (px in the photo; null = the whole photo)
+ *  or push it out of `zone` (px on the plate): then just large enough that the product's box fits the zone. Centred on
+ *  the zone's middle, clamped so the photo covers the plate where it can. Returns the photo's box on the plate; where
+ *  it doesn't cover the plate, the caller fills with the photo's own blurred extension. Pure. */
+export function bleedPlace(photo: { width: number; height: number }, product: Box | null, plate: { width: number; height: number }, zone: Box): Box {
+  const pb = product ?? { x: 0, y: 0, w: photo.width, h: photo.height };
+  const cover = Math.max(plate.width / photo.width, plate.height / photo.height);
+  const fit = Math.min(zone.w / pb.w, zone.h / pb.h);
+  const s = Math.min(cover, fit);
+  const w = Math.round(photo.width * s), h = Math.round(photo.height * s);
+  // the product's centre on the zone's centre, then the photo pulled back over the plate's edges where it is larger
+  let x = Math.round(zone.x + zone.w / 2 - (pb.x + pb.w / 2) * s);
+  let y = Math.round(zone.y + zone.h / 2 - (pb.y + pb.h / 2) * s);
+  const clampAxis = (v: number, size: number, frame: number, lo: number, hi: number) => (size >= frame ? Math.min(0, Math.max(frame - size, v)) : Math.max(lo, Math.min(hi, v)));
+  // keep the product's box inside the zone while covering
+  const pxLo = zone.x - pb.x * s, pxHi = zone.x + zone.w - (pb.x + pb.w) * s;
+  const pyLo = zone.y - pb.y * s, pyHi = zone.y + zone.h - (pb.y + pb.h) * s;
+  x = Math.round(clampAxis(x, w, plate.width, Math.min(pxLo, pxHi), Math.max(pxLo, pxHi)));
+  y = Math.round(clampAxis(y, h, plate.height, Math.min(pyLo, pyHi), Math.max(pyLo, pyHi)));
+  x = Math.round(Math.max(Math.min(pxLo, pxHi), Math.min(Math.max(pxLo, pxHi), x)));
+  y = Math.round(Math.max(Math.min(pyLo, pyHi), Math.min(Math.max(pyLo, pyHi), y)));
+  return { x, y, w, h };
+}
+
 /* ---------- scenes ---------- */
 
 export type SceneMood = "calm" | "warm" | "fresh" | "bold";

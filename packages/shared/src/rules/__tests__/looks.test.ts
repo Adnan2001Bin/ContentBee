@@ -45,7 +45,9 @@ describe("looks: any product, from its own properties", () => {
     expect(materialsOf(PRODUCTS.amberPerfume.facts, PRODUCTS.amberPerfume.words, en)).toEqual(expect.arrayContaining(["glossy", "transparent"]));
     expect(materialsOf(PRODUCTS.honeyJar.facts, PRODUCTS.honeyJar.words, en)).toEqual(expect.arrayContaining(["food", "transparent"]));
     expect(materialsOf(PRODUCTS.bikePart.facts, PRODUCTS.bikePart.words, en)).toContain("metal");
-    expect(materialsOf(PRODUCTS.houseplant.facts, "", {})).toContain("organic");
+    // (A8.5 fix 1) fabric and organic need words: green pixels alone are not a plant
+    expect(materialsOf(PRODUCTS.houseplant.facts, "", {})).not.toContain("organic");
+    expect(materialsOf(PRODUCTS.houseplant.facts, PRODUCTS.houseplant.words, en)).toContain("organic");
     // whole words only
     expect(materialsOf(null, "goldfish bowl", en)).not.toContain("metal");
   });
@@ -125,7 +127,9 @@ describe("looks: deterministic, rotating", () => {
   it("price tier from the shop's range", () => {
     expect(priceTier(90, [10, 20, 30, 90])).toBe("high");
     expect(priceTier(10, [10, 20, 30, 90])).toBe("low");
-    expect(priceTier(10, [10])).toBe("mid");
+    // (A8.5 fix 1) too few prices (or none) to tell: unknown, not "mid"
+    expect(priceTier(10, [10])).toBe("unknown");
+    expect(priceTier(null, [10, 20, 30])).toBe("unknown");
   });
 });
 

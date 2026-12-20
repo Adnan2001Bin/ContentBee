@@ -749,6 +749,8 @@ export const VideoOutputSchema = z.object({
   label: z.string(),
   track: z.string().nullable(),
   kind: z.enum(["scene", "framed", "card"]),
+  /** (A8.5 fix 1) How the products show (the gate line and label follow it). */
+  designs: z.array(z.enum(["studio", "flat_lay", "lifestyle", "closeup", "full_photo"])).optional(),
   renderMs: z.number(),
   at: z.string(),
   vtt: z.string(),

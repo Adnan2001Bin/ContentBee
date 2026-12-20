@@ -136,7 +136,10 @@ describe("what a product's pixels say (any product)", () => {
     const top = await svg(200, 200, `<circle cx="100" cy="100" r="80" fill="#888"/>`);
     expect((await productFacts(eye)).view).toBe("eye");
     expect((await productFacts(high)).view).toBe("high");
-    expect((await productFacts(top)).view).toBe("top");
+    // (A8.5 fix 1) a round, full shape (a watch face, a plate) is no proof of a top view: eye level, not sure
+    const round = await productFacts(top);
+    expect(round.view).toBe("eye");
+    expect(round.viewSure).toBe(false);
     const { a, w, h } = await alphaOf(eye);
     const rgba = Buffer.alloc(w * h * 4);
     for (let i = 0; i < w * h; i++) rgba[i * 4 + 3] = a[i];

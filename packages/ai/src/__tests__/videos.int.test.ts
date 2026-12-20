@@ -75,7 +75,12 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     for (const s of board.scenes) expect(s.text).not.toMatch(/\$|\d+[.,]\d\d/);
     const out = await makePostVideo(w.rt, w.ref, w.post.id);
     expect(out).toMatchObject({ kind: "scene", renderer: "fake", fallback: null, width: 360, height: 640, seconds: 15, track: null });
-    expect(out.label).toMatch(/cut out and placed on backgrounds/);
+    // (A8.5 fix 1) the shared still system: a presentation per plate, said on the label and saved with the look
+    expect(out.designs?.length).toBeGreaterThan(0);
+    expect(out.look!.presentation).toMatchObject({ type: expect.any(String), why: expect.any(Array) });
+    expect(out.look!.qa).toMatchObject({ tries: expect.any(Number) });
+    if (out.designs!.some((d) => d === "studio" || d === "lifestyle" || d === "flat_lay")) expect(out.label).toMatch(/cut out and (placed|laid)/);
+    else expect(out.label).toMatch(/your own product photo|whole product photo/i);
     expect(out.label).toMatch(/No music/);
     expect(out.vtt).toMatch(/^WEBVTT/);
     expect(out.checks.map((c) => [c.platform, c.ok])).toEqual([["facebook", true], ["instagram", true]]);
@@ -146,7 +151,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     const { gateFor } = await import("@contentbee/shared/rules/posts");
     const { registry } = await import("@contentbee/shared/platforms/registry");
     const gate = gateFor({ platforms: ["instagram"], captions: { en: "Rose" }, media: [{ id: worse.mediaId, src: "", name: "v" }], video: worse }, { manifest: (p) => registry.manifest(p), product: { price: 54 } as never, workspace: { region: { currency: "USD", locale: "en-US" }, brand: { banned: [], tone: "", hashtags: [] } } as never });
-    expect(gate[0].checks.find((c) => c.label === "Product photo is unchanged")).toMatchObject({ status: "fail" });
+    expect(gate[0].checks.find((c) => c.label === "Same product as your photo" || c.label === "Your own photo")).toMatchObject({ status: "fail" });
     expect(gate[0].checks.some((c) => c.label.startsWith("Fits Instagram") && c.status === "pass")).toBe(true);
   });
 
