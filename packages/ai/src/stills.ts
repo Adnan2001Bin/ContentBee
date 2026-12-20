@@ -345,6 +345,8 @@ export async function designStill(i: StillInput): Promise<StillResult> {
   };
   const runAll = async (canSwitch: boolean) => {
   for (const ratio of i.ratios) {
+    // (CI e2e) let the process answer other work between formats (the pixel loops are synchronous)
+    await new Promise<void>((r) => setImmediate(r));
     const { width, height } = renderSize(ratio, long);
     let p = params;
     let s = set as StillSet | null;

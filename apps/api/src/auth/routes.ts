@@ -31,7 +31,10 @@ const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const ipEmailKey = (req: FastifyRequest) => `${req.ip}|${(str((req.body as Body)?.email) ?? "").trim().toLowerCase()}`;
 const STRICT = { max: 10, timeWindow: "10 minutes", keyGenerator: ipEmailKey };
 
-export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOrigin: string }) {
+export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOrigin: string; strictMax?: number }) {
+  // (CI e2e) the browser suite signs the same seed accounts in many times from one IP: its own server may raise the
+  // sign-in/sign-up limit (buildApp refuses that in production)
+  const STRICT_ = opts.strictMax ? { ...STRICT, max: opts.strictMax } : STRICT;
   const forward = async (req: FastifyRequest, reply: FastifyReply, body?: Body) => {
     // Build the URL from our own origin, never from the Host header.
     const url = new URL(req.url, opts.appOrigin);
@@ -71,7 +74,7 @@ export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOr
     if (problem) throw new HttpError("invalid", problem, { password: problem });
   };
 
-  app.post("/v1/auth/sign-up/email", { config: { rateLimit: STRICT } }, async (req, reply) => {
+  app.post("/v1/auth/sign-up/email", { config: { rateLimit: STRICT_ } }, async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const name = str(b.name)?.trim() || (str(b.email) ?? "").split("@")[0];
     const email = (str(b.email) ?? "").trim().toLowerCase();
@@ -81,18 +84,18 @@ export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOr
     return signUpHints.run(hints, () => forward(req, reply, { name, email, password: b.password, ...(b.callbackURL ? { callbackURL: b.callbackURL } : {}) }));
   });
 
-  app.post("/v1/auth/sign-in/email", { config: { rateLimit: STRICT } }, async (req, reply) => {
+  app.post("/v1/auth/sign-in/email", { config: { rateLimit: STRICT_ } }, async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     return forward(req, reply, { email: (str(b.email) ?? "").trim().toLowerCase(), password: str(b.password) ?? "", rememberMe: true });
   });
 
-  app.post("/v1/auth/request-password-reset", { config: { rateLimit: STRICT } }, async (req, reply) => {
+  app.post("/v1/auth/request-password-reset", { config: { rateLimit: STRICT_ } }, async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     // Always "sent", whether or not the email has an account (no account enumeration).
     return forward(req, reply, { email: (str(b.email) ?? "").trim().toLowerCase(), redirectTo: safeRedirect(str(b.redirectTo), "/reset-password") });
   });
 
-  app.post("/v1/auth/reset-password", { config: { rateLimit: { ...STRICT, keyGenerator: (req: FastifyRequest) => req.ip } } }, async (req, reply) => {
+  app.post("/v1/auth/reset-password", { config: { rateLimit: { ...STRICT_, keyGenerator: (req: FastifyRequest) => req.ip } } }, async (req, reply) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     checkPassword(b.newPassword, {});
     return forward(req, reply, { newPassword: b.newPassword, token: str(b.token) ?? "" });

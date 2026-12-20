@@ -1,6 +1,7 @@
 "use client";
 /* Settings (wireframe 18): Workspace, Team & roles, Telegram, Notifications, Region & languages, Audit log,
    Danger zone. Changes save as you go; only the owner can change them (lib/roles.ts). */
+import { useHydrated } from "@/lib/use-hydrated";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brain, Check, CloudCheck, Download, Loader2, Lock, Trash2, Unplug, UserCog } from "lucide-react";
 import { cn } from "cn";
@@ -63,6 +64,8 @@ export function SettingsPage() {
   const members = useMembers();
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings.get });
   const locked = !useCan("manage");
+  // (CI e2e) the role comes from the client's session: the "only the owner" note renders after hydration
+  const hydrated = useHydrated();
   const [save, setSave] = useState<SaveState>("idle");
   const track = <T,>(p: Promise<T>) => {
     setSave("saving");
@@ -95,7 +98,7 @@ export function SettingsPage() {
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-4">
-          {locked && ws.data && (
+          {hydrated && locked && ws.data && (
             <Alert tone="info" icon={<Lock />}>Only the owner can change settings. You can look around.</Alert>
           )}
           {!ready ? (

@@ -71,12 +71,16 @@ async function main() {
   // (A7) Images: the fake cut-out (a mask from the photo's border colour) and the scene library, in the test RustFS.
   const ai = fakeAi({ db: db.db, clock, caps: aiCaps, events: liveEvents, notifier: bot, store, fetchPage: async (url) => ({ url, title: "Our shop", description: "", text: "Handmade clothes from local makers.\nFree delivery in town\nGift wrapping" }) });
   ai.memQueue.onAdd = (ref) => void runJob(ai, ref, { final: true }).catch(() => {});
+  // (CI e2e) images render at a smaller size here (the designer's pixel work shares this process with the API)
+  if (ai.images) ai.images.renderLong = Number(process.env.E2E_IMAGE_LONG ?? 800);
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
-    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps },
+    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps,
+      // (CI e2e) every test signs a seed account in from the same IP: the 10-per-10-minutes limit would trip mid-suite
+      authLimitMax: Number(process.env.E2E_AUTH_LIMIT_MAX ?? 1000), globalLimitMax: Number(process.env.E2E_GLOBAL_LIMIT_MAX ?? 6000) },
   });
   // AI budget control for the cap tests: set the caps in dollars (restore with the defaults).
   app.post("/v1/test/ai/caps", async (req) => {
@@ -94,6 +98,17 @@ async function main() {
     const c = (req.body as { category?: string | null }).category;
     const base = fakeHandlers()["photo.read"]!;
     ai.fake.on("photo.read", c == null ? base : (r) => ({ ...(base(r) as object), category: c }));
+    return { ok: true };
+  });
+  // (CI e2e) Every test starts from the defaults (the helpers' logIn calls this): a test that times out before its own
+  // `finally` (a cap, a delay, a queued failure) can't leak its setting into the tests after it.
+  app.post("/v1/test/reset", async () => {
+    Object.assign(aiCaps, TEST_CAPS);
+    ai.fake.delayMs = 0;
+    ai.fake.clearFailures();
+    ai.fake.on("photo.read", fakeHandlers()["photo.read"]!);
+    mockControls.failNext.length = 0;
+    resetChatLimits();
     return { ok: true };
   });
   // Every AI call waits this long (the loading-state tests; 0 restores instant answers).

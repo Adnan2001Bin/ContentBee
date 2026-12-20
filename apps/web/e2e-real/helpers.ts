@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import { expect, type Cookie, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Cookie, type Page } from "@playwright/test";
 
 /* Seeded demo people (packages/db/src/seed/demo.ts): they sign in with the seed password. */
 export const SEED_PASSWORD = "fashion-store-demo";
@@ -12,7 +12,16 @@ export const uniqueEmail = (tag: string) => `${tag}-${Date.now().toString(36)}${
  *  (10 per 10 minutes per address and IP). A saved session is reused while the server still accepts it. */
 const sessions = new Map<string, Cookie[]>();
 
+/** (CI e2e) The e2e API's test settings back to their defaults (AI caps, delay, queued AI or platform failures, the
+ *  photo reading, Telegram chat limits): a test that timed out before its own `finally` leaks nothing. Called by
+ *  logIn and after each test of the specs that change them. */
+export async function resetTestKnobs(request: APIRequestContext, baseURL = "http://localhost:3200") {
+  const res = await request.post(`${baseURL}/v1/test/reset`, { headers: { "x-cb-csrf": "1", origin: baseURL }, timeout: 15_000 });
+  expect(res.ok(), `test reset: ${res.status()}`).toBe(true);
+}
+
 export async function logIn(page: Page, who: { email: string }, password = SEED_PASSWORD) {
+  await resetTestKnobs(page.request);
   const saved = sessions.get(who.email);
   if (saved && password === SEED_PASSWORD) {
     await page.context().addCookies(saved);

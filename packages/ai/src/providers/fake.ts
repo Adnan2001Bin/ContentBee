@@ -37,6 +37,12 @@ export class FakeLlm implements LlmProvider {
     return this;
   }
 
+  /** Drops the failures still queued (a test that stopped early leaves none behind for the next one). */
+  clearFailures(): this {
+    this.failures.length = 0;
+    return this;
+  }
+
   on(task: AiTask, handler: FakeHandler): this {
     this.handlers[task] = handler;
     return this;

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { OWNER, logIn } from "./helpers";
+import { OWNER, logIn, resetTestKnobs } from "./helpers";
+
+test.afterEach(async ({ request }) => resetTestKnobs(request));
 
 /* B6 on the real API: moving a post is saved (not into the past), and "Generate next week" makes real idea posts.
    A5: the strategy agent (the e2e server's FakeLlm) plans them, each with a "why"; when the AI fails the simple plan

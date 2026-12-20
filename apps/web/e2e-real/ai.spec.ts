@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { EDITOR, logIn, solidPng, uniqueEmail } from "./helpers";
+import { EDITOR, logIn, resetTestKnobs, solidPng, uniqueEmail } from "./helpers";
+
+test.afterEach(async ({ request }) => resetTestKnobs(request));
 
 /* A1 on the real API with the e2e server's FakeLlm (never a paid model): a product photo is read by the AI, a reached
    AI budget answers in plain words and the rest keeps working, and onboarding reads the business's own website as a

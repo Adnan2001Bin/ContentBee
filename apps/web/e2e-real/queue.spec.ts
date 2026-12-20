@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OWNER, logIn } from "./helpers";
+import { OWNER, logIn, resetTestKnobs } from "./helpers";
+
+test.afterEach(async ({ request }) => resetTestKnobs(request));
 
 /* B7 on the real API: the worker publishes through the mock platform plug-in and the queue page follows it live (event
    stream + refresh while publishing). Publish now; a failure → Retry → fails again → Smaller image → live; a post on

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OWNER, firstImageSettled, logIn, postIds } from "./helpers";
+import { OWNER, firstImageSettled, logIn, postIds, resetTestKnobs } from "./helpers";
+
+test.afterEach(async ({ request }) => resetTestKnobs(request));
 
 /* A2 on the real API with the e2e server's FakeLlm (never a paid model): "Write with AI" writes an idea post for
    every platform in two caption languages (one in a non-Latin script), with options to swap and prices only from the
@@ -119,13 +121,15 @@ test("under the AI budget: a rewrite chip uses the simple version and says so, w
   expect((await testPost(page, "/v1/test/ai/caps", { dailyUsd: 0.000001 })).ok()).toBe(true);
   try {
     await page.getByRole("group", { name: "Rewrite with AI" }).getByRole("button", { name: /Shorter/ }).click();
-    await expect(page.getByText("Simple version (shorter): today's AI budget is used up (it resets tomorrow).")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Simple version (shorter): today's AI budget is used up (it resets tomorrow).")).toBeVisible({ timeout: 40_000 });
     await expect(page.getByText(/AI rewrote it/)).toHaveCount(0);
     // Write it under the day's cap (after saving the change): the editor names today's budget, not the month's.
     await page.getByRole("button", { name: "Save" }).first().click();
     await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Write with AI" }).click();
-    await expect(page.getByText(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/).first()).toBeVisible({ timeout: 30_000 });
+    // (CI e2e) a small runner is slower: the write and its first image share the API's process
+    await expect(page.getByText(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/).first()).toBeVisible({ timeout: 60_000 });
+    await firstImageSettled(page, ids["Last chance: summer prices"]);
     await expect(page.getByText(/This month's AI budget/)).toHaveCount(0);
     // A3 fix: the simple version fills every caption language (not only the default one), with hashtags.
     await page.getByRole("tablist", { name: "Caption language" }).getByRole("tab", { name: /Español/ }).click();

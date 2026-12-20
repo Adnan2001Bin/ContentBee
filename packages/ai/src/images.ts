@@ -51,6 +51,9 @@ export type ImageEngine = {
   analysis?: ProductAnalysisProvider | null;
   /** (A7.5) From env PRODUCT_ANALYSIS: "vision" makes the runtime attach the LLM's vision analysis (createAiWith). */
   analysisMode?: "code" | "vision";
+  /** (CI e2e) The render's long side (default 1440): the browser-test server renders smaller, so the designer's pixel
+   *  work doesn't hold up the API it shares a process with on a small CI runner. */
+  renderLong?: number;
 };
 
 /** The engine from config. Paid services are refused under NODE_ENV=test unless AI_LIVE=1 (no test calls a paid API). */
@@ -460,6 +463,7 @@ export async function makePostImage(rt: ImageRuntime, ref: CallRef, postId: stri
       analysis: rt.images.analysis && rt.images.analysis.name !== "code" ? { provider: rt.images.analysis, ref } : null,
       photoId: l.photo?.id ?? null,
       maskId: cutout?.mediaId ?? null,
+      ...(rt.images.renderLong ? { long: rt.images.renderLong } : {}),
     });
     // (A7.5 browser test) the designer says why it showed the whole photo (a poor cut-out, a failed check); a chosen
     // full photo or close-up is a design, not a fallback (never "the product check didn't pass" when none failed)
