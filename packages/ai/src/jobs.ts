@@ -21,6 +21,8 @@ import { researchJob } from "./research-run";
 import { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
 import { fillRun, planWeekRun, proposeRun } from "./plan-run";
 import { autoPlanOne } from "./auto-plan";
+import { learnRun } from "./learn-run";
+import { LEARN_PROMPT_VERSION } from "./prompts/learning";
 import type { CampaignInput } from "@contentbee/shared/rules/posts";
 import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
@@ -29,7 +31,7 @@ import { ImageError, makePostImage } from "./images";
 import { infoOf, makePostVideo, planVideo, saveProgress, saveWaiting, setRenderState, VideoError } from "./videos";
 import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render";
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render" | "learn.rebuild";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -193,6 +195,12 @@ const HANDLERS: Record<AiJobKind, Handler> = {
     const out = await planWeekRun({ db: rt.db, now: () => rt.clock.now(), rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, auto: run.memberId === null }, date, progress);
     if (out.count) await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
     return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: STRATEGY_PROMPT_VERSION };
+  },
+  // A9: the learning loop (lessons from edits and rejections, the insights' explanations); code's rules stand in when
+  // the AI can't (still a finished job).
+  "learn.rebuild": async (rt, run, progress) => {
+    const out = await learnRun({ db: rt.db, now: () => rt.clock.now(), rt }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
+    return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: LEARN_PROMPT_VERSION };
   },
   // A5: a new campaign's proposal (nothing saved) or "Fill empty slots" of a saved one.
   "plan.campaign": async (rt, run, progress) => {

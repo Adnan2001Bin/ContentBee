@@ -6,7 +6,7 @@
    (A8 fix) AI jobs hold a lease too: a stalled one is taken over by its retry; the AI sweep (every minute) fails the
    ones no retry took over, so nothing waits forever. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, createImageEngine, createVideoEngine, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -110,6 +110,10 @@ export function startWorker(config: Config): WorkerHandle {
           if ("off" in weekly.research) log.debug("weekly research and plan: autorun off (AI_RESEARCH_AUTORUN)");
           else if (weekly.research.error) log.error({ err: weekly.research.error }, "weekly research failed");
           else log.info({ ...weekly.research }, ai ? "weekly research" : "weekly research (simple)");
+          // A9: the learning loop for workspaces with new edits and rejections or unexplained insights (with the AI on,
+          // only with AI_RESEARCH_AUTORUN; code's rules otherwise)
+          const learned = await learnSweep({ db: app.db, systemDb: system.db, clock, rt: ai, autorun: config.ai.researchAutorun }).catch((err: unknown) => (log.error({ err }, "learning sweep failed"), null));
+          if (learned && !learned.off && learned.started) log.info({ ...learned }, "learning sweep");
           if ("error" in weekly.plans) log.error({ err: weekly.plans.error }, "automatic weekly plan sweep failed");
           else if (Array.isArray(weekly.plans))
             for (const r of weekly.plans) {

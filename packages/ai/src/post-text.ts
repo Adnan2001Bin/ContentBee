@@ -15,7 +15,7 @@ import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { PostStatus } from "@contentbee/shared/types";
-import { moneyOf, writeCaptions, type PostFacts } from "./agents/text";
+import { moneyOf, visualBacking, writeCaptions, type PostFacts } from "./agents/text";
 import { capScopeOf, fallbackFor, loadPostFacts, ownVideoFrames, PostTextError } from "./post-facts";
 export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
@@ -107,7 +107,7 @@ export async function reviewOptions(
     targets.map((t) => [
       t.key,
       [
-        ...codeItems(t, g.recent, facts.audience),
+        ...codeItems(t, g.recent, facts.audience, null, { backing: visualBacking(facts, [facts.title, facts.campaign?.name ?? "", facts.campaign?.goal ?? ""].join("\n")), ai: true }),
         ...factProblems(t.text, t.lang, ctx)
           .filter((p) => p.kind !== "color")
           .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: p.kind === "offer" ? (p.giveaway ? `“${p.text}”: no giveaway is set on this post.` : `“${p.text}” isn't an offer you set.`) : `Size ${p.text} isn't one of the product's sizes.` })),

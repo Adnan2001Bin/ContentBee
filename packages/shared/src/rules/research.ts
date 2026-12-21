@@ -16,7 +16,7 @@
 import { allLanguageFacts, type Season } from "../markets/language-facts";
 import type { RegionSeasons } from "../markets/types";
 import type { Campaign, ResearchCheck, ResearchFallback, ResearchLabel, ResearchReport, ResearchSource } from "../types";
-import { explicitOffer, ideaOfferProblem, isOfferText, offerBacked, plannable, wordHit } from "./facts";
+import { explicitOffer, ideaOfferProblem, ideaTitleCheck, isOfferText, offerBacked, plannable, wordHit } from "./facts";
 import { PLANNER_PILLARS } from "./posts";
 import { normalizePillar } from "./strategy";
 
@@ -400,11 +400,16 @@ export function offerIdeaFits(idea: string, offer: string | null | undefined): b
 export const offerIdeaFitsAny = (idea: string, offers: readonly string[]): boolean => (isOfferText(idea) ? offers.some((o) => offerIdeaFits(idea, o)) : true);
 
 /** The research ideas the planner may make: no offer or giveaway nobody set (A3's rule; with offers set, only one of
- *  them), no duplicates, short. */
-export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | readonly string[] | null = null): string[] {
+ *  them), no duplicates, short. (A9 follow-up) Each is a post idea: a time or a call to action is cut out of it
+ *  ("Gift post at 20:00", "DM us to order"), and when too little is left the next of `fallbacks` (post ideas code made
+ *  from the business's own products) takes its place. */
+export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | readonly string[] | null = null, fallbacks: readonly string[] = []): string[] {
   const offers = offer == null ? [] : typeof offer === "string" ? [offer] : [...offer];
   const out: string[] = [];
-  for (const raw of ideas) {
+  const spare = [...fallbacks];
+  for (const raw0 of ideas) {
+    const check = ideaTitleCheck(raw0);
+    const raw = check.problem ? (check.cleaned ?? spare.shift() ?? "") : raw0;
     const t = raw.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, 80);
     const ok = offers.length ? offers.some((o) => plannable(t, { offers: o }) && offerIdeaFits(t, o)) : plannable(t) && offerIdeaFits(t, null);
     if (t && ok && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);

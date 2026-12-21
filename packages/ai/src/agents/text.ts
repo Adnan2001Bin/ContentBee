@@ -56,6 +56,10 @@ export type PostFacts = {
    *  writer knows what kind of clip it is. It is context only: the caption never describes what the frame shows (the
    *  photo-words rule drops such sentences, as for photos). Null/missing: no video. */
   ownVideo?: { seconds: number | null; frames: ImageInput[] } | null;
+  /** (A9) Active lessons for captions (from the team's edits and rejections); undone ones are never here. */
+  lessons?: string[];
+  /** (A9) The week's hook experiment on this post ("Open with a question to the reader."), or null. */
+  experiment?: string | null;
 };
 
 /** (V1) Said with the owner's video frames: what they are for, and that nothing seen in them is a fact. */
@@ -80,7 +84,14 @@ export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" 
   sizes: f.product?.sizes ?? "",
   languages: f.languages,
   photo: { own: [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), own].filter(Boolean).join("\n") },
+  // (A9) a visible detail only from the product's own words (its photo reading included) or what the person wrote
+  visual: { backing: visualBacking(f, own) },
 });
+
+/** (A9) Everything that may name a visible detail of the product: its names, category, colour, tags, description and
+ *  sizes, plus `own` (the title, the brief, the caption being edited). */
+export const visualBacking = (f: Pick<PostFacts, "product">, own = "") =>
+  [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), f.product?.category ?? "", f.product?.color ?? "", ...(f.product?.tags ?? []), f.product?.description ?? "", f.product?.sizes ?? "", own].filter(Boolean).join("\n");
 
 export function productFacts(p: TextProduct): string[] {
   return [
@@ -135,6 +146,8 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           languages: f.languages,
           uiLanguage: uiLanguage(),
           country: countryCode(f.region),
+          ...(f.lessons?.length ? { lessons: f.lessons } : {}),
+          ...(f.experiment ? { experiment: f.experiment } : {}),
         }),
       },
       ...briefPart(f.brief),
@@ -160,7 +173,7 @@ export const feedbackText = (reasons: string[]) => reasons.slice(0, 8).map((r) =
  *  the default language. */
 export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi["versions"]; fixes: string[] } {
   const money = moneyOf(f);
-  const facts = captionFacts(f, `${f.title}\n${f.brief}`);
+  const facts = captionFacts(f, [f.title, f.brief, f.campaign?.name ?? "", f.campaign?.goal ?? ""].join("\n"));
   const fixes = new Set<string>();
   const ui = uiLanguage();
     const versions: PostAi["versions"] = {};

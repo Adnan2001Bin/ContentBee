@@ -75,9 +75,10 @@ export function captionsHash(versions: Partial<Record<string, Record<string, str
   return `${a.toString(16).padStart(8, "0")}${b.toString(16).padStart(8, "0")}`;
 }
 
-/** The items as one check per kind (the worst status; notes of the failing ones, with their platform and language). */
+/** The items as one check per kind (the worst status; notes of the failing ones, with their platform and language).
+ *  (A9) Tone is not listed here: it shows once, on the gate's tone line, where code decides (`toneCheck`, `aiToneFor`). */
 export function reviewChecks(items: ReviewItem[], name: (id: PlatformId) => string): QualityCheck[] {
-  const kinds = ORDER.filter((k) => items.some((i) => i.kind === k));
+  const kinds = ORDER.filter((k) => k !== "tone" && items.some((i) => i.kind === k));
   const many = new Set(items.map((i) => `${i.platform}|${i.lang}`)).size > 1;
   return kinds
     .map((k) => {
@@ -101,6 +102,15 @@ export function reviewReasons(items: ReviewItem[], name: (id: PlatformId) => str
 /** The whole gate's score: the hard and fact checks of the worst platform plus the review's checks. */
 export function gateScore(ruleChecks: QualityCheck[], review: Pick<PostReview, "checks"> | null): number {
   return qualityScore([...ruleChecks, ...(review?.checks ?? [])]);
+}
+
+/** (A9) The AI reviewer's tone verdict for one platform version, for the gate's one tone line: its worst tone item
+ *  and that item's note, only while the review still matches the captions (`versions`: every version's captions). */
+export function aiToneFor(review: Pick<PostReview, "textHash" | "items"> | null | undefined, platform: string, versions: Partial<Record<string, Record<string, string>>>): { status: CheckStatus; note: string } | null {
+  if (!review || !reviewFresh(review, versions)) return null;
+  const tone = review.items.filter((i) => i.kind === "tone" && i.platform === platform);
+  const bad = tone.find((i) => i.status !== "pass");
+  return bad ? { status: bad.status === "fail" ? "warn" : bad.status, note: bad.note } : tone.length ? { status: "pass", note: "" } : null;
 }
 
 /** Whether the review still matches these captions (a person's edit after it makes it stale). */

@@ -13,6 +13,8 @@ export function b10Handlers(d: ServiceDeps): Handlers {
     "analytics.firstWeek": (ctx) => analytics.firstWeek(d, ws(ctx)),
     "analytics.weeklyReport": (ctx) => analytics.weeklyReport(d, ws(ctx)),
     "analytics.undoInsight": (ctx, { params, body }) => analytics.undoInsight(d, ws(ctx), params.id, (body as { undone: boolean }).undone),
+    "analytics.undoLesson": (ctx, { params, body }) => analytics.undoLesson(d, ws(ctx), params.id, (body as { undone: boolean }).undone),
+    "analytics.learn": (ctx) => analytics.learn(d, ws(ctx)),
     "analytics.exportCsv": (ctx, { query }) => analytics.exportCsv(d, ws(ctx), query as analytics.PeriodQuery),
     "analytics.reportPdf": (ctx) => analytics.reportPdf(d, ws(ctx)),
   };

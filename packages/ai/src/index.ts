@@ -42,4 +42,6 @@ export { queueFirstImage } from "./jobs";
 export { createVideoEngine, fakeVideoEngine, makePostVideo, planVideo, musicList, videoPlatforms, videoSize, setRenderState, saveProgress, saveWaiting, infoOf, underRenderLock, VideoError, type VideoEngine, type VideoRuntime, type VideoInfo, type FrameChecker, type MakeVideoOptions } from "./videos";
 export { writeStoryboard, simpleStoryboard, toStoryboard, storyboardFacts, fakeStoryboardAnswer, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 export { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
+export { learnRun, learnSweep, learningDue, startLearning, type LearnDeps, type LearnOutcome } from "./learn-run";
+export { checkLearn, fakeLearnAnswer, learnAi, signalLine } from "./agents/learning";
 export { autoPlanFacts, autoPlanOne, autoPlanSweep, researchDoneThisWeek, weeklyTick, type AutoPlanDeps, type AutoPlanResult, type WeeklyTickResult } from "./auto-plan";

@@ -8,7 +8,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
 import { formatCaptionDate } from "@contentbee/shared/rules/format";
 
-export const CAPTION_PROMPT_VERSION = "caption-6";
+export const CAPTION_PROMPT_VERSION = "caption-7";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -95,6 +95,7 @@ export function captionSystem(): string {
     "- Sizes only from the product's sizes. Never promote a product that is out of stock. Never mention a stock quantity.",
     "- The post's angle (its title and campaign step) shapes every option, and every option must show the angle's intent in its hook or body: a thank-you post thanks the customers, a teaser hints at what is coming without revealing more than the facts, a showcase shows the product, a reminder reminds. A last-chance, final-call or countdown post creates urgency: it says plainly that time is running out (\"last chance\", \"ends soon\", \"final days\") using only the dates the facts give, never an invented date, deadline, stock level or offer. If the angle names an offer, a deal or a sale but the facts give none, write about the product for that moment (for example the weekend) without inventing a discount, a price cut or a deal.",
     "- Never invent a story or an experience: no first-person anecdotes (\"I wore it to…\", \"we made it because…\"), no customer quotes or reviews, and no event (a launch party, a market stall, a pop-up, a collaboration) unless the business brain gives it.",
+    "- Visible details only from the facts: never name a part, pattern, marking or decoration the product facts don't give (for example numerals or Roman numerals on a dial, stitching, embroidery, stripes, buttons, pockets, a buckle, an engraving, a logo), even if such products often have one. If the facts don't describe how it looks, write about what it is and how it is used.",
     "- Write about the product (what it is, its materials, notes or features, how it is used), never about its photo: no backdrop, background, surface, table, light, label or \"in the photo\" (the picture next to the caption can change). Bad: \"The dark backdrop and wooden surface make the gold shine.\" Good: \"Polished gold that catches the light on your wrist.\"",
     "- The audience in the business brain is who you write for, not text for the caption: never describe, quote or paraphrase the audience in a caption (no \"for everyone who shops with us from their phone in the evening\").",
     "- Where and how to buy comes only from the business brain (\"How customers buy\", the website, the calls to action). Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says the business offers it; if it doesn't say, make no claim about a physical shop.",
@@ -131,6 +132,11 @@ export type CaptionPostInput = {
   /** (A4 fix) The workspace's country (ISO code from the region's locale): each language's regional variant and the
    *  giveaway's date are written for it. */
   country?: string;
+  /** (A9) Lessons from the team's edits and rejections that apply to captions (active ones only; an undone lesson is
+   *  never sent). */
+  lessons?: string[];
+  /** (A9) This post is the week's hook-style experiment: what to try in every option's hook. */
+  experiment?: string | null;
 };
 
 /** What the post is about, from its title and campaign step ("Thank you", "Weekend offer: Linen Shirt", a teaser). */
@@ -175,6 +181,9 @@ export function captionInput(p: CaptionPostInput): string {
       return `- "${l}": ${langLabel(l)}${variant ? `; regional variant: ${variant}` : ""}`;
     }),
     `Interface language (write every reason in it, for every option in every language): ${langLabel(p.uiLanguage)}`,
+    // (A9) only when there are any: the recorded runs without lessons keep their exact input
+    ...(p.lessons?.length ? ["Lessons from this business's own edits and rejections (follow them unless a rule above says otherwise):", ...p.lessons.slice(0, 8).map((l) => `- ${l}`)] : []),
+    ...(p.experiment ? [`This post is this week's small experiment: ${p.experiment} Do it in every option's hook; keep every rule above.`] : []),
   ]
     .filter(Boolean)
     .join("\n");

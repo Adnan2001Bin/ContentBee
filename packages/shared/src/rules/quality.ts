@@ -2,9 +2,9 @@
    in the workspace currency and locale, banned words come from the brand kit. Pure, so the editor, the mock API
    and later the backend agree. */
 import type { PlatformManifest } from "../platforms/types";
-import type { QualityCheck } from "../types";
+import type { CheckStatus, QualityCheck } from "../types";
 import { formatMoney } from "./format";
-import { factChecks, type FactContext } from "./facts";
+import { factChecks, pushyIn, type FactContext } from "./facts";
 import { imageGateCheck, type PostImage } from "./images";
 import { videoGateChecks, type VideoOutput } from "./video";
 import { isVideoFormat, NO_VIDEO_CHECK, ownVideoChecks, type OwnVideoFacts } from "./own-video";
@@ -72,7 +72,24 @@ export type GateInput = {
   ownVideo?: OwnVideoFacts | null;
   /** (V1) The post's format: a Reel or video post without a video fails "Your video is uploaded". */
   format?: Format;
+  /** (A9) The AI reviewer's tone verdict for this version while its review is fresh (`aiToneFor`): one tone line,
+   *  code deciding (`toneCheck`). */
+  aiTone?: { status: CheckStatus; note: string } | null;
+  /** (A9) The brand's own calls to action: never pushy (they are the owner's words). */
+  ctas?: string[];
 };
+
+/** (A9 follow-up: the code said "Sounds pushy" while the AI said the tone matched) The one tone line, code deciding:
+ *  a pushy phrase code finds (registry `pushy`, "!!", words in capitals) is a tip whatever the AI says; otherwise the
+ *  AI reviewer's tip (while its review is fresh) shows here, under the same line; otherwise it passes. Never a failure.
+ *  A banned word is its own line ("No banned words"), not a tone problem. */
+export function toneCheck(tone: string, text: string, o: { ctas?: string[]; ai?: { status: CheckStatus; note: string } | null } = {}): GateCheck {
+  const label = `Tone: ${tone.toLowerCase()}`;
+  const push = pushyIn(text, (o.ctas ?? []).join("\n"));
+  if (push) return { label, status: "warn", note: `Sounds pushy: “${push}”` };
+  if (o.ai && o.ai.status !== "pass") return { label, status: "warn", note: `The AI reviewer: ${o.ai.note || "the tone may not match your brand."}` };
+  return { label, status: "pass" };
+}
 
 const ratioValue = (r: string) => {
   const [a, b] = r.split(":").map(Number);
@@ -131,7 +148,7 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   if (i.facts) out.push(...factChecks(i.captions, i.facts));
   const hit = bannedHit(all, i.banned);
   out.push(hit ? { label: "No banned words", status: "fail", note: `“${hit.text}” is on your banned list`, fix: "banned", fixLabel: "Remove it" } : { label: "No banned words", status: "pass" });
-  out.push(hit ? { label: `Tone: ${i.tone.toLowerCase()}`, status: "warn", note: "Sounds pushy" } : { label: `Tone: ${i.tone.toLowerCase()}`, status: "pass" });
+  out.push(toneCheck(i.tone, all, { ...(i.ctas ? { ctas: i.ctas } : {}), ai: i.aiTone ?? null }));
   const adv = i.manifest.text.hashtagsAdvised ?? 3;
   const maxTags = i.manifest.text.maxHashtags;
   const n = i.hashtags.length;

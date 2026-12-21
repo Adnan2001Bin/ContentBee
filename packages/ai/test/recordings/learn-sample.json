@@ -1,0 +1,42 @@
+{
+  "key": "learn.lessons@learn-1:6cbdc6dbd66f5999b8f52a1e",
+  "task": "learn.lessons",
+  "promptVersion": "learn-1",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "explanations": [
+      {
+        "insight": "I1",
+        "text": "Your 20:00 posts get noticeably more engagement than your 13:00 posts: 13:00 posts get 40% less engagement across 18 posts compared. This is a verified pattern, so it is worth planning around: suggest 20:00 first when scheduling."
+      },
+      {
+        "insight": "I2",
+        "text": "Carousels reached about 1.6 times as many people as your other posts (average 2,310 reach vs 1,440, from 4 carousels in 6 weeks). This is an estimate, so treat it as a hint to keep watching rather than a firm result; more carousels can be suggested when planning."
+      }
+    ],
+    "lessons": [
+      {
+        "area": "timing",
+        "text": "Schedule posts for 20:00 rather than 13:00 when possible.",
+        "evidence": [
+          "S3",
+          "S4"
+        ],
+        "same": ""
+      }
+    ]
+  },
+  "usage": {
+    "inputTokens": 654,
+    "cachedTokens": 0,
+    "cacheWriteTokens": 1591,
+    "outputTokens": 275,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 402
+  },
+  "citations": [],
+  "recordedAt": "2026-12-21T12:44:17.056Z"
+}

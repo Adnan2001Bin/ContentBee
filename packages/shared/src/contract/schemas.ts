@@ -468,7 +468,9 @@ const PostStatusSchema = z.enum(POST_STATUSES);
 const StepSchema = z.enum(["Teaser", "Launch", "Showcase", "Reminder", "Last chance"]);
 const PlanFallbackSchema = z.enum(["off", "cap", "failed"]);
 /** (A5) Why the planner planned a post and who planned it (shared/rules/strategy.ts PostPlan). */
-export const PostPlanSchema = z.object({ why: z.string().max(300), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional() });
+/** (A9) The week's experiment on one post (shared/rules/strategy.ts PlanExperiment). */
+export const PlanExperimentSchema = z.object({ kind: z.enum(["hook", "time", "format"]), what: z.string().max(200), from: z.string().max(40).optional(), to: z.string().max(40).optional() });
+export const PostPlanSchema = z.object({ why: z.string().max(400), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional(), experiment: PlanExperimentSchema.nullable().optional() });
 const CaptionsSchema = z.record(z.string(), z.string());
 
 export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
@@ -889,7 +891,23 @@ export const KpiSchema = z.object({
   up: z.boolean(),
   spark: z.array(z.number()),
 });
-export const InsightSchema = z.object({ id: z.string().optional(), label: z.enum(["verified", "estimated", "ai"]), title: z.string(), evidence: z.string(), change: z.string(), undone: z.boolean().optional() });
+/** (A9) An insight's explanation in plain words: by the AI from the numbers, or by code. */
+export const InsightExplanationSchema = z.object({ text: z.string(), by: z.enum(["ai", "rules"]) });
+export const InsightSchema = z.object({ id: z.string().optional(), label: z.enum(["verified", "estimated", "ai"]), title: z.string(), evidence: z.string(), change: z.string(), undone: z.boolean().optional(), explanation: InsightExplanationSchema.nullable().optional(), key: z.string().optional() });
+/** (A9) A lesson from the team's edits and rejections, with its evidence (shared/types Lesson). */
+export const LessonEvidenceSchema = z.object({ kind: z.enum(["edit", "reject"]), postId: z.string().nullable(), title: z.string(), at: WallTimeSchema, detail: z.string(), before: z.string().optional(), after: z.string().optional() });
+export const LessonSchema = z.object({
+  id: z.string(),
+  area: z.enum(["caption", "topic", "timing", "format", "product", "image", "offer"]),
+  text: z.string(),
+  evidence: z.array(LessonEvidenceSchema),
+  summary: z.string(),
+  by: z.enum(["ai", "rules"]),
+  undone: z.boolean(),
+  createdAt: WallTimeSchema,
+  effect: z.object({ kind: z.literal("avoid_hour"), hour: z.number().int().min(0).max(23) }).nullable().optional(),
+});
+export const LessonUndoInputSchema = z.object({ undone: z.boolean() });
 export const AnalyticsSchema = z.object({
   kpis: z.array(KpiSchema),
   weeks: z.array(z.string()),
@@ -899,6 +917,7 @@ export const AnalyticsSchema = z.object({
   byFormat: z.array(z.object({ key: z.string(), value: z.number() })),
   byPillar: z.array(z.object({ key: z.string(), value: z.number() })),
   insights: z.array(InsightSchema),
+  lessons: z.array(LessonSchema),
   bestTime: z.partialRecord(PlatformIdSchema, z.array(z.array(z.number()))),
 });
 export const PeriodSchema = z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)]));

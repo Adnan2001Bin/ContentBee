@@ -228,7 +228,9 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   const topSources = topOk ? (topLabel === "ai" ? [] : sourcesFor(topEvidence, ctx)) : (fallbackTop?.sources ?? []);
   // Idea chips become idea posts: the planner's rule applies (an offer or giveaway idea needs its campaign first).
   // (A4 fix) With an offer set, ideas may use that offer (only it); the season rule applies to ideas too.
-  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, offers);
+  // (A9 follow-up) an idea titled after a time or a call to action gives way to a post idea about a product
+  const spare = c.f.products.slice(0, 3).map((p) => `${p} up close`);
+  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, offers, spare);
   const top = {
     label: topLabel,
     title: topOk ? topTitle : (fallbackTop?.title ?? "Show your products in use this week."),

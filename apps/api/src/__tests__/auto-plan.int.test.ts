@@ -101,7 +101,9 @@ describe.skipIf(!run)("automatic weekly plan (AWP)", () => {
     // the research ran first, by the schedule
     expect((await audits(h, t.ws.id)).some((a) => a.action === "research.ran")).toBe(true);
     const line = (await audits(h, t.ws.id)).find((a) => a.action === "posts.auto_planned");
-    expect(line).toMatchObject({ who: "ContentBee", what: expect.stringMatching(new RegExp(`^Planned by ContentBee automatically after the weekly research: ${posts.length} posts? for the week of ${NEXT}`)) });
+    expect(line).toMatchObject({ who: "ContentBee", what: expect.stringMatching(new RegExp(`^Planned by ContentBee automatically after the weekly research: ${posts.length} posts? for the week of \\S`)) });
+    // (A9 follow-up) the week's date as the workspace writes dates, never ISO
+    expect(line!.what).not.toContain(NEXT);
     // Telegram: the owner and the approver (both may approve), with the count per platform and a link to that week
     const fb = posts.filter((p) => p.versions.some((v) => v.platform === "facebook")).length;
     const ig = posts.filter((p) => p.versions.some((v) => v.platform === "instagram")).length;

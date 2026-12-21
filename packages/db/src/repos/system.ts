@@ -2,7 +2,7 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { aiRuns, campaigns, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
+import { aiRuns, brainSignals, campaigns, insights, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
@@ -187,6 +187,25 @@ export function autoPlanCandidates(s: SystemTx, now: Date, limit = 500): Promise
     })
     .from(workspaces)
     .where(eq(workspaces.status, "active"))
+    .orderBy(asc(workspaces.id))
+    .limit(limit);
+}
+
+/** (A9) Active workspaces the learning loop should look at: signals no learning run has read yet, or an active insight
+ *  without an explanation for its current numbers. Ids only. */
+export function learnCandidates(s: SystemTx, limit = 200): Promise<{ workspaceId: string }[]> {
+  return s.tx
+    .select({ workspaceId: workspaces.id })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.status, "active"),
+        or(
+          sql`exists (select 1 from ${brainSignals} b where b.workspace_id = "workspaces"."id" and b.learned_at is null)`,
+          sql`exists (select 1 from ${insights} i where i.workspace_id = "workspaces"."id" and not i.undone and (i.explanation is null or i.explanation->>'title' is distinct from i.title or i.explanation->>'evidence' is distinct from i.evidence))`,
+        ),
+      ),
+    )
     .orderBy(asc(workspaces.id))
     .limit(limit);
 }

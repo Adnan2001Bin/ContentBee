@@ -1,4 +1,5 @@
 /* In-memory demo database, with an optional localStorage copy and a reset. */
+import type { LearnSignal } from "@contentbee/shared/rules/learning";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import * as F from "@contentbee/shared/fixtures";
 import type {
@@ -55,6 +56,8 @@ export type MockDb = {
   quietHours?: { on: boolean; from: string; to: string };
   /** Uploaded files (small copies; the demo has no storage). */
   media?: MediaAsset[];
+  /** (A9) What the team did that teaches the learning loop (edits of the AI's captions, rejections). */
+  signals?: LearnSignal[];
 };
 
 export type { NotifyChannel, NotifyPrefs } from "@contentbee/shared/rules/notify";

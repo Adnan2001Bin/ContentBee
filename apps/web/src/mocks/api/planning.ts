@@ -1,5 +1,9 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
+import { avoidHours, pickExperiment, weekNumber } from "@contentbee/shared/rules/learning";
+import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
+import { regionFmt } from "@contentbee/shared/rules/region";
+import { hourText } from "./analytics";
 import { countText, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
 import { addDays } from "@contentbee/shared/rules/region";
@@ -144,9 +148,18 @@ export const postPlanApi = {
   generateWeek: (date: string) =>
     authWrite((): { posts: ContentItem[]; by: PlanBy; fallback: PlanFallback | null; paused: boolean } => {
       const db = getDb();
-      const made = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid() }).map(ideaPost);
+      // (A9) active lessons and insights keep the planner off the hours they say to avoid (an undone one changes nothing)
+      const avoid = avoidHours(db.analytics.lessons ?? [], db.analytics.insights);
+      const first = weekDates(date, db.workspace.region.weekStart)[0];
+      const specs = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid(), avoid });
+      // (A9) one post of the week is a small experiment, labelled as one
+      const exp = pickExperiment(specs, { week: weekNumber(first), grid: bestGrid(), avoid, fmt: { hour: hourText }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)) });
+      if (exp && exp.post.at > nowWall()) specs[exp.index] = exp.post;
+      const made = specs.map(ideaPost);
       db.posts.push(...made);
-      addAudit("ContentBee", "web", `Planned ${countText(made.length, { one: "post", other: "posts" })} for the week of ${weekDates(date, db.workspace.region.weekStart)[0]}`);
+      // (A9 follow-up) the week's date as the workspace writes dates, never ISO
+      const week = regionFmt(db.workspace.region, nowWall()).date(first, { day: "numeric", month: "long" });
+      addAudit("ContentBee", "web", `Planned ${countText(made.length, { one: "post", other: "posts" })} for the week of ${week}`);
       return { posts: made, by: "rules", fallback: null, paused: false };
     }, "The AI couldn't plan the week right now. Nothing was changed."),
 };

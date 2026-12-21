@@ -3,7 +3,7 @@
    approve, and a link to the studio. */
 import { GIVEAWAY_MISSING } from "@contentbee/shared/rules/facts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Info, Move, PenLine, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, FlaskConical, Info, Move, PenLine, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -146,6 +146,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         )}
         {/* (AWP) ContentBee's automatic weekly plan made it (after the weekly research) */}
         {p.plan?.auto && <p className="flex items-center gap-1.5 text-sm text-ai-ink"><Sparkles className="size-4 shrink-0" aria-hidden /><span><b>Planned by ContentBee</b> automatically after the weekly research.</span></p>}
+        {/* (A9) the week's small experiment: what this post tries (one post is a hint, never proof) */}
+        {p.plan?.experiment && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="experiment"><FlaskConical className="size-4 shrink-0" aria-hidden /><span><b>Experiment:</b> {p.plan.experiment.what} One post is a hint, not proof.</span></p>}
         {p.platforms.length > 1 && (
           <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
         )}

@@ -336,7 +336,7 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   }
   const a = F.analytics;
   await tx.insert(t.insights).values(
-    a.insights.map((x, i) => ({ id: seedId(NS, `insight:${i}`), workspaceId: ws, position: i, label: x.label, title: x.title, evidence: x.evidence, change: x.change, undone: x.undone ?? false, createdAt: at(F.DEMO_NOW) })),
+    a.insights.map((x, i) => ({ id: seedId(NS, `insight:${i}`), workspaceId: ws, position: i, label: x.label, title: x.title, evidence: x.evidence, change: x.change, undone: x.undone ?? false, ...(x.key ? { source: { kind: "demo", key: x.key } } : {}), createdAt: at(F.DEMO_NOW) })),
   );
   // (B10) Half a year of the accounts' daily numbers shaped like the demo charts, and the rollups built from them and
   // the post metrics above with the same shared rules the worker uses (so a rebuild on the real API keeps them).

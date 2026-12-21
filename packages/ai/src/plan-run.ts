@@ -6,7 +6,7 @@
    rule planner (shared/rules/posts.ts, campaign-plan.ts) stands in when the AI is off, over budget, failing or plans
    nothing usable, and says why. Planned posts are idea posts (a person approves every post); the team gets the
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
-import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 type PostRow = postsRepo.PostWithVersions;
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -24,6 +24,9 @@ import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct, seasonOn } from "@contentbee/shared/rules/research";
 import { countText, plannedText, PLAN_MAX_PER_DAY, PLAN_MAX_PER_WEEK, PLAN_LAST_HOUR, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
 import { can } from "@contentbee/shared/rules/roles";
+import { avoidHours, LESSONS_IN_PROMPT, pickExperiment, weekNumber } from "@contentbee/shared/rules/learning";
+import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
+import type { Format } from "@contentbee/shared/platforms/types";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import type { Giveaway, ResearchLabel, Role, SequenceStep, WallTime } from "@contentbee/shared/types";
 import { fallbackOfPlan, planCampaignAi, planWeekAi, type CampaignFacts, type StrategyFacts, type WeekFacts } from "./agents/strategy";
@@ -103,7 +106,16 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
     ...rows.filter((f) => f.label === "verified" || f.label === "estimated").map((f) => ({ id: f.id, label: f.label as ResearchLabel, title: f.title, detail: f.detail })),
   ];
   const ideas = [...(top?.ideas ?? []), ...rows.filter((f) => f.label === "ai").map((f) => f.title)].slice(0, 6);
-  const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
+  const insightRows = await analyticsRepo.listInsights(s);
+  const insights = insightRows.filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
+  // (A9) Lessons from the team's edits and rejections: only active ones reach the plan (an undone one changes nothing),
+  // and the hours they (or an active best-time insight) say to avoid are kept off by code.
+  const lessonRows = await learningRepo.listLessons(s);
+  const lessons = lessonRows.filter((l) => !l.undone).slice(0, LESSONS_IN_PROMPT).map((l) => ({ id: l.id, text: l.text }));
+  const avoid = avoidHours(
+    lessonRows.map((l) => ({ undone: l.undone, effect: (l.effect ?? null) as { kind: "avoid_hour"; hour: number } | null })),
+    insightRows.map((i) => ({ undone: i.undone, key: (i.source as { key?: string } | null)?.key })),
+  );
   const holidays = holidaysBetween(region, today, addDays(today, 30)).map((h) => ({ id: h.id, name: h.name, date: h.date }));
   const near = new Set(holidays.map((h) => h.id));
   const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))];
@@ -134,6 +146,8 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
       mix,
       products: pick,
       insights,
+      ...(lessons.length ? { lessons } : {}),
+      ...(avoid.length ? { avoid } : {}),
       findings,
       ideas,
       holidays,
@@ -220,9 +234,16 @@ async function weekContext(s: ScopedTx, now: Date, date: string, runId: string |
     return { date: d, room: Math.max(0, PLAN_MAX_PER_DAY - taken), ...(taken >= PLAN_MAX_PER_DAY ? { why: "full" } : {}) };
   });
   const promo = l.facts.products.map((p) => ({ id: p.id, name: p.name, stock: null, promote: true }));
-  const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined }).filter((x) => !blocked(x.at));
+  const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined, avoid: l.facts.avoid ?? [] }).filter((x) => !blocked(x.at));
   return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0], already };
 }
+
+/** (A9) How often each format was used this week (the format experiment tries the one used less). */
+const formatsUsed = (existing: { format: string }[]): Partial<Record<Format, number>> => {
+  const out: Partial<Record<Format, number>> = {};
+  for (const e of existing) out[e.format as Format] = (out[e.format as Format] ?? 0) + 1;
+  return out;
+};
 
 /** "Generate next week": idea posts for the week holding `date`, planned by the strategy agent (or the rule planner
  *  when the AI is off, over budget, failing or plans nothing usable). */
@@ -254,6 +275,16 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   if (by === "rules") specs = specs.map((x) => ({ ...x, plan: { why: x.plan?.why ?? "", by: "rules", fallback } }));
   // (AWP) ContentBee's own weekly plan: its posts say so on the calendar ("Planned by ContentBee")
   if (ref.auto) specs = specs.map((x) => ({ ...x, plan: { why: x.plan?.why ?? "", by: x.plan?.by ?? by, ...(x.plan?.fallback !== undefined ? { fallback: x.plan.fallback } : {}), auto: true } }));
+  // (A9) one post of the week is a small experiment (a question as the hook, another hour or another format), labelled
+  // as one; it keeps every limit (a free hour on its own day, never a video nobody filmed)
+  const exp = pickExperiment(
+    specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil)),
+    { week: weekNumber(ctx.first), grid: ctx.l.grid, avoid: ctx.l.facts.avoid ?? [], used: formatsUsed(ctx.existing), fmt: { hour: ctx.l.fmt.time }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : ctx.l.facts.platforms).every((id) => registry.manifest(id).formats.includes(f)) },
+  );
+  if (exp) {
+    const i = specs.indexOf(specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil))[exp.index]);
+    if (i >= 0 && exp.post.at > ctx.l.facts.nowWall) specs = specs.map((x, k) => (k === i ? exp.post : x));
+  }
   await progress(80);
   const what = `for the week of ${ctx.l.fmtShort(ctx.first)}${ref.auto ? " (automatically, after the weekly research)" : ""}`;
   const link = ref.auto ? `/app/calendar?date=${ctx.first}` : "/app/calendar";
@@ -262,7 +293,9 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages }, specs, ref.memberId);
     const count = countText(rows.length, { one: "post", other: "posts" });
-    const text = ref.auto ? `Planned by ContentBee automatically after the weekly research: ${count} for the week of ${ctx.first}${how}` : `Planned ${count} for the week of ${ctx.first}${how}`;
+    // (A9 follow-up) the week's date as the workspace writes dates (its language and region), never ISO
+    const week = ctx.l.fmtShort(ctx.first);
+    const text = ref.auto ? `Planned by ContentBee automatically after the weekly research: ${count} for the week of ${week}${how}` : `Planned ${count} for the week of ${week}${how}`;
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: ref.auto ? "posts.auto_planned" : "posts.planned", detail: { what: text } });
     await plannedInApp(s, { count: rows.length, what, link, exceptMemberId: ref.memberId }, now);
     return rows;

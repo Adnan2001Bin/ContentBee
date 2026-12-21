@@ -1,7 +1,7 @@
 "use client";
 /* A post in lists and the calendar: thumbnail, time, platforms, title, status edge (design-system post card). */
 import { cn } from "cn";
-import { Sparkles } from "lucide-react";
+import { FlaskConical, Sparkles } from "lucide-react";
 import type { ComponentProps } from "react";
 import { PlatformStack } from "@/components/platform/platform-icon";
 import { type ArtProduct } from "@/lib/product-art";
@@ -11,6 +11,8 @@ import { POST_STATUS_META, StatusBadge } from "./status-badge";
 
 /** (AWP) The mark on a post that ContentBee's automatic weekly plan made. */
 export const AUTO_PLANNED = "Planned by ContentBee";
+/** (A9) The mark on the week's small experiment. */
+export const EXPERIMENT = "Experiment";
 
 export function PostCard({
   post, products, when, compact = false, tag, className, ...props
@@ -38,12 +40,14 @@ export function PostCard({
         <span className={cn("mt-0.5 flex min-w-0 items-center gap-1 font-semibold", compact ? "text-[12px]" : "text-sm")}>
           {/* (AWP) made by ContentBee's automatic weekly plan */}
           {compact && post.plan?.auto && <Sparkles className="size-3 shrink-0 text-ai-ink" aria-label={AUTO_PLANNED} role="img" />}
+          {compact && post.plan?.experiment && <FlaskConical className="size-3 shrink-0 text-ai-ink" aria-label={EXPERIMENT} role="img" />}
           <span className="truncate">{post.title}</span>
         </span>
         {!compact && (
           <span className="mt-1 flex items-center justify-between gap-2">
             <StatusBadge status={post.status} changesRequested={post.changesRequested} />
             {post.plan?.auto && <span className="mr-auto inline-flex items-center gap-1 truncate text-[11px] font-medium text-ai-ink"><Sparkles className="size-3 shrink-0" aria-hidden />{AUTO_PLANNED}</span>}
+            {post.plan?.experiment && <span className={cn("inline-flex items-center gap-1 truncate text-[11px] font-medium text-ai-ink", !post.plan.auto && "mr-auto")}><FlaskConical className="size-3 shrink-0" aria-hidden />{EXPERIMENT}</span>}
             {post.score != null && <span className="type-micro text-muted-foreground tabular-nums">Q {post.score}</span>}
           </span>
         )}

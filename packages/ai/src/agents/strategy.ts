@@ -50,6 +50,11 @@ export type StrategyFacts = {
    *  season now (a campaign's owner-picked product; in-season ones are preferred). */
   products: { id: string; name: string; category: string; words?: string; offSeason?: boolean; stock?: number | null }[];
   insights: { id: string; label: ResearchLabel; title: string; evidence: string }[];
+  /** (A9) Active lessons (never an undone one): the prompt lists them, `avoid` keeps code's hours off what they say. */
+  lessons?: { id: string; text: string }[];
+  /** (A9) Hours code never picks while another is free (active "avoid this hour" lessons, the weaker hour of an
+   *  active best-time insight). */
+  avoid?: number[];
   /** VERIFIED and ESTIMATED findings only (never AI suggestions or unconfirmed quotes). */
   findings: { id: string; label: ResearchLabel; title: string; detail: string }[];
   /** AI suggestions: unproven ideas, never a reason. */
@@ -104,6 +109,7 @@ function common(f: StrategyFacts, products: StrategyFacts["products"]): Strategy
     bestTimes: bestDays(f),
     products: products.slice(0, 16).map((p, i) => ({ ref: `P${i + 1}`, name: p.name, category: p.category })),
     insights: f.insights.slice(0, 8).map((x, i) => ({ ref: `I${i + 1}`, label: x.label, title: x.title, evidence: x.evidence })),
+    ...(f.lessons?.length ? { lessons: f.lessons.slice(0, 8).map((x, i) => ({ ref: `L${i + 1}`, text: x.text })) } : {}),
     findings: f.findings.slice(0, 8).map((x, i) => ({ ref: `F${i + 1}`, label: x.label, title: x.title, detail: x.detail })),
     ideas: f.ideas.slice(0, 6),
     holidays: f.holidays.slice(0, 6).map((h, i) => ({ ref: `H${i + 1}`, name: h.name, when: f.fmtDate(h.date) })),
@@ -130,7 +136,10 @@ function evidenceText(f: StrategyFacts, basis: readonly string[], extra: string[
       own = true;
     } else if (id.startsWith("H") && f.holidays[n]) parts.push(f.holidays[n].name, f.fmtDate(f.holidays[n].date));
     else if (id.startsWith("C") && f.campaigns[n]) parts.push(f.campaigns[n].name, f.campaigns[n].offer ?? "", f.fmtDate(f.campaigns[n].start), f.fmtDate(f.campaigns[n].end));
-    else continue;
+    else if (id.startsWith("L") && f.lessons?.[n]) {
+      parts.push(f.lessons[n].text);
+      own = true;
+    } else continue;
     refs.push(id);
   }
   return { text: parts.join(" · "), own, refs };
@@ -279,7 +288,7 @@ export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
     const grid = combinedGrid(Object.fromEntries(c.platforms.map((p) => [p, f.grids[p]]).filter(([, g]) => g)) as Partial<Record<PlatformId, number[][]>>) ?? combinedGrid(f.grids as Partial<Record<PlatformId, number[][]>>);
     // Today: only hours still ahead count as free.
     const past = day.date === f.nowWall.slice(0, 10) ? Array.from({ length: Number(f.nowWall.slice(11, 13)) + 1 }, (_, h) => h) : [];
-    const hour = bestFreeHour(grid, day.date, [...(taken.get(day.date) ?? []), ...past]);
+    const hour = bestFreeHour(grid, day.date, [...(taken.get(day.date) ?? []), ...past], f.avoid ?? []);
     const at = `${day.date}T${pad(hour)}:00`;
     if (at <= f.nowWall) continue;
     // An offer topic joins the campaign whose offer it uses, so the writer gets that offer's facts.

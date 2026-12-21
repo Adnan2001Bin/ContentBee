@@ -278,9 +278,23 @@ export type Kpi = {
   up: boolean;
   spark: number[];
 };
+/** (A9) What an insight's numbers mean, in plain words: written by the AI from the numbers (`ai`; code checked every
+ *  figure is in the evidence) or by code when the AI is off or its text didn't pass (`rules`). The label never changes. */
+export type InsightExplanation = { text: string; by: "ai" | "rules" };
 /** `undone`: the owner reversed the plan change this insight made. */
 /** `id`: the real API's row id (the mock has none: it uses the position). */
-export type Insight = { id?: string; label: ResearchLabel; title: string; evidence: string; change: string; undone?: boolean };
+/** `key` (A9): what the rule measured ("hour:20:13", "format:reel"); code applies an active hour insight to the plan. */
+export type Insight = { id?: string; label: ResearchLabel; title: string; evidence: string; change: string; undone?: boolean; explanation?: InsightExplanation | null; key?: string };
+
+/** (A9) Where a lesson applies: captions (the writer), or the plan (topics, times, formats, products, images, offers). */
+export type LessonArea = "caption" | "topic" | "timing" | "format" | "product" | "image" | "offer";
+/** (A9) One edit or rejection a lesson stands on (a snapshot: the post may change or go later). */
+export type LessonEvidence = { kind: "edit" | "reject"; postId: string | null; title: string; at: WallTime; detail: string; before?: string; after?: string };
+/** (A9) What code does with a lesson besides telling the AI: avoid an hour when planning. */
+export type LessonEffect = { kind: "avoid_hour"; hour: number };
+/** (A9) A short rule learned from the team's edits and rejections, with the evidence it stands on. Undo stops it
+ *  shaping captions and plans; Bring it back starts again. `by`: the AI wrote it (from 2+ signals) or code did. */
+export type Lesson = { id: string; area: LessonArea; text: string; evidence: LessonEvidence[]; summary: string; by: "ai" | "rules"; undone: boolean; createdAt: WallTime; effect?: LessonEffect | null };
 export type Analytics = {
   kpis: Kpi[];
   /** Week start dates. */
@@ -293,6 +307,8 @@ export type Analytics = {
   byFormat: { key: string; value: number }[];
   byPillar: { key: string; value: number }[];
   insights: Insight[];
+  /** (A9) Lessons from the team's edits and rejections (undone ones included, marked). */
+  lessons: Lesson[];
   /** 7 × 24 scores (0–100), Monday first. */
   bestTime: Partial<Record<PlatformId, number[][]>>;
 };

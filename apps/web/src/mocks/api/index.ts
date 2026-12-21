@@ -18,7 +18,8 @@ import { studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import type { LiveEvent } from "@contentbee/shared/contract";
-import { analyticsExtraApi } from "./analytics";
+import { addSignal, analyticsExtraApi } from "./analytics";
+import { parseRejectReason } from "@contentbee/shared/rules/learning";
 import { aiApi } from "./ai";
 import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
@@ -265,6 +266,9 @@ export const mockApi = {
         p.status = "draft";
         p.changesRequested = true;
         addAudit(me().name, via, `Sent back “${p.title}”${reason ? `: ${reason}` : ""}`);
+        // (A9) the rejection teaches the learning loop (its reasons, the post's hour, format and pillar)
+        const why = parseRejectReason(reason);
+        addSignal({ kind: "reject", postId: p.id, detail: { title: p.title, reasons: why.reasons, note: why.note, hour: p.scheduledAt ? Number(p.scheduledAt.slice(11, 13)) : null, format: p.format, pillar: p.pillar, platforms: p.platforms } });
         return p;
       }),
     ...postPlanApi,
@@ -289,7 +293,7 @@ export const mockApi = {
   research: researchApi,
 
   analytics: {
-    get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, engagement: {}, insights: [], markers: [] })),
+    get: () => read("page", () => getDb().analytics, () => ({ ...getDb().analytics, kpis: [], reach: {}, engagement: {}, insights: [], lessons: [], markers: [] })),
     weeklyReport: () => read("page", () => getDb().weeklyReport, () => ({ ...getDb().weeklyReport, lines: [] })),
     ...analyticsExtraApi,
   },
@@ -437,7 +441,7 @@ const NEEDS: Record<string, Action> = {
   "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit", "posts.rerenderImage": "edit", "posts.generate": "edit", "posts.useOption": "edit",
   "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish",
   "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
-  "analytics.undoInsight": "edit",
+  "analytics.undoInsight": "edit", "analytics.undoLesson": "edit", "analytics.learn": "edit",
   "automation.update": "publish", "automation.resetRules": "publish",
   "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.keep": "edit", "video.setTextStyle": "edit",
   "billing.changePlan": "manage", "billing.cancel": "manage", "billing.setEmail": "manage",

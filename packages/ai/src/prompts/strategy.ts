@@ -78,6 +78,8 @@ export type StrategyCommon = {
   bestTimes: string | null;
   products: { ref: string; name: string; category: string }[];
   insights: { ref: string; label: string; title: string; evidence: string }[];
+  /** (A9) Active lessons from the team's edits and rejections (an undone one is never here). */
+  lessons?: { ref: string; text: string }[];
   findings: { ref: string; label: string; title: string; detail: string }[];
   ideas: string[];
   holidays: { ref: string; name: string; when: string }[];
@@ -105,6 +107,8 @@ const commonLines = (p: StrategyCommon) => [
   ...(p.ideas.length ? p.ideas.map((i) => `- ${i}`) : ["- none"]),
   "The business's own results:",
   ...(p.insights.length ? p.insights.map((i) => `- ${i.ref} (${i.label}): ${i.title}. ${i.evidence}`) : ["- none yet"]),
+  // (A9) only when there are any, so a plan without lessons asks exactly what it asked before
+  ...(p.lessons?.length ? ["Lessons from the team's own edits and rejections (follow them; a post that follows one may put its id in basis):", ...p.lessons.map((l) => `- ${l.ref}: ${l.text}`)] : []),
   "Holidays in the coming weeks (the market's calendar):",
   ...(p.holidays.length ? p.holidays.map((h) => `- ${h.ref}: ${h.name} on ${h.when}`) : ["- none"]),
 ];

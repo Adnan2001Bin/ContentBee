@@ -12,7 +12,10 @@ export type PlanBy = "ai" | "rules";
 /** Why the rule planner stood in for the AI. */
 export type PlanFallback = "off" | "cap" | "failed";
 /** How a planned post was made: the "why" shown with it, who planned it and, for the rule planner, why it stood in. */
-export type PostPlan = { why: string; by: PlanBy; fallback?: PlanFallback | null; /** (AWP) Planned by ContentBee automatically (the weekly plan after the research), not by a person's click. */ auto?: boolean };
+/** (A9) The week's one small experiment, chosen by code: a hook style, a time or a format tried on one post, labelled
+ *  so nobody mistakes it for what the numbers proved. `what` is the sentence shown ("Trying 12:00 instead of 19:00"). */
+export type PlanExperiment = { kind: "hook" | "time" | "format"; what: string; from?: string; to?: string };
+export type PostPlan = { why: string; by: PlanBy; fallback?: PlanFallback | null; /** (AWP) Planned by ContentBee automatically (the weekly plan after the research), not by a person's click. */ auto?: boolean; experiment?: PlanExperiment | null };
 
 /** At most this many posts a day in a planned week (posts already there count). */
 export const PLAN_MAX_PER_DAY = 2;

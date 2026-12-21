@@ -50,7 +50,7 @@ import { imageBadge, imageHeadline, imageLabel, imageTip, renderFor, type PostIm
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
 import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
-import { gateHeadline, gateScore, needsPersonText, reviewFresh, reviewUnavailableText, triesText } from "@contentbee/shared/rules/review";
+import { aiToneFor, gateHeadline, gateScore, needsPersonText, reviewFresh, reviewUnavailableText, triesText } from "@contentbee/shared/rules/review";
 import { WriteButton } from "@/components/ui/write-button";
 import { useWritingProgress } from "@/lib/writing";
 import { GateList, HashtagInput, PhonePreview, PREVIEW_LABEL, previewFormats, type PreviewFormat } from "./studio-parts";
@@ -175,7 +175,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }), ownVideo: videoInUse({ media, video: p.video }) ? null : ownVideoOf(media), format });
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }), ownVideo: videoInUse({ media, video: p.video }) ? null : ownVideoOf(media), format, aiTone: aiToneFor(review, pid, Object.fromEntries(included.map((x) => [x, versions[x]!.captions]))), ctas: ws.brand.ctas ?? [] });
     return { pid, checks, score: review ? gateScore(checks, review) : qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];

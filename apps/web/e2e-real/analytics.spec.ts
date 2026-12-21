@@ -64,3 +64,18 @@ test.describe("analytics (real API)", () => {
     await expect(page.getByText(/^Back in the plan: /).first()).toBeVisible();
   });
 });
+
+test.describe("learning loop (A9, real API)", () => {
+  test("Refresh runs the learning job: insights get explanations (the AI's, checked by code); the weekly report and lessons show", async ({ page }) => {
+    await logIn(page, EDITOR);
+    await page.goto("/app/analytics");
+    await expect(page.getByRole("region", { name: "What ContentBee learned from your team" })).toBeVisible();
+    await expect(page.getByTestId("weekly-report")).toContainText("people reached");
+    await page.getByRole("button", { name: "Refresh what the AI learned" }).click();
+    await expect(page.getByText(/insights? explained|Up to date|Learned/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("insight-explanation").first()).toBeVisible();
+    await page.getByRole("button", { name: /^Why\? / }).first().click();
+    await expect(page.getByRole("dialog")).toContainText("What this means");
+    await expect(page.getByRole("dialog")).toContainText(/Written by (the AI, checked by code|code from your numbers)/);
+  });
+});

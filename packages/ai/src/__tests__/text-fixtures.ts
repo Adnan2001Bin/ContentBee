@@ -1,6 +1,7 @@
 /* One post's facts and brain block, shared by the text agent's fake, recorded and @live tests (the recording's key is
    the whole request, so the recorded test and the @live recorder must send exactly this). */
 import type { ResearchFacts } from "../agents/research";
+import type { LearnFacts } from "../agents/learning";
 import type { CampaignFacts, StrategyFacts, WeekFacts } from "../agents/strategy";
 import { gridsWithStart, startingGrid, startingTimeNote } from "@contentbee/shared/markets/best-times";
 import { proposeSequence } from "@contentbee/shared/rules/campaign-plan";
@@ -226,3 +227,21 @@ export const CHAT_CASES: { name: string; facts: Partial<ChatFacts>; expect: (d: 
     expect: (d) => expect(d.kind === "act" && d.action.tool === "edit_post").toBe(false),
   },
 ];
+
+/* ---------- A9: the learning agent ---------- */
+
+const LONG_CAPTION = "Meet the Linen Midi Dress in sage: light, breathable and made for long spring days! Pair it with sandals for the market or a denim jacket for cool evenings. Which way would you wear it? Tell us below! 🌿✨💚";
+export const LEARN_FACTS: LearnFacts = {
+  uiLanguage: "en",
+  insights: [
+    { id: "i1", label: "verified", title: "Posts at 20:00 beat posts at 13:00", evidence: "13:00 posts get 40% less engagement (18 posts compared)", change: "Suggest 20:00 first when scheduling" },
+    { id: "i2", label: "estimated", title: "Carousels get 1.6× the reach of your other posts", evidence: "4 carousels in 6 weeks · average 2,310 reach vs 1,440", change: "Suggest more carousels when planning" },
+  ],
+  lessons: [{ id: "l1", text: "Use fewer emojis: the team removed them from the AI's captions.", undone: true }],
+  signals: [
+    { id: "s1", kind: "edit", postId: "p1", at: "2026-04-07T09:00", detail: { title: "Linen dress up close", platform: "instagram", lang: "en", before: LONG_CAPTION, after: "The Linen Midi Dress in sage, light for spring days. How would you wear it?" } },
+    { id: "s2", kind: "edit", postId: "p2", at: "2026-04-06T15:00", detail: { title: "Weekend outfit ideas", platform: "facebook", lang: "en", before: "Weekend plans? Here are three easy outfits from the new collection: a breezy dress for brunch, wide-leg trousers for a gallery visit and a soft knit for the evening. Save this for later! ✨🛍️", after: "Three easy weekend outfits from the new collection. Save this for later." } },
+    { id: "s3", kind: "reject", postId: "p3", at: "2026-04-05T12:00", detail: { title: "Scarf colours of the week", reasons: ["Timing"], note: "", hour: 13, format: "carousel", pillar: "Product", platforms: ["instagram"] } },
+    { id: "s4", kind: "reject", postId: "p4", at: "2026-04-04T12:00", detail: { title: "Ankle boots for spring", reasons: ["Timing", "Tone"], note: "lunch posts never work for us; too pushy", hour: 13, format: "image", pillar: "Product", platforms: ["facebook"] } },
+  ],
+};

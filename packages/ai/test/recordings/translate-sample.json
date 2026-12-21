@@ -1,22 +1,22 @@
 {
-  "key": "post.rewrite@rewrite-3:47bb32d4bbfe5053debab7e7",
+  "key": "post.rewrite@rewrite-3:84d702c51e56f981946db0dc",
   "task": "post.rewrite",
   "promptVersion": "rewrite-3",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
-    "text": "আপনার উইকেন্ড এখন আরও হালকা হয়ে গেল।\n\nBreezy Cotton Tunic একটি হালকা কটন টিউনিক, যার রিল্যাক্সড ফিট, সপ্তাহান্তের দিনগুলোতে পরতে সহজ। সাইজ S, M এবং L, মূল্য $54।\n\nএখনই কিনুন"
+    "text": "আপনার সপ্তাহান্তকে অনায়াসে সুন্দর করে তুলুন।\n\nহালকা কটনের ব্রিজি টিউনিক আর রিল্যাক্সড ফিট আপনাকে ব্রাঞ্চ থেকে সন্ধ্যা পর্যন্ত আরামে রাখে। S, M ও L সাইজে পাওয়া যাচ্ছে, মূল্য $54।\n\nএখনই কিনুন"
   },
   "usage": {
-    "inputTokens": 195,
+    "inputTokens": 182,
     "cachedTokens": 0,
     "cacheWriteTokens": 843,
-    "outputTokens": 153,
+    "outputTokens": 181,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 202
+    "costMicros": 215
   },
   "citations": [],
-  "recordedAt": "2026-12-18T13:46:35.029Z"
+  "recordedAt": "2026-12-21T12:43:59.912Z"
 }

@@ -454,3 +454,118 @@ export function storyProblemText(p: StoryProblem): string {
   if (p.kind === "purpose") return `Removed “${p.hit}”: the product's facts don't say what it is made for.`;
   return `Removed “${p.hit}”: nothing in the facts names that occasion.`;
 }
+
+/* ---------- (A9) visible details, pushy tone, post-idea titles, format words in titles ---------- */
+
+/** Whether `backing` names `hit` (as a word, or by its stem: "striped" backs "stripes"). */
+function backs(backing: string, hit: string): boolean {
+  if (wordHit(backing, [hit])) return true;
+  const stem = hit.toLowerCase().replace(/(?:ing|ed|es|s|e)$/u, "");
+  return [...stem].length >= 4 && backing.toLowerCase().includes(stem);
+}
+
+/** (A9 follow-up: "Roman numerals" on a watch no fact described) A visible detail (registry `visualDetails`: parts,
+ *  patterns, markings, decorations) the text names that the product's own words don't give, or null. `backing` holds
+ *  everything that may name details: the product's name, names, category, colour, tags and description (read from its
+ *  photo by the AI and kept by the owner), the post's title and brief, and what the person already wrote. */
+export function visualDetailIn(text: string, backing: string): string | null {
+  for (const f of allLanguageFacts()) {
+    for (const w of f.visualDetails ?? []) {
+      const hit = wordHit(text, [w]);
+      if (hit && !backs(backing, hit)) return hit;
+    }
+  }
+  return null;
+}
+
+/** (A9 follow-up: code and AI disagreed on tone) A pushy phrase in the text (registry `pushy`), two or more exclamation
+ *  marks in a row, or three or more words in capitals, or null. Words of `own` (the brand's own calls to action, its
+ *  names) never count. Code decides the tone line with it; the AI reviewer may only add a tip. */
+export function pushyIn(text: string, own = ""): string | null {
+  for (const f of allLanguageFacts())
+    for (const w of f.pushy ?? []) {
+      const hit = wordHit(text, [w]);
+      if (hit && !(own && wordHit(own, [hit]))) return hit;
+    }
+  const bang = text.match(/[!¡！]{2,}/u);
+  if (bang) return bang[0];
+  const caps = (text.match(/(?<![\p{L}\p{M}])\p{Lu}{3,}(?![\p{L}\p{M}])/gu) ?? []).filter((w) => !(own && own.includes(w)));
+  return caps.length >= 3 ? caps.slice(0, 3).join(" ") : null;
+}
+
+/** A clock time in a title ("20:00", "8pm", "8.30", "20h00"), with the short word before it ("at", "a las"). */
+const CLOCK_SRC = String.raw`(?:(?<![\p{L}\p{N}])\p{L}{1,2}\s+)?(?<![\p{N}])(?:(?:[01]?\d|2[0-3])[:.h][0-5]\d|(?:1[0-2]|0?[1-9])\s?(?:am|pm|a\.m\.|p\.m\.))(?![\p{L}\p{N}])`;
+
+/** The words of a title that say what a post is about: not the language's common words, not idea filler ("post",
+ *  "idea", "order"), not digits. */
+function contentWords(text: string): string[] {
+  const facts = allLanguageFacts();
+  const skip = new Set(facts.flatMap((f) => [...f.common, ...(f.ideaFiller ?? [])]).map((w) => w.toLowerCase()));
+  return (text.toLowerCase().match(/[\p{L}\p{M}][\p{L}\p{M}'’-]*/gu) ?? []).filter((w) => [...w].length >= 2 && !skip.has(w));
+}
+
+/** Tidies what is left after a part was cut out: no double spaces, no dangling short words or punctuation at the ends. */
+function tidyTitle(t: string): string {
+  let words = t.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const short = (w: string) => [...w.replace(/[^\p{L}\p{M}]/gu, "")].length <= 3 && !/\p{N}/u.test(w);
+  const facts = allLanguageFacts();
+  const glue = new Set(facts.flatMap((f) => f.common).map((w) => w.toLowerCase()));
+  while (words.length && (short(words.at(-1)!) && glue.has(words.at(-1)!.toLowerCase().replace(/[^\p{L}\p{M}']/gu, "")) || /^[\p{P}\p{S}]+$/u.test(words.at(-1)!))) words = words.slice(0, -1);
+  while (words.length && (short(words[0]) && glue.has(words[0].toLowerCase()) || /^[\p{P}\p{S}]+$/u.test(words[0]))) words = words.slice(1);
+  const out = words.join(" ").replace(/\s+([,.:;!?])/g, "$1").replace(/[\s,:;–—-]+$/u, "").trim();
+  return out ? out.charAt(0).toLocaleUpperCase() + out.slice(1) : out;
+}
+
+/** Why a title isn't a post idea, or null (A9 follow-up: research ideas titled "Gift post at 20:00" and "DM us to
+ *  order"): a time or a call to action is not what a post is about. `cleaned`: the title without them when what is left
+ *  still names what the post shows (two words about it), else null. Words come from the registry (`ctaChannels`,
+ *  `ctaPhrases`, `ideaFiller`), every language. */
+export function ideaTitleCheck(title: string): { problem: "time" | "cta" | "empty" | null; cleaned: string | null } {
+  const raw = title.replace(/\s+/g, " ").trim();
+  let t = raw;
+  let problem: "time" | "cta" | "empty" | null = null;
+  if (new RegExp(CLOCK_SRC, "iu").test(t)) {
+    t = t.replace(new RegExp(CLOCK_SRC, "giu"), " ");
+    problem = "time";
+  }
+  for (const f of allLanguageFacts()) {
+    // (the message and link channels only: "our shop" or "website" also name what a post may show, "Inside our shop")
+    const ctas = [...(f.ctaChannels?.message ?? []), ...(f.ctaChannels?.link ?? []), ...(f.ctaPhrases ?? [])].sort((a, b) => b.length - a.length);
+    for (let i = 0; i < 4; i++) {
+      const hit = wordHit(t, ctas);
+      if (!hit) break;
+      t = t.replace(hit, " ");
+      problem ??= "cta";
+    }
+  }
+  const content = contentWords(t);
+  if (!problem) return content.length >= 1 ? { problem: null, cleaned: raw } : { problem: "empty", cleaned: null };
+  return { problem, cleaned: content.length >= 2 ? tidyTitle(t) : null };
+}
+
+const formatFits = (k: string, format: string) => k === format || (k === "video" && (format === "reel" || format === "story")) || (k === "image" && format === "carousel");
+
+/** (A9 follow-up: "Scarf gift styling reel" became a carousel) A title names only the format the post has: a format word
+ *  of another format (registry `formats`, every language) becomes the post's own format word in that language (its
+ *  first noun), or goes when the language has none. "Scarf gift styling reel" on a carousel → "Scarf gift styling
+ *  carousel". */
+export function fitTitleToFormat(title: string, format: string): string {
+  let t = title;
+  for (let i = 0; i < 4; i++) {
+    let changed = false;
+    for (const f of allLanguageFacts()) {
+      for (const [k, words] of Object.entries(f.formats)) {
+        if (!words?.length || formatFits(k, format)) continue;
+        const hit = wordHit(t, words);
+        if (!hit) continue;
+        const own = (f.formats as Record<string, string[] | undefined>)[format]?.[0];
+        const nounHit = words.slice(0, 2).some((w) => w.toLowerCase() === hit.toLowerCase().replace(/s$/u, "") || w.toLowerCase() === hit.toLowerCase());
+        const rep = own && nounHit ? (hit.charAt(0) === hit.charAt(0).toLocaleUpperCase() && hit.charAt(0) !== hit.charAt(0).toLocaleLowerCase() ? own.charAt(0).toLocaleUpperCase() + own.slice(1) : own) : " ";
+        t = t.replace(hit, rep);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return t === title ? title : tidyTitle(t);
+}

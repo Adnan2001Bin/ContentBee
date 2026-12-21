@@ -11,6 +11,8 @@ import {
   FirstWeekSchema,
   InsightSchema,
   InsightUndoInputSchema,
+  LessonSchema,
+  LessonUndoInputSchema,
   PeriodQuerySchema,
   PeriodResultsSchema,
   WeeklyReportSchema,
@@ -426,6 +428,10 @@ export const analyticsRoutes = [
   defineRoute({ id: "analytics.weeklyReport", area: "analytics", method: "GET", path: "/v1/analytics/weekly-report", access: "member", out: WeeklyReportSchema, errors: [...U] }),
   /** Undo (or bring back) the plan change an insight suggested. */
   defineRoute({ id: "analytics.undoInsight", area: "analytics", method: "PUT", path: "/v1/analytics/insights/:id/undone", access: "edit", in: InsightUndoInputSchema, out: InsightSchema, errors: [...U, "not_found"] }),
+  // (A9) A lesson's Undo / Bring it back, and "Refresh what ContentBee learned" (the learning job: lessons from edits and
+  // rejections, the insights' explanations; code's version right away when the AI is off).
+  defineRoute({ id: "analytics.undoLesson", area: "analytics", method: "PUT", path: "/v1/analytics/lessons/:id/undone", access: "edit", in: LessonUndoInputSchema, out: LessonSchema, errors: [...U, "not_found"] }),
+  defineRoute({ id: "analytics.learn", area: "analytics", method: "POST", path: "/v1/analytics/learn", access: "edit", accepted: true, out: AiJobSchema, errors: [...U, "plan_limit", "rate_limited"], limit: { max: 6, window: "1 minute" } }),
   defineRoute({ id: "analytics.exportCsv", area: "analytics", method: "GET", path: "/v1/analytics/export.csv", access: "member", file: true, in: PeriodQuerySchema, out: z.unknown(), errors: [...U, "invalid"], limit: { max: 30, window: "10 minutes" } }),
   defineRoute({ id: "analytics.reportPdf", area: "analytics", method: "GET", path: "/v1/analytics/weekly-report.pdf", access: "member", file: true, out: z.unknown(), errors: [...U], limit: { max: 30, window: "10 minutes" } }),
 ] as const;

@@ -1,6 +1,8 @@
 /* The facts the text engine and the quality gate read about one post (A2/A3): the post, its product and campaign, the
    brain block; and how an AI failure maps to the simple version's reason. Read inside withWorkspace. */
-import { campaignsRepo, mediaRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { captionLessons, hookExperiment } from "@contentbee/shared/rules/learning";
+import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import { markets } from "@contentbee/shared/markets/registry";
 import { dayKey } from "@contentbee/shared/rules/format";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
@@ -59,6 +61,9 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
   // (V1) the owner's own video on the post: its cover (the upload's thumbnail) for the writer to look at
   const clip = ((await postsRepo.media(s, [postId])).get(postId) ?? []).find((m) => m.kind === "video" && m.status === "ready");
   const cover = clip ? await mediaRepo.derived(s, clip.id, "thumb") : null;
+  // (A9) active caption lessons (an undone one is never sent) and the week's hook experiment on this post
+  const lessons = captionLessons((await learningRepo.listLessons(s)).map((l) => ({ undone: l.undone, area: l.area as "caption", text: l.text })));
+  const experiment = hookExperiment((r.plan as PostPlan | null)?.experiment ?? null);
   return {
     facts: {
       title: r.title,
@@ -78,6 +83,8 @@ export async function loadPostFacts(s: ScopedTx, postId: string): Promise<{ fact
       giveaway: giveawaySet(r.giveaway as Giveaway | null) ? (r.giveaway as Giveaway) : null,
       languages: langs,
       platforms: r.versions.map((v) => v.platform as PlatformId).filter((p) => enabled.has(p)),
+      ...(lessons.length ? { lessons } : {}),
+      ...(experiment ? { experiment } : {}),
     },
     brain: brain.text,
     status: r.status as PostStatus,

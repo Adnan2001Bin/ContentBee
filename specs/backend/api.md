@@ -180,6 +180,8 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `analytics.firstWeek()` | `GET /v1/analytics/first-week` | any | `{day 1–7, published}` |
 | `analytics.weeklyReport()` | `GET /v1/analytics/weekly-report` | any | the last 7 full days (not today) vs the 7 before; the same lines as the PDF and the Telegram weekly report |
 | `analytics.undoInsight(i, undone)` | `PUT /v1/analytics/insights/:id/undone` `{undone}` | edit | the real client resolves the position to the id from the overview; audited ("Undid the plan change …"); kept across rebuilds |
+| `analytics.undoLesson(id, undone)` | `PUT /v1/analytics/lessons/:id/undone` `{undone}` | edit | A9: a lesson's Undo / Bring it back; audited ("Undid the lesson …"); another workspace's id → `not_found`; kept across rebuilds |
+| `analytics.learn()` | `POST /v1/analytics/learn` | edit | A9: the learning job `learn.rebuild` (202 + `AiJob`; AI off → code's rules inline); joins a queued one; 6 a minute. The real client follows the job, the mock answers `{by, added, explained, lessons}` |
 | `analytics.exportCsv(period)` | `GET /v1/analytics/export.csv?period=&platform=` | any | a download (`file` route: `content-disposition: attachment`, `cache-control: private, no-store`, UTF-8 BOM); raw numbers; cells starting `= + - @` quoted with `'`. 30 per 10 min per person |
 | `analytics.reportPdf()` | `GET /v1/analytics/weekly-report.pdf` | any | one A4 page (pdf-lib, standard font: Latin only until market packs bring fonts). 30 per 10 min per person |
 
@@ -258,6 +260,9 @@ Without a Meta app configured, both webhooks answer `404`. `GET /v1/public/media
 | `POST /v1/posts/:id/generate` (`posts.generate`) | edit | `{ brief? }` → **202** with the job (`post.generate`): captions for every platform version and caption language, 3 options each, saved in `posts.ai` (`ContentItem.ai`). 30 a minute. AI off → an already finished job with the simple version. Out-of-stock product → `invalid`; locked post → `conflict`. |
 | `POST /v1/posts/:id/use-option` (`posts.useOption`) | edit | `{ platform, lang, index }` → the post with that option in that platform's caption. A missing option is `invalid`. |
 The contract's `accepted: true` makes a route answer 202 (schema registered for 202).
+
+### A9 additions: the learning loop
+`Analytics.lessons` (`Lesson {id, area, text, evidence[{kind edit|reject, postId, title, at, detail, before?, after?}], summary, by ai|rules, undone, createdAt, effect?}`); `Insight.explanation {text, by}` and `Insight.key`; `PostPlan.experiment {kind hook|time|format, what, from?, to?}`. `posts.save` / `posts.submit` record an edit signal when the saved caption was one of the AI's options and changed enough; `posts.reject` records a reject signal; two unread signals start `learn.rebuild`. The weekly report gains "🔎 Why", "📝 From your edits and rejections" and the experiment line. The `tone` review item is no longer listed: the gate's single tone check decides (code's pushy check, else the AI reviewer's note).
 
 ### A3 additions: the quality gate with the AI reviewer
 | Route | Access | Notes |

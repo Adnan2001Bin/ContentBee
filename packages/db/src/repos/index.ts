@@ -6,6 +6,7 @@ export * as auditRepo from "./audit";
 export * as analyticsRepo from "./analytics";
 export * as automationRepo from "./automation";
 export * as campaignsRepo from "./campaigns";
+export * as learningRepo from "./learning";
 export * as mediaRepo from "./media";
 export * as membersRepo from "./members";
 export * as notificationsRepo from "./notifications";

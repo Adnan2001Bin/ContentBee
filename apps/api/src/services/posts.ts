@@ -1,7 +1,8 @@
 /* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
-import { automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { automationRepo, campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { editSignal, editTeaches, parseRejectReason, type RejectDetail } from "@contentbee/shared/rules/learning";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -13,7 +14,7 @@ import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, dbReviewMemo, postContent, recheckSchedule, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, dbReviewMemo, learningDue, postContent, recheckSchedule, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, startLearning, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
@@ -289,6 +290,7 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
   }
   const base = (r.versions[0]?.captions ?? {}) as Record<string, string>;
   const before = await postContent(h.s, r.id);
+  await editSignals(h, r, d);
   const row = await postsRepo.update(h.s, r.id, { title: d.title.trim(), scheduledAt: toInstant(h, d.scheduledAt), status, ...(giveaway !== undefined ? { giveaway } : {}) }, r.version);
   if (!row) throw new HttpError("conflict", STALE);
   await postsRepo.setVersions(
@@ -310,6 +312,33 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
   return found(h.s, r.id);
 }
 
+/** (A9) A person's edit of the AI's caption teaches the learning loop: each caption that was one of the AI's options and
+ *  now reads materially different is kept as a signal (before and after, cut short). */
+async function editSignals(h: Here, r: PostRow, d: Draft): Promise<void> {
+  const ai = r.ai as PostAi | null;
+  if (!ai?.versions) return;
+  for (const v of r.versions) {
+    const next = d.versions[v.platform as PlatformId];
+    if (!next) continue;
+    for (const [lang, now] of Object.entries(next.captions ?? {})) {
+      const was = ((v.captions ?? {}) as Record<string, string>)[lang] ?? "";
+      const options = ai.versions[v.platform as PlatformId]?.captions[lang]?.options ?? [];
+      if (!options.some((o) => o.text.trim() === was.trim()) || !editTeaches(was, now)) continue;
+      await learningRepo.addSignal(h.s, { kind: "edit", postId: r.id, memberId: null, detail: editSignal({ title: d.title.trim() || r.title, platform: v.platform, lang, before: was, after: now }), at: h.now });
+    }
+  }
+}
+
+/** (A9) After a rejection or an edit: the learning loop runs once enough new signals wait (joins a run already going).
+ *  Never fails the request that triggered it. */
+export async function learnIfDue(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<void> {
+  try {
+    if (await learningDue(deps.db, ctx.workspaceId)) await startLearning({ db: deps.db, clock: deps.clock, rt: aiOn(deps) ? deps.ai! : null }, { workspaceId: ctx.workspaceId, memberId: ctx.member?.id ?? null });
+  } catch {
+    /* learning waits for the next signal or the hourly sweep */
+  }
+}
+
 /** (V1 fix round 1) A saved change to an approved or scheduled post that the rules send to a person takes it off the
  *  schedule (back to draft) until it is sent and approved: what was approved is what goes out (shared rule). */
 async function offScheduleIfNeeded(h: Here, r: Pick<PostRow, "id" | "title">, before: Awaited<ReturnType<typeof postContent>>, status: PostStatus): Promise<void> {
@@ -318,17 +347,20 @@ async function offScheduleIfNeeded(h: Here, r: Pick<PostRow, "id" | "title">, be
   if (d) await audit(h.s, {}, "post.off_schedule", `Took “${r.title}” off the schedule: the change needs an approval (${d.reason.replace(/\.$/, "")})`, { type: "post", id: r.id });
 }
 
-export function save(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function save(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
+  const item = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     return one(h, await applyDraft(h, await found(s, id), d, "save", expected));
   });
+  await learnIfDue(deps, ctx);
+  return item;
 }
 
 /** Saves (kept even when the gate refuses, like the editor expects), then runs the shared quality gate: a failed check
  *  refuses with the checks; otherwise review, or straight onto the schedule when Autopilot passes it on every platform. */
 export async function submit(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
   const item = await submitPost(deps, ctx, id, d, expected);
+  await learnIfDue(deps, ctx);
   // After the commit: people who approve hear about it on Telegram (B9). A failed send never fails the submit.
   if (item.status === "review" && deps.bot) await deps.bot.notify(ctx.workspaceId, { kind: "approval_waiting", postId: id }).catch(() => {});
   return item;
@@ -570,16 +602,23 @@ export function approve(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: V
   });
 }
 
-export function reject(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, reason: string, via: Via): Promise<ContentItem> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function reject(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, reason: string, via: Via): Promise<ContentItem> {
+  const item = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     const r = await found(s, id);
     const status = move(r, "reject");
     await postsRepo.update(s, id, { status, changesRequested: true, note: reason.trim() || r.note });
     await postsRepo.addApproval(s, { postId: id, memberId: ctx.member.id, action: "reject", reason: reason.trim() || null, via, at: h.now });
     await audit(s, ctx, "post.rejected", `Sent back “${r.title}”${reason.trim() ? `: ${reason.trim()}` : ""}`, { type: "post", id }, via);
+    // (A9) the rejection teaches the learning loop: its reasons (the chips and the note), the post's hour, format, pillar
+    const why = parseRejectReason(reason);
+    const wall = r.scheduledAt ? toWall(h, r.scheduledAt) : null;
+    const detail: RejectDetail = { title: r.title, reasons: why.reasons, note: why.note, hour: wall ? Number(wall.slice(11, 13)) : null, format: r.format, pillar: r.pillar, platforms: r.versions.map((v) => v.platform) };
+    await learningRepo.addSignal(s, { kind: "reject", postId: id, memberId: ctx.member.id, detail, at: h.now });
     return one(h, await found(s, id));
   });
+  await learnIfDue(deps, ctx);
+  return item;
 }
 
 /** Approves the ones that can be; skips (by title) the rest: issues, changes asked, not waiting, or gone. */

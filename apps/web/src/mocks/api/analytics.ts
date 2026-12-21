@@ -2,8 +2,10 @@
    "first week" progress for new workspaces. Numbers are derived from the fixture so every period agrees. */
 import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { addAudit, getDb, me, nowWall } from "../state";
-import type { Kpi } from "@contentbee/shared/types";
+import { addAudit, getDb, me, nextId, nowWall } from "../state";
+import { regionFmt } from "@contentbee/shared/rules/region";
+import { ruleExplanation, ruleLessons, type LearnSignal } from "@contentbee/shared/rules/learning";
+import type { Kpi, Lesson } from "@contentbee/shared/types";
 import { resultsCsv, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -70,7 +72,61 @@ export function periodResults(period: Period, platforms?: PlatformId[]): PeriodR
   return { period, kpis, points, step, reach, engagement, markers, updatedAt: `${nowWall().slice(0, 10)}T06:00` };
 }
 
+/* ---------- (A9) the learning loop in the demo: code's rules only (the real API adds the AI's) ---------- */
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** An hour as the workspace writes times. */
+export const hourText = (h: number) => regionFmt(getDb().workspace.region, nowWall()).time(`${nowWall().slice(0, 10)}T${pad(h)}:00`);
+
+/** Keeps a signal and learns from it at once (the demo has no worker). */
+export function addSignal(s: Omit<LearnSignal, "id" | "at">): void {
+  const db = getDb();
+  (db.signals ??= []).unshift({ ...s, id: nextId("sig"), at: nowWall() } as LearnSignal);
+  db.signals = db.signals.slice(0, 60);
+  relearn();
+}
+
+/** Code's lessons from the demo's signals: an existing lesson keeps the owner's Undo. Returns how many are new. */
+function relearn(): number {
+  const db = getDb();
+  const lessons = (db.analytics.lessons ??= []);
+  let added = 0;
+  for (const d of ruleLessons(db.signals ?? [], nowWall(), { hour: hourText })) {
+    const id = `lesson-${d.key}`;
+    const known = lessons.find((l) => l.id === id);
+    if (known) Object.assign(known, { text: d.text, evidence: d.evidence, summary: d.summary, effect: d.effect });
+    else {
+      lessons.push({ id, area: d.area, text: d.text, evidence: d.evidence, summary: d.summary, by: "rules", undone: false, createdAt: nowWall(), effect: d.effect } satisfies Lesson);
+      added++;
+      addAudit("ContentBee", "web", `Learned 1 lesson from the team's edits and rejections`);
+    }
+  }
+  return added;
+}
+
 export const analyticsExtraApi = {
+  /** (A9) Undo / Bring it back for a lesson: an undone lesson stops shaping the next plan and caption. */
+  undoLesson: (id: string, undone = true) =>
+    write(() => {
+      const l = (getDb().analytics.lessons ?? []).find((x) => x.id === id);
+      if (!l) throw new ApiError("That lesson is gone.", "not_found");
+      l.undone = undone;
+      addAudit(me().name, "web", `${undone ? "Undid" : "Brought back"} the lesson “${l.text}”`);
+      return l;
+    }),
+  /** (A9) "Refresh": learns from the signals and explains insights that have no explanation (code's own in the demo). */
+  learn: () =>
+    write((): { by: "ai" | "rules"; added: number; explained: number; lessons: number } => {
+      const a = getDb().analytics;
+      const added = relearn();
+      let explained = 0;
+      for (const i of a.insights) {
+        if (i.undone || i.explanation) continue;
+        i.explanation = { text: ruleExplanation(i), by: "rules" };
+        explained++;
+      }
+      return { by: "rules", added, explained, lessons: (a.lessons ?? []).length };
+    }),
   period: (period: Period, platforms?: PlatformId[]) =>
     read("page", () => periodResults(period, platforms), () => ({ period, kpis: [], points: [], step: "week" as const, reach: {}, engagement: {}, markers: [], updatedAt: nowWall() })),
   /** New workspaces: how far into the first week they are. */

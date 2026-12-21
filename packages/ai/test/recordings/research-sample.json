@@ -1,17 +1,17 @@
 {
-  "key": "research.run@research-3:c823ff4727ec35b2053062cd",
+  "key": "research.run@research-4:a8e564645167a49a3217cf08",
   "task": "research.run",
-  "promptVersion": "research-3",
+  "promptVersion": "research-4",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
     "top": {
-      "title": "Make Reels this week that show gift ideas and winter layering for the Linen Midi Dress and Tie-dye Scarf, ahead of Christmas Day on December 25, 2026.",
+      "title": "Post short Reels showing the Linen Midi Dress and Tie-dye Scarf as winter gift and New Year picks.",
       "ideas": [
-        "Tie-dye Scarf gift guide Reel",
-        "Linen Midi Dress with a cozy cardigan",
-        "Ankle boots styling video",
-        "New year, new looks wardrobe refresh"
+        "Linen Midi Dress with a cardigan and boots",
+        "Tie-dye Scarf as a Christmas gift",
+        "Breezy Cotton Tunic for New Year looks",
+        "Three-piece winter gift edit"
       ],
       "evidence": [
         {
@@ -23,15 +23,35 @@
           "ref": "H1",
           "quote": "",
           "attributedTo": ""
+        },
+        {
+          "ref": "H2",
+          "quote": "",
+          "attributedTo": ""
         }
       ],
       "label": "estimated"
     },
     "findings": [
       {
+        "topic": "Audience",
+        "title": "Reels have reached about twice as many people as photo posts for this business.",
+        "detail": "Your recent Reels reached more people than photo posts, so short video of the dresses and scarf is worth trying this week.",
+        "evidence": [
+          {
+            "ref": "I1",
+            "quote": "",
+            "attributedTo": ""
+          }
+        ],
+        "label": "verified",
+        "fitsBusiness": true,
+        "fitsSeason": true
+      },
+      {
         "topic": "Seasonal",
-        "title": "Christmas Day on December 25, 2026 is a good moment for gift ideas.",
-        "detail": "With Christmas Day 11 days away, posts that suggest gifts from the boutique's range, such as the Tie-dye Scarf, fit the coming weeks.",
+        "title": "Christmas Day is on December 25, 2026, and the calendar lists it under gift ideas.",
+        "detail": "With Christmas 11 days away, posts showing the Tie-dye Scarf and Linen Midi Dress as gifts fit the coming weeks.",
         "evidence": [
           {
             "ref": "H1",
@@ -45,8 +65,8 @@
       },
       {
         "topic": "Seasonal",
-        "title": "New Year's Day on January 1, 2027 suits posts about new looks.",
-        "detail": "The holiday calendar lists New Year's Day with the theme 'New year, new looks', which fits the Linen Midi Dress and Breezy Cotton Tunic for the start of the year.",
+        "title": "New Year's Day on January 1, 2027 is listed as a moment for new looks.",
+        "detail": "Posts about the Breezy Cotton Tunic or Linen Midi Dress for New Year outfits suit the days right after Christmas.",
         "evidence": [
           {
             "ref": "H2",
@@ -59,9 +79,9 @@
         "fitsSeason": true
       },
       {
-        "topic": "Trends",
-        "title": "Winter layering of a linen midi dress is shown as a styling idea.",
-        "detail": "A source suggests layering a linen midi dress for winter, so posts could show the Linen Midi Dress with a cardigan and boots.",
+        "topic": "Seasonal",
+        "title": "A winter styling tip pairs the linen midi dress with a cardigan and ankle boots.",
+        "detail": "Showing the Linen Midi Dress layered for cooler Austin days is a simple idea for this week's posts.",
         "evidence": [
           {
             "ref": "S8",
@@ -75,8 +95,8 @@
       },
       {
         "topic": "Trends",
-        "title": "Layering cotton and linen is described as something to do all year.",
-        "detail": "A source says to layer cotton and linen all year, which supports showing the Breezy Cotton Tunic and Linen Midi Dress layered in cooler weather.",
+        "title": "Layering linen and cotton is described as an all-year habit.",
+        "detail": "Posts showing the Breezy Cotton Tunic layered over knitwear can show that the pieces work in winter too.",
         "evidence": [
           {
             "ref": "S3",
@@ -87,39 +107,24 @@
         "label": "estimated",
         "fitsBusiness": true,
         "fitsSeason": true
-      },
-      {
-        "topic": "Audience",
-        "title": "Reels reached about twice as many people as photo posts in the business's own results.",
-        "detail": "Over 8 weeks, Reels reached about 2× more people than photo posts, so Reels are worth trying for the holiday and New Year posts.",
-        "evidence": [
-          {
-            "ref": "I1",
-            "quote": "",
-            "attributedTo": ""
-          }
-        ],
-        "label": "verified",
-        "fitsBusiness": true,
-        "fitsSeason": true
       }
     ],
     "competitors": [],
     "mix": [
       {
-        "pillar": "Gift ideas",
-        "percent": 35
+        "pillar": "Reels showing the dresses and scarf styled",
+        "percent": 40
       },
       {
-        "pillar": "Winter layering",
+        "pillar": "Christmas gift ideas",
         "percent": 25
       },
       {
-        "pillar": "New year, new looks",
-        "percent": 25
+        "pillar": "New Year new looks",
+        "percent": 20
       },
       {
-        "pillar": "Fabric and style tips",
+        "pillar": "Fabric and fit details",
         "percent": 15
       }
     ]
@@ -127,13 +132,13 @@
   "usage": {
     "inputTokens": 1862,
     "cachedTokens": 0,
-    "cacheWriteTokens": 2839,
-    "outputTokens": 2847,
+    "cacheWriteTokens": 2922,
+    "outputTokens": 2937,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 1965
+    "costMicros": 2020
   },
   "citations": [],
-  "recordedAt": "2026-12-16T01:59:43.055Z"
+  "recordedAt": "2026-12-21T12:44:13.322Z"
 }

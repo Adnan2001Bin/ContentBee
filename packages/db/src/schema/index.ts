@@ -893,9 +893,74 @@ export const insights = pgTable(
     change: text().notNull().default(""),
     undone: boolean().notNull().default(false),
     source: jsonb().notNull().default({}),
+    /** (A9) What the numbers mean in plain words ({text, by: "ai" | "rules", title, evidence, model?, promptVersion?,
+     *  at}): kept while the insight's title and evidence stay the same, written again when they change. */
+    explanation: jsonb(),
     createdAt: createdAt(),
   },
   (t) => [index("insights_ws_created_idx").on(t.workspaceId, t.createdAt.desc()), oneOf("insights_label_check", t.label, RESEARCH_LABELS), workspacePolicy()],
+);
+
+/* =====================================================================================
+   Learning (A9): what the team's edits and rejections teach, kept as lessons with evidence and Undo
+   ===================================================================================== */
+
+export const SIGNAL_KINDS = ["edit", "reject"] as const;
+export const LESSON_AREAS = ["caption", "topic", "timing", "format", "product", "image", "offer"] as const;
+
+/** One thing a person did that the learning loop reads: an edit of the AI's caption (before/after) or a rejection with
+ *  its reasons. `learnedAt`: a learning run has read it (a new run waits for new signals). */
+export const brainSignals = pgTable(
+  "brain_signals",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    kind: text().notNull(),
+    postId: uuid(),
+    memberId: uuid(),
+    /** No foreign key: posts are soft-deleted and the signal keeps its own snapshot (title, texts) as evidence.
+     *  edit: {title, platform, lang, before, after}; reject: {title, reasons, note, hour, format, pillar, platforms}. */
+    detail: jsonb().notNull().default({}),
+    learnedAt: tstz(),
+    at: tstz().notNull().defaultNow(),
+  },
+  (t) => [
+    index("brain_signals_ws_at_idx").on(t.workspaceId, t.at.desc()),
+    memberFk("brain_signals_member_fk", t.workspaceId, t.memberId),
+    oneOf("brain_signals_kind_check", t.kind, SIGNAL_KINDS),
+    workspacePolicy(),
+  ],
+);
+
+/** (A9) A short rule learned from signals, with the evidence it stands on (a snapshot), the code effect it may have
+ *  (avoid an hour) and the owner's Undo. `key` is stable per lesson (code's rule key, or the AI lesson's id), so a
+ *  rebuild never brings an undone lesson back. */
+export const brainLessons = pgTable(
+  "brain_lessons",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    key: text().notNull(),
+    position: smallint().notNull().default(0),
+    area: text().notNull(),
+    text: text().notNull(),
+    evidence: jsonb().notNull().default([]),
+    summary: text().notNull().default(""),
+    effect: jsonb(),
+    by: text().notNull(),
+    undone: boolean().notNull().default(false),
+    model: text(),
+    promptVersion: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("brain_lessons_ws_key").on(t.workspaceId, t.key),
+    index("brain_lessons_ws_created_idx").on(t.workspaceId, t.createdAt),
+    oneOf("brain_lessons_area_check", t.area, LESSON_AREAS),
+    oneOf("brain_lessons_by_check", t.by, ["ai", "rules"]),
+    workspacePolicy(),
+  ],
 );
 
 /* =====================================================================================

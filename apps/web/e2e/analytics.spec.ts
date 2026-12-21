@@ -54,6 +54,33 @@ test.describe("analytics", () => {
     await expect(drawer.getByRole("button", { name: "Bring it back" })).toBeVisible();
   });
 
+  test("(A9) insight explanations, lessons with evidence and Undo, the weekly report in the app", async ({ page }) => {
+    await page.goto("/app/analytics");
+    await expect(page.getByTestId("insight-explanation").first()).toContainText("twice as many people");
+    await page.getByRole("button", { name: "Why? Styling reels get 2.1× your average reach" }).click();
+    await expect(page.getByRole("dialog")).toContainText("What this means");
+    await expect(page.getByRole("dialog")).toContainText("Written by the AI, checked by code");
+    await page.keyboard.press("Escape");
+
+    const lessons = page.getByRole("list", { name: "Lessons" });
+    await expect(lessons).toContainText("Write shorter captions");
+    await page.getByRole("button", { name: /^Evidence: Write shorter captions/ }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toContainText("The AI wrote");
+    await expect(drawer).toContainText("Your team changed it to");
+    await drawer.getByRole("button", { name: "Undo this lesson" }).click();
+    await expect(page.getByText(/^Undone: Write shorter captions/).first()).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Bring it back" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(lessons.getByTestId("lesson").first()).toContainText("Undone");
+
+    const report = page.getByTestId("weekly-report");
+    await expect(report).toContainText("🔎 Why:");
+    await expect(report).toContainText("🧪 This week's experiment");
+    await page.getByRole("button", { name: "Refresh what the AI learned" }).click();
+    await expect(page.getByText(/Up to date|Learned/).first()).toBeVisible();
+  });
+
   test("best time follows the platform and the region's week", async ({ page }) => {
     await page.goto("/app/analytics");
     await expect(page.getByRole("img", { name: /When Instagram followers are online/ })).toBeVisible();

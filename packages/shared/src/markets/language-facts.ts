@@ -95,6 +95,21 @@ export type LanguageFacts = {
   materialWords?: Partial<Record<"glossy" | "matte" | "transparent" | "metal" | "fabric" | "wood" | "organic" | "food" | "paper" | "plastic" | "ceramic", string[]>>;
   /** (A8 re-test) How many letters a video headline may have on one line in this language (its script's widths). */
   headlineMax?: number;
+  /** (A9) Visible details of a product a caption could only know from the product's facts or its photo's reading
+   *  ("roman numerals", "stitching", "striped", "buttons", "engraved"): a caption naming one the product's words don't
+   *  give loses that sentence (code), and the reviewer flags it. Concrete parts, patterns, markings and decorations only,
+   *  never generic describing words ("soft", "lovely"). A language without the list relies on the AI reviewer. */
+  visualDetails?: string[];
+  /** (A9) Phrases that push people instead of inviting them ("act now", "you need this"): the one tone check code makes
+   *  (a tip, never a failure). Urgency a last-chance post needs ("ends soon") is not here; the brand's own calls to
+   *  action never count. */
+  pushy?: string[];
+  /** (A9) Words that don't make a post idea on their own ("post", "idea", "content", "order"): a research idea or a
+   *  planned title needs words about what the post shows besides them. */
+  ideaFiller?: string[];
+  /** (A9) Calls to action that aren't post ideas ("order now", "comment below"), besides `ctaChannels`: an idea titled
+   *  after one is not a post idea. */
+  ctaPhrases?: string[];
   /** (A7.5) The photo suitability tip for images (interface text): `good` when nothing is off; otherwise
    *  `visibleBut` ("{issues}" = the problems joined by `and`) or `lead` when the product is hard to see, then one
    *  piece of advice per problem. Keys: rules/still-design.ts TipKey. */
@@ -134,6 +149,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     devices: ["phone", "phones", "mobile", "mobiles", "smartphone", "smartphones", "laptop", "laptops", "computer", "computers", "tablet", "tablets", "desktop", "app"],
     motives: ["because", "love", "loves", "prefer", "prefers", "want", "wants", "enjoy", "enjoys", "like to", "likes to", "shop", "shops", "shopping", "buy", "buys", "buying", "browse", "browses", "browsing", "scroll", "scrolls", "scrolling", "online", "active", "commute", "commuting", "after work", "lunch break", "relax", "relaxing", "bored", "busy", "free time", "at home", "in bed"],
     formats: { image: ["photo", "photos", "image", "images", "picture", "pictures"], carousel: ["carousel", "carousels", "swipe"], video: ["video", "videos"], reel: ["reel", "reels"], story: ["story post", "story posts", "as a story", "in a story"], text: ["text post", "text posts"] },
+    visualDetails: ["roman numerals", "numerals", "hour markers", "bezel", "engraved", "engraving", "embossed", "embroidered", "embroidery", "stitching", "stitched", "pattern", "patterned", "striped", "stripes", "polka dot", "polka dots", "floral print", "plaid", "tartan", "houndstooth", "paisley", "leopard print", "animal print", "logo", "monogram", "buttons", "zip", "zipper", "pocket", "pockets", "buckle", "strap", "straps", "lace", "fringe", "tassel", "tassels", "ribbed", "pleated", "quilted", "sequins", "sequined", "beaded", "rhinestones", "studs", "studded", "hood", "hooded", "collar", "cuffs", "spout", "gemstone", "gemstones", "pearl", "pearls", "diamond", "diamonds", "faceted", "hand-painted", "glazed", "marbled", "speckled", "ombre", "two-tone"],
+    pushy: ["act now", "don't wait", "dont wait", "what are you waiting for", "you need this", "you need it", "you need one", "grab yours now", "grab it now", "buy it now", "buy now", "order now", "shop now", "you won't regret", "you will not regret", "trust us", "no excuses"],
+    ideaFiller: ["post", "posts", "posting", "idea", "ideas", "content", "today", "tonight", "now", "here", "order", "orders", "ordering", "buy", "shop", "us", "at", "via", "time"],
+    ctaPhrases: ["order now", "shop now", "buy now", "order today", "comment below", "tag a friend", "call us", "book now", "get yours", "grab yours", "message to order", "dm to order", "dm us", "message us", "link in bio", "visit our store", "visit our shop", "visit us", "order online", "shop online"],
     valueOffers: ["free shipping", "free delivery", "free gift", "bogo", "buy one get one", "half price", "2 for 1", "two for one"],
     seasons: { winter: ["winter", "wintry", "wintertime"], spring: ["spring", "springtime"], summer: ["summer", "summertime", "summery"], autumn: ["autumn", "autumnal", "fall season", "fall collection", "fall fashion", "fall look", "fall trend"] },
     seasonItems: {
@@ -188,6 +207,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     devices: ["móvil", "móviles", "celular", "celulares", "teléfono", "teléfonos", "smartphone", "portátil", "ordenador", "computadora", "tableta", "app"],
     motives: ["porque", "aman", "encanta", "encantan", "prefieren", "quieren", "disfrutan", "compran", "comprar", "navegan", "en línea", "activos", "activas", "después del trabajo", "aburridos", "ocupados", "en casa"],
     formats: { image: ["foto", "fotos", "imagen", "imágenes"], carousel: ["carrusel", "carruseles"], video: ["vídeo", "vídeos", "video", "videos"], reel: ["reel", "reels"], story: ["en una story", "en stories", "una story"], text: ["publicación de texto"] },
+    visualDetails: ["números romanos", "bordado", "bordada", "grabado", "grabada", "costuras", "estampado", "estampada", "rayas", "a rayas", "lunares", "cuadros", "botones", "cremallera", "bolsillo", "bolsillos", "hebilla", "correa", "encaje", "flecos", "plisado", "acolchado", "lentejuelas", "pedrería", "capucha", "cuello", "perlas", "diamantes", "pintado a mano", "logo", "logotipo"],
+    pushy: ["no esperes", "compra ya", "cómpralo ya", "pide ya", "lo necesitas", "a qué esperas", "qué esperas", "no te arrepentirás"],
+    ideaFiller: ["publicación", "post", "idea", "ideas", "contenido", "hoy", "ahora", "pedido", "pedidos", "pedir", "comprar", "tienda"],
+    ctaPhrases: ["compra ya", "pide ya", "comenta abajo", "etiqueta a", "escríbenos", "mándanos un mensaje", "llámanos", "enlace en la bio"],
     valueOffers: ["envío gratis", "envio gratis", "2x1", "mitad de precio", "regalo gratis"],
     seasons: { winter: ["invierno", "invernal"], spring: ["primavera", "primaveral"], summer: ["verano", "veraniego", "veraniega"], autumn: ["otoño", "otoñal"] },
     seasonItems: {
@@ -419,6 +442,10 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     devices: ["ফোন", "মোবাইল", "স্মার্টফোন", "ল্যাপটপ", "কম্পিউটার", "ট্যাবলেট", "অ্যাপ"],
     motives: ["কারণ", "ভালোবাসে", "পছন্দ করে", "চায়", "কেনে", "কেনাকাটা", "অনলাইনে", "সক্রিয়", "অফিসের পরে", "ব্যস্ত", "বাসায়"],
     formats: { image: ["ছবি"], carousel: ["ক্যারোসেল"], video: ["ভিডিও"], reel: ["রিল"], story: ["স্টোরি"], text: ["লেখা পোস্ট"] },
+    visualDetails: ["রোমান সংখ্যা", "এমব্রয়ডারি", "সেলাই", "নকশা", "ডোরাকাটা", "বোতাম", "চেইন", "পকেট", "বাকল", "লেস", "পুঁতি", "চুমকি", "লোগো"],
+    pushy: ["এখনই কিনুন", "দেরি করবেন না", "আপনার এটা লাগবেই"],
+    ideaFiller: ["পোস্ট", "আইডিয়া", "কনটেন্ট", "আজ", "এখন", "অর্ডার", "কিনুন"],
+    ctaPhrases: ["এখনই অর্ডার করুন", "ইনবক্স করুন", "মেসেজ করুন", "কমেন্ট করুন"],
     valueOffers: ["ফ্রি ডেলিভারি", "বিনামূল্যে ডেলিভারি", "অর্ধেক দাম"],
     seasons: { winter: ["শীত", "শীতকাল", "শীতের"], spring: ["বসন্ত", "বসন্তকাল"], summer: ["গ্রীষ্ম", "গ্রীষ্মকাল", "গরমকাল"], autumn: ["শরৎ", "শরৎকাল", "হেমন্ত"] },
     attribution: { before: [], after: ["অনুযায়ী", "মতে"], own: ["আমাদের"] },

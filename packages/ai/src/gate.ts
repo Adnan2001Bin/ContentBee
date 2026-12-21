@@ -16,7 +16,7 @@ import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, 
 import type { PostAi } from "@contentbee/shared/rules/captions";
 import type { AutomationRules, ContentItem, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
 import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
-import type { PostFacts } from "./agents/text";
+import { visualBacking, type PostFacts } from "./agents/text";
 import type { CallRef } from "./meter";
 import { capScopeOf, fallbackFor, loadPostFacts } from "./post-facts";
 import { REVIEW_PROMPT_VERSION } from "./prompts/review";
@@ -94,7 +94,8 @@ export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad,
   const targets = targetsOf(g.captions);
   const textHash = captionsHash(g.captions);
   const own = { own: [g.title, g.facts.product?.name ?? "", ...Object.values(g.facts.product?.names ?? {})].filter(Boolean).join("\n") };
-  const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience, own));
+  const visual = { backing: visualBacking(g.facts, [g.title, g.facts.campaign?.name ?? "", g.facts.campaign?.goal ?? ""].join("\n")), ai: g.aiText };
+  const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience, own, visual));
   const base = { at: o.now, tries: o.tries ?? 0, textHash };
   // The AI's items hold the script check; code's near copies, copied audience text and instructions stay.
   const merged = (r: { items: Map<string, ReviewItem[]> }) =>

@@ -557,6 +557,9 @@ const analytics: Analytics = {
     if (!ins?.id) throw new ApiError("That insight is gone.", "not_found");
     return wcall("analytics.undoInsight", { params: { id: ins.id }, body: { undone } });
   },
+  // (A9) a lesson's Undo / Bring it back (by id), and "Refresh": the learning job, followed to its end
+  undoLesson: (id, undone = true) => wcall("analytics.undoLesson", { params: { id }, body: { undone } }),
+  learn: async () => followJob(await wcall<AiJobView>("analytics.learn", { body: {} }), "ContentBee is still learning. Check again in a minute."),
   exportCsv: (period, platforms) => wcall<Download>("analytics.exportCsv", { query: { period, platform: platforms?.length ? platforms : undefined } }),
   reportPdf: () => wcall<Download>("analytics.reportPdf"),
 };

@@ -321,6 +321,12 @@ export type WeeklyInput = {
   failed: number;
   best: { title: string; engagementRate: number } | null;
   learned: string | null;
+  /** (A9) What the learned insight means, in plain words (the AI's when it passed code's check, else code's). */
+  why?: string | null;
+  /** (A9) The week's experiment lines (`experimentLine`): last week's result and the coming one. */
+  experiments?: string[];
+  /** (A9) A lesson learned from the team's edits and rejections in the report's week. */
+  lesson?: string | null;
   upcoming: number;
   fmt: { number: (n: number) => string; compact: (n: number) => string; percent: (n: number, digits?: number) => string };
 };
@@ -338,6 +344,9 @@ export function weeklyReport(i: WeeklyInput): WeeklyReport {
     ...(rate ? [`💬 ${i.fmt.percent(rate.value)} engagement${rate.delta.value ? ` (${sign(rate.delta.value)}${i.fmt.number(rate.delta.value)} pts)` : ""}`] : []),
     ...(i.best ? [`🏆 Best post: “${i.best.title}” (${i.fmt.percent(i.best.engagementRate)} engagement)`] : []),
     ...(i.learned ? [`💡 Learned: ${i.learned}`] : []),
+    ...(i.learned && i.why ? [`🔎 Why: ${i.why}`] : []),
+    ...(i.lesson ? [`📝 From your edits and rejections: ${i.lesson}`] : []),
+    ...(i.experiments ?? []),
     `⏭️ Next 7 days: ${i.fmt.number(i.upcoming)} ${plural(i.upcoming, "post")} planned`,
   ];
   return { title: i.title, lines };

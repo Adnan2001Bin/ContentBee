@@ -1,5 +1,7 @@
 /* Mock content studio API (F8): save a post's platform versions, send it for approval through the quality gate,
    start a new post, AI rewrites and new images, and the video studio (make, edit, render, use). */
+import { editSignal, editTeaches } from "@contentbee/shared/rules/learning";
+import { addSignal } from "./analytics";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
 import { defaultRatio, planScenes, planWordScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
@@ -75,6 +77,14 @@ function apply(p: ContentItem, d: PostDraft) {
   }
   const before = contentOf(p);
   const status = p.status;
+  // (A9) an edit of the AI's caption teaches the learning loop (before and after)
+  for (const pid of d.platforms) {
+    for (const [lang, now] of Object.entries(d.versions[pid]?.captions ?? {})) {
+      const was = (p.versions?.[pid]?.captions ?? p.captions)[lang as keyof typeof p.captions] ?? "";
+      const options = p.ai?.versions[pid]?.captions[lang]?.options ?? [];
+      if (was && now && options.some((o) => o.text.trim() === was.trim()) && editTeaches(was, now)) addSignal({ kind: "edit", postId: p.id, detail: editSignal({ title: d.title.trim() || p.title, platform: pid, lang, before: was, after: now }) });
+    }
+  }
   p.title = d.title.trim();
   p.platforms = d.platforms;
   p.versions = d.versions;

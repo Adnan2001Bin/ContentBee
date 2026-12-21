@@ -106,6 +106,12 @@ export function listInsights(s: ScopedTx): Promise<InsightRow[]> {
   return s.tx.select().from(insights).where(eq(insights.workspaceId, s.workspaceId)).orderBy(asc(insights.position), asc(insights.createdAt));
 }
 
+/** (A9) Saves an insight's explanation (with the title and evidence it explains, so a changed insight is explained
+ *  again). */
+export async function setInsightExplanation(s: ScopedTx, id: string, explanation: Record<string, unknown> | null): Promise<void> {
+  await s.tx.update(insights).set({ explanation }).where(and(eq(insights.workspaceId, s.workspaceId), eq(insights.id, id)));
+}
+
 export async function setInsightUndone(s: ScopedTx, id: string, undone: boolean): Promise<InsightRow | null> {
   const [r] = await s.tx.update(insights).set({ undone }).where(and(eq(insights.workspaceId, s.workspaceId), eq(insights.id, id))).returning();
   return r ?? null;
@@ -123,7 +129,10 @@ export async function replaceRuleInsights(s: ScopedTx, list: readonly { key: str
   await s.tx.insert(insights).values(
     list.map((x, i) => {
       const prev = undone.get(x.key);
-      return { id: prev?.id ?? uuidv7(), workspaceId: s.workspaceId, position: base + i, label: x.label, title: x.title, evidence: x.evidence, change: x.change, undone: prev?.undone ?? false, source: { kind: "rules", key: x.key }, createdAt: prev?.createdAt ?? at };
+      // (A9) the explanation stays while what it explains (title and evidence) is the same
+      const exp = prev?.explanation as { title?: string; evidence?: string } | null | undefined;
+      const explanation = exp && exp.title === x.title && exp.evidence === x.evidence ? prev!.explanation : null;
+      return { id: prev?.id ?? uuidv7(), workspaceId: s.workspaceId, position: base + i, label: x.label, title: x.title, evidence: x.evidence, change: x.change, undone: prev?.undone ?? false, source: { kind: "rules", key: x.key }, explanation, createdAt: prev?.createdAt ?? at };
     }),
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 /* Analytics & learning (wireframe 17): period + platform filters, KPIs, reach / engagement over time, what the AI
-   learned (Why? drawer with Undo), top posts and best time to post. */
+   learned (Why? drawer with Undo; A9: each insight's explanation and a Refresh), the lessons from the team's edits and
+   rejections (A9, with evidence and Undo), the weekly report, top posts and best time to post. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarDays, Download, Eye, FileText, Sparkles, Undo2 } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarDays, Download, Eye, FileText, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useState } from "react";
@@ -25,6 +26,7 @@ import type { Kpi } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { Heatmap, LineChart } from "./charts";
+import { Explanation, LessonsCard, useLearn, WeeklyReportCard } from "./learning-panels";
 
 const WHY = { verified: "From your own results through the platforms' official insights.", estimated: "An estimate from a small sample. Likely, not certain.", ai: "An idea the AI suggests. Not proven for your shop yet." };
 /** Monday-first data rows → the region's week order. */
@@ -69,6 +71,7 @@ export function AnalyticsPage() {
     onSuccess: (f) => { save(f); toast("Results exported", { description: f.filename, icon: <Download className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
+  const learn = useLearn();
   const reportPdf = useMutation({
     mutationFn: () => api.analytics.reportPdf(),
     onSuccess: (f) => { save(f); toast("Weekly report ready", { description: f.filename, icon: <FileText className="size-4" /> }); },
@@ -160,18 +163,24 @@ export function AnalyticsPage() {
           </Card>
 
           <Card pad="lg" role="region" aria-labelledby="learn-h" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between"><h2 id="learn-h" className="text-[17px] font-semibold">What the AI learned</h2><Badge tone="ai"><Sparkles aria-hidden />New</Badge></div>
+            <div className="flex items-center justify-between gap-2"><h2 id="learn-h" className="text-[17px] font-semibold">What the AI learned</h2><Button size="sm" variant="quiet" loading={learn.isPending} onClick={() => learn.mutate()} aria-label="Refresh what the AI learned"><RefreshCw aria-hidden />Refresh</Button></div>
             <ul className="flex flex-col gap-2.5">
               {base.data.insights.slice(0, 3).map((x, i) => (
                 <li key={x.title} className={cn("rounded-md border border-line p-3", x.undone && "bg-sunken")}>
                   <div className="flex items-center justify-between gap-2"><ResearchLabel kind={x.label} /><Button size="sm" variant="quiet" onClick={() => setWhy(i)} aria-label={`Why? ${x.title}`}>Why?</Button></div>
                   <b className="mt-1.5 block text-sm">{x.title}</b>
+                  {!x.undone && <Explanation e={x.explanation} compact />}
                   <span className={cn("mt-1 block text-xs", x.undone ? "text-muted-foreground line-through" : "text-ai-ink")}>{x.change}</span>
                 </li>
               ))}
             </ul>
             <Button size="sm" variant="ghost" className="mt-auto self-start" asChild><Link href="/app/calendar"><CalendarDays aria-hidden />See plan changes</Link></Button>
           </Card>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <LessonsCard lessons={base.data.lessons ?? []} fmt={fmt} />
+          <WeeklyReportCard onPdf={() => reportPdf.mutate()} pdfBusy={reportPdf.isPending} />
         </div>
 
         <section aria-labelledby="tops-h">
@@ -232,6 +241,7 @@ export function AnalyticsPage() {
               <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5 text-sm">
                 <div className="flex items-center gap-2"><ResearchLabel kind={ins.label} /><span className="text-muted-foreground">{WHY[ins.label]}</span></div>
                 <div className="rounded-md bg-sunken p-3.5"><b>Evidence</b><p className="mt-1">{ins.evidence}</p></div>
+                <Explanation e={ins.explanation} />
                 <Alert tone={ins.undone ? "info" : "ai"} icon={ins.undone ? <Undo2 /> : <Sparkles />}><b>{ins.undone ? "Undone:" : "Plan change:"}</b> {ins.change}</Alert>
               </div>
               <SheetFooter className="flex-row justify-end gap-2 border-t border-line p-4">

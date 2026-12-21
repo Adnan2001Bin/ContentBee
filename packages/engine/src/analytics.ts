@@ -3,7 +3,7 @@
    the raw rows (post metrics + the account's daily numbers). A rebuild is idempotent: running it twice changes nothing.
    The daily sweep also reads the last two days of account numbers (platforms revise them for ~48 h), re-creates
    missing 1 h / 24 h / 7 d windows (Redis may have been emptied) and asks again weekly for posts up to 90 days old. */
-import { accountsRepo, analyticsRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, analyticsRepo, learningRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { markets } from "@contentbee/shared/markets/registry";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { bestTimeGrid, dailyRollups, insightRules, mondayDow, periodResults, weeklyReport, weeklyRollups, type DayRollup, type MetricPost, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
@@ -11,6 +11,9 @@ import type { WeeklyReport } from "@contentbee/shared/types";
 import { dayKey, formatNumber, formatTime, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { METRIC_WINDOWS } from "@contentbee/shared/rules/publishing";
 import { addDays, regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
+import { experimentLine, ruleExplanation, explanationProblem } from "@contentbee/shared/rules/learning";
+import type { PlanExperiment } from "@contentbee/shared/rules/strategy";
+import type { ResearchLabel } from "@contentbee/shared/types";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { connectedWithSecret } from "./connected";
@@ -189,7 +192,23 @@ export async function weeklyReportFor(s: ScopedTx, p: AnalyticsPlace): Promise<{
   const upcoming = (await postsRepo.list(s, { statuses: ["draft", "review", "approved", "scheduled"], from: p.now, to: new Date(p.now.getTime() + 7 * DAY) })).length;
   // (A6 fix) Only what was learned in the report's own week: an older insight (or a demo one from months ago) isn't
   // news, and a workspace whose first week isn't over has learned nothing yet.
-  const learned = (await analyticsRepo.listInsights(s)).find((i) => !i.undone && i.createdAt >= since && i.createdAt < until)?.title ?? null;
+  const insightRow = (await analyticsRepo.listInsights(s)).find((i) => !i.undone && i.createdAt >= since && i.createdAt < until) ?? null;
+  const learned = insightRow?.title ?? null;
+  // (A9) what it means: the AI's explanation while it still explains this insight, else code's own
+  const why = insightRow ? insightExplanation(insightRow).text : null;
+  // (A9) a lesson learned in those days (active), and the week's experiments: last week's result, the coming one
+  const lesson = (await learningRepo.listLessons(s)).find((l) => !l.undone && l.updatedAt >= since && l.updatedAt < until)?.text ?? null;
+  const expOf = (r: { plan: unknown }) => ((r.plan as { experiment?: PlanExperiment | null } | null)?.experiment ?? null);
+  const average = posts.length ? posts.reduce((n, x) => n + x.engagementRate, 0) / posts.length : 0;
+  const experiments: string[] = [];
+  const done = (await postsRepo.list(s, { statuses: ["published"], from: since, to: until })).find((r) => expOf(r));
+  if (done) {
+    const mine = posts.filter((x) => x.postId === done.id);
+    const result = mine.length ? { engagementRate: mine.reduce((n, x) => n + x.engagementRate, 0) / mine.length, average } : null;
+    experiments.push(experimentLine({ what: expOf(done)!.what, title: done.title, result }, p.fmt));
+  }
+  const next = (await postsRepo.list(s, { from: p.now, to: new Date(p.now.getTime() + 7 * DAY) })).find((r) => expOf(r) && r.status !== "rejected" && r.status !== "failed");
+  if (next) experiments.push(experimentLine({ what: expOf(next)!.what, title: next.title, upcoming: true }, p.fmt));
   const range = `${p.fmt.date(addDays(end, -6), { day: "numeric", month: "short" })} – ${p.fmt.date(end, { day: "numeric", month: "short" })}`;
   const report = weeklyReport({
     title: `Your week (${range})`,
@@ -197,8 +216,20 @@ export async function weeklyReportFor(s: ScopedTx, p: AnalyticsPlace): Promise<{
     failed,
     best: best ? { title: best.title, engagementRate: best.engagementRate } : null,
     learned: learned ? learned.charAt(0).toLowerCase() + learned.slice(1) : null,
+    why,
+    lesson,
+    experiments,
     upcoming,
     fmt: p.fmt,
   });
   return { report, week };
+}
+
+/** (A9) An insight's explanation for the page and the report: the stored one while it still explains this insight's
+ *  title and evidence and passes code's check, else code's own. */
+export function insightExplanation(r: { label: string; title: string; evidence: string; change: string; source: unknown; explanation: unknown }): { text: string; by: "ai" | "rules" } {
+  const e = r.explanation as { text?: string; by?: string; title?: string; evidence?: string } | null;
+  const key = (r.source as { key?: string } | null)?.key;
+  if (e?.text && e.title === r.title && e.evidence === r.evidence && !explanationProblem(e.text, r)) return { text: e.text, by: e.by === "ai" ? "ai" : "rules" };
+  return { text: ruleExplanation({ label: r.label as ResearchLabel, ...(key ? { key } : {}) }), by: "rules" };
 }

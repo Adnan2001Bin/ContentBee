@@ -8,6 +8,7 @@ import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
 import { fakeReviewAnswer } from "./agents/reviewer";
 import { fakeResearchAnswer } from "./agents/research";
 import { fakeCampaignAnswer, fakeWeekAnswer } from "./agents/strategy";
+import { fakeLearnAnswer } from "./agents/learning";
 import { fakeChatAnswer } from "./agents/chat";
 import { AnthropicSearch } from "./providers/anthropic-search";
 import { FakeSearch, type SearchProvider } from "./search";
@@ -49,7 +50,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer, "learn.lessons": fakeLearnAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {

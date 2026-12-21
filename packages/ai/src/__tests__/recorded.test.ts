@@ -18,7 +18,7 @@ import type { Meter } from "../meter";
 import { loadRecordings, MissingRecordingError, RecordedLlm } from "../providers/recorded";
 import { runResearch } from "../agents/research";
 import { RecordedSearch, recordedPages } from "../search";
-import { isGiveawayText, isOfferText, otherFormatIn } from "@contentbee/shared/rules/facts";
+import { ideaTitleCheck, isGiveawayText, isOfferText, otherFormatIn } from "@contentbee/shared/rules/facts";
 
 const DIR = fileURLToPath(new URL("../../test/recordings", import.meta.url));
 const meter = { reserve: async () => "r1", record: async () => {}, release: async () => {} } as unknown as Meter;
@@ -38,7 +38,8 @@ describe("photo agent on a recorded answer", () => {
 });
 
 /* A2: the text agent replays a real answer recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-16; caption-5 / rewrite-3 re-recorded with A4's regional variants, dates and reasons), for the same post
+   2026-12-16; caption-5 / rewrite-3 re-recorded with A4's regional variants, dates and reasons; caption-7 and the translation
+   after it re-recorded in A9), for the same post
    facts and brain block. */
 describe("text agent on recorded answers", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
@@ -111,7 +112,8 @@ describe("AI reviewer on recorded answers", () => {
 });
 
 /* A4: the research agent replays one real run recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5 with
-   Claude's web search, 3 searches, 2026-12-16; re-recorded with `research-3` after the A5 browser test): the saved
+   Claude's web search, 3 searches, 2026-12-16; re-recorded with `research-3` after the A5 browser test, and the analysis with `research-4` in A9 over the same
+   saved searches and pages): the saved
    search results and the saved analysis, for the same facts. */
 describe("research agent on a recorded run", () => {
   const provider = new RecordedLlm(loadRecordings(DIR));
@@ -130,7 +132,12 @@ describe("research agent on a recorded run", () => {
       expect(f.title).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     }
     // The holidays come from the market's calendar (VERIFIED); the business's own verified result too.
-    expect(d.findings.filter((f) => f.topic === "Seasonal").every((f) => f.label === "verified")).toBe(true);
+    // (A9 re-record with research-4: the model also filed a web styling tip under Seasonal; code labelled it from its web
+    // source, so the rule is about calendar sources, not the topic name)
+    expect(d.findings.filter((f) => f.sources?.length && f.sources.every((s) => s.kind === "calendar")).every((f) => f.label === "verified")).toBe(true);
+    expect(d.findings.some((f) => f.topic === "Seasonal" && f.label === "verified")).toBe(true);
+    // (A9 follow-up 2) every idea is a post idea: no time, no call to action
+    for (const i of d.top.ideas) expect(ideaTitleCheck(i).problem).toBeNull();
     // (A4 fix) VERIFIED from the web only with the quote found on the live page; anything else at most ESTIMATED.
     for (const f of d.findings) {
       const web = (f.sources ?? []).filter((s) => s.kind === "web");

@@ -40,8 +40,8 @@ describe("captions never describe the product's photo", () => {
     expect(productFacts({ ...POST_FACTS.product!, description: "Photographed on a marble surface." }).some((f) => f.startsWith("description:"))).toBe(false);
   });
 
-  it("the prompt says so (caption-6)", () => {
-    expect(CAPTION_PROMPT_VERSION).toBe("caption-6");
+  it("the prompt says so (caption-7)", () => {
+    expect(CAPTION_PROMPT_VERSION).toBe("caption-7");
     expect(captionSystem()).toMatch(/never about its photo/);
   });
 

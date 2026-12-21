@@ -12,7 +12,8 @@ import { bestHour, daysBetween, mondayIndex, placeNote, placeStep, productsForSt
 import { alignCampaignDates, stepWhy, weekWhy, PLAN_MAX_PER_DAY, type PostPlan } from "./strategy";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
-import { factContext, giveawayProblem, plannable } from "./facts";
+import { factContext, fitTitleToFormat, giveawayProblem, plannable } from "./facts";
+import { aiToneFor } from "./review";
 import { addDays, weekDates } from "./region";
 import { versionFor } from "./studio";
 import { isOutOfStock, promotable } from "./brand-kit";
@@ -97,10 +98,12 @@ export function refusal(from: PostStatus, event: PostEvent): string {
    ===================================================================================== */
 
 /** The best hour of a day (08–22) that has no post yet. */
-export function bestFreeHour(grid: number[][] | undefined, date: string, taken: number[]): number {
+export function bestFreeHour(grid: number[][] | undefined, date: string, taken: number[], avoid: readonly number[] = []): number {
   const row = grid?.[mondayIndex(date)] ?? [];
-  const hours = Array.from({ length: 15 }, (_, i) => i + 8).filter((h) => !taken.includes(h));
-  return hours.sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0))[0] ?? 20;
+  const free = Array.from({ length: 15 }, (_, i) => i + 8).filter((h) => !taken.includes(h));
+  // (A9) hours an active lesson or insight says to avoid are used only when no other hour is free
+  const hours = free.filter((h) => !avoid.includes(h));
+  return (hours.length ? hours : free).sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0))[0] ?? 20;
 }
 
 /** One best-time grid for planning from the per-platform grids: the mean of every platform's grid ([Mon..Sun][0..23]). */
@@ -123,7 +126,8 @@ export type IdeaSpec = { title: string; at: WallTime; productId: string | null; 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
   return {
-    title: p.title,
+    // (A9 follow-up) the title names only the format the post has ("… styling reel" on a carousel says carousel)
+    title: fitTitleToFormat(p.title, p.format),
     productId: p.productId,
     platforms: p.platforms?.length ? p.platforms : enabledPlatforms,
     format: p.format,
@@ -148,7 +152,7 @@ const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.schedu
 export const PLANNER_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"] as const;
 
 /** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
-export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][]; timeNote?: string }): IdeaSpec[] {
+export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][]; timeNote?: string; /** (A9) hours active lessons and insights avoid */ avoid?: readonly number[] }): IdeaSpec[] {
   const days = weekDates(i.date, i.weekStart);
   const stock = i.products.filter(promotable);
   const pillars = PLANNER_PILLARS;
@@ -157,7 +161,7 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
   days.forEach((d, idx) => {
     const taken = i.posts.filter((p) => p.scheduledAt.startsWith(d));
     if (taken.length >= PLAN_MAX_PER_DAY) return;
-    const at = `${d}T${pad(bestFreeHour(i.grid, d, hoursOn(taken, d)))}:00`;
+    const at = `${d}T${pad(bestFreeHour(i.grid, d, hoursOn(taken, d), i.avoid ?? []))}:00`;
     if (at < i.now) return;
     const product = stock.length ? stock[(idx + made.length) % stock.length] : null;
     const pillar = pillars[idx % pillars.length];
@@ -351,15 +355,18 @@ export function postContentOf(p: Pick<ContentItem, "platforms" | "format" | "cap
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
-  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"]; format?: ContentItem["format"] },
+  p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"]; format?: ContentItem["format"]; review?: ContentItem["review"] },
   ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
   const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null, p.giveaway ?? null);
+  const vs = Object.fromEntries(p.platforms.map((id) => [id, versionFor(p, ctx.manifest(id), ws.brand.hashtags)] as const));
+  // (A9) the AI reviewer's tone verdict joins the one tone line while its review matches these captions
+  const captionsNow = Object.fromEntries(p.platforms.map((id) => [id, vs[id].captions]));
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
-    const v = versionFor(p, m, ws.brand.hashtags);
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p), ownVideo: videoInUse(p) ? null : ownVideoOf(p.media), ...(p.format ? { format: p.format } : {}) });
+    const v = vs[id];
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p), ownVideo: videoInUse(p) ? null : ownVideoOf(p.media), ...(p.format ? { format: p.format } : {}), aiTone: aiToneFor(p.review ?? null, id, captionsNow), ctas: ws.brand.ctas ?? [] });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }

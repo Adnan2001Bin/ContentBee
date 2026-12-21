@@ -59,7 +59,10 @@ describe("quality gate", () => {
     const by = (k: string) => checks.find((c) => c.label.startsWith(k))!;
     expect(by("Price matches")).toMatchObject({ status: "fail", fix: "price", fixLabel: "Use $54", note: "The caption says $96" });
     expect(by("No banned words")).toMatchObject({ status: "fail", fix: "banned", note: "“best dress in town” is on your banned list" });
-    expect(by("Tone")).toMatchObject({ status: "warn" });
+    // (A9) one tone verdict: a banned word is its own check, not a tone warning
+    expect(by("Tone")).toMatchObject({ status: "pass" });
+    const pushy = qualityChecks({ ...base, manifest: ig, captions: { en: "Linen dress $54. BUY IT NOW!!", es: "Vestido $54" } });
+    expect(pushy.find((c) => c.label.startsWith("Tone"))).toMatchObject({ status: "warn" });
     expect(by("Hashtags")).toMatchObject({ status: "warn", fix: "tags", fixLabel: "Add 4" });
     expect(by("Image ratio")).toMatchObject({ status: "fail", fix: "ratio" });
     expect(qualityScore(checks)).toBeLessThan(80);

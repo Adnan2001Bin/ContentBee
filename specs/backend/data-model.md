@@ -108,6 +108,11 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 | `analytics_rollups` | `(workspace_id, platform, grain ('day'\|'week'), period_start) pk, reach, engagement_rate, link_clicks, followers_gained, posts_published` | `Analytics` KPIs, series |
 | `best_time_grid` | `(workspace_id, platform, dow, hour) pk, score 0–100, computed_at` | `bestTime` (7 × 24) |
 
+| `brain_signals` (A9, 0019) | `id, workspace_id, kind ('edit'\|'reject'), post_id (no FK: posts may go), member_id → members, detail jsonb (title, before/after or reasons/note/hour/format/pillar/platforms), created_at, learned_at` | `LearnSignal` |
+| `brain_lessons` (A9, 0019) | `id, workspace_id, key (unique per workspace), area ('caption'\|'tone'\|'timing'\|'offer'\|'product'\|'image'), text, evidence jsonb, summary, effect jsonb, by ('ai'\|'rules'), undone, created_at, updated_at` | `Lesson` |
+
+`insights.explanation jsonb {text, by}` (A9). pgvector is not used (the learning data fits in the prompt; `ai/architecture.md` §25).
+
 *B10:* the worker rebuilds `analytics_rollups`, `best_time_grid` and the rule insights from `post_metrics` + `account_metrics_daily`; the API only reads them. Day rows are keyed by the workspace's local day; week rows by the region's first weekday. The demo seed writes 26 weeks of account days shaped like the fixture charts and computes its rollups with the same shared functions, so a rebuild keeps them.
 
 ### 3.9 Telegram

@@ -1,8 +1,9 @@
 /* Analytics (api.md §2.8, B10): read from the rollups, best-time grid and insights the worker builds from collected
    metrics (engine `rebuildIn`). The CSV and the weekly PDF are made here; nothing is fetched from a platform on a
    page view. */
-import { analyticsRepo, automationRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
-import { analyticsPlace, LEARN_DAYS, metricPosts, resultsFor, weeklyReportFor } from "@contentbee/engine";
+import { analyticsRepo, automationRepo, learningRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { startLearning, type JobView } from "@contentbee/ai";
+import { analyticsPlace, insightExplanation, LEARN_DAYS, metricPosts, resultsFor, weeklyReportFor } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { firstWeek as firstWeekOf, formatName, lift, resultsCsv, type FirstWeek, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
@@ -10,7 +11,9 @@ import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { addDays } from "@contentbee/shared/rules/region";
 import { weeklyReportPdf } from "@contentbee/shared/rules/report-pdf";
-import type { Analytics, Insight, WeeklyReport } from "@contentbee/shared/types";
+import type { Analytics, Insight, Lesson, LessonArea, LessonEffect, LessonEvidence, WallTime, WeeklyReport } from "@contentbee/shared/types";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { aiOn } from "./ai";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -19,7 +22,22 @@ export type PeriodQuery = { period: Period; platform?: PlatformId | PlatformId[]
 export type FileOut = { body: Buffer; mime: string; filename: string };
 
 const platformsOf = (q: PeriodQuery) => (q.platform === undefined ? undefined : Array.isArray(q.platform) ? q.platform : [q.platform]);
-const toInsight = (r: analyticsRepo.InsightRow): Insight => ({ id: r.id, label: r.label as Insight["label"], title: r.title, evidence: r.evidence, change: r.change, undone: r.undone });
+const toInsight = (r: analyticsRepo.InsightRow): Insight => {
+  const key = (r.source as { key?: string } | null)?.key;
+  return { id: r.id, label: r.label as Insight["label"], title: r.title, evidence: r.evidence, change: r.change, undone: r.undone, explanation: insightExplanation(r), ...(key ? { key } : {}) };
+};
+/** (A9) A lesson as the page shows it (its evidence is the snapshot kept when it was learned). */
+const toLesson = (r: learningRepo.LessonRow, tz: string): Lesson => ({
+  id: r.id,
+  area: r.area as LessonArea,
+  text: r.text,
+  evidence: (r.evidence ?? []) as LessonEvidence[],
+  summary: r.summary,
+  by: r.by === "ai" ? "ai" : "rules",
+  undone: r.undone,
+  createdAt: instantToWallTime(r.createdAt, tz) as WallTime,
+  effect: (r.effect ?? null) as LessonEffect | null,
+});
 
 export function overview(d: ServiceDeps, ctx: WorkspaceCtx): Promise<Analytics> {
   return withWorkspace(d.db, ctx.workspaceId, async (s) => {
@@ -40,6 +58,7 @@ export function overview(d: ServiceDeps, ctx: WorkspaceCtx): Promise<Analytics> 
       byFormat: lift(posts, (x) => formatName(x.format)),
       byPillar: lift(posts.filter((x) => x.pillar), (x) => x.pillar),
       insights: (await analyticsRepo.listInsights(s)).map(toInsight),
+      lessons: (await learningRepo.listLessons(s)).map((r) => toLesson(r, p.region.timezone)),
       bestTime: await automationRepo.bestTimes(s),
     };
   });
@@ -67,6 +86,23 @@ export function undoInsight(d: ServiceDeps, ctx: WorkspaceCtx, id: string, undon
     await audit(s, ctx, undone ? "insight.undo" : "insight.redo", `${undone ? "Undid" : "Brought back"} the plan change “${r.change}”`, { type: "insight", id });
     return toInsight(r);
   });
+}
+
+/** (A9) Undo / Bring it back for a lesson: an undone lesson stops shaping the next plan and caption at once. */
+export function undoLesson(d: ServiceDeps, ctx: WorkspaceCtx, id: string, undone: boolean): Promise<Lesson> {
+  return withWorkspace(d.db, ctx.workspaceId, async (s) => {
+    const r = await learningRepo.setLessonUndone(s, id, undone);
+    if (!r) throw new HttpError("not_found", "That lesson is gone.");
+    await audit(s, ctx, undone ? "lesson.undo" : "lesson.redo", `${undone ? "Undid" : "Brought back"} the lesson “${r.text}”`, { type: "lesson", id });
+    const p = await analyticsPlace(s, d.clock.now());
+    return toLesson(r, p.region.timezone);
+  });
+}
+
+/** (A9) "Refresh what the AI learned": the learning job (lessons and explanations); code's rules right away when the
+ *  AI is off. */
+export function learn(d: ServiceDeps, ctx: WorkspaceCtx): Promise<JobView> {
+  return startLearning({ db: d.db, clock: d.clock, rt: aiOn(d) ? d.ai! : null }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id });
 }
 
 export function exportCsv(d: ServiceDeps, ctx: WorkspaceCtx, q: PeriodQuery): Promise<FileOut> {
