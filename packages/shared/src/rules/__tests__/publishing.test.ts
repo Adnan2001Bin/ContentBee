@@ -5,6 +5,7 @@ import {
   afterFailure,
   dueAction,
   errorClassOf,
+  failedJobsOf,
   GRACE_MS,
   inQuiet,
   jobKeyFor,
@@ -111,4 +112,20 @@ describe("postStatusFromJobs", () => {
     expect(postStatusFromJobs(["failed", "reconnect"])).toBe("reconnect");
   });
   it("job keys change with the post version", () => expect(jobKeyFor("p1", "instagram", 2)).not.toBe(jobKeyFor("p1", "instagram", 3)));
+});
+
+describe("failedJobsOf (the Queue's failed card)", () => {
+  const job = (id: string, platform: string, state: string, at: string, result = `${platform} said no`) => ({ id, platform, state, attempts: [{ n: 1, at, result }] });
+  it("every failed platform is retried; the newest failure names the card's platform", () => {
+    const jobs = [job("ig2", "instagram", "failed", "2026-12-21T10:05"), job("fb2", "facebook", "failed", "2026-12-21T10:01"), job("ig1", "instagram", "failed", "2026-12-20T09:00")];
+    const r = failedJobsOf(jobs);
+    expect(r.all.map((j) => j.id)).toEqual(["ig2", "fb2"]);
+    expect(r.latest?.id).toBe("ig2");
+  });
+  it("the post's reason picks its job; published platforms and older jobs are left out", () => {
+    const jobs = [job("fb", "facebook", "failed", "2026-12-21T10:05", "Facebook's page looked different"), job("ig", "instagram", "failed", "2026-12-21T10:05", "Instagram's page looked different"), job("x", "x", "published", "2026-12-21T10:06")];
+    expect(failedJobsOf(jobs, "failed", "Instagram's page looked different").latest?.id).toBe("ig");
+    expect(failedJobsOf(jobs).all.map((j) => j.id)).toEqual(["fb", "ig"]);
+    expect(failedJobsOf(jobs, "reconnect")).toEqual({ all: [], latest: null });
+  });
 });

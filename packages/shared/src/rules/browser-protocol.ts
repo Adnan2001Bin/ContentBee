@@ -168,6 +168,8 @@ export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, l
 /** The error codes a job can end with. `ui_changed` = the page wasn't what the driver knows: it stopped. */
 export const ERROR_CODES = [
   "ui_changed",
+  /** The posting window was hidden or covered while the driver waited (the page stops drawing menus and dialogs). */
+  "window_hidden",
   "not_logged_in",
   "wrong_account",
   "account_not_found",

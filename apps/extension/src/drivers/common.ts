@@ -60,13 +60,20 @@ export function findAll(m: Matcher, root: ParentNode = document): HTMLElement[] 
 }
 export const find = (m: Matcher, root: ParentNode = document): HTMLElement | null => findAll(m, root)[0] ?? null;
 
+export const WINDOW_HIDDEN = "The ContentBee posting window was hidden or covered. Keep it open until it finishes.";
+
 /** Polls `get` until it returns something, or throws `ui_changed` naming what wasn't found. */
 export async function waitFor<T>(get: () => T | null | undefined | false, what: string, ms: number, ctx: Pick<DriverCtx, "scale" | "isSubmitted">): Promise<T> {
   const until = Date.now() + Math.max(1_000, ms * ctx.scale);
   for (;;) {
     const v = get();
     if (v) return v;
-    if (Date.now() > until) throw new DriverError("ui_changed", `The page didn't show ${what} as expected, so nothing more was done.`, ctx.isSubmitted() ? "after_submit" : "before_submit");
+    if (Date.now() > until) {
+      const stage = ctx.isSubmitted() ? "after_submit" : "before_submit";
+      // A hidden or covered window stops drawing menus and dialogs: say so instead of "the page changed".
+      if (document.visibilityState === "hidden") throw new DriverError("window_hidden", WINDOW_HIDDEN, stage);
+      throw new DriverError("ui_changed", `The page didn't show ${what} as expected, so nothing more was done.`, stage);
+    }
     await sleep(150);
   }
 }
@@ -133,3 +140,49 @@ export const absUrl = (href: string) => {
     return "";
   }
 };
+
+/** The isolated-world side of the page-world file-picker hook (runner/hook.ts): arm it right before the click that
+ *  opens a picker, see whether it caught a file input (attached or not), give it the files, disarm it. Messages carry
+ *  a random nonce; the page sees them too, but they hold only the files it is about to receive anyway. */
+export function pickerHook() {
+  const nonce = crypto.randomUUID();
+  const seen = new Map<string, Record<string, unknown>>();
+  const on = (e: MessageEvent) => {
+    const d = e.data as Record<string, unknown> | null;
+    if (e.source === window && d && d.__cb === "out" && d.nonce === nonce && typeof d.kind === "string") seen.set(d.kind, d);
+  };
+  window.addEventListener("message", on);
+  const send = (kind: string, extra: Record<string, unknown> = {}) => window.postMessage({ __cb: "in", nonce, kind, ...extra }, "*");
+  const until = async (kinds: string[], ms: number) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const k = kinds.find((x) => seen.has(x));
+      if (k) return seen.get(k)!;
+      await sleep(50);
+    }
+    return null;
+  };
+  let off = false;
+  return {
+    /** True when the hook answered (it is in the page and armed). */
+    arm: async () => {
+      send("arm");
+      return !!(await until(["armed"], 2_000));
+    },
+    caught: () => seen.get("caught") ?? null,
+    /** Sets the files on the caught input; returns how many the input holds afterwards (0 = it didn't take them). */
+    give: async (files: File[]) => {
+      send("files", { files });
+      const r = await until(["set", "nofiles"], 3_000);
+      return r && r.kind === "set" ? Number(r.count) || 0 : 0;
+    },
+    disarm: (afterMs = 0) => {
+      if (off) return;
+      off = true;
+      setTimeout(() => {
+        send("disarm");
+        setTimeout(() => window.removeEventListener("message", on), 1_000);
+      }, afterMs);
+    },
+  };
+}

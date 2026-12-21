@@ -109,9 +109,15 @@ Driver `facebook.publish@2`:
    another name), re-reading `aria-selected` after each click and clicking once more if it didn't change; closes the
    list with Escape; then the combobox must read exactly the Page's name, or else the reopened list's selection is
    the truth. An unknown list shape stops with `ui_changed`, `before_submit`, naming the step.
-3. Media: "Add photo/video" (and "Upload from computer/desktop" when a menu opens). The computer's file window is
-   stopped (the click on the file input is cancelled) and the files are given to the `input[type=file]`
-   (DataTransfer); wait for previews and no progress bar. Text-only posts skip this.
+3. Media: "Add photo/video". Live 2026-12-21 it makes a DETACHED `<input type=file>` and calls its `click()`
+   (nothing enters the page, no menu). So every job tab also gets a page-world hook (`hook.js`, injected with
+   `world: "MAIN"`, inert until armed): the driver arms it right before the click; while armed it replaces
+   `HTMLInputElement.prototype.click` / `showPicker` for file inputs only, so the computer's file window never opens,
+   and keeps the input; the driver sends the files by `window.postMessage` (structured clone, with a nonce), the hook
+   sets them with a DataTransfer and fires `input` + `change`, then it is disarmed and the methods restored. Inputs
+   that enter the page (or a menu "Upload from computer/desktop" first) still work. Without an armed hook nothing is
+   clicked; no input caught within 5 s → `ui_changed` before submit. Then wait for previews and no progress bar.
+   Text-only posts skip this.
 4. Caption into the box labelled "Write into the dialogue box…", checked after typing.
 5. "Share to Facebook Story", "Boost" and "Set date and time" must be off (switched off if on).
 6. Publish once when enabled (last checks first: "Post to", caption, switches). From here every stop is
@@ -121,6 +127,11 @@ Driver `facebook.publish@2`:
 8. The link: from the public Page (`profile.php?id=<profile id>`), matched by caption (up to three looks). Not found →
    `found: false` ("posted, link unknown": the engine looks again before any second try). "Check" mode reads the same
    public Page and needs no asset id.
+The job window is a normal 1280×900 window that takes focus while the job runs and closes after (owner accepts it
+showing briefly): a minimised window has no layout, and an unfocused window covered by the main browser window counts
+as hidden (Chrome's occlusion tracking), so Instagram's menu never drew. A driver wait that runs out while the page is
+hidden stops with `window_hidden` ("The ContentBee posting window was hidden or covered. Keep it open until it
+finishes."; transient, retried like any stop before submit).
 Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there).
 Instagram keeps instagram.com (`instagram.publish@2`, live 2026-12-21): "New post" (`svg[aria-label="New post"]`)
 opens a small menu of links "Post" / "Live video" / "Ad"; the driver clicks the "Post" link that appeared (once, again

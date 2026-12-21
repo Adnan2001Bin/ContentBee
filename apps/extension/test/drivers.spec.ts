@@ -16,13 +16,15 @@ const PORT = 4891;
 const PAGE_ID = "100200300";
 const ASSET_ID = "999";
 
-type BizCfg = { list: "listbox" | "unknown"; upload: "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate"; changed: boolean; login: boolean };
-const BIZ: BizCfg = { list: "listbox", upload: "menu", storyOn: false, after: "toast", changed: false, login: false };
+type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate"; changed: boolean; login: boolean };
+const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
 const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery" };
 /** What the fake Business Suite composer published (the fake public Page shows these). */
 type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number }[] };
 const fbPosts: FbPost[] = [];
 const composerHits: string[] = [];
+/** File choosers any page tried to open (must stay 0: the computer's file window never opens). */
+let choosers = 0;
 const outside: string[] = [];
 
 let server: FakeServer;
@@ -106,10 +108,25 @@ test.beforeAll(async () => {
   await context.route("**/*", (route) => {
     if (process.env.ROUTE_LOG) console.log(new Date().toISOString().slice(11, 23), route.request().method(), route.request().url().slice(0, 120));
     const u = new URL(route.request().url());
-    if (u.hostname.endsWith("facebook.com") || u.hostname.endsWith("instagram.com")) return fixture(route);
+    if (u.hostname.endsWith("facebook.com") || u.hostname.endsWith("instagram.com"))
+      return fixture(route).catch((err: unknown) => {
+        console.log("fixture failed", u.href, err);
+        throw err;
+      });
     if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.protocol === "chrome-extension:" || u.protocol === "about:" || u.protocol === "blob:" || u.protocol === "data:") return route.continue();
     outside.push(u.href);
     return route.abort();
+  });
+  context.on("page", (p) => {
+    p.on("filechooser", () => choosers++);
+    if (process.env.ROUTE_LOG) {
+      const log = (what: string) => console.log(new Date().toISOString().slice(11, 23), "page", what, p.url().slice(0, 80));
+      p.on("load", () => log("load"));
+      p.on("domcontentloaded", () => log("dcl"));
+      p.on("close", () => log("close"));
+      p.on("requestfailed", (r) => log(`requestfailed ${r.url().slice(0, 60)} ${r.failure()?.errorText}`));
+      p.on("requestfinished", (r) => log(`finished ${r.url().slice(0, 60)}`));
+    }
   });
   [sw] = context.serviceWorkers();
   if (!sw) sw = await context.waitForEvent("serviceworker");
@@ -131,7 +148,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.2");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.4");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -142,7 +159,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.2", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.4", browser: "chrome" } });
   await popup.close();
 });
 
@@ -160,7 +177,7 @@ test("Facebook: text post through Business Suite, posted as the Page only, with 
   expect(fbPosts[0]).toMatchObject({ to: ["facebook:Bee Bakery"], story: false, boost: false, scheduled: false, media: [] });
 });
 
-test("Facebook: photo post (downloaded with the device token, picked through the upload menu, upload checked)", async () => {
+test("Facebook: photo post (downloaded with the device token, given to Business Suite's detached file input through the page-world hook, upload checked)", async () => {
   const hits = server.mediaHits;
   const job = fbPost("fb-photo-1", { format: "image", caption: "Two photos of the new tarts", media: [media("photo1"), media("photo2")] });
   const data = result(await server.run(job));
@@ -168,6 +185,17 @@ test("Facebook: photo post (downloaded with the device token, picked through the
   expect(server.mediaHits - hits).toBe(2);
   expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["download_media", "uploading", "upload_done", "posted"]));
   expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], media: [expect.objectContaining({ type: "image/jpeg" }), expect.objectContaining({ type: "image/jpeg" })] });
+});
+
+test("Facebook: an “Upload from desktop” menu with an input in the page", async () => {
+  scenario.biz = { ...BIZ, upload: "menu" };
+  try {
+    const data = result(await server.run(fbPost("fb-menu-1", { format: "image", caption: "One more tart photo", media: [media("photo3")] })));
+    expect(data.found).toBe(true);
+    expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], media: [expect.objectContaining({ type: "image/jpeg" })] });
+  } finally {
+    scenario.biz = { ...BIZ };
+  }
 });
 
 test("Facebook: a picker opened straight from “Add photo/video”, the Story switch turned off, and a composer that moves on after Publish", async () => {
@@ -311,6 +339,7 @@ test("the daily cap per account and Pause stop posts before a page opens", async
 
 test("nothing broke the protocol, no caption or page text was sent, and no outside site was asked", async () => {
   expect(server.invalid).toEqual([]);
+  expect(choosers).toBe(0);
   const sent = JSON.stringify(server.received.filter((m) => m.t === "result" || m.t === "error"));
   for (const words of ["honey cake, out of the oven", "Come by today", "Welcome to our bakery"]) expect(sent).not.toContain(words);
   expect(outside.filter((u) => !/cdninstagram\.com|fbcdn\.net|evil\.example/.test(u))).toEqual([]);

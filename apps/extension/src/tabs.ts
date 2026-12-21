@@ -115,7 +115,11 @@ async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
   let windowId: number | null = null;
   if (mode === "window") {
     try {
-      const w = await chrome.windows.create({ url: "about:blank", focused: false, state: "minimized" });
+      // Live 2026-12-21: a minimized window hides the page (no size, no layout), and an unfocused window covered by the
+      // browser's main window counts as hidden too (Chrome's occlusion tracking: no drawing, so Instagram's menu never
+      // shows). So the job window is normal size and focused while the job runs; it closes when the job ends (the
+      // owner accepts a ContentBee window showing briefly while it posts).
+      const w = await chrome.windows.create({ url: "about:blank", focused: true, state: "normal", width: 1280, height: 900, type: "normal" });
       windowId = w?.id ?? null;
       tabId = w?.tabs?.[0]?.id ?? -1;
     } catch {
@@ -140,11 +144,11 @@ async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
 function navigate(tabId: number, url: string, timeoutMs = 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     let started = false;
-    // A new tab still loading its about:blank sometimes drops the first address (seen in the driver tests): ask again
-    // once if nothing started loading. Nothing is on the page yet, so this can't repeat an action.
+    // A fresh tab's first load sometimes never gets its answer (seen in the driver tests: the request is sent, no
+    // response, no "complete"). Ask once more after 30 s; nothing has run on the page yet, so this repeats no action.
     const again = setTimeout(() => {
-      if (!started) chrome.tabs.update(tabId, { url }).catch(() => {});
-    }, 5_000);
+      chrome.tabs.update(tabId, { url }).catch(() => {});
+    }, Math.min(30_000, timeoutMs / 2));
     const timer = setTimeout(() => done(new Error("page load timeout")), timeoutMs);
     const listener = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
       if (id !== tabId) return;
@@ -176,6 +180,9 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
   }
   ctx.progress(`open_${step.action}`);
   const tabId = tab.id();
+  // The page-world file-picker hook (inert until a driver arms it; see runner/hook.ts). A page that refuses it only
+  // loses the hook: a driver that needs it stops before clicking anything.
+  await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["hook.js"] }).catch(() => {});
   const port = await new Promise<chrome.runtime.Port>((resolve, reject) => {
     const timer = setTimeout(() => {
       portWaiters.delete(tabId);

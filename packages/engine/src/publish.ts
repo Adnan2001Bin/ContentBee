@@ -196,9 +196,18 @@ export async function settlePost(e: Engine, h: Here, postId: string, out: Outbox
     return;
   }
   const failedOn = platforms.filter((p) => latest.get(p)?.state === (result === "reconnect" ? "reconnect" : "failed"));
-  const job = latest.get(failedOn[0]);
-  const atts = job ? (await publishingRepo.getWithAttempts(s, job.id))?.attempts ?? [] : [];
-  const reason = result === "reconnect" ? holdText(failedOn[0]) : atts.at(-1)?.result ?? job?.note ?? "It didn't publish.";
+  // The post's reason is the newest failure's (its last attempt is the latest), so its words name that platform.
+  let job = latest.get(failedOn[0]);
+  let last: publishingRepo.AttemptRow | undefined;
+  for (const p of failedOn) {
+    const j = latest.get(p);
+    const a = j ? (await publishingRepo.getWithAttempts(s, j.id))?.attempts.at(-1) : undefined;
+    if (a && (!last || a.at.getTime() > last.at.getTime() || (a.at.getTime() === last.at.getTime() && a.id > last.id))) {
+      last = a;
+      job = j;
+    }
+  }
+  const reason = result === "reconnect" ? holdText(job?.platform ?? failedOn[0]) : last?.result ?? job?.note ?? "It didn't publish.";
   if (!(await setPostStatus(s, post, result === "reconnect" ? "hold" : "publishFail", reason, out))) return;
   if (result === "failed") {
     await notificationsRepo.add(s, { kind: "publish_failed", text: `“${post.title}” failed on ${names(failedOn)}`, link: "/app/queue?tab=failed", at: h.now });

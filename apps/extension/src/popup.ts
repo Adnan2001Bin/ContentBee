@@ -47,7 +47,7 @@ async function render() {
   const log = (await kv.get<LogEntry[]>(K.log)) ?? [];
   list(
     $("jobs"),
-    log.map((j) => `${new Date(j.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })} · ${t(JOB_TEXT[j.kind] ?? j.kind)}${j.platform ? ` · ${j.platform}` : ""} · ${j.ok ? t("jobOk") : j.code}`),
+    log.map((j) => `${new Date(j.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })} · ${t(JOB_TEXT[j.kind] ?? j.kind)}${j.platform ? ` · ${j.platform}` : ""} · ${j.ok ? t("jobOk") : j.code === "window_hidden" ? t("jobWindowHidden") : j.code}`),
     t("noJobs"),
   );
   const paused = !!(await kv.get<boolean>(K.paused));

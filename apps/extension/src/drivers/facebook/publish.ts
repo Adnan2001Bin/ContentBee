@@ -8,12 +8,12 @@
    post before any second try). */
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
-import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeInto, visible, waitFor, type DriverCtx, type Matcher, type StepResult } from "../common";
+import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, pickerHook, prefixOf, setFiles, sleep, textShows, typeInto, visible, waitFor, type DriverCtx, type Matcher, type StepResult } from "../common";
 import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@3";
+export const DRIVER_VERSION = "facebook.publish@4";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Locate = { mode: "post" | "check"; tries?: number };
@@ -229,13 +229,15 @@ async function choosePage(sel: FacebookSelectors, name: string, ctx: DriverCtx):
   if (!ok) throw stop(`“Post to” didn't end up as only the Page “${name}” (step: check “Post to”), so nothing was posted.`);
 }
 
-/** Attaches the files. "Add photo/video" may open a file picker or a menu ("Upload from computer") first; the
- *  extension can't use the computer's file window, so it stops the window from opening and gives the files to the
- *  file input directly, then waits for the previews and the end of the upload. */
+/** Attaches the files. Live 2026-12-21: "Add photo/video" makes a DETACHED file input and calls its click(), which
+ *  only the page-world hook (runner/hook.ts) can see; it keeps the computer's file window closed and takes the files.
+ *  Inputs that do enter the page (or a menu item "Upload from computer" first) still work. The computer's file window
+ *  must never open: without the hook armed nothing is clicked, and if no input is caught within 5 s the post stops. */
 async function addMedia(sel: FacebookSelectors, body: Publish, ctx: DriverCtx): Promise<void> {
   const files = await ctx.files();
   const before = new Set(document.querySelectorAll(sel.fileInput));
   let caught: HTMLInputElement | null = null;
+  // Attached inputs clicked by a page event: the isolated world can cancel those clicks too.
   const guard = (e: Event) => {
     const t = e.target;
     if (t instanceof HTMLInputElement && t.type === "file") {
@@ -243,29 +245,37 @@ async function addMedia(sel: FacebookSelectors, body: Publish, ctx: DriverCtx): 
       caught = t;
     }
   };
+  const hook = pickerHook();
   window.addEventListener("click", guard, true);
+  let ok = false;
   try {
     const btn = await waitFor(() => find(sel.addMedia), "the “Add photo/video” button", 15_000, ctx);
+    if (!(await hook.arm())) throw stop("The extension couldn't guard the computer's file window on this page (step: before “Add photo/video”), so nothing was posted.");
     await ctx.pace();
     click(btn);
-    let menuUsed = false;
-    const input = await waitFor<HTMLInputElement>(() => {
-      if (caught) return caught;
+    type Target = { via: "hook" } | { via: "dom"; input: HTMLInputElement };
+    const look = (): Target | null => {
+      if (hook.caught()) return { via: "hook" };
+      if (caught) return { via: "dom", input: caught };
       const fresh = [...document.querySelectorAll<HTMLInputElement>(sel.fileInput)].find((i) => !before.has(i));
-      if (fresh) return fresh;
-      if (!menuUsed) {
-        const item = find(sel.uploadFromComputer);
-        if (item) {
-          menuUsed = true;
-          click(item);
-        }
-      }
-      return null;
-    }, "the photo/video picker (after “Add photo/video”)", 15_000, ctx);
+      return fresh ? { via: "dom", input: fresh } : null;
+    };
+    const what = "the photo/video picker (after “Add photo/video”)";
+    let target = await waitFor(() => look() ?? (find(sel.uploadFromComputer) ? ({ via: "menu" } as const) : null), what, 5_000, ctx);
+    if (target.via === "menu") {
+      await ctx.pace();
+      click(find(sel.uploadFromComputer)!);
+      target = await waitFor(look, `${what} → “Upload from computer”`, 5_000, ctx);
+    }
     await ctx.pace();
-    setFiles(input, files);
+    if (target.via === "hook") {
+      const n = await hook.give(files);
+      if (n < files.length) throw stop("The photo/video picker didn't take the files (step: hand the files to the picker), so nothing was posted.");
+    } else setFiles(target.input, files);
+    ok = true;
   } finally {
-    // A moment later, so a picker the page opens a little after the click is still stopped.
+    // At once when the files are in; a little later otherwise, so a picker the page opens late is still kept closed.
+    hook.disarm(ok ? 0 : 3_000);
     setTimeout(() => window.removeEventListener("click", guard, true), 2_000);
   }
   ctx.progress("uploading");

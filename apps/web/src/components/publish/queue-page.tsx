@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCampaigns, useJobs, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { failedJobsOf } from "@contentbee/shared/rules/publishing";
 import { addDays, type RegionFmt, inSentence } from "@contentbee/shared/rules/region";
 import type { ContentItem, Product, PublishJob } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -278,21 +279,26 @@ function LiveRow({ p, jobs, fmt, products, onDone }: { p: ContentItem; jobs: Pub
 
 function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; jobs: PublishJob[]; fmt: RegionFmt; products: Product[]; onMove: () => void; onDone: () => void }) {
   const recon = p.status === "reconnect";
-  const job = jobs.find((j) => j.state === (recon ? "reconnect" : "failed")) ?? jobs.find((j) => j.state !== "published") ?? jobs[0];
+  // Every platform that failed is retried; the card names the newest failure's platform (the post's reason is its).
+  const failedJobs = failedJobsOf(jobs, recon ? "reconnect" : "failed", p.failReason);
+  const job = failedJobs.latest ?? jobs.find((j) => j.state !== "published") ?? jobs[0];
+  const toRetry = failedJobs.all.length ? failedJobs.all : job ? [job] : [];
   const pid = job?.platform ?? p.platforms[0];
   const name = registry.manifest(pid).name;
+  const retryNames = names(toRetry.map((j) => j.platform));
   const qc = useQueryClient();
   const retry = useMutation({
-    mutationFn: (smallerImage: boolean) => api.publishing.retry(job!.id, { smallerImage }),
-    onSuccess: (res) => {
-      const queued = res.state === "queued" || res.state === "publishing";
+    mutationFn: (smallerImage: boolean) => Promise.all(toRetry.map((j) => api.publishing.retry(j.id, { smallerImage }))),
+    onSuccess: (all) => {
+      const queued = all.some((res) => res.state === "queued" || res.state === "publishing");
       if (queued) markPublishing(qc, p.id);
       onDone();
+      const again = all.find((res) => res.state === "failed" || res.state === "reconnect");
       if (queued) {
         retried.add(p.id);
-        toast(`Trying “${p.title}” again on ${name}`, { icon: <RotateCw className="size-4" /> });
-      } else if (res.state === "published") toast(`“${p.title}” is live on ${name}`, { icon: <CheckCircle2 className="size-4" /> });
-      else toast.error(`It failed again: ${res.attempts.at(-1)?.result ?? "the platform said no"}`);
+        toast(`Trying “${p.title}” again on ${retryNames}`, { icon: <RotateCw className="size-4" /> });
+      } else if (all.every((res) => res.state === "published")) toast(`“${p.title}” is live on ${retryNames}`, { icon: <CheckCircle2 className="size-4" /> });
+      else toast.error(`It failed again: ${again?.attempts.at(-1)?.result ?? "the platform said no"}`);
     },
     onError: (e) => toast.error(e.message),
   });
@@ -302,7 +308,7 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
       <div className={cn("flex items-center gap-3 px-4 py-3", recon ? "bg-warn-tint/60" : "bg-danger-tint/60")}>
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
         <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-11 shrink-0 rounded-sm object-cover" />
-        <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformIcon id={pid} />{name} · {FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</div></div>
+        <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformIcon id={pid} />{toRetry.length > 1 ? retryNames : name} · {FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</div></div>
         <StatusBadge status={retry.isPending ? "publishing" : p.status} />
       </div>
       <div className="grid gap-5 p-4 md:grid-cols-2">

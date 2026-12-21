@@ -122,6 +122,22 @@ describe.skipIf(!run)("publishing engine (B7)", () => {
     expect((await postRow(ws.id, p.id))!.status).toBe("failed");
   });
 
+  it("a post that failed on two platforms gives the newest failure's reason (its platform's name)", async () => {
+    const { ws, t } = await world();
+    const p = await post(ws.id);
+    mockControls.failNext.push("facebook:permanent", "instagram:permanent");
+    await tick(t.e);
+    const refs = t.next().map((x) => x.ref);
+    const all = await jobs(ws.id, p.id);
+    const on = (platform: string) => refs.find((r) => r.jobId === all.find((j) => j.platform === platform)!.id)!;
+    await runPublishJob(t.e, on("facebook"));
+    await runPublishJob(t.e, on("instagram"));
+    mockControls.reset();
+    const row = (await postRow(ws.id, p.id))!;
+    expect(row.status).toBe("failed");
+    expect(row.failReason).toMatch(/^Instagram /);
+  });
+
   it("skips future posts, paused workspaces, paused campaigns and posts that already have a live job", async () => {
     const { ws, t } = await world();
     await post(ws.id, { scheduledAt: later(60_000) });

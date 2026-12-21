@@ -128,6 +128,7 @@ const en: BrowserTexts = {
     browser_paused: "Browser posting is paused, so nothing was posted. Resume it in Settings → Accounts, then press Retry.",
     browser_off: "Browser posting is switched off by ContentBee for now, so nothing was posted. Press Retry later.",
     ui_changed: "{platform}'s page looked different from what ContentBee knows, so it stopped and nothing was posted. We need to update the extension; you can post this one yourself or press Retry later.",
+    window_hidden: "The ContentBee posting window was hidden or covered. Keep it open until it finishes, then press Retry. Nothing was posted.",
     not_logged_in: "You're logged out of {platform} in the browser with the ContentBee extension. Log in there, then press Retry.",
     wrong_account: "The browser is logged in to another {platform} account than {account}. Switch to {account} there, then press Retry.",
     account_not_found: "The browser couldn't open {account} on {platform}, so nothing was posted. Look for your Pages again (Settings → Accounts → Find my Pages and accounts), then press Retry.",

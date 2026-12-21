@@ -171,3 +171,27 @@ export function captionFor(captions: Record<string, string>, hashtags: string[],
   const tags = hashtags.filter(Boolean).map((t) => (t.startsWith("#") ? t : `#${t}`));
   return tags.length ? `${text}\n\n${tags.join(" ")}`.trim() : text;
 }
+
+/** A failed post's jobs (the Queue's failed card): the newest job per platform in `state` (failed or on hold), and of
+ *  them the one whose last attempt is newest — the post's reason is that job's, so the card names its platform. Retry
+ *  retries every job in `all`. Jobs come newest first per platform. When the post's reason matches exactly one job's
+ *  last attempt, that job is the latest; otherwise the newest last attempt wins (a tie keeps the later one listed). */
+export function failedJobsOf<J extends { platform: string; state: string; attempts: { n: number; at: string; result: string }[] }>(jobs: J[], state: string = "failed", reason?: string | null): { all: J[]; latest: J | null } {
+  const seen = new Set<string>();
+  const all: J[] = [];
+  for (const j of jobs) {
+    if (seen.has(j.platform)) continue;
+    seen.add(j.platform);
+    if (j.state === state) all.push(j);
+  }
+  // The post's own reason picks its job when it matches one (the server chose it the same way, to the second).
+  const byReason = reason ? all.filter((j) => j.attempts.at(-1)?.result === reason) : [];
+  if (byReason.length === 1) return { all, latest: byReason[0] };
+  let latest: J | null = null;
+  for (const j of all) {
+    const at = j.attempts.at(-1)?.at ?? "";
+    const best = latest?.attempts.at(-1)?.at ?? "";
+    if (!latest || at >= best) latest = j;
+  }
+  return { all, latest };
+}

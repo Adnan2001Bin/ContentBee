@@ -55,6 +55,7 @@ export function errorOutcome(
   if (stage === "after_submit") return { cls: "unknown", reason: say(code === "timeout" ? "timeout" : "after_submit"), code };
   switch (code) {
     case "upload_failed":
+    case "window_hidden":
     case "busy":
     case "timeout":
     case "expired":

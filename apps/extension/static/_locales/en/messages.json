@@ -37,5 +37,6 @@
   "jobListAccounts": { "message": "Find accounts" },
   "jobPing": { "message": "Check" },
   "jobOk": { "message": "done" },
+  "jobWindowHidden": { "message": "the posting window was hidden or covered: keep it open until it finishes" },
   "privacy": { "message": "Privacy" }
 }

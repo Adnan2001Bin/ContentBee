@@ -46,6 +46,7 @@ const common = { bundle: true, target: "chrome116", define, sourcemap: cfg.mode 
 await build({ ...common, entryPoints: [join(root, "src/background.ts")], outfile: join(out, "background.js"), format: "esm" });
 await build({ ...common, entryPoints: [join(root, "src/popup.ts")], outfile: join(out, "popup.js"), format: "iife" });
 await build({ ...common, entryPoints: [join(root, "src/runner/content.ts")], outfile: join(out, "driver.js"), format: "iife" });
+await build({ ...common, entryPoints: [join(root, "src/runner/hook.ts")], outfile: join(out, "hook.js"), format: "iife" });
 
 await cp(join(root, "static"), out, { recursive: true });
 const svg = await readFile(join(root, "assets/icon.svg"));
