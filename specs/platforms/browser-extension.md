@@ -63,7 +63,11 @@ outside localhost: production extension builds refuse http and localhost origins
   shows no reach. Account-day pulls are skipped for browser-linked accounts.
 - Accounts: `listAccounts` reports the Pages / accounts the browser can post to and whether someone is logged in; the
   owner picks one ("Post here") and it is stored as a normal social account with `link = 'browser'` (no token, no
-  access end). Health per platform: ok, noBrowser, notFound, paused, off, loggedOut, noAccount.
+  access end). A Facebook Page carries two ids: its profile id (the account's `externalId`, `profile.php?id=…`) and
+  its Business Suite asset id (`assetId`, read from the card's `asset_id=` / `page_id=` links). The asset id lives in
+  the browser's scan (`browser_devices.accounts`), not in `social_accounts`: the engine copies it into the publish
+  job's `account.assetId` from the picked browser's scan (else any scan of the workspace). No asset id (a scan by an
+  older extension) → the post stops with `account_not_found`, "Look for your Pages again"; a new scan fixes it. Health per platform: ok, noBrowser, notFound, paused, off, loggedOut, noAccount.
 
 ## 5. Audit
 Every action has an audit line: notice accepted, route changed, code shown, browser connected (name, browser,
@@ -81,16 +85,41 @@ guessed), English platform UI only (`unsupported_language` otherwise). Details: 
   `build:dev` (localhost:4000), `zip` → `dist/contentbee-extension-<version>.zip` (tester zip, folder contents at the
   root) and `dist/contentbee-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
   `dist/` is git-ignored. The version shows in the popup.
-- Permissions: `storage`, `alarms`, `scripting`; hosts `https://*.facebook.com/*`, `https://*.instagram.com/*` and the
-  API origin. Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
+- Permissions: `storage`, `alarms`, `scripting`; hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*` and the
+  API origin. Jobs may only point at `PLATFORM_HOSTS` (Facebook: www, bare, m, business, web). Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
   `apps/extension/PRIVACY.md` and the public page `/privacy/extension` (texts in `browser-texts.ts`).
 
 ### Formats the drivers support (first release)
 | Platform | Formats | Notes |
 |---|---|---|
-| Facebook Page | text, image, carousel (several photos), video, reel | Video and Reel go through the normal Page composer (no separate Reels flow). |
+| Facebook Page | text, image, carousel (several photos), video, reel | Through the Meta Business Suite composer (below). Video and Reel are a video post there (no separate Reels flow). |
 | Instagram | image, carousel, reel | No link after Share: the driver reads it from the profile (up to 4 recent posts, by caption). |
 Stories are not supported. Anything else answers `unsupported_format` before any page is opened.
+
+### Facebook: Meta Business Suite composer (owner decision 2026-12-21)
+The live check showed the TEST Page is a "new Pages experience" Page: its profile page offers only "Switch into …'s
+Page" / "Switch Now" and has no composer. So the extension posts Page posts in Business Suite:
+`https://business.facebook.com/latest/composer/?asset_id=<assetId>` (it posts as the Page with no profile switching).
+Driver `facebook.publish@2`:
+1. Open the composer (heavy app: wait ≤ 30 s for the caption box and Publish).
+2. "Post to" (a combobox; Business Suite pre-selects the Page AND its linked Instagram): open it, tick the Page, untick
+   every other account (Instagram included), close it, and check the combobox reads exactly the Page's name. An
+   unknown list shape stops with `ui_changed`, `before_submit`, naming the step.
+3. Media: "Add photo/video" (and "Upload from computer/desktop" when a menu opens). The computer's file window is
+   stopped (the click on the file input is cancelled) and the files are given to the `input[type=file]`
+   (DataTransfer); wait for previews and no progress bar. Text-only posts skip this.
+4. Caption into the box labelled "Write into the dialogue box…", checked after typing.
+5. "Share to Facebook Story", "Boost" and "Set date and time" must be off (switched off if on).
+6. Publish once when enabled (last checks first: "Post to", caption, switches). From here every stop is
+   `after_submit`.
+7. A sign it went out ("published" text, or the composer closing / moving on; if Business Suite moves the tab to
+   another page, the job goes on with the next step).
+8. The link: from the public Page (`profile.php?id=<profile id>`), matched by caption (up to three looks). Not found →
+   `found: false` ("posted, link unknown": the engine looks again before any second try). "Check" mode reads the same
+   public Page and needs no asset id.
+Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there).
+Instagram keeps instagram.com; Business Suite could post Instagram too later (the same composer, "Post to" with the
+Instagram account), which would also avoid instagram.com's per-account login.
 
 ## 7. Install (testers now, store later)
 Testers load the unpacked zip by hand (Developer mode); production customers install from the Chrome Web Store

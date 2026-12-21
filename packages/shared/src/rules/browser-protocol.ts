@@ -71,7 +71,15 @@ export const BROWSER_FORMATS: Record<BrowserPlatform, readonly string[]> = {
   instagram: ["image", "carousel", "reel"],
 };
 
-export const BrowserAccountRef = z.strictObject({ id, name: shortText(200), handle: shortText(100).default("") });
+export const BrowserAccountRef = z.strictObject({
+  id,
+  name: shortText(200),
+  handle: shortText(100).default(""),
+  /** The platform's second id for the account when its tools need one (Facebook: the Page's Business Suite asset id;
+   *  the account's `id` stays the public profile id). From the extension's last account scan; absent for accounts
+   *  scanned by an older extension. */
+  assetId: id.optional(),
+});
 
 export const MediaRef = z.strictObject({
   /** A short-lived signed token; the extension downloads `<apiOrigin>/v1/extension/media/<token>` with its device token. */
@@ -136,6 +144,8 @@ export const AccountInfo = z.strictObject({
   id,
   name: shortText(200),
   handle: shortText(100).default(""),
+  /** See BrowserAccountRef.assetId. */
+  assetId: id.optional(),
   avatarUrl: z
     .string()
     .max(1000)

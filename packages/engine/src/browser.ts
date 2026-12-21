@@ -76,6 +76,18 @@ export async function pickDevice(e: Engine, s: ScopedTx, platform: string, exter
   return { wait: "account_not_in_browser" };
 }
 
+/** The account's second id (Facebook: the Page's asset id) from the browsers' last scans, the picked browser's first.
+ *  Undefined when no scan holds one (an account found by an older extension: the driver asks to look again). */
+export async function scannedAssetId(s: ScopedTx, platform: string, externalId: string, deviceId: string | null): Promise<string | undefined> {
+  const rows = await browserRepo.devices(s);
+  const ordered = [...rows.filter((d) => d.id === deviceId), ...rows.filter((d) => d.id !== deviceId)];
+  for (const d of ordered) {
+    const a = (d.accounts as browserRepo.DeviceAccount[]).find((x) => x.platform === platform && x.id === externalId && x.assetId);
+    if (a?.assetId) return a.assetId;
+  }
+  return undefined;
+}
+
 type Answer = { state: "done"; data: unknown } | { state: "failed"; code: ErrorCode | string; stage: "before_submit" | "after_submit"; message: string } | { state: "nobody" } | { state: "slow" };
 
 /** Puts a job in front of the browsers (or reuses the row for its key) and waits for its answer. */
@@ -136,13 +148,15 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
   async function send(post: PlatformPost, account: ConnectedAccount, key: string, mode: "post" | "check", since?: string): Promise<PublishResult | null> {
     const pick = await withWorkspace(e.db, ws, async (s) => {
       const p = await pickDevice(e, s, platform, account.id);
-      if ("wait" in p || mode === "check" || !accountId) return p;
+      if ("wait" in p) return p;
+      const withAsset = { ...p, assetId: await scannedAssetId(s, platform, account.id, p.deviceId) };
+      if (mode === "check" || !accountId) return withAsset;
       // The daily cap per account: browser posts made (or on their way) in the last 24 hours, this key's own row excepted.
       const used = await browserRepo.postsSince(s, accountId, new Date(e.clock.now().getTime() - 864e5));
       const own = await browserRepo.jobByKey(s, "publish", key);
       const counted = own && ["pending", "sent", "done"].includes(own.state) ? used - 1 : used;
       if (counted >= e.browser!.config.dailyCap) return { wait: "cap" as const };
-      return p;
+      return withAsset;
     });
     if ("wait" in pick) {
       if (pick.wait === "cap") return { ok: false, publishId: "", reason: errorOutcome("daily_cap", "before_submit", { platform, account: account.name, lang }).reason, retryable: true, errorClass: "transient", code: "daily_cap" };
@@ -151,7 +165,7 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
     const body: JobBody = {
       kind: "publish",
       platform: platform as "facebook",
-      account: { id: account.id, name: account.name, handle: account.handle ?? "" },
+      account: { id: account.id, name: account.name, handle: account.handle ?? "", ...(pick.assetId ? { assetId: pick.assetId } : {}) },
       format: post.format,
       caption: post.caption,
       media: post.media.filter((m) => m.url).map((m) => ({ token: tokenOf(m.url), kind: m.kind === "video" ? "video" : "image", mime: `${m.kind === "video" ? "video" : "image"}/${m.type || (m.kind === "video" ? "mp4" : "jpeg")}`, name: `${m.kind}-${(m.mediaId ?? "file").slice(-8)}`, bytes: Math.round(m.sizeMB * 1_000_000) })),

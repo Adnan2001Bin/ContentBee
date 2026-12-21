@@ -1,5 +1,8 @@
 /* Facebook: EVERY selector and text pattern the Facebook drivers use, in one place, per UI language.
-   UNVERIFIED against the real facebook.com: these were written from Facebook's public, accessible markup (roles,
+   Page posts go through the Meta Business Suite composer (business.facebook.com/latest/composer/?asset_id=…, owner
+   decision 2026-12-21): it posts as the Page with no profile switching. Its selectors come from the live layout read
+   on the owner's TEST Page on 2026-12-21 (no clicks were made then: what "Post to", "Add photo/video" and "Publish"
+   open is still unverified). The rest is UNVERIFIED against the real facebook.com: these were written from Facebook's public, accessible markup (roles,
    aria-labels, visible button words) and tested only on ContentBee's local fixture pages. The live check with the
    owner's TEST Page will show which need fixing. To fix one: change it here, bump DRIVER_VERSION in the driver that
    uses it, rebuild, and re-run `pnpm --filter @contentbee/extension test:drivers` (update the fixture to match). */
@@ -9,15 +12,37 @@ export type FacebookSelectors = {
   loginPassword: string;
   blockedText: RegExp;
   blockedUrl: RegExp;
-  switchToPage: Matcher;
-  composerTrigger: Matcher;
-  dialog: string;
-  composerBox: string;
-  photoVideo: Matcher;
+  /* Business Suite composer */
+  /** The "ad post" info banner's Close button (closed only when it covers something). */
+  bannerClose: Matcher;
+  /** "Post to": the combobox that shows the chosen accounts ("Test Account and abtech2001"). */
+  postTo: Matcher;
+  /** The words of the "Post to" section around that combobox. */
+  postToLabel: RegExp;
+  /** The open account list of "Post to" (a list, menu or small dialog). */
+  postToList: string;
+  /** One account in that list: a ticked or unticked option. */
+  postToOption: string;
+  /** Words or labels that mark an Instagram account in that list. */
+  instagramMark: RegExp;
+  /** A button that confirms the account list when it has one. */
+  postToDone: Matcher;
+  addMedia: Matcher;
+  /** A menu item "Add photo/video" may open first (upload from this computer). */
+  uploadFromComputer: Matcher;
   fileInput: string;
   uploadBusy: string;
   mediaPreview: string;
-  postButton: Matcher;
+  captionBox: Matcher;
+  /** Switches that must stay off: Facebook Story, Boost (paid), Set date and time (we post now). */
+  mustBeOff: Matcher[];
+  publishButton: Matcher;
+  /** Signs the post went out (text on the page after Publish). */
+  publishedText: RegExp;
+  publishFailedText: RegExp;
+  /** Facebook refusing a file after it was attached. */
+  uploadRejectedText: RegExp;
+  /* the public Page and posts */
   article: string;
   postLink: string;
   postId: RegExp[];
@@ -26,36 +51,53 @@ export type FacebookSelectors = {
   sharesText: RegExp;
   viewsText: RegExp;
   reachText: RegExp;
+  /* the Pages list */
   main: string;
-  pageItem: string;
   pageIdHref: RegExp[];
+  /** The Page's Business Suite asset id in a card's other links (Messages, Promote). */
+  assetIdHref: RegExp;
 };
+
+const BTN = '[role="button"], button';
 
 export const FACEBOOK: Record<string, FacebookSelectors> = {
   en: {
     loginPassword: 'input[name="pass"][type="password"]',
     blockedText: /(you['’]re temporarily blocked|your account has been (?:locked|suspended|disabled)|confirm (?:your identity|it['’]s you)|enter the characters you see|security check)/i,
     blockedUrl: /\/checkpoint\//,
-    switchToPage: { selector: '[role="button"], button, a[role="link"]', text: /^(switch now|switch to page|switch profile)$/i, aria: /^(switch now|switch to page)$/i },
-    composerTrigger: { selector: '[role="button"]', text: /^(what['’]s on your mind|create post|write something)/i, aria: /^(create post|what['’]s on your mind)/i },
-    dialog: '[role="dialog"]',
-    composerBox: '[contenteditable="true"][role="textbox"]',
-    photoVideo: { selector: '[role="button"], button', aria: /^photo\/video$/i, text: /^photo\/video$/i },
+    bannerClose: { selector: BTN, text: /^close$/i, aria: /^close$/i },
+    postTo: { selector: '[role="combobox"]' },
+    postToLabel: /^post to\b/i,
+    postToList: '[role="listbox"], [role="menu"], [role="dialog"]',
+    postToOption: '[role="option"], [role="menuitemcheckbox"], [role="checkbox"], [role="menuitem"]',
+    instagramMark: /instagram/i,
+    postToDone: { selector: BTN, text: /^(save|done|apply|ok)$/i, aria: /^(save|done|apply)$/i },
+    addMedia: { selector: BTN, text: /^add photo\/video$/i, aria: /^add photo\/video$/i },
+    uploadFromComputer: { selector: '[role="menuitem"], [role="option"], [role="button"], button', text: /^upload(?: photos?(?:\/| or | and )?videos?)?(?: from (?:your )?(?:computer|desktop|device))?$/i, aria: /^upload(?: from (?:your )?(?:computer|desktop|device))?$/i },
     fileInput: 'input[type="file"]',
     uploadBusy: '[role="progressbar"]',
     mediaPreview: 'img[src^="blob:"], video[src^="blob:"], [data-visualcompletion="media-vc-image"]',
-    postButton: { selector: '[role="button"], button', aria: /^post$/i, text: /^post$/i },
+    captionBox: { selector: '[role="combobox"], [contenteditable="true"], [role="textbox"]', aria: /^write into the dialogue box/i },
+    mustBeOff: [
+      { selector: '[role="switch"], input[type="checkbox"]', aria: /^share to facebook story$/i },
+      { selector: '[role="switch"], input[type="checkbox"]', aria: /^boost/i },
+      { selector: '[role="switch"], input[type="checkbox"]', aria: /^set date and time$/i },
+    ],
+    publishButton: { selector: BTN, text: /^publish$/i, aria: /^publish$/i },
+    publishedText: /(your post (?:was|has been|is) (?:published|shared|now live)|post (?:published|shared)(?: successfully)?|published successfully)/i,
+    publishFailedText: /(couldn['’]t (?:publish|post|share)|failed to (?:publish|post)|something went wrong)/i,
+    uploadRejectedText: /(file type (?:is )?not supported|unsupported file|can['’]t upload (?:this|your) (?:file|photo|video)|(?:photo|video|file) (?:couldn['’]t|could not) be uploaded)/i,
     article: '[role="article"]',
-    postLink: 'a[href*="/posts/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="story_fbid="], a[href*="/permalink/"]',
-    postId: [/\/posts\/([\w-]+)/, /\/videos\/(\d+)/, /\/reel\/(\d+)/, /story_fbid=([\w-]+)/, /\/permalink\/(\d+)/],
+    postLink: 'a[href*="/posts/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="story_fbid="], a[href*="/permalink/"], a[href*="/photo/?fbid="], a[href*="/photo.php?fbid="]',
+    postId: [/\/posts\/([\w-]+)/, /\/videos\/(\d+)/, /\/reel\/(\d+)/, /story_fbid=([\w-]+)/, /\/permalink\/(\d+)/, /[?&]fbid=([\w-]+)/],
     reactions: '[aria-label^="See who reacted"], [aria-label^="Like:"]',
     commentsText: /(\d[\d.,\s]*[KMB]?)\s+comments?\b/i,
     sharesText: /(\d[\d.,\s]*[KMB]?)\s+shares?\b/i,
     viewsText: /(\d[\d.,\s]*[KMB]?)\s+(?:views|plays)\b/i,
     reachText: /(\d[\d.,\s]*[KMB]?)\s+(?:people|accounts)\s+reached\b/i,
     main: '[role="main"]',
-    pageItem: '[role="listitem"]',
     pageIdHref: [/facebook\.com\/profile\.php\?id=(\d+)/, /facebook\.com\/(\d{5,})\/?(?:[?#]|$)/],
+    assetIdHref: /[?&](?:asset_id|page_id)=(\d+)/,
   },
 };
 

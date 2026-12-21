@@ -1,0 +1,177 @@
+<!doctype html>
+<!-- LOCAL FIXTURE that mimics Meta Business Suite's "Create post" composer
+     (business.facebook.com/latest/composer/?asset_id=…), shaped like the live layout read on 2026-12-21: an "ad post"
+     banner, "Post to" as a combobox with the Page AND its Instagram pre-selected, "Add photo/video", the caption box
+     (role=combobox, aria-label "Write into the dialogue box…"), the Schedule / Facebook Story / Boost switches, and
+     Cancel / Finish later / Publish. What "Post to", "Add photo/video" and Publish open is NOT known from the live page;
+     this fixture's shapes are the ones the driver handles (switchable with {{CFG}}). Never the real site. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Create post | Meta Business Suite</title>
+<style>.hidden{display:none} [role=listbox],[role=menu]{border:1px solid #ccc;padding:4px}</style></head>
+<body>
+<div id="app">Loading…</div>
+<script>
+  // { page, ig, other, list: "listbox" | "unknown", upload: "menu" | "direct", storyOn, after: "toast" | "navigate", changed }
+  const CFG = {{CFG}};
+  const accounts = [
+    { name: CFG.page, kind: "facebook", on: true },
+    { name: CFG.other, kind: "facebook", on: false },
+    { name: CFG.ig, kind: "instagram", on: true },
+  ];
+  let files = [];
+  let uploading = false;
+
+  function render() {
+    const app = document.getElementById("app");
+    app.setAttribute("role", "main");
+    app.innerHTML = `
+      <div id="banner"><span>Create an ad post to reach more people.</span><div role="button" tabindex="0" aria-label="Close">Close</div></div>
+      <h2>Create post</h2>
+      <div id="postto"><div>Post to</div><div><div role="combobox" tabindex="0" id="combo" aria-expanded="false" ${CFG.list === "listbox" ? 'aria-controls="pt-list"' : ""}></div></div></div>
+      <div><div>Media</div><div>Share photos and videos. Instagram posts can't exceed 10 photos.</div>
+        <div role="button" tabindex="0" id="add">Add photo/video</div><div id="addmenu"></div><div id="previews"></div></div>
+      <div><div>Post details</div><input type="checkbox" role="switch" aria-label="Customize post for Facebook and Instagram">
+        <div>Text</div>
+        ${CFG.changed ? "" : '<div role="combobox" contenteditable="true" id="caption" aria-label="Write into the dialogue box to include text with your post."></div>'}
+        <div role="button" tabindex="0">Add hashtags</div><div role="button" tabindex="0">Choose emoji</div></div>
+      <div><div>Schedule</div><input type="checkbox" role="switch" aria-label="Set date and time"></div>
+      <div><div>Share to</div><div>${CFG.page}</div><div>Facebook story・Public</div><input type="checkbox" role="switch" aria-label="Share to Facebook Story" ${CFG.storyOn ? "checked" : ""}></div>
+      <div><input type="checkbox" role="switch" aria-label="Boost"></div>
+      <div role="button" tabindex="0">Cancel</div><div role="button" aria-disabled="true">Finish later</div>
+      <div role="button" tabindex="0" id="publish" aria-disabled="true">Publish</div>
+      <div role="button" tabindex="0">Facebook Feed preview</div>`;
+    paintCombo();
+    document.getElementById("combo").addEventListener("click", toggleList);
+    document.getElementById("add").addEventListener("click", addClicked);
+    document.getElementById("caption")?.addEventListener("input", update);
+    document.getElementById("publish").addEventListener("click", publish);
+    document.addEventListener("keydown", (e) => e.key === "Escape" && closeList());
+  }
+
+  function paintCombo() {
+    const on = accounts.filter((a) => a.on).map((a) => a.name);
+    document.getElementById("combo").textContent = on.length ? on.join(" and ") : "Choose accounts";
+    update();
+  }
+
+  function closeList() {
+    document.getElementById("pt-list")?.remove();
+    document.getElementById("combo").setAttribute("aria-expanded", "false");
+  }
+
+  function toggleList() {
+    if (document.getElementById("pt-list")) return closeList();
+    const combo = document.getElementById("combo");
+    combo.setAttribute("aria-expanded", "true");
+    const l = document.createElement("div");
+    l.id = "pt-list";
+    if (CFG.list === "listbox") {
+      l.setAttribute("role", "listbox");
+      l.setAttribute("aria-multiselectable", "true");
+      const fb = document.createElement("div");
+      fb.setAttribute("role", "group");
+      fb.setAttribute("aria-label", "Facebook Pages");
+      const ig = document.createElement("div");
+      ig.setAttribute("role", "group");
+      ig.setAttribute("aria-label", "Instagram accounts");
+      for (const a of accounts) {
+        const o = document.createElement("div");
+        o.setAttribute("role", "option");
+        o.setAttribute("aria-selected", String(a.on));
+        // The Instagram account shows the same display name as the Page: only its group says Instagram.
+        o.textContent = a.kind === "instagram" ? CFG.page : a.name;
+        o.addEventListener("click", () => {
+          a.on = !a.on;
+          o.setAttribute("aria-selected", String(a.on));
+          paintCombo();
+        });
+        (a.kind === "instagram" ? ig : fb).append(o);
+      }
+      l.append(fb, ig);
+    } else {
+      // A shape the driver doesn't know: plain rows, no roles, no ticks.
+      for (const a of accounts) {
+        const o = document.createElement("div");
+        o.textContent = a.name;
+        l.append(o);
+      }
+    }
+    document.body.append(l);
+  }
+
+  function makeInput() {
+    const i = document.createElement("input");
+    i.type = "file";
+    i.multiple = true;
+    i.accept = "image/*,video/*";
+    i.className = "hidden";
+    document.body.append(i);
+    i.addEventListener("change", () => {
+      files = [...i.files];
+      uploading = true;
+      update();
+      const bar = document.createElement("div");
+      bar.setAttribute("role", "progressbar");
+      document.getElementById("previews").append(bar);
+      setTimeout(() => {
+        for (const f of files) {
+          const el = document.createElement(f.type.startsWith("video") ? "video" : "img");
+          el.src = URL.createObjectURL(f);
+          document.getElementById("previews").append(el);
+        }
+        bar.remove();
+        uploading = false;
+        update();
+      }, 400);
+    });
+    // Like a real page: the picker is opened by clicking the hidden input (the extension must stop the OS window).
+    i.click();
+  }
+
+  function addClicked() {
+    if (CFG.upload === "direct") return makeInput();
+    const m = document.getElementById("addmenu");
+    m.innerHTML = '<div role="menu"><div role="menuitem" tabindex="0" id="fromdesk">Upload from desktop</div><div role="menuitem" tabindex="0">Add from Instagram</div></div>';
+    document.getElementById("fromdesk").addEventListener("click", () => {
+      m.innerHTML = "";
+      makeInput();
+    });
+  }
+
+  function update() {
+    const p = document.getElementById("publish");
+    if (!p) return;
+    const box = document.getElementById("caption");
+    const text = box ? box.innerText.trim() : "";
+    const ready = !uploading && (text || files.length) && accounts.some((a) => a.on);
+    p.setAttribute("aria-disabled", ready ? "false" : "true");
+  }
+
+  async function publish() {
+    const p = document.getElementById("publish");
+    if (p.getAttribute("aria-disabled") === "true") return;
+    p.setAttribute("aria-disabled", "true");
+    const sw = (label) => document.querySelector(`[aria-label="${label}"]`).checked;
+    const post = {
+      text: document.getElementById("caption").innerText.trim(),
+      to: accounts.filter((a) => a.on).map((a) => `${a.kind}:${a.name}`),
+      story: sw("Share to Facebook Story"),
+      boost: sw("Boost"),
+      scheduled: sw("Set date and time"),
+      media: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+    };
+    await fetch("/__post", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(post) });
+    if (CFG.after === "navigate") {
+      location.href = "/latest/posts/published_posts?asset_id=" + new URLSearchParams(location.search).get("asset_id");
+      return;
+    }
+    setTimeout(() => {
+      document.getElementById("app").innerHTML = '<div role="alert">Your post was published.</div>';
+    }, 300);
+  }
+
+  // A heavy app: the composer shows after a moment.
+  setTimeout(render, 800);
+</script>
+</body>
+</html>

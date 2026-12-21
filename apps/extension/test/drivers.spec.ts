@@ -1,5 +1,5 @@
 /* Driver tests: the real built extension in Chromium, a fake ContentBee server, and LOCAL fixture pages answering for
-   www.facebook.com and www.instagram.com (context.route). Every other outside request is aborted, so these tests can
+   www.facebook.com, business.facebook.com and www.instagram.com (context.route). Every other outside request is aborted, so these tests can
    never reach the real sites. */
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -14,8 +14,15 @@ const EXT = join(ROOT, "dist/test-unpacked");
 const FIX = join(ROOT, "test/fixtures");
 const PORT = 4891;
 const PAGE_ID = "100200300";
+const ASSET_ID = "999";
 
-const scenario = { fbPage: "page", igHome: "home", igHandle: "beebakery", composer: "What's on your mind?" };
+type BizCfg = { list: "listbox" | "unknown"; upload: "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate"; changed: boolean; login: boolean };
+const BIZ: BizCfg = { list: "listbox", upload: "menu", storyOn: false, after: "toast", changed: false, login: false };
+const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery" };
+/** What the fake Business Suite composer published (the fake public Page shows these). */
+type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number }[] };
+const fbPosts: FbPost[] = [];
+const composerHits: string[] = [];
 const outside: string[] = [];
 
 let server: FakeServer;
@@ -25,18 +32,27 @@ let extId: string;
 let n = 0;
 const jid = () => `job-${++n}`;
 
-const fbAccount = { id: PAGE_ID, name: "Bee Bakery", handle: "" };
+const fbAccount = { id: PAGE_ID, name: "Bee Bakery", handle: "", assetId: ASSET_ID };
 const igAccount = () => ({ id: "beebakery", name: "beebakery", handle: "beebakery" });
 
 async function fixture(route: Route) {
   const url = new URL(route.request().url());
   const host = url.hostname;
   let file: string | null = null;
-  if (host === "www.facebook.com") {
-    if (url.pathname === "/__state") file = "blank";
-    else if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
+  if (host === "business.facebook.com") {
+    if (url.pathname === "/__post" && route.request().method() === "POST") {
+      const p = JSON.parse(route.request().postData() ?? "{}") as Omit<FbPost, "id">;
+      fbPosts.push({ ...p, id: `pfbid0${Date.now()}${fbPosts.length}` });
+      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    }
+    if (url.pathname === "/latest/composer/") {
+      composerHits.push(url.searchParams.get("asset_id") ?? "");
+      file = scenario.biz.login ? "facebook/login.html" : "facebook/composer.html";
+    } else if (url.pathname === "/latest/posts/published_posts") file = "facebook/published.html";
+  } else if (host === "www.facebook.com") {
+    if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
     else if (/^\/\d+\/posts\//.test(url.pathname)) file = "facebook/post.html";
-    else if (/^\/\d+\/?$/.test(url.pathname)) file = scenario.fbPage === "changed" ? "facebook/page.html" : `facebook/${scenario.fbPage}.html`;
+    else if (url.pathname === "/profile.php" || /^\/\d+\/?$/.test(url.pathname)) file = "facebook/page.html";
   } else if (host === "www.instagram.com") {
     if (url.pathname === "/__state") file = "blank";
     else if (url.pathname === "/") file = `instagram/${scenario.igHome}.html`;
@@ -48,11 +64,15 @@ async function fixture(route: Route) {
     return route.abort();
   }
   let body = file === "blank" ? "<!doctype html><html lang=en><body>state</body></html>" : await readFile(join(FIX, file), "utf8");
-  body = body.replaceAll("{{HANDLE}}", scenario.igHandle).replaceAll("{{COMPOSER}}", scenario.fbPage === "changed" ? "Share an update" : scenario.composer);
+  const cfg = { page: "Bee Bakery", ig: "beebakery", other: "Hive Coffee", ...scenario.biz };
+  body = body
+    .replaceAll("{{HANDLE}}", scenario.igHandle)
+    .replaceAll("{{CFG}}", JSON.stringify(cfg))
+    .replaceAll("{{POSTS}}", JSON.stringify(fbPosts.map((p) => ({ id: p.id, text: p.text }))));
   return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
 }
 
-async function stateOf(host: "facebook" | "instagram", key: string): Promise<unknown[]> {
+async function stateOf(host: "instagram", key: string): Promise<unknown[]> {
   const page = await context.newPage();
   await page.goto(`https://www.${host}.com/__state`);
   const v = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "[]"), key);
@@ -110,7 +130,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.0");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.1");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -121,64 +141,92 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.0", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.1", browser: "chrome" } });
   await popup.close();
 });
 
-test("Facebook: text post, with the self-checks reported", async () => {
+test("Facebook: text post through Business Suite, posted as the Page only, with the self-checks reported", async () => {
   const job = fbPost("fb-text-1");
   const data = result(await server.run(job));
   expect(data).toMatchObject({ found: true });
+  // The link is read from the public Page, without Facebook's tracking parameters.
   expect(String(data.url)).toMatch(new RegExp(`^https://www\\.facebook\\.com/${PAGE_ID}/posts/pfbid0\\d+$`));
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "caption_typed", "submitted", "posted"]));
-  const posts = (await stateOf("facebook", "fbposts")) as { text: string }[];
-  expect(posts).toHaveLength(1);
-  expect(posts[0].text).toContain("Fresh honey cake, out of the oven at 9.");
+  expect(composerHits.at(-1)).toBe(ASSET_ID);
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "account_chosen", "caption_typed", "submitted", "published", "posted"]));
+  expect(fbPosts).toHaveLength(1);
+  expect(fbPosts[0].text).toContain("Fresh honey cake, out of the oven at 9.");
+  // "Post to" was the Page AND its Instagram: the driver unticked Instagram (whose name looks like the Page's).
+  expect(fbPosts[0]).toMatchObject({ to: ["facebook:Bee Bakery"], story: false, boost: false, scheduled: false, media: [] });
 });
 
-test("Facebook: photo post (downloaded with the device token, attached, upload checked)", async () => {
+test("Facebook: photo post (downloaded with the device token, picked through the upload menu, upload checked)", async () => {
   const hits = server.mediaHits;
   const job = fbPost("fb-photo-1", { format: "image", caption: "Two photos of the new tarts", media: [media("photo1"), media("photo2")] });
   const data = result(await server.run(job));
   expect(data.found).toBe(true);
   expect(server.mediaHits - hits).toBe(2);
   expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["download_media", "uploading", "upload_done", "posted"]));
-  const posts = (await stateOf("facebook", "fbposts")) as { text: string; media: { type: string; size: number }[] }[];
-  expect(posts.at(-1)?.media).toEqual([expect.objectContaining({ type: "image/jpeg" }), expect.objectContaining({ type: "image/jpeg" })]);
+  expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], media: [expect.objectContaining({ type: "image/jpeg" }), expect.objectContaining({ type: "image/jpeg" })] });
+});
+
+test("Facebook: a picker opened straight from “Add photo/video”, the Story switch turned off, and a composer that moves on after Publish", async () => {
+  scenario.biz = { ...BIZ, upload: "direct", storyOn: true, after: "navigate" };
+  try {
+    const job = fbPost("fb-video-1", { format: "reel", caption: "How we glaze the honey cake", media: [media("video1", "video")] });
+    const data = result(await server.run(job));
+    expect(data).toMatchObject({ found: true });
+    expect(String(data.url)).toContain(`/${PAGE_ID}/posts/pfbid0`);
+    expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], story: false, media: [expect.objectContaining({ type: "video/mp4" })] });
+  } finally {
+    scenario.biz = { ...BIZ };
+  }
 });
 
 test("a repeated job key returns the stored result and never posts again", async () => {
-  const before = (await stateOf("facebook", "fbposts")).length;
+  const before = fbPosts.length;
   const data = result(await server.run(fbPost("fb-text-1")));
   expect(data).toMatchObject({ found: true, repeated: true });
-  expect((await stateOf("facebook", "fbposts")).length).toBe(before);
+  expect(fbPosts.length).toBe(before);
 });
 
-test("Facebook: check mode finds an existing post and says when there is none, never posting", async () => {
-  const before = (await stateOf("facebook", "fbposts")).length;
-  expect(result(await server.run(fbPost("fb-check-1", { mode: "check" })))).toMatchObject({ found: true });
+test("Facebook: check mode finds an existing post on a new-Pages-experience Page and says when there is none, never posting", async () => {
+  const before = fbPosts.length;
+  const composer = composerHits.length;
+  expect(result(await server.run(fbPost("fb-check-1", { mode: "check" })))).toMatchObject({ found: true, url: expect.stringMatching(new RegExp(`/${PAGE_ID}/posts/pfbid0\\d+$`)) });
   expect(result(await server.run(fbPost("fb-check-2", { mode: "check", caption: "A caption that was never posted" })))).toEqual({ found: false });
-  expect((await stateOf("facebook", "fbposts")).length).toBe(before);
+  // Accounts linked before the asset id existed can still be checked (the public Page needs only the profile id).
+  expect(result(await server.run(fbPost("fb-check-3", { mode: "check", account: { id: PAGE_ID, name: "Bee Bakery", handle: "" } })))).toMatchObject({ found: true });
+  expect(fbPosts.length).toBe(before);
+  expect(composerHits.length).toBe(composer);
 });
 
-test("Facebook: a changed composer stops with ui_changed before submit and posts nothing", async () => {
-  const before = (await stateOf("facebook", "fbposts")).length;
-  scenario.fbPage = "changed";
+test("Facebook: an unknown composer or “Post to” list stops with ui_changed before submit and posts nothing", async () => {
+  const before = fbPosts.length;
   try {
-    const e = error(await server.run(fbPost("fb-changed-1")));
-    expect(e).toMatchObject({ code: "ui_changed", stage: "before_submit" });
+    scenario.biz = { ...BIZ, changed: true };
+    expect(error(await server.run(fbPost("fb-changed-1")))).toMatchObject({ code: "ui_changed", stage: "before_submit", message: expect.stringContaining("Business Suite post composer") });
+    scenario.biz = { ...BIZ, list: "unknown" };
+    expect(error(await server.run(fbPost("fb-changed-2")))).toMatchObject({ code: "ui_changed", stage: "before_submit", message: expect.stringContaining("“Post to” account list") });
   } finally {
-    scenario.fbPage = "page";
+    scenario.biz = { ...BIZ };
   }
-  expect((await stateOf("facebook", "fbposts")).length).toBe(before);
+  expect(fbPosts.length).toBe(before);
 });
 
-test("Facebook: not logged in, and a Page that needs Switch first", async () => {
-  scenario.fbPage = "login";
-  expect(error(await server.run(fbPost("fb-login-1")))).toMatchObject({ code: "not_logged_in", stage: "before_submit" });
-  scenario.fbPage = "switch";
-  expect(error(await server.run(fbPost("fb-switch-1")))).toMatchObject({ code: "wrong_account", stage: "before_submit" });
-  scenario.fbPage = "page";
+test("Facebook: not logged in, and a Page linked before its asset id was known", async () => {
+  const before = fbPosts.length;
+  scenario.biz = { ...BIZ, login: true };
+  try {
+    expect(error(await server.run(fbPost("fb-login-1")))).toMatchObject({ code: "not_logged_in", stage: "before_submit" });
+  } finally {
+    scenario.biz = { ...BIZ };
+  }
+  const composer = composerHits.length;
+  const e = error(await server.run(fbPost("fb-noasset-1", { account: { id: PAGE_ID, name: "Bee Bakery", handle: "" } })));
+  expect(e).toMatchObject({ code: "account_not_found", stage: "before_submit" });
+  expect(e.message).toContain("Look for your Pages again");
+  expect(composerHits.length).toBe(composer);
+  expect(fbPosts.length).toBe(before);
 });
 
 test("Facebook: reads a post's visible numbers", async () => {
@@ -190,7 +238,7 @@ test("lists the Pages and the Instagram account in this browser (avatars only fr
   const data = result(await server.run({ jobId: jid(), key: "la1", body: { kind: "listAccounts", platforms: ["facebook", "instagram"] } }));
   expect(data.loggedIn).toEqual({ facebook: true, instagram: true });
   expect(data.accounts).toEqual([
-    { platform: "facebook", id: PAGE_ID, name: "Bee Bakery", handle: "", avatarUrl: "https://scontent.xx.fbcdn.net/v/bee.jpg" },
+    { platform: "facebook", id: PAGE_ID, name: "Bee Bakery", handle: "", assetId: ASSET_ID, avatarUrl: "https://scontent.xx.fbcdn.net/v/bee.jpg" },
     { platform: "facebook", id: "400500600", name: "Hive Coffee", handle: "" },
     { platform: "instagram", id: "beebakery", name: "beebakery", handle: "beebakery", avatarUrl: "https://scontent-lhr8-1.cdninstagram.com/v/beebakery.jpg" },
   ]);

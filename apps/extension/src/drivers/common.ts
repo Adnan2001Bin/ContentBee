@@ -26,6 +26,9 @@ export type DriverCtx = {
   /** Must be called right before the button that makes the post public is pressed. */
   submitted(): void;
   isSubmitted(): boolean;
+  /** From now on, if this page goes away (the site moves the tab elsewhere, e.g. after Publish), the job goes on with
+   *  this step instead of stopping. */
+  onLeave(next: { url: string; action: string; data?: unknown }): void;
   /** The job's media as Files (downloaded by the service worker, passed in chunks). */
   files(): Promise<File[]>;
   /** Shorter step timeouts in tests. */

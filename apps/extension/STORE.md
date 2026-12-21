@@ -32,13 +32,13 @@ Requires a ContentBee account.
 |---|---|
 | `storage` | Keeps the device token that proves this browser is paired, the workspaces it posts for, the accounts found, a short job log and the ids of finished jobs (so a post is never made twice). |
 | `alarms` | Wakes the extension once a minute to reconnect to ContentBee if the browser stopped it, so scheduled posts aren't missed. |
-| `scripting` | Runs the posting steps (fill in the caption, attach the approved photos or video, press Post) and reads a post's public numbers, only inside the facebook.com or instagram.com window the extension opened itself for a job. |
-| Host `https://*.facebook.com/*` | To open your Facebook Page, publish the approved post on it, list the Pages you manage, and read your posts' public numbers. |
+| `scripting` | Runs the posting steps (fill in the caption, attach the approved photos or video, press Post / Publish) and reads a post's public numbers, only inside the facebook.com (including business.facebook.com) or instagram.com window the extension opened itself for a job. |
+| Host `https://*.facebook.com/*` | To list the Pages you manage (www.facebook.com), publish the approved post as your Page in Meta Business Suite's post composer (business.facebook.com, Meta's own tool for Page owners, so no profile switching is needed), find the new post's link on your Page, and read your posts' public numbers. No other subdomain is opened. |
 | Host `https://*.instagram.com/*` | To publish the approved post on your Instagram account, read its link, show which account is logged in, and read your posts' public numbers. |
 | Host `<ContentBee API origin>/*` | To pair with your ContentBee workspace, receive publishing jobs over a secure WebSocket, download the approved photos and videos, and send back the post links and numbers. |
 
 No remote code: all code is in the package; the server sends only data (jobs from a fixed list of four kinds), never
-code, and only links on facebook.com / instagram.com.
+code, and only links on facebook.com (www, business) / instagram.com.
 
 ## Data use disclosures (the store's privacy form)
 - **Collected:** website content limited to the post links and public numbers of the user's own posts, and the names,

@@ -189,13 +189,16 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
   const chunksOf = (m: Media) => Math.max(1, Math.ceil(m.bytes.length / CHUNK_BYTES));
   return new Promise<StepResult>((resolve, reject) => {
     let settled = false;
+    let onLeave: { url: string; action: string; data?: unknown } | null = null;
     const end = (fn: () => void) => {
       if (settled) return;
       settled = true;
       port.disconnect();
       fn();
     };
-    port.onDisconnect.addListener(() => end(() => reject(fail("ui_changed", "The page changed while the extension worked, so it stopped."))));
+    // The page went away: the driver's "if this page goes away" step when it gave one (e.g. the site moved on after
+    // Publish), else a stop.
+    port.onDisconnect.addListener(() => end(() => (onLeave ? resolve({ next: onLeave }) : reject(fail("ui_changed", "The page changed while the extension worked, so it stopped.")))));
     ctx.signal.addEventListener("abort", () => end(() => reject(fail("cancelled", "Stopped."))), { once: true });
     port.onMessage.addListener((m: PortOut) => {
       if (m.t === "ready") {
@@ -203,6 +206,7 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
         port.postMessage(run);
       } else if (m.t === "progress") ctx.progress(m.step);
       else if (m.t === "submitted") flags.markSubmitted();
+      else if (m.t === "leave") onLeave = m.next;
       else if (m.t === "chunk") {
         const file = media[m.m];
         if (!file || m.c < 0 || m.c >= chunksOf(file)) return;

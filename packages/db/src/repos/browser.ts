@@ -10,7 +10,9 @@ import type { ScopedTx, SystemTx } from "../scope";
 export type DeviceRow = typeof browserDevices.$inferSelect;
 export type DeviceView = Omit<DeviceRow, "tokenHash" | "prevTokenHash">;
 export type JobRow = typeof browserJobs.$inferSelect;
-export type DeviceAccount = { platform: string; id: string; name: string; handle: string; avatarUrl?: string };
+/** One account a browser can post to, from its last scan. `assetId`: the platform's second id when its tools need one
+ *  (Facebook: the Page's Business Suite asset id). */
+export type DeviceAccount = { platform: string; id: string; name: string; handle: string; assetId?: string; avatarUrl?: string };
 
 const deviceView = {
   id: browserDevices.id,

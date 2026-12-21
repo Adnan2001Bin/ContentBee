@@ -1,6 +1,6 @@
 /* Checks every Facebook driver runs first: a UI language we have selectors for, someone logged in, no block or
    security check. */
-import { DriverError, find, pageText, uiLang } from "../common";
+import { DriverError, pageText, uiLang } from "../common";
 import { FACEBOOK, type FacebookSelectors } from "./selectors";
 
 export function facebookPage(): FacebookSelectors {
@@ -12,11 +12,6 @@ export function facebookPage(): FacebookSelectors {
   }
   if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Facebook in this browser. Log in, then try again.");
   return sel;
-}
-
-/** Facebook asks some people to switch into their Page before posting as it. */
-export function needsSwitch(sel: FacebookSelectors): boolean {
-  return !!find(sel.switchToPage);
 }
 
 export function postIdOf(sel: FacebookSelectors, url: string): string {

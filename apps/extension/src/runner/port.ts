@@ -23,6 +23,8 @@ export type PortOut =
   | { t: "ready" }
   | { t: "progress"; step: string }
   | { t: "submitted" }
+  /** If the page goes away from now on, go on with this step (see DriverCtx.onLeave). */
+  | { t: "leave"; next: { url: string; action: string; data?: unknown } }
   | { t: "chunk"; m: number; c: number }
   | { t: "step"; result: StepResult }
   | { t: "fail"; code: ErrorCode; message: string; stage: "before_submit" | "after_submit" };

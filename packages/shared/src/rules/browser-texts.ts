@@ -105,7 +105,7 @@ const en: BrowserTexts = {
   health: {
     ok: "Ready: a browser with this account is online.",
     noBrowser: "No browser is online. Open Chrome or Brave with the ContentBee extension.",
-    notFound: "The online browser isn't logged in to {account}. Log in there, then look again.",
+    notFound: "The online browser can't see the {account} account linked here. Log in to {account} as someone who manages it, then look again, or post to an account found above.",
     paused: "Browser posting is paused.",
     off: "Browser posting is switched off by ContentBee for now.",
     loggedOut: "You're logged out of {platform} in your browser.",
@@ -130,7 +130,7 @@ const en: BrowserTexts = {
     ui_changed: "{platform}'s page looked different from what ContentBee knows, so it stopped and nothing was posted. We need to update the extension; you can post this one yourself or press Retry later.",
     not_logged_in: "You're logged out of {platform} in the browser with the ContentBee extension. Log in there, then press Retry.",
     wrong_account: "The browser is logged in to another {platform} account than {account}. Switch to {account} there, then press Retry.",
-    account_not_found: "The browser couldn't open {account} on {platform}. Check you can still post there, then press Retry.",
+    account_not_found: "The browser couldn't open {account} on {platform}, so nothing was posted. Look for your Pages again (Settings → Accounts → Find my Pages and accounts), then press Retry.",
     upload_failed: "{platform} didn't take the file in your browser. Nothing was posted.",
     media_unsupported: "{platform} didn't accept this file in your browser. Try another photo or video.",
     unsupported_format: "The ContentBee extension can't post this kind of post on {platform} yet. Post it yourself or change the format.",

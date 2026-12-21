@@ -55,6 +55,15 @@ describe("protocol", () => {
     expect(parseResult("listAccounts", { accounts: [], loggedIn: {}, cookies: "x" })).toBeNull();
   });
 
+  it("a Facebook Page's asset id travels from the scan to the publish job (optional, an id only)", () => {
+    expect(parseResult("listAccounts", { accounts: [{ platform: "facebook", id: "61597200884481", name: "P", assetId: "1572867569237945" }], loggedIn: { facebook: true } })?.accounts[0].assetId).toBe("1572867569237945");
+    expect(parseResult("listAccounts", { accounts: [{ platform: "facebook", id: "1", name: "P", assetId: "x/../y" }], loggedIn: {} })).toBeNull();
+    const pub = (account: unknown) => job({ kind: "publish", platform: "facebook", account, format: "text", caption: "Hi", media: [], mode: "post" });
+    expect(Job.safeParse(pub({ id: "61597200884481", name: "P", assetId: "1572867569237945" })).success).toBe(true);
+    expect(Job.safeParse(pub({ id: "61597200884481", name: "P" })).success).toBe(true);
+    expect(Job.safeParse(pub({ id: "1", name: "P", assetId: "" })).success).toBe(false);
+  });
+
   it("versions compare by number", () => {
     expect(versionAtLeast("1.2.10", "1.2.9")).toBe(true);
     expect(versionAtLeast("1.0.0", "1.0.0")).toBe(true);

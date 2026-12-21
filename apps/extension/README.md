@@ -86,7 +86,22 @@ error in ContentBee; nothing is posted before the post button).
 3. Update the matching fixture in `test/fixtures/<platform>/` so the test mirrors the new page, run the tests, raise
    the extension version, build, and ship the new zip (and raise `EXTENSION_MIN_VERSION` if the old one must stop).
 
-The selectors are **unverified against the real sites** until the owner's live check on the TEST Page.
+The selectors are **unverified against the real sites** until the owner's live check on the TEST Page, except what
+was read live (read-only) on 2026-12-21: the "Pages you manage" cards (no list items; the asset id is in the Messages /
+Promote links) and the Business Suite composer's controls (see `src/drivers/facebook/selectors.ts`).
+
+### Facebook: posting through Meta Business Suite
+Facebook Page posts go through `https://business.facebook.com/latest/composer/?asset_id=<the Page's asset id>`
+(owner decision 2026-12-21): it posts as the Page without switching profiles, which "new Pages experience" Pages need
+(their profile page only offers "Switch Now"). The accounts scan stores the asset id with the Page (`assetId`); an
+account scanned by an older extension has none and the post stops with `account_not_found` ("Look for your Pages
+again"). The driver: waits for the composer (≤ 30 s) → makes "Post to" exactly this Page (unticks its Instagram and
+any other account; an unknown list shape stops with `ui_changed` before submit) → "Add photo/video" (a menu item
+"Upload from computer" when there is one; the computer's file window is stopped and the files go to the file input)
+→ caption → Story, Boost and "Set date and time" off → Publish once → a "published" sign → the link is read from the
+public Page (`locate`, up to three looks; not found → `found: false`, the engine looks again before any retry). If the
+composer itself moves to another page after Publish, the job goes on with `locate` (`DriverCtx.onLeave`). "Check" mode
+reads the public Page only (`profile.php?id=<profile id>`).
 
 ## Tests
 
@@ -97,6 +112,6 @@ pnpm --filter @contentbee/extension typecheck
 ```
 
 The driver tests load the built extension in Chromium (headless, Playwright's `chromium` channel), run a fake
-ContentBee server on port 4891, and answer every `www.facebook.com` / `www.instagram.com` request from the local
+ContentBee server on port 4891, and answer every `www.facebook.com` / `business.facebook.com` / `www.instagram.com` request from the local
 fixture pages in `test/fixtures/` with `context.route`; any other outside request is aborted. They never reach the real
 sites.

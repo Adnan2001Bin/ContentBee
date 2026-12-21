@@ -44,6 +44,7 @@ if (!window.__cbDriver) {
         send({ t: "submitted" });
       },
       isSubmitted: () => submitted || m.submitted,
+      onLeave: (next) => send({ t: "leave", next }),
       files: async () => {
         const out: File[] = [];
         for (let i = 0; i < m.media.length; i++) {

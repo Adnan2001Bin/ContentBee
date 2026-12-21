@@ -7,7 +7,7 @@ Autopilot scheduled under your rules) to your Facebook Page and Instagram accoun
 public results of those posts. This page says what it reads, what it sends, and what it never touches.
 
 ## What the extension does
-- When ContentBee sends it a job, it opens a window on facebook.com or instagram.com, fills in the post (the caption
+- When ContentBee sends it a job, it opens a window on facebook.com (Facebook or Meta Business Suite at business.facebook.com) or instagram.com, fills in the post (the caption
   and the photos or video you approved) and presses Post/Share. It does this only for the accounts you linked in
   ContentBee.
 - Once a day for a short time after a post, it opens that post's page and reads its visible numbers.
@@ -25,7 +25,7 @@ Only:
 ## What it never does
 - It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
 - It never sends screenshots, page contents, messages, comments' text, friends' or followers' details.
-- It never runs on pages it didn't open itself, and it opens only facebook.com, instagram.com and ContentBee.
+- It never runs on pages it didn't open itself, and it opens only facebook.com (including business.facebook.com), instagram.com and ContentBee.
 - It never sells or shares data with anyone. Data is used only to publish your posts and show their results to you.
 
 ## Where data goes and how long it stays

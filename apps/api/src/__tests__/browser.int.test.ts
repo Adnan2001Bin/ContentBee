@@ -6,14 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auditRepo, browserRepo, publishingRepo, schema, withSystem, withWorkspace } from "@contentbee/db";
 import { makePost } from "@contentbee/db/testing";
 import { BrowserStatusSchema, PairCodeOutSchema, PublishJobSchema } from "@contentbee/shared/contract";
-import { CLOSE } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { eq } from "drizzle-orm";
 import { collectMetrics } from "@contentbee/engine";
 import { FakeExtension } from "../testing/fake-extension";
 import { Agent, makeHarness, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
-const PAGE = { platform: "facebook", id: "1029384756", name: "Test Bakery", handle: "testbakery", avatarUrl: "https://scontent.fbcdn.net/a.jpg" };
+const PAGE = { platform: "facebook", id: "1029384756", name: "Test Bakery", handle: "testbakery", assetId: "1572860000000001", avatarUrl: "https://scontent.fbcdn.net/a.jpg" };
 const IG = { platform: "instagram", id: "17841400000000001", name: "testbakery", handle: "testbakery", avatarUrl: null };
 
 describe.skipIf(!run)("browser route (X1)", () => {
@@ -165,6 +165,9 @@ describe.skipIf(!run)("browser route (X1)", () => {
     }, 15_000);
     expect(results).toContain("published");
     expect(x.posts).toHaveLength(1);
+    // The job carries the Page's asset id from the browser's scan (the extension opens Business Suite's composer with it).
+    const sent = x.jobs.find((j) => j.body.kind === "publish" && j.body.mode === "post")?.body as Extract<Job["body"], { kind: "publish" }>;
+    expect(sent.account).toMatchObject({ id: PAGE.id, assetId: PAGE.assetId });
     const done = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
     expect(done.state).toBe("published");
     expect(done.url).toMatch(/^https:\/\/www\.facebook\.com\//);
