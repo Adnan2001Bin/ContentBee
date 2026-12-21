@@ -452,7 +452,7 @@ const research: MockApi["research"] = {
 };
 
 /** The rules the API takes (`projected` is computed by the server). */
-const RULE_FIELDS = ["formats", "minScore", "alwaysAsk", "maxPerDay", "quietHours", "report"] as const;
+const RULE_FIELDS = ["formats", "minScore", "alwaysAsk", "maxPerDay", "quietHours", "report", "planNextWeek"] as const;
 const automation: MockApi["automation"] = {
   get: () => wcall<AutomationRules>("automation.get"),
   update: (patch) => wcall<AutomationRules>("automation.update", { body: Object.fromEntries(Object.entries(patch).filter(([k]) => (RULE_FIELDS as readonly string[]).includes(k))) }),

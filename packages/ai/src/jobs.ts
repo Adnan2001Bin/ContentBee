@@ -20,6 +20,7 @@ import { RESEARCH_PROMPT_VERSION } from "./prompts/research";
 import { researchJob } from "./research-run";
 import { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
 import { fillRun, planWeekRun, proposeRun } from "./plan-run";
+import { autoPlanOne } from "./auto-plan";
 import type { CampaignInput } from "@contentbee/shared/rules/posts";
 import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
@@ -56,6 +57,35 @@ export async function startJob(rt: AiRuntime, ref: { workspaceId: string; member
   });
   if (fresh) await rt.queue.add({ workspaceId: ref.workspaceId, runId: run.id });
   return toJobView(run);
+}
+
+/** (AWP) A job that runs right here (AI off: the rule planner), holding the same idempotency key as `startJob` while it
+ *  runs: a second start for the same work (the button and ContentBee's weekly plan) joins it instead of running again.
+ *  Its lease covers the short run; a process that dies leaves it to the sweeper. */
+export async function inlineJob(rt: Pick<AiRuntime, "db" | "clock">, ref: { workspaceId: string; memberId: string | null }, kind: AiJobKind, input: Record<string, unknown>, target: string, work: (runId: string) => Promise<unknown>): Promise<JobView> {
+  const inputHash = hashInput(input);
+  const idemKey = `${kind}:${ref.workspaceId}:${target}:${inputHash}`;
+  const now = rt.clock.now();
+  const claim = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
+    const active = await aiRepo.activeByIdem(s, idemKey);
+    if (active && runAlive(active, now)) return { run: active, fresh: false };
+    if (active) await aiRepo.failStaleRun(s, active.id, STOPPED_TEXT, now, now);
+    const run = await aiRepo.createRun(s, { memberId: ref.memberId, task: kind, inputHash, idemKey, input, provider: "stand-in", at: now });
+    return { run: (await aiRepo.startRun(s, run.id, { owner: `inline:${run.id}`, until: new Date(now.getTime() + AI_LEASE_MS), now })) ?? run, fresh: true };
+  }).catch(async (e: unknown) => {
+    const active = await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.activeByIdem(s, idemKey));
+    if (active) return { run: active, fresh: false };
+    throw e;
+  });
+  if (!claim.fresh) return toJobView(claim.run);
+  try {
+    const output = await work(claim.run.id);
+    const done = await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.finishRun(s, claim.run.id, { output, provider: "stand-in", at: rt.clock.now() }));
+    return toJobView(done ?? claim.run);
+  } catch (e) {
+    await withWorkspace(rt.db, ref.workspaceId, (s) => aiRepo.failRun(s, claim.run.id, failureText(e), rt.clock.now())).catch(() => {});
+    throw e;
+  }
 }
 
 /** A job that is finished at once (AI off: the stand-in's answer, with the same shape and the same job route). */
@@ -150,12 +180,17 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   // A4: this week's research (the simple version stands in when the AI can't; that is still a finished job).
   "research.run": async (rt, run, progress) => {
     const out = await researchJob(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
-    return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: RESEARCH_PROMPT_VERSION };
+    // (AWP) the weekly research is done: ContentBee plans next week now (when the workspace's setting and the checks
+    // allow; the worker's hourly sweep catches up a plan this couldn't start)
+    // (the job's output carries what happened, and the worker's log line says it: started, or skipped and why)
+    const autoPlan = (run.input as { via?: string }).via === "schedule" ? await autoPlanOne({ db: rt.db, clock: rt.clock, rt, notifier: rt.notifier }, run.workspaceId).catch((e: unknown) => ({ outcome: "failed", why: e instanceof Error ? e.message : String(e) })) : null;
+    return { output: autoPlan ? { ...out, autoPlan } : out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: RESEARCH_PROMPT_VERSION };
   },
   // A5: "Generate next week" with the strategy agent (the rule planner stands in when the AI can't; still a finished job).
   "plan.week": async (rt, run, progress) => {
     const { date } = run.input as { date: string };
-    const out = await planWeekRun({ db: rt.db, now: () => rt.clock.now(), rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, date, progress);
+    // (AWP) no member: ContentBee's own weekly plan (after the weekly research)
+    const out = await planWeekRun({ db: rt.db, now: () => rt.clock.now(), rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id, auto: run.memberId === null }, date, progress);
     if (out.count) await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
     return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: STRATEGY_PROMPT_VERSION };
   },

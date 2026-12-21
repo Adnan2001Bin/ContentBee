@@ -468,7 +468,7 @@ const PostStatusSchema = z.enum(POST_STATUSES);
 const StepSchema = z.enum(["Teaser", "Launch", "Showcase", "Reminder", "Last chance"]);
 const PlanFallbackSchema = z.enum(["off", "cap", "failed"]);
 /** (A5) Why the planner planned a post and who planned it (shared/rules/strategy.ts PostPlan). */
-export const PostPlanSchema = z.object({ why: z.string().max(300), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional() });
+export const PostPlanSchema = z.object({ why: z.string().max(300), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional() });
 const CaptionsSchema = z.record(z.string(), z.string());
 
 export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
@@ -710,6 +710,8 @@ export const AutomationRulesSchema = z.object({
   quietHours: z.tuple([ClockTime, ClockTime]),
   report: z.string(),
   projected: z.object({ auto: z.number().int(), ask: z.number().int(), total: z.number().int() }),
+  /** (AWP) After the weekly research, ContentBee plans next week by itself. */
+  planNextWeek: z.boolean(),
 });
 export const AutomationPatchSchema = z
   .object({
@@ -719,6 +721,7 @@ export const AutomationPatchSchema = z
     maxPerDay: z.number().int().min(0).max(50),
     quietHours: z.tuple([ClockTime, ClockTime]),
     report: z.string().max(200),
+    planNextWeek: z.boolean(),
   })
   .partial()
   .strict();

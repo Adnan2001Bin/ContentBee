@@ -172,6 +172,31 @@ export function researchCandidates(s: SystemTx, now: Date, limit = 500): Promise
     .limit(limit);
 }
 
+/** (AWP) Active workspaces for the automatic weekly plan, paused ones included (the plan says why it skips them): the
+ *  region's week start and time zone, when the latest research report was made, and whether a member visited lately
+ *  (as for the research sweep). Ids and region only; the decision is made inside the workspace. */
+export function autoPlanCandidates(s: SystemTx, now: Date, limit = 500): Promise<{ workspaceId: string; timezone: string | null; weekStart: string | null; lastAt: Date | null; active: boolean }[]> {
+  const since = new Date(now.getTime() - RESEARCH_ACTIVE_DAYS * 864e5);
+  return s.tx
+    .select({
+      workspaceId: workspaces.id,
+      timezone: workspaces.timezone,
+      weekStart: workspaces.weekStart,
+      lastAt: sql<Date | null>`(select max(r.created_at) from ${researchReports} r where r.workspace_id = "workspaces"."id")`.mapWith((v: string | Date | null) => (v ? new Date(v) : null)),
+      active: sql<boolean>`(${workspaces.createdAt} >= ${since.toISOString()}::timestamptz or exists (select 1 from ${members} m where m.workspace_id = "workspaces"."id" and m.status = 'active' and m.last_active_at >= ${since.toISOString()}::timestamptz))`,
+    })
+    .from(workspaces)
+    .where(eq(workspaces.status, "active"))
+    .orderBy(asc(workspaces.id))
+    .limit(limit);
+}
+
+/** (AWP) How many AI jobs are queued or running anywhere (the e2e server's weekly knob waits for them to settle). */
+export async function activeAiRuns(s: SystemTx): Promise<number> {
+  const [r] = await s.tx.select({ n: sql<number>`count(*)::int` }).from(aiRuns).where(inArray(aiRuns.status, ["queued", "running"]));
+  return Number(r?.n ?? 0);
+}
+
 export type JobRef = { workspaceId: string; jobId: string };
 
 /** The reaper (jobs.md §4.4): publishing jobs whose worker stopped extending the lease. A job without a lease at all

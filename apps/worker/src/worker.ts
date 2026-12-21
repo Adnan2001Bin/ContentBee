@@ -6,7 +6,7 @@
    (A8 fix) AI jobs hold a lease too: a stalled one is taken over by its retry; the AI sweep (every minute) fails the
    ones no retry took over, so nothing waits forever. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, createImageEngine, createVideoEngine, prewriteSweep, researchSweep, researchSweepOff, startAiWorker, sweepStaleRuns, type AiJobLog } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine, createVideoEngine, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -27,8 +27,24 @@ export function aiJobLine(l: AiJobLog): { level: "info" | "warn" | "debug"; fiel
     const o = (l.output ?? {}) as { renderer?: string; fallback?: string | null; check?: string; seconds?: number; bytes?: number; renderMs?: number };
     return { level: l.outcome === "done" ? "info" : "warn", fields: { ...base, renderer: o.renderer, fallback: o.fallback ?? null, check: o.check, seconds: o.seconds, mb: o.bytes ? Math.round((o.bytes / 1048576) * 10) / 10 : undefined, renderMs: o.renderMs, ...(l.error ? { error: l.error } : {}) }, msg: "video job" };
   }
+  // (AWP) the weekly research job starts next week's automatic plan when it ends: its line says what happened (and why a
+  // plan was skipped)
+  const auto = l.task === "research.run" ? ((l.output ?? {}) as { autoPlan?: AutoPlanResult | null }).autoPlan : null;
+  if (auto) return { level: auto.outcome === "failed" ? "warn" : "info", fields: { ...base, autoPlan: auto.outcome, ...(auto.week ? { week: auto.week } : {}), ...(auto.skip ? { skip: auto.skip } : {}), ...(auto.why ? { why: auto.why } : {}), ...(auto.jobId ? { planJobId: auto.jobId } : {}) }, msg: "weekly research done, automatic weekly plan " + (auto.outcome === "skipped" ? `skipped: ${auto.why}` : auto.outcome) };
   return { level: l.outcome === "failed" || l.outcome === "retry" ? "warn" : "debug", fields: { ...base, ...(l.error ? { error: l.error } : {}) }, msg: "ai job" };
 }
+/** (AWP) One log line per workspace's automatic weekly plan. A skip is logged (with why) once per workspace, week and
+ *  reason at info; the same skip on later hourly sweeps goes to debug. `seen` keeps what was logged. */
+export function autoPlanLine(r: AutoPlanResult, seen: Map<string, string>): { level: "info" | "warn" | "debug"; fields: Record<string, unknown>; msg: string } {
+  const fields = { workspaceId: r.workspaceId, week: r.week, outcome: r.outcome, ...(r.skip ? { skip: r.skip } : {}), ...(r.jobId ? { jobId: r.jobId } : {}), ...(r.count !== undefined ? { count: r.count } : {}) };
+  if (r.outcome === "failed") return { level: "warn", fields: { ...fields, error: r.why }, msg: "automatic weekly plan failed" };
+  if (r.outcome !== "skipped") return { level: "info", fields, msg: r.outcome === "started" ? "automatic weekly plan started" : "automatic weekly plan made" };
+  const key = `${r.week}:${r.skip}`;
+  const first = seen.get(r.workspaceId) !== key;
+  seen.set(r.workspaceId, key);
+  return { level: first ? "info" : "debug", fields, msg: `automatic weekly plan skipped: ${r.why}` };
+}
+
 /** How long a stop waits for running jobs before giving up on them (their leases bring them back). */
 export const STOP_GRACE_MS = 90_000;
 
@@ -74,6 +90,7 @@ export function startWorker(config: Config): WorkerHandle {
     if (r.failed) log.warn({ ...r }, "ai jobs whose worker stopped were failed");
   };
 
+  const autoPlanSeen = new Map<string, string>();
   let running: RunningWorkers | null = null;
   const ready = (async () => {
     running = await startWorkers(e, { connection }, {
@@ -85,11 +102,20 @@ export function startWorker(config: Config): WorkerHandle {
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
           // A2: Autopilot writes idea posts due in the next 48 hours (drafts with captions; never sent or approved here).
           if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "autopilot prewrite failed"), { started: 0 }))) }, "autopilot prewrite");
-          // A4: the weekly research on each region's week-start day (the simple version when the AI is off).
-          // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself.
-          if (ai && !config.ai.researchAutorun) log.debug("weekly research: autorun off (AI_RESEARCH_AUTORUN)");
-          else if (ai) log.info({ ...(await researchSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { started: 0 }))) }, "weekly research");
-          else log.info({ ...(await researchSweepOff(app.db, system.db, clock.now()).catch((err: unknown) => (log.error({ err }, "weekly research failed"), { made: 0 }))) }, "weekly research (simple)");
+          // A4: the weekly research on each region's week-start day (the simple version when the AI is off), then (AWP)
+          // next week's automatic plan where the research is done (the AI's research job also starts it when it ends).
+          // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself:
+          // with the AI on and autorun off, neither runs.
+          const weekly = await weeklyTick({ ai, db: app.db, systemDb: system.db, clock, notifier: bot, autorun: config.ai.researchAutorun });
+          if ("off" in weekly.research) log.debug("weekly research and plan: autorun off (AI_RESEARCH_AUTORUN)");
+          else if (weekly.research.error) log.error({ err: weekly.research.error }, "weekly research failed");
+          else log.info({ ...weekly.research }, ai ? "weekly research" : "weekly research (simple)");
+          if ("error" in weekly.plans) log.error({ err: weekly.plans.error }, "automatic weekly plan sweep failed");
+          else if (Array.isArray(weekly.plans))
+            for (const r of weekly.plans) {
+              const line = autoPlanLine(r, autoPlanSeen);
+              log[line.level](line.fields, line.msg);
+            }
         },
       },
       ...(bot ? { reports: { run: async () => log.info({ ...(await reportsTick(bot)) }, "telegram reports tick") } } : {}),

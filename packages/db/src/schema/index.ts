@@ -748,6 +748,8 @@ export const automationRules = pgTable(
     quietFrom: text(),
     quietTo: text(),
     report: text().notNull().default(""),
+    /** (AWP) After the weekly research, ContentBee plans next week by itself (on by default). */
+    planNextWeek: boolean().notNull().default(true),
     updatedAt: updatedAt(),
   },
   (t) => [check("automation_rules_min_score_check", sql`${t.minScore} between 0 and 100`), check("automation_rules_max_per_day_check", sql`${t.maxPerDay} >= 0`), workspacePolicy()],

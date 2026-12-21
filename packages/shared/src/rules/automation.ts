@@ -120,7 +120,7 @@ export function projectWeek(
   posts: (AutopilotPost & Pick<ContentItem, "id" | "platforms" | "scheduledAt" | "status">)[],
   platforms: { id: PlatformId; name: string }[],
   modes: Partial<Record<PlatformId, PublishMode>>,
-  rules: AutomationRules,
+  rules: Omit<AutomationRules, "planNextWeek">,
 ): { auto: number; ask: number; total: number } {
   const perDay = new Map<string, number>();
   let auto = 0, ask = 0;

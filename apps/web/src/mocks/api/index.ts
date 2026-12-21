@@ -24,6 +24,7 @@ import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
 import { addDays } from "@contentbee/shared/rules/region";
+import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { passwordProblem } from "@contentbee/shared/rules/password";
 import * as F from "@contentbee/shared/fixtures";
 import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
@@ -299,8 +300,12 @@ export const mockApi = {
     get: () => read("page", () => getDb().automation, () => getDb().automation),
     update: (patch: Partial<AutomationRules>) =>
       write(() => {
+        const was = getDb().automation.planNextWeek ?? true;
         Object.assign(getDb().automation, patch);
-        addAudit(me().name, "web", "Changed the Autopilot rules");
+        // (AWP) the weekly plan's setting has its own audit line, like the API
+        const { planNextWeek, ...rules } = patch;
+        if (planNextWeek !== undefined && planNextWeek !== was) addAudit(me().name, "web", planNextWeekAudit(planNextWeek));
+        if (Object.keys(rules).length || planNextWeek === undefined) addAudit(me().name, "web", "Changed the Autopilot rules");
         return getDb().automation;
       }),
     ...automationExtraApi,

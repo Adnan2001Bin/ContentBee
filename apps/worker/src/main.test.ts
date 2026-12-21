@@ -31,3 +31,24 @@ describe("worker log lines (A8 fix)", () => {
     expect(aiJobLine({ task: "post.generate", runId: "r", workspaceId: "w", outcome: "done", ms: 1, try: 1 }).level).toBe("debug");
   });
 });
+
+describe("automatic weekly plan log lines (AWP)", () => {
+  it("says what happened per workspace; a skip says why once per week and reason, then quietly", async () => {
+    const { autoPlanLine } = await import("./worker");
+    const seen = new Map<string, string>();
+    expect(autoPlanLine({ workspaceId: "w1", week: "2026-04-13", outcome: "started", jobId: "j" }, seen)).toMatchObject({ level: "info", msg: "automatic weekly plan started", fields: { jobId: "j" } });
+    expect(autoPlanLine({ workspaceId: "w1", week: "2026-04-13", outcome: "planned", count: 5 }, seen)).toMatchObject({ level: "info", msg: "automatic weekly plan made", fields: { count: 5 } });
+    const skip = { workspaceId: "w2", week: "2026-04-13", outcome: "skipped" as const, skip: "paused" as const, why: "posting is paused for all of next week" };
+    expect(autoPlanLine(skip, seen)).toMatchObject({ level: "info", msg: "automatic weekly plan skipped: posting is paused for all of next week", fields: { skip: "paused" } });
+    expect(autoPlanLine(skip, seen).level).toBe("debug");
+    expect(autoPlanLine({ ...skip, skip: "off", why: "x" }, seen).level).toBe("info");
+    expect(autoPlanLine({ ...skip, week: "2026-04-20" }, seen).level).toBe("info");
+    expect(autoPlanLine({ workspaceId: "w3", week: "", outcome: "failed", why: "boom" }, seen)).toMatchObject({ level: "warn", fields: { error: "boom" } });
+  });
+  it("the weekly research job's line says whether next week's plan started or why it was skipped", async () => {
+    const { aiJobLine } = await import("./worker");
+    const l = aiJobLine({ task: "research.run", runId: "r", workspaceId: "w", outcome: "done", ms: 1, try: 1, output: { by: "ai", autoPlan: { workspaceId: "w", week: "2026-04-13", outcome: "skipped", skip: "no_platform", why: "no platform is connected" } } });
+    expect(l).toMatchObject({ level: "info", msg: "weekly research done, automatic weekly plan skipped: no platform is connected", fields: { autoPlan: "skipped", skip: "no_platform", week: "2026-04-13" } });
+    expect(aiJobLine({ task: "research.run", runId: "r", workspaceId: "w", outcome: "done", ms: 1, try: 1, output: { by: "ai" } }).level).toBe("debug");
+  });
+});

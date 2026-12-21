@@ -20,5 +20,6 @@ export const automation: AutomationRules = {
     auto: 5,
     ask: 5,
     total: 10
-  }
+  },
+  planNextWeek: true
 };

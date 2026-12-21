@@ -37,7 +37,7 @@ This list is the source of truth for wireframes (F2) and the frontend chunks (F4
 - **Video**: template picker, scenes, text overlays, music (licensed list), a render progress simulation, and a preview.
 - **Approvals**: inbox with approve / edit / reject / "another image", bulk approve, and an audit trail.
 - **Telegram simulator**: chat UI showing what the bot sends (preview + buttons). Tapping a button changes the post state in the app.
-- **Automation**: Approval ↔ Autopilot per platform, rules (allowed formats, quiet hours, max posts a day, topics needing approval), and pause all.
+- **Automation**: Approval ↔ Autopilot per platform, rules (allowed formats, quiet hours, max posts a day, topics needing approval), and pause all. (AWP) A **"Plan next week automatically"** switch (on by default) with a note: every {the region's week-start day}, after the weekly research, ContentBee plans next week and sends a Telegram summary to review; each post still passes the quality checks and the Approval/Autopilot setting. Calendar cards made by it show "Planned by ContentBee"; the post sheet says so.
 - **Accounts**: connect cards generated from the registry. Facebook and Instagram can be connected with mock OAuth, and the others show "Coming soon". Health states: connected, expiring, needs reconnect.
 - **Queue**: upcoming, publishing (with the step progress from architecture §15), published (with link), and failed (with reason + retry). The scenario controls can simulate each one.
 - **Analytics**: KPIs, charts per platform, top posts, best times heatmap, learning insights with "why", and a weekly report preview.

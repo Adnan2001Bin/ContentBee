@@ -20,7 +20,7 @@ Built in **B7** (engine with the mock platform), **B8** (real Meta adapters), **
 | `notify` | events | Telegram messages, in-app notifications, SSE publish | 5 | 5 |
 | `email` | events | send email via `EmailSender` (outbox) | 3 | 6, exponential up to 1 h |
 | `telegram` (A6 fix) | the bot webhook | one stored Telegram update (`telegram_updates`): the API process's worker runs it through the API's services and sends the replies; job id `tg-<update id>`; retries 2 s → 10 s → 30 s, never after the run marked `acting`; updates still queued after a minute are handed over again | 4 | 4 |
-| `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper | 1 | 1 |
+| `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper; (A2) Autopilot pre-write; (A4) weekly research; (AWP) next week's automatic plan after it (`weeklyTick`, ai/architecture.md §24) | 1 | 1 |
 | `ai` | (Phase 4) research, plan, copy, image | agents | later | later |
 
 *(B7 built: `publish`, `metrics`, `tokens`, `maintenance` (media cleanup) and a `scheduler` queue for the tick and the reaper, in `packages/engine` (`startWorkers`). `media` processing stays inline in the API (see DECISIONS 2026-12-13): images take well under a second; the queue is used when videos get the FFmpeg probe/transcode.)*

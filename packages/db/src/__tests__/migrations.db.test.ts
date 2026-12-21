@@ -36,7 +36,9 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: the A8 fix's AI run lease, A8 video_projects.info, the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: (AWP) automation_rules.plan_next_week, the A8 fix's AI run lease, A8 video_projects.info, the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    expect(await migrateDown(db.url, 1)).toEqual(["0018_auto_plan"]);
+    expect((await c.query("select 1 from information_schema.columns where table_name = 'automation_rules' and column_name = 'plan_next_week'")).rowCount).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0017_ai_run_lease"]);
     for (const col of ["owner", "lease_until", "starts"]) expect((await c.query("select 1 from information_schema.columns where table_name = 'ai_runs' and column_name = $1", [col])).rowCount, col).toBe(0);
     expect(await migrateDown(db.url, 1)).toEqual(["0016_video_info"]);

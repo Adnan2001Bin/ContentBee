@@ -12,8 +12,12 @@
      (/v1/webhooks/telegram with the secret below) and read what the bot sent with GET /v1/test/telegram/sent?chat=…
      (only in this script). (A6 fix) The webhook answers at once and the `telegram` queue's worker (this process, the
      test Redis) runs the update; GET /v1/test/telegram/update?id=… says when it is done.
+   - (AWP) The clock knob: POST /v1/test/clock {wall?: "YYYY-MM-DDTHH:mm" (the demo workspace's zone), iso?, tick?: "1d",
+     reset?: true} moves the pinned clock (reset: back to the demo's "now"); POST /v1/test/weekly runs the worker's
+     weekly tick here (the research on each region's week-start day, then next week's automatic plan). Only in this
+     script. FakeLlm answers, so nothing is spent.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
-import { fakeHandlers, runJob } from "@contentbee/ai";
+import { autoPlanSweep, fakeHandlers, runJob, weeklyTick } from "@contentbee/ai";
 import { resetChatLimits } from "../telegram/chat";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
@@ -122,6 +126,33 @@ async function main() {
     const b = req.body as { platform: string; class?: string };
     mockControls.failNext.push(b.class ? `${b.platform}:${b.class}` : b.platform);
     return { ok: true };
+  });
+  // (AWP) The test clock knob and the worker's weekly tick (research, then next week's automatic plan).
+  const demoNow = wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone);
+  app.post("/v1/test/clock", async (req) => {
+    const b = (req.body ?? {}) as { wall?: string; iso?: string; tick?: string; reset?: boolean };
+    if (b.reset) clock.set(demoNow);
+    else if (b.wall) clock.set(wallTimeToInstant(b.wall, F.workspace.region.timezone));
+    else if (b.iso) clock.set(b.iso);
+    else if (b.tick) clock.tick(b.tick);
+    return { iso: clock.now().toISOString() };
+  });
+  app.post("/v1/test/weekly", async () => {
+    const out = await weeklyTick({ ai, db: db.db, systemDb: db.db, clock, notifier: bot, autorun: true });
+    // the research jobs run in the background here; each one starts its workspace's plan when it is done: wait for
+    // every AI job to finish (two quiet looks in a row) so the caller sees the plan
+    const settle = async () => {
+      const until = Date.now() + 30_000;
+      for (let quiet = 0; quiet < 2 && Date.now() < until; ) {
+        await new Promise((r) => setTimeout(r, 250));
+        quiet = (await withSystem(db.db, (s) => systemRepo.activeAiRuns(s))) === 0 ? quiet + 1 : 0;
+      }
+    };
+    await settle();
+    // then the worker's next hourly look (what it does or why it skips, per workspace)
+    const after = await autoPlanSweep({ db: db.db, clock, rt: ai, notifier: bot }, db.db);
+    await settle();
+    return { now: clock.now().toISOString(), ...out, after };
   });
   app.get("/v1/test/telegram/sent", async (req) => tg.to(Number((req.query as { chat?: string }).chat)));
   // (A6 fix) An update's state after the webhook's quick answer (the tests wait for "done").

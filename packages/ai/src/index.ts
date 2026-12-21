@@ -22,7 +22,7 @@ export { loadGate, targetsOf, buildReview, reviewLoaded, NOT_RECHECKED, dbReview
 export { prewriteSweep, PREWRITE_HOURS } from "./prewrite";
 export { safePageFetcher, normalizeUrl, isPrivateAddress, toPage, PageError, type Page, type PageFetcher } from "./web";
 export { AI_QUEUE, AI_CONCURRENCY, AI_PER_WORKSPACE, AI_RETRY_DELAYS_MS, BullAiQueue, MemoryAiQueue, aiJobId, type AiQueue, type AiJobRef } from "./queue";
-export { startJob, finishedJob, jobView, runJob, runQueued, failureText, hashInput, toJobView, runAlive, sweepStaleRuns, AI_LEASE_MS, AI_HEARTBEAT_MS, AI_MAX_STARTS, SWEEP_AFTER_MS, STOPPED_TEXT, VIDEO_STOPPED_TEXT, type JobView, type AiJobKind, type RunOutcome } from "./jobs";
+export { startJob, finishedJob, inlineJob, jobView, runJob, runQueued, failureText, hashInput, toJobView, runAlive, sweepStaleRuns, AI_LEASE_MS, AI_HEARTBEAT_MS, AI_MAX_STARTS, SWEEP_AFTER_MS, STOPPED_TEXT, VIDEO_STOPPED_TEXT, type JobView, type AiJobKind, type RunOutcome } from "./jobs";
 export { createAi, createAiWith, providerFor, searchFor, fakeHandlers, type AiRuntime, type AiDeps } from "./runtime";
 export { startAiWorker, type AiJobLog } from "./worker";
 export { AnthropicLlm } from "./providers/anthropic";
@@ -34,7 +34,7 @@ export { runResearch as runResearchAgent, toDraft, handleOf, type ResearchFacts,
 export { loadResearch, researchFallback, researchSimple, researchJob, researchSweep, researchSweepOff, researchDue, weekStartInstant, RESEARCH_HOUR, RESEARCH_DAYS_AHEAD, type ResearchOutcome } from "./research-run";
 export { STRATEGY_PROMPT_VERSION } from "./prompts/strategy";
 export { planWeekAi, planCampaignAi, toWeekPlan, toCampaignPlan, cleanWhy, fitFormat, topicOk, type StrategyFacts, type WeekFacts, type CampaignFacts } from "./agents/strategy";
-export { loadStrategy, insertIdeas, plannedInApp, planWeekRun, proposeRun, fillRun, firstWeekAi, firstWeekFacts, type FirstWeekInput, type PlanDeps, type PlanRef, type WeekOutcome, type ProposeOutcome, type FillOutcome } from "./plan-run";
+export { loadStrategy, insertIdeas, plannedInApp, planWeekRun, weekHasPlan, proposeRun, fillRun, firstWeekAi, firstWeekFacts, type FirstWeekInput, type PlanDeps, type PlanRef, type WeekOutcome, type ProposeOutcome, type FillOutcome } from "./plan-run";
 export { createImageEngine, fakeImageEngine, makePostImage, ensurePhotoCutout, photoCutoutView, cutoutInfo, cardLine, ImageError, type ImageEngine, type ImageRuntime, type MakeImageOptions } from "./images";
 export { PhotoroomCutout, FakeCutout, type CutoutProvider, type CutoutResult } from "./providers/cutout";
 export { LibraryScenes, OpenAiScenes, FakeScenes, PROCEDURAL_SCENES, openAiSize, loadSceneFiles, type SceneProvider, type SceneResult, type LibraryScene } from "./providers/scenes";
@@ -42,3 +42,4 @@ export { queueFirstImage } from "./jobs";
 export { createVideoEngine, fakeVideoEngine, makePostVideo, planVideo, musicList, videoPlatforms, videoSize, setRenderState, saveProgress, saveWaiting, infoOf, underRenderLock, VideoError, type VideoEngine, type VideoRuntime, type VideoInfo, type FrameChecker, type MakeVideoOptions } from "./videos";
 export { writeStoryboard, simpleStoryboard, toStoryboard, storyboardFacts, fakeStoryboardAnswer, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 export { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
+export { autoPlanFacts, autoPlanOne, autoPlanSweep, researchDoneThisWeek, weeklyTick, type AutoPlanDeps, type AutoPlanResult, type WeeklyTickResult } from "./auto-plan";

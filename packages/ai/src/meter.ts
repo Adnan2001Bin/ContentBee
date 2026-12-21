@@ -20,7 +20,9 @@ export type AiNotifier = {
       // (A5) The strategy agent planned posts (the B9 "new posts planned" notice).
       | { kind: "posts_planned"; count: number; what: string; by: string; link: string; exceptMemberId?: string | null }
       // (A8) A video someone asked for on Telegram is ready (or couldn't be made): sent to that person's chat.
-      | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string },
+      | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string }
+      // (AWP) ContentBee planned next week by itself: the summary to the approvers' chats.
+      | { kind: "week_planned"; week: string; postIds: string[] },
   ): Promise<void>;
 };
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };

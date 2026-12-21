@@ -6,7 +6,7 @@
    rule planner (shared/rules/posts.ts, campaign-plan.ts) stands in when the AI is off, over budget, failing or plans
    nothing usable, and says why. Planned posts are idea posts (a person approves every post); the team gets the
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
-import { accountsRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 type PostRow = postsRepo.PostWithVersions;
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -36,9 +36,11 @@ import { AiError } from "./types";
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export type PlanDeps = { db: Db; now: () => Date; rt: AiRuntime | null; notifier: AiNotifier | null };
-export type PlanRef = { workspaceId: string; memberId: string | null; runId?: string | null };
+/** `auto` (AWP): ContentBee's own weekly plan after the research (no person pressed a button). */
+export type PlanRef = { workspaceId: string; memberId: string | null; runId?: string | null; auto?: boolean };
 
-export type WeekOutcome = { by: PlanBy; fallback: PlanFallback | null; postIds: string[]; count: number; paused: boolean; model: string; provider: string };
+/** `already` (AWP): the week already had a plan (its posts are still there), so nothing was added; `week`: its first day. */
+export type WeekOutcome = { by: PlanBy; fallback: PlanFallback | null; postIds: string[]; count: number; paused: boolean; model: string; provider: string; already?: boolean; week?: string };
 export type ProposeOutcome = { by: PlanBy; fallback: PlanFallback | null; proposals: ProposedPost[]; model: string; provider: string };
 export type FillOutcome = { by: PlanBy; fallback: PlanFallback | null; postIds: string[]; count: number; model: string; provider: string };
 
@@ -191,12 +193,20 @@ async function tellPlanned(d: PlanDeps, ref: PlanRef, n: { count: number; what: 
 
 /* ---------- the week ---------- */
 
-type WeekCtx = { l: Loaded; days: WeekFacts["days"]; existing: WeekFacts["existing"]; rules: IdeaSpec[]; paused: boolean; first: string };
+type WeekCtx = { l: Loaded; days: WeekFacts["days"]; existing: WeekFacts["existing"]; rules: IdeaSpec[]; paused: boolean; first: string; already: boolean };
 
-async function weekContext(s: ScopedTx, now: Date, date: string): Promise<WeekCtx> {
+/** (AWP) The week already has a plan: another week plan is being made for it, or a finished one's posts are still on
+ *  it (the button and ContentBee's automatic run never plan one week twice; deleting those posts allows a new plan). */
+export async function weekHasPlan(s: ScopedTx, dates: string[], postIds: Set<string>, exceptRunId: string | null = null): Promise<boolean> {
+  const runs = (await aiRepo.weekPlanRuns(s, dates[0], dates[dates.length - 1])).filter((r) => r.id !== exceptRunId);
+  return runs.some((r) => r.status !== "done" || ((r.output as { postIds?: string[] } | null)?.postIds ?? []).some((id) => postIds.has(id)));
+}
+
+async function weekContext(s: ScopedTx, now: Date, date: string, runId: string | null = null): Promise<WeekCtx> {
   const l = await loadStrategy(s, now);
   const dates = weekDates(date, l.region.weekStart);
   const rows = await postsRepo.list(s, { from: wallTimeToInstant(`${dates[0]}T00:00`, l.tz), to: wallTimeToInstant(`${addDays(dates[6], 1)}T00:00`, l.tz) });
+  const already = await weekHasPlan(s, dates, new Set(rows.map((r) => r.id)), runId);
   const existing = rows.filter((p) => p.scheduledAt).map((p) => {
     const wall = instantToWallTime(p.scheduledAt!, l.tz);
     return { date: wall.slice(0, 10), hour: Number(wall.slice(11, 13)), title: p.title, pillar: p.pillar, format: p.format };
@@ -211,14 +221,15 @@ async function weekContext(s: ScopedTx, now: Date, date: string): Promise<WeekCt
   });
   const promo = l.facts.products.map((p) => ({ id: p.id, name: p.name, stock: null, promote: true }));
   const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined }).filter((x) => !blocked(x.at));
-  return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0] };
+  return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0], already };
 }
 
 /** "Generate next week": idea posts for the week holding `date`, planned by the strategy agent (or the rule planner
  *  when the AI is off, over budget, failing or plans nothing usable). */
 export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progress: (pct: number) => Promise<void> = async () => {}): Promise<WeekOutcome> {
-  const ctx = await withWorkspace(d.db, ref.workspaceId, (s) => weekContext(s, d.now(), date));
+  const ctx = await withWorkspace(d.db, ref.workspaceId, (s) => weekContext(s, d.now(), date, ref.runId ?? null));
   await progress(15);
+  if (ctx.already) return { by: "rules", fallback: null, postIds: [], count: 0, paused: false, model: "", provider: "stand-in", already: true, week: ctx.first };
   let specs = ctx.rules;
   let by: PlanBy = "rules";
   let fallback: PlanFallback | null = d.rt ? null : "off";
@@ -241,17 +252,26 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
     }
   }
   if (by === "rules") specs = specs.map((x) => ({ ...x, plan: { why: x.plan?.why ?? "", by: "rules", fallback } }));
+  // (AWP) ContentBee's own weekly plan: its posts say so on the calendar ("Planned by ContentBee")
+  if (ref.auto) specs = specs.map((x) => ({ ...x, plan: { why: x.plan?.why ?? "", by: x.plan?.by ?? by, ...(x.plan?.fallback !== undefined ? { fallback: x.plan.fallback } : {}), auto: true } }));
   await progress(80);
-  const what = `for the week of ${ctx.l.fmtShort(ctx.first)}`;
+  const what = `for the week of ${ctx.l.fmtShort(ctx.first)}${ref.auto ? " (automatically, after the weekly research)" : ""}`;
+  const link = ref.auto ? `/app/calendar?date=${ctx.first}` : "/app/calendar";
   const now = d.now();
+  const how = by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : "";
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages }, specs, ref.memberId);
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "posts.planned", detail: { what: `Planned ${countText(rows.length, { one: "post", other: "posts" })} for the week of ${ctx.first}${by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : ""}` } });
-    await plannedInApp(s, { count: rows.length, what, link: "/app/calendar", exceptMemberId: ref.memberId }, now);
+    const count = countText(rows.length, { one: "post", other: "posts" });
+    const text = ref.auto ? `Planned by ContentBee automatically after the weekly research: ${count} for the week of ${ctx.first}${how}` : `Planned ${count} for the week of ${ctx.first}${how}`;
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: ref.auto ? "posts.auto_planned" : "posts.planned", detail: { what: text } });
+    await plannedInApp(s, { count: rows.length, what, link, exceptMemberId: ref.memberId }, now);
     return rows;
   });
-  await tellPlanned(d, ref, { count: made.length, what, link: "/app/calendar" });
-  return { by, fallback, postIds: made.map((r) => r.id), count: made.length, paused: ctx.paused && made.length === 0, model, provider };
+  // (AWP) the automatic plan sends its own summary to the approvers (post count per platform, a link to the week)
+  if (ref.auto) {
+    if (made.length && d.notifier) await d.notifier.notify(ref.workspaceId, { kind: "week_planned", week: ctx.first, postIds: made.map((r) => r.id) }).catch(() => {});
+  } else await tellPlanned(d, ref, { count: made.length, what, link });
+  return { by, fallback, postIds: made.map((r) => r.id), count: made.length, paused: ctx.paused && made.length === 0, model, provider, week: ctx.first };
 }
 
 /* ---------- campaigns ---------- */

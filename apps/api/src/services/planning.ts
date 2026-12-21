@@ -9,10 +9,11 @@ import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rul
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFits, offerIdeaFitsAny, type SetOffer } from "@contentbee/shared/rules/research";
 import { campaignGiveaway, campaignIdeas, campaignProblem, duplicateDates, inStock, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
 import { countText, stepFitsDate } from "@contentbee/shared/rules/strategy";
+import { weekKey } from "@contentbee/shared/rules/auto-plan";
 import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import type { Campaign, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
-import { fillRun, finishedJob, plannedInApp, planWeekRun, proposeRun, researchSimple, startJob, type JobView } from "@contentbee/ai";
+import { fillRun, finishedJob, inlineJob, plannedInApp, planWeekRun, proposeRun, researchSimple, startJob, type JobView } from "@contentbee/ai";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -187,8 +188,11 @@ export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string
  *  "new posts planned" notice either way. */
 export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: string): Promise<JobView> {
   const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
-  if (!aiOn(deps)) return finishedJob({ db: deps.db, clock: deps.clock }, ref, "plan.week", { date }, await planWeekRun(planDeps(deps), ref, date));
-  return startJob(deps.ai, ref, "plan.week", { date }, `week:${date}`);
+  // (AWP) A week is known by its first day (the region's week start), whatever day of it was sent: the button and
+  // ContentBee's automatic weekly plan start the same job with the same key, so they never plan one week twice.
+  const week = await withWorkspace(deps.db, ctx.workspaceId, async (s) => weekKey(date, (await here(s, deps)).ws.region.weekStart));
+  if (!aiOn(deps)) return inlineJob({ db: deps.db, clock: deps.clock }, ref, "plan.week", { date: week }, `week:${week}`, (runId) => planWeekRun(planDeps(deps), { ...ref, runId }, week));
+  return startJob(deps.ai, ref, "plan.week", { date: week }, `week:${week}`);
 }
 
 /* ---------- research ---------- */

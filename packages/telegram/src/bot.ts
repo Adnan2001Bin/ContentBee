@@ -11,13 +11,14 @@ import { markets } from "@contentbee/shared/markets/registry";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
-import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
+import { regionFmt, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
 import { approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote, videoReplyButtons } from "@contentbee/shared/rules/telegram";
 import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { languages } from "@contentbee/shared/markets/languages";
 import { plannedText } from "@contentbee/shared/rules/strategy";
+import { platformCounts } from "@contentbee/shared/rules/auto-plan";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { TelegramError, type BotClient, type Photo, type Video } from "./client";
@@ -271,6 +272,19 @@ export class Bot implements Notifier {
           if (c.memberId === n.exceptMemberId) continue;
           res.push(await this.say(p, c, { text, link: { href: n.link, label: "Open the plan" } }));
         }
+      }
+      if (n.kind === "week_planned") {
+        // (AWP) ContentBee planned next week by itself: approvers who keep "New posts were planned" on hear how many
+        // posts go to each platform (names from the registry), with a link to that week on the calendar.
+        const posts = (await Promise.all(n.postIds.map((id) => postsRepo.get(s, id)))).filter((x): x is NonNullable<typeof x> => !!x);
+        if (!posts.length) return [];
+        const order = registry.list().map((m) => m.id);
+        const platforms = platformCounts(posts.map((x) => ({ platforms: x.versions.map((v) => v.platform) })), order).map((c) => ({ name: registry.has(c.id) ? registry.manifest(c.id).name : c.id, count: c.count }));
+        const days = weekDates(n.week, p.fmt.region.weekStart);
+        const range = `${p.fmt.date(days[0], { day: "numeric", month: "short" })} – ${p.fmt.date(days[6], { day: "numeric", month: "short" })}`;
+        const t = chatTexts(languages.uiLanguages()[0]?.code ?? "");
+        const text = t.weekPlanned({ count: posts.length, range, platforms });
+        for (const c of await this.chatsFor(s, "posts_planned", "approve")) res.push(await this.say(p, c, { text, link: { href: `/app/calendar?date=${n.week}`, label: t.reviewWeek } }));
       }
       if (n.kind === "reconnect") {
         const name = platformNames([n.platform]);

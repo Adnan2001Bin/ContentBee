@@ -331,6 +331,8 @@ export type AutomationRules = {
   quietHours: [string, string];
   report: string;
   projected: { auto: number; ask: number; total: number };
+  /** (AWP) After the weekly research (the region's week-start day), ContentBee plans next week by itself. On by default. */
+  planNextWeek: boolean;
 };
 
 export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot" | "system"; what: string };

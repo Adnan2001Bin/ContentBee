@@ -146,6 +146,26 @@ test.describe("automation", () => {
     await expect(page.getByRole("button", { name: "Remove Charity events" })).toHaveCount(0);
   });
 
+  // (AWP) the automatic weekly plan's setting: on by default, the note names the region's week-start day, turning it off
+  // is kept when the page is opened again and the audit log says so (the demo keeps its data until a reload)
+  test("Plan next week automatically: on by default, saved, and in the audit log", async ({ page, isMobile }) => {
+    await page.goto("/app/automation");
+    const sw = page.getByRole("switch", { name: "Plan next week automatically" });
+    await expect(sw).toBeChecked();
+    await expect(page.getByText(/Every Monday, after the weekly research, ContentBee plans next week and sends a Telegram summary/)).toBeVisible();
+    await sw.click();
+    await expect(page.getByText("Next week won't be planned automatically")).toBeVisible();
+    await expect(sw).not.toBeChecked();
+    test.skip(isMobile, "the sidebar links are desktop-only; the switch itself is checked above");
+    await page.getByRole("link", { name: "Settings" }).first().click();
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Audit log" }).click();
+    await expect(page.getByRole("table", { name: "Audit log" })).toContainText("Turned off “Plan next week automatically”");
+    await page.getByRole("link", { name: "Automation" }).first().click();
+    await expect(page.getByRole("switch", { name: "Plan next week automatically" })).not.toBeChecked();
+    await page.getByRole("switch", { name: "Plan next week automatically" }).click();
+    await expect(page.getByText("ContentBee will plan next week for you")).toBeVisible();
+  });
+
   test("pause all and resume; error state", async ({ page }) => {
     await page.goto("/app/automation");
     await page.getByRole("button", { name: "Pause all" }).click();

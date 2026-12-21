@@ -227,6 +227,16 @@ export async function activeByIdem(s: ScopedTx, idemKey: string): Promise<AiRunR
   return row ?? null;
 }
 
+/** (AWP) The week plans (`plan.week`) for any date from `from` to `to` (dates, inclusive) that are queued, running or
+ *  done, newest first: a week is planned once, whoever started it (the button or ContentBee). */
+export async function weekPlanRuns(s: ScopedTx, from: string, to: string): Promise<AiRunRow[]> {
+  return s.tx
+    .select()
+    .from(aiRuns)
+    .where(and(eq(aiRuns.workspaceId, s.workspaceId), eq(aiRuns.task, "plan.week"), inArray(aiRuns.status, ["queued", "running", "done"]), sql`${aiRuns.input}->>'date' between ${from} and ${to}`))
+    .orderBy(desc(aiRuns.createdAt));
+}
+
 export async function getRun(s: ScopedTx, id: string): Promise<AiRunRow | null> {
   const [row] = await s.tx.select().from(aiRuns).where(and(eq(aiRuns.workspaceId, s.workspaceId), eq(aiRuns.id, id)));
   return row ?? null;

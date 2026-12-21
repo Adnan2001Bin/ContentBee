@@ -124,6 +124,11 @@ export type ChatTexts = {
   movedTo: (time: string) => string;
   /** Sent to the chat when the member's Telegram is unlinked in the app. */
   unlinked: (workspace: string) => string;
+  /** (AWP) ContentBee planned next week by itself: `range` the week's dates, `platforms` each platform's post count
+   *  (code writes both from the region and the registry). */
+  weekPlanned: (o: { count: number; range: string; platforms: { name: string; count: number }[] }) => string;
+  /** The summary's link to the calendar on that week. */
+  reviewWeek: string;
 };
 
 const EN: ChatTexts = {
@@ -247,13 +252,20 @@ const EN: ChatTexts = {
   kept: (time) => `🕒 Kept ${time}`,
   movedTo: (time) => `🕒 Moved to ${time}`,
   unlinked: (workspace) => `🔌 This chat is no longer linked to ${workspace}. Posts won't come here any more. To link it again, open ContentBee → Telegram.`,
+  weekPlanned: ({ count, range, platforms }) => {
+    const posts = `${count} ${new Intl.PluralRules("en").select(count) === "one" ? "post" : "posts"}`;
+    const per = platforms.length ? ` (${new Intl.ListFormat("en", { type: "unit", style: "short" }).format(platforms.map((p) => `${p.count} ${p.name}`))})` : "";
+    return `🗓 Next week is planned: ${posts}${per} for ${range} · tap to review. They're ideas for now: each one still passes the quality checks and your Autopilot or Approval setting.`;
+  },
+  reviewWeek: "Review next week",
 };
 
 const TEXTS: Record<string, ChatTexts> = { en: EN };
 
 /** The texts for the interface language (English when it has none of its own). */
 export function chatTexts(ui: string): ChatTexts {
-  return TEXTS[ui] ?? (languages.has(ui) && TEXTS[languages.get(ui).code]) ?? EN;
+  // (AWP) an unknown code fell through as `false` (`false ?? EN` is false): English, as the comment says
+  return TEXTS[ui] ?? (languages.has(ui) ? TEXTS[languages.get(ui).code] : undefined) ?? EN;
 }
 
 /* ---------- a per-chat limit on AI messages (one API process; B12 moves it to Redis with the others) ---------- */

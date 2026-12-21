@@ -37,7 +37,10 @@ export type Notice =
    *  post stays an idea; people who can edit it hear why, with a link to it. */
   | { kind: "autopilot_failed"; postId: string; reason: string }
   /** (A8) A video asked for on Telegram ("New video") is ready, or couldn't be made: sent to that person's chat. */
-  | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string };
+  | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string }
+  /** (AWP) ContentBee planned next week by itself (after the weekly research): a summary with the post count per
+   *  platform and a link to that week on the calendar, to the approvers who keep "New posts were planned" on. */
+  | { kind: "week_planned"; week: string; postIds: string[] };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

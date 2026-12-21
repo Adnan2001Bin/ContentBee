@@ -7,6 +7,7 @@ import * as F from "@contentbee/shared/fixtures";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { projectWeek, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
+import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { capMessage } from "@contentbee/shared/rules/ai";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
@@ -47,6 +48,8 @@ async function rulesView(h: Here): Promise<AutomationRules> {
     quietHours: [row?.quietFrom ?? DEFAULT_QUIET[0], row?.quietTo ?? DEFAULT_QUIET[1]] as [string, string],
     report: row?.report ?? "",
   };
+  // (AWP) not an Autopilot rule: Reset to recommended leaves it as it is
+  const planNextWeek = row?.planNextWeek ?? true;
   // The next 7 days as they would go under these rules.
   const posts = (await postsRepo.list(h.s, { from: h.now, to: new Date(h.now.getTime() + 7 * 864e5) })).map((p) => ({
     id: p.id,
@@ -61,14 +64,14 @@ async function rulesView(h: Here): Promise<AutomationRules> {
   }));
   const platforms = registry.enabled().map((m) => ({ id: m.id, name: m.name }));
   const projected = projectWeek(posts, platforms, h.ws.modes, { ...base, projected: { auto: 0, ask: 0, total: 0 } });
-  return { ...base, projected };
+  return { ...base, projected, planNextWeek };
 }
 
 export function getRules(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<AutomationRules> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => rulesView(await here(s, deps)));
 }
 
-export type RulesPatch = Partial<Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay" | "quietHours" | "report">>;
+export type RulesPatch = Partial<Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk" | "maxPerDay" | "quietHours" | "report" | "planNextWeek">>;
 
 export function updateRules(deps: ServiceDeps, ctx: WorkspaceCtx, patch: RulesPatch): Promise<AutomationRules> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -83,8 +86,12 @@ export function updateRules(deps: ServiceDeps, ctx: WorkspaceCtx, patch: RulesPa
       quietFrom: (patch.quietHours ?? current.quietHours)[0],
       quietTo: (patch.quietHours ?? current.quietHours)[1],
       report: patch.report ?? current.report,
+      planNextWeek: patch.planNextWeek ?? current.planNextWeek,
     });
-    await audit(s, ctx, "automation.updated", "Changed the Autopilot rules");
+    // (AWP) the weekly plan's setting has its own audit line; the Autopilot rules theirs (only when one of them changed)
+    const { planNextWeek, ...rulesPart } = patch;
+    if (planNextWeek !== undefined && planNextWeek !== current.planNextWeek) await audit(s, ctx, "automation.plan_next_week", planNextWeekAudit(planNextWeek));
+    if (Object.keys(rulesPart).length || planNextWeek === undefined) await audit(s, ctx, "automation.updated", "Changed the Autopilot rules");
     return rulesView(h);
   });
 }

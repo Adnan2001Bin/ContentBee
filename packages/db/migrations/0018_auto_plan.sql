@@ -1,0 +1,1 @@
+ALTER TABLE "automation_rules" ADD COLUMN "plan_next_week" boolean DEFAULT true NOT NULL;

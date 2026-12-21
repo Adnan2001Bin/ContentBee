@@ -94,7 +94,8 @@ test("while the AI writes: the button shows its progress, the caption and Save a
 test("calendar sheet: Write it shows its progress and turns off the other buttons until the editor opens", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, OWNER);
-  await page.goto("/app/calendar?date=2026-04-27");
+  // (AWP) a week is planned once: calendar.spec plans the week of 2026-05-04 and weekly-plan.spec ContentBee's 2026-05-11
+  await page.goto("/app/calendar?date=2026-05-11");
   await page.getByRole("button", { name: "Generate next week" }).click();
   await expect(page.getByText(/The week is planned: \d+ post ideas/)).toBeVisible({ timeout: 10_000 });
   await page.getByRole("radio", { name: "List" }).click();

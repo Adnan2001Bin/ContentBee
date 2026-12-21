@@ -144,6 +144,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
             <b>Why this post: </b>{p.plan.why}{p.plan.by === "rules" && p.plan.fallback ? <> {planFallbackText(p.plan.fallback)}</> : null}
           </Alert>
         )}
+        {/* (AWP) ContentBee's automatic weekly plan made it (after the weekly research) */}
+        {p.plan?.auto && <p className="flex items-center gap-1.5 text-sm text-ai-ink"><Sparkles className="size-4 shrink-0" aria-hidden /><span><b>Planned by ContentBee</b> automatically after the weekly research.</span></p>}
         {p.platforms.length > 1 && (
           <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
         )}

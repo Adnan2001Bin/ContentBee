@@ -2,7 +2,7 @@
 /* Automation (wireframe 14): Approval or Autopilot per platform (from the registry), the Autopilot rules (formats,
    minimum quality, max posts a day, topics that always come to you), a live "this week" projection, and Pause all. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Gauge, Hand, Hash, LayoutGrid, Link2, Pause, Play, RotateCcw, ShieldAlert, Sparkles, Workflow, X } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Gauge, Hand, Hash, LayoutGrid, Link2, Pause, Play, RotateCcw, ShieldAlert, Sparkles, Workflow, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useState } from "react";
@@ -16,11 +16,12 @@ import { Alert, Chip } from "@/components/ui/misc";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { projectWeek } from "@contentbee/shared/rules/automation";
-import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence } from "@contentbee/shared/rules/region";
+import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence, weekDates } from "@contentbee/shared/rules/region";
 import type { AutomationRules, PublishMode } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type Format, type PlatformId } from "@contentbee/shared/platforms/types";
@@ -63,6 +64,9 @@ export function AutomationPage() {
   const paused = ws.data.pausedUntil;
   const proj = projectWeek(posts.data ?? [], enabled.map((m) => ({ id: m.id, name: m.name })), modes, r);
   const minDaily = Math.min(...enabled.map((m) => m.limits.postsPer24h ?? 25));
+  // (AWP) the region's week-start day, in the region's language (never a fixed weekday)
+  const weekStartDay = fmt.weekday(weekDates(fmt.today, ws.data.region.weekStart)[0], "long");
+  const planOn = r.planNextWeek ?? true;
   const addTopic = () => { const t = topic.trim(); if (t && !r.alwaysAsk.some((x) => x.toLowerCase() === t.toLowerCase())) save.mutate({ alwaysAsk: [...r.alwaysAsk, t] }); setTopic(""); };
 
   const pauseMenu = (
@@ -120,6 +124,17 @@ export function AutomationPage() {
             })}
             {soon.length > 0 && <li className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><span className="flex -space-x-1">{soon.slice(0, 5).map((s) => <PlatformIcon key={s.id} id={s.id} />)}</span>{soon.length} more platforms coming soon</li>}
           </ul>
+        </Card>
+
+        <Card pad="lg" role="region" aria-labelledby="pnw-h">
+          <div className="flex items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-ai-tint text-ai-ink"><CalendarClock className="size-4" aria-hidden /></span>
+            <div className="min-w-0 flex-1">
+              <label htmlFor="plan-next-week" id="pnw-h" className="font-semibold">Plan next week automatically</label>
+              <p className="text-sm text-muted-foreground" id="pnw-note">Every {weekStartDay}, after the weekly research, ContentBee plans next week and sends a Telegram summary for you to review. Each post still passes the quality checks and your Approval or Autopilot setting.</p>
+            </div>
+            <Switch id="plan-next-week" aria-describedby="pnw-note" checked={planOn} onCheckedChange={(v) => save.mutate({ planNextWeek: v }, { onSuccess: () => toast(v ? "ContentBee will plan next week for you" : "Next week won't be planned automatically", { icon: <CalendarClock className="size-4" /> }) })} />
+          </div>
         </Card>
 
         <div className="flex flex-wrap items-end justify-between gap-2">
