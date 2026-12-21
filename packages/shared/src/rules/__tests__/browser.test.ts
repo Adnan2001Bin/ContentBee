@@ -123,6 +123,11 @@ describe("route rules", () => {
     expect(browserTexts("xx-YY")).toBe(t); // unknown languages fall back to English
   });
 
+  it("tells people about the browser's debugging bar (debugger mode, 2026-12-22)", () => {
+    expect(browserTexts("en").debuggerNotice).toMatch(/started debugging this browser/);
+    expect(browserTexts("en").debuggerNotice).toMatch(/normal/);
+  });
+
   it("presence: connected and seen within a minute", () => {
     const now = Date.parse("2026-04-06T15:00:00Z");
     expect(deviceOnline({ connected: true, lastSeenAt: "2026-04-06T14:59:30Z" }, now)).toBe(true);

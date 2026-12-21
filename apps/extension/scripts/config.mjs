@@ -49,7 +49,9 @@ export function manifestFor(cfg, version, { store = false } = {}) {
     icons: { 16: "icons/icon16.png", 32: "icons/icon32.png", 48: "icons/icon48.png", 128: "icons/icon128.png" },
     action: { default_popup: "popup.html", default_title: "__MSG_extName__", default_icon: { 16: "icons/icon16.png", 32: "icons/icon32.png" } },
     background: { service_worker: "background.js", type: "module" },
-    permissions: ["storage", "alarms", "scripting"],
+    // debugger: only to keep ContentBee's own job tab rendering while it is behind other windows (owner decision
+    // 2026-12-22; three Emulation/Page commands, see src/tabs.ts).
+    permissions: ["storage", "alarms", "scripting", "debugger"],
     host_permissions: ["https://*.facebook.com/*", "https://*.instagram.com/*", cfg.hostPermission],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
   };

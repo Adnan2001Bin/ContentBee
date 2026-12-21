@@ -32,6 +32,11 @@ export type FacebookSelectors = {
   fileInput: string;
   uploadBusy: string;
   mediaPreview: string;
+  /** The "Media" section's first words (the section holding "Add photo/video"). */
+  mediaSectionLabel: RegExp;
+  /** Signs, once per added file, that Business Suite took it (live 2026-12-21: "1080 x 1350 · Edit photo · Remove
+   *  photo"; the thumbnails are fbcdn images, not blob: previews). Global regexes: they are counted. */
+  mediaAddedSigns: RegExp[];
   captionBox: Matcher;
   /** Switches that must stay off: Facebook Story, Boost (paid), Set date and time (we post now). */
   mustBeOff: Matcher[];
@@ -76,6 +81,8 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     fileInput: 'input[type="file"]',
     uploadBusy: '[role="progressbar"]',
     mediaPreview: 'img[src^="blob:"], video[src^="blob:"], [data-visualcompletion="media-vc-image"]',
+    mediaSectionLabel: /^media\b/i,
+    mediaAddedSigns: [/\bremove (?:photo|video)\b/gi, /\bedit (?:photo|video)\b/gi, /\b\d{2,5} ?[x×] ?\d{2,5}\b/g],
     captionBox: { selector: '[role="combobox"], [contenteditable="true"], [role="textbox"]', aria: /^write into the dialogue box/i },
     mustBeOff: [
       { selector: '[role="switch"], input[type="checkbox"]', aria: /^share to facebook story$/i },

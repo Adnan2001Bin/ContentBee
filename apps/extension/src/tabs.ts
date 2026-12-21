@@ -51,7 +51,7 @@ export function createExecutor(d: ExecutorDeps) {
       }
     }
 
-    const tab = await openTab(dev.windowMode ?? "window");
+    const tab = await openTab(dev.windowMode ?? "window", ctx);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
     try {
@@ -109,17 +109,46 @@ async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "pub
 
 type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void> };
 
-/** A minimised, unfocused window (so the person's own tabs aren't disturbed), or a background tab. */
-async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
-  let tabId: number;
+/* Debugger mode (owner decision 2026-12-22): the job's OWN tab only gets chrome.debugger attached, and only these
+   commands are sent, so the page draws and acts as focused while its window is behind other windows: focus
+   emulation, an "active" page lifecycle and a "user is active" idle override. Never Network.*, Storage.*, cookies or
+   Runtime.evaluate. Detached when the job ends (also on errors and aborts). Chrome shows "ContentBee started
+   debugging this browser" while it is attached. */
+const CDP_VERSION = "1.3";
+const ALLOWED_CDP = ["Emulation.setFocusEmulationEnabled", "Emulation.setIdleOverride", "Page.setWebLifecycleState"] as const;
+function cdp(tabId: number, method: (typeof ALLOWED_CDP)[number], params: Record<string, unknown>) {
+  if (!(ALLOWED_CDP as readonly string[]).includes(method)) return Promise.reject(new Error("not an allowed command"));
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
+/** Attaches to the job tab and makes it act focused; false when it can't (another debugger, e.g. DevTools, is on it). */
+async function keepActive(tabId: number): Promise<boolean> {
+  try {
+    await chrome.debugger.attach({ tabId }, CDP_VERSION);
+  } catch {
+    return false;
+  }
+  try {
+    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  } catch {
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    return false;
+  }
+  await cdp(tabId, "Emulation.setIdleOverride", { isUserActive: true, isScreenUnlocked: true }).catch(() => {});
+  await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+  return true;
+}
+
+/** A normal 1280×900 window that stays behind (debugger mode keeps it rendering), or a background tab (tests). Without
+ *  debugger mode the window is brought to the front instead, and the job's log line says so. */
+async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">): Promise<OpenTab> {
+  let tabId = -1;
   let windowId: number | null = null;
   if (mode === "window") {
     try {
-      // Live 2026-12-21: a minimized window hides the page (no size, no layout), and an unfocused window covered by the
-      // browser's main window counts as hidden too (Chrome's occlusion tracking: no drawing, so Instagram's menu never
-      // shows). So the job window is normal size and focused while the job runs; it closes when the job ends (the
-      // owner accepts a ContentBee window showing briefly while it posts).
-      const w = await chrome.windows.create({ url: "about:blank", focused: true, state: "normal", width: 1280, height: 900, type: "normal" });
+      // Live 2026-12-21: a minimized window has no layout, and an unfocused window covered by the browser's main window
+      // counts as hidden (Chrome's occlusion tracking), so Instagram's menu never drew. Debugger mode fixes that.
+      const w = await chrome.windows.create({ url: "about:blank", focused: false, state: "normal", width: 1280, height: 900, type: "normal" });
       windowId = w?.id ?? null;
       tabId = w?.tabs?.[0]?.id ?? -1;
     } catch {
@@ -128,13 +157,32 @@ async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
     if (tabId < 0) mode = "tab";
   }
   if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
+  let attached = await keepActive(tabId);
+  if (!attached) {
+    ctx.note?.("debugger mode unavailable: window brought to the front");
+    ctx.progress("debugger_unavailable");
+    if (windowId !== null) await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+  }
+  // The person may cancel the "started debugging" bar: bring the window forward so the job can still finish.
+  const onDetach = (source: chrome.debugger.Debuggee) => {
+    if (source.tabId !== tabId) return;
+    attached = false;
+    if (windowId !== null) void chrome.windows.update(windowId, { focused: true }).catch(() => {});
+  };
+  chrome.debugger.onDetach.addListener(onDetach);
   let closed = false;
   return {
     id: () => tabId,
-    navigate: (url) => navigate(tabId, url),
+    navigate: async (url) => {
+      await navigate(tabId, url);
+      // A new document starts its own lifecycle: ask for "active" again.
+      if (attached) await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    },
     close: async () => {
       if (closed) return;
       closed = true;
+      chrome.debugger.onDetach.removeListener(onDetach);
+      if (attached) await chrome.debugger.detach({ tabId }).catch(() => {});
       if (windowId !== null) await chrome.windows.remove(windowId).catch(() => {});
       else await chrome.tabs.remove(tabId).catch(() => {});
     },

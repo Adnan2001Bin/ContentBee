@@ -12,6 +12,8 @@ export type ExecuteCtx = {
   progress(step: string): void;
   /** Called by the driver run right before it presses the post button: a stop after this may have posted. */
   submitted(): void;
+  /** A short note for this job's line in the popup's job log (e.g. the debugger mode wasn't available). */
+  note?(text: string): void;
 };
 
 export type QueueDeps = {
@@ -40,6 +42,8 @@ export function localDay(ms: number): string {
 
 export class JobQueue {
   private readonly waiting: Job[] = [];
+  /** The running job's note for its log line. */
+  private note: string | undefined;
   private running: { job: Job; abort: AbortController; cancelled: boolean } | null = null;
   private loop: Promise<void> | null = null;
   private logs: Promise<void> = Promise.resolve();
@@ -125,6 +129,7 @@ export class JobQueue {
     const abort = new AbortController();
     this.running = { job, abort, cancelled: false };
     let submitted = false;
+    this.note = undefined;
     const timeout = this.d.timeoutMs?.(b.kind) ?? TIMEOUT_MS[b.kind];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<Outcome>((resolve) => {
@@ -142,6 +147,9 @@ export class JobQueue {
             progress: (step) => this.d.send({ t: "progress", jobId: job.jobId, step: step.slice(0, 40) }),
             submitted: () => {
               submitted = true;
+            },
+            note: (text) => {
+              this.note = text.slice(0, 80);
             },
           })
           .catch((err: unknown): Outcome => ({ ok: false, code: "internal", message: shortError(err), stage: submitted ? "after_submit" : "before_submit" })),
@@ -174,17 +182,21 @@ export class JobQueue {
 
   private ok(job: Job, data: unknown) {
     this.d.send({ t: "result", jobId: job.jobId, data });
-    this.logs = this.logs.then(() => this.log(job, true)).catch(() => {});
+    const note = this.note;
+    this.note = undefined;
+    this.logs = this.logs.then(() => this.log(job, true, undefined, note)).catch(() => {});
   }
 
   private fail(job: Job, code: ErrorCode, message: string, stage: "before_submit" | "after_submit") {
     this.d.send({ t: "error", jobId: job.jobId, code, message: message.slice(0, 300), stage });
-    this.logs = this.logs.then(() => this.log(job, false, code)).catch(() => {});
+    const note = this.note;
+    this.note = undefined;
+    this.logs = this.logs.then(() => this.log(job, false, code, note)).catch(() => {});
   }
 
-  private async log(job: Job, ok: boolean, code?: string) {
+  private async log(job: Job, ok: boolean, code?: string, note?: string) {
     const b = job.body;
-    const entry: LogEntry = { kind: b.kind, platform: "platform" in b ? b.platform : null, at: new Date(this.now()).toISOString(), ok, ...(code ? { code } : {}) };
+    const entry: LogEntry = { kind: b.kind, platform: "platform" in b ? b.platform : null, at: new Date(this.now()).toISOString(), ok, ...(code ? { code } : {}), ...(note ? { note } : {}) };
     const list = (await this.d.kv.get<LogEntry[]>(K.log)) ?? [];
     await this.d.kv.set(K.log, [entry, ...list].slice(0, LOG_KEEP));
   }

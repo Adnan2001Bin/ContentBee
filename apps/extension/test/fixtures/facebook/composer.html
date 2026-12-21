@@ -27,9 +27,9 @@
     app.setAttribute("role", "main");
     app.innerHTML = `
       <div id="banner"><span>Create an ad post to reach more people.</span><div role="button" tabindex="0" aria-label="Close">Close</div></div>
-      <h2>Create post</h2>
+      <h2>Create post <span role="progressbar" style="display:inline-block;width:0;height:0;overflow:hidden"></span></h2>
       <div id="postto"><div>Post to</div><div><div role="combobox" tabindex="0" id="combo" aria-expanded="false"></div></div></div>
-      <div><div>Media</div><div>Share photos and videos. Instagram posts can't exceed 10 photos.</div>
+      <div id="media"><div>Media</div><div>Share photos and videos. Instagram posts can't exceed 10 photos.</div>
         <div role="button" tabindex="0" id="add">Add photo/video</div><div id="addmenu"></div><div id="previews"></div></div>
       <div><div>Post details</div><input type="checkbox" role="switch" aria-label="Customize post for Facebook and Instagram">
         <div>Text</div>
@@ -127,12 +127,18 @@
       update();
       const bar = document.createElement("div");
       bar.setAttribute("role", "progressbar");
+      bar.style.height = "4px";
       document.getElementById("previews").append(bar);
       setTimeout(() => {
+        // Live 2026-12-21: no blob: previews; each file shows an fbcdn thumbnail, its size, "Edit photo", "Edit" and a
+        // "Remove photo" button.
         for (const f of files) {
-          const el = document.createElement(f.type.startsWith("video") ? "video" : "img");
-          el.src = URL.createObjectURL(f);
-          document.getElementById("previews").append(el);
+          const video = f.type.startsWith("video");
+          const row = document.createElement("div");
+          row.innerHTML = '<img alt="" width="40" height="50" src="https://scontent.xx.fbcdn.net/v/upload.jpg"><span>1080 x 1350</span>' +
+            '<div role="button" tabindex="0">' + (video ? "Edit video" : "Edit photo") + '</div><div role="button" tabindex="0">Edit</div>' +
+            '<div role="button" tabindex="0" aria-label="' + (video ? "Remove video" : "Remove photo") + '"><svg width="12" height="12"></svg></div>';
+          document.getElementById("previews").append(row);
         }
         bar.remove();
         uploading = false;
@@ -174,7 +180,7 @@
       story: sw("Share to Facebook Story"),
       boost: sw("Boost"),
       scheduled: sw("Set date and time"),
-      media: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+      media: files.map((f) => ({ name: f.name, type: f.type, size: f.size, isFile: f instanceof File })),
     };
     await fetch("/__post", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(post) });
     if (CFG.after === "navigate") {

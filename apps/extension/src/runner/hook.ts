@@ -5,7 +5,10 @@
    window never opens, the input is kept, and the driver's files (sent with window.postMessage, structured clone) are
    set on it with a DataTransfer, then `input` and `change` are fired. Disarming restores both methods. It reads and
    sends nothing else. */
-type In = { __cb: "in"; nonce: string; kind: "arm" | "files" | "disarm"; files?: File[] };
+/** Files cross from the extension's world as plain bytes (ArrayBuffer + name + type) and are made into File objects
+ *  here, in the page's own world (a File cloned across worlds isn't reliably a File of this page: live 2026-12-21). */
+type Bytes = { name: string; type: string; buffer: ArrayBuffer };
+type In = { __cb: "in"; nonce: string; kind: "arm" | "files" | "disarm"; files?: Bytes[] };
 
 declare global {
   interface Window {
@@ -55,12 +58,16 @@ if (!window.__cbHook) {
     if (m.nonce !== armed) return;
     if (m.kind === "files") {
       if (!caught || !Array.isArray(m.files)) return out(m.nonce, "nofiles");
+      const input = caught;
       const dt = new DataTransfer();
-      for (const f of m.files) if (f instanceof File) dt.items.add(f);
-      caught.files = dt.files;
-      caught.dispatchEvent(new Event("input", { bubbles: true }));
-      caught.dispatchEvent(new Event("change", { bubbles: true }));
-      out(m.nonce, "set", { count: caught.files?.length ?? 0 });
+      for (const f of m.files) if (f && f.buffer instanceof ArrayBuffer) dt.items.add(new File([f.buffer], String(f.name), { type: String(f.type) }));
+      input.files = dt.files;
+      // Proof the change reached the same input the page made (its own listener runs before ours only if added first).
+      let changeSeen = false;
+      input.addEventListener("change", () => (changeSeen = true), { once: true });
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      out(m.nonce, "set", { count: input.files?.length ?? 0, changeSeen, same: input === caught, attached: input.isConnected });
     } else if (m.kind === "disarm") {
       armed = null;
       caught = null;

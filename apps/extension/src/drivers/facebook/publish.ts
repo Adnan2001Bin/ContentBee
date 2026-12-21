@@ -13,7 +13,7 @@ import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@4";
+export const DRIVER_VERSION = "facebook.publish@5";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Locate = { mode: "post" | "check"; tries?: number };
@@ -267,11 +267,20 @@ async function addMedia(sel: FacebookSelectors, body: Publish, ctx: DriverCtx): 
       click(find(sel.uploadFromComputer)!);
       target = await waitFor(look, `${what} → “Upload from computer”`, 5_000, ctx);
     }
+    ctx.progress(target.via === "hook" ? "picker_caught" : "picker_in_page");
     await ctx.pace();
     if (target.via === "hook") {
-      const n = await hook.give(files);
-      if (n < files.length) throw stop("The photo/video picker didn't take the files (step: hand the files to the picker), so nothing was posted.");
-    } else setFiles(target.input, files);
+      const r = await hook.give(files);
+      if (!r.answered) throw stop("The page didn't answer when the files were handed over (step: hand the files to the picker), so nothing was posted.");
+      if (!r.caught) throw stop("The picker Facebook opened was gone when the files came (step: picker caught), so nothing was posted.");
+      if (r.count < files.length) throw stop(`The picker took ${r.count} of ${files.length} files (step: files set), so nothing was posted.`);
+      ctx.progress("files_set");
+      if (!r.changeSeen) throw stop("The picker didn't announce the files (step: change dispatched), so nothing was posted.");
+      ctx.progress("change_sent");
+    } else {
+      setFiles(target.input, files);
+      ctx.progress("files_set");
+    }
     ok = true;
   } finally {
     // At once when the files are in; a little later otherwise, so a picker the page opens late is still kept closed.
@@ -282,10 +291,32 @@ async function addMedia(sel: FacebookSelectors, body: Publish, ctx: DriverCtx): 
   const video = body.media.some((m) => m.kind === "video");
   await waitFor(() => {
     if (sel.uploadRejectedText.test(pageText())) throw new DriverError("upload_failed", "Facebook didn't take the file in Business Suite, so nothing was posted.");
-    return document.querySelectorAll(sel.mediaPreview).length >= files.length && !findAll({ selector: sel.uploadBusy }).length;
-  }, "the photo/video previews (upload finished)", video ? 240_000 : 90_000, ctx);
+    return mediaAdded(sel) >= files.length && !busy(sel);
+  }, "the added photos/videos (step: success sign in Media)", video ? 240_000 : 90_000, ctx);
+  ctx.progress("upload_seen");
   ctx.progress("upload_done");
 }
+
+/** The "Media" section: the nearest container of "Add photo/video" whose words start with "Media". */
+function mediaSection(sel: FacebookSelectors): HTMLElement {
+  let p: HTMLElement | null = find(sel.addMedia);
+  for (let i = 0; p && i < 10; i++, p = p.parentElement) if (sel.mediaSectionLabel.test(clean(p.innerText ?? p.textContent))) return p;
+  return document.querySelector<HTMLElement>('[role="main"]') ?? document.body;
+}
+
+/** How many files the Media section shows as added: the largest count of any one sign (per-file words, a size label,
+ *  or a blob preview), so a file that shows two signs still counts once. */
+function mediaAdded(sel: FacebookSelectors): number {
+  const box = mediaSection(sel);
+  const text = box.innerText ?? box.textContent ?? "";
+  const labels = [...box.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label") ?? "").join(" · ");
+  const counts = sel.mediaAddedSigns.map((re) => Math.max(text.match(re)?.length ?? 0, labels.match(re)?.length ?? 0));
+  counts.push(document.querySelectorAll(sel.mediaPreview).length);
+  return Math.max(...counts);
+}
+
+/** A progress bar that is really on screen (Business Suite keeps a hidden, zero-size one). */
+const busy = (sel: FacebookSelectors) => findAll({ selector: sel.uploadBusy }).some((el) => el.offsetWidth > 0 && el.offsetHeight > 0);
 
 const switchOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true" || (el instanceof HTMLInputElement && el.checked);
 

@@ -18,6 +18,8 @@ export type BrowserTexts = {
   connectIntro: string;
   installSteps: { title: string; body: string; image: string }[];
   updateSteps: string;
+  /** Debugger mode (2026-12-22): the browser's own bar while a post goes out. */
+  debuggerNotice: string;
   codeLabel: string;
   codeHelp: string;
   newCode: string;
@@ -79,6 +81,7 @@ const en: BrowserTexts = {
     { title: "Pair it", body: "Click the ContentBee icon, type the code below and press Pair.", image: "install-7-pair.png" },
   ],
   updateSteps: "To update: unzip the new file into the same folder (replace everything), then click Reload on ContentBee in the extensions page. The extension tells you when an update is needed.",
+  debuggerNotice: "While posting, Chrome shows “ContentBee started debugging this browser”. That's normal: ContentBee uses it only to keep its own posting window working while it's behind your other windows, and it goes away when the post is done.",
   codeLabel: "Your pairing code",
   codeHelp: "Type this code in the extension. It works once and lasts 10 minutes.",
   newCode: "Show a pairing code",

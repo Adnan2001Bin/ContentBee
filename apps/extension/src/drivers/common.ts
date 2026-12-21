@@ -170,11 +170,13 @@ export function pickerHook() {
       return !!(await until(["armed"], 2_000));
     },
     caught: () => seen.get("caught") ?? null,
-    /** Sets the files on the caught input; returns how many the input holds afterwards (0 = it didn't take them). */
+    /** Sets the files on the caught input (sent as bytes); says how far it got: the input's file count afterwards and
+     *  whether its change event was fired. `answered: false` = the hook never replied. */
     give: async (files: File[]) => {
-      send("files", { files });
-      const r = await until(["set", "nofiles"], 3_000);
-      return r && r.kind === "set" ? Number(r.count) || 0 : 0;
+      const bytes = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, buffer: await f.arrayBuffer() })));
+      send("files", { files: bytes });
+      const r = await until(["set", "nofiles"], 5_000);
+      return { answered: !!r, caught: !!r && r.kind === "set", count: r && r.kind === "set" ? Number(r.count) || 0 : 0, changeSeen: !!r?.changeSeen };
     },
     disarm: (afterMs = 0) => {
       if (off) return;

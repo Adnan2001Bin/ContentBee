@@ -32,6 +32,7 @@
   "pairAnother": { "message": "Connect another workspace" },
   "reconnect": { "message": "Try again now" },
   "keepOpen": { "message": "Keep this browser open: posts go out from here at their time." },
+  "debuggerNotice": { "message": "While posting, Chrome shows 'ContentBee started debugging this browser'. That's normal." },
   "jobPublish": { "message": "Post" },
   "jobReadMetrics": { "message": "Read results" },
   "jobListAccounts": { "message": "Find accounts" },

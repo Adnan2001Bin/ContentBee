@@ -20,7 +20,7 @@ type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "dire
 const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
 const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery" };
 /** What the fake Business Suite composer published (the fake public Page shows these). */
-type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number }[] };
+type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number; isFile?: boolean }[] };
 const fbPosts: FbPost[] = [];
 const composerHits: string[] = [];
 /** File choosers any page tried to open (must stay 0: the computer's file window never opens). */
@@ -148,7 +148,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.4");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.5");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -159,7 +159,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.4", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.5", browser: "chrome" } });
   await popup.close();
 });
 
@@ -170,6 +170,8 @@ test("Facebook: text post through Business Suite, posted as the Page only, with 
   // The link is read from the public Page, without Facebook's tracking parameters.
   expect(String(data.url)).toMatch(new RegExp(`^https://www\\.facebook\\.com/${PAGE_ID}/posts/pfbid0\\d+$`));
   expect(composerHits.at(-1)).toBe(ASSET_ID);
+  // Debugger mode attached to the job tab (no "unavailable" step) and the CDP commands broke nothing.
+  expect(server.progressOf(job.jobId)).not.toContain("debugger_unavailable");
   expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "account_chosen", "caption_typed", "submitted", "published", "posted"]));
   expect(fbPosts).toHaveLength(1);
   expect(fbPosts[0].text).toContain("Fresh honey cake, out of the oven at 9.");
@@ -183,8 +185,11 @@ test("Facebook: photo post (downloaded with the device token, given to Business 
   const data = result(await server.run(job));
   expect(data.found).toBe(true);
   expect(server.mediaHits - hits).toBe(2);
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["download_media", "uploading", "upload_done", "posted"]));
-  expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], media: [expect.objectContaining({ type: "image/jpeg" }), expect.objectContaining({ type: "image/jpeg" })] });
+  // Each sub-step is reported, so a live stop says where it stopped.
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["download_media", "picker_caught", "files_set", "change_sent", "uploading", "upload_seen", "upload_done", "posted"]));
+  // The files arrived as real File objects of the page, with their bytes (made in the page's world from the bytes).
+  expect(fbPosts.at(-1)).toMatchObject({ to: ["facebook:Bee Bakery"], media: [expect.objectContaining({ type: "image/jpeg", isFile: true, name: "photo1.jpg" }), expect.objectContaining({ type: "image/jpeg", isFile: true })] });
+  expect(fbPosts.at(-1)!.media[0].size).toBeGreaterThan(100);
 });
 
 test("Facebook: an “Upload from desktop” menu with an input in the page", async () => {

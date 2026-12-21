@@ -85,7 +85,7 @@ guessed), English platform UI only (`unsupported_language` otherwise). Details: 
   `build:dev` (localhost:4000), `zip` → `dist/contentbee-extension-<version>.zip` (tester zip, folder contents at the
   root) and `dist/contentbee-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
   `dist/` is git-ignored. The version shows in the popup.
-- Permissions: `storage`, `alarms`, `scripting`; hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*` and the
+- Permissions: `storage`, `alarms`, `scripting`, `debugger` (debugger mode, below); hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*` and the
   API origin. Jobs may only point at `PLATFORM_HOSTS` (Facebook: www, bare, m, business, web). Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
   `apps/extension/PRIVACY.md` and the public page `/privacy/extension` (texts in `browser-texts.ts`).
 
@@ -113,10 +113,16 @@ Driver `facebook.publish@2`:
    (nothing enters the page, no menu). So every job tab also gets a page-world hook (`hook.js`, injected with
    `world: "MAIN"`, inert until armed): the driver arms it right before the click; while armed it replaces
    `HTMLInputElement.prototype.click` / `showPicker` for file inputs only, so the computer's file window never opens,
-   and keeps the input; the driver sends the files by `window.postMessage` (structured clone, with a nonce), the hook
-   sets them with a DataTransfer and fires `input` + `change`, then it is disarmed and the methods restored. Inputs
-   that enter the page (or a menu "Upload from computer/desktop" first) still work. Without an armed hook nothing is
-   clicked; no input caught within 5 s → `ui_changed` before submit. Then wait for previews and no progress bar.
+   and keeps the input; the driver sends the files by `window.postMessage` as plain bytes (`{name, type, buffer:
+   ArrayBuffer}`, with a nonce; a File cloned across worlds isn't reliable, live 2026-12-22) and the hook builds the
+   `File` objects in the page's world, sets them on the SAME caught input with a DataTransfer, fires `input` +
+   `change` and answers with the count and whether `change` was seen; then it is disarmed and the methods restored.
+   Inputs that enter the page (or a menu "Upload from computer/desktop" first) still work. Without an armed hook
+   nothing is clicked; no input caught within 5 s → `ui_changed` before submit. Each sub-step is a progress step
+   (`picker_caught`, `files_set`, `change_sent`, `uploading`, `upload_seen`) and a stop names the sub-step.
+   Success sign (`facebook.publish@5`, live 2026-12-22: no `blob:` previews, fbcdn thumbnails): inside the "Media"
+   section, once per file, "Remove photo/video", "Edit photo/video" or a "<w> x <h>" size label (text or
+   aria-label; a blob preview still counts), and no VISIBLE progress bar (Business Suite keeps a zero-size one).
    Text-only posts skip this.
 4. Caption into the box labelled "Write into the dialogue box…", checked after typing.
 5. "Share to Facebook Story", "Boost" and "Set date and time" must be off (switched off if on).
@@ -127,9 +133,18 @@ Driver `facebook.publish@2`:
 8. The link: from the public Page (`profile.php?id=<profile id>`), matched by caption (up to three looks). Not found →
    `found: false` ("posted, link unknown": the engine looks again before any second try). "Check" mode reads the same
    public Page and needs no asset id.
-The job window is a normal 1280×900 window that takes focus while the job runs and closes after (owner accepts it
-showing briefly): a minimised window has no layout, and an unfocused window covered by the main browser window counts
-as hidden (Chrome's occlusion tracking), so Instagram's menu never drew. A driver wait that runs out while the page is
+Debugger mode (owner, 2026-12-22): a minimised window has no layout, and an unfocused window covered by the main
+browser window counts as hidden (Chrome's occlusion tracking), so Instagram's menu never drew; a focused window didn't
+help either, because Windows' foreground lock leaves it behind ("blinks"). So each job attaches `chrome.debugger`
+(protocol 1.3) to the job's OWN tab only and sends `Emulation.setFocusEmulationEnabled {enabled: true}`,
+`Page.setWebLifecycleState {state: "active"}` (again after each navigation) and `Emulation.setIdleOverride`; the page
+then draws and acts focused while its window (normal, 1280×900, `focused: false`) is behind. It detaches when the job
+ends, also on errors and aborts. Only those three commands are allowed in code (no `Network.*`, storage, cookies,
+`Runtime.evaluate`; `Input.*` only if a later round needs it). If attaching fails (another debugger, e.g. DevTools, is
+on the tab) the window is brought to the front instead and the job's popup log line says "debugger mode unavailable"
+(progress step `debugger_unavailable`); if the person cancels Chrome's debugging bar mid-job, the window is brought
+forward too. Chrome shows "ContentBee started debugging this browser" while attached: the popup and the Accounts
+install guide tell people that's normal. A driver wait that runs out while the page is
 hidden stops with `window_hidden` ("The ContentBee posting window was hidden or covered. Keep it open until it
 finishes."; transient, retried like any stop before submit).
 Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there).

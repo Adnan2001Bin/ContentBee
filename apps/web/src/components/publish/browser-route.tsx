@@ -177,6 +177,7 @@ export function BrowserRouteSection() {
               </li>
             ))}
           </ol>
+          <Alert tone="info">{t.debuggerNotice}</Alert>
           <Alert tone="info">{t.updateSteps}</Alert>
           <DialogFooter><Button onClick={() => { setGuide(false); if (s.ackAt) pair.mutate(); else { setUnderstood(false); setRisk(true); } }}>{t.newCode}</Button></DialogFooter>
         </DialogContent>

@@ -70,7 +70,12 @@ out of the repo. Developer-mode testers load the unpacked folder and need no sig
 - `src/lib/queue.ts` — one job at a time, a pause between jobs, dedupe by job key (a key that already posted returns
   its stored result with `repeated: true`), the daily cap per account, Pause, expiry, timeouts (publish 8 min).
 - `src/tabs.ts` — runs a job: downloads media from `<api>/v1/extension/media/<token>` with the device token, opens a
-  minimised window on the platform page, injects `driver.js`, passes the files in chunks, closes the window.
+  normal 1280×900 window that stays behind the person's windows, attaches `chrome.debugger` to that job tab only
+  (debugger mode, 2026-12-22: `Emulation.setFocusEmulationEnabled`, `Page.setWebLifecycleState` "active",
+  `Emulation.setIdleOverride`, nothing else) so the page draws and acts focused; if attaching fails (DevTools open on
+  it) the window is brought to the front and the job's log line says so. Injects `hook.js` (page world: catches the
+  file picker the page opens and builds the files there from bytes) and `driver.js`, passes the files in chunks,
+  detaches and closes the window when the job ends (also on errors and aborts).
 - `src/drivers/<platform>/` — `publish.ts`, `metrics.ts`, `accounts.ts` (each with `DRIVER_VERSION`) and
   `selectors.ts` (every selector and text pattern, per UI language; English only for now).
 - `src/popup.ts` — status, version, pairing, workspaces, accounts, the last 10 jobs, Pause, Disconnect. All strings are
