@@ -6,7 +6,7 @@ import { seedDemo } from "./demo";
 import { seedEmpty } from "./empty";
 import { seedMinimal } from "./minimal";
 
-export { DEMO } from "./demo";
+export { DEMO, demoFiles } from "./demo";
 export { EMPTY } from "./empty";
 export { MINIMAL } from "./minimal";
 export { seedId } from "./ids";

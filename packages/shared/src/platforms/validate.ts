@@ -17,7 +17,7 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
   const issues: ValidationIssue[] = [];
   const add = (code: string, message: string, severity: ValidationIssue["severity"] = "error") => issues.push({ code, message, severity });
 
-  if (!m.formats.includes(post.format)) add("format", `${m.name} can't publish a ${post.format} post.`);
+  if (!m.formats.includes(post.format)) add("format", `${m.name} can't publish ${post.format} posts.`);
 
   const len = [...post.caption].length;
   if (len > m.text.maxCaption) add("caption_length", `Caption is ${len} characters; ${m.name} allows ${m.text.maxCaption}.`);

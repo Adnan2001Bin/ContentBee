@@ -51,6 +51,7 @@ async function main(argv: string[]) {
     try {
       const r = await runSeed(h.db, sub as SeedName);
       console.log(`Seed "${sub}" loaded.`, r);
+      if (sub === "demo") console.log("The demo's sample Reel lives in the object store: the e2e API puts it there at start; elsewhere the seeded Reels show without a playable file.");
     } finally {
       await h.close();
     }

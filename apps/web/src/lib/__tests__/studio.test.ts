@@ -194,3 +194,37 @@ describe("(V1) the owner's own video in the demo", () => {
     await expect(api.posts.submit(p.id, { ...d, media: [{ ...clip, seconds: longest + 60 }], format: "reel" })).rejects.toMatchObject({ code: "invalid" });
   });
 });
+
+/* (V1 fix round 1) the browser test's approval bypass, on the demo: "Fast, free shipping" is scheduled on Facebook
+   (Autopilot); adding Instagram (Approval) or a video (Reels always come to you) must not keep it scheduled. */
+describe("a change to a scheduled post in the demo (same shared rule as the real API)", () => {
+  beforeEach(() => resetDemo());
+  const c10 = () => getDb().posts.find((p) => p.id === "c10")!;
+  const tags = () => getDb().workspace.brand.hashtags;
+  const draftOf = (platforms: ("facebook" | "instagram")[], over: Record<string, unknown> = {}) => {
+    const p = c10();
+    return { title: p.title, platforms, scheduledAt: p.scheduledAt, versions: Object.fromEntries(platforms.map((id) => [id, versionFor(p, registry.manifest(id), tags())])), ...over };
+  };
+
+  it("the time or the name alone keeps it scheduled", async () => {
+    const out = await api.posts.save("c10", draftOf(["facebook"], { title: "Free shipping, fast", scheduledAt: "2026-04-07T15:00" }));
+    expect(out.status).toBe("scheduled");
+  });
+
+  it("adding a platform on Approval takes it off the schedule (with an audit line naming the platform)", async () => {
+    const out = await api.posts.save("c10", draftOf(["facebook", "instagram"]));
+    expect(out).toMatchObject({ status: "draft", platforms: ["facebook", "instagram"] });
+    expect(getDb().audit[0].what).toBe(`Took “Fast, free shipping” off the schedule: the change needs an approval (${registry.manifest("instagram").name} is on Approval)`);
+  });
+
+  it("a refused Send for approval saves the change off the schedule too; the error says why", async () => {
+    await expect(api.posts.submit("c10", draftOf(["facebook", "instagram"]))).rejects.toThrow(/^Fix \d+ problems? first/);
+    expect(c10().status).toBe("draft");
+  });
+
+  it("a video makes it a Reel: Reels always come to you, so it leaves the schedule", async () => {
+    const video = { id: "v-own", src: "blob:x", name: "clip.mp4", kind: "video" as const, width: 1080, height: 1920, seconds: 8, bytes: 2_000_000, mime: "video/mp4", codec: "h264" };
+    const out = await api.posts.save("c10", draftOf(["facebook"], { media: [video], format: "reel" }));
+    expect(out).toMatchObject({ status: "draft", format: "reel" });
+  });
+});

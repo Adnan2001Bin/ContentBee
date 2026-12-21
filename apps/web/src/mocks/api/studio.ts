@@ -3,6 +3,8 @@
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
 import { defaultRatio, planScenes, planWordScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
+import { allWords, scheduledChangeNeedsApproval, type Decision, type PostContent } from "@contentbee/shared/rules/automation";
+import { nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { captionsHash, copyItem, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
@@ -37,6 +39,27 @@ export type PostDraft = {
   format?: "reel" | "video";
 };
 
+/** What the post publishes (the same shape the real API compares). */
+const contentOf = (p: ContentItem): PostContent => postContentOf(p, (id) => registry.manifest(id), getDb().workspace.brand.hashtags);
+
+/** (V1 fix round 1) After a saved change: an approved or scheduled post whose change the rules send to a person leaves
+ *  the schedule (state machine `offSchedule`) until it is sent and approved; the same shared rule as the real API. */
+export function recheckSchedule(p: ContentItem, before: PostContent, status: ContentItem["status"]): Decision | null {
+  const to = nextStatus(status, "offSchedule");
+  if (!to) return null;
+  const db = getDb();
+  const after = contentOf(p);
+  const d = scheduledChangeNeedsApproval(status, before, { ...p, ...after, captions: allWords(after), hasOwnVideo: !!p.media?.some((m) => m.kind === "video") }, {
+    platforms: after.platforms.map((id) => ({ id, name: registry.manifest(id).name })),
+    modes: db.workspace.modes,
+    rules: db.automation,
+  });
+  if (!d) return null;
+  p.status = to;
+  addAudit(me().name, "web", `Took “${p.title}” off the schedule: the change needs an approval (${d.reason.replace(/\.$/, "")})`);
+  return d;
+}
+
 function apply(p: ContentItem, d: PostDraft) {
   if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
   if (!d.title.trim()) throw new ApiError("Give the post a name.", "invalid");
@@ -50,6 +73,8 @@ function apply(p: ContentItem, d: PostDraft) {
     if (problem) throw new ApiError(`Giveaway: ${problem}`, "invalid");
     p.giveaway = g;
   }
+  const before = contentOf(p);
+  const status = p.status;
   p.title = d.title.trim();
   p.platforms = d.platforms;
   p.versions = d.versions;
@@ -59,6 +84,7 @@ function apply(p: ContentItem, d: PostDraft) {
   if (d.media || d.format) p.format = formatForMedia(p.format, p.media ?? [], p.platforms.map((id) => registry.manifest(id)), d.format);
   const first = d.versions[d.platforms[0]];
   if (first) p.captions = { ...first.captions };
+  recheckSchedule(p, before, status);
 }
 
 /** The live quality gate for every platform the post is on (A3: with the fact rules: offers, sizes, colours). */
@@ -107,7 +133,7 @@ export const studioPostApi = {
       const gate = gateFor(p);
       const problem = submitProblem(gate, p.captions, (id) => registry.manifest(id).name);
       if (problem) throw new ApiError(problem, "invalid");
-      p.status = "review";
+      p.status = nextStatus(p.status, "submit") ?? p.status;
       p.changesRequested = false;
       p.issues = [];
       p.review = mockReview(p);
@@ -193,10 +219,12 @@ export const studioPostApi = {
       if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
       const option = p.ai?.versions[input.platform]?.captions[input.lang]?.options[input.index];
       if (!option || !p.platforms.includes(input.platform)) throw new ApiError("That caption option isn't there any more. Reload the post.", "invalid");
+      const before = contentOf(p);
       const v = p.versions?.[input.platform] ?? { captions: { ...p.captions }, hashtags: [], ratio: defaultRatio(registry.manifest(input.platform)) };
       p.versions = { ...p.versions, [input.platform]: { ...v, captions: { ...v.captions, [input.lang]: option.text } } };
       if (input.platform === p.platforms[0]) p.captions = { ...p.versions[input.platform]!.captions };
       if (p.status === "idea") p.status = "draft";
+      recheckSchedule(p, before, p.status);
       addAudit(me().name, "web", `Picked another AI caption for “${p.title}”`);
       return p;
     }),

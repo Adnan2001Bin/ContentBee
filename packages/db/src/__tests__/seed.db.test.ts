@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { membersRepo, postsRepo, productsRepo, workspacesRepo } from "../repos";
 import * as t from "../schema";
 import { withSystem, withWorkspace } from "../scope";
-import { DEMO, EMPTY, MINIMAL, runSeed } from "../seed";
+import { DEMO, demoFiles, EMPTY, MINIMAL, runSeed } from "../seed";
 import { createTestDatabase, type TestDb } from "../testing";
 
 const run = process.env.TEST_INFRA === "1";
@@ -60,6 +60,14 @@ describe.skipIf(!run)("seeds", () => {
       expect(grid).toHaveLength(Object.keys(F.analytics.bestTime).length * 7 * 24);
       expect(await s.tx.select().from(t.telegramMessages)).toHaveLength(F.telegram.length);
       expect(await s.tx.select().from(t.auditEvents)).toHaveLength(F.audit.length);
+      // (V1 fix round 1) the demo's Reels carry the sample video (ready, its facts, a cover), like the mock's
+      const media = await postsRepo.media(s, F.posts.map((p) => DEMO.postId(p.id)));
+      for (const f of F.posts.filter((p) => p.media?.some((m) => m.id === F.SAMPLE_REEL_ID))) {
+        expect(media.get(DEMO.postId(f.id))?.map((m) => [m.id, m.kind, m.status, m.width, m.height, m.durationMs]), f.id).toEqual([[DEMO.sampleVideoId, "video", "ready", F.SAMPLE_REEL.width, F.SAMPLE_REEL.height, F.SAMPLE_REEL.seconds * 1000]]);
+      }
+      const cover = (await s.tx.select().from(t.mediaAssets).where(eq(t.mediaAssets.id, DEMO.sampleCoverId)))[0];
+      expect(cover).toMatchObject({ parentId: DEMO.sampleVideoId, purpose: "thumb", mime: F.SAMPLE_REEL.cover.mime });
+      expect(demoFiles().map((f) => f.key)).toEqual([expect.stringContaining(DEMO.sampleVideoId), expect.stringContaining(DEMO.sampleCoverId)]);
     });
     // Client workspaces are separate and isolated, owned by the same user.
     for (const id of DEMO.clientWorkspaceIds) {

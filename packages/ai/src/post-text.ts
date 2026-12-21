@@ -20,7 +20,7 @@ import { capScopeOf, fallbackFor, loadPostFacts, ownVideoFrames, PostTextError }
 export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
 import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
 import { chainMemo, codeItems, memoryMemo, reviewTexts, type ReviewMemo, type ReviewTarget } from "./agents/reviewer";
-import { autopilotCheck, autopilotInput, buildReview, dbReviewMemo, hardFailures, loadGate, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
+import { autopilotCheck, autopilotInput, buildReview, dbReviewMemo, hardFailures, loadGate, postContent, recheckSchedule, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
 import type { CallRef } from "./meter";
 import type { Runner } from "./run";
 import type { AiRuntime } from "./runtime";
@@ -43,6 +43,7 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
   const to = nextStatus(r.status as PostStatus, "save");
   if (!to) throw new PostTextError("This post is already out, so it can't be changed.");
   const untouched = r.version === o.startVersion;
+  const before = await postContent(s, postId);
   await postsRepo.setVersions(
     s,
     postId,
@@ -60,6 +61,8 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
     }),
   );
   await postsRepo.update(s, postId, { ai, status: to });
+  // (V1 fix round 1) new words on an approved or scheduled post go out only when the rules let them
+  if (before) await recheckSchedule(s, postId, before, to);
   const what = ai.fallback ? `Wrote a simple version of “${r.title}” (AI unavailable)` : `The AI wrote captions for “${r.title}”`;
   await auditRepo.append(s, { actorMemberId: o.memberId, actorLabel: "ContentBee", via: o.via, action: "post.written", targetType: "post", targetId: postId, detail: { what } });
 }

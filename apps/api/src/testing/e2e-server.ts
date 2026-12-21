@@ -20,7 +20,7 @@ import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
 import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
-import { createDb, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
+import { createDb, demoFiles, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -50,6 +50,8 @@ async function main() {
     forcePathStyle: true,
   });
   await store.ensureBucket([appOrigin]);
+  // (V1 fix round 1) the demo's sample Reel and its cover, so the seeded Reels play and publish
+  for (const f of demoFiles()) await store.put(f.key, f.body, f.mime);
   const connection = new Redis(process.env.E2E_REDIS_URL ?? "redis://localhost:6380", { maxRetriesPerRequest: null });
   const bull = { connection, prefix: `cb-e2e-${process.pid}` };
   const tg = new FakeTelegram();

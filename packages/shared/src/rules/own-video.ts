@@ -90,7 +90,7 @@ export function placementName(m: PlatformManifest, format: Format): string {
 export function ownVideoChecks(m: PlatformManifest, format: Format, v: OwnVideoFacts): OwnVideoCheck[] {
   const rule = videoRuleFor(m, format);
   const where = placementName(m, format);
-  if (!rule) return [{ label: `${m.name} takes this video`, status: "fail", note: `${m.name} can't post a video ${format === "video" ? "in the feed" : `as a ${format}`}. Take ${m.name} off this post, or post it as a ${m.formats.includes("reel") ? "Reel" : "photo"}.` }];
+  if (!rule) return [{ label: `${m.name} takes this video`, status: "fail", note: `${m.name} can't post a video ${format === "video" ? "in the feed" : `in ${placementName(m, format).slice(m.name.length + 1)}`}. Take ${m.name} off this post, or post it as a ${m.formats.includes("reel") ? "Reel" : "photo"}.` }];
   const out: OwnVideoCheck[] = [];
   if (v.seconds != null) {
     const s = v.seconds;

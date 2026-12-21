@@ -248,6 +248,42 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       expect(reset).toMatchObject({ minScore: 90, maxPerDay: 3 });
     });
 
+    it("(V1 fix round 1) a scheduled post: a change the rules send to a person takes it off the schedule; the time alone doesn't", async () => {
+      const t = await team();
+      const owner = t.as("owner");
+      await owner.put("/v1/workspace/modes/facebook", { mode: "autopilot" });
+      await owner.put("/v1/workspace/modes/instagram", { mode: "approval" });
+      await owner.patch("/v1/automation", { minScore: 0, alwaysAsk: ["discount"], maxPerDay: 5 });
+      const a = t.as("editor");
+      const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
+      const fbOnly = (caption: string, over: Record<string, unknown> = {}) => draft({ platforms: ["facebook"], versions: { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" } }, ...over });
+      const sent = (await a.post(`/v1/posts/${made.id}/submit`, fbOnly("Fresh linen for warm days."))).json();
+      expect(sent.status).toBe("scheduled"); // Autopilot on Facebook
+      // the time (and the name) only: still scheduled
+      const moved = await a.put(`/v1/posts/${made.id}`, fbOnly("Fresh linen for warm days.", { title: "Linen hello", scheduledAt: "2026-04-07T19:00" }));
+      expect(moved.json()).toMatchObject({ status: "scheduled", scheduledAt: "2026-04-07T19:00" });
+      // the browser test: adding Instagram (on Approval) and saving must not keep it scheduled there
+      const both = { title: "Linen hello", scheduledAt: "2026-04-07T19:00", platforms: ["facebook", "instagram"], versions: { facebook: { captions: { en: "Fresh linen for warm days." }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: "Fresh linen for warm days." }, hashtags: [], ratio: "4:5" } } };
+      const added = await a.put(`/v1/posts/${made.id}`, both);
+      expect(added.statusCode, added.body).toBe(200);
+      expect(added.json()).toMatchObject({ status: "draft", platforms: ["facebook", "instagram"] });
+      expect(await audits(t.ws.id)).toContain("Took “Linen hello” off the schedule: the change needs an approval (Instagram is on Approval)");
+      // "Send for approval" works: the gate passes and Instagram's Approval sends it to a person
+      const again = await a.post(`/v1/posts/${made.id}/submit`, both);
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json().status).toBe("review");
+      // approved by a person, then an always-ask topic in the words: off the schedule again
+      expect((await t.as("approver").post(`/v1/posts/${made.id}/approve`, {})).json().status).toBe("scheduled");
+      const topic = await a.put(`/v1/posts/${made.id}`, { ...both, versions: { ...both.versions, facebook: { captions: { en: "A discount on linen." }, hashtags: [], ratio: "4:5" } } });
+      expect(topic.json().status).toBe("draft");
+      // a refused submit on a scheduled post saves the draft off the schedule too (never scheduled with unapproved changes)
+      const p2 = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
+      expect((await a.post(`/v1/posts/${p2.id}/submit`, fbOnly("Fresh linen for the weekend.", { scheduledAt: "2026-04-08T18:00" }))).json().status).toBe("scheduled");
+      const refused = await a.post(`/v1/posts/${p2.id}/submit`, { ...both, scheduledAt: "2026-04-08T18:00", versions: { facebook: { captions: { en: "x".repeat(4000) }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: "x".repeat(4000) }, hashtags: [], ratio: "4:5" } } });
+      expect(refused.statusCode).toBe(422);
+      expect(ContentItemSchema.parse((await a.get(`/v1/posts/${p2.id}`)).json())).toMatchObject({ status: "draft", platforms: ["facebook", "instagram"] });
+    });
+
     it("Autopilot rules: changes sent at the same moment all stick (none overwrites another)", async () => {
       const t = await team();
       const owner = t.as("owner");

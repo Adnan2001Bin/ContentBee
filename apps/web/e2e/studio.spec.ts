@@ -237,6 +237,28 @@ test.describe("the owner's own video", () => {
   });
 });
 
+// (V1 fix round 1) the browser test's approval bypass: "Fast, free shipping" is scheduled on Facebook (Autopilot).
+// Adding Instagram (Approval) must not keep it scheduled there; Send for approval shows its answer.
+test.describe("a change to a scheduled post", () => {
+  test("adding a platform on Approval: the editor says so, Save takes it off the schedule, Send for approval answers", async ({ page }) => {
+    await page.goto("/app/studio/c10");
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    await expect(page.getByText("Scheduled", { exact: true }).first()).toBeVisible();
+    await versions(page).getByRole("tab", { name: /Instagram/ }).click();
+    // item 2: no "a Instagram version"
+    await expect(page.getByText("Add it and the AI keeps a version for Instagram with its own limits.")).toBeVisible();
+    await page.getByRole("button", { name: "Add Instagram" }).click();
+    await expect(page.getByText(/This change needs an approval \(Instagram is on Approval\)\. Saving takes the post off the schedule/)).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first().click();
+    await expect(page.getByText("Saved, off the schedule")).toBeVisible();
+    await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible();
+    // the caption claims free shipping, which isn't an offer the owner set: the refusal is shown, never silence
+    await page.getByRole("button", { name: /Send for approval/ }).filter({ visible: true }).first().click();
+    await expect(page.getByText(/^Fix \d+ problems? first/)).toBeVisible();
+    await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible();
+  });
+});
+
 test("studio pages pass axe", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const [path, ready] of [

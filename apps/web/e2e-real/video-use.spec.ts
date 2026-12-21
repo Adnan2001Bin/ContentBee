@@ -47,3 +47,50 @@ test("(V1) upload a video in the editor: it plays, the post becomes a Reel and t
     await apiCall(page, "DELETE", `/v1/posts/${made.id}`);
   }
 });
+
+test("(V1 fix round 1) a scheduled post: adding a platform on Approval takes it off the schedule; Send for approval sends it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  const made = (await apiCall(page, "POST", "/v1/posts", { start: "blank" })).body as { id: string; scheduledAt: string };
+  try {
+    const ws = (await apiCall(page, "GET", "/v1/workspace")).body as { languages: { default: string }; modes: Record<string, string> };
+    expect(ws.modes).toMatchObject({ facebook: "autopilot", instagram: "approval" }); // the demo
+    const fbOnly = { title: "Bypass check", platforms: ["facebook"], versions: { facebook: { captions: { [ws.languages.default]: "We packed every order by hand this week. Thank you for being here." }, hashtags: [], ratio: "4:5" } }, scheduledAt: made.scheduledAt };
+    const sub = await apiCall(page, "POST", `/v1/posts/${made.id}/submit`, fbOnly);
+    expect(sub.status, JSON.stringify(sub.body)).toBe(200);
+    if (sub.body.status === "review") expect((await apiCall(page, "POST", `/v1/posts/${made.id}/approve`, {})).body.status).toBe("scheduled");
+    await page.goto(`/app/studio/${made.id}`);
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    await expect(page.getByText(/^Scheduled: it goes out/)).toBeVisible();
+    await page.getByRole("tablist", { name: "Platform versions" }).getByRole("tab", { name: /Instagram/ }).click();
+    await expect(page.getByText("Add it and the AI keeps a version for Instagram with its own limits.")).toBeVisible();
+    await page.getByRole("button", { name: "Add Instagram" }).click();
+    await expect(page.getByText(/This change needs an approval \(Instagram is on Approval\)\. Saving takes the post off the schedule/)).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first().click();
+    await expect(page.getByText("Saved, off the schedule")).toBeVisible();
+    expect((await apiCall(page, "GET", `/v1/posts/${made.id}`)).body).toMatchObject({ status: "draft", platforms: ["facebook", "instagram"] });
+    // Send for approval works on it: Instagram's Approval sends it to a person (never scheduled without one)
+    await page.getByRole("button", { name: /Send for approval/ }).filter({ visible: true }).first().click();
+    await expect(page.getByText("Sent for approval", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect((await apiCall(page, "GET", `/v1/posts/${made.id}`)).body.status).toBe("review");
+  } finally {
+    await apiCall(page, "DELETE", `/v1/posts/${made.id}`);
+  }
+});
+
+test("(V1 fix round 1) the demo's seeded Reels carry the sample video, so they play and never publish empty", async ({ page }) => {
+  await logIn(page, OWNER);
+  const list = (await apiCall(page, "GET", "/v1/posts")).body as { id: string; title: string; format: string; status: string; media?: { kind?: string; src: string }[] }[];
+  // posts on their way out (an idea from the planner may still wait for its video: that is allowed and says so)
+  const reels = list.filter((p) => (p.format === "reel" || p.format === "video") && ["review", "approved", "scheduled", "publishing"].includes(p.status));
+  expect(reels.length).toBeGreaterThan(0);
+  for (const p of reels) expect(p.media?.some((m) => m.kind === "video"), p.title).toBe(true);
+  const scheduled = reels.find((p) => p.status === "scheduled")!;
+  await page.goto(`/app/studio/${scheduled.id}`);
+  const player = page.getByTestId("post-video").first();
+  await expect(player).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
+  // the file is in the store: the browser can load it
+  const src = await player.getAttribute("src");
+  const res = await page.request.get(new URL(src!, page.url()).toString());
+  expect(res.status()).toBeLessThan(400);
+});

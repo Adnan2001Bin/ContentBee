@@ -92,7 +92,7 @@ export function seedClient(c: ClientWorkspace & { category?: string; approverEma
     kpis: blank ? [] : base.analytics.kpis.map(scaleKpi),
     reach: Object.fromEntries(Object.entries(base.analytics.reach).map(([id, v]) => [id, v!.map((x) => Math.round(x * k * 10) / 10)])) as Partial<Record<PlatformId, number[]>>,
     insights: [
-      { label: "verified" as const, title: `${top} posts get 1.6× your average reach`, evidence: `5 posts in 6 weeks · compared with your other ${products.length > 1 ? "products" : "posts"}`, change: `Added a ${top} post to next week` },
+      { label: "verified" as const, title: `${top} posts get 1.6× your average reach`, evidence: `5 posts in 6 weeks · compared with your other ${products.length > 1 ? "products" : "posts"}`, change: `Added one more ${top} post to next week` },
       { label: "verified" as const, title: "Evening posts beat lunchtime posts", evidence: "Posts at 18:00 reached 30% more people (12 posts compared)", change: "Moved 2 posts to 18:00" },
       { label: "ai" as const, title: "Try a weekly behind-the-scenes post", evidence: "Behind-the-scenes posts did well for similar businesses", change: "Suggested for Fridays" },
     ],

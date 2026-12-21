@@ -149,6 +149,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `posts.reject(id, reason, via)` | `POST /v1/posts/:id/reject` | approve | → `draft` with `changesRequested` and the reason as `note` |
 | `posts.approveMany(ids)` | `POST /v1/posts/approve-many` → `{approved: number, skipped: string[]}` (titles, the mock's shape) | approve | skips posts not in review, with issues or changes asked; never fails the batch |
 | `posts.unapprove(id)` | `POST /v1/posts/:id/unapprove` | approve | only while still `scheduled` and not yet picked up |
+| (rule) a change to an approved or scheduled post | `PUT /v1/posts/:id`, `POST /v1/posts/:id/submit` (a refused submit still saves), `POST /v1/posts/:id/use-option`, the text engine | edit | (V1 fix round 1) a new platform, format, media or words: `scheduledChangeNeedsApproval` (shared, `autopilotDecision` on every platform); one that needs a person → `offSchedule` (back to `draft`), audit "Took … off the schedule: the change needs an approval (reason)". Time or name only: stays scheduled |
 | `automation.get()` | `GET /v1/automation` | any | `projected` computed server-side with `projectWeek` |
 | `automation.update(patch)` | `PATCH /v1/automation` | publish | |
 | `automation.resetRules()` | `POST /v1/automation/reset` | publish | |

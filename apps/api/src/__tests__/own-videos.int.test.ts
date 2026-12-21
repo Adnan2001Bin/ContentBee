@@ -172,4 +172,25 @@ describe.skipIf(!run)("V1: the owner's own videos through the API", () => {
     const checks = await quality(a, made.id);
     expect(checks).toContainEqual(expect.objectContaining({ label: "Your video is uploaded", status: "fail" }));
   });
+
+  it("(fix round 1) a video and a platform on Approval added to an Autopilot-scheduled post take it off the schedule; Send for approval works", async () => {
+    const t = await team();
+    const owner = t.as("owner");
+    await owner.put("/v1/workspace/modes/facebook", { mode: "autopilot" });
+    await owner.put("/v1/workspace/modes/instagram", { mode: "approval" });
+    await owner.patch("/v1/automation", { minScore: 0, alwaysAsk: [], maxPerDay: 5 });
+    const a = t.as("editor");
+    const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
+    const fb = { facebook: versions("Soft linen for warm days.", "4:5").facebook };
+    expect((await a.post(`/v1/posts/${made.id}/submit`, draft({ platforms: ["facebook"], versions: fb }))).json().status).toBe("scheduled");
+    // a video only (Reels always come to you under the recommended formats)
+    const v = await upload(a, tall);
+    const reel = (await a.put(`/v1/posts/${made.id}`, draft({ platforms: ["facebook"], versions: fb, media: [v.id], format: "reel" }))).json();
+    expect(reel).toMatchObject({ format: "reel", status: "draft" });
+    // with Reels allowed it is still the platform on Approval that asks for a person; Send for approval puts it in review
+    await owner.patch("/v1/automation", { formats: { text: true, image: true, carousel: true, reel: true, story: true, video: true } });
+    const sent = await a.post(`/v1/posts/${made.id}/submit`, draft({ media: [v.id], format: "reel" }));
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.json()).toMatchObject({ status: "review", platforms: ["facebook", "instagram"] });
+  });
 });

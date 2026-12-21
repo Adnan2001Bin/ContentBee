@@ -7,14 +7,14 @@ import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { aiRepo, automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { autopilotDecision, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
+import { allWords, autopilotDecision, RECOMMENDED_RULES, scheduledChangeNeedsApproval, type Decision, type PostContent } from "@contentbee/shared/rules/automation";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
-import { gateFor } from "@contentbee/shared/rules/posts";
+import { gateFor, nextStatus } from "@contentbee/shared/rules/posts";
 import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
-import type { AutomationRules, ContentItem, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
+import type { AutomationRules, ContentItem, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
 import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
 import type { PostFacts } from "./agents/text";
 import type { CallRef } from "./meter";
@@ -272,6 +272,44 @@ export async function autopilotInput(s: ScopedTx, postId: string, review: PostRe
     modes: await workspacesRepo.modes(s),
     rules: rulesOf(await automationRepo.rules(s)),
   };
+}
+
+/* ---------- (V1 fix round 1) a change to a post on the schedule ---------- */
+
+/** What the post publishes now (platforms, format, media, words), read inside the workspace. Null: no such post. */
+export async function postContent(s: ScopedTx, postId: string): Promise<PostContent | null> {
+  const r = await postsRepo.get(s, postId);
+  if (!r) return null;
+  const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
+  return {
+    platforms: r.versions.map((v) => v.platform as PlatformId),
+    format: r.format as ContentItem["format"],
+    media: media.map((m) => m.id),
+    words: Object.fromEntries(r.versions.map((v) => [v.platform, { captions: (v.captions ?? {}) as Record<string, string>, hashtags: v.hashtags }])),
+  };
+}
+
+/** After a saved change (the studio, an AI caption option, the text engine): when the post was approved or scheduled
+ *  and the change needs a person under the workspace's rules (shared `scheduledChangeNeedsApproval`), the post leaves
+ *  the schedule (state machine `offSchedule`: back to draft) until it is sent and approved. Returns why, or null. */
+export async function recheckSchedule(s: ScopedTx, postId: string, before: PostContent, status: string): Promise<Decision | null> {
+  if (!nextStatus(status as PostStatus, "offSchedule")) return null;
+  const after = await postContent(s, postId);
+  if (!after) return null;
+  const review = ((await postsRepo.latestQuality(s, [postId])).get(postId)?.review ?? null) as PostReview | null;
+  const r = await postsRepo.get(s, postId);
+  const input = await autopilotInput(s, postId, review, r?.score ?? null);
+  if (!r || !input) return null;
+  const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
+  const d = scheduledChangeNeedsApproval(
+    status as PostStatus,
+    before,
+    { ...input.post, ...after, captions: allWords(after), hasOwnVideo: media.some((m) => m.kind === "video" && m.status === "ready") },
+    { platforms: after.platforms.map((id) => ({ id, name: name(id) })), modes: input.modes as Partial<Record<PlatformId, PublishMode>>, rules: input.rules },
+  );
+  if (!d) return null;
+  await postsRepo.update(s, postId, { status: nextStatus(status as PostStatus, "offSchedule")! });
+  return d;
 }
 
 /* ---------- the stored verdict memo ---------- */

@@ -4,6 +4,7 @@
 import * as F from "@contentbee/shared/fixtures";
 import { dailyRollups, mondayDow, weeklyRollups, type AccountDay, type MetricPost } from "@contentbee/shared/rules/analytics";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { storageKeys } from "@contentbee/shared/rules/media";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import type { ContentItem, PostVersion } from "@contentbee/shared/types";
@@ -22,6 +23,9 @@ export const DEMO = {
   memberId: (memberKey: string, ws = "ws1") => seedId(NS, `member:${ws}:${memberKey}`),
   productId: (k: string) => seedId(NS, `product:${k}`),
   postId: (k: string) => seedId(NS, `post:${k}`),
+  /** (V1 fix round 1) The sample Reel's video and its cover (the files: `demoFiles`). */
+  sampleVideoId: seedId(NS, "media:sample-reel"),
+  sampleCoverId: seedId(NS, "media:sample-reel:thumb"),
   campaignId: (k: string) => seedId(NS, `campaign:${k}`),
   accountId: (platform: string) => seedId(NS, `account:${platform}`),
   jobId: (k: string) => seedId(NS, `job:${k}`),
@@ -186,6 +190,14 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   /* ---- posts, versions, quality, approvals ---- */
   await tx.insert(t.posts).values(F.posts.map((p) => postRow(ws, p, at, DEMO.memberId(owner.id))));
   await tx.insert(t.postVersions).values(F.posts.flatMap((p) => versionRows(ws, p)));
+  // (V1 fix round 1) The demo's Reels carry the sample video, like the mock's: the demo never posts a Reel without one.
+  const sampleKeys = demoSampleKeys(ws);
+  await tx.insert(t.mediaAssets).values([
+    { id: DEMO.sampleVideoId, workspaceId: ws, kind: "video", source: "upload", storageKey: sampleKeys.video, name: F.SAMPLE_REEL.name, mime: F.SAMPLE_REEL.mime, bytes: F.SAMPLE_REEL.bytes, width: F.SAMPLE_REEL.width, height: F.SAMPLE_REEL.height, durationMs: Math.round(F.SAMPLE_REEL.seconds * 1000), sha256: F.SAMPLE_REEL.sha256, status: "ready", info: { videoCodec: F.SAMPLE_REEL.codec, audioCodec: null, rotation: 0 }, createdBy: DEMO.memberId(owner.id), createdAt: at("2026-03-30T09:00") },
+    { id: DEMO.sampleCoverId, workspaceId: ws, kind: "video", source: "derived", parentId: DEMO.sampleVideoId, purpose: "thumb", storageKey: sampleKeys.cover, name: F.SAMPLE_REEL.name, mime: F.SAMPLE_REEL.cover.mime, bytes: F.SAMPLE_REEL.cover.bytes, width: F.SAMPLE_REEL.cover.width, height: F.SAMPLE_REEL.cover.height, status: "ready", createdBy: DEMO.memberId(owner.id), createdAt: at("2026-03-30T09:00") },
+  ]);
+  const withSample = F.posts.filter((p) => p.media?.some((m) => m.id === F.SAMPLE_REEL_ID));
+  if (withSample.length) await tx.insert(t.postMedia).values(withSample.map((p) => ({ workspaceId: ws, postId: DEMO.postId(p.id), mediaId: DEMO.sampleVideoId })));
   const quality = F.posts.filter((p) => F.qualityChecks[p.id] || p.issues?.length || p.score !== null);
   if (quality.length) {
     await tx.insert(t.qualityRuns).values(
@@ -491,6 +503,21 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   }
 
   return { workspaceId: ws, clientWorkspaceIds: DEMO.clientWorkspaceIds, ownerUserId: DEMO.userId(owner.id) };
+}
+
+/** Where the sample Reel's files live in the store. */
+function demoSampleKeys(ws: string) {
+  return { video: storageKeys.media(ws, DEMO.sampleVideoId, "mp4"), cover: storageKeys.media(ws, DEMO.sampleCoverId, "webp") };
+}
+
+/** (V1 fix round 1) The demo's files for the object store (the sample Reel and its cover): whoever runs the demo seed
+ *  with a store puts them there (the e2e API does at start), so the seeded Reels play and publish. */
+export function demoFiles(): { key: string; body: Buffer; mime: string }[] {
+  const k = demoSampleKeys(DEMO.workspaceId);
+  return [
+    { key: k.video, body: Buffer.from(F.SAMPLE_REEL.base64, "base64"), mime: F.SAMPLE_REEL.mime },
+    { key: k.cover, body: Buffer.from(F.SAMPLE_REEL.cover.base64, "base64"), mime: F.SAMPLE_REEL.cover.mime },
+  ];
 }
 
 function postRow(ws: string, p: ContentItem, at: (w: string) => Date, createdBy: string): typeof t.posts.$inferInsert {

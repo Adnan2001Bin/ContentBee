@@ -30,7 +30,7 @@ export const planFallbackText = (f: PlanFallback) => `Simple plan: ${WHY_OF[f]},
 /** The rule planner's "why" for a post of the week. (A6 fix) "(in stock)" only when the owner set a stock above 0:
  *  stock that was never set is unknown, and ContentBee never claims what it doesn't know. */
 export function weekWhy(pillar: string, product: string | null, stock?: number | null): string {
-  return product ? `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room, with the ${product}${stock != null && stock > 0 ? " (in stock)" : ""}.` : `Keeps your weekly mix going: a ${pillar.toLowerCase()} post on a day with room.`;
+  return product ? `Keeps your weekly mix going: one ${pillar.toLowerCase()} post on a day with room, with the ${product}${stock != null && stock > 0 ? " (in stock)" : ""}.` : `Keeps your weekly mix going: one ${pillar.toLowerCase()} post on a day with room.`;
 }
 
 /** The rule planner's "why" for a campaign step. */

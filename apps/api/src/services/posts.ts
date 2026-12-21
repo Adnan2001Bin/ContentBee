@@ -13,7 +13,7 @@ import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, dbReviewMemo, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
+import { autopilotCheck, autopilotInput, dbReviewMemo, postContent, recheckSchedule, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
 import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
@@ -288,6 +288,7 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
     giveaway = g;
   }
   const base = (r.versions[0]?.captions ?? {}) as Record<string, string>;
+  const before = await postContent(h.s, r.id);
   const row = await postsRepo.update(h.s, r.id, { title: d.title.trim(), scheduledAt: toInstant(h, d.scheduledAt), status, ...(giveaway !== undefined ? { giveaway } : {}) }, r.version);
   if (!row) throw new HttpError("conflict", STALE);
   await postsRepo.setVersions(
@@ -305,7 +306,16 @@ async function applyDraft(h: Here, r: PostRow, d: Draft, event: PostEvent, expec
     const format = formatForMedia(r.format as Format, kinds, d.platforms.map((id) => registry.manifest(id)), d.format);
     if (format !== r.format) await postsRepo.update(h.s, r.id, { format });
   }
+  await offScheduleIfNeeded(h, { id: r.id, title: d.title.trim() }, before, status);
   return found(h.s, r.id);
+}
+
+/** (V1 fix round 1) A saved change to an approved or scheduled post that the rules send to a person takes it off the
+ *  schedule (back to draft) until it is sent and approved: what was approved is what goes out (shared rule). */
+async function offScheduleIfNeeded(h: Here, r: Pick<PostRow, "id" | "title">, before: Awaited<ReturnType<typeof postContent>>, status: PostStatus): Promise<void> {
+  if (!before) return;
+  const d = await recheckSchedule(h.s, r.id, before, status);
+  if (d) await audit(h.s, {}, "post.off_schedule", `Took “${r.title}” off the schedule: the change needs an approval (${d.reason.replace(/\.$/, "")})`, { type: "post", id: r.id });
 }
 
 export function save(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: Draft, expected?: number): Promise<ContentItem> {
@@ -450,6 +460,7 @@ export function useOption(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, inpu
     await postsRepo.lock(s, id);
     const r = await found(s, id);
     const status = move(r, "save");
+    const before = await postContent(s, id);
     const option = (r.ai as PostAi | null)?.versions[input.platform]?.captions[input.lang]?.options[input.index];
     if (!option || !r.versions.some((v) => v.platform === input.platform)) throw new HttpError("invalid", "That caption option isn't there any more. Reload the post.", { index: "unknown" });
     await postsRepo.setVersions(
@@ -462,6 +473,7 @@ export function useOption(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, inpu
       ),
     );
     await postsRepo.update(s, id, { status });
+    await offScheduleIfNeeded(h, r, before, status);
     await audit(s, ctx, "post.option_used", `Picked another AI caption for “${r.title}” (${registry.manifest(input.platform).name})`, { type: "post", id });
     return one(h, await found(s, id));
   });

@@ -1,6 +1,7 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import type { ContentItem, QualityCheck } from "../types";
+import { sampleReelMedia } from "./sample-video";
 
 /** 25 content items in every lifecycle state. */
 export const posts: ContentItem[] = [
@@ -10,6 +11,7 @@ export const posts: ContentItem[] = [
     productId: "p1",
     platforms: ["instagram"],
     format: "reel",
+    media: [sampleReelMedia()],
     status: "published",
     scheduledAt: "2026-04-01T20:00",
     score: 94,
@@ -160,6 +162,7 @@ export const posts: ContentItem[] = [
     productId: "p1",
     platforms: ["facebook", "instagram"],
     format: "reel",
+    media: [sampleReelMedia()],
     status: "publishing",
     scheduledAt: "2026-04-06T10:00",
     score: 95,
@@ -201,6 +204,7 @@ export const posts: ContentItem[] = [
     productId: "p3",
     platforms: ["instagram"],
     format: "reel",
+    media: [sampleReelMedia()],
     status: "review",
     scheduledAt: "2026-04-07T20:30",
     score: 89,
@@ -378,6 +382,7 @@ export const posts: ContentItem[] = [
     productId: "p9",
     platforms: ["instagram"],
     format: "reel",
+    media: [sampleReelMedia()],
     status: "scheduled",
     scheduledAt: "2026-04-13T20:00",
     score: 92,

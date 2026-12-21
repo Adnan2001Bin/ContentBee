@@ -55,6 +55,66 @@ export function autopilotDecision(
   return { auto: true, reason: "Passes your rules" };
 }
 
+/* ---------- (V1 fix round 1) a change to a post that is already on the schedule ---------- */
+
+/** What a post publishes: its platforms, format, media and each platform's words. */
+export type PostContent = {
+  platforms: PlatformId[];
+  format: ContentItem["format"];
+  /** The media ids in order. */
+  media: string[];
+  /** Each platform's captions and hashtags. */
+  words: Partial<Record<PlatformId, { captions: Record<string, string | undefined>; hashtags: string[] }>>;
+};
+
+const ON_SCHEDULE: readonly ContentItem["status"][] = ["approved", "scheduled"];
+const sameWords = (a?: PostContent["words"][PlatformId], b?: PostContent["words"][PlatformId]) => {
+  const norm = (w?: PostContent["words"][PlatformId]) => JSON.stringify([Object.entries(w?.captions ?? {}).filter(([, t]) => t?.trim()).sort(([x], [y]) => x.localeCompare(y)), w?.hashtags ?? []]);
+  return norm(a) === norm(b);
+};
+
+/** Every platform's words as one captions object, so the "always ask" topics see the words of every platform. */
+export const allWords = (c: Pick<PostContent, "words">): ContentItem["captions"] =>
+  Object.fromEntries(Object.entries(c.words).flatMap(([pid, w]) => Object.entries(w?.captions ?? {}).map(([l, t]) => [`${pid}:${l}`, t ?? ""]))) as ContentItem["captions"];
+
+/** What changed in what the post publishes (the time and the name are not part of it). */
+export function contentChange(before: PostContent, after: PostContent): { added: PlatformId[]; format: boolean; media: boolean; words: PlatformId[] } {
+  return {
+    added: after.platforms.filter((id) => !before.platforms.includes(id)),
+    format: before.format !== after.format,
+    media: before.media.join(",") !== after.media.join(","),
+    words: after.platforms.filter((id) => before.platforms.includes(id) && !sameWords(before.words[id], after.words[id])),
+  };
+}
+
+/** (V1 fix round 1, DECISIONS 2026-12-20) A saved change to a post that is already on the schedule (approved by a person
+ *  or by Autopilot) goes out only when the rules would let it go out by themselves: what was approved is what goes out.
+ *  A new platform, a new format, other media or other words are checked with autopilotDecision on every platform of
+ *  the changed post; the first that needs a person is returned (the post leaves the schedule until it is approved),
+ *  else null (it stays scheduled). Only the time or the name changed, or the post isn't on the schedule: null. */
+export function scheduledChangeNeedsApproval(
+  status: ContentItem["status"],
+  before: PostContent,
+  after: AutopilotPost & PostContent,
+  ctx: { platforms: { id: PlatformId; name: string }[]; modes: Partial<Record<PlatformId, PublishMode>>; rules: Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk"> },
+): Decision | null {
+  if (!ON_SCHEDULE.includes(status)) return null;
+  const c = contentChange(before, after);
+  if (!c.added.length && !c.format && !c.media && !c.words.length) return null;
+  // the platforms just added first: their reason is usually what the person needs to hear
+  for (const id of [...c.added, ...after.platforms.filter((x) => !c.added.includes(x))]) {
+    const pl = ctx.platforms.find((x) => x.id === id) ?? { id, name: id };
+    const d = autopilotDecision(after, pl, ctx.modes[id], ctx.rules);
+    if (!d.auto) return { auto: false, reason: d.reason };
+  }
+  return null;
+}
+
+/** The editor's sentence before a save ("before") and the toast's after it ("saved") for a change that takes an
+ *  approved or scheduled post off the schedule. */
+export const offScheduleText = (reason: string, when: "before" | "saved" = "saved") =>
+  `This change needs an approval (${reason.replace(/\.$/, "")}). ${when === "before" ? "Saving takes the post off the schedule until it's approved, so send it for approval." : "The post is off the schedule until it's approved: send it for approval."}`;
+
 /** How the coming posts would go under these rules: per post and platform, with the daily cap applied. */
 export function projectWeek(
   posts: (AutopilotPost & Pick<ContentItem, "id" | "platforms" | "scheduledAt" | "status">)[],

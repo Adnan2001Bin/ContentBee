@@ -11,6 +11,7 @@ export { posts, qualityChecks } from "./posts";
 export { photoSuggestions, products } from "./products";
 export { jobs } from "./publishing";
 export { research } from "./research";
+export { SAMPLE_REEL, SAMPLE_REEL_ID, sampleReelMedia } from "./sample-video";
 export { telegram } from "./telegram";
 export { video } from "./video";
 export { accounts, clients, members, workspace } from "./workspace";

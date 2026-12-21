@@ -2,6 +2,7 @@
    share: idea posts, the best free hour, "generate next week", campaign slot filling, studio starts and the quality
    gate for every platform of a post. No I/O and no fixtures: callers pass the workspace, products and posts. */
 import { ownVideoOf } from "./own-video";
+import type { PostContent } from "./automation";
 import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
@@ -37,7 +38,8 @@ export type PostEvent =
   | "publishOk"
   | "publishFail"
   | "hold" // the login ended (on hold until reconnect)
-  | "release"; // reconnected or retried: back on the schedule
+  | "release" // reconnected or retried: back on the schedule
+  | "offSchedule"; // (V1 fix round 1) a saved change to an approved or scheduled post that the rules send to a person
 
 /** Posts that went out (or are going out) can't change. */
 export const LOCKED_STATUSES: readonly PostStatus[] = ["publishing", "published"];
@@ -59,6 +61,7 @@ const TABLE: Record<PostEvent, Partial<Record<PostStatus, PostStatus | "same">>>
   publishFail: { publishing: "failed" },
   hold: { approved: "reconnect", scheduled: "reconnect", publishing: "reconnect", failed: "reconnect" },
   release: { reconnect: "scheduled", failed: "scheduled" },
+  offSchedule: { approved: "draft", scheduled: "draft" },
 };
 
 /** The status after an event, or null when the post can't take it from where it is. */
@@ -334,6 +337,17 @@ export const photoOf = (media?: { width?: number; height?: number }[]) => {
   const m = media?.[0];
   return m?.width && m.height ? { width: m.width, height: m.height } : null;
 };
+
+/** (V1 fix round 1) What a post publishes (platforms, format, media, each platform's words), with unsaved platform
+ *  versions read the way the editor shows them (versionFor), so an unchanged editor save compares equal. */
+export function postContentOf(p: Pick<ContentItem, "platforms" | "format" | "captions" | "versions" | "media" | "video">, manifest: (id: PlatformId) => PlatformManifest, brandTags: string[]): PostContent {
+  return {
+    platforms: [...p.platforms],
+    format: p.format,
+    media: (p.media ?? []).map((m) => m.id),
+    words: Object.fromEntries(p.platforms.map((pid) => { const v = versionFor(p, manifest(pid), brandTags); return [pid, { captions: v.captions, hashtags: v.hashtags }]; })),
+  };
+}
 
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(

@@ -35,7 +35,8 @@ import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
-import { photoOf, submitOutcome, videoInUse } from "@contentbee/shared/rules/posts";
+import { photoOf, postContentOf, submitOutcome, videoInUse } from "@contentbee/shared/rules/posts";
+import { allWords, offScheduleText, scheduledChangeNeedsApproval, type PostContent } from "@contentbee/shared/rules/automation";
 import { formatForMedia, isVideoFormat, ownVideoOf, shapeName, videoFormatChoices } from "@contentbee/shared/rules/own-video";
 import { MEDIA_RULES } from "@contentbee/shared/rules/media";
 import { sendButton } from "@/lib/approvals";
@@ -200,10 +201,23 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     ...(giveOn ? { giveaway: giveEmpty ? null : give } : {}),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["posts"] });
+  // (V1 fix round 1) A change to an approved or scheduled post that the rules send to a person (a platform on Approval,
+  // a Reel when Reels always come to you, an always-ask topic...) takes it off the schedule when saved: the editor says
+  // so before the save, with the same shared rule the server and the demo use.
+  const rules = useQuery({ queryKey: ["automation"], queryFn: api.automation.get });
+  const localContent = (): PostContent => ({ platforms: included, format, media: media.map((x) => x.id), words: Object.fromEntries(included.map((pid) => [pid, { captions: versions[pid]!.captions, hashtags: versions[pid]!.hashtags }])) });
+  const offSchedule = dirty && rules.data
+    ? scheduledChangeNeedsApproval(p.status, postContentOf(p, (id) => registry.manifest(id), ws.brand.hashtags), { ...p, ...localContent(), captions: allWords(localContent()), hasOwnVideo }, { platforms: enabled.map((x) => ({ id: x.id, name: x.name })), modes: ws.modes, rules: rules.data })
+    : null;
+  const offScheduled = (before: ContentItem["status"], item: ContentItem) => (before === "scheduled" || before === "approved") && item.status === "draft";
 
   const save = useMutation({
     mutationFn: () => api.posts.save(p.id, draft()),
-    onSuccess: () => { setDirty(false); setSavedAt(fmt.nowWall); refresh(); toast("Saved", { icon: <CloudCheck className="size-4" /> }); },
+    onSuccess: (item) => {
+      setDirty(false); setSavedAt(fmt.nowWall); refresh();
+      if (offScheduled(p.status, item)) toast("Saved, off the schedule", { description: offScheduleText(offSchedule?.reason ?? "your rules ask for one"), icon: <ShieldAlert className="size-4" /> });
+      else toast("Saved", { icon: <CloudCheck className="size-4" /> });
+    },
     onError: (e) => toast.error(e.message),
   });
   const send = useMutation({
@@ -216,7 +230,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       if (out.scheduled) toast(out.title, { description: out.description, icon: <CalendarCheck className="size-4" />, action: { label: "See calendar", onClick: () => router.push("/app/calendar") } });
       else toast(out.title, { description: out.description, icon: <Send className="size-4" />, action: { label: "See approvals", onClick: () => router.push("/app/approvals") } });
     },
-    onError: (e) => { toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
+    // a refused submit still saved the draft (and may have taken it off the schedule): the page shows its new state
+    onError: (e) => { refresh(); toast.error(e.message); gateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); },
   });
   // The caption, language and platform are fixed when the chip is pressed: the answer goes back there even if the
   // person switches tabs meanwhile, and the caption is locked like while the AI writes (bug fix after the A2 browser test).
@@ -374,6 +389,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
       {!locked && sendBtn.scheduled && <Alert tone="ok" icon={<CalendarCheck />}>Scheduled: it goes out {inSentence(fmt.when(p.scheduledAt))}. Change it and send it for approval again if needed.</Alert>}
+      {!locked && offSchedule && <Alert tone="warn" icon={<ShieldAlert />}>{offScheduleText(offSchedule.reason, "before")}</Alert>}
       {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
       {!locked && giveOn && savedGiveProblem && (
         <Alert tone="warn" icon={<Gift />} action={<Button size="sm" variant="ghost" onClick={() => { giveRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); giveRef.current?.querySelector("input")?.focus(); }}>Add giveaway details</Button>}>
@@ -433,7 +449,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {!onPlatform && (
         <Alert tone="brand" icon={<Plus />} action={<Button size="sm" variant="ink" onClick={() => toggleIncluded(plat)} disabled={locked}>Add {m.name}</Button>}>
-          This post isn&apos;t on {m.name} yet. Add it and the AI keeps a {m.name} version with its own limits.
+          This post isn&apos;t on {m.name} yet. Add it and the AI keeps a version for {m.name} with its own limits.
         </Alert>
       )}
 
@@ -488,7 +504,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI rewrites</Badge>}
             {writing && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI writes</Badge>}
             <span id="cap-count" className={cn("absolute right-3 bottom-3 text-xs tabular-nums", len > max ? "font-semibold text-danger-ink" : len > max * 0.9 ? "text-warn-ink" : "text-muted-foreground")}>
-              {fmt.number(len)} / {fmt.number(max)}<span className="sr-only"> characters for {m.name}, hashtags included</span>
+              {/* (V1 fix round 1) the count includes the hashtags: an empty caption with two hashtags read as "33 characters" */}
+              {cap.trim() ? <>{fmt.number(len)} / {fmt.number(max)}{v.hashtags.length > 0 && " with hashtags"}<span className="sr-only"> characters for {m.name}{v.hashtags.length > 0 ? ", hashtags included" : ""}</span></> : <>No caption yet{v.hashtags.length > 0 && <> · {fmt.number(len)} / {fmt.number(max)} with hashtags</>}</>}
             </span>
           </div>
           <div>
