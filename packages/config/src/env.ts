@@ -116,6 +116,20 @@ const EnvSchema = z.object({
   VIDEO_RENDER_PRICE_USD: z.coerce.number().min(0).max(10).default(0),
   VIDEO_CPU_PRICE_USD_PER_HOUR: z.coerce.number().min(0).max(100).default(0.05),
 
+  /** (X1, owner decision 2026-12-21) How workspaces publish when their own setting is empty: `api` (the official
+   *  Meta Graph API: the plug-ins' adapters) or `browser` (the ContentBee extension in the customer's own browser; the
+   *  launch route). A workspace's setting (Settings → Accounts) wins. */
+  PUBLISH_ROUTE_DEFAULT: z.enum(["api", "browser"]).default("api"),
+  /** (X1) The kill switch: off = no job goes to any browser (posts wait, then fail with the reason). */
+  BROWSER_ROUTE_ENABLED: z.enum(["true", "false", "on", "off", "1", "0"]).default("true"),
+  /** (X1) Browser posts per account per 24 hours (human pace; the extension keeps the same cap). */
+  BROWSER_DAILY_CAP: z.coerce.number().int().min(1).max(50).default(3),
+  /** (X1) How long a due post waits for a browser to come online before it fails ("Open Chrome or Brave…"). */
+  BROWSER_GRACE_MINUTES: z.coerce.number().int().min(1).max(7 * 24 * 60).default(120),
+  /** (X1) The oldest extension version the server talks to; older ones are told to update. */
+  EXTENSION_MIN_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).default("1.0.0"),
+  /** (X1) A browser's device token is replaced after this many days (on its next connection). */
+  BROWSER_TOKEN_ROTATE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -157,6 +171,17 @@ export type Config = {
   ai: AiConfig;
   /** (V1) VIDEO_MAKER_ENABLED: the video maker is on (default off: no video studio, routes, buttons or render jobs). */
   videoMaker: boolean;
+  /** (X1) The browser route (the ContentBee extension). */
+  browser: BrowserRouteConfig;
+};
+
+export type BrowserRouteConfig = {
+  defaultRoute: "api" | "browser";
+  enabled: boolean;
+  dailyCap: number;
+  graceMs: number;
+  minExtensionVersion: string;
+  rotateMs: number;
 };
 
 export type AiConfig = {
@@ -308,6 +333,14 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
     videoMaker,
+    browser: {
+      defaultRoute: e.PUBLISH_ROUTE_DEFAULT,
+      enabled: ["true", "on", "1"].includes(e.BROWSER_ROUTE_ENABLED),
+      dailyCap: e.BROWSER_DAILY_CAP,
+      graceMs: e.BROWSER_GRACE_MINUTES * 60_000,
+      minExtensionVersion: e.EXTENSION_MIN_VERSION,
+      rotateMs: e.BROWSER_TOKEN_ROTATE_DAYS * 864e5,
+    },
     telegram: e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_BOT_USERNAME && e.TELEGRAM_WEBHOOK_SECRET ? { token: e.TELEGRAM_BOT_TOKEN, username: e.TELEGRAM_BOT_USERNAME.replace(/^@/, ""), webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : null,
     ai,
   };

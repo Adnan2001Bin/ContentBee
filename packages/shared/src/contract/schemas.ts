@@ -821,7 +821,70 @@ export const SocialAccountSchema = z.object({
   health: AccountHealthSchema,
   tokenExpiresAt: WallTimeSchema,
   lastPostAt: WallTimeSchema.nullable(),
+  /** (X1) oauth = the official login; browser = linked from the ContentBee extension's account list (no token). */
+  link: z.enum(["oauth", "browser"]).optional(),
+  avatarUrl: z.string().nullable().optional(),
 });
+
+/* ---------- (X1) the browser route ---------- */
+export const PublishRouteSchema = z.enum(["api", "browser"]);
+export const BrowserDeviceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  browser: z.string(),
+  extVersion: z.string(),
+  online: z.boolean(),
+  outdated: z.boolean(),
+  lastSeenAt: WallTimeSchema.nullable(),
+  pairedAt: WallTimeSchema,
+  loggedIn: z.record(z.string(), z.boolean()),
+  accountsAt: WallTimeSchema.nullable(),
+});
+export const BrowserCandidateSchema = z.object({
+  platform: PlatformIdSchema,
+  id: z.string(),
+  name: z.string(),
+  handle: z.string(),
+  avatarUrl: z.string().nullable(),
+  deviceIds: z.array(z.string()),
+  linked: z.boolean(),
+});
+export const BrowserHealthSchema = z.object({
+  platform: PlatformIdSchema,
+  accountId: z.string().nullable(),
+  state: z.enum(["ok", "noBrowser", "notFound", "paused", "off", "loggedOut", "noAccount"]),
+});
+export const BrowserJobSummarySchema = z.object({
+  id: z.string(),
+  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping"]),
+  platform: z.string().nullable(),
+  state: z.string(),
+  errorCode: z.string().nullable(),
+  at: WallTimeSchema,
+});
+export const BrowserStatusSchema = z.object({
+  route: PublishRouteSchema,
+  /** The workspace's own setting (null = the server's default). */
+  setting: PublishRouteSchema.nullable(),
+  defaultRoute: PublishRouteSchema,
+  /** When the risk notice was accepted (needed before the browser route can be chosen or a browser paired). */
+  ackAt: WallTimeSchema.nullable(),
+  paused: z.boolean(),
+  /** ContentBee's kill switch (BROWSER_ROUTE_ENABLED off). */
+  switchedOff: z.boolean(),
+  minVersion: z.string(),
+  dailyCap: z.number().int(),
+  platforms: z.array(PlatformIdSchema),
+  devices: z.array(BrowserDeviceSchema),
+  candidates: z.array(BrowserCandidateSchema),
+  health: z.array(BrowserHealthSchema),
+  jobs: z.array(BrowserJobSummarySchema),
+});
+export const SetRouteInputSchema = z.object({ route: PublishRouteSchema.nullable(), understood: z.boolean().optional() }).strict();
+export const PairCodeOutSchema = z.object({ code: z.string(), expiresAt: WallTimeSchema });
+export const PauseBrowserInputSchema = z.object({ paused: z.boolean() }).strict();
+export const ScanOutSchema = z.object({ started: z.number().int() });
+export const LinkBrowserAccountInputSchema = z.object({ platform: PlatformIdSchema, externalId: z.string().min(1).max(100) }).strict();
 export const ConnectInputSchema = z.object({ platform: PlatformIdSchema }).strict();
 export const ConnectOutSchema = z.object({ redirectUrl: z.string(), state: z.string() });
 export const CompleteConnectInputSchema = z.object({ platform: PlatformIdSchema, state: z.string().min(8).max(300), code: z.string().min(1).max(2000) }).strict();
@@ -969,3 +1032,8 @@ export const WebsiteSuggestionSchema = z.object({
   categories: z.array(z.string()),
 });
 export const ReadWebsiteInputSchema = z.object({ url: z.string().trim().min(3).max(500) }).strict();
+
+/* (X1) types for the browser route's routes */
+export type BrowserStatus = z.infer<typeof BrowserStatusSchema>;
+export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;
+export type BrowserCandidate = z.infer<typeof BrowserCandidateSchema>;

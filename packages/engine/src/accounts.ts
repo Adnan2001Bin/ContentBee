@@ -107,9 +107,8 @@ export async function addAccount(e: Engine, h: Here, input: { platform: Platform
 export async function disconnectAccount(e: Engine, h: Here, id: string, out: Outbox) {
   const acc = await accountsRepo.get(h.s, id);
   if (!acc) throw new EngineError("not_found", "That account is already disconnected.");
-  await e.adapters
-    .get(acc.platform)
-    .disconnect(await connectedWithSecret(e, h.s, acc, h.now))
+  // (X1) an account linked through the browser has no token to revoke
+  await (acc.link === "browser" ? Promise.resolve() : e.adapters.get(acc.platform).disconnect(await connectedWithSecret(e, h.s, acc, h.now)))
     .catch((err) => e.log.warn({ err, platform: acc.platform }, "revoke at the platform failed"));
   await accountsRepo.disconnect(h.s, id, h.now);
   await holdQueued(e, h, acc.platform, out);

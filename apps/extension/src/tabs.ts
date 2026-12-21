@@ -1,0 +1,223 @@
+/* Runs one job in the browser (service worker side): downloads its media from ContentBee's API with the device token,
+   opens a minimised window (or a background tab) on the platform's own page, injects the driver runner, runs the
+   driver step by step (each step may open the next page of the same platform), then closes what it opened. */
+import { BROWSER_PLATFORMS, isPlatformUrl, PACE, type AccountsData, type BrowserPlatform, type Job } from "@contentbee/shared/rules/browser-protocol";
+import type { StepResult } from "./drivers/common";
+import { accountsStep, firstStep, MAX_STEPS, type Step } from "./drivers/plan";
+import type { ExecuteCtx, Outcome } from "./lib/queue";
+import { K, type DevSettings, type KV } from "./lib/store";
+import { CHUNK_BYTES, type PortIn, type PortOut } from "./runner/port";
+
+/** Ports from driver runners, waited for per tab. background.ts wires chrome.runtime.onConnect to `portArrived`. */
+const portWaiters = new Map<number, (port: chrome.runtime.Port) => void>();
+export function portArrived(port: chrome.runtime.Port) {
+  const tabId = port.sender?.tab?.id;
+  if (port.name !== "cb-driver" || tabId === undefined) return;
+  const w = portWaiters.get(tabId);
+  if (w) {
+    portWaiters.delete(tabId);
+    w(port);
+  } else port.disconnect();
+}
+
+type Media = { name: string; mime: string; bytes: Uint8Array };
+type Fail = Extract<Outcome, { ok: false }>;
+class StepFailed extends Error {
+  constructor(readonly fail: Fail) {
+    super(fail.message);
+  }
+}
+
+export type ExecutorDeps = { kv: KV; apiOrigin: string };
+
+export function createExecutor(d: ExecutorDeps) {
+  return async function execute(job: Job, ctx: ExecuteCtx): Promise<Outcome> {
+    const b = job.body;
+    const dev = __DEV__ ? ((await d.kv.get<DevSettings>(K.dev)) ?? {}) : {};
+    const pace = dev.fastPace ? { min: 20, max: 60 } : { min: PACE.actionMinMs, max: PACE.actionMaxMs };
+    const scale = dev.fastPace ? 0.25 : 1;
+    let submitted = false;
+    const flags = { submitted: () => submitted, markSubmitted: () => ((submitted = true), ctx.submitted()) };
+
+    if (b.kind === "ping") return { ok: true, data: { at: new Date().toISOString() } };
+
+    let media: Media[] = [];
+    if (b.kind === "publish" && b.mode === "post" && b.media.length) {
+      ctx.progress("download_media");
+      try {
+        media = await download(d, b.media, ctx.signal);
+      } catch {
+        return { ok: false, code: "upload_failed", message: "The photos or video couldn't be downloaded from ContentBee. Nothing was posted.", stage: "before_submit" };
+      }
+    }
+
+    const tab = await openTab(dev.windowMode ?? "window");
+    const stop = () => void tab.close();
+    ctx.signal.addEventListener("abort", stop, { once: true });
+    try {
+      if (b.kind === "listAccounts") {
+        const merged: AccountsData = { accounts: [], loggedIn: {} };
+        let lastFail: Fail | null = null;
+        for (const p of b.platforms) {
+          try {
+            const r = await runStep(tab, accountsStep(p), b, [], { pace, scale }, flags, ctx);
+            if (!("done" in r)) throw new StepFailed({ ok: false, code: "ui_changed", message: "The accounts page looked different.", stage: "before_submit" });
+            const got = r.done as AccountsData;
+            merged.accounts.push(...got.accounts);
+            merged.loggedIn[p] = true;
+          } catch (err) {
+            if (!(err instanceof StepFailed)) throw err;
+            merged.loggedIn[p] = false;
+            if (err.fail.code !== "not_logged_in") lastFail = err.fail;
+          }
+        }
+        if (!merged.accounts.length && lastFail) return lastFail;
+        return { ok: true, data: merged };
+      }
+
+      let step: Step = firstStep(b);
+      for (let i = 0; i < MAX_STEPS; i++) {
+        if (!isPlatformUrl(step.url, step.platform)) return { ok: false, code: "ui_changed", message: "A driver asked to open a page outside the platform, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
+        const r = await runStep(tab, step, b, media, { pace, scale }, flags, ctx);
+        if ("done" in r) return { ok: true, data: r.done };
+        step = { platform: step.platform, url: r.next.url, action: r.next.action, data: r.next.data };
+      }
+      return { ok: false, code: "ui_changed", message: "The page needed too many steps, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
+    } catch (err) {
+      if (err instanceof StepFailed) return err.fail;
+      if (ctx.signal.aborted) return { ok: false, code: "cancelled", message: "Stopped.", stage: submitted ? "after_submit" : "before_submit" };
+      return { ok: false, code: "ui_changed", message: "The page couldn't be opened or read, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
+    } finally {
+      ctx.signal.removeEventListener("abort", stop);
+      await tab.close();
+    }
+  };
+}
+
+async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "publish" }>["media"], signal: AbortSignal): Promise<Media[]> {
+  const token = await d.kv.get<string>(K.token);
+  const out: Media[] = [];
+  for (const m of refs) {
+    const res = await fetch(`${d.apiOrigin}/v1/extension/media/${encodeURIComponent(m.token)}`, { headers: { authorization: `Bearer ${token ?? ""}` }, signal, credentials: "omit", cache: "no-store" });
+    if (!res.ok) throw new Error(`media ${res.status}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length) throw new Error("empty media");
+    out.push({ name: m.name || (m.kind === "video" ? "video.mp4" : "photo.jpg"), mime: m.mime, bytes });
+  }
+  return out;
+}
+
+type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void> };
+
+/** A minimised, unfocused window (so the person's own tabs aren't disturbed), or a background tab. */
+async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
+  let tabId: number;
+  let windowId: number | null = null;
+  if (mode === "window") {
+    try {
+      const w = await chrome.windows.create({ url: "about:blank", focused: false, state: "minimized" });
+      windowId = w?.id ?? null;
+      tabId = w?.tabs?.[0]?.id ?? -1;
+    } catch {
+      tabId = -1;
+    }
+    if (tabId < 0) mode = "tab";
+  }
+  if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
+  let closed = false;
+  return {
+    id: () => tabId,
+    navigate: (url) => navigate(tabId, url),
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      if (windowId !== null) await chrome.windows.remove(windowId).catch(() => {});
+      else await chrome.tabs.remove(tabId).catch(() => {});
+    },
+  };
+}
+
+function navigate(tabId: number, url: string, timeoutMs = 60_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let started = false;
+    const timer = setTimeout(() => done(new Error("page load timeout")), timeoutMs);
+    const listener = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
+      if (id !== tabId) return;
+      if (info.status === "loading" || info.url) started = true;
+      if (info.status === "complete" && started) done();
+    };
+    const gone = (id: number) => id === tabId && done(new Error("tab closed"));
+    function done(err?: Error) {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      chrome.tabs.onRemoved.removeListener(gone);
+      if (err) reject(err);
+      else resolve();
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.onRemoved.addListener(gone);
+    chrome.tabs.update(tabId, { url }).catch((e: Error) => done(e));
+  });
+}
+
+async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media[], opts: { pace: { min: number; max: number }; scale: number }, flags: { submitted(): boolean; markSubmitted(): void }, ctx: ExecuteCtx): Promise<StepResult> {
+  const fail = (code: Fail["code"], message: string) => new StepFailed({ ok: false, code, message, stage: flags.submitted() ? "after_submit" : "before_submit" });
+  if (!(BROWSER_PLATFORMS as readonly string[]).includes(step.platform)) throw fail("internal", "Unknown platform.");
+  try {
+    await tab.navigate(step.url);
+  } catch {
+    throw fail("ui_changed", "The page didn't open, so the browser stopped.");
+  }
+  ctx.progress(`open_${step.action}`);
+  const tabId = tab.id();
+  const port = await new Promise<chrome.runtime.Port>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      portWaiters.delete(tabId);
+      reject(fail("ui_changed", "The page didn't let the extension in, so it stopped."));
+    }, 20_000);
+    portWaiters.set(tabId, (p) => {
+      clearTimeout(timer);
+      resolve(p);
+    });
+    chrome.scripting.executeScript({ target: { tabId }, files: ["driver.js"] }).catch(() => {
+      clearTimeout(timer);
+      portWaiters.delete(tabId);
+      reject(fail("ui_changed", "The page didn't let the extension in, so it stopped."));
+    });
+  });
+
+  const chunksOf = (m: Media) => Math.max(1, Math.ceil(m.bytes.length / CHUNK_BYTES));
+  return new Promise<StepResult>((resolve, reject) => {
+    let settled = false;
+    const end = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      port.disconnect();
+      fn();
+    };
+    port.onDisconnect.addListener(() => end(() => reject(fail("ui_changed", "The page changed while the extension worked, so it stopped."))));
+    ctx.signal.addEventListener("abort", () => end(() => reject(fail("cancelled", "Stopped."))), { once: true });
+    port.onMessage.addListener((m: PortOut) => {
+      if (m.t === "ready") {
+        const run: PortIn = { t: "run", platform: step.platform, action: step.action, body, data: step.data, pace: opts.pace, scale: opts.scale, submitted: flags.submitted(), media: media.map((x) => ({ name: x.name, mime: x.mime, chunks: chunksOf(x) })) };
+        port.postMessage(run);
+      } else if (m.t === "progress") ctx.progress(m.step);
+      else if (m.t === "submitted") flags.markSubmitted();
+      else if (m.t === "chunk") {
+        const file = media[m.m];
+        if (!file || m.c < 0 || m.c >= chunksOf(file)) return;
+        const msg: PortIn = { t: "chunk", m: m.m, c: m.c, b64: toBase64(file.bytes.subarray(m.c * CHUNK_BYTES, (m.c + 1) * CHUNK_BYTES)) };
+        port.postMessage(msg);
+      } else if (m.t === "step") end(() => resolve(m.result));
+      else if (m.t === "fail") end(() => reject(new StepFailed({ ok: false, code: m.code, message: m.message, stage: m.stage === "after_submit" || flags.submitted() ? "after_submit" : "before_submit" })));
+    });
+  });
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export type { BrowserPlatform };

@@ -33,6 +33,8 @@ import { connectedWithSecret } from "./connected";
 import { here, sleep, SimulatedCrash, type Engine, type Here, type Notice, type Notifier } from "./deps";
 import type { PublishRef } from "./queue";
 import { rateKeys } from "./rate";
+import { browserAdapter, routeFor } from "./browser";
+import { BROWSER_METRIC_WINDOWS, BROWSER_WAIT_POLL_MS, CAP_CODE, isWaitCode } from "@contentbee/shared/rules/browser-route";
 
 type JobRow = publishingRepo.JobRow;
 type Checkpoint = publishingRepo.Checkpoint;
@@ -263,7 +265,7 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
   const ws = ref.workspaceId;
 
   /* --- claim (§4.1) --- */
-  let start: { job: JobRow; post: Post; account: accountsRepo.AccountView; tz: string; languages: Here["languages"] } | "skip" | "held";
+  let start: { job: JobRow; post: Post; account: accountsRepo.AccountView; tz: string; languages: Here["languages"]; route: "api" | "browser" } | "skip" | "held";
   try {
     start = await withWorkspace(e.db, ws, async (s) => {
       const h = await here(s, e);
@@ -285,7 +287,7 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
       if (!row) return "skip" as const;
       await publishingRepo.update(s, job.id, { note: STEP_NOTES[0] });
       out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "publishing", step: 0 });
-      return { job: { ...row, note: STEP_NOTES[0] }, post, account, tz: h.tz, languages: h.languages };
+      return { job: { ...row, note: STEP_NOTES[0] }, post, account, tz: h.tz, languages: h.languages, route: await routeFor(e, s, job.platform) };
     });
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
@@ -304,10 +306,11 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
   if (start === "skip") return "skipped";
   if (start === "held") return "held";
 
-  const { post, account } = start;
+  const { post, account, route } = start;
   let job = start.job;
-  const c: Checkpoint = { ...cp(job) };
-  const adapter = e.adapters.get(job.platform);
+  const c: Checkpoint = { ...cp(job), route };
+  // (X1) The browser route sends the post to the customer's own browser (the ContentBee extension) instead of the API.
+  const adapter = route === "browser" ? browserAdapter(e, ws, job.platform, account.id) : e.adapters.get(job.platform);
   const key = job.idempotencyKey;
 
   // The lease is kept alive while a step waits on the platform.
@@ -391,11 +394,13 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
     /* 5 · Publish */
     const ctx = { prepared, ...(c.upload ? { upload: c.upload as UploadRef } : {}) };
     let result: PublishResult | null = null;
+    let fromCheck = false;
     if (job.externalId) {
       result = { ok: true, publishId: job.externalId, url: job.externalUrl ?? "", idempotent: true };
     } else if (c.publishCalledAt && adapter.findExisting) {
       // We called publish before and don't know what happened: look first (jobs.md §4.3).
       result = await adapter.findExisting(pp, acct, key, { ...ctx, calledAt: c.publishCalledAt });
+      fromCheck = !!result && !result.ok;
     }
     if (!result) {
       c.publishCalledAt = now().toISOString();
@@ -408,8 +413,16 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
       }
       e.crashAt("afterPublishCall");
     }
+    // (X1) No browser can take it now (offline, paused, switched off) or the account's daily cap: wait without a try.
+    if (!result.ok && (isWaitCode(result.code) || result.code === CAP_CODE)) {
+      if (!fromCheck) delete c.publishCalledAt; // nothing went to a browser (a pending check keeps its mark)
+      return await browserWait(e, job, c, result.code!, result.reason);
+    }
     if (!result.ok) {
-      delete c.publishCalledAt; // the platform said no: nothing was posted
+      // A check that couldn't finish keeps the mark: the next try looks again before it ever posts.
+      // the platform said no: nothing was posted. An unknown outcome (the browser stopped after pressing Post) keeps
+      // the mark so the next try looks before it posts.
+      if (!fromCheck && errorClassOf(result) !== "unknown") delete c.publishCalledAt;
       if (result.code === "upload_expired") delete c.upload;
       return await failRun(e, job, c, errorClassOf(result), result.reason, result.code ?? null, 4, result.retryAfterMs ?? 0);
     }
@@ -449,7 +462,8 @@ async function finish(e: Engine, job: JobRow, c: Checkpoint): Promise<RunResult>
   });
   await flush(e, ws, out);
   if (!ok) return "skipped";
-  for (const w of METRIC_WINDOWS) await e.queue.metrics({ workspaceId: ws, jobId: job.id, window: w.window }, w.afterMs);
+  // (X1) A browser post's page is read once a day for a week; the API route keeps its 1 h / 24 h / 7 d windows.
+  for (const w of c.route === "browser" ? BROWSER_METRIC_WINDOWS : METRIC_WINDOWS) await e.queue.metrics({ workspaceId: ws, jobId: job.id, window: w.window }, w.afterMs);
   e.log.info({ jobId: job.id, platform: job.platform }, "published");
   return "published";
 }
@@ -518,6 +532,22 @@ async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorC
   });
   await flush(e, ws, out);
   return result;
+}
+
+/** (X1) A browser-route job no browser can take now: it waits (no try used) and looks again every minute (a browser
+ *  coming online wakes it at once). Past the grace window it fails with the code's sentence (and the usual failed
+ *  notice, so Telegram tells the owner). The daily cap waits for room and never fails. */
+async function browserWait(e: Engine, job: JobRow, c: Checkpoint, code: string, reason: string): Promise<RunResult> {
+  const now = e.clock.now();
+  const since = c.browserWaitSince ? new Date(c.browserWaitSince) : now;
+  const grace = e.browser?.config.graceMs ?? 2 * 3600_000;
+  if (code !== CAP_CODE && now.getTime() - since.getTime() >= grace) {
+    delete c.browserWaitSince;
+    return failRun(e, job, c, "permanent", reason, code, 4);
+  }
+  const next: Checkpoint = { ...c, browserWaitSince: since.toISOString() };
+  const note = code === CAP_CODE ? reason : `${reason.split(".")[0]}. Waiting for your browser`;
+  return waitRun(e, job, next, code === CAP_CODE ? 30 * 60_000 : BROWSER_WAIT_POLL_MS, note);
 }
 
 /** Puts a claimed job back in the queue for later without using a try (rate gate, the platform's own allowance). */

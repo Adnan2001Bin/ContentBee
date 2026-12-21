@@ -1,0 +1,132 @@
+/* What every driver uses inside the platform's page (the content script): waiting with step timeouts, finding
+   elements by role/aria-label/text, typing into rich editors, attaching files, clicking like a person, and stopping
+   with a clear error code. A driver never guesses: when what it expects isn't there in time it throws `ui_changed`. */
+import type { ErrorCode } from "@contentbee/shared/rules/browser-protocol";
+
+export type Stage = "before_submit" | "after_submit";
+
+export class DriverError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+    readonly stage: Stage = "before_submit",
+  ) {
+    super(message);
+    this.name = "DriverError";
+  }
+}
+
+/** A driver step either finishes the job or asks the runner to open another page of the same platform next. */
+export type StepResult = { done: unknown } | { next: { url: string; action: string; data?: unknown } };
+
+export type DriverCtx = {
+  /** A short random wait between actions (human pacing). */
+  pace(): Promise<void>;
+  progress(step: string): void;
+  /** Must be called right before the button that makes the post public is pressed. */
+  submitted(): void;
+  isSubmitted(): boolean;
+  /** The job's media as Files (downloaded by the service worker, passed in chunks). */
+  files(): Promise<File[]>;
+  /** Shorter step timeouts in tests. */
+  scale: number;
+};
+
+export type Matcher = { selector: string; text?: RegExp; aria?: RegExp };
+
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+export function visible(el: Element): boolean {
+  const h = el as HTMLElement;
+  if (h.hidden || h.closest("[hidden],[aria-hidden='true']")) return false;
+  const style = getComputedStyle(h);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+/** All visible elements matching the selector and (when given) whose aria-label or own text matches. */
+export function findAll(m: Matcher, root: ParentNode = document): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(m.selector)].filter((el) => {
+    if (!visible(el)) return false;
+    if (!m.text && !m.aria) return true;
+    const aria = clean(el.getAttribute("aria-label"));
+    const text = clean(el.textContent);
+    return (m.aria && aria && m.aria.test(aria)) || (m.text && text && m.text.test(text)) || false;
+  });
+}
+export const find = (m: Matcher, root: ParentNode = document): HTMLElement | null => findAll(m, root)[0] ?? null;
+
+/** Polls `get` until it returns something, or throws `ui_changed` naming what wasn't found. */
+export async function waitFor<T>(get: () => T | null | undefined | false, what: string, ms: number, ctx: Pick<DriverCtx, "scale" | "isSubmitted">): Promise<T> {
+  const until = Date.now() + Math.max(1_000, ms * ctx.scale);
+  for (;;) {
+    const v = get();
+    if (v) return v;
+    if (Date.now() > until) throw new DriverError("ui_changed", `The page didn't show ${what} as expected, so nothing more was done.`, ctx.isSubmitted() ? "after_submit" : "before_submit");
+    await sleep(150);
+  }
+}
+
+/** A click the way a person's click arrives (pointer, mouse, click). */
+export function click(el: HTMLElement) {
+  el.scrollIntoView?.({ block: "center" });
+  const opts = { bubbles: true, cancelable: true, view: window };
+  el.dispatchEvent(new PointerEvent("pointerdown", opts));
+  el.dispatchEvent(new MouseEvent("mousedown", opts));
+  el.dispatchEvent(new PointerEvent("pointerup", opts));
+  el.dispatchEvent(new MouseEvent("mouseup", opts));
+  el.click();
+}
+
+export const isEnabled = (el: HTMLElement) => el.getAttribute("aria-disabled") !== "true" && !(el as HTMLButtonElement).disabled;
+
+/** Types text into a rich editor (contenteditable): the browser's own insertText first (rich editors listen to it),
+ *  then a paste event; the text must show in the box afterwards. */
+export async function typeInto(box: HTMLElement, text: string, ctx: DriverCtx): Promise<void> {
+  box.focus();
+  await ctx.pace();
+  const lines = text.split("\n");
+  lines.forEach((line, i) => {
+    if (i > 0) document.execCommand("insertParagraph");
+    if (line) document.execCommand("insertText", false, line);
+  });
+  if (!textShows(box, text)) {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    await sleep(200);
+  }
+  if (!textShows(box, text)) throw new DriverError("ui_changed", "The text box didn't take the caption, so nothing was posted.");
+}
+
+export function prefixOf(text: string, n = 40): string {
+  return clean(text.split("\n").find((l) => l.trim()) ?? "").slice(0, n);
+}
+export function textShows(el: Element, text: string): boolean {
+  const want = prefixOf(text, 30);
+  return !want || clean((el as HTMLElement).innerText ?? el.textContent).includes(want);
+}
+
+/** Attaches files to a file input the way a person's pick does. */
+export function setFiles(input: HTMLInputElement, files: File[]) {
+  const dt = new DataTransfer();
+  for (const f of files) dt.items.add(f);
+  input.files = dt.files;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** The page's UI language ("en" from "en-GB"). */
+export const uiLang = () => (document.documentElement.lang || "").toLowerCase().split("-")[0];
+
+/** The page text, read only to look for known states (never sent anywhere). */
+export const pageText = () => clean(document.body?.innerText ?? "");
+
+export const absUrl = (href: string) => {
+  try {
+    return new URL(href, location.href).href;
+  } catch {
+    return "";
+  }
+};

@@ -109,6 +109,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @contentbee/web exec playwright install --with-deps chromium
       - run: pnpm e2e
+      # (X1) the extension's drivers against local fake Facebook/Instagram pages (headless Chromium, unpacked build)
+      - run: pnpm --filter @contentbee/extension test:drivers
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

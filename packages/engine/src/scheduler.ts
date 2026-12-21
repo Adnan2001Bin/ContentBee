@@ -6,6 +6,8 @@ import { accountsRepo, automationRepo, notificationsRepo, postsRepo, publishingR
 import { registry } from "@contentbee/shared/platforms/registry";
 import { accountCanPost, TOKEN_WARN_DAYS } from "@contentbee/shared/rules/publishing";
 import { connectedWithSecret } from "./connected";
+import { browserAdapter } from "./browser";
+import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { here, type Engine } from "./deps";
 import { approvedBy, flush, holdQueued, outbox, releaseOnHold, startPost, type StartResult } from "./publish";
 import type { MetricsRef } from "./queue";
@@ -130,17 +132,28 @@ export async function tokenHealth(e: Engine): Promise<{ refreshed: number; ended
 /** One metric window of a published job, then the analytics rebuild (B10). The 24-hour window also fills the queue
  *  page's "first results" line. */
 export async function collectMetrics(e: Engine, ref: MetricsRef): Promise<boolean> {
-  return withWorkspace(e.db, ref.workspaceId, async (s) => {
+  // (X1) The numbers are read outside the write transaction: a browser read can take a few minutes.
+  const got = await withWorkspace(e.db, ref.workspaceId, async (s) => {
     const h = await here(s, e);
     const job = await publishingRepo.get(s, ref.jobId);
-    if (!job || job.state !== "published" || !job.externalId) return false;
+    if (!job || job.state !== "published" || !job.externalId) return null;
     const acc = job.socialAccountId ? await accountsRepo.get(s, job.socialAccountId) : null;
-    const m = await e.adapters.get(job.platform).metrics(job.externalId, acc ? await connectedWithSecret(e, s, acc, h.now) : undefined);
-    const added = await publishingRepo.addMetrics(s, { jobId: job.id, window: ref.window, takenAt: h.now, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: 0, raw: m });
+    return { job, conn: acc ? await connectedWithSecret(e, s, acc, h.now) : undefined };
+  });
+  if (!got) return false;
+  const { job } = got;
+  // (X1) A post made through the browser is read from its page in the browser (source "browser"): fewer numbers than
+  // the platform's insights, stored as shown.
+  const browser = (job.checkpoint as publishingRepo.Checkpoint | null)?.route === "browser" && !!e.browser;
+  const adapter = browser ? browserAdapter(e, ref.workspaceId, job.platform, job.socialAccountId) : e.adapters.get(job.platform);
+  const m = await adapter.metrics(job.externalId!, got.conn);
+  return withWorkspace(e.db, ref.workspaceId, async (s) => {
+    const h = await here(s, e);
+    const added = await publishingRepo.addMetrics(s, { jobId: job.id, window: ref.window, takenAt: h.now, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: 0, raw: m, source: browser ? "browser" : "api" });
     if (added && ref.window === "24h") {
       const w = await workspacesRepo.getCurrent(s);
       const n = new Intl.NumberFormat(w?.locale || "en");
-      await publishingRepo.update(s, job.id, { firstResults: `${n.format(m.reach)} reach · ${n.format(m.likes)} likes` });
+      await publishingRepo.update(s, job.id, { firstResults: `${n.format(m.reach)} reach · ${n.format(m.likes)} likes${browser ? ` (${browserTexts(w?.defaultLanguage).fromPage})` : ""}` });
     }
     // (B10) Rollups, best time and insights follow every new number (cheap at this size; jobs.md §6).
     if (added) await rebuildIn(s, h.now);

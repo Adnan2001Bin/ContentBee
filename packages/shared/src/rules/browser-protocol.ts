@@ -1,0 +1,289 @@
+/* (X1, owner decision 2026-12-21) The browser route's wire protocol: what ContentBee's server and the ContentBee
+   browser extension (Manifest V3) say to each other over the WebSocket. Pure, versioned, zod-checked on both ends.
+
+   Safety rules that live here (both sides import them):
+   - Only four job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`). The server never sends code, and the
+     only absolute URLs it may send are on the platforms' own sites (PLATFORM_HOSTS). Media comes as a token the
+     extension turns into a URL on its own configured API origin.
+   - The extension sends back only ids/URLs of posts, numbers, account names/ids/avatar URLs and an error code with a
+     short message. Never cookies, passwords, screenshots or page content (the result schemas are strict and short).
+   - `PROTOCOL_VERSION` is checked in the handshake; an extension older than the server's minimum is told to update. */
+import { z } from "zod";
+
+export const PROTOCOL_VERSION = 1;
+
+/** Browser-route platforms: the plug-ins that have browser drivers. The ids are registry ids; nothing else hard-codes
+ *  a platform name (the drivers live in the extension's per-platform folders). */
+export const BROWSER_PLATFORMS = ["facebook", "instagram"] as const;
+export type BrowserPlatform = (typeof BROWSER_PLATFORMS)[number];
+
+/** The only hosts a job may point the extension at (and the extension's host permissions, with the API origin). */
+export const PLATFORM_HOSTS: Record<BrowserPlatform, readonly string[]> = {
+  facebook: ["www.facebook.com", "facebook.com", "m.facebook.com", "business.facebook.com", "web.facebook.com"],
+  instagram: ["www.instagram.com", "instagram.com"],
+};
+/** Image CDNs an avatar URL may come from (shown on the Accounts page as an <img>; anything else is dropped). */
+export const AVATAR_HOSTS = [/\.fbcdn\.net$/, /\.cdninstagram\.com$/, /^scontent[\w.-]*\.(xx\.)?fbcdn\.net$/];
+
+export function isPlatformUrl(url: string, platform?: BrowserPlatform): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+  const hosts = platform ? PLATFORM_HOSTS[platform] : Object.values(PLATFORM_HOSTS).flat();
+  return hosts.includes(u.hostname);
+}
+
+export function isAvatarUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && AVATAR_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/** "1.2.10" ≥ "1.2.9". Non-numeric parts count as 0. */
+export function versionAtLeast(have: string, min: string): boolean {
+  const a = have.split(".").map((x) => Number.parseInt(x, 10) || 0);
+  const b = min.split(".").map((x) => Number.parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d > 0;
+  }
+  return true;
+}
+
+/* ---------- values ---------- */
+
+const id = z.string().min(1).max(100).regex(/^[\w.:-]+$/);
+const platform = z.enum(BROWSER_PLATFORMS);
+const count = z.number().int().min(0).max(10_000_000_000);
+const shortText = (n: number) => z.string().max(n);
+const platformUrl = z.string().max(500).refine((u) => isPlatformUrl(u), "not a platform URL");
+
+/** What a driver does: the formats per platform the extension's drivers support (the rest fail as unsupported). */
+export const BROWSER_FORMATS: Record<BrowserPlatform, readonly string[]> = {
+  facebook: ["text", "image", "carousel", "video", "reel"],
+  instagram: ["image", "carousel", "reel"],
+};
+
+export const BrowserAccountRef = z.strictObject({ id, name: shortText(200), handle: shortText(100).default("") });
+
+export const MediaRef = z.strictObject({
+  /** A short-lived signed token; the extension downloads `<apiOrigin>/v1/extension/media/<token>` with its device token. */
+  token: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/),
+  kind: z.enum(["image", "video"]),
+  mime: z.string().max(60),
+  name: shortText(120).default("media"),
+  bytes: z.number().int().min(0).max(1_073_741_824).optional(),
+});
+
+export const PublishJob = z.strictObject({
+  kind: z.literal("publish"),
+  platform,
+  account: BrowserAccountRef,
+  format: z.enum(["text", "image", "carousel", "video", "reel", "story"]),
+  caption: shortText(70_000),
+  media: z.array(MediaRef).max(20),
+  /** "post": make the post. "check": only look whether a post with this caption exists since `since` (before a retry
+   *  after an unknown outcome); never posts. */
+  mode: z.enum(["post", "check"]),
+  since: z.string().datetime().optional(),
+});
+export const ReadMetricsJob = z.strictObject({ kind: z.literal("readMetrics"), platform, account: BrowserAccountRef, postId: shortText(200), url: platformUrl });
+export const ListAccountsJob = z.strictObject({ kind: z.literal("listAccounts"), platforms: z.array(platform).min(1).max(BROWSER_PLATFORMS.length) });
+export const PingJob = z.strictObject({ kind: z.literal("ping") });
+
+export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob]);
+export type JobBody = z.infer<typeof JobBody>;
+export type JobKind = JobBody["kind"];
+export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping"] as const satisfies readonly JobKind[];
+
+export const Job = z.strictObject({
+  jobId: id,
+  /** The dedupe key: the same key is never posted twice (the extension keeps the keys it finished). */
+  key: shortText(200),
+  workspaceId: z.string().uuid(),
+  expiresAt: z.string().datetime(),
+  body: JobBody,
+});
+export type Job = z.infer<typeof Job>;
+
+/* ---------- results ---------- */
+
+export const PublishData = z.strictObject({
+  /** true when a post exists (posted now, found by "check", or already done for this key). */
+  found: z.boolean(),
+  postId: shortText(200).optional(),
+  url: platformUrl.optional(),
+  /** The extension had this key done already and returned its stored result (no second post). */
+  repeated: z.boolean().optional(),
+});
+export const MetricsData = z.strictObject({
+  reach: count.optional(),
+  views: count.optional(),
+  likes: count.optional(),
+  comments: count.optional(),
+  shares: count.optional(),
+  saves: count.optional(),
+});
+export const AccountInfo = z.strictObject({
+  platform,
+  id,
+  name: shortText(200),
+  handle: shortText(100).default(""),
+  avatarUrl: z
+    .string()
+    .max(1000)
+    .nullish()
+    .transform((u) => (u && isAvatarUrl(u) ? u : undefined)),
+});
+export type AccountInfo = z.infer<typeof AccountInfo>;
+export const AccountsData = z.strictObject({
+  accounts: z.array(AccountInfo).max(200),
+  /** Per platform: is someone logged in in this browser. */
+  loggedIn: z.record(z.string(), z.boolean()),
+});
+export const PingData = z.strictObject({ at: z.string().datetime() });
+
+export type PublishData = z.infer<typeof PublishData>;
+export type MetricsData = z.infer<typeof MetricsData>;
+export type AccountsData = z.infer<typeof AccountsData>;
+export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData } as const;
+
+/** The error codes a job can end with. `ui_changed` = the page wasn't what the driver knows: it stopped. */
+export const ERROR_CODES = [
+  "ui_changed",
+  "not_logged_in",
+  "wrong_account",
+  "account_not_found",
+  "upload_failed",
+  "media_unsupported",
+  "unsupported_format",
+  "unsupported_language",
+  "blocked_by_platform",
+  "daily_cap",
+  "paused",
+  "busy",
+  "timeout",
+  "expired",
+  "cancelled",
+  "internal",
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/* ---------- messages ---------- */
+
+export const BROWSERS = ["chrome", "brave", "edge", "other"] as const;
+
+export const ClientMsg = z.discriminatedUnion("t", [
+  z.strictObject({
+    t: z.literal("hello"),
+    v: z.number().int(),
+    token: z.string().min(20).max(200),
+    ext: z.strictObject({ version: z.string().max(20), browser: z.enum(BROWSERS) }),
+  }),
+  z.strictObject({ t: z.literal("ping") }),
+  z.strictObject({ t: z.literal("progress"), jobId: id, step: z.string().max(40) }),
+  z.strictObject({ t: z.literal("result"), jobId: id, data: z.unknown() }),
+  z.strictObject({
+    t: z.literal("error"),
+    jobId: id,
+    code: z.enum(ERROR_CODES),
+    message: shortText(300),
+    /** Where it stopped: before the post button was pressed (nothing posted) or after (it may have posted). */
+    stage: z.enum(["before_submit", "after_submit"]).default("before_submit"),
+  }),
+  z.strictObject({ t: z.literal("rotated") }),
+]);
+export type ClientMsg = z.infer<typeof ClientMsg>;
+
+export const ServerMsg = z.discriminatedUnion("t", [
+  z.strictObject({
+    t: z.literal("welcome"),
+    v: z.number().int(),
+    deviceId: z.string().uuid(),
+    workspaces: z.array(z.strictObject({ id: z.string().uuid(), name: shortText(200), paused: z.boolean() })),
+    heartbeatMs: z.number().int().min(5_000).max(60_000),
+    dailyCap: z.number().int().min(1).max(100),
+    paused: z.boolean(),
+  }),
+  z.strictObject({ t: z.literal("update_required"), min: z.string().max(20) }),
+  z.strictObject({ t: z.literal("rotate"), token: z.string().min(20).max(200) }),
+  z.strictObject({ t: z.literal("job"), job: Job }),
+  z.strictObject({ t: z.literal("cancel"), jobId: id }),
+  z.strictObject({ t: z.literal("pong") }),
+  z.strictObject({ t: z.literal("revoked") }),
+]);
+export type ServerMsg = z.infer<typeof ServerMsg>;
+
+/** WebSocket close codes. */
+export const CLOSE = { auth: 4401, update: 4426, helloTimeout: 4408, replaced: 4409, bad: 4400 } as const;
+
+/** How often the extension pings (Chrome ≥ 116 keeps a service worker alive while messages flow within 30 s). */
+export const HEARTBEAT_MS = 20_000;
+/** A device counts as online when its last message is this recent. */
+export const ONLINE_MS = 60_000;
+
+export function parseClient(raw: string): ClientMsg | null {
+  if (raw.length > 256_000) return null;
+  try {
+    const r = ClientMsg.safeParse(JSON.parse(raw));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+export function parseServer(raw: string): ServerMsg | null {
+  try {
+    const r = ServerMsg.safeParse(JSON.parse(raw));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+/** A job result checked against its kind's schema (null = refused: never stored). */
+export function parseResult<K extends JobKind>(kind: K, data: unknown): z.infer<(typeof RESULT_SCHEMA)[K]> | null {
+  const r = RESULT_SCHEMA[kind].safeParse(data);
+  return r.success ? (r.data as z.infer<(typeof RESULT_SCHEMA)[K]>) : null;
+}
+
+/* ---------- pairing ---------- */
+
+/** A pairing code: "CB-" + 8 letters/digits without look-alikes, shown with a dash in the middle. */
+export const PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const PAIR_CODE_MINUTES = 10;
+/** Normalises what a person typed: case, spaces, dashes and the prefix don't matter. */
+export function normalisePairCode(typed: string): string | null {
+  let s = typed.toUpperCase().replace(/[\s-]/g, "");
+  // the "CB" prefix is optional (a code itself may start with C B)
+  if (s.length === 10 && s.startsWith("CB")) s = s.slice(2);
+  if (s.length !== 8 || [...s].some((c) => !PAIR_ALPHABET.includes(c))) return null;
+  return s;
+}
+export const formatPairCode = (raw8: string) => `CB-${raw8.slice(0, 4)}-${raw8.slice(4)}`;
+
+export const PairInput = z.strictObject({
+  code: z.string().min(6).max(20),
+  deviceName: z.string().trim().min(1).max(60),
+  browser: z.enum(BROWSERS),
+  extVersion: z.string().max(20),
+  v: z.number().int(),
+});
+export const PairOutput = z.strictObject({
+  deviceId: z.string().uuid(),
+  /** Present only when a new device was made (a paired extension keeps its token and gains the workspace). */
+  token: z.string().optional(),
+  workspace: z.strictObject({ id: z.string().uuid(), name: z.string() }),
+});
+
+/* ---------- the extension's own limits ---------- */
+
+/** Human-like pacing in the extension: one job at a time per browser and a random wait between actions. */
+export const PACE = { actionMinMs: 400, actionMaxMs: 1400, betweenJobsMs: 20_000 } as const;
+/** Default daily cap of browser posts per account (the server's BROWSER_DAILY_CAP overrides it). */
+export const DEFAULT_DAILY_CAP = 3;

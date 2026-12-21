@@ -1,0 +1,343 @@
+/* (X1) The browser route's socket gateway: the ContentBee extensions connect here (WSS in production), say hello with
+   their device token, and get browser jobs one at a time. Postgres holds every job (browser_jobs); this gateway only
+   hands pending ones to an online browser that may take them and writes back the answers. A job is woken at once by
+   the worker (Redis pub/sub `cb:browser:wake`) or a call in this process, and a 1-second loop catches anything missed.
+
+   Safety: only the four job kinds of the protocol exist; every message is zod-checked; answers are checked against
+   their kind's schema before they are stored; a device only answers jobs it holds; every answer gets an audit line in
+   its workspace. Tokens are compared by hash and replaced every BROWSER_TOKEN_ROTATE_DAYS. */
+import { randomBytes } from "node:crypto";
+import type { FastifyBaseLogger } from "fastify";
+import type { WebSocket } from "ws";
+import type { Redis } from "ioredis";
+import type { BrowserRouteConfig } from "@contentbee/config";
+import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@contentbee/db";
+import { BROWSER_TIMEOUT_MS, browserHousekeeping, sha256, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
+import { registry } from "@contentbee/shared/platforms/registry";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { CLOSE, HEARTBEAT_MS, PROTOCOL_VERSION, parseClient, parseResult, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { can } from "@contentbee/shared/rules/roles";
+import type { Role } from "@contentbee/shared/types";
+
+export const WAKE_CHANNEL = "cb:browser:wake";
+/** The previous token still works this long after a rotation (the extension may not have saved the new one yet). */
+export const PREV_TOKEN_GRACE_MS = 10 * 60_000;
+const HELLO_MS = 10_000;
+/** A device's account list older than this is asked for again when it connects. */
+const SCAN_AGE_MS = 12 * 3600_000;
+
+type Conn = {
+  deviceId: string;
+  name: string;
+  socket: WebSocket;
+  workspaces: browserRepo.DeviceWorkspace[];
+  busy: string | null;
+  busyUntil: number;
+  seenWrittenAt: number;
+};
+
+export type GatewayDeps = {
+  db: Db;
+  engine: Engine;
+  config: BrowserRouteConfig;
+  log: FastifyBaseLogger;
+  /** A Redis connection for the wake channel (a subscribed connection can do nothing else: pass a dedicated one). */
+  sub?: Redis | null;
+  dispatchMs?: number;
+};
+
+const name = (p: string | null) => (p && registry.has(p) ? registry.manifest(p as PlatformId).name : (p ?? ""));
+export const newDeviceToken = () => randomBytes(32).toString("base64url");
+
+export class BrowserGateway {
+  private conns = new Map<string, Conn>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+  private again = false;
+  private ticks = 0;
+
+  constructor(private readonly d: GatewayDeps) {}
+
+  async start() {
+    this.timer = setInterval(() => void this.dispatch(), this.d.dispatchMs ?? 1000);
+    this.timer.unref?.();
+    if (this.d.sub) {
+      this.d.sub.on("message", () => void this.dispatch());
+      await this.d.sub.subscribe(WAKE_CHANNEL).catch((err) => this.d.log.warn({ err }, "browser gateway: no wake channel"));
+    }
+  }
+
+  async close() {
+    if (this.timer) clearInterval(this.timer);
+    for (const c of this.conns.values()) c.socket.close(1001, "server stopping");
+    this.conns.clear();
+    await this.d.sub?.quit().catch(() => {});
+  }
+
+  /** Something may be waiting (a new job, a resumed workspace). */
+  wake() {
+    void this.dispatch();
+  }
+
+  /** How many browsers are connected to this API (tests, logs). */
+  get size() {
+    return this.conns.size;
+  }
+
+  private now() {
+    return this.d.engine.leaseClock.now();
+  }
+
+  private send(socket: WebSocket, msg: ServerMsg) {
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
+  }
+
+  /** A new socket: it must say hello with a valid token within 10 seconds. */
+  attach(socket: WebSocket) {
+    let conn: Conn | null = null;
+    let ready: Promise<unknown> | null = null;
+    const hello = setTimeout(() => socket.close(CLOSE.helloTimeout, "no hello"), HELLO_MS);
+    socket.on("message", (raw: Buffer) => {
+      const msg = parseClient(raw.toString("utf8"));
+      if (!msg) {
+        if (!conn && !ready) socket.close(CLOSE.bad, "bad message");
+        return;
+      }
+      if (!conn && ready) {
+        void ready.then(() => conn && this.message(conn, msg)).catch((err) => this.d.log.error({ err }, "browser gateway: message failed"));
+        return;
+      }
+      if (!conn) {
+        if (msg.t !== "hello") return void socket.close(CLOSE.bad, "hello first");
+        clearTimeout(hello);
+        // messages that arrive while hello is still being handled wait for it (the welcome and the first job go
+        // out before it finishes)
+        ready = this.hello(socket, msg, (c) => {
+          conn = c;
+        }).catch((err) => {
+          this.d.log.error({ err }, "browser gateway: hello failed");
+          socket.close(1011, "server error");
+        });
+        return;
+      }
+      void this.message(conn, msg).catch((err) => this.d.log.error({ err, deviceId: conn?.deviceId }, "browser gateway: message failed"));
+    });
+    socket.on("close", () => {
+      clearTimeout(hello);
+      if (conn && this.conns.get(conn.deviceId) === conn) {
+        this.conns.delete(conn.deviceId);
+        const id = conn.deviceId;
+        void withSystem(this.d.db, async (s) => {
+          await browserRepo.setPresence(s, id, { connected: false, lastSeenAt: this.now() });
+          await browserRepo.releaseDevice(s, id, this.now());
+        }).catch((err) => this.d.log.warn({ err }, "browser gateway: presence not saved"));
+      }
+    });
+    socket.on("error", () => {});
+  }
+
+  private async hello(socket: WebSocket, m: Extract<ClientMsg, { t: "hello" }>, onReady: (c: Conn) => void): Promise<Conn | null> {
+    const cfg = this.d.config;
+    if (m.v !== PROTOCOL_VERSION || !versionAtLeast(m.ext.version, cfg.minExtensionVersion)) {
+      this.send(socket, { t: "update_required", min: cfg.minExtensionVersion });
+      socket.close(CLOSE.update, "update required");
+      return null;
+    }
+    const now = this.now();
+    const found = await withSystem(this.d.db, (s) => browserRepo.deviceByToken(s, sha256(m.token), now, PREV_TOKEN_GRACE_MS));
+    if (!found) {
+      this.send(socket, { t: "revoked" });
+      socket.close(CLOSE.auth, "unknown token");
+      return null;
+    }
+    const device = found.device;
+    const workspaces = await this.liveWorkspaces(device.id);
+    if (!workspaces.length) {
+      this.send(socket, { t: "revoked" });
+      socket.close(CLOSE.auth, "no workspace");
+      return null;
+    }
+    const old = this.conns.get(device.id);
+    if (old) old.socket.close(CLOSE.replaced, "replaced");
+    const conn: Conn = { deviceId: device.id, name: device.name, socket, workspaces, busy: null, busyUntil: 0, seenWrittenAt: now.getTime() };
+    this.conns.set(device.id, conn);
+    onReady(conn);
+    await withSystem(this.d.db, (s) => browserRepo.setPresence(s, device.id, { connected: true, connectedAt: now, lastSeenAt: now, extVersion: m.ext.version, browser: m.ext.browser }));
+
+    // Token rotation: a token older than the rotation age (or one that came in on the previous hash) is replaced.
+    if (found.viaPrev || now.getTime() - new Date(device.tokenRotatedAt).getTime() > cfg.rotateMs) {
+      const token = newDeviceToken();
+      await withSystem(this.d.db, (s) => browserRepo.rotateToken(s, device.id, sha256(token), now));
+      this.send(socket, { t: "rotate", token });
+    }
+    this.send(socket, {
+      t: "welcome",
+      v: PROTOCOL_VERSION,
+      deviceId: device.id,
+      workspaces: workspaces.map((w) => ({ id: w.workspaceId, name: w.name, paused: w.paused })),
+      heartbeatMs: HEARTBEAT_MS,
+      dailyCap: cfg.dailyCap,
+      paused: !cfg.enabled,
+    });
+    this.d.log.info({ deviceId: device.id, workspaces: workspaces.length, ext: m.ext.version }, "browser connected");
+
+    // What can this browser post to? Asked when it never said or said long ago.
+    if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS) await this.scan(device.id, workspaces[0].workspaceId).catch(() => {});
+    // Posts waiting for a browser go now.
+    for (const w of workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
+    void this.dispatch();
+    return conn;
+  }
+
+  /** The device's workspaces whose pairing member is still active and may edit there. */
+  private async liveWorkspaces(deviceId: string) {
+    const all = await withSystem(this.d.db, (s) => browserRepo.deviceWorkspaces(s, deviceId));
+    return all.filter((w) => w.memberStatus === "active" && can(w.role as Role, "edit"));
+  }
+
+  /** Asks one device for its Pages and accounts (a listAccounts job pinned to it). */
+  async scan(deviceId: string, workspaceId: string): Promise<boolean> {
+    const platforms = registry
+      .list({ statuses: ["enabled", "beta"] })
+      .filter((m) => (m.routes ?? []).includes("browser"))
+      .map((m) => m.id) as JobBody extends never ? never : ("facebook" | "instagram")[];
+    if (!platforms.length) return false;
+    const now = this.now();
+    const key = `scan:${deviceId}:${Math.floor(now.getTime() / 60_000)}`;
+    await withWorkspace(this.d.db, workspaceId, (s) =>
+      browserRepo.createJob(s, { kind: "listAccounts", key, deviceId, body: { kind: "listAccounts", platforms }, expiresAt: new Date(now.getTime() + BROWSER_TIMEOUT_MS.listAccounts) }),
+    );
+    void this.dispatch();
+    return true;
+  }
+
+  /** The connected devices of a workspace (for "scan" from the Accounts page). */
+  connectedIn(workspaceId: string): string[] {
+    return [...this.conns.values()].filter((c) => c.workspaces.some((w) => w.workspaceId === workspaceId)).map((c) => c.deviceId);
+  }
+
+  /** A workspace disconnected a device (or a member changed): re-read its workspaces; none left → revoked. */
+  async refresh(deviceId: string) {
+    const conn = this.conns.get(deviceId);
+    const workspaces = await this.liveWorkspaces(deviceId);
+    if (!conn) return;
+    if (!workspaces.length) {
+      this.send(conn.socket, { t: "revoked" });
+      conn.socket.close(CLOSE.auth, "revoked");
+      return;
+    }
+    conn.workspaces = workspaces;
+  }
+
+  private async message(conn: Conn, m: ClientMsg) {
+    const now = this.now();
+    if (now.getTime() - conn.seenWrittenAt > 15_000) {
+      conn.seenWrittenAt = now.getTime();
+      await withSystem(this.d.db, (s) => browserRepo.setPresence(s, conn.deviceId, { lastSeenAt: now }));
+    }
+    switch (m.t) {
+      case "ping":
+        return this.send(conn.socket, { t: "pong" });
+      case "rotated":
+        return void (await withSystem(this.d.db, (s) => browserRepo.clearPrevToken(s, conn.deviceId)));
+      case "progress":
+        return void (await withSystem(this.d.db, (s) => browserRepo.setStep(s, m.jobId, conn.deviceId, m.step)));
+      case "result":
+      case "error":
+        return this.answer(conn, m);
+      default:
+        return;
+    }
+  }
+
+  private async answer(conn: Conn, m: Extract<ClientMsg, { t: "result" | "error" }>) {
+    const now = this.now();
+    const job = await withSystem(this.d.db, (s) => browserRepo.jobForDevice(s, m.jobId, conn.deviceId));
+    if (conn.busy === m.jobId) conn.busy = null;
+    if (!job || job.state !== "sent") return void this.dispatch();
+    let saved: browserRepo.JobRow | null;
+    let line: string;
+    const on = name(job.platform);
+    if (m.t === "result") {
+      const data = parseResult(job.kind as JobBody["kind"], m.data);
+      if (!data) {
+        saved = await withSystem(this.d.db, (s) => browserRepo.finishJob(s, job.id, conn.deviceId, { state: "failed", errorCode: "internal", errorMessage: "The extension's answer couldn't be read.", errorStage: job.kind === "publish" ? "after_submit" : "before_submit", now }));
+        line = `Browser “${conn.name}” sent an answer ContentBee couldn't read (${job.kind}${on ? ` on ${on}` : ""})`;
+      } else {
+        saved = await withSystem(this.d.db, async (s) => {
+          const r = await browserRepo.finishJob(s, job.id, conn.deviceId, { state: "done", result: data, now });
+          if (r && job.kind === "listAccounts") {
+            const d = data as { accounts: browserRepo.DeviceAccount[]; loggedIn: Record<string, boolean> };
+            await browserRepo.setDeviceAccounts(s, conn.deviceId, d.accounts, d.loggedIn, now);
+          }
+          return r;
+        });
+        line = describe(job, data, conn.name, on);
+      }
+    } else {
+      saved = await withSystem(this.d.db, (s) => browserRepo.finishJob(s, job.id, conn.deviceId, { state: "failed", errorCode: m.code, errorMessage: m.message.slice(0, 300), errorStage: m.stage, now }));
+      line = `Browser “${conn.name}” stopped${on ? ` on ${on}` : ""} (${job.kind}): ${m.code}${m.stage === "after_submit" ? ", after pressing Post" : ""}`;
+      if (m.code === "ui_changed") this.d.log.warn({ deviceId: conn.deviceId, platform: job.platform, kind: job.kind, stage: m.stage }, "browser driver: the page looked different (ui_changed)");
+    }
+    if (saved)
+      await withWorkspace(this.d.db, job.workspaceId, (s) =>
+        auditRepo.append(s, { actorMemberId: null, actorLabel: `Browser: ${conn.name}`, via: "system", action: `browser.${job.kind}`, targetType: "browser_job", targetId: job.id, detail: { what: line } }),
+      ).catch((err) => this.d.log.warn({ err }, "browser gateway: audit not written"));
+    void this.dispatch();
+  }
+
+  /** Hands pending jobs to idle browsers (one job at a time per browser). */
+  async dispatch(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    this.running = true;
+    try {
+      do {
+        this.again = false;
+        if (++this.ticks % 30 === 0) await browserHousekeeping(this.d.engine).catch(() => null);
+        const now = this.now();
+        for (const conn of this.conns.values()) {
+          if (conn.busy && now.getTime() < conn.busyUntil) continue;
+          conn.busy = null;
+          const ws = conn.workspaces.filter((w) => !w.paused).map((w) => w.workspaceId);
+          const pending = await withSystem(this.d.db, (s) => browserRepo.pendingFor(s, ws, conn.deviceId, now));
+          // The kill switch stops posting and reading; account scans and pings still work.
+          const next = pending.find((j) => this.d.config.enabled || j.kind === "listAccounts" || j.kind === "ping");
+          if (!next) continue;
+          const claimed = await withSystem(this.d.db, (s) => browserRepo.claimJob(s, next.id, conn.deviceId, now));
+          if (!claimed) continue;
+          const timeout = BROWSER_TIMEOUT_MS[claimed.kind as keyof typeof BROWSER_TIMEOUT_MS] ?? 60_000;
+          conn.busy = claimed.id;
+          conn.busyUntil = now.getTime() + timeout + 30_000;
+          this.send(conn.socket, { t: "job", job: { jobId: claimed.id, key: claimed.key, workspaceId: claimed.workspaceId, expiresAt: new Date(now.getTime() + timeout).toISOString(), body: claimed.body as JobBody } });
+        }
+      } while (this.again);
+    } catch (err) {
+      this.d.log.error({ err }, "browser gateway: dispatch failed");
+    } finally {
+      this.running = false;
+    }
+  }
+}
+
+/** The audit sentence for a finished job (never the caption or page content). */
+function describe(job: browserRepo.JobRow, data: unknown, device: string, on: string): string {
+  switch (job.kind) {
+    case "publish": {
+      const d = data as { found: boolean; url?: string; repeated?: boolean };
+      const check = (job.body as { mode?: string }).mode === "check";
+      if (check) return d.found ? `Browser “${device}” found the post on ${on}: ${d.url ?? ""}` : `Browser “${device}” looked on ${on}: the post isn't there`;
+      return d.repeated ? `Browser “${device}” had already posted this on ${on}: ${d.url ?? ""}` : `Browser “${device}” posted on ${on}: ${d.url ?? ""}`;
+    }
+    case "readMetrics":
+      return `Browser “${device}” read a post's numbers on ${on}`;
+    case "listAccounts": {
+      const d = data as { accounts: unknown[] };
+      return `Browser “${device}” found ${d.accounts.length} Page${d.accounts.length === 1 ? "" : "s"} or account${d.accounts.length === 1 ? "" : "s"}`;
+    }
+    default:
+      return `Browser “${device}” answered a check`;
+  }
+}

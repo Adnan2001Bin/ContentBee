@@ -86,6 +86,9 @@ export type SocialAccount = {
   health: AccountHealth;
   tokenExpiresAt: WallTime;
   lastPostAt: WallTime | null;
+  /** (X1) oauth = the official login; browser = linked from the ContentBee extension (no token, no access end). */
+  link?: "oauth" | "browser";
+  avatarUrl?: string | null;
 };
 
 /* ---------- business brain ---------- */

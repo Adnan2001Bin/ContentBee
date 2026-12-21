@@ -146,9 +146,9 @@ export function campaignStarts(s: ScopedTx, fromDay: string): Promise<{ day: str
 
 /** Published jobs since `since` with the metric windows they already have (the daily sweep re-creates missing ones
  *  and asks again weekly). */
-export async function jobWindows(s: ScopedTx, since: Date): Promise<{ jobId: string; publishedAt: Date; windows: Map<string, Date> }[]> {
+export async function jobWindows(s: ScopedTx, since: Date): Promise<{ jobId: string; publishedAt: Date; windows: Map<string, Date>; route: string }[]> {
   const jobs = await s.tx
-    .select({ jobId: publishJobs.id, publishedAt: sql<Date>`coalesce(${publishJobs.finishedAt}, ${publishJobs.updatedAt})`.mapWith(publishJobs.updatedAt) })
+    .select({ jobId: publishJobs.id, route: sql<string>`coalesce(${publishJobs.checkpoint}->>'route', 'api')`, publishedAt: sql<Date>`coalesce(${publishJobs.finishedAt}, ${publishJobs.updatedAt})`.mapWith(publishJobs.updatedAt) })
     .from(publishJobs)
     .where(and(eq(publishJobs.workspaceId, s.workspaceId), eq(publishJobs.state, "published"), gte(sql`coalesce(${publishJobs.finishedAt}, ${publishJobs.updatedAt})`, since)));
   if (!jobs.length) return [];
@@ -158,5 +158,5 @@ export async function jobWindows(s: ScopedTx, since: Date): Promise<{ jobId: str
     .where(and(eq(postMetrics.workspaceId, s.workspaceId), inArray(postMetrics.jobId, jobs.map((j) => j.jobId))));
   const byJob = new Map<string, Map<string, Date>>();
   for (const r of rows) (byJob.get(r.jobId) ?? byJob.set(r.jobId, new Map()).get(r.jobId)!).set(r.window, r.takenAt);
-  return jobs.map((j) => ({ jobId: j.jobId, publishedAt: j.publishedAt, windows: byJob.get(j.jobId) ?? new Map() }));
+  return jobs.map((j) => ({ jobId: j.jobId, publishedAt: j.publishedAt, route: j.route, windows: byJob.get(j.jobId) ?? new Map() }));
 }

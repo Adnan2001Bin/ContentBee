@@ -1,0 +1,121 @@
+# Browser route: the ContentBee extension (X1)
+
+Owner decision 2026-12-21 (DECISIONS). Official APIs stay the default route. The browser route lets a customer's own
+Chrome or Brave post for them through the ContentBee extension, where they are already logged in. It is the launch
+publishing route for the first paying customers (B12 note in ROADMAP); the Meta API route (App Review + business
+verification) comes later. Never social passwords; the extension never reads or sends cookies, passwords,
+screenshots or page content.
+
+Code: `apps/extension` (MV3), `packages/shared/src/rules/browser-{protocol,route,texts}.ts`, `apps/api/src/browser/`
+(gateway + extension endpoints), `apps/api/src/services/browser.ts`, `packages/engine/src/browser.ts`,
+`packages/db/src/repos/browser.ts`, migration `0020_browser_route`.
+
+## 1. Route per plug-in, per workspace
+- A plug-in declares the routes it supports in its manifest: `routes: ["api", "browser"]` and
+  `browser: { formats, homeUrl }` (plugin-contract.md). No platform name is hard-coded anywhere else.
+- The workspace setting `workspaces.publish_route` (`api` | `browser` | null = the server default
+  `PUBLISH_ROUTE_DEFAULT`). The engine picks the browser adapter for a job when the workspace route is `browser` and the
+  plug-in supports it (`platformRoute`); the route is stored in the job's checkpoint so metrics follow the same route.
+- Choosing `browser` needs the one-time risk notice ("I understand" checkbox; `browser_ack_at/by`, audited).
+- Kill switch: `BROWSER_ROUTE_ENABLED=false` (env) stops every browser post and metrics read; the workspace's
+  "Pause browser posting" does the same for one workspace. Posts wait, then fail with a clear message after the grace.
+
+## 2. Devices, pairing, tokens
+- `browser_devices` is global (one browser, several workspaces: agencies); `browser_device_links` ties a device to a
+  workspace with the member who paired it (RLS per workspace). Several devices per workspace are fine.
+- Pairing: the owner shows a code in Settings → Accounts (`CB-XXXX-XXXX`, 8 characters without look-alikes, sha256
+  hashed, 10 minutes, one use, `browser.pairCode` limited to 10 per 10 minutes per person). The extension posts it to
+  `POST /v1/extension/pair` (limited per IP, 10 per 10 minutes); a new browser gets a device token (32 random bytes,
+  shown once, stored as a sha256 hash); an already paired browser (its token as Bearer) just gains the workspace.
+- Tokens rotate every `BROWSER_TOKEN_ROTATE_DAYS` (server sends `rotate` in the handshake; the previous hash still works
+  for 10 minutes). "Disconnect this browser" revokes the workspace's link; the last link revokes the device (the
+  extension is told `revoked` and forgets its token).
+- The pairing member must stay active and allowed to manage; otherwise the device stops serving that workspace.
+
+## 3. Protocol (versioned, zod-checked both ways)
+`packages/shared/src/rules/browser-protocol.ts`, `PROTOCOL_VERSION = 1`. WebSocket `GET /v1/extension/socket` (WSS only
+outside localhost: production extension builds refuse http and localhost origins).
+- Client → server: `hello {v, token, ext{version, browser}}`, `ping`, `progress`, `result {jobId, data}`,
+  `error {jobId, code, message ≤ 300, stage before_submit|after_submit}`, `rotated`. Strict objects: unknown fields fail.
+- Server → client: `welcome {deviceId, workspaces, heartbeatMs, dailyCap, paused}`, `update_required {min}` (+ close
+  4426; minimum `EXTENSION_MIN_VERSION`), `rotate`, `job`, `cancel`, `pong`, `revoked` (close 4401).
+- Jobs: only `publish` (mode `post` | `check`), `readMetrics`, `listAccounts`, `ping`. Media are tokens for
+  `GET /v1/extension/media/:token` (device Bearer + a short-lived signed media link of a workspace the device serves);
+  metric URLs must be on the plug-in's own hosts. Answers are checked against the kind's schema before they are stored.
+- Heartbeat every 20 s keeps the MV3 service worker alive (Chrome ≥ 116); online = connected and seen within 60 s.
+  The extension reconnects with backoff and an alarm once a minute.
+
+## 4. Jobs, publishing and results
+- `browser_jobs` is the relay (unique per workspace + kind + key). The worker's browser adapter writes the job, wakes
+  the API's gateway (Redis `cb:browser:wake`; a 1-second loop catches anything missed), and waits for the answer.
+- Device picking: the kill switch → `browser_off`; workspace paused → `browser_paused`; else an online device whose
+  scanned accounts include the account, else an unscanned online device, else `account_not_in_browser` /
+  `browser_offline`. One job at a time per device.
+- Waiting codes never use a try: the job waits ("… Waiting for your browser") and is woken when a device connects or the
+  workspace resumes; after `BROWSER_GRACE_MINUTES` it fails with the fix (the usual failure alert on Telegram).
+- Daily cap per account (`BROWSER_DAILY_CAP`, default 3): an extra post waits for room (30-minute polls), never fails.
+- Dedupe: the job key is the engine's job key; the extension remembers finished keys and answers a repeat from its
+  record. An error after the post button (`after_submit`) is class `unknown`: the engine runs `findExisting` (a
+  `check` job: the extension looks for the caption on the account's recent posts) before any second try.
+- The post's URL is its publish id (metrics read it). Results go into the same post status, job steps and audit lines.
+- Metrics: `readMetrics` once a day for 7 days (`24h`, `2d` … `7d`; no 1-hour read, no weekly pull); stored with
+  `post_metrics.source = 'browser'`; first results end with "(from the page)". Views stand in for reach when the page
+  shows no reach. Account-day pulls are skipped for browser-linked accounts.
+- Accounts: `listAccounts` reports the Pages / accounts the browser can post to and whether someone is logged in; the
+  owner picks one ("Post here") and it is stored as a normal social account with `link = 'browser'` (no token, no
+  access end). Health per platform: ok, noBrowser, notFound, paused, off, loggedOut, noAccount.
+
+## 5. Audit
+Every action has an audit line: notice accepted, route changed, code shown, browser connected (name, browser,
+version), disconnected, paused / resumed, scan, account linked, and one line per extension answer
+("Browser “Chrome on Desk” posted on Facebook: <url>", "… stopped on Facebook (publish): ui_changed, after pressing Post").
+Never captions or page content.
+
+## 6. The extension (apps/extension)
+MV3, TypeScript, esbuild. Popup (paired status, workspaces, last jobs, Pause, Disconnect, version), service worker
+(socket, queue: one job at a time, pacing, daily cap, dedupe, expiry), a background (minimised) window per job,
+per-platform versioned drivers with all selectors in one file per platform (`src/drivers/<platform>/selectors.ts`,
+**unverified on the live sites until the X1 browser test**), step timeouts, self-checks, `ui_changed` stop (nothing
+guessed), English platform UI only (`unsupported_language` otherwise). Details: `apps/extension/README.md`.
+- Builds: `pnpm --filter @contentbee/extension build` (production; `EXTENSION_API_ORIGIN=https://…` required),
+  `build:dev` (localhost:4000), `zip` → `dist/contentbee-extension-<version>.zip` (tester zip, folder contents at the
+  root) and `dist/contentbee-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
+  `dist/` is git-ignored. The version shows in the popup.
+- Permissions: `storage`, `alarms`, `scripting`; hosts `https://*.facebook.com/*`, `https://*.instagram.com/*` and the
+  API origin. Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
+  `apps/extension/PRIVACY.md` and the public page `/privacy/extension` (texts in `browser-texts.ts`).
+
+### Formats the drivers support (first release)
+| Platform | Formats | Notes |
+|---|---|---|
+| Facebook Page | text, image, carousel (several photos), video, reel | Video and Reel go through the normal Page composer (no separate Reels flow). |
+| Instagram | image, carousel, reel | No link after Share: the driver reads it from the profile (up to 4 recent posts, by caption). |
+Stories are not supported. Anything else answers `unsupported_format` before any page is opened.
+
+## 7. Install (testers now, store later)
+Testers load the unpacked zip by hand (Developer mode); production customers install from the Chrome Web Store
+(store-ready, not submitted yet; Brave installs from it too). The tester guide is in `owner-track.md` §12 and in the
+app (Settings → Accounts → Connect your browser, texts in `browser-texts.ts`, screenshot placeholders
+`install-1-download.png` … `install-7-pair.png`). Updates: replace the folder's contents with the new zip, click Reload;
+the server's version check tells the extension when it is too old.
+
+## 8. Tests
+- Unit: `shared/src/rules/__tests__/browser.test.ts` (protocol, URLs, results, pairing codes, route rules, error
+  outcomes, presence, page numbers); extension unit tests (`apps/extension/src/lib/__tests__`, build rules).
+- API integration with a fake extension over a real WebSocket: `apps/api/src/__tests__/browser.int.test.ts`
+  (`apps/api/src/testing/fake-extension.ts`).
+- Drivers: `pnpm --filter @contentbee/extension test:drivers` (Playwright, the unpacked dev build, local fake Facebook
+  and Instagram pages through `context.route`, a fake ContentBee server).
+- Mock e2e `apps/web/e2e/browser-route.spec.ts`; real-API e2e `apps/web/e2e-real/browser-route.spec.ts`.
+- Contract parity: `apps/web/src/lib/api/__tests__/contract-parity.test.ts` (X1).
+
+### Live check (`@live`, manual, never in CI; the owner's TEST Page only)
+1. Local real-API stack (dev infra, `pnpm dev:api`, `pnpm dev:worker`, web on 3100 with the real API), Meta and
+   Telegram env blank.
+2. `pnpm --filter @contentbee/extension build:dev`, load `apps/extension/dist/unpacked` in Brave (Developer mode).
+3. Log in to Facebook in that Brave profile as the owner of the TEST Page (and its Instagram).
+4. Settings → Accounts → Your browser → tick the notice → Show a pairing code → pair in the extension popup.
+5. Find my Pages and accounts → "Post here" on the TEST Page only.
+6. Publish ONE text post now to the TEST Page; check the queue shows Published with the post's link and the audit line.
+7. Read its numbers (the 24h metrics job, or run it by hand) and check "(from the page)" on the post.
+8. Any `ui_changed`: note the step, fix `selectors.ts`, rebuild, Reload. Delete the test post afterwards.

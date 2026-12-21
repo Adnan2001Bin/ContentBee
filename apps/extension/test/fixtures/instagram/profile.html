@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- LOCAL FIXTURE: an Instagram profile grid (a pinned post first, then the newest). -->
+<html lang="en"><head><meta charset="utf-8"><title>{{HANDLE}} • Instagram</title></head>
+<body>
+<nav><a href="/{{HANDLE}}/" role="link"><img alt="{{HANDLE}}'s profile picture" src="https://scontent-lhr8-1.cdninstagram.com/v/{{HANDLE}}.jpg"></a></nav>
+<main><h2>{{HANDLE}}</h2><div id="grid"></div></main>
+<script>
+  const grid = document.getElementById("grid");
+  const add = (href) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = "post";
+    grid.append(a);
+  };
+  add("/p/PINNED1/");
+  for (const p of JSON.parse(localStorage.getItem("igposts") || "[]").slice().reverse()) add((p.kind === "reel" ? "/reel/" : "/p/") + p.id + "/");
+</script>
+</body></html>

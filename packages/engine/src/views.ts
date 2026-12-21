@@ -35,5 +35,7 @@ export function toSocialAccount(a: accountsRepo.AccountView, tz: string, now: Da
     // A platform that gives no end (a never-expiring token) shows the usual 60 days from now.
     tokenExpiresAt: instantToWallTime(new Date(ends ?? now.getTime() + 60 * DAY), tz),
     lastPostAt: a.lastPostAt ? instantToWallTime(a.lastPostAt, tz) : null,
+    link: a.link === "browser" ? "browser" : "oauth",
+    avatarUrl: a.avatarUrl ?? null,
   };
 }

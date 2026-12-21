@@ -1,6 +1,6 @@
 /* The mock and the real API answer in the same shape: what the mock returns for the B3 and B4 areas parses with the shared
    contract schemas the server validates against (api.md §2). */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuditEventSchema, ClientWorkspaceSchema, ClientsOverviewSchema, ExportSchema, FinishOutSchema, IdOutSchema, MemberSchema, NotificationSchema, OnboardingDraftSchema,
   OnboardingOutSchema, PhotoSuggestionSchema, PlanItemSchema, PlansOutSchema, ProductSchema, QuietHoursSchema, RegionSchema, SavedOutSchema, SetRoleOutSchema,
@@ -8,6 +8,7 @@ import {
   AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
   AiJobSchema, AiUsageSchema, WebsiteSuggestionSchema,
   ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
+  BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
 } from "@contentbee/shared/contract";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
@@ -159,6 +160,33 @@ describe("mock ↔ contract parity (B7 accounts and publishing)", () => {
     const failed = jobs.find((j) => j.state === "failed")!;
     PublishJobSchema.parse(await mockApi.publishing.retry(failed.id));
     expect(mockApi.publishing.serverRuns).toBe(false);
+  });
+});
+
+describe("mock ↔ contract parity (X1 browser route)", () => {
+  beforeEach(() => resetDb());
+
+  it("status, route with the notice, pairing code, the fake extension pairs, scan, link, pause, disconnect", async () => {
+    const s0 = BrowserStatusSchema.parse(await mockApi.browser.status());
+    expect(s0.route).toBe("api");
+    await expect(mockApi.browser.pairCode()).rejects.toThrow(/I understand/);
+    await expect(mockApi.browser.setRoute({ route: "browser" })).rejects.toThrow(/I understand/);
+    expect(BrowserStatusSchema.parse(await mockApi.browser.setRoute({ route: "browser", understood: true })).route).toBe("browser");
+    const c = PairCodeOutSchema.parse(await mockApi.browser.pairCode());
+    expect(c.code).toMatch(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 5_000);
+    const s1 = BrowserStatusSchema.parse(await mockApi.browser.status());
+    vi.useRealTimers();
+    expect(s1.devices).toHaveLength(1);
+    expect(s1.candidates.length).toBeGreaterThan(0);
+    ScanOutSchema.parse(await mockApi.browser.scan());
+    const cand = s1.candidates[0];
+    const acc = AddAccountOutSchema.parse(await mockApi.browser.link({ platform: cand.platform, externalId: cand.id }));
+    expect(acc.link).toBe("browser");
+    expect(BrowserStatusSchema.parse(await mockApi.browser.pause(true)).paused).toBe(true);
+    BrowserIdOut.parse(await mockApi.browser.disconnect(s1.devices[0].id));
+    expect(BrowserStatusSchema.parse(await mockApi.browser.status()).devices).toHaveLength(0);
   });
 });
 

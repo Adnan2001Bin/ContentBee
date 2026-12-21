@@ -4,7 +4,8 @@ import { fakeAi, TEST_CAPS, type FakeLlm } from "@contentbee/ai/testing";
 import type { Caps, ImageEngine, LlmProvider, PageFetcher, VideoEngine } from "@contentbee/ai";
 import { inject } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
-import { FakeClock, type Config } from "@contentbee/config";
+import { FakeClock, type BrowserRouteConfig, type Config } from "@contentbee/config";
+import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
 import { membersRepo, seedPlans, withSystem, withWorkspace, type Db } from "@contentbee/db";
 import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
@@ -31,7 +32,7 @@ export const TG_BOT = "ContentBeeTestBot";
 /** `videoMaker` (V1): the A8 video maker's routes and Telegram buttons, off unless a test turns them on (like
  *  VIDEO_MAKER_ENABLED in production). */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -43,6 +44,11 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const tg = new FakeTelegram();
   const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store, videoMaker: !!opts.videoMaker }) : null;
   if (bot) engine.e.notifier = bot;
+  // (X1) the browser route (its socket gateway runs in the app; the test's fake extension connects to a listening app)
+  if (opts.browser) {
+    const { pollMs, dispatchMs: _d, pickupMs, pairLimitMax: _p, ...cfg } = opts.browser;
+    engine.e.browser = { config: { ...DEFAULT_BROWSER_CONFIG, ...cfg }, pollMs: pollMs ?? 50, pickupMs: pickupMs ?? 3_000 };
+  }
   // AI (A1): off unless asked for; on, it is FakeLlm with an in-memory `ai` queue (`runQueued(h.ai, h.ai.memQueue.drain())`
   // plays the worker). Never a paid API in tests.
   const aiOpts = opts.ai === true ? {} : opts.ai || null;
@@ -55,7 +61,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
   });
   return {
     app,

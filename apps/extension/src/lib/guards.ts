@@ -1,0 +1,24 @@
+/* Checks on every job before anything runs: only known kinds (the protocol's schema), only the platforms' own URLs,
+   only formats a driver supports, not expired. A refused job never opens a tab. */
+import { BROWSER_FORMATS, isPlatformUrl, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
+
+export type Refusal = { code: ErrorCode; message: string };
+
+export function refuseJob(job: Job, now: number): Refusal | null {
+  if (Date.parse(job.expiresAt) <= now) return { code: "expired", message: "This job expired before the browser could run it." };
+  const b = job.body;
+  if (b.kind === "publish") {
+    if (!BROWSER_FORMATS[b.platform].includes(b.format)) return { code: "unsupported_format", message: `This kind of post (${b.format}) can't be posted from the browser yet.` };
+    if (b.format !== "text" && b.mode === "post" && b.media.length === 0) return { code: "media_unsupported", message: "This post has no photo or video to attach." };
+    if (b.platform === "instagram" && b.media.length > 10) return { code: "media_unsupported", message: "Instagram takes at most 10 photos or videos in one post." };
+    if (b.format === "reel" && b.media.some((m) => m.kind !== "video")) return { code: "media_unsupported", message: "A Reel needs a video." };
+  }
+  if (b.kind === "readMetrics" && !isPlatformUrl(b.url, b.platform)) return { code: "internal", message: "The post link isn't on the platform's own site." };
+  return null;
+}
+
+/** The URL a step may open: only the job's platform's hosts. */
+export function assertPlatformUrl(url: string, platform: "facebook" | "instagram"): string {
+  if (!isPlatformUrl(url, platform)) throw new Error(`refused URL ${url}`);
+  return url;
+}

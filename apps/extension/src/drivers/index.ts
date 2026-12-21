@@ -1,0 +1,18 @@
+/* The driver actions per platform (inside the page). Each module is versioned (DRIVER_VERSION). */
+import type { DriverCtx, StepResult } from "./common";
+import { accounts as fbAccounts, DRIVER_VERSION as FB_ACCOUNTS } from "./facebook/accounts";
+import { metrics as fbMetrics, DRIVER_VERSION as FB_METRICS } from "./facebook/metrics";
+import { publish as fbPublish, DRIVER_VERSION as FB_PUBLISH } from "./facebook/publish";
+import { accounts as igAccounts, DRIVER_VERSION as IG_ACCOUNTS } from "./instagram/accounts";
+import { metrics as igMetrics, DRIVER_VERSION as IG_METRICS } from "./instagram/metrics";
+import { latest as igLatest, publish as igPublish, verify as igVerify, DRIVER_VERSION as IG_PUBLISH } from "./instagram/publish";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Action = (body: any, ctx: DriverCtx, data: any) => Promise<StepResult>;
+
+export const ACTIONS: Record<string, Record<string, Action>> = {
+  facebook: { publish: fbPublish, metrics: fbMetrics, accounts: fbAccounts },
+  instagram: { publish: igPublish, latest: igLatest, verify: igVerify, metrics: igMetrics, accounts: igAccounts },
+};
+
+export const DRIVER_VERSIONS = [FB_PUBLISH, FB_METRICS, FB_ACCOUNTS, IG_PUBLISH, IG_METRICS, IG_ACCOUNTS];

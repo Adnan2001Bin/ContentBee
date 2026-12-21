@@ -40,6 +40,9 @@ export const manifest: PlatformManifest = {
   cost: { model: "free", note: "No per-call fee. Needs App Review (Advanced Access) and Business Verification." },
   apiGaps: ["Shopping tags", "Filters", "Story stickers (link, poll, location)", "Music from Instagram's library"],
   docsCheckedOn: "2026-12-13",
+  // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/instagram)
+  routes: ["api", "browser"],
+  browser: { formats: ["image", "carousel", "reel"], homeUrl: "https://www.instagram.com/" },
   docs: [
     "https://developers.facebook.com/docs/instagram-platform/content-publishing",
     "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",

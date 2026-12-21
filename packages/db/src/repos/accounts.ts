@@ -27,6 +27,8 @@ const view = {
   lastPostAt: socialAccounts.lastPostAt,
   lastCheckedAt: socialAccounts.lastCheckedAt,
   connectedBy: socialAccounts.connectedBy,
+  link: socialAccounts.link,
+  avatarUrl: socialAccounts.avatarUrl,
   disconnectedAt: socialAccounts.disconnectedAt,
   createdAt: socialAccounts.createdAt,
   updatedAt: socialAccounts.updatedAt,
@@ -77,6 +79,9 @@ export type AccountUpsert = {
   platformUserId?: string | null;
   access: SealedToken | null;
   refresh: SealedToken | null;
+  /** (X1) "browser": picked from the extension's list (no token). Default "oauth". */
+  link?: "oauth" | "browser";
+  avatarUrl?: string | null;
 };
 
 /** Saves a picked account. The same account again (same platform + external id) keeps its row (its jobs point at it);
@@ -89,7 +94,7 @@ export async function upsert(s: ScopedTx, a: AccountUpsert, now: Date): Promise<
     refreshCiphertext: a.refresh?.ciphertext ?? null,
     refreshNonce: a.refresh?.nonce ?? null,
   };
-  const fields = { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, tokenExpiresAt: a.tokenExpiresAt, scopes: a.scopes, status: "connected", lastCheckedAt: now, platformUserId: a.platformUserId ?? null, ...tokens };
+  const fields = { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, tokenExpiresAt: a.tokenExpiresAt, scopes: a.scopes, status: "connected", lastCheckedAt: now, platformUserId: a.platformUserId ?? null, link: a.link ?? "oauth", avatarUrl: a.avatarUrl ?? null, ...tokens };
   const current = await forPlatform(s, a.platform);
   if (current && current.externalId === a.externalId) {
     await s.tx.update(socialAccounts).set({ ...fields, updatedAt: now }).where(and(eq(socialAccounts.workspaceId, s.workspaceId), eq(socialAccounts.id, current.id)));

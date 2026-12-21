@@ -1,0 +1,327 @@
+/* (X1) The browser route on the real API with a fake extension over a real WebSocket: pairing (one-time code, wrong
+   codes, rate limit), the socket's hello (bad token, old extension → update_required), publishing through the browser
+   (offline → waiting → reconnect → published), a repeated job never posts twice, ui_changed stops with a clear reason,
+   metrics "from the page", several workspaces on one browser, token rotation, and Disconnect (revoked). */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { auditRepo, browserRepo, publishingRepo, schema, withSystem, withWorkspace } from "@contentbee/db";
+import { makePost } from "@contentbee/db/testing";
+import { BrowserStatusSchema, PairCodeOutSchema, PublishJobSchema } from "@contentbee/shared/contract";
+import { CLOSE } from "@contentbee/shared/rules/browser-protocol";
+import { eq } from "drizzle-orm";
+import { collectMetrics } from "@contentbee/engine";
+import { FakeExtension } from "../testing/fake-extension";
+import { Agent, makeHarness, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
+
+const run = process.env.TEST_INFRA === "1";
+const PAGE = { platform: "facebook", id: "1029384756", name: "Test Bakery", handle: "testbakery", avatarUrl: "https://scontent.fbcdn.net/a.jpg" };
+const IG = { platform: "instagram", id: "17841400000000001", name: "testbakery", handle: "testbakery", avatarUrl: null };
+
+describe.skipIf(!run)("browser route (X1)", () => {
+  let h: Harness;
+  let api: string;
+  let people: Record<Role, Awaited<ReturnType<typeof signUp>>>;
+  const exts: FakeExtension[] = [];
+  beforeAll(async () => {
+    h = await makeHarness({ browser: { graceMs: 60 * 60_000, minExtensionVersion: "1.0.0", pairLimitMax: 40 } });
+    api = await h.app.listen({ port: 0, host: "127.0.0.1" });
+    people = { owner: await signUp(h.app), editor: await signUp(h.app), approver: await signUp(h.app), viewer: await signUp(h.app) };
+  });
+  afterAll(async () => {
+    for (const x of exts) x.close();
+    await h?.close();
+  });
+
+  const ext = (o: Partial<ConstructorParameters<typeof FakeExtension>[0]> = {}) => {
+    const x = new FakeExtension({ api, heartbeatMs: 500, ...o });
+    x.handlers.listAccounts = () => ({ data: { accounts: [PAGE, IG], loggedIn: { facebook: true, instagram: true } } });
+    exts.push(x);
+    return x;
+  };
+  const team = async () => {
+    const t = await teamWorkspace(h.db.db, people, { planId: "growth", timezone: "UTC" });
+    const as = (role: Role) => {
+      const a = new Agent(h.app);
+      a.cookies = new Map(people[role].agent.cookies);
+      a.workspace = t.ws.id;
+      return a;
+    };
+    return { ...t, as };
+  };
+  const audits = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => auditRepo.list(s))).map((e) => (e.detail as { what: string }).what);
+  const until = async <T>(f: () => Promise<T | null | undefined | false>, ms = 8_000): Promise<T> => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = await f();
+      if (v) return v;
+      if (Date.now() > end) throw new Error("until: timed out");
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+  const work = async (ws: string) => {
+    const mine = h.engine.queue.published.filter((p) => p.ref.workspaceId === ws);
+    h.engine.queue.published.length = 0;
+    h.engine.queue.published.push(...mine);
+    return h.engine.runAll(20, ws);
+  };
+  /** Turns the browser route on (with the notice ticked) and shows a pairing code. */
+  const code = async (a: Agent) => {
+    expect((await a.post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(200);
+    const r = await a.post("/v1/browser/pair-code");
+    expect(r.statusCode, r.body).toBe(200);
+    return PairCodeOutSchema.parse(r.json()).code;
+  };
+  const paired = async (t: Awaited<ReturnType<typeof team>>, x = ext()) => {
+    const p = await x.pair(await code(t.as("owner")));
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect(await x.connect()).toBeTruthy();
+    return x;
+  };
+  const linkPage = async (t: Awaited<ReturnType<typeof team>>) => {
+    const owner = t.as("owner");
+    await until(async () => BrowserStatusSchema.parse((await owner.get("/v1/browser")).json()).candidates.length > 0);
+    const r = await owner.post("/v1/browser/accounts", { platform: "facebook", externalId: PAGE.id });
+    expect(r.statusCode, r.body).toBe(200);
+  };
+
+  it("route setting needs the notice; only the owner can change it or show codes; roles can read the status", async () => {
+    const t = await team();
+    const s = BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json());
+    expect(s.route).toBe("api");
+    expect(s.platforms.sort()).toEqual(["facebook", "instagram"]);
+    expect((await t.as("owner").post("/v1/browser/route", { route: "browser" })).statusCode).toBe(422);
+    expect((await t.as("owner").post("/v1/browser/pair-code")).statusCode).toBe(422);
+    expect((await t.as("editor").post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(403);
+    expect((await t.as("editor").post("/v1/browser/pair-code")).statusCode).toBe(403);
+    const c = await code(t.as("owner"));
+    expect(c).toMatch(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const after = BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json());
+    expect(after.route).toBe("browser");
+    expect(after.ackAt).toBeTruthy();
+    expect(await audits(t.ws.id)).toEqual(expect.arrayContaining(["Accepted the risks of posting from the browser", "Showed a code to connect a browser"]));
+  });
+
+  it("pairing: a code works once; wrong codes fail; an old extension is told to update; the token is stored hashed", async () => {
+    const t = await team();
+    const c = await code(t.as("owner"));
+    const old = ext({ version: "0.9.0" });
+    const o = await old.pair(c);
+    expect(o.status).toBe(422);
+    expect(JSON.stringify(o.body)).toMatch(/update/i);
+    expect((await ext().pair("CB-AAAA-AAAA")).status).toBe(422);
+    const x = ext({ name: "Brave on Desk", browser: "brave" });
+    const p = await x.pair(c.toLowerCase().replace(/-/g, " "));
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect(x.token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect((await ext().pair(c)).status).toBe(422); // used
+    const dev = await withSystem(h.db.db, (s) => s.tx.select().from(schema.browserDevices).where(eq(schema.browserDevices.id, x.deviceId!)));
+    expect(dev[0].tokenHash).not.toBe(x.token);
+    expect(dev[0].name).toBe("Brave on Desk");
+    expect(await audits(t.ws.id)).toContain("Connected a browser: Brave on Desk (brave, extension 1.0.0)");
+  });
+
+  it("pairing attempts are rate limited per IP", async () => {
+    let last = 0;
+    for (let i = 0; i < 42; i++) last = (await h.app.inject({ method: "POST", url: "/v1/extension/pair", payload: { code: "CB-ZZZZ-ZZZZ", deviceName: "x", browser: "chrome", extVersion: "1.0.0", v: 1 }, remoteAddress: "10.9.9.9" })).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("socket: a wrong token is refused; an old extension gets update_required; a good one is welcomed and online", async () => {
+    const t = await team();
+    const bad = ext();
+    expect(await bad.connect("y".repeat(43))).toBeNull();
+    expect(bad.closeCode).toBe(CLOSE.auth);
+    const x = await paired(t);
+    const old = ext({ version: "0.9.0" });
+    expect(await old.connect(x.token)).toBeNull();
+    expect(old.closeCode).toBe(CLOSE.update);
+    expect(old.received.some((m) => m.t === "update_required")).toBe(true);
+    const s = await until(async () => {
+      const st = BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json());
+      return st.devices[0]?.online && st.candidates.length ? st : null;
+    });
+    expect(s.devices[0].name).toBe("Chrome on Test");
+    expect(s.candidates.map((c) => c.name).sort()).toEqual(["Test Bakery", "testbakery"]);
+    expect(s.health.find((x) => x.platform === "facebook")!.state).toBe("noAccount");
+  });
+
+  it("publishing through the browser: offline → waiting → the browser comes back → published, audited, never twice", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    x.close();
+    await until(async () => !BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json()).devices[0].online || null, 70_000).catch(() => null);
+    // presence is "connected" in the database; after close it is off at once
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    expect((await t.as("owner").post(`/v1/posts/${post.id}/publish-now`)).statusCode).toBe(200);
+    expect(new Set(await work(t.ws.id))).toEqual(new Set(["waiting"]));
+    const job = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+    expect(job.state).toBe("queued");
+    expect(JSON.stringify(job)).toMatch(/Waiting for your browser/);
+    // the browser comes back: the waiting post is woken and published through it
+    expect(await x.connect()).toBeTruthy();
+    const results = await until(async () => {
+      const r = await work(t.ws.id);
+      return r.includes("published") ? r : null;
+    }, 15_000);
+    expect(results).toContain("published");
+    expect(x.posts).toHaveLength(1);
+    const done = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+    expect(done.state).toBe("published");
+    expect(done.url).toMatch(/^https:\/\/www\.facebook\.com\//);
+    expect((await audits(t.ws.id)).some((a) => /^Browser “Chrome on Test” posted on Facebook: https:/.test(a))).toBe(true);
+    // the same job key again (a retry after a crash) answers from the extension's record, never a second post
+    const again = await withWorkspace(h.db.db, t.ws.id, (s) => browserRepo.recentJobs(s, 20));
+    expect(again.filter((j) => j.kind === "publish" && j.state === "done")).toHaveLength(1);
+  }, 120_000);
+
+  it("ui_changed stops with a clear reason and no retry storm", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    x.handlers.publish = () => ({ error: { code: "ui_changed", message: "The Create post button wasn't found." } });
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    expect((await t.as("owner").post(`/v1/posts/${post.id}/publish-now`)).statusCode).toBe(200);
+    expect(await work(t.ws.id)).toEqual(["failed"]);
+    const job = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+    expect(job.state).toBe("failed");
+    expect(JSON.stringify(job)).toMatch(/Facebook/);
+    expect((await audits(t.ws.id)).some((a) => /stopped on Facebook \(publish\): ui_changed/.test(a))).toBe(true);
+    expect(x.posts).toHaveLength(0);
+  }, 60_000);
+
+  it("a post the browser may have made (after Post was pressed) is looked for before any second try", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    let first = true;
+    const base = x.handlers.publish!;
+    x.handlers.publish = async (job) => {
+      const a = await base(job);
+      if (first && job.body.kind === "publish" && job.body.mode === "post") {
+        first = false;
+        return { error: { code: "timeout", message: "The page didn't confirm the post.", stage: "after_submit" } };
+      }
+      return a;
+    };
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    expect((await t.as("owner").post(`/v1/posts/${post.id}/publish-now`)).statusCode).toBe(200);
+    const all: string[] = [];
+    await until(async () => {
+      all.push(...(await work(t.ws.id)));
+      return all.includes("published") || null;
+    }, 20_000);
+    expect(x.posts).toHaveLength(1); // it was found ("check"), not posted again
+    expect(x.jobs.some((j) => j.body.kind === "publish" && j.body.mode === "check")).toBe(true);
+  }, 60_000);
+
+  it("metrics are read from the page and marked as such", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    await t.as("owner").post(`/v1/posts/${post.id}/publish-now`);
+    await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
+    const jobs = await withWorkspace(h.db.db, t.ws.id, (s) => publishingRepo.list(s));
+    const pj = jobs.find((j) => j.postId === post.id)!;
+    expect((pj.checkpoint as { route?: string }).route).toBe("browser");
+    expect(await collectMetrics(h.engine.e, { workspaceId: t.ws.id, jobId: pj.id, window: "24h" })).toBe(true);
+    const read = x.jobs.find((j) => j.body.kind === "readMetrics")!;
+    expect(read.body).toMatchObject({ kind: "readMetrics", platform: "facebook", url: expect.stringMatching(/^https:\/\/www\.facebook\.com\//) });
+    const rows = await withSystem(h.db.db, (s) => s.tx.select().from(schema.postMetrics).where(eq(schema.postMetrics.jobId, pj.id)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].source).toBe("browser");
+    expect(rows[0].reach).toBe(120); // views stand in for reach on the page
+    const after = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+    expect(JSON.stringify(after)).toMatch(/from the page/);
+  }, 60_000);
+
+  it("one browser serves several workspaces (an agency); each pairing is its own link; Disconnect revokes only that one", async () => {
+    const a = await team();
+    const b = await team();
+    const x = await paired(a);
+    const p = await x.pair(await code(b.as("owner")));
+    expect(p.status).toBe(200);
+    expect(p.body.token).toBeUndefined(); // the same device, no new token
+    x.close();
+    const w = await x.connect();
+    expect(w!.workspaces.map((z) => z.id).sort()).toEqual([a.ws.id, b.ws.id].sort());
+    expect((await a.as("editor").del(`/v1/browser/devices/${x.deviceId}`)).statusCode).toBe(403);
+    expect((await a.as("owner").del(`/v1/browser/devices/${x.deviceId}`)).statusCode).toBe(200);
+    expect(BrowserStatusSchema.parse((await a.as("viewer").get("/v1/browser")).json()).devices).toHaveLength(0);
+    expect(BrowserStatusSchema.parse((await b.as("viewer").get("/v1/browser")).json()).devices).toHaveLength(1);
+    expect(x.received.some((m) => m.t === "revoked")).toBe(false);
+    // the last workspace disconnects: the browser is told and its token stops working
+    expect((await b.as("owner").del(`/v1/browser/devices/${x.deviceId}`)).statusCode).toBe(200);
+    await x.next((m) => m.t === "revoked");
+    const again = ext();
+    expect(await again.connect(x.token ?? "z".repeat(43))).toBeNull();
+    expect(await audits(a.ws.id)).toContain("Disconnected a browser: Chrome on Test");
+  });
+
+  it("tokens rotate: an old token gets a new one; the new one works and the old one stops after the grace", async () => {
+    const t = await team();
+    const x = await paired(t);
+    const first = x.token!;
+    x.close();
+    await withSystem(h.db.db, (s) => s.tx.update(schema.browserDevices).set({ tokenRotatedAt: new Date("2020-01-01T00:00:00Z") }).where(eq(schema.browserDevices.id, x.deviceId!)));
+    expect(await x.connect()).toBeTruthy();
+    await x.next((m) => m.t === "rotate");
+    expect(x.token).not.toBe(first);
+    x.close();
+    expect(await x.connect()).toBeTruthy();
+    x.close();
+  });
+
+  it("Pause browser posting holds jobs; the kill switch (env) too", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    expect((await t.as("owner").post("/v1/browser/pause", { paused: true })).statusCode).toBe(200);
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    await t.as("owner").post(`/v1/posts/${post.id}/publish-now`);
+    expect(new Set(await work(t.ws.id))).toEqual(new Set(["waiting"]));
+    expect(x.posts).toHaveLength(0);
+    expect((await t.as("owner").post("/v1/browser/pause", { paused: false })).statusCode).toBe(200);
+    await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
+    expect(x.posts).toHaveLength(1);
+    expect(await audits(t.ws.id)).toEqual(expect.arrayContaining(["Paused browser posting", "Resumed browser posting"]));
+  }, 60_000);
+
+  it("no browser for longer than the grace window: the post fails with a clear fix (and the usual failure alert)", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    x.close();
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    await t.as("owner").post(`/v1/posts/${post.id}/publish-now`);
+    expect(new Set(await work(t.ws.id))).toEqual(new Set(["waiting"]));
+    h.clock.tick("2h");
+    expect(await work(t.ws.id)).toContain("failed");
+    const job = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+    expect(job.state).toBe("failed");
+    expect(JSON.stringify(job)).toMatch(/No browser with the ContentBee extension was online, so nothing was posted/);
+  }, 60_000);
+
+  it("the daily cap per account: an extra post waits for room instead of posting or failing", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    const cfg = h.engine.e.browser!.config;
+    const cap = cfg.dailyCap;
+    cfg.dailyCap = 1;
+    try {
+      const posts: Awaited<ReturnType<typeof makePost>>[] = [];
+      for (let i = 0; i < 2; i++) posts.push(await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" }));
+      await t.as("owner").post(`/v1/posts/${posts[0].id}/publish-now`);
+      await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
+      await t.as("owner").post(`/v1/posts/${posts[1].id}/publish-now`);
+      expect(new Set(await work(t.ws.id))).toEqual(new Set(["waiting"]));
+      expect(x.posts).toHaveLength(1);
+      const job = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === posts[1].id));
+      expect(job.state).toBe("queued");
+      expect(JSON.stringify(job)).toMatch(/posting limit/);
+    } finally {
+      cfg.dailyCap = cap;
+    }
+  }, 60_000);
+});

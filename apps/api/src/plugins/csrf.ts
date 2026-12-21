@@ -6,7 +6,8 @@ import type { FastifyInstance } from "fastify";
 import { HttpError } from "../errors";
 
 const CHANGES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const EXEMPT = [/^\/v1\/webhooks\//];
+// (X1) The extension's endpoints use a pairing code or a device token, never the session cookie.
+const EXEMPT = [/^\/v1\/webhooks\//, /^\/v1\/extension\//];
 
 export async function csrfGuard(app: FastifyInstance, opts: { appOrigin: string }) {
   const origin = new URL(opts.appOrigin).origin;

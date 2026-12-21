@@ -51,7 +51,15 @@ export type PlatformManifest = {
   docsCheckedOn: string;
   /** Where the values came from. */
   docs?: string[];
+  /** (X1) The publishing routes this plug-in has: `api` (its official API adapter) and, for the first-release
+   *  platforms, `browser` (the ContentBee extension's drivers for it). Missing = ["api"]. The browser formats are what
+   *  the extension's drivers can post (a subset of `formats`). */
+  routes?: PublishRoute[];
+  browser?: { formats: Format[]; homeUrl: string };
 };
+
+/** (X1) How a post reaches a platform: its official API, or the customer's own browser with the ContentBee extension. */
+export type PublishRoute = "api" | "browser";
 
 /** (V1) What one placement takes from an uploaded video. `ratios`: the shapes it accepts (anything between the
  *  narrowest and the widest listed); `advised`: the shapes that fill the screen (others show with bars or are cropped:
@@ -170,7 +178,7 @@ export interface PlatformAdapter {
   accountMetrics?(account: ConnectedAccount, from: Date, to: Date): Promise<AccountMetrics>;
   /** For platforms with no idempotency key: after a crash between "publish called" and "result saved", finds the post we
    *  already made for this job (null = it was not made, so publishing again is safe). jobs.md §4.3. */
-  findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<Extract<PublishResult, { ok: true }> | null>;
+  findExisting?(post: PlatformPost, account: ConnectedAccount, jobKey: string, ctx?: PublishContext): Promise<PublishResult | null>;
   /** (B8) The platform's live posting allowance for this account (null = it has none to read). */
   quota?(account: ConnectedAccount): Promise<Quota | null>;
 }

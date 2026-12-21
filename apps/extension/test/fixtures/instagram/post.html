@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- LOCAL FIXTURE: one Instagram post's page with its caption and numbers. -->
+<html lang="en"><head><meta charset="utf-8"><title>Instagram</title></head>
+<body><main><article>
+  <h1 id="caption"></h1>
+  <section><span>1,234 likes</span></section>
+  <div><a href="#">View all 56 comments</a></div>
+  <div id="views"></div>
+</article></main>
+<script>
+  const id = location.pathname.split("/")[2];
+  const p = JSON.parse(localStorage.getItem("igposts") || "[]").find((x) => x.id === id);
+  document.getElementById("caption").textContent = id === "PINNED1" ? "Welcome to our bakery! Pinned post." : p ? p.caption : "";
+  if (location.pathname.startsWith("/reel/")) document.getElementById("views").textContent = "12.3K views";
+</script>
+</body></html>

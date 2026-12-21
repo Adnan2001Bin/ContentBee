@@ -10,6 +10,7 @@ import { bestTimeGrid, dailyRollups, insightRules, mondayDow, periodResults, wee
 import type { WeeklyReport } from "@contentbee/shared/types";
 import { dayKey, formatNumber, formatTime, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { METRIC_WINDOWS } from "@contentbee/shared/rules/publishing";
+import { BROWSER_METRIC_DAYS, BROWSER_METRIC_WINDOWS } from "@contentbee/shared/rules/browser-route";
 import { addDays, regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { experimentLine, ruleExplanation, explanationProblem } from "@contentbee/shared/rules/learning";
 import type { PlanExperiment } from "@contentbee/shared/rules/strategy";
@@ -99,6 +100,8 @@ export async function collectAccountDays(e: Engine, workspaceId: string, days = 
     let n = 0;
     for (const acc of await accountsRepo.list(s)) {
       if (acc.status !== "connected" || !registry.has(acc.platform)) continue;
+      // (X1) an account linked through the browser has no API access: rollups use its posts' own numbers
+      if (acc.link === "browser") continue;
       const adapter = e.adapters.get(acc.platform);
       if (!adapter.accountMetrics) continue;
       const connected = await connectedWithSecret(e, s, acc, now);
@@ -126,6 +129,16 @@ export async function queueMissingWindows(e: Engine, workspaceId: string): Promi
   let n = 0;
   for (const j of jobs) {
     const age = now - j.publishedAt.getTime();
+    // (X1) a browser post: its daily windows for a week, no weekly pull (each read opens a tab in the customer's browser)
+    if (j.route === "browser") {
+      if (age > (BROWSER_METRIC_DAYS + 1) * DAY) continue;
+      for (const w of BROWSER_METRIC_WINDOWS)
+        if (age >= w.afterMs && !j.windows.has(w.window)) {
+          await e.queue.metrics({ workspaceId, jobId: j.jobId, window: w.window }, 0);
+          n++;
+        }
+      continue;
+    }
     for (const w of METRIC_WINDOWS) {
       if (age >= w.afterMs && !j.windows.has(w.window)) {
         await e.queue.metrics({ workspaceId, jobId: j.jobId, window: w.window }, 0);

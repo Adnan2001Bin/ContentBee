@@ -97,3 +97,19 @@ Keys go **only in `.env`**, never in chat, screenshots or git. Set a spending li
 - [ ] **Before A8 — music:** choose 10–20 royalty-free tracks (calm, upbeat, elegant, playful) whose licence allows use in customers' social media videos; keep the licence files. Confirm the team is 3 people or fewer (Remotion's free licence); if not, buy Remotion for Automators.
 - [ ] **Optional, A9 — Voyage AI:** only if long-term memory search is turned on (`VOYAGE_API_KEY`).
 
+## 12. Browser extension (X1, owner decision 2026-12-21)
+ContentBee can post from the customer's own Chrome or Brave through the ContentBee extension (`platforms/browser-extension.md`).
+- [ ] **For the X1 browser test:** a Brave profile logged in to Facebook as the owner of the TEST Page (and its Instagram). Only the TEST Page and its Instagram are used.
+- [ ] **Before giving the extension to pilot testers:** build the tester zip for the API they use: `EXTENSION_API_ORIGIN=https://<api origin> pnpm --filter @contentbee/extension zip` → `apps/extension/dist/contentbee-extension-<version>.zip`. Send them the zip and the steps below.
+- [ ] **Before launch (B12):** a Chrome Web Store developer account (one-time fee), then submit `dist/contentbee-extension-<version>-store.zip` with the listing in `apps/extension/STORE.md` (privacy policy URL: `<web origin>/privacy/extension`). Brave users install from the Chrome Web Store too.
+
+**Tester install guide** (the same steps are in the app: Settings → Accounts → Connect your browser):
+1. Download the ContentBee extension zip.
+2. Unzip it into a folder you keep (don't delete or move it; the browser loads the extension from there).
+3. Open `chrome://extensions` (Brave: `brave://extensions`).
+4. Turn on **Developer mode** (top right).
+5. Click **Load unpacked** and pick the unzipped folder.
+6. Pin the extension (the puzzle piece next to the address bar → pin ContentBee).
+7. In ContentBee go to Settings → Accounts, choose "Your browser", tick the notice, press "Show a pairing code" and type the code in the extension's popup.
+
+**Updates:** unzip the new zip into the same folder (replace everything), then click **Reload** on ContentBee in the extensions page. The extension says when an update is needed (the server checks its version when it connects).

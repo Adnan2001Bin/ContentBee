@@ -2,6 +2,7 @@
 export * from "./accounts";
 export * from "./analytics";
 export * from "./adapters";
+export * from "./browser";
 export * from "./crypto";
 export * from "./deps";
 export * from "./events";

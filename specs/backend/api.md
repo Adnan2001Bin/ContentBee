@@ -277,3 +277,20 @@ A3 browser-test fixes (2026-12-16): `ContentItem.giveaway` / `PostDraft.giveaway
 
 A4 (2026-12-16): `ResearchReport` gains `by` (`"ai"` | `"stand-in"`), `fallback` (`"off"` | `"cap"` | `"failed"` | null), `searches`; `top.sources`/`top.basis`; each finding `sources` (`{kind: "web"|"own"|"calendar", title, url?, date?, quote?}`, only what code read back) and `basis`; each competitor `label` (ESTIMATED at best), `basis`, `url`. `research.toggleFinding` accepts a finding whose figure is a percentage (a statistic); offer/giveaway words still need one set.
 
+## X1 · Browser route (2026-12-21)
+Contract area `browser` (session + workspace + CSRF as usual; `manage` = owner):
+| Route | Method + path | Access | Notes |
+|---|---|---|---|
+| `browser.status` | GET `/v1/browser` | member | route, setting, default, notice accepted at, paused, kill switch, min version, daily cap, browser platforms, devices (online, last seen, outdated, logged in), candidates found, health per platform, last 10 jobs |
+| `browser.setRoute` | POST `/v1/browser/route` | manage | `{route: "api"\|"browser"\|null, understood?}`; `browser` needs `understood` once (422 otherwise) |
+| `browser.pairCode` | POST `/v1/browser/pair-code` | manage | `{code: "CB-XXXX-XXXX", expiresAt}`; 10 per 10 min per person; needs the notice |
+| `browser.disconnect` | DELETE `/v1/browser/devices/:id` | manage | revokes this workspace's link; the last link revokes the device |
+| `browser.pause` | POST `/v1/browser/pause` | manage | `{paused}`; resuming wakes waiting posts |
+| `browser.scan` | POST `/v1/browser/scan` | manage | asks the online browsers for their Pages / accounts; 20 per 10 min |
+| `browser.link` | POST `/v1/browser/accounts` | manage | `{platform, externalId}` of a found account → a social account with `link: "browser"` |
+
+The extension's own endpoints (outside the contract and CSRF: no cookies; device token as `Authorization: Bearer`):
+`POST /v1/extension/pair` (`PairInput`; 10 per 10 min per IP; 422 wrong/used/expired code or an old extension),
+`GET /v1/extension/media/:token` (a short-lived media link of a workspace the device serves) and
+`GET /v1/extension/socket` (WebSocket, protocol in `platforms/browser-extension.md` §3).
+`SocialAccount` gains `link` (`oauth` | `browser`) and `avatarUrl`.

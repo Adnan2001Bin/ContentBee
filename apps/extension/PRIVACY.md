@@ -1,0 +1,51 @@
+# ContentBee Publisher: privacy policy
+
+_Last updated: 21 December 2026_
+
+ContentBee Publisher is a browser extension that publishes the posts you approved in ContentBee (or that ContentBee's
+Autopilot scheduled under your rules) to your Facebook Page and Instagram account, from your own browser, and reads the
+public results of those posts. This page says what it reads, what it sends, and what it never touches.
+
+## What the extension does
+- When ContentBee sends it a job, it opens a window on facebook.com or instagram.com, fills in the post (the caption
+  and the photos or video you approved) and presses Post/Share. It does this only for the accounts you linked in
+  ContentBee.
+- Once a day for a short time after a post, it opens that post's page and reads its visible numbers.
+- When you link accounts, it reads the names, ids and pictures of the Facebook Pages you manage and of the Instagram
+  account logged in to this browser, so you can pick which ones ContentBee posts to.
+
+## What it sends to ContentBee
+Only:
+- the link and id of each post it made;
+- the numbers it read (likes or reactions, comments, shares, views or plays, people reached when shown);
+- the names, ids and profile picture links of the accounts it found;
+- an error code and a short message when something stops it (for example "not logged in");
+- the extension's version and the browser's name (Chrome, Brave…), and a name you give this browser.
+
+## What it never does
+- It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
+- It never sends screenshots, page contents, messages, comments' text, friends' or followers' details.
+- It never runs on pages it didn't open itself, and it opens only facebook.com, instagram.com and ContentBee.
+- It never sells or shares data with anyone. Data is used only to publish your posts and show their results to you.
+
+## Where data goes and how long it stays
+Everything is sent only to ContentBee's own server over an encrypted connection (https/wss), and kept as part of your
+ContentBee workspace under ContentBee's privacy policy. In this browser the extension keeps: its device token (to prove
+it's your paired browser), the workspaces it posts for, the accounts it found, its last 10 jobs (type, platform, time,
+result — no captions), the ids of jobs it finished (to never post twice) and today's post counts.
+
+## Your control
+- **Pause**: the extension's popup has Pause; ContentBee's Settings → Accounts has "Pause browser posting".
+- **Disconnect**: "Disconnect this browser" in the popup forgets the token here; "Disconnect this browser" in
+  ContentBee (Settings → Accounts) revokes it on the server.
+- **Remove**: removing the extension in `chrome://extensions` (or `brave://extensions`) deletes everything it stored
+  in the browser.
+
+## Important to know
+Posting through your own browser is automated use of Facebook and Instagram. Meta's terms don't allow it, and Meta may
+limit or restrict an account that does it. ContentBee asks you to accept this before turning the browser route on, keeps
+posting slow (one post at a time, a few a day per account) and stops when a page looks unfamiliar instead of guessing.
+
+## Contact
+Questions about this policy: write to ContentBee support from the app (Settings → Help) or the support address on the
+ContentBee website.

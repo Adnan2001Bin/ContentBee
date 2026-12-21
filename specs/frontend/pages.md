@@ -179,3 +179,11 @@ Every page keeps only its main job; these parts were removed from the wireframes
 - **Approvals / calendar sheet**: the owner's video plays in its own shape with the label "Your own video · length · shape. ContentBee posts it as you uploaded it."; no "New video" button; a video post without a video says "Waiting for your video: upload it in the editor."
 - **Billing / pricing / landing**: no video credits, no video top-up, no video usage meter; every plan lists "Post your own product videos (Reels and videos)"; the landing's video tile shows the owner's video with the Reels checks from the registry.
 - **Video studio** (`/app/studio/[postId]/video`): answers 404 unless the server's `VIDEO_MAKER_ENABLED` is on.
+
+## X1 · Browser route on the Accounts page (2026-12-21)
+- **Connected accounts** (`/app/accounts`) gains a "How ContentBee posts" card: Official connection / Your browser (ContentBee extension). Choosing the browser the first time opens the risk notice; its button stays disabled until "I understand…" is ticked.
+- With the browser route (or a paired browser): the connected browsers (online, or offline with last seen; version; "Please update" when too old; Disconnect this browser with a confirm), Find my Pages and accounts, Pause / Resume browser posting, the Pages and accounts found per platform with "Post here" / "Posting here", a health line per platform, the pairing code box ("Show a pairing code", the code, copy, "Waiting for the extension…"; it disappears when the browser pairs) and a link to the extension's privacy page.
+- "Connect your browser" opens the install guide: 7 numbered steps with screenshot placeholders (`install-1-download.png` … `install-7-pair.png`, to be replaced by real pictures), the update note, and "Show a pairing code".
+- An account linked through the browser shows "Linked through your browser" instead of the access meter and has no "Refresh access".
+- Public page `/privacy/extension`: the extension's privacy policy (texts in `shared/rules/browser-texts.ts`).
+- All texts come from `browserTexts(lang)` (English for now; other languages fall back to English); platform names from the registry. The demo's fake extension pairs ~2.5 s after a code is shown.

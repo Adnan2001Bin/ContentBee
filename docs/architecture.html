@@ -920,12 +920,13 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
   </table>
   <p style="margin-top:10px"><small>Each platform has its own API, account requirements, permissions, media restrictions and app-review process, so not every account can publish every format. “Caption” = text is published together with a photo or video, because that platform has no text-only posts. API prices and limits change: the adapter's manifest records the values checked against the platform's official docs when it is built. See <a href="#s-upload">§15</a> for exactly how each upload works.</small></p>
 
-  <h3 style="margin-top:26px">How ContentBee posts: official APIs only</h3>
+  <h3 style="margin-top:26px">How ContentBee posts: official APIs by default, or the customer's own browser</h3>
   <div class="grid g2">
     <div class="card"><h4><span class="tag ok">USED</span> Official platform APIs, ContentBee's own adapters</h4><p>The owner connects with OAuth once; ContentBee posts through each platform's official API with its own app. No middleman, no per-account fee (X is the exception), full control over formats, retries and errors.</p></div>
     <div class="card"><h4><span class="tag ok">USED AS BACKUP</span> Assisted posting</h4><p>For the few things no API allows (personal Facebook profiles, TikTok trending sounds, Instagram Story stickers), the ready post is sent to the owner's phone via Telegram. One tap opens the app with media and caption prepared; the owner presses Post.</p></div>
     <div class="card"><h4><span class="tag bad">NOT USED</span> Unified posting services</h4><p>Third-party services that post on ContentBee's behalf charge per connected account and add a dependency. Not needed: the adapter design gives the same “one call, many platforms” shape inside ContentBee.</p></div>
-    <div class="card"><h4><span class="tag bad">NEVER USED</span> Browser automation with passwords</h4><p>A bot logging in with the owner's password breaks every platform's rules, gets accounts banned and would make ContentBee hold real passwords. ContentBee never asks for or stores social passwords.</p></div>
+    <div class="card"><h4><span class="tag ok">USED, OWNER-APPROVED</span> The ContentBee extension in the customer's own browser</h4><p>A workspace can choose to post from its own Chrome or Brave, where the owner is already logged in. The ContentBee extension posts at the scheduled time and reads the post's public numbers. It runs only after a one-time risk notice, never sees a password and never sends cookies or page content. See <a href="#s-upload">§15</a>.</p></div>
+    <div class="card"><h4><span class="tag bad">NEVER USED</span> Bots with passwords</h4><p>A server logging in with the owner's password breaks every platform's rules, gets accounts banned and would make ContentBee hold real passwords. ContentBee never asks for or stores social passwords.</p></div>
   </div>
 
   <h3 style="margin-top:26px">Adding a new platform: the plug-in model</h3>
@@ -1072,6 +1073,17 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
     <div class="card"><h4>No double posts</h4><p>Each job has a unique key and remembers the step it reached. If it retries after step 5 succeeded, it does not publish again.</p></div>
     <div class="card"><h4>Rate limits</h4><p>Every platform limits how many posts and API calls an account can make. The queue spaces jobs out and waits when a limit is reached.</p></div>
     <div class="card"><h4>Last-second safety</h4><p>Right before upload the job checks again: is the post still approved, is the product still in stock, is automation paused? If anything changed, it stops.</p></div>
+  </div>
+
+  <h3 style="margin-top:26px">The browser route: posting through the ContentBee extension</h3>
+  <p>Each plug-in says which routes it supports (official API, browser). A workspace picks its route on the Accounts page; the official API is the default. With the browser route the same publish job runs, but its last step is done by the ContentBee extension in the customer's own Chrome or Brave.</p>
+  <div class="grid g2">
+    <div class="card"><h4>Pairing</h4><p>The owner shows a one-time code (10 minutes) in ContentBee and types it in the extension. The browser gets its own token (kept hashed on the server, replaced every week). One browser can serve several workspaces (agencies) and a workspace can have several browsers. "Disconnect this browser" ends it at once.</p></div>
+    <div class="card"><h4>The live connection</h4><p>The extension keeps a secure WebSocket to ContentBee (a heartbeat every 20 seconds shows "Browser online · last seen"). Jobs arrive one at a time: publish, check whether a post exists, read a post's numbers, list the Pages and accounts. Every message is checked against a fixed, versioned format; an old extension is asked to update.</p></div>
+    <div class="card"><h4>Publishing</h4><p>The job goes to an online browser that has the account. The extension opens the Page in a background window, fills in the caption, adds the approved photos or video, presses Post and sends back the post's link. It posts slowly and only a few times per account per day. If no browser is online the post waits and goes out when one connects; after a grace window it fails with the fix, and the owner is told.</p></div>
+    <div class="card"><h4>Never twice, never guessed</h4><p>Each job has a key the extension remembers. If it stops after pressing Post, ContentBee asks it to look for the post before any second try. If the page looks different from what the extension knows, it stops ("the page changed") instead of guessing.</p></div>
+    <div class="card"><h4>Results</h4><p>Once a day for a week the extension reads the post's public numbers (views or reach, likes, comments, shares). They feed the same analytics and learning, marked "from the page".</p></div>
+    <div class="card"><h4>Privacy and control</h4><p>The extension sends only post links, numbers, account names and pictures, and short error messages: never passwords, cookies, screenshots or page content. Every action is in the audit log. ContentBee can switch the route off for everyone, and each workspace can pause it.</p></div>
   </div>
 </section>
 

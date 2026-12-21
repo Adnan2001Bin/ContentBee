@@ -1,0 +1,55 @@
+# Chrome Web Store listing (prepared, not submitted)
+
+The owner submits later. Brave users install from the Chrome Web Store too. Upload
+`dist/contentbee-extension-<version>-store.zip` from a production build (`EXTENSION_API_ORIGIN=https://… pnpm --filter
+@contentbee/extension build`).
+
+## Name, summary, category
+- **Name:** ContentBee Publisher
+- **Summary (≤ 132 characters):** Publishes the posts you approved in ContentBee to your Facebook Page and Instagram account from this browser.
+- **Category:** Productivity (alternative: Social & Communication)
+- **Language:** English
+
+## Single purpose
+Publishes the posts you approved in ContentBee to your Facebook Page and Instagram account from this browser, and reads
+their public results.
+
+## Description
+ContentBee Publisher connects your browser to your ContentBee workspace. When a post you approved (or one ContentBee's
+Autopilot scheduled under your rules) is due, the extension publishes it on your Facebook Page or Instagram account
+from this browser, where you are already logged in, and then reads the post's public numbers (likes, comments, shares,
+views) so ContentBee can show your results and learn what works.
+
+- Pair it once with a code from ContentBee (Settings → Accounts → Connect your browser).
+- Keep the browser open; posts go out at their time, one at a time.
+- Pause or disconnect any time from the extension or from ContentBee.
+- It never asks for or reads your Facebook or Instagram password.
+
+Requires a ContentBee account.
+
+## Permission justifications
+| Permission | Why it is needed |
+|---|---|
+| `storage` | Keeps the device token that proves this browser is paired, the workspaces it posts for, the accounts found, a short job log and the ids of finished jobs (so a post is never made twice). |
+| `alarms` | Wakes the extension once a minute to reconnect to ContentBee if the browser stopped it, so scheduled posts aren't missed. |
+| `scripting` | Runs the posting steps (fill in the caption, attach the approved photos or video, press Post) and reads a post's public numbers, only inside the facebook.com or instagram.com window the extension opened itself for a job. |
+| Host `https://*.facebook.com/*` | To open your Facebook Page, publish the approved post on it, list the Pages you manage, and read your posts' public numbers. |
+| Host `https://*.instagram.com/*` | To publish the approved post on your Instagram account, read its link, show which account is logged in, and read your posts' public numbers. |
+| Host `<ContentBee API origin>/*` | To pair with your ContentBee workspace, receive publishing jobs over a secure WebSocket, download the approved photos and videos, and send back the post links and numbers. |
+
+No remote code: all code is in the package; the server sends only data (jobs from a fixed list of four kinds), never
+code, and only links on facebook.com / instagram.com.
+
+## Data use disclosures (the store's privacy form)
+- **Collected:** website content limited to the post links and public numbers of the user's own posts, and the names,
+  ids and profile pictures of the Facebook Pages / Instagram account the user manages ("Personally identifiable
+  information": no; "Website content": yes; "Authentication information": no — no passwords or cookies).
+- **Use:** only to provide the extension's single purpose (publishing the user's approved posts and showing their
+  results in ContentBee).
+- **Not sold, not transferred** to third parties, not used for creditworthiness or lending, not used for advertising.
+- **Privacy policy URL:** the ContentBee website's extension privacy page (text in [PRIVACY.md](PRIVACY.md)).
+
+## Assets to prepare before submitting
+- Icon 128×128 (built: `icons/icon128.png`).
+- At least one screenshot 1280×800 (the popup paired and the Accounts page with "Browser online").
+- Small promo tile 440×280 (optional).

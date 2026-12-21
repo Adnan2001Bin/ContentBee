@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- LOCAL FIXTURE that mimics Instagram's web "New post" flow for the driver tests. Never the real site. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Instagram</title></head>
+<body>
+<nav>
+  <a href="/" role="link">Home</a>
+  <a href="#" role="link" id="create"><svg aria-label="New post" width="24" height="24"></svg><span>Create</span></a>
+  <a href="/{{HANDLE}}/" role="link"><img alt="{{HANDLE}}'s profile picture" src="https://scontent-lhr8-1.cdninstagram.com/v/{{HANDLE}}.jpg" width="24" height="24"><span>Profile</span></a>
+</nav>
+<main><p>Feed</p></main>
+<script>
+  const KEY = "igposts";
+  const posts = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+  const btn = (text) => '<div role="button" tabindex="0">' + text + "</div>";
+  document.getElementById("create").addEventListener("click", (ev) => {
+    ev.preventDefault();
+    if (document.querySelector('[role="dialog"]')) return;
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.innerHTML = '<h1>Create new post</h1><p>Drag photos and videos here</p><input type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime" style="display:none">';
+    document.body.append(d);
+    let files = [];
+    const input = d.querySelector("input");
+    input.addEventListener("change", () => {
+      files = [...input.files];
+      const video = files.some((f) => f.type.startsWith("video"));
+      if (video) {
+        d.innerHTML = "<h1>Video posts are now shared as reels</h1>" + btn("OK");
+        d.querySelector('[role="button"]').addEventListener("click", crop);
+      } else crop();
+    });
+    function crop() {
+      d.innerHTML = "<h1>Crop</h1>" + btn("Next");
+      d.querySelector('[role="button"]').addEventListener("click", edit);
+    }
+    function edit() {
+      d.innerHTML = "<h1>Edit</h1>" + btn("Next");
+      d.querySelector('[role="button"]').addEventListener("click", caption);
+    }
+    function caption() {
+      d.innerHTML = '<h1>Create new post</h1><div contenteditable="true" role="textbox" aria-label="Write a caption..."></div>' + btn("Share");
+      const box = d.querySelector('[role="textbox"]');
+      d.querySelector('[role="button"]').addEventListener("click", () => {
+        const kind = files.some((f) => f.type.startsWith("video")) ? "reel" : "post";
+        const all = posts();
+        all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: box.innerText.trim(), kind, n: files.length });
+        localStorage.setItem(KEY, JSON.stringify(all));
+        d.innerHTML = "<h1>Sharing</h1>";
+        setTimeout(() => (d.innerHTML = "<h1>" + (kind === "reel" ? "Reel shared" : "Post shared") + "</h1><p>Your " + kind + " has been shared.</p>"), 500);
+      });
+    }
+  });
+</script>
+</body>
+</html>

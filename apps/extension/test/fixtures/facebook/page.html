@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- LOCAL FIXTURE that mimics a Facebook Page's composer for the driver tests. Never the real site. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Bee Bakery | Facebook</title></head>
+<body>
+<div role="main">
+  <h1>Bee Bakery</h1>
+  <div role="button" tabindex="0" id="composer">{{COMPOSER}}</div>
+  <div id="feed"></div>
+</div>
+<script>
+  const KEY = "fbposts";
+  const posts = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+  const pageId = location.pathname.split("/")[1] || "page";
+  function render() {
+    const feed = document.getElementById("feed");
+    feed.innerHTML = "";
+    for (const p of posts().slice().reverse()) {
+      const a = document.createElement("div");
+      a.setAttribute("role", "article");
+      a.innerHTML = '<div class="text"></div><a href="/' + pageId + "/posts/" + p.id + '">Just now</a>';
+      a.querySelector(".text").textContent = p.text;
+      feed.append(a);
+    }
+  }
+  render();
+  document.getElementById("composer").addEventListener("click", () => {
+    if (document.querySelector('[role="dialog"]')) return;
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.innerHTML =
+      '<h2>Create post</h2><div contenteditable="true" role="textbox" aria-label="What\'s on your mind?"></div>' +
+      '<div role="button" aria-label="Photo/video">Photo/video</div><div class="previews"></div>' +
+      '<div role="button" aria-label="Post" aria-disabled="true">Post</div>';
+    document.body.append(d);
+    const box = d.querySelector('[role="textbox"]');
+    const post = d.querySelector('[aria-label="Post"]');
+    const pv = d.querySelector(".previews");
+    let files = [];
+    let uploading = false;
+    const update = () => post.setAttribute("aria-disabled", !uploading && (box.innerText.trim() || files.length) ? "false" : "true");
+    box.addEventListener("input", update);
+    d.querySelector('[aria-label="Photo/video"]').addEventListener("click", () => {
+      if (d.querySelector('input[type="file"]')) return;
+      const i = document.createElement("input");
+      i.type = "file";
+      i.multiple = true;
+      i.accept = "image/*,video/*";
+      i.style.display = "none";
+      d.append(i);
+      i.addEventListener("change", () => {
+        files = [...i.files];
+        uploading = true;
+        update();
+        const bar = document.createElement("div");
+        bar.setAttribute("role", "progressbar");
+        d.append(bar);
+        setTimeout(() => {
+          for (const f of files) {
+            const el = document.createElement(f.type.startsWith("video") ? "video" : "img");
+            el.src = URL.createObjectURL(f);
+            pv.append(el);
+          }
+          bar.remove();
+          uploading = false;
+          update();
+        }, 400);
+      });
+    });
+    post.addEventListener("click", () => {
+      if (post.getAttribute("aria-disabled") === "true") return;
+      const all = posts();
+      all.push({ id: "pfbid0" + Date.now() + Math.floor(Math.random() * 1000), text: box.innerText.trim(), media: files.map((f) => ({ name: f.name, type: f.type, size: f.size })) });
+      localStorage.setItem(KEY, JSON.stringify(all));
+      d.innerHTML = '<div role="progressbar"></div>';
+      setTimeout(() => {
+        d.remove();
+        render();
+      }, 500);
+    });
+  });
+</script>
+</body>
+</html>

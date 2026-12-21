@@ -44,7 +44,15 @@ export const APPROVAL_VIA = ["web", "telegram", "autopilot"] as const;
 export const RENDER_STATES = ["idle", "rendering", "done", "failed"] as const;
 export const JOB_STATES = ["queued", "publishing", "published", "failed", "reconnect"] as const;
 export const ERROR_CLASSES = ["transient", "permanent", "auth", "unknown"] as const;
-export const METRIC_WINDOWS = ["1h", "24h", "7d", "weekly"] as const;
+export const METRIC_WINDOWS = ["1h", "24h", "2d", "3d", "4d", "5d", "6d", "7d", "weekly"] as const;
+/** (X1) Where a metric came from: the platform's API, or what the page showed in the customer's browser. */
+export const METRIC_SOURCES = ["api", "browser"] as const;
+/** (X1) How a workspace publishes: the official API, or the ContentBee extension in the customer's own browser. */
+export const PUBLISH_ROUTES = ["api", "browser"] as const;
+/** (X1) How an account was linked: the official login, or picked from what the browser extension found. */
+export const ACCOUNT_LINKS = ["oauth", "browser"] as const;
+export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping"] as const;
+export const BROWSER_JOB_STATES = ["pending", "sent", "done", "failed", "expired", "cancelled"] as const;
 export const ROLLUP_GRAINS = ["day", "week"] as const;
 export const TG_KINDS = ["system", "bot", "preview", "me"] as const;
 export const TG_DIRECTIONS = ["out", "in"] as const;
@@ -231,6 +239,13 @@ export const workspaces = pgTable(
     /** (A1) Goes up when the business brain changes (profile, brand kit, products; triggers in migration 0006).
      *  Part of every AI cache key, so a changed brain never reuses an old answer. */
     brainVersion: integer().notNull().default(0),
+    /** (X1) The publishing route; null = the server's PUBLISH_ROUTE_DEFAULT. */
+    publishRoute: text(),
+    /** (X1) When (and by whom) the risk notice of the browser route was accepted ("I understand"). */
+    browserAckAt: tstz(),
+    browserAckBy: uuid(),
+    /** (X1) "Pause browser posting": jobs wait (and fail after the grace window) instead of going to the browser. */
+    browserPaused: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -239,6 +254,7 @@ export const workspaces = pgTable(
     oneOf("workspaces_logo_on_posts_check", t.logoOnPosts, LOGO_ON_POSTS),
     oneOf("workspaces_time_format_check", t.timeFormat, TIME_FORMATS),
     oneOf("workspaces_week_start_check", t.weekStart, WEEK_STARTS),
+    oneOf("workspaces_publish_route_check", t.publishRoute, PUBLISH_ROUTES),
     check(
       "workspaces_active_has_region",
       sql`${t.status} = 'setup' or (${t.timezone} is not null and ${t.currency} is not null and ${t.locale} is not null and ${t.defaultLanguage} is not null and cardinality(${t.captionLanguages}) > 0)`,
@@ -499,6 +515,10 @@ export const socialAccounts = pgTable(
     /** (B8) The platform's app-scoped id of the person who logged in: data-deletion and deauthorize callbacks find
      *  their accounts by it. */
     platformUserId: text(),
+    /** (X1) oauth = the official login (has tokens); browser = picked from the extension's account list (no token). */
+    link: text().notNull().default("oauth"),
+    /** (X1) The account's picture URL as the extension saw it (platform CDN only). */
+    avatarUrl: text(),
     disconnectedAt: tstz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -509,6 +529,7 @@ export const socialAccounts = pgTable(
     uniqueIndex("social_accounts_one_per_platform_key").on(t.workspaceId, t.platform).where(sql`disconnected_at is null`),
     memberFk("social_accounts_connected_by_fk", t.workspaceId, t.connectedBy),
     oneOf("social_accounts_status_check", t.status, ACCOUNT_STATUSES),
+    oneOf("social_accounts_link_check", t.link, ACCOUNT_LINKS),
     workspacePolicy(),
   ],
 );
@@ -1051,8 +1072,11 @@ export const postMetrics = pgTable(
     clicks: integer().notNull().default(0),
     engagementRate: numeric({ precision: 6, scale: 2, mode: "number" }).notNull().default(0),
     raw: jsonb().notNull().default({}),
+    /** (X1) api = the platform's numbers; browser = what the post's page showed (may be fewer than Insights). */
+    source: text().notNull().default("api"),
   },
   (t) => [
+    oneOf("post_metrics_source_check", t.source, METRIC_SOURCES),
     uniqueIndex("post_metrics_ws_job_window_key").on(t.workspaceId, t.jobId, t.window),
     jobFk("post_metrics_job_fk", t.workspaceId, t.jobId).onDelete("cascade"),
     oneOf("post_metrics_window_check", t.window, METRIC_WINDOWS),
@@ -1409,5 +1433,110 @@ export const aiSpendGlobal = pgTable(
   (t) => [check("ai_spend_global_micros_check", sql`${t.micros} >= 0`)],
 );
 
+/* =====================================================================================
+   (X1) The browser route: paired browsers (devices), their workspaces, pairing codes and jobs
+   ===================================================================================== */
+
+/** A browser with the ContentBee extension. Global (no workspace): one browser may serve several workspaces (an
+ *  agency's shops) through browser_device_links. Only token hashes are stored; the previous hash stays valid for a
+ *  short time after a rotation (the extension may not have saved the new one yet). */
+export const browserDevices = pgTable(
+  "browser_devices",
+  {
+    id: uuid().primaryKey(),
+    name: text().notNull(),
+    browser: text().notNull().default("other"),
+    extVersion: text().notNull().default(""),
+    tokenHash: text().notNull(),
+    prevTokenHash: text(),
+    tokenRotatedAt: tstz().notNull().defaultNow(),
+    createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    lastSeenAt: tstz(),
+    connected: boolean().notNull().default(false),
+    connectedAt: tstz(),
+    /** The accounts the extension last found in this browser: [{platform, id, name, handle, avatarUrl}]. */
+    accounts: jsonb().notNull().default([]),
+    loggedIn: jsonb().notNull().default({}),
+    accountsAt: tstz(),
+    revokedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("browser_devices_token_key").on(t.tokenHash), index("browser_devices_prev_token_idx").on(t.prevTokenHash).where(sql`prev_token_hash is not null`)],
+);
+
+/** Which workspaces a browser serves, and who paired it there. "Disconnect this browser" sets revoked_at. */
+export const browserDeviceLinks = pgTable(
+  "browser_device_links",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    deviceId: uuid()
+      .notNull()
+      .references(() => browserDevices.id, { onDelete: "cascade" }),
+    memberId: uuid().notNull(),
+    revokedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("browser_device_links_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("browser_device_links_live_key").on(t.workspaceId, t.deviceId).where(sql`revoked_at is null`),
+    index("browser_device_links_device_idx").on(t.deviceId),
+    memberFk("browser_device_links_member_fk", t.workspaceId, t.memberId).onDelete("cascade"),
+    workspacePolicy(),
+  ],
+);
+
+/** A one-time pairing code (hashed, 10 minutes, single use). */
+export const browserPairCodes = pgTable(
+  "browser_pair_codes",
+  {
+    codeHash: text().primaryKey(),
+    workspaceId: wsId(),
+    memberId: uuid().notNull(),
+    expiresAt: tstz().notNull(),
+    usedAt: tstz(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("browser_pair_codes_ws_idx").on(t.workspaceId, t.expiresAt), memberFk("browser_pair_codes_member_fk", t.workspaceId, t.memberId).onDelete("cascade"), workspacePolicy()],
+);
+
+/** One job for a browser: posted by the worker (publish, readMetrics) or the API (listAccounts, ping), handed to an
+ *  online device by the API's socket gateway, answered by the extension. `key` dedupes: the same (kind, key) is one
+ *  row, so a retry reads the stored answer instead of posting again. */
+export const browserJobs = pgTable(
+  "browser_jobs",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    kind: text().notNull(),
+    key: text().notNull(),
+    platform: text(),
+    socialAccountId: uuid(),
+    /** The device it must go to (picked: online, has the account); null = any of the workspace's online devices. */
+    deviceId: uuid().references(() => browserDevices.id, { onDelete: "set null" }),
+    body: jsonb().notNull().default({}),
+    state: text().notNull().default("pending"),
+    result: jsonb(),
+    errorCode: text(),
+    errorMessage: text(),
+    errorStage: text(),
+    step: text(),
+    expiresAt: tstz().notNull(),
+    sentAt: tstz(),
+    finishedAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("browser_jobs_ws_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("browser_jobs_ws_kind_key").on(t.workspaceId, t.kind, t.key),
+    index("browser_jobs_state_idx").on(t.state, t.createdAt),
+    oneOf("browser_jobs_kind_check", t.kind, BROWSER_JOB_KINDS),
+    oneOf("browser_jobs_state_check", t.state, BROWSER_JOB_STATES),
+    workspacePolicy(),
+  ],
+);
+
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices"] as const;

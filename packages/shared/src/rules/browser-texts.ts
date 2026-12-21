@@ -1,0 +1,160 @@
+/* (X1) Every customer-facing sentence of the browser route (Accounts page, install guide, risk notice, privacy page,
+   job errors in the queue and on Telegram), by interface language. English is the only interface language today; a new
+   language adds its own entry here and `browserTexts` picks it (falls back to English). Placeholders: {platform} =
+   the platform's registry name, {account} = the account's name, {min} = a version, {n} = a count. */
+
+export type BrowserTexts = {
+  routeTitle: string;
+  routeApi: string;
+  routeApiHelp: string;
+  routeBrowser: string;
+  routeBrowserHelp: string;
+  routeDefault: string;
+  riskTitle: string;
+  riskBody: string[];
+  riskCheckbox: string;
+  riskConfirm: string;
+  connectTitle: string;
+  connectIntro: string;
+  installSteps: { title: string; body: string; image: string }[];
+  updateSteps: string;
+  codeLabel: string;
+  codeHelp: string;
+  newCode: string;
+  waitingForPair: string;
+  devicesTitle: string;
+  noDevices: string;
+  online: string;
+  offline: string;
+  lastSeen: string;
+  outdated: string;
+  disconnectDevice: string;
+  disconnectConfirm: string;
+  pause: string;
+  resume: string;
+  pausedNote: string;
+  switchedOff: string;
+  scan: string;
+  scanned: string;
+  candidatesTitle: string;
+  candidatesEmpty: string;
+  link: string;
+  linked: string;
+  linkedVia: string;
+  health: { ok: string; noBrowser: string; notFound: string; paused: string; off: string; loggedOut: string };
+  waitingNote: string;
+  capNote: string;
+  fromPage: string;
+  privacyTitle: string;
+  privacy: string[];
+  errors: Record<string, string>;
+};
+
+const en: BrowserTexts = {
+  routeTitle: "How ContentBee posts",
+  routeApi: "Official connection",
+  routeApiHelp: "ContentBee posts through each platform's official connection. Needs the platform's approval for ContentBee.",
+  routeBrowser: "Your browser (ContentBee extension)",
+  routeBrowserHelp: "ContentBee posts from your own Chrome or Brave, where you are already logged in. The browser must be open.",
+  routeDefault: "ContentBee's default",
+  riskTitle: "Before you post from your browser",
+  riskBody: [
+    "The ContentBee extension posts for you in your own browser, as if you clicked the buttons yourself.",
+    "Facebook and Instagram don't allow automated posting from a browser in their rules. They can limit or block an account that does it. We post slowly and only a few times a day to keep that risk low, but we can't remove it.",
+    "Posts only go out while your computer is on and Chrome or Brave is open with the extension. If it isn't, your post waits and then fails with a message, and we tell you.",
+    "When Facebook or Instagram change their pages, posting can stop until we update the extension. ContentBee then stops and tells you; it never guesses.",
+    "The extension never reads or sends your passwords or cookies. It sends ContentBee only the link of each post, its numbers and short error messages.",
+  ],
+  riskCheckbox: "I understand the risks and want ContentBee to post from my browser.",
+  riskConfirm: "Post from my browser",
+  connectTitle: "Connect your browser",
+  connectIntro: "Install the ContentBee extension in Chrome or Brave on a computer that is often on, then pair it with a code.",
+  installSteps: [
+    { title: "Download the extension", body: "Download the ContentBee extension file (a .zip) we sent you.", image: "install-1-download.png" },
+    { title: "Unzip it to a folder you keep", body: "Unzip it into a folder you won't delete or move. Your browser loads the extension from there.", image: "install-2-unzip.png" },
+    { title: "Open the extensions page", body: "In Chrome go to chrome://extensions. In Brave go to brave://extensions.", image: "install-3-extensions.png" },
+    { title: "Turn on Developer mode", body: "Switch on Developer mode at the top right of that page.", image: "install-4-developer.png" },
+    { title: "Load the folder", body: "Click “Load unpacked” and pick the folder you unzipped.", image: "install-5-load.png" },
+    { title: "Pin the extension", body: "Click the puzzle piece next to the address bar and pin ContentBee, so you can see it.", image: "install-6-pin.png" },
+    { title: "Pair it", body: "Click the ContentBee icon, type the code below and press Pair.", image: "install-7-pair.png" },
+  ],
+  updateSteps: "To update: unzip the new file into the same folder (replace everything), then click Reload on ContentBee in the extensions page. The extension tells you when an update is needed.",
+  codeLabel: "Your pairing code",
+  codeHelp: "Type this code in the extension. It works once and lasts 10 minutes.",
+  newCode: "Show a pairing code",
+  waitingForPair: "Waiting for the extension…",
+  devicesTitle: "Connected browsers",
+  noDevices: "No browser is connected yet.",
+  online: "Browser online",
+  offline: "Browser offline",
+  lastSeen: "last seen",
+  outdated: "Please update the extension (version {min} or newer is needed).",
+  disconnectDevice: "Disconnect this browser",
+  disconnectConfirm: "This browser stops posting for this workspace. You can pair it again later.",
+  pause: "Pause browser posting",
+  resume: "Resume browser posting",
+  pausedNote: "Browser posting is paused. Due posts wait, and fail if it stays paused.",
+  switchedOff: "Browser posting is switched off by ContentBee for now. Your posts wait; we'll tell you when it's back.",
+  scan: "Find my Pages and accounts",
+  scanned: "Looking in your browser…",
+  candidatesTitle: "Found in your browser",
+  candidatesEmpty: "Nothing found yet. Make sure you are logged in to {platform} in the browser with the extension, then look again.",
+  link: "Post here",
+  linked: "Posting here",
+  linkedVia: "Linked through your browser",
+  health: {
+    ok: "Ready: a browser with this account is online.",
+    noBrowser: "No browser is online. Open Chrome or Brave with the ContentBee extension.",
+    notFound: "The online browser isn't logged in to {account}. Log in there, then look again.",
+    paused: "Browser posting is paused.",
+    off: "Browser posting is switched off by ContentBee for now.",
+    loggedOut: "You're logged out of {platform} in your browser.",
+  },
+  waitingNote: "Waiting for your browser",
+  capNote: "Today's posting limit for this account is reached. Waiting for room",
+  fromPage: "from the page",
+  privacyTitle: "ContentBee browser extension: privacy",
+  privacy: [
+    "What it does: the ContentBee extension posts the posts you approved in ContentBee to your Facebook Page and Instagram account from your own browser, and reads the public numbers of those posts (views or reach, likes, comments, shares where the page shows them).",
+    "What it reads: only the Facebook and Instagram pages it opens itself for a ContentBee job, and the list of Pages and accounts you can post to.",
+    "What it sends to ContentBee: the link and id of each post it made, the numbers it read, the names, ids and pictures of your Pages and accounts, the extension's version and your browser's name, and short error messages.",
+    "What it never sends: your passwords, cookies, messages, other people's data, screenshots or the content of any page.",
+    "Where it goes: only to ContentBee's own server, over an encrypted connection. We don't sell or share it.",
+    "How to stop: press “Disconnect this browser” in ContentBee (Settings → Accounts) or in the extension, then remove the extension from your browser.",
+  ],
+  errors: {
+    browser_offline: "No browser with the ContentBee extension was online, so nothing was posted. Open Chrome or Brave with the ContentBee extension, then press Retry.",
+    account_not_in_browser: "No online browser is logged in to {account} on {platform}, so nothing was posted. Log in there in the browser with the ContentBee extension, then press Retry.",
+    browser_paused: "Browser posting is paused, so nothing was posted. Resume it in Settings → Accounts, then press Retry.",
+    browser_off: "Browser posting is switched off by ContentBee for now, so nothing was posted. Press Retry later.",
+    ui_changed: "{platform}'s page looked different from what ContentBee knows, so it stopped and nothing was posted. We need to update the extension; you can post this one yourself or press Retry later.",
+    not_logged_in: "You're logged out of {platform} in the browser with the ContentBee extension. Log in there, then press Retry.",
+    wrong_account: "The browser is logged in to another {platform} account than {account}. Switch to {account} there, then press Retry.",
+    account_not_found: "The browser couldn't open {account} on {platform}. Check you can still post there, then press Retry.",
+    upload_failed: "{platform} didn't take the file in your browser. Nothing was posted.",
+    media_unsupported: "{platform} didn't accept this file in your browser. Try another photo or video.",
+    unsupported_format: "The ContentBee extension can't post this kind of post on {platform} yet. Post it yourself or change the format.",
+    unsupported_language: "The ContentBee extension only knows {platform} in English for now. Switch {platform}'s language to English, then press Retry.",
+    blocked_by_platform: "{platform} asked for a security check or blocked the action. Open {platform} in your browser, finish it, then press Retry.",
+    daily_cap: "Today's posting limit for this account in your browser is reached. It goes out when there's room.",
+    paused: "Posting is paused in the ContentBee extension. Resume it there, then press Retry.",
+    busy: "The browser was busy with another post. Trying again soon.",
+    timeout: "The browser took too long, so we don't know yet if it posted. We'll check before trying again.",
+    expired: "No browser took this in time. Nothing was posted.",
+    cancelled: "This was cancelled. Nothing was posted.",
+    internal: "Something went wrong in the extension. Nothing was posted.",
+    after_submit: "The browser stopped right after pressing Post, so we don't know yet if it posted. We'll check before trying again.",
+  },
+};
+
+const ALL: Record<string, BrowserTexts> = { en };
+
+export function browserTexts(lang?: string | null): BrowserTexts {
+  const base = (lang ?? "en").toLowerCase().split(/[-_]/)[0];
+  return ALL[base] ?? en;
+}
+
+/** Fills {placeholders}. */
+export function fill(text: string, vars: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}

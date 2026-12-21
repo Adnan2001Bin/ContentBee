@@ -23,6 +23,7 @@
     "@contentbee/telegram": "workspace:*",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/type-provider-zod": "^1.0.4",
+    "@fastify/websocket": "11.3.8",
     "better-auth": "1.7.30",
     "bullmq": "^6.7.14",
     "drizzle-orm": "^0.45.4",
@@ -33,6 +34,8 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "sharp": "^0.35.6"
+    "@types/ws": "^8.18.2",
+    "sharp": "^0.35.6",
+    "ws": "8.23.0"
   }
 }

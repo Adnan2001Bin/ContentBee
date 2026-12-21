@@ -25,7 +25,7 @@ publishes through official platform APIs, and learns from the results.
   Local markets (e.g. Bangladesh) are added later as market packs.
 - Platforms are plug-ins (see `specs/platforms/plugin-contract.md`). Never hard-code a platform name in
   UI or business logic. Read it from the platform registry. First release: Facebook Pages + Instagram.
-- Posting uses official APIs only. Never browser automation and never social passwords.
+- Posting uses official APIs by default. The browser-extension route (the ContentBee extension in the customer's own Chrome/Brave, `specs/platforms/browser-extension.md`) is allowed only as the owner-approved route (DECISIONS 2026-12-21). Never social passwords, and the extension never reads or sends cookies, passwords or page content.
 - Every chunk ships with tests (see `specs/frontend/testing.md`). A chunk is done only when its tests pass.
 - Blueprint docs live in `docs/` (sources are in `docs/_src/`; run `python build.py` in `docs/` after editing).
   Keep `docs/architecture.html` about how the product works, with no plans or roadmap in it.

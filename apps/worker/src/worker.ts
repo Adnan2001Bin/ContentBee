@@ -60,6 +60,7 @@ export function startWorker(config: Config): WorkerHandle {
   const events = new RedisEventBus(new Redis(config.redisUrl, { lazyConnect: true }));
   const queue = new BullJobQueue({ connection });
   const rateRedis = new Redis(config.redisUrl, { lazyConnect: true });
+  const wakeRedis = new Redis(config.redisUrl, { lazyConnect: true });
   const bot = config.telegram ? new Bot({ db: app.db, clock, client: new HttpBotClient(config.telegram.token), appOrigin: config.appOrigin, files: store, log, videoMaker: config.videoMaker }) : null;
   const e = engine({
     db: app.db,
@@ -72,6 +73,8 @@ export function startWorker(config: Config): WorkerHandle {
     rate: new RedisRateGate(rateRedis),
     media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }),
     ...(bot ? { notifier: bot } : {}),
+    // (X1) the browser route: a browser job written here wakes the API's socket gateway at once
+    browser: { config: config.browser, wake: () => void wakeRedis.publish("cb:browser:wake", "1").catch(() => {}) },
     log,
   });
   log.info({ realPlatforms: realAdapters(config).map((a) => a.manifest.id) }, "platform adapters");
@@ -151,6 +154,7 @@ export function startWorker(config: Config): WorkerHandle {
       await Promise.allSettled([events.close(), app.close(), system.close()]);
       connection.disconnect();
       rateRedis.disconnect();
+      wakeRedis.disconnect();
       log.info("worker stopped");
     },
   };

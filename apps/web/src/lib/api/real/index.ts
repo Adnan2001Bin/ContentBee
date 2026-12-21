@@ -1,7 +1,7 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
-   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics.
+   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics. X1: browser.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -10,7 +10,7 @@ import { getDb, commit } from "@/mocks/state";
 import { ApiError, EVENTS_PATH, LIVE_EVENT_TYPES, type LiveEvent } from "@contentbee/shared/contract";
 import type { OAuthAccount } from "@/mocks/api/onboarding";
 import type { z } from "zod";
-import type { SessionSchema } from "@contentbee/shared/contract";
+import type { BrowserStatus, SessionSchema } from "@contentbee/shared/contract";
 import type {
   AuditEvent, AutomationRules, BrandKit, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, PlanItem, Product, ProductImage,
   PublishJob, QualityCheck, ResearchReport, Role, SocialAccount, TelegramMessage, VideoProject, Workspace,
@@ -494,6 +494,19 @@ const accounts: Accounts = {
   notifySoonOn: () => mockApi.accounts.notifySoonOn(),
 };
 
+/* ---------- X1: the browser route (the ContentBee extension) ---------- */
+
+type Browser = MockApi["browser"];
+const browser: Browser = {
+  status: () => wcall<BrowserStatus>("browser.status"),
+  setRoute: (input) => wcall<BrowserStatus>("browser.setRoute", { body: input }),
+  pairCode: () => wcall<{ code: string; expiresAt: string }>("browser.pairCode", { body: {} }),
+  disconnect: (id) => wcall<{ id: string }>("browser.disconnect", { params: { id } }),
+  pause: (paused) => wcall<BrowserStatus>("browser.pause", { body: { paused } }),
+  scan: () => wcall<{ started: number }>("browser.scan", { body: {} }),
+  link: (input) => wcall<SocialAccount & { back: string[] }>("browser.link", { body: input }),
+};
+
 type Telegram = MockApi["telegram"];
 type LinkCode = Awaited<ReturnType<Telegram["linkCode"]>>;
 const inTelegram = () => Promise.reject(new ApiError("Do that in Telegram: tap the buttons or type to the bot there.", "invalid"));
@@ -576,5 +589,5 @@ const isUuid = (v: string) => UUID.test(v);
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser,
 };

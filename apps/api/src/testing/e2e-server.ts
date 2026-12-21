@@ -31,6 +31,7 @@ import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { S3ObjectStore } from "@contentbee/media";
 import { Bot, FakeTelegram } from "@contentbee/telegram";
 import { buildApp } from "../app";
+import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
 import { MemoryEmailSender, type EmailMessage } from "../email";
 
 const port = Number(process.env.E2E_API_PORT ?? 4100);
@@ -70,6 +71,8 @@ async function main() {
     queue: new BullJobQueue(bull),
     tokenKeys: [{ id: "e2e", key: Buffer.alloc(32, 7) }],
     options: { retryDelaysMs: [1_000, 2_000, 3_000], stepDelayMs: 350, busyDelayMs: 1_000 },
+    // (X1) the browser route, so the real-API e2e can pair a fake extension and publish through it
+    browser: { config: { ...DEFAULT_BROWSER_CONFIG, defaultRoute: process.env.E2E_PUBLISH_ROUTE === "browser" ? "browser" : "api" }, pollMs: 200 },
   });
   const workers = await startWorkers(publishing, bull, { tickMs: 2_000, reaperMs: 5_000, tokens: false });
   // AI (A1): FakeLlm, jobs run in the background as soon as they are queued, pages are never fetched (a fixed page).
@@ -86,7 +89,7 @@ async function main() {
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
     core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps,
       // (CI e2e) every test signs a seed account in from the same IP: the 10-per-10-minutes limit would trip mid-suite
-      authLimitMax: Number(process.env.E2E_AUTH_LIMIT_MAX ?? 1000), globalLimitMax: Number(process.env.E2E_GLOBAL_LIMIT_MAX ?? 6000) },
+      authLimitMax: Number(process.env.E2E_AUTH_LIMIT_MAX ?? 1000), globalLimitMax: Number(process.env.E2E_GLOBAL_LIMIT_MAX ?? 6000), browser: { dispatchMs: 300 } },
   });
   // AI budget control for the cap tests: set the caps in dollars (restore with the defaults).
   app.post("/v1/test/ai/caps", async (req) => {

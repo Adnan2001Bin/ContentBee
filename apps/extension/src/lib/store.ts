@@ -1,0 +1,55 @@
+/* Small key-value storage: chrome.storage.local in the extension, a Map in unit tests. Everything the extension keeps
+   lives here (the device token, the finished job keys, the daily counts, the popup's state). */
+export interface KV {
+  get<T>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+export class MemoryKV implements KV {
+  readonly data = new Map<string, unknown>();
+  async get<T>(key: string) {
+    const v = this.data.get(key);
+    return v === undefined ? undefined : (structuredClone(v) as T);
+  }
+  async set(key: string, value: unknown) {
+    this.data.set(key, structuredClone(value));
+  }
+  async remove(key: string) {
+    this.data.delete(key);
+  }
+}
+
+export const chromeKV: KV = {
+  async get<T>(key: string) {
+    const r = await chrome.storage.local.get(key);
+    return r[key] as T | undefined;
+  },
+  async set(key, value) {
+    await chrome.storage.local.set({ [key]: value });
+  },
+  async remove(key) {
+    await chrome.storage.local.remove(key);
+  },
+};
+
+/** Storage keys (one place, so the popup and the service worker agree). */
+export const K = {
+  token: "cb.token",
+  deviceId: "cb.deviceId",
+  status: "cb.status",
+  updateMin: "cb.updateMin",
+  workspaces: "cb.workspaces",
+  dailyCap: "cb.dailyCap",
+  serverPaused: "cb.serverPaused",
+  paused: "cb.paused",
+  accounts: "cb.accounts",
+  log: "cb.log",
+  done: "cb.done",
+  counts: "cb.counts",
+  dev: "cb.dev",
+} as const;
+
+export type Status = "unpaired" | "connecting" | "online" | "offline" | "update" | "revoked";
+export type LogEntry = { kind: string; platform: string | null; at: string; ok: boolean; code?: string };
+export type DevSettings = { fastPace?: boolean; betweenJobsMs?: number; windowMode?: "window" | "tab" };

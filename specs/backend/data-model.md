@@ -159,3 +159,11 @@ All three tables have forced RLS, the workspace policy and workspace-leading ind
 At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are enough. `post_metrics` and `account_metrics_daily` are the only growing tables (partition by month if they pass ~10 M rows). `audit_events` and `telegram_messages` are pruned by retention policy (security.md §7).
 
 *(B8, migration `0004_meta_accounts`)* `social_accounts.platform_user_id` (the platform user who connected the account; index on `(platform, platform_user_id)` where not null) lets a data-deletion request find every account across workspaces; it is cleared when the account is forgotten and never sent to the browser.
+
+## X1 · Browser route tables (migration 0020, 2026-12-21)
+- `workspaces`: `publish_route` (`api` | `browser` | null = server default), `browser_ack_at`, `browser_ack_by`, `browser_paused`.
+- `social_accounts`: `link` (`oauth` default | `browser`), `avatar_url`. `post_metrics`: `source` (`api` default | `browser`); metric windows add `2d`–`6d`.
+- `browser_devices` (global, like `users`): name, browser, extension version, `token_hash` (unique, sha256), `prev_token_hash` + `token_rotated_at`, created by user, presence (`connected`, `connected_at`, `last_seen_at`), the accounts and logged-in flags the extension reported (`accounts`, `logged_in`, `accounts_at`), `revoked_at`.
+- `browser_device_links` (RLS): workspace ↔ device with the pairing member; one live link per workspace and device.
+- `browser_pair_codes` (RLS): `code_hash` (PK), member, `expires_at`, `used_at`.
+- `browser_jobs` (RLS): kind (`publish` | `readMetrics` | `listAccounts` | `ping`), key (unique per workspace + kind), platform, social account, device (pinned or taken), body (the protocol job body), state (`pending` → `sent` → `done` | `failed` | `expired`), result, error code / message / stage, step, `expires_at`, `sent_at`, `finished_at`.

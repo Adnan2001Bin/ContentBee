@@ -8,6 +8,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useConnectFlow } from "@/components/platform/connect-flow";
+import { BrowserRouteSection } from "@/components/publish/browser-route";
+import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -107,6 +109,7 @@ export function AccountsPage() {
                   <Button onClick={() => flow.open(m.id)} loading={flow.pending === m.id}><Plug aria-hidden />Connect</Button>
                 </Card>
               );
+              const viaBrowser = a.link === "browser";
               const left = a.health === "needs_reconnect" ? 0 : daysLeft(a.tokenExpiresAt, fmt.nowWall);
               const need = (posts.data ?? []).filter((p) => p.platforms.includes(m.id) && ["scheduled", "approved", "reconnect"].includes(p.status) && p.scheduledAt >= (a.health === "needs_reconnect" ? fmt.nowWall : a.tokenExpiresAt));
               const mode = ws.data.modes[m.id] ?? "approval";
@@ -134,16 +137,16 @@ export function AccountsPage() {
                       <div><dt className="text-xs text-muted-foreground">Last post</dt><dd className="font-semibold">{a.lastPostAt ? fmt.when(a.lastPostAt) : "Not yet"}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Posting mode</dt><dd><Link href="/app/automation" className="hover:underline"><Badge tone={mode === "autopilot" ? "ai" : "brand"}>{mode === "autopilot" ? "Autopilot" : "Approval"}</Badge></Link></dd></div>
                     </dl>
-                    <div>
+                    {viaBrowser ? <p className="text-xs text-muted-foreground">{browserTexts(ws.data.languages?.default).linkedVia}</p> : <div>
                       <div className="flex justify-between text-xs"><span className="text-muted-foreground">Access</span><b className={cn("tabular-nums", a.health === "connected" ? "text-ink-2" : a.health === "expiring" ? "text-warn-ink" : "text-danger-ink")}>{a.health === "needs_reconnect" ? "Ended" : `${left} of ${TOKEN_DAYS} days left`}</b></div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken" role="meter" aria-label={`${m.name} access left`} aria-valuemin={0} aria-valuemax={TOKEN_DAYS} aria-valuenow={left}>
                         <span className={cn("block h-full rounded-full", a.health === "connected" ? "bg-ok" : a.health === "expiring" ? "bg-warn" : "bg-danger")} style={{ width: `${Math.max(2, (left / TOKEN_DAYS) * 100)}%` }} />
                       </div>
                       {a.health !== "connected" && <p className={cn("mt-2 text-xs", a.health === "expiring" ? "text-warn-ink" : "text-danger-ink")}>{need.length} upcoming post{need.length === 1 ? "" : "s"} need{need.length === 1 ? "s" : ""} this.</p>}
-                    </div>
+                    </div>}
                   </div>
                   <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
-                    {a.health === "connected" && <Button size="sm" variant="ghost" onClick={() => flow.open(m.id, true)}><RefreshCw aria-hidden />Refresh access</Button>}
+                    {a.health === "connected" && !viaBrowser && <Button size="sm" variant="ghost" onClick={() => flow.open(m.id, true)}><RefreshCw aria-hidden />Refresh access</Button>}
                     <Button size="icon-sm" variant="quiet" aria-label={`Disconnect ${m.name}`} onClick={() => setDisc(a)}><Unplug aria-hidden /></Button>
                   </div>
                 </Card>
@@ -152,6 +155,8 @@ export function AccountsPage() {
           </div>
         </section>
       )}
+
+      {!accounts.isError && <BrowserRouteSection />}
 
       {soon.length > 0 && !accounts.isError && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong px-4 py-3">

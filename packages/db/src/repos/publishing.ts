@@ -26,6 +26,10 @@ export type Checkpoint = {
   upload?: { ref: string; parts?: string[] };
   /** When Processing started (it gives up after a limit). */
   processingSince?: string;
+  /** (X1) The route this job publishes through (set when it is claimed; metrics follow it). */
+  route?: "api" | "browser";
+  /** (X1) When it started waiting for a browser (it fails after the grace window). */
+  browserWaitSince?: string;
 };
 
 const mine = (s: ScopedTx) => eq(publishJobs.workspaceId, s.workspaceId);
@@ -93,6 +97,14 @@ export async function update(s: ScopedTx, id: string, patch: JobPatch, from?: st
   return row ?? null;
 }
 
+/** (X1) Queued jobs waiting for a browser to come online (their checkpoint carries browserWaitSince). */
+export function queuedWaitingForBrowser(s: ScopedTx): Promise<JobRow[]> {
+  return s.tx
+    .select()
+    .from(publishJobs)
+    .where(and(mine(s), eq(publishJobs.state, "queued"), sql`${publishJobs.checkpoint} ? 'browserWaitSince'`));
+}
+
 /** jobs.md §4.1: take a queued job for this worker until `until`. Null when it is not queued any more. Throws the
  *  database's unique violation when the account already has a publishing job (the caller waits and tries later). */
 export async function claim(s: ScopedTx, id: string, worker: string, until: Date, startedAt: Date, socialAccountId: string): Promise<JobRow | null> {
@@ -145,7 +157,7 @@ export function onHold(s: ScopedTx, platform: string): Promise<JobRow[]> {
 }
 
 /** One metric window of a published job (unique per job + window, so a repeat is harmless). Returns false when it was already there (the weekly window is updated instead). */
-export async function addMetrics(s: ScopedTx, m: { jobId: string; window: string; takenAt: Date; reach: number; likes: number; comments: number; saves: number; shares: number; clicks: number; raw: unknown }): Promise<boolean> {
+export async function addMetrics(s: ScopedTx, m: { jobId: string; window: string; takenAt: Date; reach: number; likes: number; comments: number; saves: number; shares: number; clicks: number; raw: unknown; source?: "api" | "browser" }): Promise<boolean> {
   const engaged = m.likes + m.comments + m.saves + m.shares;
   const rate = m.reach ? Math.round((engaged / m.reach) * 10_000) / 100 : 0;
   const rows = await s.tx
@@ -157,7 +169,7 @@ export async function addMetrics(s: ScopedTx, m: { jobId: string; window: string
   // (B10) The weekly pull repeats: the row keeps the newest numbers.
   await s.tx
     .update(postMetrics)
-    .set({ takenAt: m.takenAt, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: m.clicks, engagementRate: rate, raw: m.raw })
+    .set({ takenAt: m.takenAt, reach: m.reach, likes: m.likes, comments: m.comments, saves: m.saves, shares: m.shares, clicks: m.clicks, engagementRate: rate, raw: m.raw, source: m.source ?? "api" })
     .where(and(eq(postMetrics.workspaceId, s.workspaceId), eq(postMetrics.jobId, m.jobId), eq(postMetrics.window, "weekly")));
   return true;
 }

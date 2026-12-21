@@ -34,6 +34,9 @@ export const manifest: PlatformManifest = {
   cost: { model: "free", note: "No per-call fee. Needs App Review and Business Verification." },
   apiGaps: ["Editing posts made outside ContentBee", "Reusing media from an earlier post in a story", "Music from Facebook's library"],
   docsCheckedOn: "2026-12-13",
+  // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/facebook)
+  routes: ["api", "browser"],
+  browser: { formats: ["text", "image", "carousel", "video", "reel"], homeUrl: "https://www.facebook.com/" },
   docs: [
     "https://developers.facebook.com/docs/pages-api/posts",
     "https://developers.facebook.com/docs/graph-api/reference/page/photos/",

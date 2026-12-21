@@ -6,6 +6,7 @@ import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { LEASE_MS, RETRY_DELAYS_MS } from "@contentbee/shared/rules/publishing";
 import type { WallTime } from "@contentbee/shared/types";
 import type { Adapters } from "./adapters";
+import type { BrowserDeps } from "./browser";
 import type { EventBus } from "./events";
 import type { JobQueue } from "./queue";
 import { MemoryRateGate, type RateGate } from "./rate";
@@ -100,14 +101,17 @@ export type EngineDeps = {
   media?: MediaLinks;
   /** Messages outside the app (Telegram, B9). Default: none. */
   notifier?: Notifier;
+  /** (X1) The browser route (the ContentBee extension). Missing: every workspace publishes through the API adapters. */
+  browser?: BrowserDeps;
   log?: Log;
   options?: Partial<EngineOptions>;
   /** Test hook: called at named points of a publish run; throwing here simulates a crash (no clean-up runs). */
   crashAt?: (point: string) => void;
 };
 
-export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log" | "media" | "notifier">> & {
+export type Engine = Required<Omit<EngineDeps, "options" | "crashAt" | "log" | "media" | "notifier" | "browser">> & {
   log: Log;
+  browser: BrowserDeps | null;
   notifier: Notifier | null;
   o: EngineOptions;
   crashAt: (point: string) => void;
@@ -125,6 +129,7 @@ export function engine(d: EngineDeps): Engine {
     rate: d.rate ?? new MemoryRateGate(() => (d.leaseClock ?? systemClock).now().getTime()),
     media: d.media ?? null,
     notifier: d.notifier ?? null,
+    browser: d.browser ?? null,
     quotas: new Map(),
     o: { ...DEFAULT_OPTIONS, ...(d.options ?? {}) },
     crashAt: d.crashAt ?? (() => {}),

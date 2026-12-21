@@ -4,6 +4,12 @@
 import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
+  BrowserStatusSchema,
+  SetRouteInputSchema,
+  PairCodeOutSchema,
+  PauseBrowserInputSchema,
+  ScanOutSchema,
+  LinkBrowserAccountInputSchema,
   AcceptInviteInputSchema,
   CutoutChoiceInputSchema,
   PhotoCutoutSchema,
@@ -400,7 +406,25 @@ export const publishingRoutes = [
   defineRoute({ id: "publishing.retry", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/retry", access: "publish", in: RetryInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict"] }),
 ] as const;
 
-export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes];
+/* ---------- X1: the browser route (the ContentBee extension) ---------- */
+export const browserRoutes = [
+  /** The route, the paired browsers with presence, what they found, per-platform health and the last browser jobs. */
+  defineRoute({ id: "browser.status", area: "browser", method: "GET", path: "/v1/browser", access: "member", out: BrowserStatusSchema, errors: [...U] }),
+  /** Sets the workspace's route (null = the server's default). The browser route needs `understood: true` once. */
+  defineRoute({ id: "browser.setRoute", area: "browser", method: "POST", path: "/v1/browser/route", access: "manage", in: SetRouteInputSchema, out: BrowserStatusSchema, errors: [...U, "invalid"] }),
+  /** A one-time pairing code for the extension (10 minutes, hashed, used once). */
+  defineRoute({ id: "browser.pairCode", area: "browser", method: "POST", path: "/v1/browser/pair-code", access: "manage", out: PairCodeOutSchema, errors: [...U, "invalid"], limit: { max: 10, window: "10 minutes" } }),
+  /** "Disconnect this browser" for this workspace (its token stops working when no workspace uses it). */
+  defineRoute({ id: "browser.disconnect", area: "browser", method: "DELETE", path: "/v1/browser/devices/:id", access: "manage", out: IdOutSchema, errors: [...U, "not_found"] }),
+  /** "Pause browser posting" / resume. */
+  defineRoute({ id: "browser.pause", area: "browser", method: "POST", path: "/v1/browser/pause", access: "manage", in: PauseBrowserInputSchema, out: BrowserStatusSchema, errors: [...U] }),
+  /** Asks the online browsers for the Pages and accounts they can post to. */
+  defineRoute({ id: "browser.scan", area: "browser", method: "POST", path: "/v1/browser/scan", access: "manage", out: ScanOutSchema, errors: [...U, "invalid"], limit: { max: 20, window: "10 minutes" } }),
+  /** Links an account the extension found (one per platform, replacing the old one). On-hold posts go back. */
+  defineRoute({ id: "browser.link", area: "browser", method: "POST", path: "/v1/browser/accounts", access: "manage", in: LinkBrowserAccountInputSchema, out: AddAccountOutSchema, errors: [...U, "invalid", "not_found"] }),
+] as const;
+
+export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes];
 
 /* B9: Telegram. Each person links their own chat (a one-time code sent to the bot); the chat log and the test message
    are the caller's own. Taps and typed messages arrive at the bot webhook (POST /v1/webhooks/telegram, outside this

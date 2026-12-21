@@ -45,6 +45,10 @@ type PlatformManifest = {
   apiGaps: string[];                 // things only "assisted posting" can do
   docsCheckedOn: string;             // date the values were checked against official docs ("" = not checked yet)
   docs?: string[];                   // the official pages the values came from
+  // (X1, 2026-12-21) publishing routes this plug-in supports ("api" when missing) and, for the browser route, the
+  // formats the ContentBee extension's drivers can post and the page it starts from (platforms/browser-extension.md)
+  routes?: ("api" | "browser")[];
+  browser?: { formats: Format[]; homeUrl: string };
 };
 ```
 The values must come from the platform's current official docs and be dated in `docsCheckedOn`.
@@ -76,6 +80,8 @@ interface PlatformAdapter {
 *(B8)* **Contract suite:** `shared/platforms/testing/contract-suite.ts` (`pluginContract`) runs for every registry manifest with the mock adapter, and in `platforms-server` for Facebook and Instagram over the recorded-response Graph fake (`@contentbee/platforms-server/testing`: `fakeMeta()`, `fakeAccount()`). A new platform adds its adapter to that suite.
 
 *(B7)* A failed `PublishResult` carries `errorClass` (`transient | permanent | auth | unknown`), an optional `code` (e.g. `token_expired`, `media_size`) and `retryAfterMs`; the engine decides retries from the class (`shared/rules/publishing.ts` `afterFailure`), never from the platform's words. A `publish` call that throws (no answer) is treated as `unknown`: the engine marks the job `outcome_unknown` and calls `findExisting(post, account, jobKey)` before trying again; an adapter whose platform has no idempotency key must implement it (Facebook, B8). `ConnectedAccount.secret` (`{access, refresh?}`) exists only on the server: `handleCallback` returns it, the engine encrypts it, and the browser never sees it. The mock adapter follows all of this: `mockControls.failNext` takes `"<platform>"` or `"<platform>:<class>"`.
+
+*(X1)* **Browser route.** When a workspace's route is `browser` and the manifest lists `"browser"` in `routes`, the engine uses the browser adapter (`packages/engine/src/browser.ts`) instead of the plug-in's server adapter: it implements the same interface by sending jobs to the customer's browser (publish, a `check` for `findExisting`, `readMetrics`), and `validate` also refuses formats outside `browser.formats`. `findExisting` may now answer a failed result (the check couldn't run); the engine then keeps the "called publish" mark so the next try looks again before it posts. A failed result of class `unknown` (the browser stopped after pressing Post) also keeps the mark. A new plug-in that wants the browser route adds `routes`, `browser`, its host list in `browser-protocol.ts` and a driver in `apps/extension/src/drivers/<id>/`.
 
 ## Registry
 - `registry.list({ statuses?, includeMock?, switches? })` returns the manifests in display order, filtered by status and the workspace's feature switches (`false` hides a platform; `true` shows a `beta` one). `registry.enabled()` and `registry.comingSoon()` are shortcuts.

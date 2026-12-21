@@ -26,6 +26,9 @@ import { b7Handlers } from "./routes/b7";
 import { b9Handlers } from "./routes/b9";
 import { b10Handlers } from "./routes/b10";
 import { a1Handlers } from "./routes/a1";
+import { x1Handlers } from "./routes/x1";
+import { BrowserGateway } from "./browser/gateway";
+import { extensionRoutes } from "./browser/routes";
 import { eventRoutes } from "./routes/events";
 import { metaWebhookRoutes } from "./routes/meta-webhooks";
 import { telegramWebhookRoutes } from "./telegram/webhook";
@@ -68,6 +71,9 @@ export type CoreDeps = {
   /** (V1) VIDEO_MAKER_ENABLED: the video maker's routes (`video.*`) exist only when it is on; off (the default), they
    *  answer not_found like any unknown route. */
   videoMaker?: boolean;
+  /** (X1) The browser route's gateway: a dedicated Redis connection for the worker's wake-ups (none: this process's own
+   *  wake-ups and a 1-second loop), and the loop's period (tests shorten it). */
+  browser?: { sub?: Redis | null; dispatchMs?: number; pairLimitMax?: number };
   /** Extra handlers and routes (tests register a probe route this way). */
   extra?: { routes: readonly RouteDef[]; handlers: Handlers };
 };
@@ -129,18 +135,27 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   await csrfGuard(app, { appOrigin });
 
   const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker };
+  // (X1) The browser route: the extension's socket gateway, when the engine has the browser route configured.
+  if (core.engine.browser) {
+    const gateway = new BrowserGateway({ db: core.db, engine: core.engine, config: core.engine.browser.config, log: app.log, sub: core.browser?.sub ?? null, ...(core.browser?.dispatchMs ? { dispatchMs: core.browser.dispatchMs } : {}) });
+    services.browserGateway = gateway;
+    if (!core.engine.browser.wake) core.engine.browser.wake = () => gateway.wake();
+    await gateway.start();
+    app.addHook("onClose", async () => gateway.close());
+  }
   const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
   app.auth = auth;
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
   await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
   const live = core.videoMaker ? routes : routes.filter((r) => r.area !== "video");
   if (!core.videoMaker) for (const r of routes) if (r.area === "video") delete handlers[r.id];
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...live, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });
+  if (services.browserGateway) await extensionRoutes(app, { services, gateway: services.browserGateway, minVersion: core.engine.browser!.config.minExtensionVersion, ...(core.browser?.pairLimitMax && deps.config.env !== "production" ? { pairLimit: core.browser.pairLimitMax } : {}) });
   await telegramWebhookRoutes(app, { services, queue: telegramQueue(app, services, core.telegram?.queue) });
 }
 

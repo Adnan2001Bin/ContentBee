@@ -8,6 +8,7 @@ import type { Engine } from "@contentbee/engine";
 import type { Bot } from "@contentbee/telegram";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
+import type { BrowserGateway } from "../browser/gateway";
 
 /** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured; engine: the publishing
  *  engine (B7: accounts, publish now, retry; its queue and events go to the worker and the SSE stream). */
@@ -30,6 +31,8 @@ export type ServiceDeps = {
   aiCaps?: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
   /** (V1) VIDEO_MAKER_ENABLED (default off): the video studio, "New video" and render jobs exist only when on. */
   videoMaker?: boolean;
+  /** (X1) The browser route's socket gateway (present when the engine has the browser route). */
+  browserGateway?: BrowserGateway | null;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

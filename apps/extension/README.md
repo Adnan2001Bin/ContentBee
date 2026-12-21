@@ -1,0 +1,102 @@
+# ContentBee browser extension (X1)
+
+The ContentBee Publisher extension (Chrome and Brave, Manifest V3) posts the posts a customer approved in ContentBee
+(or that Autopilot scheduled) to their Facebook Page and Instagram account **from the customer's own logged-in
+browser**, and reads the public numbers of those posts. ContentBee's server sends it jobs over a WebSocket; the
+protocol is `packages/shared/src/rules/browser-protocol.ts`.
+
+It never reads or sends cookies or passwords, never sends screenshots or page text. It sends back only: the post's
+link and id, numbers (likes, comments, shares, views, reach where shown), the names/ids/pictures of the accounts the
+person can post to, and an error code with a short message. See [PRIVACY.md](PRIVACY.md).
+
+## For pilot testers: install the extension by hand
+
+1. Download the zip you were sent (`contentbee-extension-<version>.zip`).
+2. Unzip it into a folder you **keep** (for example `Documents\ContentBee extension`). Don't delete or move this
+   folder: the browser loads the extension from it.
+3. Open the extensions page: Chrome `chrome://extensions`, Brave `brave://extensions`.
+4. Turn on **Developer mode** (top right).
+5. Click **Load unpacked** and pick the folder from step 2 (the one with `manifest.json` in it).
+6. Pin the extension: click the puzzle-piece icon in the toolbar, then the pin next to "ContentBee Publisher".
+7. In ContentBee open **Settings → Accounts → Connect your browser** and make a code. Click the ContentBee icon in the
+   toolbar, type the code and press **Connect**.
+8. Keep this browser open (it can be in the background): posts go out from it at their time.
+
+**Updating:** when ContentBee needs a newer extension, the popup says "Please update the ContentBee extension".
+Unzip the new zip over the same folder (replace its contents), then press **Reload** (the circular arrow) on the
+extension's card in `chrome://extensions` / `brave://extensions`. Pairing is kept.
+
+Production customers will install from the Chrome Web Store (Brave installs from the Chrome Web Store too); the
+store package is built below but not submitted yet.
+
+## Build
+
+```bash
+# Development: talks to a local API (default http://localhost:4000), allows http/ws for localhost only
+pnpm --filter @contentbee/extension build:dev
+pnpm --filter @contentbee/extension build:dev -- --api-origin=http://localhost:4100
+
+# Production: needs an https API origin (refuses http and localhost); uses wss
+EXTENSION_API_ORIGIN=https://app.example.com pnpm --filter @contentbee/extension build
+
+# The tester zip (manifest.json at the zip root). Production rules unless --dev or EXTENSION_DEV=1:
+EXTENSION_API_ORIGIN=https://app.example.com pnpm --filter @contentbee/extension zip
+EXTENSION_DEV=1 pnpm --filter @contentbee/extension zip      # localhost testers (http://localhost:4000)
+```
+
+Outputs (git-ignored):
+- `dist/unpacked/` — the folder to "Load unpacked".
+- `dist/contentbee-extension-<version>.zip` — the same folder zipped, for testers.
+- `dist/contentbee-extension-<version>-store.zip` (production builds) — the Chrome Web Store upload: no `key`, no
+  source maps.
+
+Options:
+- `EXTENSION_API_ORIGIN` / `--api-origin=` — ContentBee's API origin (no path). The WebSocket URL is derived from it
+  (`https` → `wss`; `http` → `ws` only for localhost in dev builds).
+- `EXTENSION_PUBLIC_KEY` — the base64 public key for the manifest's `key`, which gives the unpacked extension a stable
+  id across machines. Never put in the store package (the store assigns the id).
+- The version is `package.json`'s `version`; it shows in the popup ("Version 1.0.0"). Raise it for every release; the
+  server's minimum version (`EXTENSION_MIN_VERSION` on the API) makes older ones show "Please update".
+
+Signing: Chrome Web Store uploads are signed by the store. A signed `.crx` for self-hosting can be made with Chrome's
+own packer (`chrome --pack-extension=dist/unpacked --pack-extension-key=<private.pem>`); keep the `.pem` secret and
+out of the repo. Developer-mode testers load the unpacked folder and need no signature.
+
+## How it works
+
+- `src/background.ts` — the service worker: pairing (`POST /v1/extension/pair`), the socket (`/v1/extension/socket`:
+  `hello` → `welcome`, a `ping` every 20 s, which keeps an MV3 service worker alive on Chrome ≥ 116, reconnect with
+  backoff 1 s → 60 s with jitter, an alarm every minute), token rotation, `update_required`, `revoked`.
+- `src/lib/queue.ts` — one job at a time, a pause between jobs, dedupe by job key (a key that already posted returns
+  its stored result with `repeated: true`), the daily cap per account, Pause, expiry, timeouts (publish 8 min).
+- `src/tabs.ts` — runs a job: downloads media from `<api>/v1/extension/media/<token>` with the device token, opens a
+  minimised window on the platform page, injects `driver.js`, passes the files in chunks, closes the window.
+- `src/drivers/<platform>/` — `publish.ts`, `metrics.ts`, `accounts.ts` (each with `DRIVER_VERSION`) and
+  `selectors.ts` (every selector and text pattern, per UI language; English only for now).
+- `src/popup.ts` — status, version, pairing, workspaces, accounts, the last 10 jobs, Pause, Disconnect. All strings are
+  in `static/_locales/en/messages.json`.
+
+## Fixing a selector when Facebook or Instagram change their page
+
+The drivers stop with `ui_changed` instead of guessing when a page doesn't look as expected (the customer sees the
+error in ContentBee; nothing is posted before the post button).
+1. Open the page by hand, inspect the element (prefer `role`, `aria-label` and the visible button words).
+2. Change it in `src/drivers/<platform>/selectors.ts` (the only place selectors live) and bump `DRIVER_VERSION` in the
+   driver that uses it.
+3. Update the matching fixture in `test/fixtures/<platform>/` so the test mirrors the new page, run the tests, raise
+   the extension version, build, and ship the new zip (and raise `EXTENSION_MIN_VERSION` if the old one must stop).
+
+The selectors are **unverified against the real sites** until the owner's live check on the TEST Page.
+
+## Tests
+
+```bash
+pnpm --filter @contentbee/extension test           # unit tests (vitest)
+pnpm --filter @contentbee/extension test:drivers   # builds a dev copy for :4891, then Playwright
+pnpm --filter @contentbee/extension typecheck
+```
+
+The driver tests load the built extension in Chromium (headless, Playwright's `chromium` channel), run a fake
+ContentBee server on port 4891, and answer every `www.facebook.com` / `www.instagram.com` request from the local
+fixture pages in `test/fixtures/` with `context.route`; any other outside request is aborted. They never reach the real
+sites.
