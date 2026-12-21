@@ -8,17 +8,32 @@
   <a href="#" role="link" id="create"><svg aria-label="New post" width="24" height="24"></svg><span>Create</span></a>
   <a href="/{{HANDLE}}/" role="link"><img alt="{{HANDLE}}'s profile picture" src="https://scontent-lhr8-1.cdninstagram.com/v/{{HANDLE}}.jpg" width="24" height="24"><span>Profile</span></a>
 </nav>
-<main><p>Feed</p></main>
+<main><p>Feed</p><div role="button" tabindex="0" onclick="document.body.dataset.wrong=1">Post</div><a href="#" role="link" onclick="document.body.dataset.wrong=1">Post</a></main>
 <script>
   const KEY = "igposts";
   const posts = () => JSON.parse(localStorage.getItem(KEY) || "[]");
   const btn = (text) => '<div role="button" tabindex="0">' + text + "</div>";
+  // Live 2026-12-21: "New post" opens a small menu (no dialog) of links "Post", "Live video", "Ad" (href "#"); "Post"
+  // opens the "Create new post" dialog with `form > input[type=file][multiple]` and "Select from computer".
   document.getElementById("create").addEventListener("click", (ev) => {
     ev.preventDefault();
+    const open = document.getElementById("createmenu");
+    if (open) return open.remove();
     if (document.querySelector('[role="dialog"]')) return;
+    const m = document.createElement("div");
+    m.id = "createmenu";
+    m.innerHTML = '<a href="#" role="link" id="m-post"><svg aria-label="Post" width="24" height="24"></svg><span>Post</span></a><a href="#" role="link"><span>Live video</span></a><a href="#" role="link"><span>Ad</span></a>';
+    document.querySelector("nav").append(m);
+    document.getElementById("m-post").addEventListener("click", (e) => {
+      e.preventDefault();
+      m.remove();
+      openDialog();
+    });
+  });
+  function openDialog() {
     const d = document.createElement("div");
     d.setAttribute("role", "dialog");
-    d.innerHTML = '<h1>Create new post</h1><p>Drag photos and videos here</p><input type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime" style="display:none">';
+    d.innerHTML = '<div role="heading">Create new post</div><p>Drag photos and videos here</p><div role="button" tabindex="0">Select from computer</div><form enctype="multipart/form-data" method="POST" role="presentation"><input type="file" multiple accept="image/avif,image/jpeg,image/png,image/heic,image/heif,video/mp4,video/quicktime" style="display:none"></form>';
     document.body.append(d);
     let files = [];
     const input = d.querySelector("input");
@@ -50,7 +65,7 @@
         setTimeout(() => (d.innerHTML = "<h1>" + (kind === "reel" ? "Reel shared" : "Post shared") + "</h1><p>Your " + kind + " has been shared.</p>"), 500);
       });
     }
-  });
+  }
 </script>
 </body>
 </html>

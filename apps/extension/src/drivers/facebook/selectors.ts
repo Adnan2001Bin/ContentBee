@@ -19,14 +19,13 @@ export type FacebookSelectors = {
   postTo: Matcher;
   /** The words of the "Post to" section around that combobox. */
   postToLabel: RegExp;
-  /** The open account list of "Post to" (a list, menu or small dialog). */
+  /** The open account list of "Post to" (live 2026-12-21: role=listbox, aria-multiselectable=true). */
   postToList: string;
-  /** One account in that list: a ticked or unticked option. */
+  /** One account in that list (live: role=option, selected = aria-selected="true"; no checkboxes). */
   postToOption: string;
-  /** Words or labels that mark an Instagram account in that list. */
+  /** The platform badge inside an option (live: <img alt="Facebook"> / <img alt="Instagram">). */
+  platformBadge: string;
   instagramMark: RegExp;
-  /** A button that confirms the account list when it has one. */
-  postToDone: Matcher;
   addMedia: Matcher;
   /** A menu item "Add photo/video" may open first (upload from this computer). */
   uploadFromComputer: Matcher;
@@ -68,10 +67,10 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     bannerClose: { selector: BTN, text: /^close$/i, aria: /^close$/i },
     postTo: { selector: '[role="combobox"]' },
     postToLabel: /^post to\b/i,
-    postToList: '[role="listbox"], [role="menu"], [role="dialog"]',
-    postToOption: '[role="option"], [role="menuitemcheckbox"], [role="checkbox"], [role="menuitem"]',
-    instagramMark: /instagram/i,
-    postToDone: { selector: BTN, text: /^(save|done|apply|ok)$/i, aria: /^(save|done|apply)$/i },
+    postToList: '[role="listbox"][aria-multiselectable="true"], [role="listbox"]',
+    postToOption: '[role="option"]',
+    platformBadge: "img[alt], [aria-label]",
+    instagramMark: /^instagram$/i,
     addMedia: { selector: BTN, text: /^add photo\/video$/i, aria: /^add photo\/video$/i },
     uploadFromComputer: { selector: '[role="menuitem"], [role="option"], [role="button"], button', text: /^upload(?: photos?(?:\/| or | and )?videos?)?(?: from (?:your )?(?:computer|desktop|device))?$/i, aria: /^upload(?: from (?:your )?(?:computer|desktop|device))?$/i },
     fileInput: 'input[type="file"]',

@@ -15,6 +15,8 @@ export type InstagramSelectors = {
   createMenuPost: Matcher;
   dialog: string;
   fileInput: string;
+  /** Live 2026-12-21: the dialog's `form > input[type=file][multiple]`. */
+  createFileInput: string;
   reelsNoticeOk: Matcher;
   next: Matcher;
   captionBox: string;
@@ -36,9 +38,10 @@ export const INSTAGRAM: Record<string, InstagramSelectors> = {
     blockedUrl: /\/(challenge|accounts\/suspended)\//,
     profilePicture: 'a[href] img[alt$="profile picture"]',
     newPost: 'svg[aria-label="New post"], svg[aria-label="Create"]',
-    createMenuPost: { selector: 'a, [role="link"], [role="button"], [role="menuitem"]', text: /^post$/i, aria: /^post$/i },
+    createMenuPost: { selector: 'a[role="link"], [role="menuitem"]', text: /^post$/i, aria: /^post$/i },
     dialog: '[role="dialog"]',
     fileInput: 'input[type="file"]',
+    createFileInput: 'form input[type="file"][multiple]',
     reelsNoticeOk: { selector: '[role="button"], button', text: /^ok$/i },
     next: { selector: '[role="button"], button', text: /^next$/i },
     captionBox: '[contenteditable="true"][aria-label^="Write a caption"]',

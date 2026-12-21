@@ -140,6 +140,11 @@ async function openTab(mode: "window" | "tab"): Promise<OpenTab> {
 function navigate(tabId: number, url: string, timeoutMs = 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     let started = false;
+    // A new tab still loading its about:blank sometimes drops the first address (seen in the driver tests): ask again
+    // once if nothing started loading. Nothing is on the page yet, so this can't repeat an action.
+    const again = setTimeout(() => {
+      if (!started) chrome.tabs.update(tabId, { url }).catch(() => {});
+    }, 5_000);
     const timer = setTimeout(() => done(new Error("page load timeout")), timeoutMs);
     const listener = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
       if (id !== tabId) return;
@@ -149,6 +154,7 @@ function navigate(tabId: number, url: string, timeoutMs = 60_000): Promise<void>
     const gone = (id: number) => id === tabId && done(new Error("tab closed"));
     function done(err?: Error) {
       clearTimeout(timer);
+      clearTimeout(again);
       chrome.tabs.onUpdated.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
       if (err) reject(err);

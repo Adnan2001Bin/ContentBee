@@ -102,9 +102,13 @@ Page" / "Switch Now" and has no composer. So the extension posts Page posts in B
 `https://business.facebook.com/latest/composer/?asset_id=<assetId>` (it posts as the Page with no profile switching).
 Driver `facebook.publish@2`:
 1. Open the composer (heavy app: wait ≤ 30 s for the caption box and Publish).
-2. "Post to" (a combobox; Business Suite pre-selects the Page AND its linked Instagram): open it, tick the Page, untick
-   every other account (Instagram included), close it, and check the combobox reads exactly the Page's name. An
-   unknown list shape stops with `ui_changed`, `before_submit`, naming the step.
+2. "Post to" (a combobox; Business Suite pre-selects the Page AND its linked Instagram). Live markup (2026-12-21): a
+   `[role=listbox][aria-multiselectable=true]` of `div[role=option][aria-selected]`, each with a platform badge
+   `<img alt="Facebook">` / `<img alt="Instagram">`, no checkboxes (the privacy rows are a separate `[role=grid]`).
+   The driver (`facebook.publish@3`) keeps the Page selected and deselects every other option (Instagram badge or
+   another name), re-reading `aria-selected` after each click and clicking once more if it didn't change; closes the
+   list with Escape; then the combobox must read exactly the Page's name, or else the reopened list's selection is
+   the truth. An unknown list shape stops with `ui_changed`, `before_submit`, naming the step.
 3. Media: "Add photo/video" (and "Upload from computer/desktop" when a menu opens). The computer's file window is
    stopped (the click on the file input is cancelled) and the files are given to the `input[type=file]`
    (DataTransfer); wait for previews and no progress bar. Text-only posts skip this.
@@ -118,6 +122,10 @@ Driver `facebook.publish@2`:
    `found: false` ("posted, link unknown": the engine looks again before any second try). "Check" mode reads the same
    public Page and needs no asset id.
 Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there).
+Instagram keeps instagram.com (`instagram.publish@2`, live 2026-12-21): "New post" (`svg[aria-label="New post"]`)
+opens a small menu of links "Post" / "Live video" / "Ad"; the driver clicks the "Post" link that appeared (once, again
+after 4 s), then uses the "Create new post" dialog's `form > input[type=file][multiple]`; the steps after the upload
+(Next, Next, caption, Share) are still unseen live.
 Instagram keeps instagram.com; Business Suite could post Instagram too later (the same composer, "Post to" with the
 Instagram account), which would also avoid instagram.com's per-account login.
 

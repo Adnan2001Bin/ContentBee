@@ -104,6 +104,7 @@ test.beforeAll(async () => {
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   await context.route("**/*", (route) => {
+    if (process.env.ROUTE_LOG) console.log(new Date().toISOString().slice(11, 23), route.request().method(), route.request().url().slice(0, 120));
     const u = new URL(route.request().url());
     if (u.hostname.endsWith("facebook.com") || u.hostname.endsWith("instagram.com")) return fixture(route);
     if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.protocol === "chrome-extension:" || u.protocol === "about:" || u.protocol === "blob:" || u.protocol === "data:") return route.continue();
@@ -130,7 +131,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.1");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.2");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -141,7 +142,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.1", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.2", browser: "chrome" } });
   await popup.close();
 });
 

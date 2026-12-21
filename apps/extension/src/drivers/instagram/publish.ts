@@ -4,15 +4,31 @@
    Self-checks: right account → create dialog → files taken → caption shows → "has been shared" → URL read. */
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
-import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeInto, waitFor, type DriverCtx, type StepResult } from "../common";
+import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeInto, visible, waitFor, type DriverCtx, type StepResult } from "../common";
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
+import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@1";
+export const DRIVER_VERSION = "instagram.publish@2";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
 
 const profileUrl = (handle: string) => `https://www.instagram.com/${normHandle(handle)}/`;
+
+/** The file input of the "Create new post" dialog (hidden inputs count: the dialog's own visibility is checked). */
+function createInput(sel: InstagramSelectors): HTMLInputElement | null {
+  for (const d of document.querySelectorAll<HTMLElement>(sel.dialog)) {
+    if (!visible(d)) continue;
+    const i = d.querySelector<HTMLInputElement>(sel.createFileInput) ?? d.querySelector<HTMLInputElement>(sel.fileInput);
+    if (i) return i;
+  }
+  return null;
+}
+
+/** The "Post" item of the create menu: a link or menu item whose words are exactly "Post" (not the New post button). */
+function postItem(sel: InstagramSelectors, opener: HTMLElement, before: Set<Element>): HTMLElement | null {
+  return findAll(sel.createMenuPost).find((el) => !before.has(el) && el !== opener && !el.contains(opener) && !opener.contains(el)) ?? null;
+}
 
 export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult> {
   const sel = instagramPage();
@@ -25,20 +41,28 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   const icon = await waitFor(() => document.querySelector(sel.newPost), "the New post button", 20_000, ctx);
   const btn = icon.closest<HTMLElement>('a, [role="link"], [role="button"], button') ?? (icon as unknown as HTMLElement);
   await ctx.pace();
+  // Only a "Post" link that appears after the click counts (the feed has other words "Post").
+  const before = new Set<Element>(findAll(sel.createMenuPost));
   click(btn);
-  // Newer layouts open a small menu (Post / Live / AI) first.
-  const dialog = await waitFor(() => {
-    const d = findAll({ selector: sel.dialog }).find((x) => x.querySelector(sel.fileInput));
-    if (d) return d;
-    const item = find(sel.createMenuPost);
-    if (item) click(item);
+  // Live 2026-12-21: "New post" opens a small menu of links ("Post", "Live video", "Ad"); "Post" opens the dialog
+  // "Create new post" with `form > input[type=file][multiple]`. The menu item is clicked once (again after 4 s if
+  // nothing opened), never in a loop.
+  let clickedAt = 0;
+  const input = await waitFor(() => {
+    const found = createInput(sel);
+    if (found) return found;
+    const item = postItem(sel, btn, before);
+    if (item && Date.now() - clickedAt > 4_000) {
+      clickedAt = Date.now();
+      click(item);
+    }
     return null;
   }, "the create-post window", 20_000, ctx);
   ctx.progress("composer_found");
 
   const files = await ctx.files();
   await ctx.pace();
-  setFiles(dialog.querySelector<HTMLInputElement>(sel.fileInput)!, files);
+  setFiles(input, files);
   ctx.progress("uploading");
 
   // Crop → Edit → Caption: press Next until the caption box shows (an OK about Reels may come first).

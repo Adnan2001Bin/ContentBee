@@ -11,6 +11,7 @@
 <body>
 <div id="app">Loading…</div>
 <script>
+  // The "Post to" list follows the live markup; the combobox text changes only when the list closes (Escape).
   // { page, ig, other, list: "listbox" | "unknown", upload: "menu" | "direct", storyOn, after: "toast" | "navigate", changed }
   const CFG = {{CFG}};
   const accounts = [
@@ -27,7 +28,7 @@
     app.innerHTML = `
       <div id="banner"><span>Create an ad post to reach more people.</span><div role="button" tabindex="0" aria-label="Close">Close</div></div>
       <h2>Create post</h2>
-      <div id="postto"><div>Post to</div><div><div role="combobox" tabindex="0" id="combo" aria-expanded="false" ${CFG.list === "listbox" ? 'aria-controls="pt-list"' : ""}></div></div></div>
+      <div id="postto"><div>Post to</div><div><div role="combobox" tabindex="0" id="combo" aria-expanded="false"></div></div></div>
       <div><div>Media</div><div>Share photos and videos. Instagram posts can't exceed 10 photos.</div>
         <div role="button" tabindex="0" id="add">Add photo/video</div><div id="addmenu"></div><div id="previews"></div></div>
       <div><div>Post details</div><input type="checkbox" role="switch" aria-label="Customize post for Facebook and Instagram">
@@ -35,7 +36,8 @@
         ${CFG.changed ? "" : '<div role="combobox" contenteditable="true" id="caption" aria-label="Write into the dialogue box to include text with your post."></div>'}
         <div role="button" tabindex="0">Add hashtags</div><div role="button" tabindex="0">Choose emoji</div></div>
       <div><div>Schedule</div><input type="checkbox" role="switch" aria-label="Set date and time"></div>
-      <div><div>Share to</div><div>${CFG.page}</div><div>Facebook story・Public</div><input type="checkbox" role="switch" aria-label="Share to Facebook Story" ${CFG.storyOn ? "checked" : ""}></div>
+      <div><div>Share to</div><div>${CFG.page}</div><div>Facebook story・Public</div>
+        <div role="grid"><div role="row"><div role="gridcell" aria-selected="true">Public</div></div><div role="row"><div role="gridcell" aria-selected="false">Restricted</div></div></div><input type="checkbox" role="switch" aria-label="Share to Facebook Story" ${CFG.storyOn ? "checked" : ""}></div>
       <div><input type="checkbox" role="switch" aria-label="Boost"></div>
       <div role="button" tabindex="0">Cancel</div><div role="button" aria-disabled="true">Finish later</div>
       <div role="button" tabindex="0" id="publish" aria-disabled="true">Publish</div>
@@ -57,8 +59,10 @@
   function closeList() {
     document.getElementById("pt-list")?.remove();
     document.getElementById("combo").setAttribute("aria-expanded", "false");
+    paintCombo();
   }
 
+  let ignoredOnce = false;
   function toggleList() {
     if (document.getElementById("pt-list")) return closeList();
     const combo = document.getElementById("combo");
@@ -66,28 +70,38 @@
     const l = document.createElement("div");
     l.id = "pt-list";
     if (CFG.list === "listbox") {
+      // The live markup (bs-postto.html, 2026-12-21): a multiselect listbox labelled by an id, a heading, then one
+      // role=option per account with aria-selected, an avatar <img alt=""> and a platform badge <img alt="Facebook">
+      // / <img alt="Instagram">. No checkboxes.
       l.setAttribute("role", "listbox");
       l.setAttribute("aria-multiselectable", "true");
-      const fb = document.createElement("div");
-      fb.setAttribute("role", "group");
-      fb.setAttribute("aria-label", "Facebook Pages");
-      const ig = document.createElement("div");
-      ig.setAttribute("role", "group");
-      ig.setAttribute("aria-label", "Instagram accounts");
-      for (const a of accounts) {
+      l.setAttribute("aria-labelledby", "js_99");
+      l.tabIndex = -1;
+      l.innerHTML = '<div><div><div><div aria-level="4" role="heading">Post to Facebook and Instagram</div></div></div></div>';
+      accounts.forEach((a, i) => {
         const o = document.createElement("div");
         o.setAttribute("role", "option");
         o.setAttribute("aria-selected", String(a.on));
-        // The Instagram account shows the same display name as the Page: only its group says Instagram.
-        o.textContent = a.kind === "instagram" ? CFG.page : a.name;
+        o.setAttribute("aria-labelledby", "js_o" + i);
+        o.tabIndex = i === 0 ? 0 : -1;
+        const badge = a.kind === "instagram" ? "Instagram" : "Facebook";
+        o.innerHTML =
+          '<div><div><div><div><div><svg height="16" width="16"><path d="M13 3"></path></svg></div></div>' +
+          '<div><div><img alt="" class="img" src="https://scontent.xx.fbcdn.net/v/av' + i + '.png"></div><div><img alt="' + badge + '" class="img" height="12" width="12" src="https://static.xx.fbcdn.net/rsrc.php/badge.svg"></div></div></div>' +
+          '<div><div><div id="js_o' + i + '"></div></div></div></div></div>';
+        o.querySelector("#js_o" + i).textContent = a.name;
         o.addEventListener("click", () => {
+          // Like a busy live page, the first click on the Instagram account is lost: the driver must check and retry.
+          if (a.kind === "instagram" && !ignoredOnce) {
+            ignoredOnce = true;
+            return;
+          }
           a.on = !a.on;
           o.setAttribute("aria-selected", String(a.on));
-          paintCombo();
+          update();
         });
-        (a.kind === "instagram" ? ig : fb).append(o);
-      }
-      l.append(fb, ig);
+        l.append(o);
+      });
     } else {
       // A shape the driver doesn't know: plain rows, no roles, no ticks.
       for (const a of accounts) {

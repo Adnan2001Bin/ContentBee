@@ -13,7 +13,7 @@ import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@2";
+export const DRIVER_VERSION = "facebook.publish@3";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Locate = { mode: "post" | "check"; tries?: number };
@@ -105,96 +105,128 @@ function postToBox(sel: FacebookSelectors): HTMLElement | null {
 
 const showsOnly = (combo: HTMLElement | null, name: string) => !!combo && norm(combo.textContent) === norm(name);
 
-/** The open "Post to" list: the element the combobox points at (aria-controls / aria-owns), else a visible list, menu
- *  or small dialog with account options that isn't the composer itself. */
-function openList(sel: FacebookSelectors, combo: HTMLElement): HTMLElement | null {
-  for (const attr of ["aria-controls", "aria-owns"]) {
-    const id = combo.getAttribute(attr);
-    const el = id ? document.getElementById(id) : null;
-    if (el && visible(el) && el.querySelector(sel.postToOption)) return el;
-  }
-  if (combo.getAttribute("aria-expanded") === "false") return null;
+/** The open "Post to" list: a visible listbox (live: role=listbox, aria-multiselectable=true) with account options
+ *  that isn't the composer itself (the privacy rows are a role=grid, never matched). */
+function openList(sel: FacebookSelectors, combo: HTMLElement | null): HTMLElement | null {
   const caption = captionBox(sel);
   return (
     findAll({ selector: sel.postToList }).find(
-      (el) => !el.contains(combo) && !(caption && el.contains(caption)) && !find(sel.publishButton, el) && !!el.querySelector(sel.postToOption),
+      (el) => !(combo && el.contains(combo)) && !(caption && el.contains(caption)) && !find(sel.publishButton, el) && !!el.querySelector(sel.postToOption),
     ) ?? null
   );
 }
 
-type Option = { el: HTMLElement; name: string; instagram: boolean; on: boolean | null };
+type Option = { el: HTMLElement; name: string; instagram: boolean; on: boolean };
 
-/** Ticked or not: aria-checked / aria-selected on the option or inside it, or a checkbox inside it. Unknown → null. */
+/** Selected: aria-selected (live), else aria-checked. Neither → null (unknown shape). */
 function isOn(el: HTMLElement): boolean | null {
-  for (const a of ["aria-checked", "aria-selected"]) {
+  for (const a of ["aria-selected", "aria-checked"]) {
     const v = el.getAttribute(a);
     if (v === "true" || v === "false") return v === "true";
   }
-  const inner = el.querySelector<HTMLElement>('[aria-checked="true"], [aria-checked="false"]');
-  if (inner) return inner.getAttribute("aria-checked") === "true";
-  const box = el.querySelector<HTMLInputElement>('input[type="checkbox"], input[type="radio"]');
-  return box ? box.checked : null;
+  return null;
 }
 
-function optionsIn(sel: FacebookSelectors, list: HTMLElement): Option[] {
-  const all = [...list.querySelectorAll<HTMLElement>(sel.postToOption)].filter(visible);
-  // The outermost option only (an option row often holds its own checkbox).
-  return all
-    .filter((el) => !all.some((o) => o !== el && o.contains(el)))
-    .map((el) => {
-      const labels = [ariaOf(el), clean(el.textContent), ...[...el.querySelectorAll("[aria-label], img[alt]")].map((x) => x.getAttribute("aria-label") || x.getAttribute("alt") || ""), ariaOf(el.closest('[role="group"]'))];
-      return { el, name: clean(ariaOf(el) || el.textContent), instagram: labels.some((l) => sel.instagramMark.test(l)), on: isOn(el) };
-    });
+/** The list's options, or null when one has no selected state the driver can read. */
+function optionsIn(sel: FacebookSelectors, list: HTMLElement): Option[] | null {
+  const out: Option[] = [];
+  for (const el of findAll({ selector: sel.postToOption }, list)) {
+    const on = isOn(el);
+    if (on === null) return null;
+    const badges = [...el.querySelectorAll(sel.platformBadge)].map((x) => x.getAttribute("alt") || x.getAttribute("aria-label") || "");
+    out.push({ el, name: clean(el.textContent) || ariaOf(el), instagram: badges.some((b) => sel.instagramMark.test(clean(b))), on });
+  }
+  return out;
 }
 
-/** The option for this Page: its name exactly, or its name then more words ("Test Account · Facebook Page"); never
- *  an Instagram account. Two such options → unknown. */
+/** The option for this Page: its name exactly, never an Instagram account. Two such options → unknown. */
 function targetOf(options: Option[], name: string): Option | null {
-  const want = norm(name);
-  const named = options.filter((o) => !o.instagram && (norm(o.name) === want || norm(o.name).startsWith(`${want} `) || norm(o.el.getAttribute("aria-label")) === want));
-  const exact = named.filter((o) => norm(o.name) === want);
-  if (exact.length === 1) return exact[0];
+  const named = options.filter((o) => !o.instagram && norm(o.name) === norm(name));
   return named.length === 1 ? named[0] : null;
 }
 
-/** Makes "Post to" exactly this Page: its option ticked, every other account (its Instagram too) unticked, then the
- *  combobox must read the Page's name. An unknown list shape stops before anything is posted. */
+/** Clicks an option and waits for its selected state to flip; one more click (on its text) if it didn't. */
+async function toggle(sel: FacebookSelectors, combo: () => HTMLElement | null, o: Option, ctx: DriverCtx): Promise<void> {
+  const want = !o.on;
+  const now = () => {
+    const list = openList(sel, combo());
+    const opts = list ? optionsIn(sel, list) : null;
+    return opts?.find((x) => x.name === o.name && x.instagram === o.instagram) ?? null;
+  };
+  for (let i = 0; i < 2; i++) {
+    const cur = now();
+    if (!cur) throw stop(`The “Post to” list closed while choosing (step: ${want ? "select" : "deselect"} “${o.name}”), so nothing was posted.`);
+    if (cur.on === want) return;
+    await ctx.pace();
+    const label = i === 0 ? cur.el : ([...cur.el.querySelectorAll<HTMLElement>("div, span")].reverse().find((x) => clean(x.textContent) === cur.name) ?? cur.el);
+    click(label);
+    const until = Date.now() + 1_500;
+    while (Date.now() < until) {
+      if (now()?.on === want) return;
+      await sleep(150);
+    }
+  }
+  throw stop(`“${o.name}” didn't ${want ? "get selected" : "get deselected"} in “Post to” (step: ${want ? "select" : "deselect"} “${o.name}”), so nothing was posted.`);
+}
+
+async function closeList(sel: FacebookSelectors, combo: () => HTMLElement | null): Promise<void> {
+  const esc = (el: EventTarget | null) => el?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
+  const list = openList(sel, combo());
+  if (!list) return;
+  esc(document.activeElement ?? list);
+  for (let i = 0; i < 10 && openList(sel, combo()); i++) await sleep(150);
+  if (openList(sel, combo())) {
+    esc(list);
+    esc(document);
+    await sleep(500);
+  }
+  if (openList(sel, combo()) && combo()) {
+    click(combo()!);
+    await sleep(500);
+  }
+}
+
+/** Opens the list (if closed) and returns its options; stops with ui_changed when the shape is unknown. */
+async function readList(sel: FacebookSelectors, combo: () => HTMLElement | null, name: string, ctx: DriverCtx): Promise<{ options: Option[]; target: Option }> {
+  if (!openList(sel, combo())) {
+    const c = combo();
+    if (!c) throw stop("The “Post to” box went away while choosing the Page, so nothing was posted.");
+    await ctx.pace();
+    click(c);
+    await waitFor(() => openList(sel, combo()), "the “Post to” account list (after opening “Post to”)", 10_000, ctx);
+  }
+  const options = optionsIn(sel, openList(sel, combo())!);
+  if (!options?.length) throw stop("The “Post to” list showed no accounts the extension knows how to pick (step: read the “Post to” list), so nothing was posted.");
+  const target = targetOf(options, name);
+  if (!target) throw stop(`The “Post to” list didn't show the Facebook Page “${name}” once (step: find the Page in “Post to”), so nothing was posted.`);
+  return { options, target };
+}
+
+const onlyTarget = (options: Option[], target: Option) => target.on && options.every((o) => o === target || !o.on);
+
+/** Makes "Post to" exactly this Page: the Page selected, every other account (its Instagram too) deselected, the
+ *  list closed (Escape), then the combobox must read the Page's name; when it doesn't, the reopened list's selection
+ *  is the truth. An unknown list shape stops before anything is posted. */
 async function choosePage(sel: FacebookSelectors, name: string, ctx: DriverCtx): Promise<void> {
   const combo = () => postToBox(sel);
   await waitFor(combo, "the “Post to” box", 20_000, ctx);
-  for (let round = 0; round < 12; round++) {
-    const c = combo();
-    if (!c) throw stop("The “Post to” box went away while choosing the Page, so nothing was posted.");
-    const list = openList(sel, c);
-    if (showsOnly(c, name) && !list) return;
-    if (!list) {
-      await ctx.pace();
-      click(c);
-      await waitFor(() => (combo() ? openList(sel, combo()!) : null), "the “Post to” account list (after opening “Post to”)", 10_000, ctx);
-      continue;
-    }
-    const options = optionsIn(sel, list);
-    if (!options.length) throw stop("The “Post to” list showed no accounts the extension knows how to pick (step: read the “Post to” list), so nothing was posted.");
-    if (options.some((o) => o.on === null)) throw stop("The extension couldn't tell which accounts are ticked in “Post to” (step: read the ticks), so nothing was posted.");
-    const target = targetOf(options, name);
-    if (!target) throw stop(`The “Post to” list didn't show the Page “${name}” once (step: find the Page in “Post to”), so nothing was posted.`);
-    const other = options.find((o) => o !== target && o.on);
-    await ctx.pace();
-    if (!target.on) click(target.el);
-    else if (other) click(other.el);
-    else {
-      // Only this Page is ticked: confirm or close the list.
-      const done = find(sel.postToDone, list);
-      if (done) click(done);
-      else click(c);
-      await sleep(300);
-      const still = combo() ? openList(sel, combo()!) : null;
-      if (still) still.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-    }
-    await sleep(250);
+  if (showsOnly(combo(), name) && !openList(sel, combo())) return;
+  for (let pass = 0; pass < 3; pass++) {
+    const { options, target } = await readList(sel, combo, name, ctx);
+    if (onlyTarget(options, target)) break;
+    if (!target.on) await toggle(sel, combo, target, ctx);
+    for (const o of options) if (o !== target && o.on) await toggle(sel, combo, o, ctx);
   }
-  const c = combo();
-  if (!showsOnly(c, name)) throw stop(`“Post to” didn't end up as only the Page “${name}” (step: check “Post to”), so nothing was posted.`);
+  const { options, target } = await readList(sel, combo, name, ctx);
+  if (!onlyTarget(options, target)) throw stop(`“Post to” didn't end up as only the Page “${name}” (step: deselect the other accounts), so nothing was posted.`);
+  await closeList(sel, combo);
+  await sleep(300);
+  if (showsOnly(combo(), name)) return;
+  // The combobox text didn't follow: the list's own selection decides.
+  const again = await readList(sel, combo, name, ctx);
+  const ok = onlyTarget(again.options, again.target);
+  await closeList(sel, combo);
+  if (!ok) throw stop(`“Post to” didn't end up as only the Page “${name}” (step: check “Post to”), so nothing was posted.`);
 }
 
 /** Attaches the files. "Add photo/video" may open a file picker or a menu ("Upload from computer") first; the
@@ -302,7 +334,13 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     return b && isEnabled(b) ? b : null;
   }, "an active Publish button", 30_000, ctx);
   // Last checks right before the button.
-  if (!showsOnly(postToBox(sel), body.account.name)) throw stop(`“Post to” no longer showed only the Page “${body.account.name}” (step: before Publish), so nothing was posted.`);
+  if (!showsOnly(postToBox(sel), body.account.name)) {
+    const c = () => postToBox(sel);
+    const { options, target } = await readList(sel, c, body.account.name, ctx);
+    const ok = onlyTarget(options, target);
+    await closeList(sel, c);
+    if (!ok) throw stop(`“Post to” no longer showed only the Page “${body.account.name}” (step: before Publish), so nothing was posted.`);
+  }
   const box = captionBox(sel);
   if (body.caption && (!box || !textShows(box, body.caption))) throw stop("The caption wasn't in the box any more (step: before Publish), so nothing was posted.");
   if (!offOk(sel)) throw stop("Facebook Story, Boost or the date switch was on (step: before Publish), so nothing was posted.");
