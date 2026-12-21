@@ -206,6 +206,14 @@ describe("a change to a scheduled post in the demo (same shared rule as the real
     return { title: p.title, platforms, scheduledAt: p.scheduledAt, versions: Object.fromEntries(platforms.map((id) => [id, versionFor(p, registry.manifest(id), tags())])), ...over };
   };
 
+  it("(fix round 2) the editor's payload with only the time changed keeps Approved and a Scheduled Reel scheduled", async () => {
+    for (const [id, status] of [["c19", "approved"], ["c18", "scheduled"]] as const) {
+      const p = getDb().posts.find((x) => x.id === id)!;
+      const d = { title: p.title, platforms: p.platforms, scheduledAt: `${p.scheduledAt.slice(0, 10)}T11:00`, versions: Object.fromEntries(p.platforms.map((pid) => [pid, versionFor(p, registry.manifest(pid), tags())])), media: p.media ?? [], ...(p.format === "reel" ? { format: "reel" as const } : {}) };
+      expect((await api.posts.save(id, d)).status, id).toBe(status);
+    }
+  });
+
   it("the time or the name alone keeps it scheduled", async () => {
     const out = await api.posts.save("c10", draftOf(["facebook"], { title: "Free shipping, fast", scheduledAt: "2026-04-07T15:00" }));
     expect(out.status).toBe("scheduled");

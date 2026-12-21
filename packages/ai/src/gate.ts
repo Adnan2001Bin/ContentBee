@@ -9,7 +9,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { allWords, autopilotDecision, RECOMMENDED_RULES, scheduledChangeNeedsApproval, type Decision, type PostContent } from "@contentbee/shared/rules/automation";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
-import { gateFor, nextStatus } from "@contentbee/shared/rules/posts";
+import { gateFor, nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
@@ -276,17 +276,25 @@ export async function autopilotInput(s: ScopedTx, postId: string, review: PostRe
 
 /* ---------- (V1 fix round 1) a change to a post on the schedule ---------- */
 
-/** What the post publishes now (platforms, format, media, words), read inside the workspace. Null: no such post. */
+/** What the post publishes now (platforms, format, media, words), read inside the workspace, exactly as the editor
+ *  sees it (fix round 2): a platform version nobody edited yet (no ratio) reaches the app without its own words
+ *  (`toItem`), so the editor shows it with versionFor (the post's captions and the brand's advised hashtags) and sends
+ *  that back on save. The same shared `postContentOf` reads both sides, so a save that only moves the time or renames
+ *  compares equal. Null: no such post. */
 export async function postContent(s: ScopedTx, postId: string): Promise<PostContent | null> {
   const r = await postsRepo.get(s, postId);
   if (!r) return null;
   const media = (await postsRepo.media(s, [postId])).get(postId) ?? [];
-  return {
-    platforms: r.versions.map((v) => v.platform as PlatformId),
+  const kit = await workspacesRepo.brandKit(s);
+  const edited = r.versions.filter((v) => v.ratio);
+  const view = {
+    platforms: r.versions.map((v) => v.platform as PlatformId).filter((id) => registry.has(id)),
     format: r.format as ContentItem["format"],
-    media: media.map((m) => m.id),
-    words: Object.fromEntries(r.versions.map((v) => [v.platform, { captions: (v.captions ?? {}) as Record<string, string>, hashtags: v.hashtags }])),
-  };
+    captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) } as ContentItem["captions"],
+    versions: edited.length ? Object.fromEntries(edited.map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])) : undefined,
+    media: media.map((m) => ({ id: m.id, src: null, name: m.name, ...(m.kind === "video" ? { kind: "video" as const } : {}) })),
+  } as Pick<ContentItem, "platforms" | "format" | "captions" | "versions" | "media" | "video">;
+  return postContentOf(view, (id) => registry.manifest(id), kit?.hashtags ?? []);
 }
 
 /** After a saved change (the studio, an AI caption option, the text engine): when the post was approved or scheduled

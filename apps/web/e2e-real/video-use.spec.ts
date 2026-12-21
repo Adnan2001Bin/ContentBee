@@ -94,3 +94,27 @@ test("(V1 fix round 1) the demo's seeded Reels carry the sample video, so they p
   const res = await page.request.get(new URL(src!, page.url()).toString());
   expect(res.status()).toBeLessThan(400);
 });
+
+test("(V1 fix round 2) changing only the time in the editor keeps an Approved post Approved and a Scheduled Reel Scheduled", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, OWNER);
+  const list = (await apiCall(page, "GET", "/v1/posts")).body as { id: string; title: string; status: string; scheduledAt: string }[];
+  for (const [title, status] of [["Hello, spring", "approved"], ["Poppy tunic look of the day", "scheduled"]] as const) {
+    const p = list.find((x) => x.title === title)!;
+    expect(p.status, title).toBe(status);
+    const hour = p.scheduledAt.slice(11, 13);
+    await page.goto(`/app/studio/${p.id}`);
+    await expect(page.getByRole("textbox", { name: "Caption" })).toBeVisible();
+    const time = page.getByRole("region", { name: "When to post" }).getByLabel("Time");
+    for (const h of [hour === "11" ? "12" : "11", String(Number(hour))]) {
+      await time.selectOption(h);
+      await expect(page.getByText(/This change needs an approval/)).toHaveCount(0);
+      await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first().click();
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(page.getByText("Saved, off the schedule")).toHaveCount(0);
+      const now = (await apiCall(page, "GET", `/v1/posts/${p.id}`)).body as { status: string; scheduledAt: string };
+      expect(now.status, `${title} at ${h}`).toBe(status);
+      expect(Number(now.scheduledAt.slice(11, 13))).toBe(Number(h));
+    }
+  }
+});

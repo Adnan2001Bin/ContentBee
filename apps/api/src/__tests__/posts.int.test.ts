@@ -6,9 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auditRepo, postsRepo, runSeed, schema, DEMO, SEED_SIGN_IN, withWorkspace } from "@contentbee/db";
 import { makeProduct } from "@contentbee/db/testing";
 import {
-  AiJobSchema, AutomationRulesSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
+  AiJobSchema, AutomationRulesSchema, WorkspaceSchema, CampaignSchema, ClockSchema, ContentItemSchema, PostCountsSchema, ProposedPostSchema, QualityCheckSchema, ResearchReportSchema, VideoProjectSchema,
 } from "@contentbee/shared/contract";
 import * as F from "@contentbee/shared/fixtures";
+import { registry } from "@contentbee/shared/platforms/registry";
+import { versionFor } from "@contentbee/shared/rules/studio";
 import { Agent, makeHarness, onboardingDraft, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
@@ -107,6 +109,29 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       const added = (await demo.post("/v1/research/top-ideas")).json();
       expect(added).toBe(F.research.top.ideas.filter((i) => !F.research.inPlan?.[`idea:${i}`]).length);
       expect((await demo.post("/v1/research/top-ideas")).json()).toBe(0);
+    });
+
+    it("(V1 fix round 2) the editor's own payload with only the time or the name changed keeps Approved and Scheduled", async () => {
+      const ws = WorkspaceSchema.parse((await demo.get("/v1/workspace")).json());
+      for (const [key, status] of [["c19", "approved"], ["c18", "scheduled"]] as const) {
+        const p = ContentItemSchema.parse((await demo.get(`/v1/posts/${DEMO.postId(key)}`)).json());
+        expect(p.status, key).toBe(status);
+        // exactly what the editor sends: every platform's version as it shows it (versionFor), the media, the format
+        const editor = (over: Record<string, unknown>) => ({
+          title: p.title, platforms: p.platforms, scheduledAt: p.scheduledAt,
+          versions: Object.fromEntries(p.platforms.map((id) => [id, versionFor(p, registry.manifest(id), ws.brand.hashtags)])),
+          media: (p.media ?? []).map((m) => m.id), ...(p.format === "reel" || p.format === "video" ? { format: p.format } : {}), ...over,
+        });
+        const moved = await demo.put(`/v1/posts/${p.id}`, editor({ scheduledAt: `${p.scheduledAt.slice(0, 10)}T11:00` }));
+        expect(moved.statusCode, moved.body).toBe(200);
+        expect(moved.json(), key).toMatchObject({ status, scheduledAt: `${p.scheduledAt.slice(0, 10)}T11:00` });
+        const renamed = await demo.put(`/v1/posts/${p.id}`, { ...editor({ title: `${p.title} (renamed)`, scheduledAt: `${p.scheduledAt.slice(0, 10)}T11:00` }) });
+        expect(renamed.json().status, key).toBe(status);
+        // saved again with the same payload (its versions now stored as edited): still unchanged
+        const again = ContentItemSchema.parse((await demo.get(`/v1/posts/${p.id}`)).json());
+        const same = await demo.put(`/v1/posts/${p.id}`, { title: again.title, platforms: again.platforms, scheduledAt: `${p.scheduledAt.slice(0, 10)}T12:00`, versions: Object.fromEntries(again.platforms.map((id) => [id, versionFor(again, registry.manifest(id), ws.brand.hashtags)])), media: (again.media ?? []).map((m) => m.id) });
+        expect(same.json().status, key).toBe(status);
+      }
     });
 
     it("the week planner fills the week with ideas at free hours, never in the past", async () => {
