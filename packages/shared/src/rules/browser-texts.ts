@@ -135,9 +135,9 @@ const en: BrowserTexts = {
     "How to stop: press “Disconnect this browser” in ContentBee (Settings → Accounts) or in the extension, then remove the extension from your browser.",
   ],
   errors: {
-    browser_offline: "No browser with the ContentBee extension was online, so nothing was posted. Open Chrome or Brave with the ContentBee extension, then press Retry.",
-    account_not_in_browser: "No online browser is logged in to {account} on {platform}, so nothing was posted. Log in there in the browser with the ContentBee extension, then press Retry.",
-    browser_paused: "Browser posting is paused, so nothing was posted. Resume it in Settings → Accounts, then press Retry.",
+    browser_offline: "No browser with the ContentBee extension was online, so nothing was posted. Open Chrome or Brave with the ContentBee extension, then choose: Post now, Move to the next good time or Skip.",
+    account_not_in_browser: "No online browser is logged in to {account} on {platform}, so nothing was posted. Log in there in the browser with the ContentBee extension, then choose: Post now, Move to the next good time or Skip.",
+    browser_paused: "Browser posting is paused, so nothing was posted. Resume it in Settings → Accounts, then choose: Post now, Move to the next good time or Skip.",
     browser_off: "Browser posting is switched off by ContentBee for now, so nothing was posted. Press Retry later.",
     ui_changed: "{platform}'s page looked different from what ContentBee knows, so it stopped and nothing was posted. We need to update the extension; you can post this one yourself or press Retry later.",
     window_hidden: "The ContentBee posting window was hidden or covered. Keep it open until it finishes, then press Retry. Nothing was posted.",
