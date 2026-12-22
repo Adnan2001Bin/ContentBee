@@ -66,7 +66,11 @@
         else if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") state += "\n";
         count.textContent = [...state].length.toLocaleString("en-US") + "/2,200";
         // Live round 8: while the text ends in a hashtag, a suggestion list shows under the box.
-        suggest(/#[\w]+$/.test(state));
+        // Live round 10: the list can open late. A caption with "#Late" opens it 2 s after the last input.
+        if (/#Late\w*$/.test(state)) {
+          clearTimeout(box._late);
+          box._late = setTimeout(() => suggest(/#[\w]+$/.test(state)), 2000);
+        } else suggest(/#[\w]+$/.test(state));
       });
       function suggest(on) {
         const open = d.querySelector("#suggest");

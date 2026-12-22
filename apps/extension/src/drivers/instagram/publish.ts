@@ -8,7 +8,7 @@ import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixO
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
 import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@9";
+export const DRIVER_VERSION = "instagram.publish@10";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
@@ -164,13 +164,25 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   }, "the caption step", 120_000, ctx);
   ctx.progress("upload_done");
   let typedCaption = body.caption;
+  let how: Awaited<ReturnType<typeof typeCaption>> | undefined;
+  // Close Instagram's hashtag suggestions: ONE typed space the first time (never Escape: a second Escape starts
+  // closing the dialog), afterwards or without trusted typing a click on a neutral spot. Never types twice.
+  const closeSuggestions = async (where: string) => {
+    if (!suggestionsOpen(sel, box)) return;
+    if (!typedCaption.endsWith(" ") && how === "trusted" && ctx.trustedType && (await ctx.trustedType(" "))) typedCaption = `${typedCaption} `;
+    else click(neutralSpot(sel, box));
+    const closed = await waitFor(() => (!suggestionsOpen(sel, box) ? true : null), "the hashtag suggestions to close", 3_000, ctx).catch(() => false);
+    if (!closed) throw new DriverError("ui_changed", `Instagram's hashtag suggestions didn't close (step: ${where}), so nothing was posted.`);
+    ctx.progress(`caption_suggestions_closed:${where}`);
+    await sleep(800);
+  };
   if (body.caption) {
     // Round 9: focus the box with a real click first (insertText goes to the focused element).
     if (await clickTrusted(box, ctx)) ctx.progress("caption_focus_trusted");
     // Live 2026-12-22: the caption box is a Lexical editor. DOM typing showed the text but the editor stayed empty
     // ("0/2,200") and Instagram shared without a caption. So: the browser's trusted input (debugger mode), then the
     // counter must show the caption's length, and the box its text.
-    const how = await typeCaption(box, body.caption, ctx);
+    how = await typeCaption(box, body.caption, ctx);
     ctx.progress(`caption_${how}`);
 
     const counted = async (label: string) => {
@@ -187,13 +199,9 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     // Live round 8: a caption ending in a hashtag leaves Instagram's hashtag suggestions open under the box, and Share
     // pressed then drops the caption. Close them with ONE typed space (never Escape: a second Escape starts closing
     // the dialog), or a click on a neutral spot when trusted typing isn't available.
-    if (suggestionsOpen(sel, box)) {
-      if (how === "trusted" && ctx.trustedType && (await ctx.trustedType(" "))) typedCaption = `${body.caption} `;
-      else click(neutralSpot(sel, box));
-      const closed = await waitFor(() => (!suggestionsOpen(sel, box) ? true : null), "the hashtag suggestions to close", 3_000, ctx).catch(() => false);
-      if (!closed) throw new DriverError("ui_changed", "Instagram's hashtag suggestions didn't close (step: caption), so nothing was posted.");
-      ctx.progress("caption_suggestions_closed");
-    }
+    // Live round 10: the list can open late (after the first look), so wait a moment before looking.
+    await sleep(1_500);
+    await closeSuggestions("caption");
     await sleep(800);
     await counted("the caption counter (before Share)");
   }
@@ -207,9 +215,11 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   // The last gate, right before the press: the caption is still in Instagram's editor (its counter) and no
   // suggestion list is open. Never Share with a counter of 0 or one that doesn't match.
   if (body.caption) {
+    await closeSuggestions("before_share");
     const seen = captionCount(sel, box);
     ctx.progress(`caption_counted:${seen ?? "none"}`);
-    if (seen === null || !countMatches(seen, captionLength(typedCaption)) || suggestionsOpen(sel, box)) throw new DriverError("ui_changed", `The caption didn't register right before Share (Instagram counted ${seen ?? "nothing"} of ${captionLength(typedCaption)} characters), so nothing was posted.`);
+    if (suggestionsOpen(sel, box)) throw new DriverError("ui_changed", "Instagram's hashtag suggestions were still open right before Share, so nothing was posted.");
+    if (seen === null || !countMatches(seen, captionLength(typedCaption))) throw new DriverError("ui_changed", `The caption didn't register right before Share (Instagram counted ${seen ?? "nothing"} of ${captionLength(typedCaption)} characters), so nothing was posted.`);
   }
   ctx.submitted();
   ctx.progress("submitted");
