@@ -8,12 +8,12 @@
    post before any second try). */
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
-import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, pickerHook, prefixOf, setFiles, sleep, textShows, typeInto, visible, waitFor, type DriverCtx, type Matcher, type StepResult } from "../common";
+import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, pickerHook, prefixOf, setFiles, sleep, textShows, typeCaption, typeInto, visible, waitFor, type DriverCtx, type Matcher, type StepResult } from "../common";
 import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@7";
+export const DRIVER_VERSION = "facebook.publish@8";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Locate = { mode: "post" | "check"; tries?: number };
@@ -376,7 +376,14 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   // 4. The caption.
   if (body.caption) {
     const box = await waitFor(() => captionBox(sel), "the caption box", 10_000, ctx);
-    await typeInto(editable(box), body.caption, ctx);
+    // Trusted typing in debugger mode (round 7); the DOM way (which worked live on Business Suite) is the fallback.
+    const target = editable(box);
+    const how = await typeCaption(target, body.caption, ctx);
+    if (!textShows(target, body.caption)) {
+      if (how === "trusted" && !(target.innerText ?? "").trim()) await typeInto(target, body.caption, ctx);
+      else throw stop("The caption box didn't take the caption (step: caption), so nothing was posted.");
+    }
+    ctx.progress(`caption_${how}`);
   }
   ctx.progress("caption_typed");
 

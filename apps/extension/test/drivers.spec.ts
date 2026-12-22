@@ -148,7 +148,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.9");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.12");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -159,7 +159,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.9", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.12", browser: "chrome" } });
   await popup.close();
 });
 
@@ -172,7 +172,7 @@ test("Facebook: text post through Business Suite, posted as the Page only, with 
   expect(composerHits.at(-1)).toBe(ASSET_ID);
   // Debugger mode attached to the job tab (no "unavailable" step) and the CDP commands broke nothing.
   expect(server.progressOf(job.jobId)).not.toContain("debugger_unavailable");
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "account_chosen", "caption_typed", "submitted", "published", "posted"]));
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "account_chosen", "caption_trusted", "caption_typed", "submitted", "published", "posted"]));
   expect(fbPosts).toHaveLength(1);
   expect(fbPosts[0].text).toContain("Fresh honey cake, out of the oven at 9.");
   // "Post to" was the Page AND its Instagram: the driver unticked Instagram (whose name looks like the Page's).
@@ -283,11 +283,28 @@ test("Instagram: photo post, link read from the profile (skipping the pinned pos
   const data = result(await server.run(job));
   expect(data).toMatchObject({ found: true });
   expect(String(data.url)).toMatch(/^https:\/\/www\.instagram\.com\/p\/C\w+\/$/);
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "upload_done", "caption_typed", "submitted", "posted"]));
+  // The caption went in with the browser's trusted input and Instagram's editor (the counter) took all of it.
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "upload_done", "caption_trusted", "caption_typed", "submitted", "posted"]));
   const posts = (await stateOf("instagram", "igposts")) as { caption: string; n: number; kind: string }[];
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ n: 1, kind: "post" });
-  expect(posts[0].caption).toContain("Our honey cake, sliced.");
+  expect(posts[0].caption).toBe("Our honey cake, sliced.\nCome by today!");
+});
+
+test("Instagram: a caption the editor didn't take (DOM typing only, no debugger mode) stops before Share", async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ "cb.dev": { fastPace: true, betweenJobsMs: 0, windowMode: "tab", noDebugger: true } }));
+  try {
+    const before = (await stateOf("instagram", "igposts")).length;
+    const job = igPost("ig-no-trusted");
+    const err = await server.run(job);
+    expect(err).toMatchObject({ t: "error", code: "ui_changed", stage: "before_submit" });
+    expect(String((err as { message: string }).message)).toMatch(/caption didn't register \(Instagram counted 0 of \d+ characters\)/);
+    expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["debugger_unavailable", "caption_dom"]));
+    expect(server.progressOf(job.jobId)).not.toContain("submitted");
+    expect((await stateOf("instagram", "igposts")).length).toBe(before);
+  } finally {
+    await sw.evaluate(() => chrome.storage.local.set({ "cb.dev": { fastPace: true, betweenJobsMs: 0, windowMode: "tab" } }));
+  }
 });
 
 test("Instagram: carousel of three photos", async () => {

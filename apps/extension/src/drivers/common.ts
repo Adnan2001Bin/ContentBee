@@ -29,6 +29,9 @@ export type DriverCtx = {
   /** From now on, if this page goes away (the site moves the tab elsewhere, e.g. after Publish), the job goes on with
    *  this step instead of stopping. */
   onLeave(next: { url: string; action: string; data?: unknown }): void;
+  /** Types into the focused element with the browser's own trusted input (debugger mode: CDP Input.insertText, Enter
+   *  between lines). false = not available (no debugger on this tab), nothing was typed. */
+  trustedType?(text: string): Promise<boolean>;
   /** The job's media as Files (downloaded by the service worker, passed in chunks). */
   files(): Promise<File[]>;
   /** Shorter step timeouts in tests. */
@@ -122,6 +125,37 @@ export async function typeInto(box: HTMLElement, text: string, ctx: DriverCtx): 
     await sleep(200);
   }
   if (!textShows(box, text)) throw new DriverError("ui_changed", "The text box didn't take the caption, so nothing was posted.");
+}
+
+/** Puts the caret at the end of a text box (focused). */
+export function focusEnd(box: HTMLElement) {
+  box.focus();
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  r.selectNodeContents(box);
+  r.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+/** Types a caption like a person does: the browser's trusted input when debugger mode is on (editors such as Lexical
+ *  only take real input events; live 2026-12-22 Instagram's caption stayed empty after DOM typing), else the DOM way.
+ *  Says which way was used. */
+export async function typeCaption(box: HTMLElement, text: string, ctx: DriverCtx): Promise<"trusted" | "dom"> {
+  click(box);
+  focusEnd(box);
+  await ctx.pace();
+  if (ctx.trustedType && document.activeElement && (box === document.activeElement || box.contains(document.activeElement))) {
+    if (await ctx.trustedType(text)) {
+      await sleep(300);
+      return "trusted";
+    }
+    // Part of it may have gone in: never type it twice.
+    if (clean(box.innerText ?? box.textContent)) throw new DriverError("ui_changed", "The caption was only partly typed, so nothing was posted.");
+  }
+  await typeInto(box, text, ctx);
+  return "dom";
 }
 
 export function prefixOf(text: string, n = 40): string {

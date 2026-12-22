@@ -20,6 +20,10 @@ export type InstagramSelectors = {
   reelsNoticeOk: Matcher;
   next: Matcher;
   captionBox: string;
+  /** The caption's character counter next to the box ("0/2,200"): what Instagram's editor really holds. */
+  captionCounter: RegExp;
+  /** Where a post page shows its caption (live 2026-12-22: no h1, no article; the right-hand panel in main or a dialog). */
+  postPanel: string;
   share: Matcher;
   shared: RegExp;
   shareFailed: RegExp;
@@ -44,10 +48,12 @@ export const INSTAGRAM: Record<string, InstagramSelectors> = {
     createFileInput: 'form input[type="file"][multiple]',
     reelsNoticeOk: { selector: '[role="button"], button', text: /^ok$/i },
     next: { selector: '[role="button"], button', text: /^next$/i },
-    captionBox: '[contenteditable="true"][aria-label^="Write a caption"]',
+    captionBox: '[contenteditable="true"][aria-label^="Add a caption"], [contenteditable="true"][aria-label^="Write a caption"]', // live 2026-12-22: "Add a caption..."
     share: { selector: '[role="button"], button', text: /^share$/i },
     shared: /your (?:post|reel) has been shared/i,
     shareFailed: /(couldn['’]t be shared|could not be shared|something went wrong)/i,
+    captionCounter: /^(\d[\d,.\u00a0 ]*)\s*\/\s*2[,.\u00a0 ]?200$/,
+    postPanel: '[role="dialog"], main',
     gridLink: 'main a[href*="/p/"], main a[href*="/reel/"]',
     postId: [/\/(?:p|reel)\/([\w-]+)/],
     caption: "h1",

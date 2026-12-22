@@ -1,12 +1,14 @@
 <!doctype html>
 <!-- LOCAL FIXTURE: one Instagram post's page with its caption and numbers. -->
 <html lang="en"><head><meta charset="utf-8"><title>Instagram</title></head>
-<body><main><article>
-  <h1 id="caption"></h1>
+<!-- Live 2026-12-22: no h1 and no article; the photo on the left, the caption in the right-hand panel under the name. -->
+<body><main><div>
+  <div><img alt="Photo by Test Bakery on December 22, 2026." src="https://scontent.cdninstagram.com/v/p.jpg" width="40" height="40"></div>
+  <div><div><a href="/testbakery/">testbakery</a> <span id="caption"></span></div>
   <section><span>1,234 likes</span></section>
   <div><a href="#">View all 56 comments</a></div>
-  <div id="views"></div>
-</article></main>
+  <div id="views"></div></div>
+</div></main>
 <script>
   const id = location.pathname.split("/")[2];
   const p = JSON.parse(localStorage.getItem("igposts") || "[]").find((x) => x.id === id);

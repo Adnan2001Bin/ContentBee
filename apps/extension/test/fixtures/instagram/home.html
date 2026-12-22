@@ -54,12 +54,22 @@
       d.querySelector('[role="button"]').addEventListener("click", caption);
     }
     function caption() {
-      d.innerHTML = '<h1>Create new post</h1><div contenteditable="true" role="textbox" aria-label="Write a caption..."></div>' + btn("Share");
+      // Live 2026-12-22: "Add a caption..." is a Lexical editor with a "0/2,200" counter next to it. Like Lexical, the
+      // fixture's editor state only follows real input (beforeinput events): DOM typing with execCommand shows text in
+      // the box but leaves the state, the counter and the shared caption empty.
+      d.innerHTML = '<h1>Create new post</h1><div><div contenteditable="true" role="textbox" aria-label="Add a caption..."></div><div><span id="count">0/2,200</span></div></div>' + btn("Share");
       const box = d.querySelector('[role="textbox"]');
+      let state = "";
+      const count = d.querySelector("#count");
+      box.addEventListener("beforeinput", (e) => {
+        if (e.inputType === "insertText" && e.data) state += e.data;
+        else if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") state += "\n";
+        count.textContent = [...state].length.toLocaleString("en-US") + "/2,200";
+      });
       d.querySelector('[role="button"]').addEventListener("click", () => {
         const kind = files.some((f) => f.type.startsWith("video")) ? "reel" : "post";
         const all = posts();
-        all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: box.innerText.trim(), kind, n: files.length });
+        all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: state.trim(), kind, n: files.length });
         localStorage.setItem(KEY, JSON.stringify(all));
         d.innerHTML = "<h1>Sharing</h1>";
         setTimeout(() => (d.innerHTML = "<h1>" + (kind === "reel" ? "Reel shared" : "Post shared") + "</h1><p>Your " + kind + " has been shared.</p>"), 500);

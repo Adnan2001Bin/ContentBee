@@ -290,6 +290,30 @@ describe.skipIf(!run)("browser route (X1)", () => {
     expect(await audits(t.ws.id)).toEqual(expect.arrayContaining(["Paused browser posting", "Resumed browser posting"]));
   }, 60_000);
 
+  it("a pause lifted outside the API reaches a connected browser at once; account scans go even while paused (live 2026-12-22)", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    // Paused straight in the database (not through this API process), and the browser connects while it is paused
+    // (live: a computer restart). The gateway's hello-time copy ("paused") must not count once the pause is lifted.
+    await h.db.db.update(schema.workspaces).set({ browserPaused: true }).where(eq(schema.workspaces.id, t.ws.id));
+    x.close();
+    expect(await x.connect()).toBeTruthy();
+    const scans = x.jobs.filter((j) => j.body.kind === "listAccounts").length;
+    await withWorkspace(h.db.db, t.ws.id, (s) =>
+      browserRepo.createJob(s, { kind: "listAccounts", key: `scan-while-paused:${x.deviceId}`, deviceId: x.deviceId!, body: { kind: "listAccounts", platforms: ["facebook"] }, expiresAt: new Date(Date.now() + 120_000) }),
+    );
+    await until(async () => x.jobs.filter((j) => j.body.kind === "listAccounts").length > scans || null);
+    const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+    await t.as("owner").post(`/v1/posts/${post.id}/publish-now`);
+    await work(t.ws.id);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(x.posts).toHaveLength(0);
+    await h.db.db.update(schema.workspaces).set({ browserPaused: false }).where(eq(schema.workspaces.id, t.ws.id));
+    await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
+    expect(x.posts).toHaveLength(1);
+  }, 60_000);
+
   it("no browser for longer than the grace window: the post fails with a clear fix (and the usual failure alert)", async () => {
     const t = await team();
     const x = await paired(t);

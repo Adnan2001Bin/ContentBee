@@ -26,7 +26,8 @@ Only:
 - It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
 - It never sends screenshots, page contents, messages, comments' text, friends' or followers' details.
 - It uses the browser's debugger permission only to keep its own posting tab working while that window is behind your
-  other windows (the page acts focused and isn't put to sleep). It attaches only to the tab it opened for the job,
+  other windows (the page acts focused and isn't put to sleep) and to type your approved caption into the caption box
+  the way a keyboard does. It attaches only to the tab it opened for the job,
   never reads cookies, storage, network traffic or page content through it, and detaches when the job ends. While it
   is attached, Chrome shows "ContentBee started debugging this browser". That's normal.
 - It never runs on pages it didn't open itself, and it opens only facebook.com (including business.facebook.com), instagram.com and ContentBee.

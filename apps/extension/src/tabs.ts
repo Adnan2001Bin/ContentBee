@@ -51,7 +51,7 @@ export function createExecutor(d: ExecutorDeps) {
       }
     }
 
-    const tab = await openTab(dev.windowMode ?? "window", ctx);
+    const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
     try {
@@ -107,7 +107,22 @@ async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "pub
   return out;
 }
 
-type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void> };
+type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void>; typeText: (text: string) => Promise<boolean> };
+
+/** Types text into the focused element of the job tab with trusted input: each line with Input.insertText, Enter
+ *  between lines. */
+async function typeTrusted(tabId: number, text: string): Promise<void> {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) {
+      const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+      await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r", unmodifiedText: "\r" });
+      await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    }
+    if (lines[i]) await cdp(tabId, "Input.insertText", { text: lines[i] });
+    await new Promise((r) => setTimeout(r, 30));
+  }
+}
 
 /* Debugger mode (owner decision 2026-12-22): the job's OWN tab only gets chrome.debugger attached, and only these
    commands are sent, so the page draws and acts as focused while its window is behind other windows: focus
@@ -115,7 +130,10 @@ type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; clo
    Runtime.evaluate. Detached when the job ends (also on errors and aborts). Chrome shows "ContentBee started
    debugging this browser" while it is attached. */
 const CDP_VERSION = "1.3";
-const ALLOWED_CDP = ["Emulation.setFocusEmulationEnabled", "Emulation.setIdleOverride", "Page.setWebLifecycleState"] as const;
+// Input.* (owner, round 7, 2026-12-22): only to type the approved caption into the job tab's focused caption box.
+const ALLOWED_CDP = ["Emulation.setFocusEmulationEnabled", "Emulation.setIdleOverride", "Page.setWebLifecycleState", "Input.insertText", "Input.dispatchKeyEvent"] as const;
+/** The longest text the driver may have typed (a caption; the platforms' own limits are lower). */
+const MAX_TYPE = 5_000;
 function cdp(tabId: number, method: (typeof ALLOWED_CDP)[number], params: Record<string, unknown>) {
   if (!(ALLOWED_CDP as readonly string[]).includes(method)) return Promise.reject(new Error("not an allowed command"));
   return chrome.debugger.sendCommand({ tabId }, method, params);
@@ -141,7 +159,7 @@ async function keepActive(tabId: number): Promise<boolean> {
 
 /** A normal 1280×900 window that stays behind (debugger mode keeps it rendering), or a background tab (tests). Without
  *  debugger mode the window is brought to the front instead, and the job's log line says so. */
-async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">): Promise<OpenTab> {
+async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">, useDebugger = true): Promise<OpenTab> {
   let tabId = -1;
   let windowId: number | null = null;
   if (mode === "window") {
@@ -157,7 +175,7 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
     if (tabId < 0) mode = "tab";
   }
   if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
-  let attached = await keepActive(tabId);
+  let attached = useDebugger ? await keepActive(tabId) : false;
   if (!attached) {
     ctx.note?.("debugger mode unavailable: window brought to the front");
     ctx.progress("debugger_unavailable");
@@ -177,6 +195,15 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
       await navigate(tabId, url);
       // A new document starts its own lifecycle: ask for "active" again.
       if (attached) await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    },
+    typeText: async (text) => {
+      if (!attached || closed || text.length > MAX_TYPE) return false;
+      try {
+        await typeTrusted(tabId, text);
+        return true;
+      } catch {
+        return false;
+      }
     },
     close: async () => {
       if (closed) return;
@@ -273,6 +300,9 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
         if (!file || m.c < 0 || m.c >= chunksOf(file)) return;
         const msg: PortIn = { t: "chunk", m: m.m, c: m.c, b64: toBase64(file.bytes.subarray(m.c * CHUNK_BYTES, (m.c + 1) * CHUNK_BYTES)) };
         port.postMessage(msg);
+      } else if (m.t === "type") {
+        const id = m.id;
+        void tab.typeText(String(m.text)).then((ok) => !settled && port.postMessage({ t: "typed", id, ok } satisfies PortIn));
       } else if (m.t === "step") end(() => resolve(m.result));
       else if (m.t === "fail") end(() => reject(new StepFailed({ ok: false, code: m.code, message: m.message, stage: m.stage === "after_submit" || flags.submitted() ? "after_submit" : "before_submit" })));
     });

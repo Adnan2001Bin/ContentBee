@@ -16,12 +16,19 @@ if (!window.__cbDriver) {
   const port = chrome.runtime.connect({ name: "cb-driver" });
   const send = (m: PortOut) => port.postMessage(m);
   const waiting = new Map<string, (b64: string) => void>();
+  const typing = new Map<number, (ok: boolean) => void>();
+  let typeId = 0;
   let submitted = false;
 
   port.onMessage.addListener((m: PortIn) => {
     if (m.t === "chunk") {
       waiting.get(`${m.m}:${m.c}`)?.(m.b64);
       waiting.delete(`${m.m}:${m.c}`);
+      return;
+    }
+    if (m.t === "typed") {
+      typing.get(m.id)?.(m.ok);
+      typing.delete(m.id);
       return;
     }
     if (m.t !== "run") return;
@@ -45,6 +52,19 @@ if (!window.__cbDriver) {
       },
       isSubmitted: () => submitted || m.submitted,
       onLeave: (next) => send({ t: "leave", next }),
+      trustedType: (text) =>
+        new Promise<boolean>((resolve) => {
+          const id = ++typeId;
+          const timer = setTimeout(() => {
+            typing.delete(id);
+            resolve(false);
+          }, 30_000);
+          typing.set(id, (ok) => {
+            clearTimeout(timer);
+            resolve(ok);
+          });
+          send({ t: "type", id, text });
+        }),
       files: async () => {
         const out: File[] = [];
         for (let i = 0; i < m.media.length; i++) {

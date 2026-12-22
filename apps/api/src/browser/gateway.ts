@@ -286,6 +286,33 @@ export class BrowserGateway {
     void this.dispatch();
   }
 
+  /** One browser's next job. The pause switches and the browser's workspaces are read fresh from the database (live
+   *  2026-12-22: a pause lifted outside this process left a connected browser with its hello-time copy, "paused",
+   *  so nothing reached it until the extension reconnected). A pause holds posting and reading only: account scans
+   *  and pings always go, like with the kill switch. */
+  private async dispatchTo(conn: Conn, now: Date, refresh: boolean) {
+    if (conn.socket.readyState !== conn.socket.OPEN) return; // its close handler releases what it held
+    if (conn.busy && now.getTime() < conn.busyUntil) return;
+    conn.busy = null;
+    if (refresh) {
+      const live = await this.liveWorkspaces(conn.deviceId);
+      if (live.length) conn.workspaces = live;
+    }
+    const ids = conn.workspaces.map((w) => w.workspaceId);
+    const { pending, paused } = await withSystem(this.d.db, async (s) => ({ pending: await browserRepo.pendingFor(s, ids, conn.deviceId, now), paused: await browserRepo.pausedAmong(s, ids) }));
+    for (const w of conn.workspaces) w.paused = paused.has(w.workspaceId);
+    const always = (kind: string) => kind === "listAccounts" || kind === "ping";
+    // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
+    const next = pending.find((j) => always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId)));
+    if (!next) return;
+    const claimed = await withSystem(this.d.db, (s) => browserRepo.claimJob(s, next.id, conn.deviceId, now));
+    if (!claimed) return;
+    const timeout = BROWSER_TIMEOUT_MS[claimed.kind as keyof typeof BROWSER_TIMEOUT_MS] ?? 60_000;
+    conn.busy = claimed.id;
+    conn.busyUntil = now.getTime() + timeout + 30_000;
+    this.send(conn.socket, { t: "job", job: { jobId: claimed.id, key: claimed.key, workspaceId: claimed.workspaceId, expiresAt: new Date(now.getTime() + timeout).toISOString(), body: claimed.body as JobBody } });
+  }
+
   /** Hands pending jobs to idle browsers (one job at a time per browser). */
   async dispatch(): Promise<void> {
     if (this.running) {
@@ -297,21 +324,15 @@ export class BrowserGateway {
       do {
         this.again = false;
         if (++this.ticks % 30 === 0) await browserHousekeeping(this.d.engine).catch(() => null);
+        const refresh = this.ticks % 30 === 0;
         const now = this.now();
-        for (const conn of this.conns.values()) {
-          if (conn.busy && now.getTime() < conn.busyUntil) continue;
-          conn.busy = null;
-          const ws = conn.workspaces.filter((w) => !w.paused).map((w) => w.workspaceId);
-          const pending = await withSystem(this.d.db, (s) => browserRepo.pendingFor(s, ws, conn.deviceId, now));
-          // The kill switch stops posting and reading; account scans and pings still work.
-          const next = pending.find((j) => this.d.config.enabled || j.kind === "listAccounts" || j.kind === "ping");
-          if (!next) continue;
-          const claimed = await withSystem(this.d.db, (s) => browserRepo.claimJob(s, next.id, conn.deviceId, now));
-          if (!claimed) continue;
-          const timeout = BROWSER_TIMEOUT_MS[claimed.kind as keyof typeof BROWSER_TIMEOUT_MS] ?? 60_000;
-          conn.busy = claimed.id;
-          conn.busyUntil = now.getTime() + timeout + 30_000;
-          this.send(conn.socket, { t: "job", job: { jobId: claimed.id, key: claimed.key, workspaceId: claimed.workspaceId, expiresAt: new Date(now.getTime() + timeout).toISOString(), body: claimed.body as JobBody } });
+        for (const conn of [...this.conns.values()]) {
+          // One browser's trouble never holds up the others.
+          try {
+            await this.dispatchTo(conn, now, refresh);
+          } catch (err) {
+            this.d.log.error({ err, deviceId: conn.deviceId }, "browser gateway: dispatch to a browser failed");
+          }
         }
       } while (this.again);
     } catch (err) {

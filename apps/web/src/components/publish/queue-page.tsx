@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCampaigns, useJobs, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
-import { failedJobsOf } from "@contentbee/shared/rules/publishing";
+import { failedJobsOf, platformOutcome } from "@contentbee/shared/rules/publishing";
 import { addDays, type RegionFmt, inSentence } from "@contentbee/shared/rules/region";
 import type { ContentItem, Product, PublishJob } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -286,6 +286,8 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
   const pid = job?.platform ?? p.platforms[0];
   const name = registry.manifest(pid).name;
   const retryNames = names(toRetry.map((j) => j.platform));
+  // Live 2026-12-22: Facebook published, Instagram failed, and the card only said "Failed".
+  const outcome = platformOutcome(jobs, (id) => registry.manifest(id as PlatformId).name, (n) => new Intl.ListFormat("en", { type: "conjunction" }).format(n));
   const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: (smallerImage: boolean) => Promise.all(toRetry.map((j) => api.publishing.retry(j.id, { smallerImage }))),
@@ -308,7 +310,7 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
       <div className={cn("flex items-center gap-3 px-4 py-3", recon ? "bg-warn-tint/60" : "bg-danger-tint/60")}>
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
         <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-11 shrink-0 rounded-sm object-cover" />
-        <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformIcon id={pid} />{toRetry.length > 1 ? retryNames : name} · {FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</div></div>
+        <div className="min-w-0 flex-1"><div className="truncate font-semibold">{p.title}</div><div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformIcon id={pid} />{toRetry.length > 1 ? retryNames : name} · {FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</div>{outcome && <div className="mt-0.5 text-xs font-medium text-ok-ink" data-testid="platform-outcome">{outcome}</div>}</div>
         <StatusBadge status={retry.isPending ? "publishing" : p.status} />
       </div>
       <div className="grid gap-5 p-4 md:grid-cols-2">

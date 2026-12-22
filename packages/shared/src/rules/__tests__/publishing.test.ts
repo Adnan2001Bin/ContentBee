@@ -6,6 +6,7 @@ import {
   dueAction,
   errorClassOf,
   failedJobsOf,
+  platformOutcome,
   GRACE_MS,
   inQuiet,
   jobKeyFor,
@@ -127,5 +128,19 @@ describe("failedJobsOf (the Queue's failed card)", () => {
     expect(failedJobsOf(jobs, "failed", "Instagram's page looked different").latest?.id).toBe("ig");
     expect(failedJobsOf(jobs).all.map((j) => j.id)).toEqual(["fb", "ig"]);
     expect(failedJobsOf(jobs, "reconnect")).toEqual({ all: [], latest: null });
+  });
+});
+
+describe("platformOutcome (a post that went out on some platforms only)", () => {
+  const nameOf = (p: string) => ({ facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" })[p] ?? p;
+  it("names where it went out and where it failed or waits, newest job per platform", () => {
+    expect(platformOutcome([{ platform: "facebook", state: "published" }, { platform: "instagram", state: "failed" }], nameOf)).toBe("Published on Facebook · Instagram failed");
+    expect(platformOutcome([{ platform: "facebook", state: "published" }, { platform: "instagram", state: "reconnect" }, { platform: "linkedin", state: "failed" }], nameOf)).toBe("Published on Facebook · LinkedIn failed · Instagram on hold");
+    // an older failed job of a platform that later published doesn't count
+    expect(platformOutcome([{ platform: "facebook", state: "published" }, { platform: "facebook", state: "failed" }, { platform: "instagram", state: "failed" }], nameOf)).toBe("Published on Facebook · Instagram failed");
+  });
+  it("says nothing when nothing went out or nothing failed", () => {
+    expect(platformOutcome([{ platform: "facebook", state: "failed" }, { platform: "instagram", state: "failed" }], nameOf)).toBeNull();
+    expect(platformOutcome([{ platform: "facebook", state: "published" }], nameOf)).toBeNull();
   });
 });

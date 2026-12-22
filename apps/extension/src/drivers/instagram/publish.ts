@@ -4,11 +4,11 @@
    Self-checks: right account → create dialog → files taken → caption shows → "has been shared" → URL read. */
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
-import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeInto, visible, waitFor, type DriverCtx, type StepResult } from "../common";
+import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeCaption, visible, waitFor, type DriverCtx, type StepResult } from "../common";
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
 import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@4";
+export const DRIVER_VERSION = "instagram.publish@7";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
@@ -40,6 +40,23 @@ function postItem(sel: InstagramSelectors, opener: HTMLElement, before: Set<Elem
   return all.find((el) => visible(el) && inMenu(el)) ?? all.find((el) => !before.has(el)) ?? null;
 }
 
+/** The caption's length as Instagram's counter counts it (characters; a line break counts one). */
+export const captionLength = (caption: string) => [...caption.replace(/\r\n?/g, "\n").trim()].length;
+
+/** The counter matches: exactly, or close (a different count of emoji or line breaks), never 0. */
+export const countMatches = (seen: number, want: number) => seen > 0 && Math.abs(seen - want) <= Math.max(2, Math.ceil(want * 0.03));
+
+/** The number in the caption counter near the box ("123/2,200"), or null when there is none. */
+function captionCount(sel: InstagramSelectors, box: HTMLElement): number | null {
+  const root = box.closest<HTMLElement>(sel.dialog) ?? document.body;
+  for (const el of root.querySelectorAll<HTMLElement>("span, div")) {
+    if (el.childElementCount > 3 || el.contains(box)) continue;
+    const m = sel.captionCounter.exec((el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim());
+    if (m) return Number(m[1].replace(/\D/g, ""));
+  }
+  return null;
+}
+
 export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult> {
   const sel = instagramPage();
   ctx.progress("page_open");
@@ -48,12 +65,34 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     throw new DriverError("wrong_account", `Instagram in this browser is logged in as @${me.handle}, not @${normHandle(body.account.handle || body.account.id)}. Switch accounts in Instagram, then try again.`);
   }
 
-  const icon = await waitFor(() => document.querySelector(sel.newPost), "the New post button", 20_000, ctx);
-  const btn = icon.closest<HTMLElement>('a, [role="link"], [role="button"], button') ?? (icon as unknown as HTMLElement);
+  // Live 2026-12-22: at the job window's size (about 1256x666) the sidebar has NO "New post" button; "Post", "Live
+  // video" and "Ad" are already there as icon-only links (<a href="#" role="link"><svg aria-label="Post">). Clicking
+  // that "Post" opens "Create new post" at once. Look for either layout.
+  const sidebarPost = (): HTMLElement | null => {
+    for (const svg of document.querySelectorAll<SVGElement>('svg[aria-label="Post"]')) {
+      const link = svg.closest<HTMLElement>('a, [role="link"], [role="button"], button');
+      if (!link || !visible(link) || link.closest('[role="dialog"], article')) continue;
+      let x: HTMLElement | null = link.parentElement;
+      for (let i = 0; i < 8 && x; i++, x = x.parentElement) if (x.querySelector('svg[aria-label="Live video"]')) return link;
+    }
+    return null;
+  };
+  const opener = await waitFor(() => {
+    const direct = sidebarPost();
+    if (direct) return { direct: true as const, el: direct };
+    const icon = document.querySelector(sel.newPost);
+    return icon ? { direct: false as const, el: icon.closest<HTMLElement>('a, [role="link"], [role="button"], button') ?? (icon as unknown as HTMLElement) } : null;
+  }, "the New post button", 20_000, ctx);
   await ctx.pace();
+  let direct: HTMLInputElement | null = null;
+  if (opener.direct) {
+    click(opener.el);
+    direct = await waitFor(() => createInput(sel), "the create-post window (after the sidebar Post)", 20_000, ctx);
+  }
+  const btn = opener.el;
   // Only a "Post" link that appears after the click counts (the feed has other words "Post").
   const before = new Set<Element>(findAll(sel.createMenuPost));
-  click(btn);
+  if (!direct) click(btn);
   // Live 2026-12-21: "New post" opens a small menu of links ("Post", "Live video", "Ad"); "Post" opens the dialog
   // "Create new post" with `form > input[type=file][multiple]`. The menu item is clicked once (again after 4 s if
   // nothing opened), never in a loop.
@@ -63,7 +102,7 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   let seenAt = 0;
   let tries = 0;
   let lastAt = 0;
-  const input = await waitFor(() => {
+  const input = direct ?? await waitFor(() => {
     const found = createInput(sel);
     if (found) return found;
     const item = postItem(sel, btn, before);
@@ -106,8 +145,20 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     return null;
   }, "the caption step", 120_000, ctx);
   ctx.progress("upload_done");
-  if (body.caption) await typeInto(box, body.caption, ctx);
-  if (body.caption && !textShows(box, body.caption)) throw new DriverError("ui_changed", "The caption box didn't take the caption, so nothing was posted.");
+  if (body.caption) {
+    // Live 2026-12-22: the caption box is a Lexical editor. DOM typing showed the text but the editor stayed empty
+    // ("0/2,200") and Instagram shared without a caption. So: the browser's trusted input (debugger mode), then the
+    // counter must show the caption's length, and the box its text.
+    const how = await typeCaption(box, body.caption, ctx);
+    ctx.progress(`caption_${how}`);
+    const want = captionLength(body.caption);
+    let seen: number | null = null;
+    const ok = await waitFor(() => {
+      seen = captionCount(sel, box);
+      return seen !== null && countMatches(seen, want) && textShows(box, body.caption) ? true : null;
+    }, "the caption counter", 6_000, ctx).catch(() => false);
+    if (!ok) throw new DriverError("ui_changed", seen === null ? "The caption didn't register (Instagram's caption counter wasn't found), so nothing was posted." : `The caption didn't register (Instagram counted ${seen} of ${want} characters), so nothing was posted.`);
+  }
   ctx.progress("caption_typed");
 
   const share = await waitFor(() => {
@@ -147,9 +198,15 @@ export async function latest(body: Publish, ctx: DriverCtx, data: Lookup): Promi
 export async function verify(body: Publish, ctx: DriverCtx, data: Lookup): Promise<StepResult> {
   const sel = instagramPage();
   const want = prefixOf(body.caption, 30);
-  const shows = await waitFor(() => document.querySelector(sel.caption) || document.querySelector("article"), "the post", 20_000, ctx)
-    .then(() => !want || pageText().includes(want))
-    .catch(() => false);
+  // Live 2026-12-22: the post page has no h1 and no article; the caption sits in the right-hand panel under the
+  // name (in main, or a dialog over the profile). Wait for that panel to show the caption's start; an empty caption
+  // never matches (our posts always have one, and an empty want would match any post).
+  const shows = want
+    ? await waitFor(() => {
+        const panels = [...document.querySelectorAll<HTMLElement>(sel.postPanel)];
+        return panels.some((p) => (p.innerText ?? "").replace(/\s+/g, " ").includes(want)) || pageText().includes(want) ? true : null;
+      }, "the post's caption", 12_000, ctx).catch(() => false)
+    : false;
   if (shows) return { done: { found: true, url: location.href.split("?")[0], postId: postIdOf(sel, location.href) } };
   const [next, ...rest] = data.candidates ?? [];
   if (next) return { next: { url: next, action: "verify", data: { mode: data.mode, candidates: rest } } };

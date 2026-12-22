@@ -52,4 +52,4 @@ export const K = {
 
 export type Status = "unpaired" | "connecting" | "online" | "offline" | "update" | "revoked";
 export type LogEntry = { kind: string; platform: string | null; at: string; ok: boolean; code?: string; note?: string };
-export type DevSettings = { fastPace?: boolean; betweenJobsMs?: number; windowMode?: "window" | "tab" };
+export type DevSettings = { fastPace?: boolean; betweenJobsMs?: number; windowMode?: "window" | "tab"; /** Dev builds only: act as if debugger mode couldn't attach (tests). */ noDebugger?: boolean };

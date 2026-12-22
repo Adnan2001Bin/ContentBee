@@ -17,7 +17,9 @@ export type PortIn =
       /** A post button was already pressed in an earlier step of this job. */
       submitted: boolean;
     }
-  | { t: "chunk"; m: number; c: number; b64: string };
+  | { t: "chunk"; m: number; c: number; b64: string }
+  /** The answer to a "type" request: whether the text was typed with the browser's trusted input. */
+  | { t: "typed"; id: number; ok: boolean };
 
 export type PortOut =
   | { t: "ready" }
@@ -26,6 +28,8 @@ export type PortOut =
   /** If the page goes away from now on, go on with this step (see DriverCtx.onLeave). */
   | { t: "leave"; next: { url: string; action: string; data?: unknown } }
   | { t: "chunk"; m: number; c: number }
+  /** Type this text into the focused box with the browser's own (trusted) input, in debugger mode. */
+  | { t: "type"; id: number; text: string }
   | { t: "step"; result: StepResult }
   | { t: "fail"; code: ErrorCode; message: string; stage: "before_submit" | "after_submit" };
 

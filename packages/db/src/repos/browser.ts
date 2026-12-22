@@ -211,6 +211,14 @@ export async function revokeDeviceIfUnused(s: SystemTx, deviceId: string, now: D
   return true;
 }
 
+/** Which of these workspaces have "Pause browser posting" on, read fresh (the gateway never trusts a copy taken when the
+ *  browser connected: a pause or resume made anywhere must count at once). */
+export async function pausedAmong(s: SystemTx, workspaceIds: string[]): Promise<Set<string>> {
+  if (!workspaceIds.length) return new Set();
+  const rows = await s.tx.select({ id: workspaces.id }).from(workspaces).where(and(inArray(workspaces.id, workspaceIds), eq(workspaces.browserPaused, true)));
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Jobs waiting for a browser in these workspaces that this device may take (not for another device), oldest first. */
 export function pendingFor(s: SystemTx, workspaceIds: string[], deviceId: string, now: Date, limit = 20): Promise<JobRow[]> {
   if (!workspaceIds.length) return Promise.resolve([]);

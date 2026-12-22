@@ -140,7 +140,16 @@ help either, because Windows' foreground lock leaves it behind ("blinks"). So ea
 `Page.setWebLifecycleState {state: "active"}` (again after each navigation) and `Emulation.setIdleOverride`; the page
 then draws and acts focused while its window (normal, 1280×900, `focused: false`) is behind. It detaches when the job
 ends, also on errors and aborts. Only those three commands are allowed in code (no `Network.*`, storage, cookies,
-`Runtime.evaluate`; `Input.*` only if a later round needs it). If attaching fails (another debugger, e.g. DevTools, is
+`Runtime.evaluate`). Since round 7 (owner, 2026-12-22) `Input.insertText` and `Input.dispatchKeyEvent` (Enter between
+lines) are allowed too, only to type the job's caption: the driver focuses the caption box and asks the service worker
+(port message `type`) to type it with trusted input; without debugger mode it falls back to DOM typing (the caption
+check below then decides). Instagram's caption box ("Add a caption…") is a Lexical editor: DOM typing showed text but
+left the editor empty and Instagram shared without a caption (live 2026-12-22), so `instagram.publish@7` checks the
+counter next to the box ("123/2,200") against the caption's length (exact or within 3 %/2 characters, never 0) and
+the box's text, and otherwise stops before Share (`ui_changed`, "The caption didn't register…"). Business Suite
+(`facebook.publish@8`) uses trusted typing too, with the DOM typing as fallback. Instagram's post page has no `h1`
+and no `article` (live): "verify" waits for the caption's start in the right-hand panel (`main` or a dialog), never
+matches an empty caption, and keeps the newest 4 candidates; metrics wait for the numbers or the photo instead. If attaching fails (another debugger, e.g. DevTools, is
 on the tab) the window is brought to the front instead and the job's popup log line says "debugger mode unavailable"
 (progress step `debugger_unavailable`); if the person cancels Chrome's debugging bar mid-job, the window is brought
 forward too. Chrome shows "ContentBee started debugging this browser" while attached: the popup and the Accounts

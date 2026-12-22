@@ -52,7 +52,15 @@ async function browserName(): Promise<"chrome" | "brave" | "edge" | "other"> {
   return /Chrome\//.test(navigator.userAgent) ? "chrome" : "other";
 }
 
-async function connect() {
+/* One connect at a time: at browser start the top-level call, onStartup and the alarm all ask at once, and two sockets
+   from one browser made the server swap them back and forth. */
+let connecting: Promise<void> | null = null;
+function connect(): Promise<void> {
+  connecting ??= openSocket().finally(() => (connecting = null));
+  return connecting;
+}
+
+async function openSocket() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   if (retryTimer) {
     clearTimeout(retryTimer);
@@ -67,7 +75,10 @@ async function connect() {
   const sock = new WebSocket(`${__WS_ORIGIN__}/v1/extension/socket`);
   ws = sock;
   sock.onopen = async () => {
-    send({ t: "hello", v: PROTOCOL_VERSION, token, ext: { version: __VERSION__, browser: await browserName() } });
+    const hello: ClientMsg = { t: "hello", v: PROTOCOL_VERSION, token, ext: { version: __VERSION__, browser: await browserName() } };
+    // Only the current socket says hello, on itself; a socket that is no longer current is closed.
+    if (ws === sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(hello));
+    else sock.close();
   };
   sock.onmessage = (ev) => void onServer(typeof ev.data === "string" ? parseServer(ev.data) : null);
   sock.onclose = (ev) => void onClose(sock, ev.code);

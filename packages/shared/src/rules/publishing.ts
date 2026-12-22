@@ -195,3 +195,22 @@ export function failedJobsOf<J extends { platform: string; state: string; attemp
   }
   return { all, latest };
 }
+
+/** A post that went out on some platforms and failed on others, in words: "Published on Facebook · Instagram failed"
+ *  (on hold: "… · Instagram on hold"). Null when nothing went out (a plain failure says it already). Jobs come newest
+ *  first per platform; names come from the platform registry through `nameOf`. */
+export function platformOutcome<J extends { platform: string; state: string }>(jobs: J[], nameOf: (platform: string) => string, list: (names: string[]) => string = (n) => n.join(", ")): string | null {
+  const seen = new Set<string>();
+  const live: string[] = [];
+  const failed: string[] = [];
+  const held: string[] = [];
+  for (const j of jobs) {
+    if (seen.has(j.platform)) continue;
+    seen.add(j.platform);
+    if (j.state === "published") live.push(nameOf(j.platform));
+    else if (j.state === "failed") failed.push(nameOf(j.platform));
+    else if (j.state === "reconnect") held.push(nameOf(j.platform));
+  }
+  if (!live.length || (!failed.length && !held.length)) return null;
+  return [`Published on ${list(live)}`, failed.length ? `${list(failed)} failed` : null, held.length ? `${list(held)} on hold` : null].filter(Boolean).join(" · ");
+}
