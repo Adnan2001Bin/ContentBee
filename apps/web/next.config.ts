@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const, outputFileTracingRoot: path.join(__dirname, "../..") } : {}),
   // The shared package ships TypeScript sources (no build step).
   transpilePackages: ["@contentbee/shared"],
+  // The build type-checks the app only: the e2e suites import the API's test helpers, which the web image doesn't install
+  // (`pnpm typecheck` still checks everything).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // The idle badge sits on top of the phone bottom bar; errors still show.
   devIndicators: false,
   // The real-API e2e runs its own dev server next to the usual one; a separate build folder keeps them apart.

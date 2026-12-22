@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", ".next-e2e-real", "e2e", "e2e-real", "playwright*.config.ts", "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx"]
+}
