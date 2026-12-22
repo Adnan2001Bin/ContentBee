@@ -35,6 +35,13 @@ export class FakeExtension {
         return { data: { found: true, postId: String(this.posts.length), url: `${host}${this.posts.length}` } };
       },
       readMetrics: () => ({ data: { views: 120, likes: 9, comments: 2, shares: 1 } }),
+      // (R1) a trend read: a few public posts with counts (the server cleans them again)
+      readTrends: (job) => {
+        const b = job.body as Extract<Job["body"], { kind: "readTrends" }>;
+        const host = b.platform === "instagram" ? "https://www.instagram.com/p/" : "https://www.facebook.com/rival/posts/";
+        const n = Math.max(0, b.maxPages - (b.platform === "instagram" ? 1 : 0)) || 1;
+        return { data: { pages: b.platform === "instagram" ? b.maxPages : 1, items: Array.from({ length: n }, (_, i) => ({ url: `${host}T${this.jobs.length}x${i}/`, format: i % 2 ? "image" : "reel", likes: 1000 + i, comments: 10 + i, snippet: `Fresh bread daily! Thanks @friend${i} #bread`, hashtags: ["bread"], ...(i % 2 ? {} : { views: 20_000 + i, sound: "Original audio" }) })) } };
+      },
     };
   }
 

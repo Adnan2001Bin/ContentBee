@@ -151,7 +151,8 @@ export type ResearchLabel = "verified" | "estimated" | "ai";
 /** `check` (A4 fix, web only): what code saw when it opened the live page itself: the quoted words `found` on it, the page
  *  read but the words `not_found`, the page `unreachable`, or `not_checked` (over the run's page budget). `date`: the
  *  page's own published date when it gives one, else the search's, else null. `quote` only when found. */
-export type ResearchSource = { kind: "web" | "own" | "calendar"; title: string; url?: string; date?: string | null; quote?: string; check?: ResearchCheck };
+/** `platform` (R1): read in the customer's own browser (public posts' counts on a hashtag, Explore or a competitor). */
+export type ResearchSource = { kind: "web" | "own" | "calendar" | "platform"; title: string; url?: string; date?: string | null; quote?: string; check?: ResearchCheck };
 export type ResearchCheck = "found" | "not_found" | "unreachable" | "not_checked";
 export type ResearchFinding = {
   id: string;
@@ -186,6 +187,25 @@ export type ResearchReport = {
   fallback?: ResearchFallback | null;
   /** (A4) Web searches the run used. */
   searches?: number;
+  /** (R1) What the customer's own browser read on the platforms in the last week, one group per page (hashtag,
+   *  Explore, competitor): public posts' counts and short public text, "from your browser". */
+  signals?: PlatformSignal[];
+};
+/** (R1) One page's platform signals as the Research page shows them. */
+export type PlatformSignal = {
+  platform: PlatformId;
+  kind: "hashtag" | "explore" | "competitor";
+  target: string;
+  title: string;
+  posts: number;
+  formats: { format: string; count: number }[];
+  medianLikes: number | null;
+  medianComments: number | null;
+  medianViews: number | null;
+  hooks: string[];
+  sounds: string[];
+  readAt: WallTime;
+  url: string;
 };
 /** Why the simple version stands in: the AI is off, a budget is used up (`cap`), or the AI failed this time. */
 export type ResearchFallback = "off" | "cap" | "failed";
@@ -364,7 +384,8 @@ export type AutomationRules = {
 export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "telegram" | "ai" | "autopilot" | "system"; what: string };
 
 /** (A5) `posts_planned`: the strategy agent (or the rule planner standing in) planned new idea posts. */
-export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned";
+/** (R1) `trends_stopped`: trend reading stopped on a platform (a checkpoint, warning, login page or block). */
+export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned" | "trends_stopped";
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
 
 /* ---------- video ---------- */

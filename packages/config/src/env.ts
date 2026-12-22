@@ -130,6 +130,12 @@ const EnvSchema = z.object({
   EXTENSION_MIN_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).default("1.0.0"),
   /** (X1) A browser's device token is replaced after this many days (on its next connection). */
   BROWSER_TOKEN_ROTATE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+  /** (R1) Trend pages the extension may read per platform per day in one workspace (human pace; the extension also
+   *  keeps its own count per browser and never goes above 60). */
+  TREND_DAILY_PAGES: z.coerce.number().int().min(1).max(60).default(30),
+  /** (R1) Dev/supervised tests only: short pauses (2–6 s) and gaps (1–2 min) between trend reads, reading at any hour.
+   *  Same page limits and stops. Refused in production. */
+  TREND_FAST: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -182,6 +188,8 @@ export type BrowserRouteConfig = {
   graceMs: number;
   minExtensionVersion: string;
   rotateMs: number;
+  /** (R1) Trend reading's pace: pages per platform per day, and the dev-only fast pace. */
+  trends?: { dailyPages: number; fast: boolean };
 };
 
 export type AiConfig = {
@@ -255,6 +263,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`));
   }
   const e = parsed.data;
+  if (e.NODE_ENV === "production" && ["true", "on", "1"].includes(e.TREND_FAST)) {
+    throw new ConfigError(["TREND_FAST: the fast trend-reading pace is refused when NODE_ENV=production"]);
+  }
   if (e.NODE_ENV === "production" && e.APP_CLOCK) {
     throw new ConfigError(["APP_CLOCK: a pinned clock is refused when NODE_ENV=production"]);
   }
@@ -340,6 +351,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       graceMs: e.BROWSER_GRACE_MINUTES * 60_000,
       minExtensionVersion: e.EXTENSION_MIN_VERSION,
       rotateMs: e.BROWSER_TOKEN_ROTATE_DAYS * 864e5,
+      trends: { dailyPages: e.TREND_DAILY_PAGES, fast: ["true", "on", "1"].includes(e.TREND_FAST) },
     },
     telegram: e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_BOT_USERNAME && e.TELEGRAM_WEBHOOK_SECRET ? { token: e.TELEGRAM_BOT_TOKEN, username: e.TELEGRAM_BOT_USERNAME.replace(/^@/, ""), webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : null,
     ai,

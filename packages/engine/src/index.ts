@@ -10,5 +10,6 @@ export * from "./publish";
 export * from "./queue";
 export * from "./rate";
 export * from "./scheduler";
+export * from "./trends";
 export * from "./views";
 export * from "./workers";

@@ -15,10 +15,11 @@ import { connectedWithSecret } from "./connected";
 import { browserAdapter, pickDevice, routeFor } from "./browser";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { here, type Engine } from "./deps";
+import { trendTick } from "./trends";
 import { approvedBy, flush, holdQueued, outbox, releaseOnHold, startPost, type StartResult } from "./publish";
 import type { MetricsRef } from "./queue";
 
-export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number; reminded?: number };
+export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number; reminded?: number; trendJobs?: number };
 
 /** Finds due posts and starts them (§3.1), then hands queued jobs to the queue again in case Redis lost them (§1.1). */
 export async function tick(e: Engine): Promise<TickResult> {
@@ -49,6 +50,9 @@ export async function tick(e: Engine): Promise<TickResult> {
   r.requeued = await requeue(e);
   // (R0) about 1 hour before a browser post: is a browser that can post it online? (told once per post and time)
   r.reminded = await browserReminders(e).catch((err: unknown) => (e.log.error({ err }, "tick: browser reminders failed"), 0));
+  // (R1) trend reading: the next paced read per workspace (one at a time, spread over hours)
+  const trends = await trendTick(e).catch((err: unknown) => (e.log.error({ err }, "tick: trend planner failed"), []));
+  r.trendJobs = trends.filter((t) => t.jobId).length;
   if (r.due) e.log.info({ ...r }, "tick");
   return r;
 }

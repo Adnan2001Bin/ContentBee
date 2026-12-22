@@ -2,6 +2,7 @@
    opens a minimised window (or a background tab) on the platform's own page, injects the driver runner, runs the
    driver step by step (each step may open the next page of the same platform), then closes what it opened. */
 import { BROWSER_PLATFORMS, isPlatformUrl, PACE, type AccountsData, type BrowserPlatform, type Job } from "@contentbee/shared/rules/browser-protocol";
+import { pageGap } from "@contentbee/shared/rules/trends";
 import type { StepResult } from "./drivers/common";
 import { accountsStep, firstStep, MAX_STEPS, type Step } from "./drivers/plan";
 import type { ExecuteCtx, Outcome } from "./lib/queue";
@@ -51,7 +52,9 @@ export function createExecutor(d: ExecutorDeps) {
       }
     }
 
-    const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger, !dev.noTrustedClick);
+    // (R1) a trend read never clicks or types, and its window never comes to the front (it never steals focus)
+    const reading = b.kind === "readTrends";
+    const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger, !dev.noTrustedClick && !reading, !reading);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
     try {
@@ -78,6 +81,12 @@ export function createExecutor(d: ExecutorDeps) {
       let step: Step = firstStep(b);
       for (let i = 0; i < MAX_STEPS; i++) {
         if (!isPlatformUrl(step.url, step.platform)) return { ok: false, code: "ui_changed", message: "A driver asked to open a page outside the platform, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
+        // (R1) a trend read: never more pages than the job allows, and a random pause (seconds to about a minute)
+        // before every page after the first, like a person reading
+        if (b.kind === "readTrends") {
+          if (i >= b.maxPages) return { ok: false, code: "internal", message: "The read asked for more pages than allowed, so the browser stopped.", stage: "before_submit" };
+          if (i > 0) await pause(pageGap(Math.random(), b.pauseMs.min, b.pauseMs.max) * (dev.fastPace ? 0.25 : 1), ctx.signal);
+        }
         const r = await runStep(tab, step, b, media, { pace, scale }, flags, ctx);
         if ("done" in r) return { ok: true, data: r.done };
         step = { platform: step.platform, url: r.next.url, action: r.next.action, data: r.next.data };
@@ -92,6 +101,22 @@ export function createExecutor(d: ExecutorDeps) {
       await tab.close();
     }
   };
+}
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("aborted"));
+    const t = setTimeout(done, ms);
+    function done() {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }
+    function stop() {
+      clearTimeout(t);
+      reject(new Error("aborted"));
+    }
+    signal.addEventListener("abort", stop, { once: true });
+  });
 }
 
 async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "publish" }>["media"], signal: AbortSignal): Promise<Media[]> {
@@ -170,7 +195,7 @@ async function keepActive(tabId: number): Promise<boolean> {
 
 /** A normal 1280×900 window that stays behind (debugger mode keeps it rendering), or a background tab (tests). Without
  *  debugger mode the window is brought to the front instead, and the job's log line says so. */
-async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">, useDebugger = true, mouse = true): Promise<OpenTab> {
+async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">, useDebugger = true, mouse = true, mayFocus = true): Promise<OpenTab> {
   let tabId = -1;
   let windowId: number | null = null;
   if (mode === "window") {
@@ -188,15 +213,15 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
   if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
   let attached = useDebugger ? await keepActive(tabId) : false;
   if (!attached) {
-    ctx.note?.("debugger mode unavailable: window brought to the front");
+    ctx.note?.(mayFocus ? "debugger mode unavailable: window brought to the front" : "debugger mode unavailable: window kept behind");
     ctx.progress("debugger_unavailable");
-    if (windowId !== null) await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+    if (windowId !== null && mayFocus) await chrome.windows.update(windowId, { focused: true }).catch(() => {});
   }
   // The person may cancel the "started debugging" bar: bring the window forward so the job can still finish.
   const onDetach = (source: chrome.debugger.Debuggee) => {
     if (source.tabId !== tabId) return;
     attached = false;
-    if (windowId !== null) void chrome.windows.update(windowId, { focused: true }).catch(() => {});
+    if (windowId !== null && mayFocus) void chrome.windows.update(windowId, { focused: true }).catch(() => {});
   };
   chrome.debugger.onDetach.addListener(onDetach);
   let closed = false;
@@ -217,7 +242,7 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
       }
     },
     typeText: async (text) => {
-      if (!attached || closed || text.length > MAX_TYPE) return false;
+      if (!mayFocus || !attached || closed || text.length > MAX_TYPE) return false;
       try {
         await typeTrusted(tabId, text);
         return true;

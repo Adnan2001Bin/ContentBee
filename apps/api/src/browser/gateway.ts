@@ -12,10 +12,11 @@ import type { WebSocket } from "ws";
 import type { Redis } from "ioredis";
 import type { BrowserRouteConfig } from "@contentbee/config";
 import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@contentbee/db";
-import { BROWSER_TIMEOUT_MS, browserHousekeeping, sha256, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
+import { BROWSER_TIMEOUT_MS, browserHousekeeping, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { CLOSE, HEARTBEAT_MS, PROTOCOL_VERSION, parseClient, parseResult, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, HEARTBEAT_MS, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
 
@@ -34,6 +35,11 @@ type Conn = {
   busy: string | null;
   busyUntil: number;
   seenWrittenAt: number;
+  /** The extension's version (R1: trend reads go only to 1.0.18+). */
+  ext: string;
+  /** (R1) The kind of the job it holds, and whether we already asked it to stop a trend read for a post. */
+  busyKind: string | null;
+  cancelAsked: boolean;
 };
 
 export type GatewayDeps = {
@@ -159,7 +165,7 @@ export class BrowserGateway {
     }
     const old = this.conns.get(device.id);
     if (old) old.socket.close(CLOSE.replaced, "replaced");
-    const conn: Conn = { deviceId: device.id, name: device.name, socket, workspaces, busy: null, busyUntil: 0, seenWrittenAt: now.getTime() };
+    const conn: Conn = { deviceId: device.id, name: device.name, socket, workspaces, busy: null, busyUntil: 0, seenWrittenAt: now.getTime(), ext: m.ext.version, busyKind: null, cancelAsked: false };
     this.conns.set(device.id, conn);
     onReady(conn);
     await withSystem(this.d.db, (s) => browserRepo.setPresence(s, device.id, { connected: true, connectedAt: now, lastSeenAt: now, extVersion: m.ext.version, browser: m.ext.browser }));
@@ -185,6 +191,8 @@ export class BrowserGateway {
     if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS) await this.scan(device.id, workspaces[0].workspaceId).catch(() => {});
     // Posts waiting for a browser go now.
     for (const w of workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
+    // (R1 catch-up) trend reads missed while no browser was online: the planner may start the next one now (still paced)
+    if (versionAtLeast(m.ext.version, TRENDS_MIN_VERSION)) await trendTick(this.d.engine, workspaces.map((w) => w.workspaceId)).catch((err) => this.d.log.warn({ err }, "browser gateway: trend planner failed"));
     void this.dispatch();
     return conn;
   }
@@ -233,7 +241,9 @@ export class BrowserGateway {
     const now = this.now();
     if (now.getTime() - conn.seenWrittenAt > 15_000) {
       conn.seenWrittenAt = now.getTime();
-      await withSystem(this.d.db, (s) => browserRepo.setPresence(s, conn.deviceId, { lastSeenAt: now }));
+      // (R1) `connected` too: housekeeping marks a quiet device stale (machine asleep, a long pause), and a socket
+      // that is still open and talking is online again.
+      await withSystem(this.d.db, (s) => browserRepo.setPresence(s, conn.deviceId, { connected: true, lastSeenAt: now }));
     }
     switch (m.t) {
       case "ping":
@@ -253,7 +263,11 @@ export class BrowserGateway {
   private async answer(conn: Conn, m: Extract<ClientMsg, { t: "result" | "error" }>) {
     const now = this.now();
     const job = await withSystem(this.d.db, (s) => browserRepo.jobForDevice(s, m.jobId, conn.deviceId));
-    if (conn.busy === m.jobId) conn.busy = null;
+    if (conn.busy === m.jobId) {
+      conn.busy = null;
+      conn.busyKind = null;
+      conn.cancelAsked = false;
+    }
     if (!job || job.state !== "sent") return void this.dispatch();
     let saved: browserRepo.JobRow | null;
     let line: string;
@@ -279,6 +293,8 @@ export class BrowserGateway {
       line = `Browser “${conn.name}” stopped${on ? ` on ${on}` : ""} (${job.kind}): ${m.code}${m.stage === "after_submit" ? ", after pressing Post" : ""}`;
       if (m.code === "ui_changed") this.d.log.warn({ deviceId: conn.deviceId, platform: job.platform, kind: job.kind, stage: m.stage }, "browser driver: the page looked different (ui_changed)");
     }
+    // (R1) a trend read's answer: signals stored, or a stop with its notice
+    if (saved?.kind === "readTrends") await trendAnswer(this.d.engine, saved).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: trend answer failed"));
     if (saved)
       await withWorkspace(this.d.db, job.workspaceId, (s) =>
         auditRepo.append(s, { actorMemberId: null, actorLabel: `Browser: ${conn.name}`, via: "system", action: `browser.${job.kind}`, targetType: "browser_job", targetId: job.id, detail: { what: line } }),
@@ -292,8 +308,21 @@ export class BrowserGateway {
    *  and pings always go, like with the kill switch. */
   private async dispatchTo(conn: Conn, now: Date, refresh: boolean) {
     if (conn.socket.readyState !== conn.socket.OPEN) return; // its close handler releases what it held
-    if (conn.busy && now.getTime() < conn.busyUntil) return;
+    if (conn.busy && now.getTime() < conn.busyUntil) {
+      // (R1) publishing has priority: a post waiting for this browser stops a trend read it is busy with
+      if (conn.busyKind === "readTrends" && !conn.cancelAsked) {
+        const ids = conn.workspaces.map((w) => w.workspaceId);
+        const waiting = await withSystem(this.d.db, (s) => browserRepo.pendingFor(s, ids, conn.deviceId, now));
+        if (waiting.some((j) => j.kind === "publish")) {
+          conn.cancelAsked = true;
+          this.send(conn.socket, { t: "cancel", jobId: conn.busy });
+        }
+      }
+      return;
+    }
     conn.busy = null;
+    conn.busyKind = null;
+    conn.cancelAsked = false;
     if (refresh) {
       const live = await this.liveWorkspaces(conn.deviceId);
       if (live.length) conn.workspaces = live;
@@ -302,13 +331,17 @@ export class BrowserGateway {
     const { pending, paused } = await withSystem(this.d.db, async (s) => ({ pending: await browserRepo.pendingFor(s, ids, conn.deviceId, now), paused: await browserRepo.pausedAmong(s, ids) }));
     for (const w of conn.workspaces) w.paused = paused.has(w.workspaceId);
     const always = (kind: string) => kind === "listAccounts" || kind === "ping";
+    // (R1) trend reads only to extensions that know them
+    const knows = (kind: string) => kind !== "readTrends" || versionAtLeast(conn.ext, TRENDS_MIN_VERSION);
     // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
-    const next = pending.find((j) => always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId)));
+    const next = pending.find((j) => knows(j.kind) && (always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId))));
     if (!next) return;
     const claimed = await withSystem(this.d.db, (s) => browserRepo.claimJob(s, next.id, conn.deviceId, now));
     if (!claimed) return;
     const timeout = BROWSER_TIMEOUT_MS[claimed.kind as keyof typeof BROWSER_TIMEOUT_MS] ?? 60_000;
     conn.busy = claimed.id;
+    conn.busyKind = claimed.kind;
+    conn.cancelAsked = false;
     conn.busyUntil = now.getTime() + timeout + 30_000;
     this.send(conn.socket, { t: "job", job: { jobId: claimed.id, key: claimed.key, workspaceId: claimed.workspaceId, expiresAt: new Date(now.getTime() + timeout).toISOString(), body: claimed.body as JobBody } });
   }
@@ -354,6 +387,12 @@ function describe(job: browserRepo.JobRow, data: unknown, device: string, on: st
     }
     case "readMetrics":
       return `Browser “${device}” read a post's numbers on ${on}`;
+    case "readTrends": {
+      // (R1) never what was read, only where and how much
+      const b = job.body as { platform: string; target: { kind: "hashtag" | "explore" | "competitor"; value: string } };
+      const d = data as { items: unknown[]; pages: number };
+      return `Browser “${device}” read ${targetTitle(b.platform, b.target.kind, b.target.value)}: ${d.items.length} public ${d.items.length === 1 ? "post" : "posts"} (${d.pages} ${d.pages === 1 ? "page" : "pages"})`;
+    }
     case "listAccounts": {
       const d = data as { accounts: unknown[] };
       return `Browser “${device}” found ${d.accounts.length} Page${d.accounts.length === 1 ? "" : "s"} or account${d.accounts.length === 1 ? "" : "s"}`;

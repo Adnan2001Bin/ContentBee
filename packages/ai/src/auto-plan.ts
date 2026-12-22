@@ -95,7 +95,7 @@ export async function autoPlanSweep(d: AutoPlanDeps, systemDb: Db, opts: { limit
   return out;
 }
 
-export type WeeklyTickResult = { research: { started?: number; made?: number; off?: true; error?: string }; plans: AutoPlanResult[] | { error: string } | { off: true } };
+export type WeeklyTickResult = { research: { started?: number; made?: number; waiting?: number; off?: true; error?: string }; plans: AutoPlanResult[] | { error: string } | { off: true } };
 
 /** The weekly part of the worker's hourly maintenance: the research on each region's week-start day (the AI's, only
  *  with `autorun`; else nothing that costs money; the simple version when the AI is off), then next week's plan where

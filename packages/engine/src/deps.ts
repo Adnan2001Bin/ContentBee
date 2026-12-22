@@ -45,7 +45,10 @@ export type Notice =
   | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string }
   /** (AWP) ContentBee planned next week by itself (after the weekly research): a summary with the post count per
    *  platform and a link to that week on the calendar, to the approvers who keep "New posts were planned" on. */
-  | { kind: "week_planned"; week: string; postIds: string[] };
+  | { kind: "week_planned"; week: string; postIds: string[] }
+  /** (R1) Trend reading stopped on a platform (a checkpoint, warning, login page or block): check the account in the
+   *  browser, then resume in Settings → Trend reading. Sent once per stop. */
+  | { kind: "trends_stopped"; platform: string; code: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

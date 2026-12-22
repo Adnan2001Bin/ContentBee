@@ -55,8 +55,13 @@ export type PlatformManifest = {
    *  platforms, `browser` (the ContentBee extension's drivers for it). Missing = ["api"]. The browser formats are what
    *  the extension's drivers can post (a subset of `formats`). */
   routes?: PublishRoute[];
-  browser?: { formats: Format[]; homeUrl: string };
+  /** (R1) `trends`: what the extension can read at a human pace for trend signals on this platform (the niche's
+   *  hashtag pages, its Explore/Reels, chosen competitors' recent posts). Missing = none. */
+  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[] };
 };
+
+/** (R1) A kind of read-only trend page the extension can read for a platform. */
+export type TrendReadKind = "hashtag" | "explore" | "competitor";
 
 /** (X1) How a post reaches a platform: its official API, or the customer's own browser with the ContentBee extension. */
 export type PublishRoute = "api" | "browser";

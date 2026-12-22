@@ -9,7 +9,9 @@ import {
   AiJobSchema, AiUsageSchema, WebsiteSuggestionSchema,
   ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
   BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
+  TrendStatusSchema, TrendSuggestionSchema,
 } from "@contentbee/shared/contract";
+import { readTrendPage, stopTrendsCheckpoint } from "@/mocks/scenario";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { mockApi } from "@/mocks/api";
@@ -187,6 +189,29 @@ describe("mock ↔ contract parity (X1 browser route)", () => {
     expect(BrowserStatusSchema.parse(await mockApi.browser.pause(true)).paused).toBe(true);
     BrowserIdOut.parse(await mockApi.browser.disconnect(s1.devices[0].id));
     expect(BrowserStatusSchema.parse(await mockApi.browser.status()).devices).toHaveLength(0);
+  });
+});
+
+describe("mock ↔ contract parity (R1 trend reading)", () => {
+  beforeEach(() => resetDb());
+
+  it("status, suggestions, picks with their limits, a demo read shown on Research, a checkpoint stop and Resume", async () => {
+    const s0 = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(s0).toMatchObject({ on: false, wait: "off", dailyLimit: 30, platforms: { hashtag: ["instagram"] } });
+    const sug = TrendSuggestionSchema.parse(await mockApi.trends.suggest());
+    expect(sug.by).toBe("rules");
+    await expect(mockApi.trends.save({ on: true, picks: { hashtags: ["a1"], competitors: [] } })).rejects.toThrow(/at least 5 hashtags/);
+    const picks = { hashtags: ["bread", "cake", "bakery", "sourdough", "pastry"], competitors: [{ platform: "instagram" as const, handle: "rival" }, { platform: "facebook" as const, handle: "rivalpage" }] };
+    const on = TrendStatusSchema.parse(await mockApi.trends.save({ on: true, picks }));
+    expect(on.progress).toEqual({ read: 0, total: 8 });
+    expect(readTrendPage().ok).toBe(true);
+    const report = ResearchReportSchema.parse(await mockApi.research.get());
+    expect(report.signals?.[0]).toMatchObject({ title: expect.stringMatching(/ on /), posts: expect.any(Number) });
+    expect(stopTrendsCheckpoint().ok).toBe(true);
+    const stopped = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(stopped.stops.map((x) => x.platform)).toEqual(["instagram"]);
+    expect((await mockApi.notifications.list())[0]).toMatchObject({ kind: "trends_stopped" });
+    expect(TrendStatusSchema.parse(await mockApi.trends.resume("instagram")).stops).toEqual([]);
   });
 });
 

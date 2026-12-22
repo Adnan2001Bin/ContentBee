@@ -194,3 +194,10 @@ Every page keeps only its main job; these parts were removed from the wireframes
 - **Approvals**: posts written by ContentBee ahead of time arrive as finished posts (the usual approval card; the audit says "ContentBee wrote “X” ahead of time and sent it for approval").
 - **Notifications**: the 1-hour browser reminder (kind `browser_reminder`, link to Accounts).
 - **Demo scenario panel**: "No browser online for the failed post" (makes the demo's failed post a missed browser post) and "Remind: browser offline before a post".
+
+## R1 · Trend reading (2026-12-23)
+- **Settings → Trend reading** (`/app/settings?tab=trends`, `components/account/settings-trends.tsx`): the switch "Read trends in my browser" (managers), the risk note, "connect your browser" when no ≥ 1.0.18 extension is paired, a red alert per stopped platform ("Trend reading stopped on {platform}") with **Resume**, pages read today per platform against the limit, the last read, why nothing is read right now (with this week's progress), the picks editor (hashtags as chips, competitors as platform + handle rows; platforms from the registry's `browser.trends`; "Suggest for me"; Save picks / Cancel), recent reads.
+- **Onboarding, launch step**: an optional "trend picks" panel with the same editor (`TrendPicksPanel`); turning reading on stays in Settings.
+- **Research page**: a "Platform signals" section (ESTIMATED label, "From your browser" badge, read date per page, top posts and their formats, typical likes/views, opening lines, sounds; "worth trying, never a promise of reach"); empty → a link to Settings → Trend reading.
+- **Notifications**: `trends_stopped` links to Settings → Trend reading.
+- **Scenario panel**: "Read a trend page now" (the demo browser reads the next due page) and "Trend reading hits a checkpoint" (stop + notice).

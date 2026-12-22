@@ -157,6 +157,7 @@ const N_META: Record<Notification["kind"], { icon: React.ReactNode; tone: string
   publish_failed: { icon: <CircleX />, tone: "bg-danger-tint text-danger-ink" },
   published: { icon: <CircleCheck />, tone: "bg-ok-tint text-ok-ink" },
   posts_planned: { icon: <Sparkles />, tone: "bg-ai-tint text-ai-ink" },
+  trends_stopped: { icon: <TriangleExclamationPoint />, tone: "bg-warn-tint text-warn-ink" },
 };
 
 function NotificationsButton() {

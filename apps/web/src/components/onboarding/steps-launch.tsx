@@ -24,6 +24,8 @@ import { FORMAT_LABEL } from "@contentbee/shared/platforms/types";
 import type { PlanItem, PublishMode } from "@contentbee/shared/types";
 import { useOb } from "./context";
 import { StepHead } from "./steps-profile";
+import { TrendPicksEditor } from "@/components/account/settings-trends";
+import { trendPlatforms, trendTexts, type TrendPicks } from "@contentbee/shared/rules/trends";
 
 /* ---------- step 4 · connect ---------- */
 export function StepConnect() {
@@ -87,7 +89,36 @@ export function StepConnect() {
         })}
       </div>
       {flow.dialog}
+      <TrendPicksPanel />
     </>
+  );
+}
+
+/** (R1) Optional in onboarding: the niche hashtags and competitors ContentBee may watch later in the owner's own
+ *  browser (saved as picks only; reading is turned on in Settings → Trend reading once a browser is connected). */
+function TrendPicksPanel() {
+  const t = trendTexts();
+  const [open, setOpen] = useState(false);
+  const [picks, setPicks] = useState<TrendPicks>({ hashtags: [], competitors: [] });
+  const save = useMutation({ mutationFn: () => api.trends.save({ picks }), onSuccess: () => toast(t.saved), onError: (e: Error) => toast.error(e.message) });
+  if (!trendPlatforms().length) return null;
+  return (
+    <div className="mt-4 rounded-lg border border-line bg-surface p-[18px]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="type-section-title">Watch your niche <span className="font-normal text-muted-foreground">(optional)</span></div>
+          <p className="text-sm text-muted-foreground">{t.hashtagsHelp} {t.competitorsHelp}</p>
+        </div>
+        {!open && <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>{t.hashtags} · {t.competitors}</Button>}
+      </div>
+      {open && (
+        <div className="mt-4 flex flex-col gap-4">
+          <TrendPicksEditor picks={picks} onChange={setPicks} />
+          <p className="text-xs text-muted-foreground">Turn reading on later in Settings → {t.title}, once your browser is connected.</p>
+          <div className="flex justify-end"><Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!picks.hashtags.length && !picks.competitors.length}>{t.save}</Button></div>
+        </div>
+      )}
+    </div>
   );
 }
 

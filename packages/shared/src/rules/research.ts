@@ -19,6 +19,7 @@ import type { Campaign, ResearchCheck, ResearchFallback, ResearchLabel, Research
 import { explicitOffer, ideaOfferProblem, ideaTitleCheck, isOfferText, offerBacked, plannable, wordHit } from "./facts";
 import { PLANNER_PILLARS } from "./posts";
 import { normalizePillar } from "./strategy";
+import { formatWord, leadingFormat, type SignalGroup } from "./trends";
 
 export const LABEL_RANK: Record<ResearchLabel, number> = { ai: 0, estimated: 1, verified: 2 };
 const BY_RANK: ResearchLabel[] = ["ai", "estimated", "verified"];
@@ -31,7 +32,9 @@ export type Evidence =
   /** `attributedTo`: who the model says first published the figure when the page credits someone else (lowers only). */
   | { kind: "web"; url: string; quote: string; attributedTo?: string }
   | { kind: "competitor"; url: string; posts?: number }
-  | { kind: "calendar"; holidayId: string };
+  | { kind: "calendar"; holidayId: string }
+  /** (R1) A group of platform signals the customer's own browser read (a hashtag page, Explore, a competitor). */
+  | { kind: "platform"; signalId: string };
 
 /** A search or fetch result as code holds it: `text` is every quoted passage and excerpt the provider returned. */
 export type WebResult = { url: string; title: string; date: string | null; text: string };
@@ -49,6 +52,8 @@ export type EvidenceContext = {
   holidays: readonly { id: string; name: string; date: string }[];
   /** The live pages code opened (missing: none was opened, so no web quote can be VERIFIED). */
   pages?: readonly PageCheck[];
+  /** (R1) The platform signal groups the run had (P1…): public posts' counts read in the customer's browser. */
+  signals?: readonly { id: string; title: string; url: string; readAt: string; posts: number }[];
 };
 
 /** A URL in a comparable form: no scheme, no "www.", no fragment, no tracking parameters, no trailing slash. */
@@ -218,6 +223,9 @@ export function evidenceLabel(e: Evidence, ctx: EvidenceContext, claim = ""): Re
       return resultFor(e.url, ctx) ? "estimated" : "ai";
     case "web":
       return webCheck(e, ctx, claim)?.label ?? "ai";
+    case "platform":
+      // (R1) Public counts of a few top posts, read once: a good guess at best, never a checked fact.
+      return ctx.signals?.some((x) => x.id === e.signalId) ? "estimated" : "ai";
   }
 }
 
@@ -241,6 +249,9 @@ export function sourcesFor(evidence: readonly Evidence[], ctx: EvidenceContext):
     } else if (e.kind === "calendar") {
       const h = ctx.holidays.find((x) => x.id === e.holidayId);
       if (h) out.push({ kind: "calendar", title: `${h.name} (holiday calendar of your market)`, date: h.date });
+    } else if (e.kind === "platform") {
+      const g = ctx.signals?.find((x) => x.id === e.signalId);
+      if (g && !out.some((s) => s.kind === "platform" && s.title.endsWith(g.title))) out.push({ kind: "platform", title: `From your browser: ${g.title}`, ...(g.url ? { url: g.url } : {}), date: g.readAt.slice(0, 10) });
     } else {
       const r = resultFor(e.url, ctx);
       if (!r) continue;
@@ -273,6 +284,7 @@ export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, la
   const comp = evidence.filter((e) => e.kind === "competitor" && resultFor(e.url, ctx)) as Extract<Evidence, { kind: "competitor" }>[];
   const own = evidence.find((e): e is Extract<Evidence, { kind: "own" }> => e.kind === "own" && ctx.insights.some((i) => i.id === e.insightId && !i.undone));
   const cal = evidence.find((e) => e.kind === "calendar" && ctx.holidays.some((h) => h.id === e.holidayId));
+  const plat = evidence.filter((e): e is Extract<Evidence, { kind: "platform" }> => e.kind === "platform").map((e) => ctx.signals?.find((x) => x.id === e.signalId)).filter((x): x is NonNullable<typeof x> => !!x);
   if (own) {
     const i = ctx.insights.find((x) => x.id === own.insightId)!;
     if (i.label !== "verified") return `From your own results, on a few posts so far: ${i.title}`;
@@ -280,6 +292,10 @@ export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, la
     return label === "verified" ? `From your own results (5 or more posts on each side): ${i.title}` : `From your own results (5 or more posts on each side), rated as an estimate to be careful: ${i.title}`;
   }
   if (cal) return "The holiday calendar of your market.";
+  if (plat.length) {
+    const posts = plat.reduce((n, g) => n + g.posts, 0);
+    return `Read in your own browser: ${posts} public top ${posts === 1 ? "post" : "posts"} and their counts on ${plat.map((g) => g.title).join(", ")}. A few posts, read once: an estimate, not a promise of reach.`;
+  }
   if (comp.length) {
     const posts = comp.reduce((n, c) => n + (c.posts ?? 0), 0);
     return posts ? `Based on ${posts} public posts on ${comp.length} ${comp.length === 1 ? "page" : "pages"}.` : `Based on ${comp.length} public ${comp.length === 1 ? "page" : "pages"}.`;
@@ -332,6 +348,7 @@ export function howSure(label: ResearchLabel, sources: readonly ResearchSource[]
     return "Verified means it comes from a source we can name. You can check it yourself.";
   }
   if (has("own")) return "Estimated means it comes from your own results but isn't a checked fact yet, so the real effect could be bigger or smaller.";
+  if (has("platform")) return "Estimated means your browser read these public posts and their counts on the platform: what did well for others, not a promise for you.";
   if (has("web")) return "Estimated means the source supports this only in part (see below), so treat it as a good guess, not a checked fact.";
   return "Estimated means the evidence is partial, so treat it as a good guess, not a checked fact.";
 }
@@ -343,6 +360,7 @@ export function sourceLine(sources: readonly ResearchSource[], label: ResearchLa
   if (!sources.length) return label === "ai" ? "AI suggestion" : "";
   const s = sources[0];
   const rest = sources.length > 1 ? ` (+${sources.length - 1} more)` : "";
+  if (s.kind === "platform") return `${s.title}${s.date ? ` · ${s.date}` : ""}${rest}`;
   if (s.kind === "web" && s.url) return `${s.title} · ${host(s.url)}${s.date ? ` · ${s.date}` : ""}${rest}`;
   return `${s.title}${rest}`;
 }
@@ -566,6 +584,8 @@ export type StandInInput = {
   /** The last report's content mix (kept when there is one). */
   lastMix?: readonly { pillar: string; percent: number }[];
   fmtDate: (date: string) => string;
+  /** (R1) Platform signal groups read in the customer's browser this week (newest reads). */
+  signals?: readonly SignalGroup[];
 };
 
 export type ResearchDraftFinding = Omit<ResearchReport["findings"][number], "id"> & { evidence: Evidence[]; rejected?: { url: string; quote: string }[] };
@@ -580,10 +600,18 @@ export type ResearchDraft = {
   sources: ResearchSource[];
 };
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** (R1) The signal groups a simple report turns into findings: a clear leading format on 3+ posts, at most 2. */
+export function signalFindingGroups(groups: readonly SignalGroup[]): SignalGroup[] {
+  return groups.filter((g) => leadingFormat(g)).slice(0, 2);
+}
+
 /** The simple version: the market pack's holidays (verified), the workspace's own insights (their B10 labels) and
  *  ideas for products in stock (AI suggestions). Never a competitor or a trend it can't show. */
 export function standInResearch(i: StandInInput): ResearchDraft {
-  const ctx: EvidenceContext = { insights: i.insights, results: [], holidays: i.holidays };
+  const groups = i.signals ?? [];
+  const ctx: EvidenceContext = { insights: i.insights, results: [], holidays: i.holidays, signals: groups };
   const finding = (topic: ResearchDraftFinding["topic"], title: string, detail: string, evidence: Evidence[]): ResearchDraftFinding => {
     const label = labelFor(evidence, ctx);
     // (A5 fix) An AI suggestion shows no source as backing it.
@@ -593,6 +621,11 @@ export function standInResearch(i: StandInInput): ResearchDraft {
   const findings: ResearchDraftFinding[] = [];
   for (const h of i.holidays.slice(0, 3)) findings.push(finding("Seasonal", `${h.name} is on ${i.fmtDate(h.date)}`, h.idea, [{ kind: "calendar", holidayId: h.id }]));
   for (const x of i.insights.filter((x) => !x.undone).slice(0, 3)) findings.push(finding("Audience", x.title, x.evidence, [{ kind: "own", insightId: x.id }]));
+  // (R1) What leads the top posts on the niche's pages, counted by code from what the browser read (ESTIMATED).
+  for (const g of signalFindingGroups(groups)) {
+    const lead = leadingFormat(g)!;
+    findings.push(finding("Trends", `${cap(formatWord(lead.format, lead.count))} are ${lead.count} of the ${g.posts} top posts on ${g.title}`, `${g.medianLikes !== null ? `A typical one had ${g.medianLikes} likes. ` : ""}Worth trying ${formatWord(lead.format, 2)} this week; reach isn't promised.`, [{ kind: "platform", signalId: g.id }]));
+  }
   for (const p of i.products.slice(0, 2)) findings.push(finding("Trends", `Show the ${p} in use`, "A close look at the product, how it is used and what people ask about it.", []));
 
   const productIdeas = i.products.slice(0, 2).flatMap((p) => [`${p} up close`, `Questions people ask about the ${p}`]);

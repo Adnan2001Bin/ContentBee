@@ -48,6 +48,11 @@ export const K = {
   done: "cb.done",
   counts: "cb.counts",
   dev: "cb.dev",
+  /** (R1) Trend pages read today per platform ({ day, byPlatform }). */
+  trendPages: "cb.trendPages",
+  /** (R1) Platforms where trend reading stopped in this browser ({ [platform]: { code, at } }) until ContentBee says
+   *  the owner resumed (a job's resumedAt later than the stop). */
+  trendStop: "cb.trendStop",
 } as const;
 
 export type Status = "unpaired" | "connecting" | "online" | "offline" | "update" | "revoked";

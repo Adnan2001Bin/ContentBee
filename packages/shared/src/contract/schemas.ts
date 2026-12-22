@@ -297,7 +297,7 @@ export const DeleteWorkspaceOutSchema = z.object({ deleted: z.string(), now: z.s
 
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned"]),
+  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned", "trends_stopped"]),
   text: z.string(),
   at: WallTimeSchema,
   read: z.boolean(),
@@ -672,7 +672,23 @@ export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z
 
 const LabelSchema = z.enum(["verified", "estimated", "ai"]);
 /** (A4) A finding's source: a web page with its URL, date and the quoted text, own analytics, or the holiday calendar. */
-export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional(), check: z.enum(["found", "not_found", "unreachable", "not_checked"]).optional() });
+export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar", "platform"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional(), check: z.enum(["found", "not_found", "unreachable", "not_checked"]).optional() });
+/** (R1) One page's platform signals (read in the customer's own browser). */
+export const PlatformSignalSchema = z.object({
+  platform: PlatformIdSchema,
+  kind: z.enum(["hashtag", "explore", "competitor"]),
+  target: z.string(),
+  title: z.string(),
+  posts: z.number().int(),
+  formats: z.array(z.object({ format: z.string(), count: z.number().int() })),
+  medianLikes: z.number().nullable(),
+  medianComments: z.number().nullable(),
+  medianViews: z.number().nullable(),
+  hooks: z.array(z.string()),
+  sounds: z.array(z.string()),
+  readAt: WallTimeSchema,
+  url: z.string(),
+});
 export const ResearchReportSchema = z.object({
   week: z.number().int(),
   updatedAt: WallTimeSchema,
@@ -700,6 +716,7 @@ export const ResearchReportSchema = z.object({
   by: z.enum(["ai", "stand-in"]).optional(),
   fallback: z.enum(["off", "cap", "failed"]).nullable().optional(),
   searches: z.number().int().optional(),
+  signals: z.array(PlatformSignalSchema).optional(),
 });
 export const ToggleIdeaInputSchema = z.object({ idea: z.string().min(1).max(200) }).strict();
 
@@ -856,7 +873,7 @@ export const BrowserHealthSchema = z.object({
 });
 export const BrowserJobSummarySchema = z.object({
   id: z.string(),
-  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping"]),
+  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping", "readTrends"]),
   platform: z.string().nullable(),
   state: z.string(),
   errorCode: z.string().nullable(),
@@ -1042,5 +1059,36 @@ export const ReadWebsiteInputSchema = z.object({ url: z.string().trim().min(3).m
 
 /* (X1) types for the browser route's routes */
 export type BrowserStatus = z.infer<typeof BrowserStatusSchema>;
+
+/* ---------- R1: trend reading (platform trend signals in the customer's own browser) ---------- */
+const TrendKindSchema = z.enum(["hashtag", "explore", "competitor"]);
+export const TrendPicksSchema = z.object({
+  competitors: z.array(z.object({ platform: PlatformIdSchema, handle: z.string().min(1).max(100) }).strict()).max(20),
+  hashtags: z.array(z.string().min(1).max(60)).max(30),
+});
+export const TrendStatusSchema = z.object({
+  on: z.boolean(),
+  picks: TrendPicksSchema,
+  /** Which platforms read which pages (from the registry). */
+  platforms: z.object({ hashtag: z.array(PlatformIdSchema), explore: z.array(PlatformIdSchema), competitor: z.array(PlatformIdSchema) }),
+  dailyLimit: z.number().int(),
+  /** Trend pages read today per platform (the workspace's local day). */
+  today: z.array(z.object({ platform: PlatformIdSchema, pages: z.number().int() })),
+  lastReadAt: WallTimeSchema.nullable(),
+  /** Platforms where reading stopped (a checkpoint, warning, login page or block) until the owner resumes. */
+  stops: z.array(z.object({ platform: PlatformIdSchema, code: z.string(), at: WallTimeSchema, message: z.string() })),
+  /** Why nothing is being read right now (null: a read is due or running). */
+  wait: z.enum(["off", "no_picks", "hours", "open_job", "publish_soon", "offline", "gap", "limit", "stopped", "done"]).nullable(),
+  /** A browser with the ContentBee extension is paired to this workspace. */
+  browser: z.boolean(),
+  /** Targets read in the last week vs all targets. */
+  progress: z.object({ read: z.number().int(), total: z.number().int() }),
+  /** The latest trend reads. */
+  recent: z.array(z.object({ platform: z.string(), kind: TrendKindSchema, target: z.string(), state: z.string(), pages: z.number().int(), items: z.number().int(), at: WallTimeSchema })),
+});
+export type TrendStatus = z.infer<typeof TrendStatusSchema>;
+export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional() }).strict();
+export const ResumeTrendsInputSchema = z.object({ platform: PlatformIdSchema }).strict();
+export const TrendSuggestionSchema = TrendPicksSchema.extend({ by: z.enum(["ai", "rules"]) });
 export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;
 export type BrowserCandidate = z.infer<typeof BrowserCandidateSchema>;

@@ -6,6 +6,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
+import { demoReadTrends, demoTrendCheckpoint } from "./api/trends";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
 
@@ -108,6 +109,20 @@ export function remindBrowserOffline(): ScenarioResult {
   addNotification("publishing", text);
   commit();
   return { ok: true, message: text };
+}
+
+/** (R1) The demo browser reads the next due trend page (made-up public counts; the Research page shows them). */
+export function readTrendPage(): ScenarioResult {
+  const r = demoReadTrends();
+  commit();
+  return r;
+}
+
+/** (R1) The next trend read hits a checkpoint: reading stops on that platform with a notice, until Resume. */
+export function stopTrendsCheckpoint(): ScenarioResult {
+  const r = demoTrendCheckpoint();
+  commit();
+  return r;
 }
 
 /** Ends a platform's access now: its account needs reconnecting and its upcoming posts wait. */

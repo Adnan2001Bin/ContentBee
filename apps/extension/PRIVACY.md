@@ -1,6 +1,6 @@
 # ContentBee Publisher: privacy policy
 
-_Last updated: 22 December 2026_
+_Last updated: 23 December 2026_
 
 ContentBee Publisher is a browser extension that publishes the posts you approved in ContentBee (or that ContentBee's
 Autopilot scheduled under your rules) to your Facebook Page and Instagram account, from your own browser, and reads the
@@ -13,18 +13,25 @@ public results of those posts. This page says what it reads, what it sends, and 
 - Once a day for a short time after a post, it opens that post's page and reads its visible numbers.
 - When you link accounts, it reads the names, ids and pictures of the Facebook Pages you manage and of the Instagram
   account logged in to this browser, so you can pick which ones ContentBee posts to.
+- Only if you turn on trend reading in ContentBee (version 1.0.18 and later): a few times a day, slowly, it opens the
+  public pages you picked (niche hashtags, Instagram Explore, the competitors you chose) in a background window, scrolls
+  them and reads the top posts' visible numbers and a short part of their public caption. It never clicks, types, likes,
+  follows or comments there, and it stops at once if the platform shows a check, a warning or a login page.
 
 ## What it sends to ContentBee
 Only:
 - the link and id of each post it made;
 - the numbers it read (likes or reactions, comments, shares, views or plays, people reached when shown);
 - the names, ids and profile picture links of the accounts it found;
+- for trend reading: each top post's link, format, visible numbers (likes, comments, views), a public caption snippet
+  of at most 150 characters with @mentions removed, its hashtags and its sound name;
 - an error code and a short message when something stops it (for example "not logged in");
 - the extension's version and the browser's name (Chrome, Brave…), and a name you give this browser.
 
 ## What it never does
 - It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
-- It never sends screenshots, page contents, messages, comments' text, friends' or followers' details.
+- It never sends screenshots, page contents, messages, comments' text, friends' or followers' details, nor who liked or
+  commented on any post (also when reading trends).
 - It uses the browser's debugger permission only to keep its own posting tab working while that window is behind your
   other windows (the page acts focused and isn't put to sleep) and to type your approved caption into the caption box
   the way a keyboard does. It attaches only to the tab it opened for the job,

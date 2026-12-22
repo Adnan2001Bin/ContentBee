@@ -51,7 +51,9 @@ export const METRIC_SOURCES = ["api", "browser"] as const;
 export const PUBLISH_ROUTES = ["api", "browser"] as const;
 /** (X1) How an account was linked: the official login, or picked from what the browser extension found. */
 export const ACCOUNT_LINKS = ["oauth", "browser"] as const;
-export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping"] as const;
+export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends"] as const;
+/** (R1) The kinds of trend page the extension reads. */
+export const TREND_KINDS = ["hashtag", "explore", "competitor"] as const;
 export const BROWSER_JOB_STATES = ["pending", "sent", "done", "failed", "expired", "cancelled"] as const;
 export const ROLLUP_GRAINS = ["day", "week"] as const;
 export const TG_KINDS = ["system", "bot", "preview", "me"] as const;
@@ -1538,6 +1540,57 @@ export const browserJobs = pgTable(
     oneOf("browser_jobs_state_check", t.state, BROWSER_JOB_STATES),
     workspacePolicy(),
   ],
+);
+
+/* =====================================================================================
+   Trend reading (R1): platform trend signals read in the customer's own browser, at a human pace
+   ===================================================================================== */
+
+/** A workspace's trend reading: on/off, the picks (2–5 competitors, 5–10 hashtags), the planner's "not before" (the
+ *  random gap after the last read), and per platform the stop (a checkpoint, warning, login page or block) and the
+ *  owner's last Resume. */
+export const trendSettings = pgTable(
+  "trend_settings",
+  {
+    workspaceId: wsId().primaryKey(),
+    on: boolean().notNull().default(false),
+    /** {competitors: [{platform, handle}], hashtags: string[]} */
+    picks: jsonb().notNull().default({ competitors: [], hashtags: [] }),
+    nextAt: tstz(),
+    /** {[platform]: {code, at, message}} */
+    stops: jsonb().notNull().default({}),
+    /** {[platform]: ISO instant} */
+    resumed: jsonb().notNull().default({}),
+    updatedAt: updatedAt(),
+  },
+  () => [workspacePolicy()],
+);
+
+/** One public post the browser read on a trend page: its link, format, public counts and short public text (caption
+ *  snippet ≤ 150, its opening line, hashtags, a sound's name). Never who liked or commented, never comment text. */
+export const trendSignals = pgTable(
+  "trend_signals",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** The browser job that read it (no foreign key: old jobs may be cleaned up). */
+    jobId: uuid(),
+    platform: text().notNull(),
+    kind: text().notNull(),
+    target: text().notNull(),
+    url: text().notNull(),
+    format: text().notNull(),
+    likes: bigint({ mode: "number" }),
+    comments: bigint({ mode: "number" }),
+    views: bigint({ mode: "number" }),
+    snippet: text().notNull().default(""),
+    hook: text().notNull().default(""),
+    hashtags: text().array().notNull().default(sql`'{}'::text[]`),
+    sound: text(),
+    postedAt: tstz(),
+    readAt: tstz().notNull(),
+  },
+  (t) => [index("trend_signals_ws_read_idx").on(t.workspaceId, t.readAt.desc()), index("trend_signals_ws_target_idx").on(t.workspaceId, t.platform, t.kind, t.target), oneOf("trend_signals_kind_check", t.kind, TREND_KINDS), workspacePolicy()],
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */

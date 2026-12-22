@@ -2,7 +2,7 @@
    browser extension (Manifest V3) say to each other over the WebSocket. Pure, versioned, zod-checked on both ends.
 
    Safety rules that live here (both sides import them):
-   - Only four job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`). The server never sends code, and the
+   - Only five job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`, and (R1) `readTrends`). The server never sends code, and the
      only absolute URLs it may send are on the platforms' own sites (PLATFORM_HOSTS). Media comes as a token the
      extension turns into a URL on its own configured API origin.
    - The extension sends back only ids/URLs of posts, numbers, account names/ids/avatar URLs and an error code with a
@@ -103,13 +103,41 @@ export const PublishJob = z.strictObject({
   since: z.string().datetime().optional(),
 });
 export const ReadMetricsJob = z.strictObject({ kind: z.literal("readMetrics"), platform, account: BrowserAccountRef, postId: shortText(200), url: platformUrl });
+/* (R1, owner decision 2026-12-22) Read-only trend pages at a human pace: a niche hashtag's page, the Explore/Reels
+   grid, or a chosen competitor's recent posts. Only public numbers and short public text come back (TrendsData); the
+   extension never clicks, likes, follows or writes anything, and stops for good (`checkpoint`) on any checkpoint,
+   warning, "try again later", login wall or block. The extension clamps every limit to TREND_HARD. */
+export const TREND_KINDS = ["hashtag", "explore", "competitor"] as const;
+export type TrendKind = (typeof TREND_KINDS)[number];
+/** The extension's own ceilings for trend reads: whatever the server sends is clamped to these. */
+export const TREND_HARD = { dailyPages: 60, pagesPerJob: 6, pauseMinMs: 2_000, pauseMaxMs: 120_000, snippet: 150, hashtags: 15, sound: 80, items: 30 } as const;
+/** The first extension version that knows `readTrends` (older ones are never sent one). */
+export const TRENDS_MIN_VERSION = "1.0.18";
+/** A hashtag (no "#") or a handle / page name: letters, digits, "_", "." and "-" only. */
+export const TrendTargetValue = z.string().min(1).max(100).regex(/^[\p{L}\p{M}\p{N}_.-]+$/u);
+export const ReadTrendsJob = z.strictObject({
+  kind: z.literal("readTrends"),
+  platform,
+  /** The workspace's account on this platform, when it has one (names only; the read is done as whoever is logged in). */
+  account: BrowserAccountRef.optional(),
+  target: z.strictObject({ kind: z.enum(TREND_KINDS), value: TrendTargetValue }),
+  /** Pages this job may open (the first page + the posts it opens). */
+  maxPages: z.number().int().min(1).max(TREND_HARD.pagesPerJob),
+  /** The random pause between two pages. */
+  pauseMs: z.strictObject({ min: z.number().int().min(0).max(TREND_HARD.pauseMaxMs), max: z.number().int().min(0).max(TREND_HARD.pauseMaxMs) }),
+  /** Trend pages per platform per day in this browser. */
+  dailyPages: z.number().int().min(1).max(TREND_HARD.dailyPages),
+  /** When the owner last pressed "Resume" after a stop: an earlier local stop in the extension holds until a job says
+   *  the owner resumed after it. */
+  resumedAt: z.string().datetime().optional(),
+});
 export const ListAccountsJob = z.strictObject({ kind: z.literal("listAccounts"), platforms: z.array(platform).min(1).max(BROWSER_PLATFORMS.length) });
 export const PingJob = z.strictObject({ kind: z.literal("ping") });
 
-export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob]);
+export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob, ReadTrendsJob]);
 export type JobBody = z.infer<typeof JobBody>;
 export type JobKind = JobBody["kind"];
-export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping"] as const satisfies readonly JobKind[];
+export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends"] as const satisfies readonly JobKind[];
 
 export const Job = z.strictObject({
   jobId: id,
@@ -159,11 +187,33 @@ export const AccountsData = z.strictObject({
   loggedIn: z.record(z.string(), z.boolean()),
 });
 export const PingData = z.strictObject({ at: z.string().datetime() });
+/** (R1) One public post seen on a trend page: its link, format, public counts and short public text. Never who liked or
+ *  commented, never comment text, never profile data of other people. */
+export const TrendItem = z.strictObject({
+  url: platformUrl,
+  format: z.enum(["image", "carousel", "video", "reel", "text"]),
+  likes: count.optional(),
+  comments: count.optional(),
+  views: count.optional(),
+  /** The post's own caption, cut short (mentions removed). */
+  snippet: shortText(TREND_HARD.snippet).default(""),
+  hashtags: z.array(z.string().max(60)).max(TREND_HARD.hashtags).default([]),
+  /** The sound's name only (a Reel's audio). */
+  sound: shortText(TREND_HARD.sound).optional(),
+  postedAt: z.string().datetime().optional(),
+});
+export type TrendItem = z.infer<typeof TrendItem>;
+export const TrendsData = z.strictObject({
+  items: z.array(TrendItem).max(TREND_HARD.items),
+  /** Pages the job opened (counted against the daily page limit). */
+  pages: z.number().int().min(0).max(TREND_HARD.pagesPerJob),
+});
+export type TrendsData = z.infer<typeof TrendsData>;
 
 export type PublishData = z.infer<typeof PublishData>;
 export type MetricsData = z.infer<typeof MetricsData>;
 export type AccountsData = z.infer<typeof AccountsData>;
-export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData } as const;
+export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData, readTrends: TrendsData } as const;
 
 /** The error codes a job can end with. `ui_changed` = the page wasn't what the driver knows: it stopped. */
 export const ERROR_CODES = [
@@ -178,6 +228,9 @@ export const ERROR_CODES = [
   "unsupported_format",
   "unsupported_language",
   "blocked_by_platform",
+  /** (R1) A checkpoint, warning, "try again later", login wall or block on a trend read: trend reading stops for this
+   *  platform until the owner resumes it. */
+  "checkpoint",
   "daily_cap",
   "paused",
   "busy",

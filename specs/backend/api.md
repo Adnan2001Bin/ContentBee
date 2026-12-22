@@ -295,3 +295,11 @@ The extension's own endpoints (outside the contract and CSRF: no cookies; device
 `GET /v1/extension/media/:token` (a short-lived media link of a workspace the device serves) and
 `GET /v1/extension/socket` (WebSocket, protocol in `platforms/browser-extension.md` §3).
 `SocialAccount` gains `link` (`oauth` | `browser`) and `avatarUrl`.
+
+## R1 · Trend reading (2026-12-23)
+- `GET /v1/trends` (member): `TrendStatus` — on, picks, dailyLimit, browser (a ≥ 1.0.18 extension paired), today (pages per platform), lastReadAt, wait (`off` | `no_picks` | `hours` | `open_job` | `publish_soon` | `offline` | `gap` | `limit` | `stopped` | `done`), progress (pages read this week / due), stops (platform, code, at, message), recent reads.
+- `PUT /v1/trends` (manage): `{ on?, picks? }`; turning on needs 5–10 hashtags and 2–5 competitors (422 `invalid` with the reasons); audited `trends.picks`, `trends.on` / `trends.off`.
+- `POST /v1/trends/resume` (manage): `{ platform }` lifts a stop; the next job carries `resumedAt` so the extension lifts its own stop too; audited `trends.resumed`.
+- `POST /v1/trends/suggest` (manage, 10 per 10 min): `{ hashtags, competitors, by: "ai" | "rules" }`; nothing is saved.
+- `GET /v1/research` adds `signals` (this week's platform signals per page, with read dates).
+- Notification kind `trends_stopped` (in-app, Telegram under the `publish_failed` preference for managers).

@@ -155,6 +155,13 @@
       "when": 1797939115925,
       "tag": "0021_browser_job_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797963014472,
+      "tag": "0022_trend_signals",
+      "breakpoints": true
     }
   ]
 }

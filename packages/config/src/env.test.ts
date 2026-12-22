@@ -23,6 +23,13 @@ describe("loadConfig", () => {
     expect(c.pinnedClock).toBeUndefined();
   });
 
+  it("(R1) trend reading: 30 pages a day by default, at most 60; the fast test pace is refused in production", () => {
+    expect(loadConfig(valid).browser.trends).toEqual({ dailyPages: 30, fast: false });
+    expect(loadConfig({ ...valid, TREND_DAILY_PAGES: "12", TREND_FAST: "true" }).browser.trends).toEqual({ dailyPages: 12, fast: true });
+    expect(() => loadConfig({ ...valid, TREND_DAILY_PAGES: "61" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", TREND_FAST: "true" })).toThrow(/TREND_FAST/);
+  });
+
   it("converts types (port number, boolean flag)", () => {
     const c = loadConfig({ ...valid, API_PORT: "8080", S3_FORCE_PATH_STYLE: "true" });
     expect(c.api.port).toBe(8080);

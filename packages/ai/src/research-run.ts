@@ -4,7 +4,8 @@
    and any offer they set), runs the research agent and saves the report. When the AI is off, over budget or failing,
    the code-made simple version stands in (shared/rules/research.ts `standInResearch`); a report the AI already wrote
    this week stays, marked with why this run couldn't. */
-import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { researchWaitsForSignals } from "@contentbee/shared/rules/trends";
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
 import { dayKey, formatCaptionDate, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -61,6 +62,8 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const near = new Set(holidays.map((h) => h.id));
   const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))];
   const last = await researchRepo.latest(s);
+  // (R1) What the business's own browser read on the platforms this week (public posts' counts), newest first.
+  const { groups: signals } = await trendsRepo.weekSignals(s, now);
   const lastMix = ((last?.mix as { pillar: string; percent: number }[] | undefined) ?? []).filter((m) => m && typeof m.pillar === "string");
   const facts: ResearchFacts = {
     today,
@@ -81,8 +84,9 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
     season,
     farHolidays,
     fmtDate: (date) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long", year: "numeric" }),
+    signals,
   };
-  const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc) };
+  const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc), signals };
   return { facts, brain: brain.text, region, standIn, last };
 }
 
@@ -168,30 +172,49 @@ export function researchDue(now: Date, w: { timezone: string | null; weekStart: 
   return !w.lastAt || w.lastAt.getTime() < start.getTime();
 }
 
+/** (R0 → R1 catch-up) A due workspace that reads trends waits (at most TREND_DEFAULTS.researchWaitMs after its research
+ *  hour) while pages are still due this week, so this week's platform signals are in the report; then the research runs
+ *  with what it has (never blocks the plan). */
+export async function waitsForSignals(db: Db, workspaceId: string, now: Date, w: { timezone: string | null; weekStart: string | null }): Promise<boolean> {
+  const { on, pending } = await withWorkspace(db, workspaceId, (s) => trendsRepo.pendingReads(s, now));
+  const dueAt = weekStartInstant(now, w.timezone || "UTC", w.weekStart || "monday").getTime() + RESEARCH_HOUR * 3_600_000;
+  return researchWaitsForSignals({ on, pending, now: now.getTime(), dueAt });
+}
+
 /** The weekly sweep (the worker's hourly maintenance): one `research.run` job per due workspace, as ContentBee. Only
  *  workspaces a member visited lately (or new ones) are caught up (A4 fix: a dormant workspace spends nothing); the
  *  worker runs it only with AI_RESEARCH_AUTORUN on (default in production). */
-export async function researchSweep(rt: AiRuntime, systemDb: Db, opts: { limit?: number } = {}): Promise<{ started: number }> {
+export async function researchSweep(rt: AiRuntime, systemDb: Db, opts: { limit?: number } = {}): Promise<{ started: number; waiting?: number }> {
   const now = rt.clock.now();
   const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
   let started = 0;
+  let waiting = 0;
   for (const w of all) {
     if (!w.active || !researchDue(now, w)) continue;
+    if (await waitsForSignals(rt.db, w.workspaceId, now, w)) {
+      waiting++;
+      continue;
+    }
     const week = dayKey(weekStartInstant(now, w.timezone || "UTC", w.weekStart || "monday"), w.timezone || "UTC");
     await startJob(rt, { workspaceId: w.workspaceId, memberId: null }, "research.run", { week, via: "schedule" }, `week:${week}`);
     started++;
   }
-  return { started };
+  return waiting ? { started, waiting } : { started };
 }
 
 /** The weekly sweep when the AI is off: the simple version for each due workspace, right away. */
-export async function researchSweepOff(db: Db, systemDb: Db, now: Date, opts: { limit?: number } = {}): Promise<{ made: number }> {
+export async function researchSweepOff(db: Db, systemDb: Db, now: Date, opts: { limit?: number } = {}): Promise<{ made: number; waiting?: number }> {
   const all = await withSystem(systemDb, (s) => systemRepo.researchCandidates(s, now, opts.limit ?? 500));
   let made = 0;
+  let waiting = 0;
   for (const w of all) {
     if (!w.active || !researchDue(now, w)) continue;
+    if (await waitsForSignals(db, w.workspaceId, now, w)) {
+      waiting++;
+      continue;
+    }
     await researchSimple(db, now, w.workspaceId);
     made++;
   }
-  return { made };
+  return waiting ? { made, waiting } : { made };
 }

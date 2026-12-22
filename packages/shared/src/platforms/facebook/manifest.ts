@@ -36,7 +36,7 @@ export const manifest: PlatformManifest = {
   docsCheckedOn: "2026-12-13",
   // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/facebook)
   routes: ["api", "browser"],
-  browser: { formats: ["text", "image", "carousel", "video", "reel"], homeUrl: "https://www.facebook.com/" },
+  browser: { formats: ["text", "image", "carousel", "video", "reel"], homeUrl: "https://www.facebook.com/", trends: ["competitor"] },
   docs: [
     "https://developers.facebook.com/docs/pages-api/posts",
     "https://developers.facebook.com/docs/graph-api/reference/page/photos/",

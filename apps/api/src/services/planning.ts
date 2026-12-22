@@ -3,7 +3,7 @@
    (packages/ai plan-run.ts); the rule planner (shared/rules/campaign-plan.ts, posts.ts) stands in when the AI is off
    (an already finished job), over budget or failing. Research runs the A4 research agent as a job (research-run.ts),
    with the code-made simple version when the AI can't. */
-import { campaignsRepo, postsRepo, productsRepo, researchRepo, withWorkspace } from "@contentbee/db";
+import { campaignsRepo, postsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFits, offerIdeaFitsAny, type SetOffer } from "@contentbee/shared/rules/research";
@@ -12,7 +12,7 @@ import { countText, stepFitsDate } from "@contentbee/shared/rules/strategy";
 import { weekKey } from "@contentbee/shared/rules/auto-plan";
 import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import type { Campaign, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
+import type { Campaign, PlatformSignal, ResearchFallback, ResearchFinding, ResearchLabel, ResearchReport, ResearchSource, SequenceStep } from "@contentbee/shared/types";
 import { fillRun, finishedJob, inlineJob, plannedInApp, planWeekRun, proposeRun, researchSimple, startJob, type JobView } from "@contentbee/ai";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
@@ -231,7 +231,10 @@ async function report(h: Here): Promise<ResearchReport> {
     const c = campaigns.find((x) => norm(x.name).includes(norm(e.name)) && x.endDate >= today && x.startDate <= addDays(e.date, 1));
     return c ? { ...e, campaignId: c.id } : e;
   });
-  return { ...withLinks, events, inPlan };
+  // (R1) What the business's own browser read on the platforms this week (counts of public top posts), with dates
+  const { groups } = await trendsRepo.weekSignals(h.s, h.now);
+  const signals: PlatformSignal[] = groups.map((g) => ({ platform: g.platform as PlatformId, kind: g.kind, target: g.target, title: g.title, posts: g.posts, formats: g.formats, medianLikes: g.medianLikes, medianComments: g.medianComments, medianViews: g.medianViews, hooks: g.hooks, sounds: g.sounds, readAt: toWall(h, new Date(g.readAt)), url: g.url }));
+  return { ...withLinks, events, inPlan, ...(signals.length ? { signals } : {}) };
 }
 
 export function research(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<ResearchReport> {

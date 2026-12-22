@@ -10,9 +10,10 @@
 import { audienceWord, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
 import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, numbersIn, offSeason, rejectedOf, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
+import { signalLine, type SignalGroup } from "@contentbee/shared/rules/trends";
 import type { ResearchLabel, ResearchSource } from "@contentbee/shared/types";
 import type { CallRef, Meter } from "../meter";
-import { RESEARCH_PROMPT_VERSION, ResearchAnswerSchema, researchInput, researchMaxTokens, researchSystem, searchBrief, type ResearchAnswer } from "../prompts/research";
+import { researchPromptVersion, ResearchAnswerSchema, ResearchAnswerSignalsSchema, researchInput, researchMaxTokens, researchSystem, searchBrief, signalBlock, type ResearchAnswer } from "../prompts/research";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { callSearch, type SearchProvider, type SearchResult } from "../search";
@@ -46,6 +47,8 @@ export type ResearchFacts = {
   season?: string | null;
   /** (A4 fix) The calendar's holidays that are not within the look-ahead (a finding about one is dropped). */
   farHolidays?: string[];
+  /** (R1) Platform signal groups the business's own browser read this week (newest first). */
+  signals?: SignalGroup[];
 };
 
 export type ResearchRun = { draft: ResearchDraft; searches: number; model: string; provider: string; searchFailed: boolean; pagesChecked: number };
@@ -76,12 +79,15 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
   const sources = results.map((r, i) => ({ ref: `S${i + 1}`, r }));
   const insights = f.insights.filter((i) => !i.undone).slice(0, 8);
   const holidays = f.holidays.slice(0, 6);
+  const signals = (f.signals ?? []).slice(0, 8);
+  const day = (iso: string) => (f.fmtDate ? f.fmtDate(iso.slice(0, 10)) : iso.slice(0, 10));
+  const signalLines = signals.map((g, i) => signalLine(`P${i + 1}`, g, day));
   const res = await callLlm(rt, ref, {
     task: "research.run",
-    promptVersion: RESEARCH_PROMPT_VERSION,
+    promptVersion: researchPromptVersion(signalLines.length > 0),
     model: "writer",
     effort: "medium",
-    system: researchSystem(),
+    system: researchSystem(signalLines.length > 0),
     brain,
     cache: "long",
     input: [
@@ -99,18 +105,20 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
           offer: f.offer,
           lastMix: f.lastMix,
           sources: sources.map(({ ref: id, r }) => ({ ref: id, url: r.url, title: r.title, date: r.date })),
+          signalLines,
         }),
       },
+      ...(signalBlock(signalLines) ? [signalBlock(signalLines)!] : []),
       ...sources.map(({ ref: id, r }) => ({ untrusted: r.quotes.join("\n").slice(0, 4_000), source: `${id} ${r.url}` })),
     ],
-    schema: ResearchAnswerSchema,
+    schema: signalLines.length ? ResearchAnswerSignalsSchema : ResearchAnswerSchema,
     maxOutputTokens: researchMaxTokens,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
   const read = sources.map(({ ref: id, r }) => ({ id, url: r.url, title: r.title, date: r.date, text: r.quotes.join("\n") }));
   // (A4 fix) Open the cited pages ourselves (live, not the search engine's copy) to check the quotes.
   const pages = await checkPages(rt.checkPage ?? null, citedUrls(res.value, read), opts.signal);
-  const draft = toDraft(res.value, { results: read, insights, holidays, f, pages });
+  const draft = toDraft(res.value, { results: read, insights, holidays, f, pages, signals });
   return { draft, searches, model: res.model, provider: res.provider, searchFailed, pagesChecked: pages.length };
 }
 
@@ -142,11 +150,11 @@ export async function checkPages(read: PageFetcher | null, urls: readonly string
   );
 }
 
-type Ctx = { results: (WebResult & { id: string })[]; insights: ResearchFacts["insights"]; holidays: ResearchFacts["holidays"]; f: ResearchFacts; pages?: PageCheck[] };
+type Ctx = { results: (WebResult & { id: string })[]; insights: ResearchFacts["insights"]; holidays: ResearchFacts["holidays"]; f: ResearchFacts; pages?: PageCheck[]; signals?: SignalGroup[] };
 
 /** The answer as a report draft, decided by code (exported for the tests). */
 export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
-  const ctx: EvidenceContext = { insights: c.insights, results: c.results, holidays: c.holidays, pages: c.pages ?? [] };
+  const ctx: EvidenceContext = { insights: c.insights, results: c.results, holidays: c.holidays, pages: c.pages ?? [], signals: c.signals ?? [] };
   const resolve = (refs: ResearchAnswer["top"]["evidence"]): Evidence[] => {
     const out: Evidence[] = [];
     for (const e of refs) {
@@ -155,6 +163,7 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
       if (id.startsWith("S") && c.results[n]) out.push({ kind: "web", url: c.results[n].url, quote: e.quote, ...(e.attributedTo?.trim() ? { attributedTo: e.attributedTo.trim() } : {}) });
       else if (id.startsWith("I") && c.insights[n]) out.push({ kind: "own", insightId: c.insights[n].id });
       else if (id.startsWith("H") && c.holidays[n]) out.push({ kind: "calendar", holidayId: c.holidays[n].id });
+      else if (id.startsWith("P") && c.signals?.[n]) out.push({ kind: "platform", signalId: c.signals[n].id });
     }
     return out;
   };
@@ -169,7 +178,7 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   // holidays. A sentence about people may only say what is in it (no device, motive or way of shopping it doesn't name).
   const measured = (ev: Evidence[]) =>
     ev
-      .map((e) => (e.kind === "web" ? e.quote : e.kind === "own" ? ((i) => (i ? `${i.title} ${i.evidence}` : ""))(c.insights.find((i) => i.id === e.insightId)) : e.kind === "calendar" ? (c.holidays.find((h) => h.id === e.holidayId)?.name ?? "") : ""))
+      .map((e) => (e.kind === "web" ? e.quote : e.kind === "own" ? ((i) => (i ? `${i.title} ${i.evidence}` : ""))(c.insights.find((i) => i.id === e.insightId)) : e.kind === "calendar" ? (c.holidays.find((h) => h.id === e.holidayId)?.name ?? "") : e.kind === "platform" ? (c.signals?.find((g) => g.id === e.signalId)?.title ?? "") : ""))
       .join(" · ");
   const findings: ResearchDraftFinding[] = [];
   for (const x of a.findings) {
@@ -275,6 +284,8 @@ export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   // (A5 fix) Another quote the live page doesn't hold, without a figure: kept as an AI suggestion with no source.
   if (has("S2")) findings.push({ topic: "Trends", title: "Gift guides are popular again", detail: "A gift guide post can help.", evidence: [{ ref: "S2", quote: "Gift guides are popular again this season.", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("I1")) findings.push({ topic: "Audience", title: "Your audience responds to this", detail: "Keep doing it.", evidence: [{ ref: "I1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  // (R1) a platform signal: the leading format on the first signal page (ESTIMATED at most)
+  if (has("P1")) findings.push({ topic: "Trends", title: "Reels lead the top posts on your niche's pages", detail: "Try a short Reel with a clear first line this week.", evidence: [{ ref: "P1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("H1")) findings.push({ topic: "Seasonal", title: "A holiday is coming", detail: "Plan a post for it.", evidence: [{ ref: "H1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   // Out of season for a market in its winter or spring (code drops it), and one the model itself says doesn't fit.
   findings.push({ topic: "Trends", title: "Summer beach looks are trending", detail: "Show light outfits for hot days.", evidence: [], label: "ai", fitsBusiness: true, fitsSeason: true });

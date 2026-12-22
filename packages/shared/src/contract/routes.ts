@@ -8,6 +8,10 @@ import {
   SetRouteInputSchema,
   PairCodeOutSchema,
   PauseBrowserInputSchema,
+  ResumeTrendsInputSchema,
+  SaveTrendsInputSchema,
+  TrendStatusSchema,
+  TrendSuggestionSchema,
   ScanOutSchema,
   LinkBrowserAccountInputSchema,
   AcceptInviteInputSchema,
@@ -429,7 +433,19 @@ export const browserRoutes = [
   defineRoute({ id: "browser.link", area: "browser", method: "POST", path: "/v1/browser/accounts", access: "manage", in: LinkBrowserAccountInputSchema, out: AddAccountOutSchema, errors: [...U, "invalid", "not_found"] }),
 ] as const;
 
-export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes];
+/* ---------- R1: trend reading (Settings → Trend reading, onboarding) ---------- */
+export const trendRoutes = [
+  /** On/off, the picks, today's pages vs the limit, the last read, stops and the latest reads. */
+  defineRoute({ id: "trends.get", area: "trends", method: "GET", path: "/v1/trends", access: "member", out: TrendStatusSchema, errors: [...U] }),
+  /** Turns reading on/off and saves the picks (2–5 competitors and 5–10 hashtags to turn it on). */
+  defineRoute({ id: "trends.save", area: "trends", method: "PUT", path: "/v1/trends", access: "manage", in: SaveTrendsInputSchema, out: TrendStatusSchema, errors: [...U, "invalid"] }),
+  /** "Resume" after a stop on one platform (the owner checked the account). */
+  defineRoute({ id: "trends.resume", area: "trends", method: "POST", path: "/v1/trends/resume", access: "manage", in: ResumeTrendsInputSchema, out: TrendStatusSchema, errors: [...U, "invalid"] }),
+  /** Suggested competitors and hashtags (the AI's, or code's from the business brain when the AI is off). */
+  defineRoute({ id: "trends.suggest", area: "trends", method: "POST", path: "/v1/trends/suggest", access: "manage", out: TrendSuggestionSchema, errors: [...U, "rate_limited"], limit: { max: 10, window: "10 minutes" } }),
+] as const;
+
+export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes, ...trendRoutes];
 
 /* B9: Telegram. Each person links their own chat (a one-time code sent to the bot); the chat log and the test message
    are the caller's own. Taps and typed messages arrive at the bot webhook (POST /v1/webhooks/telegram, outside this

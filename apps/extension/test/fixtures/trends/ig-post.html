@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (R1): an Instagram post someone else made, with comments from other people (commenter names, comment
+     text and per-comment like counts that must NEVER leave the page). -->
+<html lang="en"><head><meta charset="utf-8"><title>Instagram</title>
+<meta property="og:description" content=""></head>
+<body><main><div>
+  <div id="media"><img alt="Photo by Rival Bakery" src="https://scontent.cdninstagram.com/v/p.jpg" width="40" height="40"></div>
+  <div>
+    <div><a href="/rival_baker/">rival_baker</a> <h1 id="caption"></h1></div>
+    <ul>
+      <li><a href="/commenter_jane/">commenter_jane</a> <span>SECRET COMMENT so yummy, see you at 5</span> <span>99 likes</span> <time datetime="2026-12-21T10:00:00.000Z">1d</time></li>
+      <li><a href="/commenter_bob/">commenter_bob</a> <span>PRIVATE-ISH reply text</span> <span>12 likes</span></li>
+    </ul>
+    <section><span id="likes">2,345 likes</span></section>
+    <section id="views"></section>
+    <div><a href="#">View all 67 comments</a></div>
+    <a id="own" href=""><time id="when" datetime="2026-12-20T09:00:00.000Z">December 20</time></a>
+    <div id="sound"></div>
+  </div>
+</div></main>
+<script>
+  const id = location.pathname.split("/")[2];
+  const reel = location.pathname.startsWith("/reel/");
+  const caption = "Fresh sourdough every morning! Ask @friend_anna\nWe bake at 6. #Sourdough #bakery #BreadLovers";
+  document.getElementById("caption").textContent = caption;
+  document.getElementById("own").setAttribute("href", (reel ? "/reel/" : "/p/") + id + "/");
+  document.querySelector('meta[property="og:description"]').setAttribute("content", '2,345 likes, 67 comments - rival_baker on December 20, 2026: "' + caption + '"');
+  if (reel) {
+    document.getElementById("media").innerHTML = '<video src="about:blank" width="40" height="40"></video>';
+    document.getElementById("views").textContent = "45.6K plays";
+    document.getElementById("sound").innerHTML = '<a href="/reels/audio/123456/">rival_baker · Original audio</a>';
+  }
+  if (id === "TRPOST3") document.getElementById("media").innerHTML += '<button aria-label="Next">›</button><ul><li><img alt="1" src="https://scontent.cdninstagram.com/v/1.jpg"></li><li><img alt="2" src="https://scontent.cdninstagram.com/v/2.jpg"></li></ul>';
+</script>
+</body></html>

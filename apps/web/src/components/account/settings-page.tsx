@@ -1,6 +1,6 @@
 "use client";
-/* Settings (wireframe 18): Workspace, Team & roles, Telegram, Notifications, Region & languages, Audit log,
-   Danger zone. Changes save as you go; only the owner can change them (lib/roles.ts). */
+/* Settings (wireframe 18): Workspace, Team & roles, Telegram, Notifications, Region & languages, (R1) Trend reading,
+   Audit log, Danger zone. Changes save as you go; only the owner can change them (lib/roles.ts). */
 import { useHydrated } from "@/lib/use-hydrated";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brain, Check, CloudCheck, Download, Loader2, Lock, Trash2, Unplug, UserCog } from "lucide-react";
@@ -25,6 +25,7 @@ import { roleLabel } from "@contentbee/shared/rules/roles";
 import type { Workspace } from "@contentbee/shared/types";
 import { AuditTab, NotificationsTab, RegionTab } from "./settings-prefs";
 import { TeamTab, TelegramTab } from "./settings-team";
+import { TrendsTab } from "./settings-trends";
 
 export const TABS = [
   { id: "workspace", label: "Workspace" },
@@ -32,6 +33,7 @@ export const TABS = [
   { id: "telegram", label: "Telegram" },
   { id: "notifications", label: "Notifications" },
   { id: "region", label: "Region & languages" },
+  { id: "trends", label: "Trend reading" },
   { id: "audit", label: "Audit log" },
   { id: "danger", label: "Danger zone" },
 ] as const;
@@ -110,6 +112,7 @@ export function SettingsPage() {
               {tab === "telegram" && <TelegramTab members={members.data} />}
               {tab === "notifications" && <NotificationsTab notify={settings.data.notify} quiet={settings.data.quietHours} />}
               {tab === "region" && <RegionTab ws={ws.data} />}
+              {tab === "trends" && <TrendsTab />}
               {tab === "audit" && <AuditTab members={members.data} />}
               {tab === "danger" && <DangerTab ws={ws.data} />}
             </>

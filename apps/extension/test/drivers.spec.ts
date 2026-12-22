@@ -18,7 +18,9 @@ const ASSET_ID = "999";
 
 type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate" | "morePosts"; changed: boolean; login: boolean };
 const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
-const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false };
+const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false };
+/** (R1) Trend pages the fake platforms served (path and time): pacing and limits are checked on these. */
+const trendHits: { path: string; at: number }[] = [];
 /** What the fake Business Suite composer published (the fake public Page shows these). */
 type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number; isFile?: boolean }[] };
 const fbPosts: FbPost[] = [];
@@ -52,12 +54,15 @@ async function fixture(route: Route) {
       file = scenario.biz.login ? "facebook/login.html" : "facebook/composer.html";
     } else if (url.pathname === "/latest/posts/published_posts") file = "facebook/published.html";
   } else if (host === "www.facebook.com") {
-    if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
+    if (url.pathname === "/rivalpage" || url.pathname === "/rivalpage/") file = "trends/fb-page.html";
+    else if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
     else if (/^\/\d+\/posts\//.test(url.pathname)) file = "facebook/post.html";
     else if (url.pathname === "/photo/") file = "facebook/photo.html";
     else if (url.pathname === "/profile.php" || /^\/\d+\/?$/.test(url.pathname)) file = "facebook/page.html";
   } else if (host === "www.instagram.com") {
     if (url.pathname === "/__state") file = "blank";
+    else if (/^\/explore\/(tags\/[\w]+\/)?$/.test(url.pathname) || url.pathname === "/rivalbakery/") file = "trends/ig-grid.html";
+    else if (/^\/(p|reel)\/TR[\w-]+\/?$/.test(url.pathname)) file = "trends/ig-post.html";
     else if (url.pathname === "/") file = `instagram/${scenario.igHome}.html`;
     else if (/^\/(p|reel)\/[\w-]+\/?$/.test(url.pathname)) file = "instagram/post.html";
     else if (/^\/[\w.]+\/?$/.test(url.pathname)) file = "instagram/profile.html";
@@ -66,9 +71,12 @@ async function fixture(route: Route) {
     outside.push(url.href);
     return route.abort();
   }
+  if (file.startsWith("trends/")) trendHits.push({ path: url.pathname, at: Date.now() });
   let body = file === "blank" ? "<!doctype html><html lang=en><body>state</body></html>" : await readFile(join(FIX, file), "utf8");
   const cfg = { page: "Bee Bakery", ig: "beebakery", other: "Hive Coffee", ...scenario.biz };
   body = body
+    .replaceAll("{{TITLE}}", url.pathname.split("/").filter(Boolean).join(" "))
+    .replaceAll("{{STOP}}", scenario.trendStop ? `<div role="dialog"><h2>Help us confirm it's you</h2><p>We noticed unusual activity.</p></div>` : "")
     .replaceAll("{{HANDLE}}", scenario.igHandle)
     .replaceAll("{{CFG}}", JSON.stringify(cfg))
     .replaceAll("{{PHOTO_ONLY}}", JSON.stringify(scenario.fbPhotoOnly))
@@ -150,7 +158,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.17");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.18");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -161,7 +169,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.17", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.18", browser: "chrome" } });
   await popup.close();
 });
 
@@ -407,6 +415,96 @@ test("Facebook: a photo post the feed shows only as a photo is found on its phot
     expect(result(await server.run({ jobId: jid(), key: "m-photo", body: { kind: "readMetrics", platform: "facebook", account: fbAccount, postId: "p", url: String(data.url) } }))).toEqual({});
   } finally {
     scenario.fbPhotoOnly = false;
+  }
+});
+
+/* ---------- (R1) trend reads: read only, human pace, limits, stops, nothing about other people ---------- */
+
+const trendJob = (key: string, platform: "instagram" | "facebook", target: { kind: "hashtag" | "explore" | "competitor"; value: string }, extra: Record<string, unknown> = {}) => ({
+  jobId: jid(),
+  key,
+  body: { kind: "readTrends" as const, platform, target, maxPages: 4, pauseMs: { min: 2_000, max: 2_400 }, dailyPages: 30, ...extra },
+});
+const PEOPLE = ["commenter_jane", "commenter_bob", "SECRET COMMENT", "PRIVATE-ISH", "friend_anna", "Jane Commenter", "SECRET FB COMMENT", "PRIVATE FB REPLY", "Someone Else", "99 likes"];
+
+test("(R1) Instagram: a hashtag's top posts are read page by page with human pauses; only counts and short public text come back", async () => {
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+  const from = trendHits.length;
+  const job = trendJob("t-ig-1", "instagram", { kind: "hashtag", value: "sourdough" });
+  const data = result(await server.run(job)) as { items: Record<string, unknown>[]; pages: number };
+  const hits = trendHits.slice(from);
+  // the grid, then 3 posts (maxPages 4), duplicates and non-post links skipped
+  expect(hits.map((h) => h.path)).toEqual(["/explore/tags/sourdough/", "/p/TRPOST1/", "/reel/TRREEL2/", "/p/TRPOST3/"]);
+  expect(data.pages).toBe(4);
+  // a random pause before every page after the first (job's 2–2.4 s, a quarter in the dev test pace)
+  for (let i = 1; i < hits.length; i++) expect(hits[i].at - hits[i - 1].at).toBeGreaterThanOrEqual(450);
+  expect(data.items).toHaveLength(3);
+  expect(data.items[0]).toEqual({ url: "https://www.instagram.com/p/TRPOST1/", format: "image", likes: 2345, comments: 67, snippet: "Fresh sourdough every morning! Ask @… We bake at 6. #Sourdough #bakery #BreadLovers", hashtags: ["sourdough", "bakery", "breadlovers"], postedAt: "2026-12-20T09:00:00.000Z" });
+  expect(data.items[1]).toMatchObject({ url: "https://www.instagram.com/reel/TRREEL2/", format: "reel", views: 45600, sound: "Original audio" });
+  expect(data.items[2]).toMatchObject({ url: "https://www.instagram.com/p/TRPOST3/", format: "carousel" });
+  // never about other people: no commenter names, no comment text, no per-comment counts, no mentions
+  const sent = JSON.stringify(data);
+  for (const p of PEOPLE) expect(sent).not.toContain(p);
+  expect(sent).not.toContain("rival_baker");
+  // the pages it opened were counted for today's limit in this browser
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => (r["cb.trendPages"] as { byPlatform: Record<string, number> }).byPlatform.instagram))).toBe(4);
+});
+
+test("(R1) Instagram: Explore and a competitor's profile; Facebook: a competitor's Page with its comment threads cut away", async () => {
+  const explore = result(await server.run(trendJob("t-ig-2", "instagram", { kind: "explore", value: "explore" }, { maxPages: 2 }))) as { items: unknown[]; pages: number };
+  expect(explore).toMatchObject({ pages: 2 });
+  expect(explore.items).toHaveLength(1);
+  const rival = result(await server.run(trendJob("t-ig-3", "instagram", { kind: "competitor", value: "rivalbakery" }, { maxPages: 1 }))) as { items: unknown[]; pages: number };
+  // maxPages 1: the grid only, no post opened
+  expect(rival).toEqual({ items: [], pages: 1 });
+  const fb = result(await server.run(trendJob("t-fb-1", "facebook", { kind: "competitor", value: "rivalpage" }))) as { items: Record<string, unknown>[]; pages: number };
+  expect(fb.pages).toBe(1);
+  expect(fb.items).toEqual([
+    { url: "https://www.facebook.com/rivalpage/posts/pfbid0AAA111", format: "image", likes: 1200, comments: 34, snippet: expect.stringMatching(/^Our new croissant is here 🥐 Thanks @… Person for the idea! #croissant #bakery$/), hashtags: ["croissant", "bakery"] },
+    { url: "https://www.facebook.com/rivalpage/videos/123456789/", format: "video", likes: 310, comments: 8, views: 12000, snippet: "Watch how we fold the dough. Weekend special!", hashtags: [] },
+  ]);
+  const sent = JSON.stringify([explore, rival, fb]);
+  for (const p of PEOPLE) expect(sent).not.toContain(p);
+});
+
+test("(R1) the daily trend page limit stops a read before any page opens; the job's pages are cut to what is left", async () => {
+  await sw.evaluate(async () => {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    await chrome.storage.local.set({ "cb.trendPages": { day, byPlatform: { instagram: 8 } } });
+  });
+  let from = trendHits.length;
+  expect(error(await server.run(trendJob("t-cap-1", "instagram", { kind: "hashtag", value: "bakery" }, { dailyPages: 8 })))).toMatchObject({ code: "daily_cap", stage: "before_submit" });
+  expect(trendHits.length).toBe(from);
+  // 2 pages left of 10: the grid and one post only
+  from = trendHits.length;
+  const data = result(await server.run(trendJob("t-cap-2", "instagram", { kind: "hashtag", value: "bakery" }, { dailyPages: 10 }))) as { pages: number };
+  expect(data.pages).toBe(2);
+  expect(trendHits.length - from).toBe(2);
+  await sw.evaluate(() => chrome.storage.local.remove("cb.trendPages"));
+});
+
+test("(R1) a checkpoint stops the read at once and holds in this browser until ContentBee says the owner resumed", async () => {
+  scenario.trendStop = true;
+  try {
+    let from = trendHits.length;
+    const stop = error(await server.run(trendJob("t-stop-1", "instagram", { kind: "hashtag", value: "cakes" })));
+    expect(stop).toMatchObject({ code: "checkpoint", stage: "before_submit" });
+    expect(stop.message).toContain("Resume");
+    // only the page that showed the check was opened
+    expect(trendHits.slice(from).map((h) => h.path)).toEqual(["/explore/tags/cakes/"]);
+    scenario.trendStop = false;
+    // the stop holds: no page opens, even though the platform looks fine again
+    from = trendHits.length;
+    expect(error(await server.run(trendJob("t-stop-2", "instagram", { kind: "hashtag", value: "cakes" })))).toMatchObject({ code: "checkpoint" });
+    expect(trendHits.length).toBe(from);
+    // an older Resume doesn't lift it; one after the stop does
+    expect(error(await server.run(trendJob("t-stop-3", "instagram", { kind: "hashtag", value: "cakes" }, { resumedAt: "2020-01-01T00:00:00.000Z" })))).toMatchObject({ code: "checkpoint" });
+    expect(result(await server.run(trendJob("t-stop-4", "instagram", { kind: "hashtag", value: "cakes" }, { maxPages: 1, resumedAt: new Date().toISOString() })))).toEqual({ items: [], pages: 1 });
+    // a stop on Instagram never stops Facebook
+    expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendStop").then((r) => r["cb.trendStop"] ?? {}))).toEqual({});
+  } finally {
+    scenario.trendStop = false;
   }
 });
 

@@ -27,6 +27,7 @@ import { b9Handlers } from "./routes/b9";
 import { b10Handlers } from "./routes/b10";
 import { a1Handlers } from "./routes/a1";
 import { x1Handlers } from "./routes/x1";
+import { r1Handlers } from "./routes/r1";
 import { BrowserGateway } from "./browser/gateway";
 import { extensionRoutes } from "./browser/routes";
 import { eventRoutes } from "./routes/events";
@@ -148,7 +149,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
   await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
   const live = core.videoMaker ? routes : routes.filter((r) => r.area !== "video");
   if (!core.videoMaker) for (const r of routes) if (r.area === "video") delete handlers[r.id];

@@ -2,6 +2,8 @@
 import type { DriverCtx, StepResult } from "./common";
 import { accounts as fbAccounts, DRIVER_VERSION as FB_ACCOUNTS } from "./facebook/accounts";
 import { metrics as fbMetrics, DRIVER_VERSION as FB_METRICS } from "./facebook/metrics";
+import { page as fbTrendsPage, DRIVER_VERSION as FB_TRENDS } from "./facebook/trends";
+import { grid as igTrendsGrid, post as igTrendsPost, DRIVER_VERSION as IG_TRENDS } from "./instagram/trends";
 import { locate as fbLocate, photo as fbPhoto, publish as fbPublish, DRIVER_VERSION as FB_PUBLISH } from "./facebook/publish";
 import { accounts as igAccounts, DRIVER_VERSION as IG_ACCOUNTS } from "./instagram/accounts";
 import { metrics as igMetrics, DRIVER_VERSION as IG_METRICS } from "./instagram/metrics";
@@ -11,8 +13,8 @@ import { latest as igLatest, publish as igPublish, verify as igVerify, DRIVER_VE
 type Action = (body: any, ctx: DriverCtx, data: any) => Promise<StepResult>;
 
 export const ACTIONS: Record<string, Record<string, Action>> = {
-  facebook: { publish: fbPublish, locate: fbLocate, photo: fbPhoto, metrics: fbMetrics, accounts: fbAccounts },
-  instagram: { publish: igPublish, latest: igLatest, verify: igVerify, metrics: igMetrics, accounts: igAccounts },
+  facebook: { publish: fbPublish, locate: fbLocate, photo: fbPhoto, metrics: fbMetrics, accounts: fbAccounts, trendsPage: fbTrendsPage },
+  instagram: { publish: igPublish, latest: igLatest, verify: igVerify, metrics: igMetrics, accounts: igAccounts, trendsGrid: igTrendsGrid, trendsPost: igTrendsPost },
 };
 
-export const DRIVER_VERSIONS = [FB_PUBLISH, FB_METRICS, FB_ACCOUNTS, IG_PUBLISH, IG_METRICS, IG_ACCOUNTS];
+export const DRIVER_VERSIONS = [FB_PUBLISH, FB_METRICS, FB_ACCOUNTS, FB_TRENDS, IG_PUBLISH, IG_METRICS, IG_ACCOUNTS, IG_TRENDS];

@@ -236,14 +236,16 @@ export async function pausedAmong(s: SystemTx, workspaceIds: string[]): Promise<
   return new Set(rows.map((r) => r.id));
 }
 
-/** Jobs waiting for a browser in these workspaces that this device may take (not for another device), oldest first. */
+/** Jobs waiting for a browser in these workspaces that this device may take (not for another device), oldest first,
+ *  trend reads last. */
 export function pendingFor(s: SystemTx, workspaceIds: string[], deviceId: string, now: Date, limit = 20): Promise<JobRow[]> {
   if (!workspaceIds.length) return Promise.resolve([]);
   return s.tx
     .select()
     .from(browserJobs)
     .where(and(inArray(browserJobs.workspaceId, workspaceIds), eq(browserJobs.state, "pending"), gt(browserJobs.expiresAt, now), or(isNull(browserJobs.deviceId), eq(browserJobs.deviceId, deviceId))))
-    .orderBy(asc(browserJobs.createdAt))
+    // (R1) trend reads come after everything else: publishing (and its checks, metrics, scans) has priority
+    .orderBy(sql`(${browserJobs.kind} = 'readTrends')`, asc(browserJobs.createdAt))
     .limit(limit);
 }
 
@@ -279,8 +281,8 @@ export async function setStep(s: SystemTx, id: string, deviceId: string, step: s
 }
 
 /** A device's socket closed: what it still held. A publish may have gone out, so it ends as `timeout` after the post
- *  button (the engine then looks for the post before trying again); anything else goes back to pending for another
- *  browser. */
+ *  button (the engine then looks for the post before trying again); a trend read ends (R1); anything else goes back to
+ *  pending for another browser. */
 export async function releaseDevice(s: SystemTx, deviceId: string, now: Date): Promise<number> {
   const held = await s.tx.select({ id: browserJobs.id, kind: browserJobs.kind }).from(browserJobs).where(and(eq(browserJobs.deviceId, deviceId), eq(browserJobs.state, "sent")));
   for (const j of held) {
@@ -288,6 +290,12 @@ export async function releaseDevice(s: SystemTx, deviceId: string, now: Date): P
       await s.tx
         .update(browserJobs)
         .set({ state: "failed", errorCode: "timeout", errorStage: "after_submit", errorMessage: "The browser closed while it was posting.", finishedAt: now })
+        .where(and(eq(browserJobs.id, j.id), eq(browserJobs.state, "sent")));
+    else if (j.kind === "readTrends")
+      // (R1) a trend read never moves on to another browser at once (human pace): it ends, the planner reads later
+      await s.tx
+        .update(browserJobs)
+        .set({ state: "failed", errorCode: "cancelled", errorStage: "before_submit", errorMessage: "The browser closed while it was reading.", finishedAt: now })
         .where(and(eq(browserJobs.id, j.id), eq(browserJobs.state, "sent")));
     else await s.tx.update(browserJobs).set({ state: "pending", deviceId: null, sentAt: null }).where(and(eq(browserJobs.id, j.id), eq(browserJobs.state, "sent")));
   }
@@ -300,6 +308,17 @@ export async function expireJobs(s: SystemTx, now: Date): Promise<number> {
     .update(browserJobs)
     .set({ state: "expired", finishedAt: now })
     .where(and(eq(browserJobs.state, "pending"), lt(browserJobs.expiresAt, now)))
+    .returning({ id: browserJobs.id });
+  return rows.length;
+}
+
+/** (R1) Trend reads a browser took long ago and never answered end as a timeout (nothing waits on them, so without
+ *  this the planner would wait for ever). */
+export async function timeoutTrendReads(s: SystemTx, sentBefore: Date, now: Date): Promise<number> {
+  const rows = await s.tx
+    .update(browserJobs)
+    .set({ state: "failed", errorCode: "timeout", errorStage: "before_submit", errorMessage: "The browser didn't finish reading in time.", finishedAt: now })
+    .where(and(eq(browserJobs.kind, "readTrends"), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
     .returning({ id: browserJobs.id });
   return rows.length;
 }

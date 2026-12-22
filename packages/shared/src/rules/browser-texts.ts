@@ -129,8 +129,9 @@ const en: BrowserTexts = {
   privacy: [
     "What it does: the ContentBee extension posts the posts you approved in ContentBee to your Facebook Page and Instagram account from your own browser, and reads the public numbers of those posts (views or reach, likes, comments, shares where the page shows them).",
     "What it reads: only the Facebook and Instagram pages it opens itself for a ContentBee job, and the list of Pages and accounts you can post to.",
-    "What it sends to ContentBee: the link and id of each post it made, the numbers it read, the names, ids and pictures of your Pages and accounts, the extension's version and your browser's name, and short error messages.",
-    "What it never sends: your passwords, cookies, messages, other people's data, screenshots or the content of any page.",
+    "Trend reading (only if you turn it on): a few times a day, slowly, it opens the public hashtag pages, Explore and competitors you picked in a background window, scrolls them and reads the top posts' visible numbers and a short part of their public caption. It never clicks, types, likes, follows or comments there, and it stops at once if the platform shows a check, a warning or a login page.",
+    "What it sends to ContentBee: the link and id of each post it made, the numbers it read, the names, ids and pictures of your Pages and accounts, for trend reading each top post's link, format, numbers, a caption snippet of at most 150 characters without @mentions, its hashtags and sound name, the extension's version and your browser's name, and short error messages.",
+    "What it never sends: your passwords, cookies, messages, other people's data (never who liked or commented), screenshots or the content of any page.",
     "Where it goes: only to ContentBee's own server, over an encrypted connection. We don't sell or share it.",
     "How to stop: press “Disconnect this browser” in ContentBee (Settings → Accounts) or in the extension, then remove the extension from your browser.",
   ],

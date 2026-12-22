@@ -19,5 +19,6 @@ export * as publishingRepo from "./publishing";
 export * as researchRepo from "./research";
 export * as systemRepo from "./system";
 export * as telegramRepo from "./telegram";
+export * as trendsRepo from "./trends";
 export * as usersRepo from "./users";
 export * as workspacesRepo from "./workspaces";

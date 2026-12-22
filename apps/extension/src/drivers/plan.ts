@@ -12,6 +12,7 @@ const IG_HOME = "https://www.instagram.com/";
 
 export function firstStep(body: Exclude<JobBody, { kind: "ping" | "listAccounts" }>): Step {
   if (body.kind === "readMetrics") return { platform: body.platform, url: body.url, action: "metrics" };
+  if (body.kind === "readTrends") return trendStep(body);
   if (body.platform === "facebook") {
     // "check" looks at the public Page; a post goes through the Business Suite composer, which needs the Page's asset
     // id (without it the driver stops at once on the Pages list and asks to look for the Pages again).
@@ -20,6 +21,14 @@ export function firstStep(body: Exclude<JobBody, { kind: "ping" | "listAccounts"
   }
   if (body.mode === "check") return { platform: "instagram", url: `https://www.instagram.com/${encodeURIComponent((body.account.handle || body.account.id).replace(/^@/, ""))}/`, action: "latest", data: { mode: "check" } };
   return { platform: "instagram", url: IG_HOME, action: "publish" };
+}
+
+/** (R1) A trend read's first page: Instagram's hashtag page, Explore or a profile (then its posts); a Facebook Page. */
+export function trendStep(body: Extract<JobBody, { kind: "readTrends" }>): Step {
+  const v = encodeURIComponent(body.target.value.replace(/^[@#]/, ""));
+  if (body.platform === "facebook") return { platform: "facebook", url: `https://www.facebook.com/${v}`, action: "trendsPage" };
+  const url = body.target.kind === "hashtag" ? `${IG_HOME}explore/tags/${v}/` : body.target.kind === "explore" ? `${IG_HOME}explore/` : `${IG_HOME}${v}/`;
+  return { platform: "instagram", url, action: "trendsGrid" };
 }
 
 export function accountsStep(platform: BrowserPlatform): Step {

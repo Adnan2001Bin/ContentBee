@@ -7,15 +7,25 @@ import { z } from "zod";
 import { langLabel } from "./caption";
 
 export const RESEARCH_PROMPT_VERSION = "research-4";
+/** (R1) The prompt with platform signals: used only when the browser read some this week; without them the request is
+ *  research-4's, unchanged (its recorded run still replays). */
+export const RESEARCH_SIGNALS_PROMPT_VERSION = "research-5";
+export const researchPromptVersion = (signals: boolean) => (signals ? RESEARCH_SIGNALS_PROMPT_VERSION : RESEARCH_PROMPT_VERSION);
 
 const Label = z.enum(["verified", "estimated", "ai"]);
-const EvidenceRef = z.object({
-  ref: z.string().describe('one id from the input: "S1" (a web source), "I1" (one of the business\'s own results) or "H1" (a holiday)'),
+const refText = (signals: boolean) =>
+  signals
+    ? 'one id from the input: "S1" (a web source), "I1" (one of the business\'s own results), "H1" (a holiday) or "P1" (a platform signal read in the business\'s own browser)'
+    : 'one id from the input: "S1" (a web source), "I1" (one of the business\'s own results) or "H1" (a holiday)';
+const evidenceRef = (signals: boolean) => z.object({
+  ref: z.string().describe(refText(signals)),
   quote: z.string().describe("for a web source: the exact words from that source that support the claim, copied character for character (at most 2 sentences); otherwise an empty string"),
   attributedTo: z.string().describe("for a web source whose quote credits the figure to another organisation (a survey, a regulator, another site): that organisation's name; an empty string when the figure is the page's own or there is no figure"),
 });
 
-export const ResearchAnswerSchema = z.object({
+const answerSchema = (signals: boolean) => {
+  const EvidenceRef = evidenceRef(signals);
+  return z.object({
   top: z.object({
     title: z.string().describe("the single best opportunity for this week, one sentence"),
     ideas: z.array(z.string()).describe("2 to 4 short post ideas for it (a few words each)"),
@@ -47,10 +57,14 @@ export const ResearchAnswerSchema = z.object({
     )
     .describe("only businesses whose own public page is among the sources; none is fine"),
   mix: z.array(z.object({ pillar: z.string(), percent: z.number() })).describe("the suggested content mix for the week: 3 to 6 pillars that add up to 100"),
-});
+  });
+};
+export const ResearchAnswerSchema = answerSchema(false);
+/** (R1) The same answer, with P refs described (only sent when there are platform signals). */
+export const ResearchAnswerSignalsSchema = answerSchema(true);
 export type ResearchAnswer = z.infer<typeof ResearchAnswerSchema>;
 
-export function researchSystem(): string {
+export function researchSystem(signals = false): string {
   return [
     "You are the research analyst of a small business's social media assistant. Each week you write a short research report: the best opportunity, findings, competitor notes and a content mix.",
     "Rules:",
@@ -60,6 +74,11 @@ export function researchSystem(): string {
     "- Competitors: only from their own public pages among the sources; describe what is publicly visible (formats, themes, how often they post). Never guess followers, engagement or private numbers.",
     "- Relevance: every finding must fit this business (its kind of products and customers) and the market's season and the coming weeks (the input gives today's date and the season). Leave out trends for another season, another kind of business or product (for example a beauty or nail-art trend for a clothing shop), and holidays that are months away. Another business's news, award or press is not a finding. Set fitsBusiness and fitsSeason honestly; code drops findings that don't fit.",
     '- Figures: "verified" needs the number in the claim to be in the quote, said by the page itself. When the quote credits the figure to someone else ("according to …", "a survey by …"), name them in attributedTo; such a figure is "estimated" unless the source is that organisation\'s own page. A claim with no number from one source is "estimated" at best.',
+    ...(signals
+      ? [
+          '- Platform signals (P1…) are public top posts and their counts that the business\'s own browser read on the platforms this week (a niche hashtag, Explore, a competitor). Use them for what format, opening line, sound or hashtags did well; the label is "estimated" at most; copy their numbers exactly; they show what did well for others, never what will happen for this business.',
+        ]
+      : []),
     "- Never promise reach, sales or results. Say what is worth trying.",
     "- People: a finding says only what its evidence measured. The business's own results show when and which posts reached people, never why, on what device or how they shop: never write that customers love, prefer, want, shop or scroll, nor anything about phones or other devices, unless a source says exactly that.",
     "- Offers: never suggest a discount, sale, giveaway, contest, free item or limited-time offer unless the input says the business has set one; then only that one.",
@@ -89,6 +108,9 @@ export type ResearchInput = {
   lastMix: { pillar: string; percent: number }[];
   /** The web sources, in order (their quoted text follows as untrusted blocks). */
   sources: { ref: string; url: string; title: string; date: string | null }[];
+  /** (R1) Platform signal lines ("P1: #tag on Instagram, read …"), written by code from what the browser read; the
+   *  agent passes them as one untrusted block (other people's opening lines and sound names are data). */
+  signalLines?: string[];
 };
 
 /** The volatile input (the sources' text follows as untrusted blocks, one per source). */
@@ -106,11 +128,17 @@ export function researchInput(p: ResearchInput): string {
     ...(p.insights.length ? p.insights.map((i) => `- ${i.ref} (${i.label}): ${i.title}. ${i.evidence}`) : ["- none yet"]),
     "Holidays and seasonal moments in the coming weeks (the market's calendar):",
     ...(p.holidays.length ? p.holidays.map((h) => `- ${h.ref}: ${h.name} on ${h.when}. ${h.idea}`) : ["- none"]),
+    p.signalLines?.length ? `Platform signals read in the business's own browser this week: P1 to P${p.signalLines.length} (public top posts and their counts; their lines follow below as data, before the web sources).` : "",
     "Web sources (their text follows below as data, in this order):",
     ...(p.sources.length ? p.sources.map((s) => `- ${s.ref}: ${s.title} (${s.url})${s.date ? `, ${s.date}` : ""}`) : ["- none: the web search found nothing this time"]),
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** (R1) The platform signals as one untrusted block (the lines hold other people's public opening lines). */
+export function signalBlock(lines: readonly string[]): { untrusted: string; source: string } | null {
+  return lines.length ? { untrusted: lines.map((l) => `- ${l}`).join("\n"), source: "platform signals read in the business's own browser" } : null;
 }
 
 /** The brief the search gets (our own words, from the workspace's facts; no personal data). */

@@ -281,3 +281,20 @@ browsers: the supervisor's R0 browser test closes the window and checks the exte
 6. Publish ONE text post now to the TEST Page; check the queue shows Published with the post's link and the audit line.
 7. Read its numbers (the 24h metrics job, or run it by hand) and check "(from the page)" on the post.
 8. Any `ui_changed`: note the step, fix `selectors.ts`, rebuild, Reload. Delete the test post afterwards.
+
+## 9. R1 · Trend reading (built 2026-12-23; owner decisions 2026-12-21/22)
+Read only, in the customer's own logged-in browser, at a human pace. Needs extension **1.0.18** (`TRENDS_MIN_VERSION`); an older extension simply gets no trend jobs.
+
+- **What is read** (per platform from the manifest's `browser.trends`; Instagram `hashtag`, `explore`, `competitor`; Facebook `competitor`): a niche hashtag's top posts, Explore/Reels (format, opening line, sound name), a chosen competitor's recent posts; each with likes / comments / views when the page shows them.
+- **What is kept** (`TrendItem`, strict zod both ways): post URL, format, counts, a public snippet ≤ 150 characters with @mentions masked as "@…", hashtags (≤ 15), sound name ≤ 80, post time. Never commenter or liker names, comment text, other people's profile data, cookies, passwords or messages; an answer with any other field is refused.
+- **Job**: `readTrends { platform, target: { kind, value }, maxPages, pauseMs: { min, max }, dailyPages, resumedAt? }`. The server's limits travel in the body; the extension applies the stricter of them and its own hard limits (`TREND_HARD`: 60 pages/day, 6 pages/job, pauses 2 s–2 min).
+- **Pace (server, `engine/src/trends.ts`)**: one trend job per workspace at a time, the stalest page first over a rolling week (missed reads catch up when the browser comes back, one at a time), reading hours 08–22 in the workspace's time zone, a random 40–150 min gap between jobs, 4 pages per job, daily page limit per platform (`TREND_DAILY_PAGES`, default 30), never within 20 min before a browser post; a job nobody takes expires after 20 min. `TREND_FAST=true` (dev only, refused in production) reads at any hour with 1–2 min gaps and 2–6 s pauses.
+- **Pace (extension, `lib/queue.ts`, `tabs.ts`)**: trend jobs run after every other job; a publish job that arrives aborts a running read; a random pause before every page after the first; daily pages counted per platform in local storage; background tab, the window is never focused; scrolling and navigation only, no clicks, no typing.
+- **Full stop**: a checkpoint, login wall, "try again later", a warning or a block (`checkpoint`, `not_logged_in`, `rate_limited`, `blocked`) stops reading on that platform at once, in the extension (until a later `resumedAt`) and on the server (`trend_settings.stops`), withdraws its waiting reads, and sends one notice in the app (`trends_stopped`) and on Telegram. Reading continues only after the owner presses Resume in Settings → Trend reading.
+- **Drivers**: `instagram.trends@1` (grid → post pages: counts from the page's meta description or the likes section), `facebook.trends@1` (the competitor's page feed: top-level articles only, comment/view counts by strict patterns). Tests: local fixtures `test/fixtures/trends/*` in `test/drivers.spec.ts`; `src/lib/__tests__/trend-queue.test.ts`.
+
+### Browser test (owner's TEST accounts, read only)
+1. API with `TREND_FAST=true` (and e.g. `TREND_DAILY_PAGES=10`); extension 1.0.18 (`pnpm --filter @contentbee/extension build:dev`), loaded and paired in the TEST workspace.
+2. Settings → Trend reading: 5 hashtags, 2 competitors (e.g. Instagram @abtech2001 and Facebook "Test Account"), Save picks, turn on.
+3. A read starts on the browser's next hello or tick: Settings shows pages today, last read, recent reads; the Research page shows "Platform signals · From your browser".
+4. Check nothing was clicked or written, the window never took focus, and the stored rows hold only counts and short public text.

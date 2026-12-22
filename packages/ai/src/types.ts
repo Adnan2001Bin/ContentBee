@@ -23,7 +23,9 @@ export type AiTask =
   | "learn.lessons"
   /** (A7.5) The product's material and finish read from its photo (ProductAnalysisProvider "vision"): only what code
    *  can't measure, with visual evidence; everything measurable is code's. */
-  | "image.analyze";
+  | "image.analyze"
+  /** (R1) Suggested niche hashtags and competitors for trend reading (the owner confirms). */
+  | "trends.suggest";
 
 /** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
 export type ModelRole = "writer" | "fast";

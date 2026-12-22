@@ -22,6 +22,7 @@ import { addSignal, analyticsExtraApi } from "./analytics";
 import { parseRejectReason } from "@contentbee/shared/rules/learning";
 import { aiApi } from "./ai";
 import { browserApi } from "./browser";
+import { trendsApi } from "./trends";
 import { mediaApi } from "./media";
 import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
@@ -89,6 +90,8 @@ export const mockApi = {
   clients: clientsExtraApi,
   /** (X1) The browser route (Settings → Accounts): the demo's fake extension. */
   browser: browserApi,
+  /** (R1) Trend reading (Settings → Trend reading): picks, on/off, stops and Resume. */
+  trends: trendsApi,
   session: sessionApi,
   settings: settingsApi,
 
@@ -437,6 +440,7 @@ const NEEDS: Record<string, Action> = {
   "settings.saveWorkspace": "manage", "settings.setCountry": "manage", "settings.exportAll": "manage", "settings.disconnectAll": "manage", "settings.deleteWorkspace": "manage",
   "clients.create": "manage",
   "browser.setRoute": "manage", "browser.pairCode": "manage", "browser.disconnect": "manage", "browser.pause": "manage", "browser.scan": "manage", "browser.link": "manage",
+  "trends.save": "manage", "trends.resume": "manage", "trends.suggest": "manage",
   "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",
   "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
   "media.upload": "edit", "media.remove": "edit",

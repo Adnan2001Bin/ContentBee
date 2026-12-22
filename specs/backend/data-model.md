@@ -167,3 +167,8 @@ At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are
 - `browser_device_links` (RLS): workspace ↔ device with the pairing member; one live link per workspace and device.
 - `browser_pair_codes` (RLS): `code_hash` (PK), member, `expires_at`, `used_at`.
 - `browser_jobs` (RLS): kind (`publish` | `readMetrics` | `listAccounts` | `ping`), key (unique per workspace + kind), platform, social account, device (pinned or taken), body (the protocol job body), state (`pending` → `sent` → `done` | `failed` | `expired`), result, error code / message / stage, step, `expires_at`, `sent_at`, `finished_at`.
+
+## R1 · Trend reading tables (migration 0022, 2026-12-23)
+- `trend_settings` (RLS, one row per workspace): `on`, `picks` (jsonb: hashtags, competitors `{ platform, handle }`), `next_at` (the planner's next read, after a random gap), `stops` (jsonb per platform: code, at, message), `resumed` (jsonb per platform: when the owner resumed; sent to the extension as `resumedAt`).
+- `trend_signals` (RLS): job id, platform, kind (`hashtag` | `explore` | `competitor`), target, post url, format, likes / comments / views (nullable), snippet (≤ 150, mentions masked), hook, hashtags, sound, posted_at, read_at. Kept 35 days. Never people's names, comment text or profile data.
+- `browser_jobs.kind` adds `readTrends`; its result holds only the cleaned items. Pages read today are counted from today's `readTrends` jobs: a finished job's `pages`, a sent or failed-after-sending job's `maxPages` (counted as used).

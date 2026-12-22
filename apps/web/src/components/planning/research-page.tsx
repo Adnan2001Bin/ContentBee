@@ -2,7 +2,7 @@
 /* Research (wireframe 07): top opportunity with idea chips, this week's findings with Why? and Use in plan, Run again.
    (A4) Run again starts the research agent as a job right away while the steps play; the Why? drawer lists the
    sources code could read back (link, title, date, quote) and what the label is based on; a simple-version report
-   says why the AI didn't write it. */
+   says why the AI didn't write it. (R1) Platform signals: what the business's own browser read on the platforms. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CalendarPlus, Check, CircleHelp, CloudOff, Link2, Megaphone, Plus, RefreshCw, RotateCw, Telescope, TrendingUp } from "lucide-react";
 import { cn } from "cn";
@@ -23,6 +23,8 @@ import { qk, useCampaigns, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { useMediaQuery } from "@/lib/use-media";
 import { howSure, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
 import type { ResearchCheck, ResearchReport, ResearchSource } from "@contentbee/shared/types";
+import { formatWord, trendTexts } from "@contentbee/shared/rules/trends";
+import { PlatformIcon } from "@/components/platform/platform-icon";
 
 /** (A4 fix) What code saw when it opened a web source itself. */
 const CHECKED: Record<ResearchCheck, string> = {
@@ -279,11 +281,54 @@ export function ResearchPage() {
               </ul>
             </section>
           )}
+          <PlatformSignals report={r} fmt={fmt} />
         </div>
       )}
 
       <WhySheet id={why} report={r} mult={mult} fmtDate={(d) => (fmt ? fmt.date(d.slice(0, 10), { day: "numeric", month: "short", year: "numeric" }) : d)} eventCampaignName={eventCampaign ? `${eventCampaign.name}` : null} onClose={() => setWhy(null)} onUse={(id) => toggleFinding.mutate(id)} />
     </div>
+  );
+}
+
+/** (R1) What the business's own browser read on the platforms this week: public top posts and their counts per page,
+ *  with the date of the read. Estimates, never a promise of reach. */
+function PlatformSignals({ report, fmt }: { report: ResearchReport; fmt: ReturnType<typeof useRegionFmt> }) {
+  const t = trendTexts();
+  const list = report.signals ?? [];
+  if (!fmt) return null;
+  return (
+    <section className="mt-6 rounded-xl border border-line bg-surface p-5 shadow-sm md:p-6" aria-labelledby="signals-h">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 id="signals-h" className="type-section-title">{t.signalsTitle}</h2>
+        <ResearchLabel kind="estimated" />
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{t.signalsSub}</p>
+      {list.length ? (
+        <ul className="flex flex-col" aria-label={t.signalsTitle}>
+          {list.map((g) => (
+            <li key={`${g.platform}:${g.kind}:${g.target}`} className="flex flex-col gap-0.5 border-b border-line py-3 text-sm last:border-0">
+              <span className="flex flex-wrap items-center gap-2">
+                <PlatformIcon id={g.platform} />
+                {g.url ? <a href={g.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold text-brand-text hover:underline">{g.title}</a> : <b>{g.title}</b>}
+                <Badge tone="neutral">{t.fromBrowser}</Badge>
+                <span className="text-xs text-muted-foreground">{fmt.date(g.readAt, { day: "numeric", month: "short" })}</span>
+              </span>
+              <span className="text-muted-foreground">
+                {[
+                  `${g.posts} top ${g.posts === 1 ? "post" : "posts"}: ${g.formats.map((f) => `${f.count} ${formatWord(f.format, f.count)}`).join(", ")}`,
+                  g.medianLikes !== null ? `typically ${fmt.compact(g.medianLikes)} likes` : "",
+                  g.medianViews !== null ? `${fmt.compact(g.medianViews)} views` : "",
+                ].filter(Boolean).join(" · ")}
+              </span>
+              {g.hooks.length > 0 && <span className="text-xs text-muted-foreground">Opening lines: {g.hooks.map((h) => `“${h}”`).join(" · ")}</span>}
+              {g.sounds.length > 0 && <span className="text-xs text-muted-foreground">Sounds: {g.sounds.join(" · ")}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t.noSignals} <Link href="/app/settings?tab=trends" className="text-brand-text underline">{trendTexts().title}</Link></p>
+      )}
+    </section>
   );
 }
 

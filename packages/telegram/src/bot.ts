@@ -6,6 +6,7 @@
 import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
+import { stopNoticeText, trendTexts } from "@contentbee/shared/rules/trends";
 import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
@@ -314,6 +315,12 @@ export class Bot implements Notifier {
         const list = (xs: string[]) => new Intl.ListFormat(p.fmt.region.locale || "en", { type: "conjunction" }).format(xs);
         const text = `⏰ ${reminderText({ code: n.code, platforms: n.platforms, account: n.account, time: p.fmt.time(instantToWallTime(post.scheduledAt, p.tz)), lang: p.defaultLanguage, list })}`;
         for (const c of await this.chatsFor(s, "publish_failed")) res.push(await this.say(p, c, { text, linkPostId: post.id, link: { href: "/app/accounts", label: browserTexts(p.defaultLanguage).devicesTitle } }));
+      }
+      if (n.kind === "trends_stopped") {
+        // (R1) trend reading stopped on a platform (checkpoint, warning, login page, block): one notice per stop, to
+        // people who manage the workspace and keep failures on; the link opens Settings → Trend reading (Resume)
+        const text = `🛑 ${stopNoticeText(n.platform, p.defaultLanguage)}`;
+        for (const c of await this.chatsFor(s, "publish_failed", "manage")) res.push(await this.say(p, c, { text, link: { href: "/app/settings?tab=trends", label: trendTexts(p.defaultLanguage).title } }));
       }
       if (n.kind === "video_ready") {
         // (A8) Only the person who asked on Telegram, in their own chat (their role is checked again: edit).
