@@ -32,6 +32,12 @@ export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_00
 /** How long a job waits for a browser to take it before it counts as "no browser online". */
 export const BROWSER_PICKUP_MS = 90_000;
 
+/** (X1 round 9) The code of a browser post that was pressed but not confirmed: held for a person. */
+export const NEEDS_CHECK = "needs_check";
+export const needsCheckText = (platform: string) => `We pressed Publish on ${platform} but couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.`;
+/** The browser job key of a publish job's n-th dispatch (the first keeps the job's own key). */
+export const dispatchKey = (key: string, n: number) => (n <= 1 ? key : `${key}:d${n}`);
+
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Thrown by metrics when no browser can read the page now (the metrics job retries; the daily sweep re-adds it). */
@@ -145,7 +151,13 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
     return { ok: true, publishId: id, url: d.url ?? "", idempotent: !!d.repeated };
   };
 
-  async function send(post: PlatformPost, account: ConnectedAccount, key: string, mode: "post" | "check", since?: string): Promise<PublishResult | null> {
+  async function send(post: PlatformPost, account: ConnectedAccount, key: string, mode: "post" | "check", since?: string, personRepost = false): Promise<PublishResult | null> {
+    // (X1 round 9, live double posts) Never a second post for one publish job unless a person chose "Post again":
+    // any earlier dispatch that a browser took, posted, or stopped after the post button blocks a new one.
+    if (mode === "post" && !personRepost) {
+      const earlier = await withWorkspace(e.db, ws, (s) => browserRepo.maybePosted(s, key.replace(/:d\d+$/, "")));
+      if (earlier.some((r) => r.key !== key)) return { ok: false, publishId: "", reason: needsCheckText(manifest.name), retryable: false, errorClass: "permanent", code: NEEDS_CHECK };
+    }
     const pick = await withWorkspace(e.db, ws, async (s) => {
       const p = await pickDevice(e, s, platform, account.id);
       if ("wait" in p) return p;
@@ -173,8 +185,9 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
       ...(since ? { since } : {}),
     };
     const a = await runBrowserJob(e, ws, { kind: "publish", key, platform, socialAccountId: accountId, deviceId: pick.deviceId, body }, {
-      // A stored "posted" answer for this key is reused (never a second post); a stored "not found" check is asked again.
-      reopen: (row) => mode === "check" || (row.state === "failed" && row.errorStage === "after_submit"),
+      // A stored "posted" answer for this key is reused (never a second post) and a post stopped after the post button
+      // is never sent again (round 9); a stored "not found" check is asked again.
+      reopen: () => mode === "check",
     });
     if (a.state === "nobody") return wait("browser_offline", account.name);
     if (a.state === "slow") return failed("timeout", "after_submit", account.name);
@@ -210,7 +223,7 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
       return v;
     },
     prepareMedia: async (post) => ({ postId: post.id, items: post.media.filter((m) => m.url).map((m) => ({ ...m, url: m.url! })) }),
-    publish: (post, account, jobKey) => send(post, account, jobKey, "post").then((r) => r ?? failed("ui_changed", "after_submit", account.name)),
+    publish: (post, account, jobKey, ctx) => send(post, account, jobKey, "post", undefined, !!ctx?.personRepost).then((r) => r ?? failed("ui_changed", "after_submit", account.name)),
     findExisting: (post, account, jobKey, ctx) => send(post, account, `${jobKey}:check:${ctx?.calledAt ?? "x"}`, "check", ctx?.calledAt),
     status: async () => "published",
     metrics: async (postRef: string, account?: ConnectedAccount): Promise<PostMetrics> => {

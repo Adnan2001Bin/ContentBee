@@ -57,6 +57,19 @@ outside localhost: production extension builds refuse http and localhost origins
 - Dedupe: the job key is the engine's job key; the extension remembers finished keys and answers a repeat from its
   record. An error after the post button (`after_submit`) is class `unknown`: the engine runs `findExisting` (a
   `check` job: the extension looks for the caption on the account's recent posts) before any second try.
+- **Never an automatic second post (round 9, after live double posts 2026-12-22).** Once a browser publish job has
+  pressed the post button (`publishCalledAt`), a check that finds nothing does NOT post again: the job is held as
+  failed with `needsCheck` (attempt code `needs_check`), and the Queue's failed card says "We pressed Publish on
+  <Platform> but couldn't confirm the post. Check your page, then choose “It's there” or “Post again”." Only a person
+  can act: **It's there** (`POST /v1/publishing/jobs/:id/confirm`, optional https link → published, audit
+  `post.confirmed`) or **Post again** (confirm dialog → `retry` with `repost: true`, audit `post.repost`, exactly one
+  new dispatch). A plain retry (web or Telegram's 🔁) of such a job is refused (409). Every post-mode dispatch is its
+  own `browser_jobs` row (key `<job key>` then `<job key>:d2`, `:d3`…, counted in the checkpoint's `dispatches`); a
+  post-mode row is never reopened and re-sent (only `check` rows are). Server guard in the browser adapter: a
+  post-mode dispatch is refused (`needs_check`) when an earlier row of the same publish job was sent, finished, or
+  failed after the post button, unless the dispatch carries the person's "Post again".
+- Each row keeps every progress step the browser reported with its time (`browser_jobs.steps`, `[{at, step}]`, at most
+  200; migration 0021), so a live run can be read afterwards (e.g. `caption_counted:<n>`, `share_trusted`).
 - The post's URL is its publish id (metrics read it). Results go into the same post status, job steps and audit lines.
 - Metrics: `readMetrics` once a day for 7 days (`24h`, `2d` … `7d`; no 1-hour read, no weekly pull); stored with
   `post_metrics.source = 'browser'`; first results end with "(from the page)". Views stand in for reach when the page
@@ -153,7 +166,19 @@ matches an empty caption, and keeps the newest 4 candidates. Round 8 (`instagram
 caption ending in a hashtag leaves Instagram's hashtag suggestions open, and Share then drops the caption; the driver
 closes them with ONE typed space (or a click on the dialog's heading without trusted typing; never Escape, a second
 Escape starts closing the dialog), checks they are gone, waits 800 ms and checks the counter again before Share; the
-counter value goes into the job's progress (`caption_counted:<n>`); metrics wait for the numbers or the photo instead. If attaching fails (another debugger, e.g. DevTools, is
+counter value goes into the job's progress (`caption_counted:<n>`); metrics wait for the numbers or the photo instead.
+Round 9 (`instagram.publish@9`, `facebook.publish@9`, extension 1.0.14): live, Instagram still shared without the
+caption although the job had passed the counter check (it reached `submitted`, which comes after the check), so the
+caption was lost at or after Share. Only the last step was stored then, so the exact cause isn't proven; the most
+likely one is that a synthetic (DOM) click on Share leaves the Lexical editor focused and its text uncommitted. Debugger mode may now also
+send `Input.dispatchMouseEvent` (a real left click), only at the centre of the job tab's caption box (to focus it
+before trusted typing) and of the Share button, and only when `elementFromPoint` there is that element. Right before
+Share the counter is read again (`caption_counted:<n>`) and Share is never pressed when it is missing, 0, off, or
+suggestions are open; Share is a real click (`share_trusted`), or without debugger mode the box is blurred first
+(`share_dom`). Facebook: Business Suite's "Are there more posts you want to …" dialog after Publish counts as a sign
+it went out; the Page look scrolls the feed a few times (lazy loading, pinned posts first), and when the caption
+isn't in the feed it opens the newest 3 photo links (`/photo/?fbid=`) one by one, where the caption shows in full
+(action `photo`). If attaching fails (another debugger, e.g. DevTools, is
 on the tab) the window is brought to the front instead and the job's popup log line says "debugger mode unavailable"
 (progress step `debugger_unavailable`); if the person cancels Chrome's debugging bar mid-job, the window is brought
 forward too. Chrome shows "ContentBee started debugging this browser" while attached: the popup and the Accounts
@@ -184,6 +209,12 @@ the server's version check tells the extension when it is too old.
   and Instagram pages through `context.route`, a fake ContentBee server).
 - Mock e2e `apps/web/e2e/browser-route.spec.ts`; real-API e2e `apps/web/e2e-real/browser-route.spec.ts`.
 - Contract parity: `apps/web/src/lib/api/__tests__/contract-parity.test.ts` (X1).
+- Round 9: `browser.int.test.ts` "a pressed post that can't be confirmed is never posted again by itself" (no second
+  dispatch, plain retry 409, adapter guard, step history; "It's there" with a link; "Post again" = one new row);
+  `telegram.int.test.ts` (🔁 refuses it); web `lib/__tests__/publish.test.ts` and `e2e/publish.spec.ts` (needs-check
+  card, demo switch "Couldn't confirm the failed post"); drivers: Share without a real click blurs first (fixture: the
+  caption is lost when Share is pressed while the editor has focus), the "more posts" dialog, a photo-only feed found
+  on its photo page.
 
 ### Live check (`@live`, manual, never in CI; the owner's TEST Page only)
 1. Local real-API stack (dev infra, `pnpm dev:api`, `pnpm dev:worker`, web on 3100 with the real API), Meta and

@@ -1522,6 +1522,8 @@ export const browserJobs = pgTable(
     errorMessage: text(),
     errorStage: text(),
     step: text(),
+    /** (X1 round 9) Every progress step the browser reported, with its time (live runs are diagnosable). */
+    steps: jsonb().notNull().default([]),
     expiresAt: tstz().notNull(),
     sentAt: tstz(),
     finishedAt: tstz(),

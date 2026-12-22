@@ -187,6 +187,16 @@
       location.href = "/latest/posts/published_posts?asset_id=" + new URLSearchParams(location.search).get("asset_id");
       return;
     }
+    if (CFG.after === "morePosts") {
+      // Live round 9: a dialog over the composer, the caption box still there, no "published" message.
+      setTimeout(() => {
+        const d = document.createElement("div");
+        d.setAttribute("role", "dialog");
+        d.innerHTML = '<div>Are there more posts you want to schedule?</div><div role="button" tabindex="0">Not now</div>';
+        document.body.append(d);
+      }, 300);
+      return;
+    }
     setTimeout(() => {
       document.getElementById("app").innerHTML = '<div role="alert">Your post was published.</div>';
     }, 300);

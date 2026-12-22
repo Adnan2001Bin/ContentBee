@@ -2,7 +2,7 @@
 import type { DriverCtx, StepResult } from "./common";
 import { accounts as fbAccounts, DRIVER_VERSION as FB_ACCOUNTS } from "./facebook/accounts";
 import { metrics as fbMetrics, DRIVER_VERSION as FB_METRICS } from "./facebook/metrics";
-import { locate as fbLocate, publish as fbPublish, DRIVER_VERSION as FB_PUBLISH } from "./facebook/publish";
+import { locate as fbLocate, photo as fbPhoto, publish as fbPublish, DRIVER_VERSION as FB_PUBLISH } from "./facebook/publish";
 import { accounts as igAccounts, DRIVER_VERSION as IG_ACCOUNTS } from "./instagram/accounts";
 import { metrics as igMetrics, DRIVER_VERSION as IG_METRICS } from "./instagram/metrics";
 import { latest as igLatest, publish as igPublish, verify as igVerify, DRIVER_VERSION as IG_PUBLISH } from "./instagram/publish";
@@ -11,7 +11,7 @@ import { latest as igLatest, publish as igPublish, verify as igVerify, DRIVER_VE
 type Action = (body: any, ctx: DriverCtx, data: any) => Promise<StepResult>;
 
 export const ACTIONS: Record<string, Record<string, Action>> = {
-  facebook: { publish: fbPublish, locate: fbLocate, metrics: fbMetrics, accounts: fbAccounts },
+  facebook: { publish: fbPublish, locate: fbLocate, photo: fbPhoto, metrics: fbMetrics, accounts: fbAccounts },
   instagram: { publish: igPublish, latest: igLatest, verify: igVerify, metrics: igMetrics, accounts: igAccounts },
 };
 

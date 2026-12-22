@@ -268,6 +268,8 @@ export type PublishJob = {
   attempts: PublishAttempt[];
   url?: string;
   firstResults?: string;
+  /** (X1 round 9) The browser pressed Publish but the post wasn't confirmed: a person says "It's there" or "Post again". */
+  needsCheck?: boolean;
 };
 
 /* ---------- learning ---------- */

@@ -102,6 +102,23 @@ export async function reopenJob(s: ScopedTx, id: string, patch: { body?: unknown
   return row ?? null;
 }
 
+/** (X1 round 9) Post-mode browser jobs of one publish job (its key, or its later dispatches `<key>:d<n>`) that may have
+ *  posted: taken by a browser, answered "posted", or stopped after the post button. */
+export async function maybePosted(s: ScopedTx, baseKey: string): Promise<JobRow[]> {
+  return s.tx
+    .select()
+    .from(browserJobs)
+    .where(
+      and(
+        eq(browserJobs.workspaceId, s.workspaceId),
+        eq(browserJobs.kind, "publish"),
+        sql`${browserJobs.body}->>'mode' = 'post'`,
+        or(eq(browserJobs.key, baseKey), sql`${browserJobs.key} like ${`${baseKey}:d%`}`),
+        or(inArray(browserJobs.state, ["sent", "done"]), and(eq(browserJobs.state, "failed"), eq(browserJobs.errorStage, "after_submit"))),
+      ),
+    );
+}
+
 /** Browser posts made for an account since a time (the daily cap). */
 export async function postsSince(s: ScopedTx, socialAccountId: string, since: Date): Promise<number> {
   const [r] = await s.tx
@@ -255,8 +272,10 @@ export async function finishJob(s: SystemTx, id: string, deviceId: string, patch
   return row ?? null;
 }
 
-export async function setStep(s: SystemTx, id: string, deviceId: string, step: string): Promise<void> {
-  await s.tx.update(browserJobs).set({ step }).where(and(eq(browserJobs.id, id), eq(browserJobs.deviceId, deviceId), eq(browserJobs.state, "sent")));
+export async function setStep(s: SystemTx, id: string, deviceId: string, step: string, at?: Date): Promise<void> {
+  // the history keeps the first 200 steps of a job (a step is at most 40 characters)
+  const entry = JSON.stringify([{ at: (at ?? new Date()).toISOString(), step }]);
+  await s.tx.update(browserJobs).set({ step, steps: sql`case when jsonb_array_length(${browserJobs.steps}) < 200 then ${browserJobs.steps} || ${entry}::jsonb else ${browserJobs.steps} end` }).where(and(eq(browserJobs.id, id), eq(browserJobs.deviceId, deviceId), eq(browserJobs.state, "sent")));
 }
 
 /** A device's socket closed: what it still held. A publish may have gone out, so it ends as `timeout` after the post

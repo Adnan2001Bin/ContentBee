@@ -8,7 +8,7 @@ import { makePost } from "@contentbee/db/testing";
 import { BrowserStatusSchema, PairCodeOutSchema, PublishJobSchema } from "@contentbee/shared/contract";
 import { CLOSE, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { eq } from "drizzle-orm";
-import { collectMetrics } from "@contentbee/engine";
+import { browserAdapter, collectMetrics } from "@contentbee/engine";
 import { FakeExtension } from "../testing/fake-extension";
 import { Agent, makeHarness, signUp, teamWorkspace, type Harness, type Role } from "../testing/harness";
 
@@ -216,6 +216,90 @@ describe.skipIf(!run)("browser route (X1)", () => {
     expect(x.posts).toHaveLength(1); // it was found ("check"), not posted again
     expect(x.jobs.some((j) => j.body.kind === "publish" && j.body.mode === "check")).toBe(true);
   }, 60_000);
+
+  describe("(round 9, live double posts) a pressed post that can't be confirmed is never posted again by itself", () => {
+    /** The browser pressed Post but couldn't confirm it, and the page check doesn't find it either. */
+    const unconfirmed = async () => {
+      const t = await team();
+      const x = await paired(t);
+      await linkPage(t);
+      const base = x.handlers.publish!;
+      x.handlers.publish = async (job) => {
+        if (job.body.kind === "publish" && job.body.mode === "post" && !x.jobs.some((j) => j !== job && j.body.kind === "publish" && j.body.mode === "post"))
+          return { error: { code: "ui_changed", message: "The post was shared, but its link couldn't be found on the profile.", stage: "after_submit" } };
+        return base(job);
+      };
+      const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+      expect((await t.as("owner").post(`/v1/posts/${post.id}/publish-now`)).statusCode).toBe(200);
+      const all: string[] = [];
+      await until(async () => {
+        all.push(...(await work(t.ws.id)));
+        return all.includes("failed") || null;
+      }, 20_000);
+      const jobOf = async () => PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
+      const postMode = () => x.jobs.filter((j) => j.body.kind === "publish" && j.body.mode === "post");
+      return { t, x, post, jobOf, postMode };
+    };
+
+    it("submit → the check finds nothing → held for a person, with no second post and no automatic retry", async () => {
+      const { t, x, post, jobOf, postMode } = await unconfirmed();
+      expect(postMode()).toHaveLength(1);
+      expect(x.jobs.some((j) => j.body.kind === "publish" && j.body.mode === "check")).toBe(true);
+      const job = await jobOf();
+      expect(job).toMatchObject({ state: "failed", needsCheck: true });
+      expect(job.attempts.at(-1)!.result).toBe("We pressed Publish on Facebook but couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.");
+      // nothing more happens by itself
+      for (let i = 0; i < 3; i++) await work(t.ws.id);
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(postMode()).toHaveLength(1);
+      // a plain Retry (and Telegram's) is refused: only "Post again" may post again
+      const plain = await t.as("owner").post(`/v1/publishing/jobs/${job.id}/retry`, {});
+      expect(plain.statusCode).toBe(409);
+      expect(plain.json().error.message).toMatch(/couldn't confirm the post/);
+      // the server's own guard: the browser adapter refuses another post for this job without a person's action
+      const key = (await withWorkspace(h.db.db, t.ws.id, (s) => publishingRepo.get(s, job.id)))!.idempotencyKey;
+      const r = await browserAdapter(h.engine.e, t.ws.id, "facebook", null).publish({ id: post.id, platform: "facebook", format: "text", caption: "x", media: [] }, { id: PAGE.id, name: PAGE.name, handle: PAGE.handle } as never, `${key}:d2`);
+      expect(r).toMatchObject({ ok: false, code: "needs_check" });
+      expect(postMode()).toHaveLength(1);
+      expect(x.posts).toHaveLength(0);
+      // every step the browser reported is kept on the job's row, with its time (not only the last one)
+      const row = (await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.browserJobs).where(eq(schema.browserJobs.workspaceId, t.ws.id)))).find((b) => b.kind === "publish" && (b.body as { mode: string }).mode === "post")!;
+      expect(row.steps).toEqual([{ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), step: "started" }]);
+    }, 60_000);
+
+    it("“It's there” with a link marks it published", async () => {
+      const { t, post, jobOf, postMode } = await unconfirmed();
+      const job = await jobOf();
+      const bad = await t.as("owner").post(`/v1/publishing/jobs/${job.id}/confirm`, { url: "not a link" });
+      expect(bad.statusCode).toBe(422);
+      const r = await t.as("owner").post(`/v1/publishing/jobs/${job.id}/confirm`, { url: "https://www.facebook.com/photo/?fbid=122114508351573362" });
+      expect(r.statusCode, r.body).toBe(200);
+      expect(PublishJobSchema.parse(r.json())).toMatchObject({ state: "published", url: "https://www.facebook.com/photo/?fbid=122114508351573362" });
+      expect((await t.as("viewer").get(`/v1/posts/${post.id}`)).json().status).toBe("published");
+      expect(postMode()).toHaveLength(1);
+      expect(await audits(t.ws.id)).toEqual(expect.arrayContaining([expect.stringMatching(/^Confirmed “.*” is on Facebook: https:\/\/www\.facebook\.com\/photo/)]));
+      // a published job can't be confirmed again
+      expect((await t.as("owner").post(`/v1/publishing/jobs/${job.id}/confirm`, {})).statusCode).toBe(409);
+    }, 60_000);
+
+    it("“Post again” makes exactly one new dispatch, as its own browser job, audited", async () => {
+      const { t, x, post, jobOf, postMode } = await unconfirmed();
+      const job = await jobOf();
+      const r = await t.as("owner").post(`/v1/publishing/jobs/${job.id}/retry`, { repost: true });
+      expect(r.statusCode, r.body).toBe(200);
+      await until(async () => (await work(t.ws.id)).includes("published") || null, 20_000);
+      expect(postMode()).toHaveLength(2);
+      expect(new Set(postMode().map((j) => j.key)).size).toBe(2); // each dispatch is its own row and key
+      expect(x.posts).toHaveLength(1);
+      expect((await t.as("viewer").get(`/v1/posts/${post.id}`)).json().status).toBe("published");
+      const rows = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.browserJobs).where(eq(schema.browserJobs.workspaceId, t.ws.id)));
+      expect(rows.filter((b) => b.kind === "publish" && (b.body as { mode: string }).mode === "post")).toHaveLength(2);
+      expect(await audits(t.ws.id)).toEqual(expect.arrayContaining([expect.stringMatching(/^Chose “Post again” for “.*” on Facebook after an unconfirmed post$/)]));
+      // and nothing more after it
+      for (let i = 0; i < 2; i++) await work(t.ws.id);
+      expect(postMode()).toHaveLength(2);
+    }, 60_000);
+  });
 
   it("metrics are read from the page and marked as such", async () => {
     const t = await team();

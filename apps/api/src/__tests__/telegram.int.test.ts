@@ -11,6 +11,7 @@ import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { ContentItemSchema, TelegramLinkCodeSchema, TelegramMessageSchema, TelegramStatusSchema } from "@contentbee/shared/contract";
 import { reportsTick, type InlineButton } from "@contentbee/telegram";
 import { eq } from "drizzle-orm";
+import { uuidv7 } from "@contentbee/config";
 import { resetLinkTries } from "../telegram/handle";
 import { Agent, makeHarness, signUp, teamWorkspace, TG_BOT, TG_SECRET, type Harness, type Role } from "../testing/harness";
 
@@ -378,6 +379,14 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       const edit = (m.buttons![0][0] as { callback_data: string }).callback_data;
       expect(await tapData(t.chat.editor, m.messageId, edit.replace(/:\d+$/, ":0"))).toMatch(/As editor you can't do that/);
       expect(await tap(t.chat.owner, "🔁 Retry now")).toMatch(/Nothing failed on this post any more/); // no failed job behind this one
+
+      // (X1 round 9) a browser post we pressed Publish on but couldn't confirm is never posted again from Telegram
+      const unsure = await makePost(h.db.db, t.ws.id, "failed", { platforms: ["facebook"], failReason: "We pressed Publish on Facebook but couldn't confirm the post." });
+      await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.insert(schema.publishJobs).values({ id: uuidv7(), workspaceId: t.ws.id, postId: unsure.id, platform: "facebook", idempotencyKey: `pub-${unsure.id}-facebook`, state: "failed", step: 4, outcomeUnknown: true, checkpoint: { route: "browser", publishCalledAt: "2026-04-07T18:00:00Z", needsCheck: true } }));
+      h.tg.clear();
+      await h.bot!.notify(t.ws.id, { kind: "publish_failed", postId: unsure.id });
+      expect(await tap(t.chat.owner, "🔁 Retry now")).toMatch(/couldn't confirm the post\. Check your page, then choose “It's there” or “Post again” in ContentBee/);
+      expect(await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.publishJobs).where(eq(schema.publishJobs.postId, unsure.id)))).toEqual([expect.objectContaining({ state: "failed" })]);
 
       // a login ending in 7 days and an ended one
       h.tg.clear();

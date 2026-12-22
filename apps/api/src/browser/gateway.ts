@@ -241,7 +241,7 @@ export class BrowserGateway {
       case "rotated":
         return void (await withSystem(this.d.db, (s) => browserRepo.clearPrevToken(s, conn.deviceId)));
       case "progress":
-        return void (await withSystem(this.d.db, (s) => browserRepo.setStep(s, m.jobId, conn.deviceId, m.step)));
+        return void (await withSystem(this.d.db, (s) => browserRepo.setStep(s, m.jobId, conn.deviceId, m.step, now)));
       case "result":
       case "error":
         return this.answer(conn, m);

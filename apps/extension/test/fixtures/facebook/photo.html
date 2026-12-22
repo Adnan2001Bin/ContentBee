@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- LOCAL FIXTURE that mimics a Facebook photo page (/photo/?fbid=…): the photo and its caption in full. Never the real site. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Photo | Facebook</title></head>
+<body>
+<div role="main"><img alt="May be an image" width="40" height="40"><div id="cap"></div></div>
+<script>
+  const posts = {{POSTS}};
+  const id = new URLSearchParams(location.search).get("fbid");
+  const p = posts.find((x) => x.id.replace(/\D/g, "") === id);
+  setTimeout(() => (document.getElementById("cap").textContent = p ? p.text : ""), 200);
+</script>
+</body>
+</html>

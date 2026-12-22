@@ -4,11 +4,11 @@
    Self-checks: right account → create dialog → files taken → caption shows → "has been shared" → URL read. */
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
-import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeCaption, visible, waitFor, type DriverCtx, type StepResult } from "../common";
+import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixOf, setFiles, sleep, textShows, typeCaption, clickTrusted, visible, waitFor, type DriverCtx, type StepResult } from "../common";
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
 import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@8";
+export const DRIVER_VERSION = "instagram.publish@9";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
@@ -163,15 +163,18 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     return null;
   }, "the caption step", 120_000, ctx);
   ctx.progress("upload_done");
+  let typedCaption = body.caption;
   if (body.caption) {
+    // Round 9: focus the box with a real click first (insertText goes to the focused element).
+    if (await clickTrusted(box, ctx)) ctx.progress("caption_focus_trusted");
     // Live 2026-12-22: the caption box is a Lexical editor. DOM typing showed the text but the editor stayed empty
     // ("0/2,200") and Instagram shared without a caption. So: the browser's trusted input (debugger mode), then the
     // counter must show the caption's length, and the box its text.
     const how = await typeCaption(box, body.caption, ctx);
     ctx.progress(`caption_${how}`);
-    let typed = body.caption;
+
     const counted = async (label: string) => {
-      const want = captionLength(typed);
+      const want = captionLength(typedCaption);
       let seen: number | null = null;
       const ok = await waitFor(() => {
         seen = captionCount(sel, box);
@@ -185,7 +188,7 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     // pressed then drops the caption. Close them with ONE typed space (never Escape: a second Escape starts closing
     // the dialog), or a click on a neutral spot when trusted typing isn't available.
     if (suggestionsOpen(sel, box)) {
-      if (how === "trusted" && ctx.trustedType && (await ctx.trustedType(" "))) typed = `${body.caption} `;
+      if (how === "trusted" && ctx.trustedType && (await ctx.trustedType(" "))) typedCaption = `${body.caption} `;
       else click(neutralSpot(sel, box));
       const closed = await waitFor(() => (!suggestionsOpen(sel, box) ? true : null), "the hashtag suggestions to close", 3_000, ctx).catch(() => false);
       if (!closed) throw new DriverError("ui_changed", "Instagram's hashtag suggestions didn't close (step: caption), so nothing was posted.");
@@ -201,9 +204,24 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     return b && isEnabled(b) ? b : null;
   }, "the Share button", 20_000, ctx);
   await ctx.pace();
+  // The last gate, right before the press: the caption is still in Instagram's editor (its counter) and no
+  // suggestion list is open. Never Share with a counter of 0 or one that doesn't match.
+  if (body.caption) {
+    const seen = captionCount(sel, box);
+    ctx.progress(`caption_counted:${seen ?? "none"}`);
+    if (seen === null || !countMatches(seen, captionLength(typedCaption)) || suggestionsOpen(sel, box)) throw new DriverError("ui_changed", `The caption didn't register right before Share (Instagram counted ${seen ?? "nothing"} of ${captionLength(typedCaption)} characters), so nothing was posted.`);
+  }
   ctx.submitted();
   ctx.progress("submitted");
-  click(share);
+  // Live round 9: a synthetic click on Share left the caption editor focused, and Instagram shared without the
+  // caption. A real click (debugger mode) moves the focus first, like a person; without it the box is blurred first.
+  if (await clickTrusted(share, ctx)) ctx.progress("share_trusted");
+  else {
+    box.blur();
+    await sleep(400);
+    click(share);
+    ctx.progress("share_dom");
+  }
   await waitFor(() => {
     const t = pageText();
     if (sel.shareFailed.test(t)) throw new DriverError("upload_failed", "Instagram said the post couldn't be shared.", "after_submit");

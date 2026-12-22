@@ -72,6 +72,15 @@ export function failNextPublish(platform: PlatformId | "*" = "*"): ScenarioResul
   return { ok: true, message: "The next publish will fail." };
 }
 
+/** (X1 round 9) The browser pressed Publish on the failed post but couldn't confirm it: the person has to check. */
+export function unconfirmFailed(): ScenarioResult {
+  const job = getDb().jobs.find((j) => j.state === "failed");
+  if (!job) return { ok: false, message: "No failed post to mark." };
+  job.needsCheck = true;
+  commit();
+  return { ok: true, message: `Publish was pressed on ${registry.manifest(job.platform).name} but not confirmed.` };
+}
+
 /** Ends a platform's access now: its account needs reconnecting and its upcoming posts wait. */
 export function expireToken(platform: PlatformId): ScenarioResult {
   const db = getDb();

@@ -13,10 +13,10 @@ import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@8";
+export const DRIVER_VERSION = "facebook.publish@9";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
-type Locate = { mode: "post" | "check"; tries?: number };
+type Locate = { mode: "post" | "check"; tries?: number; photos?: string[] };
 
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 const norm = (s: string | null | undefined) => clean(s).toLowerCase();
@@ -82,15 +82,62 @@ export async function locate(body: Publish, ctx: DriverCtx, data?: Locate): Prom
   const tries = data?.tries ?? 0;
   ctx.progress(mode === "check" ? "page_open" : "find_post");
   const until = Date.now() + (mode === "check" ? 15_000 : 25_000) * ctx.scale;
+  let scrolledAt = Date.now();
+  let scrolls = 0;
   while (Date.now() < until) {
     const hit = findPost(sel, body.caption);
     if (hit) {
       if (mode === "post") ctx.progress("posted");
       return { done: { found: true, ...hit } };
     }
+    // Round 9: the feed loads lazily and pinned or older posts may come first: scroll down a few times.
+    if (scrolls < 4 && Date.now() - scrolledAt > 1_500 * ctx.scale) {
+      window.scrollBy(0, Math.max(400, window.innerHeight * 0.9));
+      scrolledAt = Date.now();
+      scrolls++;
+    }
     await sleep(300);
   }
-  if (tries < (mode === "check" ? 1 : 2)) return { next: { url: pageUrl(body.account.id), action: "locate", data: { mode, tries: tries + 1 } satisfies Locate } };
+  if (tries < 1) return { next: { url: pageUrl(body.account.id), action: "locate", data: { mode, tries: tries + 1 } satisfies Locate } };
+  // Round 9 (live: a published photo post with the exact caption wasn't matched on the feed): open the newest photo
+  // links of the Page one by one; a photo's own page shows its caption in full.
+  const photos = photoLinks(sel).slice(0, 3);
+  ctx.progress(`photo_candidates:${photos.length}`);
+  if (body.caption && photos.length) {
+    const [first, ...rest] = photos;
+    return { next: { url: first, action: "photo", data: { mode, tries, photos: rest } satisfies Locate } };
+  }
+  return { done: { found: false } };
+}
+
+/** The Page's photo links (newest first as the feed shows them), one per photo id, without tracking parameters. */
+function photoLinks(sel: FacebookSelectors): string[] {
+  const out: string[] = [];
+  for (const a of document.querySelectorAll<HTMLAnchorElement>(sel.photoLink)) {
+    const url = absUrl(a.getAttribute("href") ?? "");
+    const id = /[?&]fbid=(\d+)/.exec(url)?.[1];
+    if (!id || !isPlatformUrl(url, "facebook")) continue;
+    const clean = `https://www.facebook.com/photo/?fbid=${id}`;
+    if (!out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+
+/** On one photo's page: is this the caption? Yes → found; no → the next photo, or not found. Never posts. */
+export async function photo(body: Publish, ctx: DriverCtx, data: Locate): Promise<StepResult> {
+  facebookPage();
+  const want = prefixOf(body.caption, 40);
+  ctx.progress("photo_open");
+  const shows = want
+    ? await waitFor(() => (clean(document.querySelector<HTMLElement>('[role="main"]')?.innerText ?? document.body.innerText).includes(want) || pageText().includes(want) ? true : null), "the photo's caption", 10_000, ctx).catch(() => false)
+    : false;
+  const id = /[?&]fbid=(\d+)/.exec(location.href)?.[1];
+  if (shows && id) {
+    if (data.mode === "post") ctx.progress("posted");
+    return { done: { found: true, url: `https://www.facebook.com/photo/?fbid=${id}`, postId: id } };
+  }
+  const [next, ...rest] = data.photos ?? [];
+  if (next) return { next: { url: next, action: "photo", data: { ...data, photos: rest } satisfies Locate } };
   return { done: { found: false } };
 }
 
@@ -421,7 +468,9 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   await waitFor(() => {
     const t = pageText();
     if (sel.publishFailedText.test(t)) throw new DriverError("upload_failed", "Business Suite said the post couldn't be published.", "after_submit");
-    return sel.publishedText.test(t) || !captionBox(sel) || !location.pathname.includes("/composer");
+    // Live round 9: after Publish, Business Suite may show "Are there more posts you want to …" over the composer.
+    const after = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].some((d) => visible(d) && sel.afterPublishDialog.test(clean(d.innerText)));
+    return sel.publishedText.test(t) || after || !captionBox(sel) || !location.pathname.includes("/composer");
   }, "a sign the post was published", video ? 300_000 : 120_000, ctx);
   ctx.progress("published");
   await sleep(1_500);

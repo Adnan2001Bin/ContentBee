@@ -12,6 +12,8 @@ import {
   outbox,
   refreshAccount,
   retryJob,
+  confirmJob,
+  unconfirmed,
   startConnect,
   startPost,
   toPublishJob,
@@ -127,7 +129,22 @@ export function publishNow(d: ServiceDeps, ctx: WorkspaceCtx, postId: string, ke
   });
 }
 
-export function retry(d: ServiceDeps, ctx: WorkspaceCtx, jobId: string, smallerImage: boolean): Promise<PublishJob> {
+/** (X1 round 9) "It's there": the person found the unconfirmed post on the page (its link when they have it). */
+export function confirm(d: ServiceDeps, ctx: WorkspaceCtx, jobId: string, url: string | null): Promise<PublishJob> {
+  return inWorkspace(d, ctx, async (s, out) => {
+    const h = await engineHere(s, eng(d));
+    const job = await publishingRepo.get(s, jobId);
+    if (!job) throw new HttpError("not_found", "That publish job no longer exists.");
+    const post = await postsRepo.get(s, job.postId);
+    if (!post) throw new HttpError("not_found", "That post no longer exists.");
+    if (!unconfirmed(job)) throw new HttpError("conflict", "Only a post we couldn't confirm can be marked as there.");
+    await confirmJob(eng(d), h, job, url, out);
+    await audit(s, ctx, "post.confirmed", `Confirmed “${post.title}” is on ${name(job.platform)}${url ? `: ${url}` : ""}`, { type: "post", id: post.id });
+    return toPublishJob((await publishingRepo.getWithAttempts(s, jobId))!, h.tz);
+  });
+}
+
+export function retry(d: ServiceDeps, ctx: WorkspaceCtx, jobId: string, smallerImage: boolean, repost = false): Promise<PublishJob> {
   return inWorkspace(d, ctx, async (s, out) => {
     const h = await engineHere(s, eng(d));
     const job = await publishingRepo.get(s, jobId);
@@ -136,7 +153,11 @@ export function retry(d: ServiceDeps, ctx: WorkspaceCtx, jobId: string, smallerI
     if (!post) throw new HttpError("not_found", "That post no longer exists.");
     if (post.status === "published" || job.state === "published") throw new HttpError("conflict", "It's already published.");
     if (job.state !== "failed") throw new HttpError("conflict", job.state === "reconnect" ? `Reconnect ${name(job.platform)} first.` : "It's already being published.");
-    await retryJob(eng(d), h, job, smallerImage, out);
+    const again = unconfirmed(job);
+    if (again && !repost) throw new HttpError("conflict", `We pressed Publish on ${name(job.platform)} before and couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.`);
+    await retryJob(eng(d), h, job, smallerImage, out, again ? { repostBy: ctx.member.id } : {});
+    // (X1 round 9) a person's "Post again" is recorded: it is the only way a second post for one job is made
+    if (again) await audit(s, ctx, "post.repost", `Chose “Post again” for “${post.title}” on ${name(job.platform)} after an unconfirmed post`, { type: "post", id: post.id });
     if (smallerImage) await audit(s, ctx, "post.smaller_image", `Made the image for “${post.title}” smaller (1080 px) for ${name(job.platform)}`, { type: "post", id: post.id }, "ai");
     await audit(s, ctx, "post.retry", `Retried “${post.title}” on ${name(job.platform)}`, { type: "post", id: post.id });
     return toPublishJob((await publishingRepo.getWithAttempts(s, jobId))!, h.tz);

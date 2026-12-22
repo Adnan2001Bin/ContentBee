@@ -95,6 +95,25 @@ describe("publishing queue", () => {
     await expect(api.publishing.retry(job.id)).rejects.toMatchObject({ code: "conflict" });
   });
 
+  it("(X1 round 9) a post we couldn't confirm needs “It's there” or “Post again”, never a plain retry", async () => {
+    const job = getDb().jobs.find((j) => j.id === "job-c04-instagram")!;
+    job.needsCheck = true;
+    await expect(api.publishing.retry(job.id)).rejects.toMatchObject({ code: "conflict", message: expect.stringMatching(/couldn't confirm the post/) });
+    const there = await api.publishing.confirm(job.id, "https://www.instagram.com/p/abc/");
+    expect(there).toMatchObject({ state: "published", url: "https://www.instagram.com/p/abc/" });
+    expect(there.needsCheck).toBeUndefined();
+    await expect(api.publishing.confirm(job.id)).rejects.toMatchObject({ code: "conflict" });
+    expect(getDb().audit[0].what).toMatch(/^Confirmed “.*” is on Instagram: https:\/\/www\.instagram\.com\/p\/abc\/$/);
+  });
+
+  it("(X1 round 9) “Post again” posts a post we couldn't confirm once more", async () => {
+    const job = getDb().jobs.find((j) => j.id === "job-c04-instagram")!;
+    job.needsCheck = true;
+    const res = await api.publishing.retry(job.id, { repost: true });
+    expect(res.state).toBe("published");
+    expect(res.needsCheck).toBeUndefined();
+  });
+
   it("publish now refuses while paused or for posts not scheduled", async () => {
     await expect(api.publishing.start("c08")).rejects.toMatchObject({ code: "conflict" });
     await api.workspace.pause("forever");

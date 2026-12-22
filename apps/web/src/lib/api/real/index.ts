@@ -552,7 +552,9 @@ const publishing: Publishing = {
   start: async (postId) => seen((await wcall<PublishNowOut>("publishing.publishNow", { params: { id: postId }, body: {}, headers: { "idempotency-key": newKey() } })).post),
   publishNow: async (postId) => ({ status: (await wcall<PublishNowOut>("publishing.publishNow", { params: { id: postId }, body: {}, headers: { "idempotency-key": newKey() } })).post.status }),
   /** The server queues the retry and answers at once (state "queued"); the outcome arrives as a live update. */
-  retry: (jobId, opts = {}) => wcall<PublishJob>("publishing.retry", { params: { id: jobId }, body: opts.smallerImage ? { smallerImage: true } : {} }),
+  retry: (jobId, opts = {}) => wcall<PublishJob>("publishing.retry", { params: { id: jobId }, body: { ...(opts.smallerImage ? { smallerImage: true } : {}), ...(opts.repost ? { repost: true } : {}) } }),
+  /** (X1 round 9) "It's there": the unconfirmed browser post is on the page. */
+  confirm: (jobId, url) => wcall<PublishJob>("publishing.confirm", { params: { id: jobId }, body: url ? { url } : {} }),
 };
 
 type Analytics = MockApi["analytics"];

@@ -19,7 +19,9 @@ export type PortIn =
     }
   | { t: "chunk"; m: number; c: number; b64: string }
   /** The answer to a "type" request: whether the text was typed with the browser's trusted input. */
-  | { t: "typed"; id: number; ok: boolean };
+  | { t: "typed"; id: number; ok: boolean }
+  /** The answer to a "click" request: whether the browser's own (trusted) mouse click was made. */
+  | { t: "clicked"; id: number; ok: boolean };
 
 export type PortOut =
   | { t: "ready" }
@@ -30,6 +32,8 @@ export type PortOut =
   | { t: "chunk"; m: number; c: number }
   /** Type this text into the focused box with the browser's own (trusted) input, in debugger mode. */
   | { t: "type"; id: number; text: string }
+  /** Click at this point of the job tab's viewport (CSS pixels) with the browser's own mouse, in debugger mode. */
+  | { t: "click"; id: number; x: number; y: number }
   | { t: "step"; result: StepResult }
   | { t: "fail"; code: ErrorCode; message: string; stage: "before_submit" | "after_submit" };
 

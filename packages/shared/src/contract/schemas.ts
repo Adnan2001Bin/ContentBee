@@ -913,9 +913,13 @@ export const PublishJobSchema = z.object({
   attempts: z.array(z.object({ n: z.number().int(), at: WallTimeSchema, result: z.string() })),
   url: z.string().optional(),
   firstResults: z.string().optional(),
+  needsCheck: z.boolean().optional(),
 });
 export const PublishNowOutSchema = z.object({ post: ContentItemSchema, jobs: z.array(PublishJobSchema) });
-export const RetryInputSchema = z.object({ smallerImage: z.boolean().optional() }).strict();
+/** `repost`: the person confirmed "Post again" for a post we pressed Publish on but couldn't confirm (X1 round 9). */
+export const RetryInputSchema = z.object({ smallerImage: z.boolean().optional(), repost: z.boolean().optional() }).strict();
+/** "It's there": the unconfirmed post is on the page; its link when the person has it. */
+export const ConfirmPostedInputSchema = z.object({ url: z.string().trim().url().max(500).regex(/^https:\/\//, "Use the post's https link.").optional() }).strict();
 
 export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAccountSchema>>;
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;

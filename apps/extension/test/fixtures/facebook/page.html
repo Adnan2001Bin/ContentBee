@@ -12,6 +12,9 @@
 </div>
 <script>
   const posts = {{POSTS}};
+  // Live round 9: photo posts that show in the feed only as a photo with a /photo/?fbid= link (their caption shows in
+  // full on the photo's own page), with older posts in between.
+  const photoOnly = {{PHOTO_ONLY}};
   const pageId = new URLSearchParams(location.search).get("id") || location.pathname.split("/")[1] || "page";
   const feed = document.getElementById("feed");
   // An older pinned post first, as Pages often have.
@@ -21,6 +24,13 @@
   feed.append(pinned);
   setTimeout(() => {
     for (const p of posts.slice().reverse()) {
+      if (photoOnly) {
+        const ph = document.createElement("div");
+        ph.innerHTML = '<a><img alt="May be an image" width="40" height="40"></a>';
+        ph.querySelector("a").setAttribute("href", "/photo/?fbid=" + p.id.replace(/\D/g, "") + "&set=a.1&__cft__[0]=x");
+        feed.append(ph);
+        continue;
+      }
       const a = document.createElement("div");
       a.setAttribute("role", "article");
       a.innerHTML = '<div class="text"></div><a href="#" class="time">Just now</a>';

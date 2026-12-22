@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Alert, Chip } from "@/components/ui/misc";
 import { PublishTracker } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -282,7 +283,10 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
   // Every platform that failed is retried; the card names the newest failure's platform (the post's reason is its).
   const failedJobs = failedJobsOf(jobs, recon ? "reconnect" : "failed", p.failReason);
   const job = failedJobs.latest ?? jobs.find((j) => j.state !== "published") ?? jobs[0];
-  const toRetry = failedJobs.all.length ? failedJobs.all : job ? [job] : [];
+  // (X1 round 9) A browser post we pressed Publish on but couldn't confirm is never retried by "Retry now": the person
+  // says "It's there" or "Post again" for it.
+  const unsure = failedJobs.all.filter((j) => j.needsCheck);
+  const toRetry = (failedJobs.all.length ? failedJobs.all : job ? [job] : []).filter((j) => !j.needsCheck);
   const pid = job?.platform ?? p.platforms[0];
   const name = registry.manifest(pid).name;
   const retryNames = names(toRetry.map((j) => j.platform));
@@ -340,13 +344,67 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
           </>
         ) : (
           <>
-            <Button size="sm" onClick={() => retry.mutate(false)} loading={retry.isPending && retry.variables === false} disabled={retry.isPending}><RotateCw aria-hidden />Retry now</Button>
-            {p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
+            {unsure.map((j) => <Unconfirmed key={j.id} job={j} title={p.title} onDone={onDone} />)}
+            {toRetry.length > 0 && <Button size="sm" onClick={() => retry.mutate(false)} loading={retry.isPending && retry.variables === false} disabled={retry.isPending}><RotateCw aria-hidden />Retry now</Button>}
+            {toRetry.length > 0 && p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit post</Link></Button>
           </>
         )}
       </div>
     </article>
+  );
+}
+
+/** (X1 round 9) A browser post we pressed Publish on but couldn't confirm: the person checks the page, then says
+ *  "It's there" (with the link when they have it) or "Post again" (after a confirm: it may make a second post). */
+function Unconfirmed({ job, title, onDone }: { job: PublishJob; title: string; onDone: () => void }) {
+  const name = registry.manifest(job.platform).name;
+  const qc = useQueryClient();
+  const [ask, setAsk] = useState<"there" | "again" | null>(null);
+  const [link, setLink] = useState("");
+  const there = useMutation({
+    mutationFn: () => api.publishing.confirm(job.id, link.trim() || undefined),
+    onSuccess: () => {
+      setAsk(null);
+      onDone();
+      toast(`“${title}” is marked as published on ${name}`, { icon: <CheckCircle2 className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const again = useMutation({
+    mutationFn: () => api.publishing.retry(job.id, { repost: true }),
+    onSuccess: () => {
+      setAsk(null);
+      markPublishing(qc, job.postId);
+      onDone();
+      toast(`Posting “${title}” again on ${name}`, { icon: <RotateCw className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-md border border-line bg-warn-tint/40 p-3" data-testid="unconfirmed">
+      <p className="text-sm font-semibold">We pressed Publish on {name} but couldn&apos;t confirm the post. Check your page, then choose “It&apos;s there” or “Post again”.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => setAsk("there")}><CheckCircle2 aria-hidden />It&apos;s there</Button>
+        <Button size="sm" variant="ghost" onClick={() => setAsk("again")}><RotateCw aria-hidden />Post again…</Button>
+      </div>
+      <Dialog open={ask !== null} onOpenChange={(o) => !o && setAsk(null)}>
+        <DialogContent>
+          {ask === "there" ? (
+            <>
+              <DialogHeader><DialogTitle>Is it on {name}?</DialogTitle><DialogDescription>Mark “{title}” as published on {name}. Paste the post&apos;s link if you have it (optional).</DialogDescription></DialogHeader>
+              <Input aria-label="Post link (optional)" placeholder="https://…" value={link} onChange={(e) => setLink(e.target.value)} />
+              <DialogFooter><Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button><Button onClick={() => there.mutate()} loading={there.isPending}>It&apos;s there</Button></DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader><DialogTitle>Post again on {name}?</DialogTitle><DialogDescription>Only if the post is NOT on your {name} page. If it is there, this makes a second post.</DialogDescription></DialogHeader>
+              <DialogFooter><Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button><Button variant="danger" onClick={() => again.mutate()} loading={again.isPending}>Post again</Button></DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

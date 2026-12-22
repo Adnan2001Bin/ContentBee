@@ -34,6 +34,7 @@ import {
   TelegramMessageSchema,
   TelegramStatusSchema,
   RetryInputSchema,
+  ConfirmPostedInputSchema,
   SocialAccountSchema,
   AnalysePhotoInputSchema,
   AnalysePhotosInputSchema,
@@ -404,6 +405,7 @@ export const publishingRoutes = [
   defineRoute({ id: "publishing.publishNow", area: "publishing", method: "POST", path: "/v1/posts/:id/publish-now", access: "publish", out: PublishNowOutSchema, errors: [...POST_GONE, "conflict"] }),
   /** A new attempt on the same failed job (never a second job). */
   defineRoute({ id: "publishing.retry", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/retry", access: "publish", in: RetryInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict"] }),
+  defineRoute({ id: "publishing.confirm", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/confirm", access: "publish", in: ConfirmPostedInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict", "invalid"] }),
 ] as const;
 
 /* ---------- X1: the browser route (the ContentBee extension) ---------- */

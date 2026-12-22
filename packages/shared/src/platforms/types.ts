@@ -125,6 +125,9 @@ export type PublishContext = {
   upload?: UploadRef;
   /** When the earlier publish call was made (findExisting looks around this time). */
   calledAt?: string;
+  /** (X1 round 9) A person chose "Post again" after an unconfirmed browser post: this one dispatch may go even though
+   *  an earlier one may have posted. Without it the browser route refuses a second post for the same job. */
+  personRepost?: boolean;
 };
 
 /** (B8) A platform's own posting allowance (e.g. a daily publishing limit read live). */

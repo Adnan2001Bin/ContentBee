@@ -16,9 +16,9 @@ const PORT = 4891;
 const PAGE_ID = "100200300";
 const ASSET_ID = "999";
 
-type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate"; changed: boolean; login: boolean };
+type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate" | "morePosts"; changed: boolean; login: boolean };
 const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
-const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery" };
+const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false };
 /** What the fake Business Suite composer published (the fake public Page shows these). */
 type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number; isFile?: boolean }[] };
 const fbPosts: FbPost[] = [];
@@ -54,6 +54,7 @@ async function fixture(route: Route) {
   } else if (host === "www.facebook.com") {
     if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
     else if (/^\/\d+\/posts\//.test(url.pathname)) file = "facebook/post.html";
+    else if (url.pathname === "/photo/") file = "facebook/photo.html";
     else if (url.pathname === "/profile.php" || /^\/\d+\/?$/.test(url.pathname)) file = "facebook/page.html";
   } else if (host === "www.instagram.com") {
     if (url.pathname === "/__state") file = "blank";
@@ -70,6 +71,7 @@ async function fixture(route: Route) {
   body = body
     .replaceAll("{{HANDLE}}", scenario.igHandle)
     .replaceAll("{{CFG}}", JSON.stringify(cfg))
+    .replaceAll("{{PHOTO_ONLY}}", JSON.stringify(scenario.fbPhotoOnly))
     .replaceAll("{{POSTS}}", JSON.stringify(fbPosts.map((p) => ({ id: p.id, text: p.text }))));
   return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
 }
@@ -148,7 +150,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.13");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.14");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -159,7 +161,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.13", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.14", browser: "chrome" } });
   await popup.close();
 });
 
@@ -284,7 +286,7 @@ test("Instagram: photo post, link read from the profile (skipping the pinned pos
   expect(data).toMatchObject({ found: true });
   expect(String(data.url)).toMatch(/^https:\/\/www\.instagram\.com\/p\/C\w+\/$/);
   // The caption went in with the browser's trusted input and Instagram's editor (the counter) took all of it.
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "upload_done", "caption_trusted", "caption_typed", "submitted", "posted"]));
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["composer_found", "upload_done", "caption_focus_trusted", "caption_trusted", "caption_typed", "submitted", "share_trusted", "posted"]));
   const posts = (await stateOf("instagram", "igposts")) as { caption: string; n: number; kind: string }[];
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ n: 1, kind: "post" });
@@ -352,6 +354,48 @@ test("Instagram: a caption ending in hashtags closes the suggestion list with on
   expect(steps).toEqual(expect.arrayContaining(["caption_trusted", "caption_suggestions_closed", "caption_counted:40", "caption_counted:41", "submitted", "posted"]));
   const posts = (await stateOf("instagram", "igposts")) as { caption: string }[];
   expect(posts.at(-1)!.caption).toBe("Linen season is here.\n#LinenSeason #OOTD");
+});
+
+test("Instagram: Share without a real mouse click blurs the caption first, so the caption still goes (live round 9)", async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ "cb.dev": { fastPace: true, betweenJobsMs: 0, windowMode: "tab", noTrustedClick: true } }));
+  try {
+    const job = igPost("ig-dom-share", { caption: "Linen shirts are back." });
+    expect(result(await server.run(job))).toMatchObject({ found: true });
+    expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["caption_trusted", "caption_counted:22", "share_dom", "posted"]));
+    expect(server.progressOf(job.jobId)).not.toContain("share_trusted");
+    const posts = (await stateOf("instagram", "igposts")) as { caption: string }[];
+    expect(posts.at(-1)!.caption).toBe("Linen shirts are back.");
+  } finally {
+    await sw.evaluate(() => chrome.storage.local.set({ "cb.dev": { fastPace: true, betweenJobsMs: 0, windowMode: "tab" } }));
+  }
+});
+
+test("Facebook: the “Are there more posts you want …” dialog after Publish counts as published (live round 9)", async () => {
+  scenario.biz = { ...BIZ, after: "morePosts" };
+  try {
+    const job = fbPost("fb-more-1", { caption: "Lemon buns are back on Friday" });
+    expect(result(await server.run(job))).toMatchObject({ found: true });
+    expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["submitted", "published", "posted"]));
+  } finally {
+    scenario.biz = { ...BIZ };
+  }
+});
+
+test("Facebook: a photo post the feed shows only as a photo is found on its photo page, newest first (live round 9)", async () => {
+  const job = fbPost("fb-photo-check-0", { format: "image", caption: "Spiced pear tart, today only", media: [media("photo1")] });
+  expect(result(await server.run(job)).found).toBe(true);
+  scenario.fbPhotoOnly = true;
+  try {
+    const check = fbPost("fb-photo-check-1", { mode: "check", caption: "Spiced pear tart, today only" });
+    const data = result(await server.run(check));
+    expect(data).toMatchObject({ found: true, url: expect.stringMatching(/^https:\/\/www\.facebook\.com\/photo\/\?fbid=\d+$/) });
+    expect(String(data.url)).toContain(fbPosts.at(-1)!.id.replace(/\D/g, ""));
+    expect(server.progressOf(check.jobId)).toEqual(expect.arrayContaining(["photo_open"]));
+    // a caption that isn't on any photo page: not found, after looking at no more than 3 photos
+    expect(result(await server.run(fbPost("fb-photo-check-2", { mode: "check", caption: "Never on this Page" })))).toEqual({ found: false });
+  } finally {
+    scenario.fbPhotoOnly = false;
+  }
 });
 
 test("the daily cap per account and Pause stop posts before a page opens", async () => {

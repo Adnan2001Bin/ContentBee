@@ -73,7 +73,7 @@ out of the repo. Developer-mode testers load the unpacked folder and need no sig
   normal 1280×900 window that stays behind the person's windows, attaches `chrome.debugger` to that job tab only
   (debugger mode, 2026-12-22: `Emulation.setFocusEmulationEnabled`, `Page.setWebLifecycleState` "active",
   `Emulation.setIdleOverride`; since round 7 also `Input.insertText` / `Input.dispatchKeyEvent` (Enter) to type the
-  caption into the focused caption box when the driver asks with a port `type` message, at most 5,000 characters) so the page draws and acts focused; if attaching fails (DevTools open on
+  caption into the focused caption box when the driver asks with a port `type` message, at most 5,000 characters; since round 9 `Input.dispatchMouseEvent` for a real click, port `click` message, only on the caption box and the post button after `elementFromPoint` confirms the point) so the page draws and acts focused; if attaching fails (DevTools open on
   it) the window is brought to the front and the job's log line says so. Injects `hook.js` (page world: catches the
   file picker the page opens and builds the files there from bytes) and `driver.js`, passes the files in chunks,
   detaches and closes the window when the job ends (also on errors and aborts).

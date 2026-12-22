@@ -26,7 +26,7 @@ if (!window.__cbDriver) {
       waiting.delete(`${m.m}:${m.c}`);
       return;
     }
-    if (m.t === "typed") {
+    if (m.t === "typed" || m.t === "clicked") {
       typing.get(m.id)?.(m.ok);
       typing.delete(m.id);
       return;
@@ -52,6 +52,19 @@ if (!window.__cbDriver) {
       },
       isSubmitted: () => submitted || m.submitted,
       onLeave: (next) => send({ t: "leave", next }),
+      trustedClick: (x, y) =>
+        new Promise<boolean>((resolve) => {
+          const id = ++typeId;
+          const timer = setTimeout(() => {
+            typing.delete(id);
+            resolve(false);
+          }, 10_000);
+          typing.set(id, (ok) => {
+            clearTimeout(timer);
+            resolve(ok);
+          });
+          send({ t: "click", id, x, y });
+        }),
       trustedType: (text) =>
         new Promise<boolean>((resolve) => {
           const id = ++typeId;

@@ -30,6 +30,12 @@ export type Checkpoint = {
   route?: "api" | "browser";
   /** (X1) When it started waiting for a browser (it fails after the grace window). */
   browserWaitSince?: string;
+  /** (X1 round 9) Posts handed to a browser for this job so far (each is its own browser job row and key). */
+  dispatches?: number;
+  /** (X1 round 9) A person chose "Post again": one more dispatch is allowed (used up by that dispatch). */
+  repostBy?: string;
+  /** (X1 round 9) Publish was pressed in the browser but the post wasn't confirmed: held until a person says. */
+  needsCheck?: boolean;
 };
 
 const mine = (s: ScopedTx) => eq(publishJobs.workspaceId, s.workspaceId);

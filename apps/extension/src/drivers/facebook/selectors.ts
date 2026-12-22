@@ -49,6 +49,10 @@ export type FacebookSelectors = {
   /* the public Page and posts */
   article: string;
   postLink: string;
+  /** A photo's own page link (its caption shows there in full). */
+  photoLink: string;
+  /** Business Suite's dialog after a post went out ("Are there more posts you want to …"): a sign it was published. */
+  afterPublishDialog: RegExp;
   postId: RegExp[];
   reactions: string;
   commentsText: RegExp;
@@ -94,6 +98,8 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     publishFailedText: /(couldn['’]t (?:publish|post|share)|failed to (?:publish|post)|something went wrong)/i,
     uploadRejectedText: /(file type (?:is )?not supported|unsupported file|can['’]t upload (?:this|your) (?:file|photo|video)|(?:photo|video|file) (?:couldn['’]t|could not) be uploaded)/i,
     article: '[role="article"]',
+    photoLink: 'a[href*="/photo/?fbid="], a[href*="/photo.php?fbid="]',
+    afterPublishDialog: /are there more posts you want/i,
     postLink: 'a[href*="/posts/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="story_fbid="], a[href*="/permalink/"], a[href*="/photo/?fbid="], a[href*="/photo.php?fbid="]',
     postId: [/\/posts\/([\w-]+)/, /\/videos\/(\d+)/, /\/reel\/(\d+)/, /story_fbid=([\w-]+)/, /\/permalink\/(\d+)/, /[?&]fbid=([\w-]+)/],
     reactions: '[aria-label^="See who reacted"], [aria-label^="Like:"]',

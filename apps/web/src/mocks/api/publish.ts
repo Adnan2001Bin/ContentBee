@@ -83,7 +83,7 @@ export const publishExtraApi = {
       return p;
     }),
   /** Try a failed job again (optionally with a smaller image first). */
-  retry: (jobId: string, opts: { smallerImage?: boolean } = {}) =>
+  retry: (jobId: string, opts: { smallerImage?: boolean; repost?: boolean } = {}) =>
     write(async () => {
       const db = getDb();
       const job = db.jobs.find((j) => j.id === jobId);
@@ -91,6 +91,9 @@ export const publishExtraApi = {
       const post = findPost(job.postId);
       if (post.status === "published") throw new ApiError("It's already published.", "conflict");
       const name = registry.manifest(job.platform).name;
+      // (X1 round 9) a post we pressed Publish on but couldn't confirm goes again only when the person chose "Post again"
+      if (job.needsCheck && !opts.repost) throw new ApiError(`We pressed Publish on ${name} before and couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.`, "conflict");
+      if (job.needsCheck) delete job.needsCheck;
       if (opts.smallerImage) addAudit("ContentBee AI", "ai", `Made the image for “${post.title}” smaller (1080 px) for ${name}`);
       const res = await publishVersion(post, job.platform);
       const all = db.jobs.filter((j) => j.postId === post.id);
@@ -107,5 +110,25 @@ export const publishExtraApi = {
       }
       addAudit(me().name, "web", `Retried “${post.title}” on ${name}: ${res.state}`);
       return res;
+    }),
+  /** (X1 round 9) "It's there": the person found the unconfirmed post on the page. */
+  confirm: (jobId: string, url?: string) =>
+    write(() => {
+      const db = getDb();
+      const job = db.jobs.find((j) => j.id === jobId);
+      if (!job) throw new ApiError("That publish job no longer exists.", "not_found");
+      if (!job.needsCheck || job.state !== "failed") throw new ApiError("Only a post we couldn't confirm can be marked as there.", "conflict");
+      const post = findPost(job.postId);
+      const name = registry.manifest(job.platform).name;
+      Object.assign(job, { state: "published", step: 6, note: undefined, ...(url ? { url } : {}) } satisfies Partial<PublishJob>);
+      delete job.needsCheck;
+      job.attempts.push({ n: job.attempts.length + 1, at: nowWall(), result: "Published (confirmed on the page by a person)" });
+      const all = db.jobs.filter((j) => j.postId === post.id);
+      if (all.every((j) => j.state === "published")) {
+        post.status = "published";
+        post.failReason = undefined;
+      }
+      addAudit(me().name, "web", `Confirmed “${post.title}” is on ${name}${url ? `: ${url}` : ""}`);
+      return job;
     }),
 };

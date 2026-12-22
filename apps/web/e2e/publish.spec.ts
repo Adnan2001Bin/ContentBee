@@ -119,6 +119,27 @@ test.describe("publishing queue", () => {
     await expect(page.getByRole("tabpanel").getByText("Weekend sale reminder")).toBeVisible();
   });
 
+  test("(X1 round 9) a post we couldn't confirm: “It's there” or “Post again”, never a plain retry", async ({ page }) => {
+    await page.goto("/app/queue?tab=failed");
+    const card = page.getByRole("article", { name: "Weekend sale reminder" });
+    await expect(card).toBeVisible();
+    await panel(page, (p) => p.getByRole("button", { name: "Couldn't confirm the failed post" }).click());
+    const box = card.getByTestId("unconfirmed");
+    await expect(box).toContainText("We pressed Publish on Instagram but couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.");
+    await expect(card.getByRole("button", { name: "Retry now" })).toHaveCount(0);
+    // "Post again" asks first; Cancel posts nothing
+    await box.getByRole("button", { name: "Post again…" }).click();
+    await expect(page.getByRole("dialog", { name: "Post again on Instagram?" })).toContainText("If it is there, this makes a second post.");
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(card).toBeVisible();
+    // "It's there" with the post's link
+    await box.getByRole("button", { name: "It's there" }).click();
+    await page.getByRole("dialog").getByLabel("Post link (optional)").fill("https://www.instagram.com/p/abc/");
+    await page.getByRole("dialog").getByRole("button", { name: "It's there" }).click();
+    await expect(page.getByText("“Weekend sale reminder” is marked as published on Instagram")).toBeVisible();
+    await expect(card).toHaveCount(0);
+  });
+
   test("a post on hold can move to a new time", async ({ page }) => {
     await page.goto("/app/queue");
     await expect(page.getByText(/is on hold\./)).toBeVisible();

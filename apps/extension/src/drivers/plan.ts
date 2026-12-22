@@ -5,7 +5,7 @@ import { composerUrl, pageUrl, PAGES_LIST } from "./facebook/urls";
 export type Step = { platform: BrowserPlatform; url: string; action: string; data?: unknown };
 
 /** The most pages one job may open in a row (Instagram: post → profile → up to 4 posts; Facebook: composer → the
- *  Page up to 3 times). */
+ *  Page twice → up to 3 photo pages). */
 export const MAX_STEPS = 7;
 
 const IG_HOME = "https://www.instagram.com/";

@@ -51,7 +51,7 @@ export function createExecutor(d: ExecutorDeps) {
       }
     }
 
-    const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger);
+    const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger, !dev.noTrustedClick);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
     try {
@@ -107,7 +107,16 @@ async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "pub
   return out;
 }
 
-type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void>; typeText: (text: string) => Promise<boolean> };
+type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void>; typeText: (text: string) => Promise<boolean>; clickAt: (x: number, y: number) => Promise<boolean> };
+
+/** A real left click at a viewport point of the job tab. */
+async function clickTrusted(tabId: number, x: number, y: number): Promise<void> {
+  const at = { x, y };
+  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", buttons: 1, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 60));
+  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", buttons: 0, clickCount: 1 });
+}
 
 /** Types text into the focused element of the job tab with trusted input: each line with Input.insertText, Enter
  *  between lines. */
@@ -131,7 +140,9 @@ async function typeTrusted(tabId: number, text: string): Promise<void> {
    debugging this browser" while it is attached. */
 const CDP_VERSION = "1.3";
 // Input.* (owner, round 7, 2026-12-22): only to type the approved caption into the job tab's focused caption box.
-const ALLOWED_CDP = ["Emulation.setFocusEmulationEnabled", "Emulation.setIdleOverride", "Page.setWebLifecycleState", "Input.insertText", "Input.dispatchKeyEvent"] as const;
+// Input.dispatchMouseEvent (round 9): a real click on the job tab's caption box and post button only (the driver checks
+// the point is on that element).
+const ALLOWED_CDP = ["Emulation.setFocusEmulationEnabled", "Emulation.setIdleOverride", "Page.setWebLifecycleState", "Input.insertText", "Input.dispatchKeyEvent", "Input.dispatchMouseEvent"] as const;
 /** The longest text the driver may have typed (a caption; the platforms' own limits are lower). */
 const MAX_TYPE = 5_000;
 function cdp(tabId: number, method: (typeof ALLOWED_CDP)[number], params: Record<string, unknown>) {
@@ -159,7 +170,7 @@ async function keepActive(tabId: number): Promise<boolean> {
 
 /** A normal 1280×900 window that stays behind (debugger mode keeps it rendering), or a background tab (tests). Without
  *  debugger mode the window is brought to the front instead, and the job's log line says so. */
-async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">, useDebugger = true): Promise<OpenTab> {
+async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "progress">, useDebugger = true, mouse = true): Promise<OpenTab> {
   let tabId = -1;
   let windowId: number | null = null;
   if (mode === "window") {
@@ -195,6 +206,15 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
       await navigate(tabId, url);
       // A new document starts its own lifecycle: ask for "active" again.
       if (attached) await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    },
+    clickAt: async (x, y) => {
+      if (!mouse || !attached || closed || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > 10_000 || y > 10_000) return false;
+      try {
+        await clickTrusted(tabId, x, y);
+        return true;
+      } catch {
+        return false;
+      }
     },
     typeText: async (text) => {
       if (!attached || closed || text.length > MAX_TYPE) return false;
@@ -300,6 +320,9 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
         if (!file || m.c < 0 || m.c >= chunksOf(file)) return;
         const msg: PortIn = { t: "chunk", m: m.m, c: m.c, b64: toBase64(file.bytes.subarray(m.c * CHUNK_BYTES, (m.c + 1) * CHUNK_BYTES)) };
         port.postMessage(msg);
+      } else if (m.t === "click") {
+        const id = m.id;
+        void tab.clickAt(Number(m.x), Number(m.y)).then((ok) => !settled && port.postMessage({ t: "clicked", id, ok } satisfies PortIn));
       } else if (m.t === "type") {
         const id = m.id;
         void tab.typeText(String(m.text)).then((ok) => !settled && port.postMessage({ t: "typed", id, ok } satisfies PortIn));

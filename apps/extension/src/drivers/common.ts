@@ -32,6 +32,8 @@ export type DriverCtx = {
   /** Types into the focused element with the browser's own trusted input (debugger mode: CDP Input.insertText, Enter
    *  between lines). false = not available (no debugger on this tab), nothing was typed. */
   trustedType?(text: string): Promise<boolean>;
+  /** A real mouse click at a viewport point (debugger mode: CDP Input.dispatchMouseEvent). false = not available. */
+  trustedClick?(x: number, y: number): Promise<boolean>;
   /** The job's media as Files (downloaded by the service worker, passed in chunks). */
   files(): Promise<File[]>;
   /** Shorter step timeouts in tests. */
@@ -125,6 +127,23 @@ export async function typeInto(box: HTMLElement, text: string, ctx: DriverCtx): 
     await sleep(200);
   }
   if (!textShows(box, text)) throw new DriverError("ui_changed", "The text box didn't take the caption, so nothing was posted.");
+}
+
+/** Clicks an element with the browser's own mouse (debugger mode), like a person: focus moves, the text box loses it
+ *  (live round 9: a synthetic click on Instagram's Share left the caption editor focused and the post went out without
+ *  its caption). Only when the point really is on the element. false = not done (no debugger, covered, off screen). */
+export async function clickTrusted(el: HTMLElement, ctx: DriverCtx): Promise<boolean> {
+  if (!ctx.trustedClick) return false;
+  el.scrollIntoView?.({ block: "center" });
+  await sleep(150);
+  const r = el.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2) return false;
+  const x = Math.round(r.left + r.width / 2);
+  const y = Math.round(r.top + r.height / 2);
+  if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return false;
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || !(hit === el || el.contains(hit))) return false;
+  return ctx.trustedClick(x, y);
 }
 
 /** Puts the caret at the end of a text box (focused). */

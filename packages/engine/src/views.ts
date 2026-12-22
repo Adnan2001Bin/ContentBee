@@ -1,4 +1,5 @@
 /* Rows → the shapes the pages use (the same as the mock's), in the workspace's wall time. Never a token. */
+import { unconfirmed } from "./publish";
 import type { accountsRepo, publishingRepo } from "@contentbee/db";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { accountHealth } from "@contentbee/shared/rules/publishing";
@@ -17,6 +18,7 @@ export function toPublishJob(j: publishingRepo.JobWithAttempts, tz: string): Pub
     attempts: j.attempts.map((a) => ({ n: a.n, at: instantToWallTime(a.at, tz), result: a.result })),
     ...(j.externalUrl ? { url: j.externalUrl } : {}),
     ...(j.firstResults ? { firstResults: j.firstResults } : {}),
+    ...(unconfirmed(j) ? { needsCheck: true } : {}),
   };
 }
 

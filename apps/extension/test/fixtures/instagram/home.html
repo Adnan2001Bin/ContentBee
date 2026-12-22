@@ -78,6 +78,10 @@
           box.parentElement.append(l);
         } else if (!on && open) open.remove();
       }
+      // Live round 9 (suspected): Instagram takes the caption for the post when the editor loses focus, so a Share
+      // pressed while the editor still has it (a synthetic click doesn't move focus) goes out without the caption.
+      let committed = "";
+      box.addEventListener("blur", () => (committed = state));
       // One Escape closes only the list; an Escape with no list starts closing the dialog (never wanted).
       box.addEventListener("keydown", (e) => {
         if (e.key !== "Escape") return;
@@ -87,9 +91,10 @@
       d.querySelector('[role="button"]').addEventListener("click", () => {
         const kind = files.some((f) => f.type.startsWith("video")) ? "reel" : "post";
         // Share pressed while the suggestions are open drops the caption (the live suspect of round 8).
-        if (d.querySelector("#suggest")) state = "";
+        if (d.querySelector("#suggest")) committed = "";
+        const caption = document.activeElement === box ? "" : committed;
         const all = posts();
-        all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: state.trim(), kind, n: files.length });
+        all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: caption.trim(), kind, n: files.length });
         localStorage.setItem(KEY, JSON.stringify(all));
         d.innerHTML = "<h1>Sharing</h1>";
         setTimeout(() => (d.innerHTML = "<h1>" + (kind === "reel" ? "Reel shared" : "Post shared") + "</h1><p>Your " + kind + " has been shared.</p>"), 500);

@@ -33,7 +33,8 @@ import { connectedWithSecret } from "./connected";
 import { here, sleep, SimulatedCrash, type Engine, type Here, type Notice, type Notifier } from "./deps";
 import type { PublishRef } from "./queue";
 import { rateKeys } from "./rate";
-import { browserAdapter, routeFor } from "./browser";
+import { browserAdapter, dispatchKey, NEEDS_CHECK, needsCheckText, routeFor } from "./browser";
+import { EngineError } from "./accounts";
 import { BROWSER_METRIC_WINDOWS, BROWSER_WAIT_POLL_MS, CAP_CODE, isWaitCode } from "@contentbee/shared/rules/browser-route";
 
 type JobRow = publishingRepo.JobRow;
@@ -150,12 +151,26 @@ export async function startPost(e: Engine, h: Here, post: Post, mode: StartMode,
 }
 
 /** A new attempt on a failed job (publishing.retry): the same job, a new cycle of automatic tries. */
-export async function retryJob(e: Engine, h: Here, job: JobRow, smallerImage: boolean, out: Outbox): Promise<JobRow> {
+export async function retryJob(e: Engine, h: Here, job: JobRow, smallerImage: boolean, out: Outbox, opts: { repostBy?: string } = {}): Promise<JobRow> {
   const c = cp(job);
+  // (X1 round 9) A browser post that may already be on the page is only posted again when a person chose "Post again".
+  const maybeLive = unconfirmed(job);
+  if (maybeLive && !opts.repostBy) throw new EngineError("conflict", "We pressed Publish before and couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.");
   const row = await publishingRepo.update(
     h.s,
     job.id,
-    { state: "queued", step: 0, runAt: h.now, note: smallerImage ? "Retrying with a smaller image" : "Retrying", outcomeUnknown: false, claimedBy: null, claimExpiresAt: null, finishedAt: null, checkpoint: { seq: (c.seq ?? 1) + 1, tries: 0, smallerImage } },
+    {
+      state: "queued",
+      step: 0,
+      runAt: h.now,
+      note: smallerImage ? "Retrying with a smaller image" : maybeLive ? "Posting again (you asked)" : "Retrying",
+      outcomeUnknown: false,
+      claimedBy: null,
+      claimExpiresAt: null,
+      finishedAt: null,
+      // the browser dispatch count stays (each dispatch is its own browser job); "Post again" allows exactly one more
+      checkpoint: { seq: (c.seq ?? 1) + 1, tries: 0, smallerImage, ...(c.dispatches ? { dispatches: c.dispatches } : {}), ...(maybeLive ? { repostBy: opts.repostBy } : {}) },
+    },
     ["failed"],
   );
   if (!row) throw new Error("retryJob: the job is not failed");
@@ -411,27 +426,45 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
       result = await adapter.findExisting(pp, acct, key, { ...ctx, calledAt: c.publishCalledAt });
       fromCheck = !!result && !result.ok;
     }
+    // (X1 round 9, live double posts) On the browser route a post button that was pressed is never pressed again by
+    // itself: when the look finds nothing (the page's check is not reliable enough), the job waits for a person
+    // ("It's there" / "Post again"), with no automatic retry.
+    const browser = route === "browser";
+    if (!result && browser && c.publishCalledAt && !c.repostBy) return await holdForCheck(e, job, c, 4);
+    let repostBy: string | undefined;
     if (!result) {
+      const personRepost = browser && !!c.repostBy;
+      if (browser) {
+        c.dispatches = (c.dispatches ?? 0) + 1;
+        repostBy = c.repostBy;
+        delete c.repostBy;
+      }
       c.publishCalledAt = now().toISOString();
       await withWorkspace(e.db, ws, (s) => publishingRepo.update(s, job.id, { checkpoint: c }, ["publishing"]));
       e.crashAt("beforePublish");
       try {
-        result = await adapter.publish(pp, acct, key, ctx);
+        result = browser ? await adapter.publish(pp, acct, dispatchKey(key, c.dispatches!), { ...ctx, ...(personRepost ? { personRepost: true } : {}) }) : await adapter.publish(pp, acct, key, ctx);
       } catch (err) {
         return await failRun(e, job, c, "unknown", `${nameOf(job.platform)} didn't answer, so we don't know yet if it posted. We'll check before trying again.`, "no_answer", 4, 0, err);
       }
       e.crashAt("afterPublishCall");
     }
+    // (X1 round 9) The browser route refused a second post for this job: held for a person, nothing sent.
+    if (!result.ok && result.code === NEEDS_CHECK) return await holdForCheck(e, job, c, 4);
     // (X1) No browser can take it now (offline, paused, switched off) or the account's daily cap: wait without a try.
     if (!result.ok && (isWaitCode(result.code) || result.code === CAP_CODE)) {
       if (!fromCheck) delete c.publishCalledAt; // nothing went to a browser (a pending check keeps its mark)
+      if (repostBy) c.repostBy = repostBy; // the person's "Post again" still stands: nothing was sent
       return await browserWait(e, job, c, result.code!, result.reason);
     }
     if (!result.ok) {
       // A check that couldn't finish keeps the mark: the next try looks again before it ever posts.
       // the platform said no: nothing was posted. An unknown outcome (the browser stopped after pressing Post) keeps
       // the mark so the next try looks before it posts.
-      if (!fromCheck && errorClassOf(result) !== "unknown") delete c.publishCalledAt;
+      if (!fromCheck && errorClassOf(result) !== "unknown") {
+        delete c.publishCalledAt;
+        if (repostBy) c.repostBy = repostBy; // stopped before the post button: the person's "Post again" still stands
+      }
       if (result.code === "upload_expired") delete c.upload;
       return await failRun(e, job, c, errorClassOf(result), result.reason, result.code ?? null, 4, result.retryAfterMs ?? 0);
     }
@@ -478,6 +511,47 @@ async function finish(e: Engine, job: JobRow, c: Checkpoint): Promise<RunResult>
 }
 
 /** jobs.md §5: what a failed step does to the job, the post and the account. */
+/** (X1 round 9) Publish was pressed in the browser but the post isn't confirmed: the job ends failed with
+ *  `needs_check` and no automatic retry; the card asks the person ("It's there" / "Post again"). */
+async function holdForCheck(e: Engine, job: JobRow, c: Checkpoint, step: number): Promise<RunResult> {
+  const ws = job.workspaceId;
+  const out = outbox();
+  const reason = needsCheckText(nameOf(job.platform));
+  const result = await withWorkspace(e.db, ws, async (s): Promise<RunResult> => {
+    const h = await here(s, e);
+    const cur = await publishingRepo.get(s, job.id);
+    if (!cur || cur.state !== "publishing" || cur.claimedBy !== e.o.workerId) return "skipped";
+    await publishingRepo.addAttempt(s, job.id, { at: h.now, step, result: reason, errorClass: "unknown", errorCode: NEEDS_CHECK, errorDetail: null });
+    await publishingRepo.update(s, job.id, { claimedBy: null, claimExpiresAt: null, state: "failed", step, note: reason, outcomeUnknown: true, finishedAt: h.now, checkpoint: { ...c, needsCheck: true } });
+    out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "failed", step });
+    await settlePost(e, h, job.postId, out);
+    return "failed";
+  });
+  await flush(e, ws, out);
+  return result;
+}
+
+/** (X1 round 9) A browser post that was pressed but not confirmed: the person may say where it is or post again. */
+export const unconfirmed = (j: Pick<JobRow, "state" | "checkpoint">) => {
+  const c = (j.checkpoint ?? {}) as Checkpoint;
+  return j.state === "failed" && c.route === "browser" && (!!c.needsCheck || !!c.publishCalledAt);
+};
+
+/** (X1 round 9) "It's there": a person confirms the unconfirmed post is on the page (with its link when they have it). */
+export async function confirmJob(e: Engine, h: Here, job: JobRow, url: string | null, out: Outbox): Promise<JobRow> {
+  if (!unconfirmed(job)) throw new EngineError("conflict", "Only a post we couldn't confirm can be marked as there.");
+  const c = cp(job);
+  const row = await publishingRepo.update(h.s, job.id, { state: "published", step: 6, note: null, outcomeUnknown: false, externalUrl: url, externalId: url ?? job.externalId ?? `confirmed:${job.id}`, finishedAt: h.now, checkpoint: { ...c, needsCheck: false } }, ["failed"]);
+  if (!row) throw new EngineError("conflict", "That job changed. Refresh and try again.");
+  await publishingRepo.addAttempt(h.s, job.id, { at: h.now, step: 6, result: "Published (confirmed on the page by a person)" });
+  if (row.socialAccountId) await accountsRepo.touchLastPost(h.s, row.socialAccountId, h.now);
+  const post = await postsRepo.get(h.s, job.postId);
+  if (post) await setPostStatus(h.s, post, "publishStart", null, out);
+  out.events.push({ type: "job.updated", jobId: row.id, postId: row.postId, state: "published", step: 6 });
+  await settlePost(e, h, job.postId, out);
+  return row;
+}
+
 async function failRun(e: Engine, job: JobRow, c: Checkpoint, cls: PublishErrorClass, reason: string, code: string | null, step: number, retryAfterMs = 0, err?: unknown): Promise<RunResult> {
   const ws = job.workspaceId;
   const out = outbox();

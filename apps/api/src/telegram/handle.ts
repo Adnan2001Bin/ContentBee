@@ -316,7 +316,10 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     }
     case "retry": {
       const id = needPost();
-      const failed = (await pub.jobs(deps, ctx)).filter((j) => j.postId === id && j.state === "failed");
+      const all = (await pub.jobs(deps, ctx)).filter((j) => j.postId === id && j.state === "failed");
+      // (X1 round 9) a browser post we pressed Publish on but couldn't confirm is never posted again from Telegram
+      const failed = all.filter((j) => !j.needsCheck);
+      if (!failed.length && all.length) throw new HttpError("conflict", "We pressed Publish but couldn't confirm the post. Check your page, then choose “It's there” or “Post again” in ContentBee (Queue).");
       if (!failed.length) throw new HttpError("conflict", "Nothing failed on this post any more.");
       for (const j of failed) await pub.retry(deps, ctx, j.id, false);
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.retrying, link: { href: "/app/queue", label: t.openQueue } })]);

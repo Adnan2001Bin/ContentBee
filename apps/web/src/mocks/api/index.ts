@@ -443,7 +443,7 @@ const NEEDS: Record<string, Action> = {
   "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
   "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
   "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit", "posts.rerenderImage": "edit", "posts.generate": "edit", "posts.useOption": "edit",
-  "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish",
+  "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish", "publishing.confirm": "publish",
   "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",
   "analytics.undoInsight": "edit", "analytics.undoLesson": "edit", "analytics.learn": "edit",
   "automation.update": "publish", "automation.resetRules": "publish",
