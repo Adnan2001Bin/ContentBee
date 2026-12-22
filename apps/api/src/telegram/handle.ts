@@ -325,6 +325,15 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.retrying, link: { href: "/app/queue", label: t.openQueue } })]);
       return { tone: "ok", done: t.retryingDone, out };
     }
+    case "missed_now":
+    case "missed_next":
+    case "missed_skip": {
+      // (R0) the same service as the app's three choices (role checked again: publish)
+      const choice = b.action === "missed_now" ? "post_now" : b.action === "missed_next" ? "next_time" : "skip";
+      const r = await pub.missed(deps, ctx, needPost(), choice, "telegram");
+      const done = await inWs(deps, ws, async (p) => pub.missedDone(p.defaultLanguage, choice, r.post.title, p.fmt.when(r.post.scheduledAt)));
+      return { tone: choice === "skip" ? "info" : "ok", done, out: [] };
+    }
     case "reconnect": {
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.secureLink, link: { href: "/app/accounts", label: t.secureLinkLabel } })]);
       return { tone: "info", done: t.linkSent, out };

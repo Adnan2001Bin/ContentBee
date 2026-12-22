@@ -914,10 +914,13 @@ export const PublishJobSchema = z.object({
   url: z.string().optional(),
   firstResults: z.string().optional(),
   needsCheck: z.boolean().optional(),
+  browserMissed: z.boolean().optional(),
 });
 export const PublishNowOutSchema = z.object({ post: ContentItemSchema, jobs: z.array(PublishJobSchema) });
 /** `repost`: the person confirmed "Post again" for a post we pressed Publish on but couldn't confirm (X1 round 9). */
 export const RetryInputSchema = z.object({ smallerImage: z.boolean().optional(), repost: z.boolean().optional() }).strict();
+/** (R0) What to do with a browser post that missed its time (no browser was online through the grace window). */
+export const MissedChoiceInputSchema = z.object({ choice: z.enum(["post_now", "next_time", "skip"]) }).strict();
 /** "It's there": the unconfirmed post is on the page; its link when the person has it. */
 export const ConfirmPostedInputSchema = z.object({ url: z.string().trim().url().max(500).regex(/^https:\/\//, "Use the post's https link.").optional() }).strict();
 
@@ -925,7 +928,7 @@ export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAc
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
 
 /* ---------- B9 Telegram ---------- */
-const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video"]);
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video", "missed_now", "missed_next", "missed_skip"]);
 export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
 export const TelegramMessageSchema = z.object({
   id: z.string(),

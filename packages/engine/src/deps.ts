@@ -36,7 +36,11 @@ export type Notice =
   | { kind: "ai_budget"; scope: "day" | "month" | "global"; level: 80 | 100; text: string }
   /** (A4 fix) Autopilot couldn't write an idea post ahead of time (out of stock, a giveaway without details…): the
    *  post stays an idea; people who can edit it hear why, with a link to it. */
-  | { kind: "autopilot_failed"; postId: string; reason: string }
+  | { kind: "autopilot_failed"; postId: string; reason: string; who?: string }
+  /** (R0) About 1 hour before a browser post's time no browser that can post it is online: open the browser (or log in
+   *  to the account there). Sent once per post and time. `platforms` = the platforms that can't go out; `account` = the
+   *  account's name for `account_not_in_browser`. */
+  | { kind: "browser_reminder"; postId: string; code: "browser_offline" | "account_not_in_browser"; platforms: string[]; account: string }
   /** (A8) A video asked for on Telegram ("New video") is ready, or couldn't be made: sent to that person's chat. */
   | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string }
   /** (AWP) ContentBee planned next week by itself (after the weekly research): a summary with the post count per

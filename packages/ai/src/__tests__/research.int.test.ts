@@ -174,14 +174,15 @@ describe.skipIf(!run)("research job on the database (A4)", () => {
     const product = await makeProduct(db.db, w.ws.id, { name: "Gone Tunic", price: 30, priceKnown: true, stock: 0 });
     const post = await makePost(db.db, w.ws.id, "idea", { productId: product.id, platforms: ["instagram"], scheduledAt: new Date("2026-04-07T15:00:00Z"), title: "Gone Tunic", updatedAt: new Date("2026-04-06T10:00:00Z") });
     await withSystem(db.db, (s) => s.tx.insert(workspacePlatformModes).values({ workspaceId: w.ws.id, platform: "instagram", mode: "autopilot" }));
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(1);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["failed"]);
+    await prewriteSweep(w.ai, db.db); // (R0) every workspace's ideas are swept; the queue is read for this one
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["failed"]);
     const notes = await withWorkspace(db.db, w.ws.id, (s) => notificationsRepo.list(s));
     const n = notes.find((x) => x.text.startsWith("Autopilot couldn't write “Gone Tunic”"));
     expect(n).toMatchObject({ kind: "approval_waiting", link: `/app/studio/${post.id}` });
     expect(n!.text).toMatch(/out of stock/);
     expect(w.notices).toContainEqual({ kind: "autopilot_failed", postId: post.id, reason: expect.stringMatching(/out of stock/) });
     // Not tried (and told) again every hour.
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(0);
+    await prewriteSweep(w.ai, db.db);
+    expect(w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id)).toHaveLength(0);
   });
 });

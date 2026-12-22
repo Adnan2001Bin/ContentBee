@@ -30,6 +30,9 @@ Only:
   the way a keyboard does. It attaches only to the tab it opened for the job,
   never reads cookies, storage, network traffic or page content through it, and detaches when the job ends. While it
   is attached, Chrome shows "ContentBee started debugging this browser". That's normal.
+- It asks for the browser's background permission only so posts can go out while no browser window is open (the
+  browser starts when you sign in and keeps running with its windows closed, when its "Continue running background
+  apps" setting is on). It reads or sends nothing more because of it, and quitting the browser (Exit) stops it.
 - It never runs on pages it didn't open itself, and it opens only facebook.com (including business.facebook.com), instagram.com and ContentBee.
 - It never sells or shares data with anyone. Data is used only to publish your posts and show their results to you.
 

@@ -36,7 +36,23 @@ export type Checkpoint = {
   repostBy?: string;
   /** (X1 round 9) Publish was pressed in the browser but the post wasn't confirmed: held until a person says. */
   needsCheck?: boolean;
+  /** (R0) It waited its whole grace window and no browser could take it (a wait code, nothing sent): the person picks
+   *  "Post now", "Move to the next good time" or "Skip". Cleared by any new cycle. */
+  browserMissed?: boolean;
 };
+
+/** (R0) A failed browser job that waited its whole grace window with no browser (nothing went to a browser, so it isn't
+ *  "unconfirmed"): it offers "Post now", "Move to the next good time" and "Skip". */
+export function isBrowserMissed(j: { state: string; checkpoint: unknown }): boolean {
+  const c = (j.checkpoint ?? {}) as Checkpoint;
+  return j.state === "failed" && c.route === "browser" && !!c.browserMissed && !c.needsCheck && !c.publishCalledAt;
+}
+
+/** (R0) The post's failed jobs, when every one of them missed its time for want of a browser (else null). */
+export function missedJobs<J extends { state: string; checkpoint: unknown }>(latest: Iterable<J>): J[] | null {
+  const failed = [...latest].filter((j) => j.state === "failed");
+  return failed.length && failed.every(isBrowserMissed) ? failed : null;
+}
 
 const mine = (s: ScopedTx) => eq(publishJobs.workspaceId, s.workspaceId);
 

@@ -4,7 +4,11 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { publishVersion } from "../publishing";
 import { addAudit, addNotification, getDb, nowWall, me } from "../state";
-import type { PublishJob } from "@contentbee/shared/types";
+import type { ContentItem, PublishJob } from "@contentbee/shared/types";
+import { avoidHours } from "@contentbee/shared/rules/learning";
+import { nextGoodTime } from "@contentbee/shared/rules/posts";
+import { browserTexts } from "@contentbee/shared/rules/browser-texts";
+import { bestGrid } from "./planning";
 import { ApiError, read, write } from "./core";
 
 const findPost = (id: string) => {
@@ -130,5 +134,44 @@ export const publishExtraApi = {
       }
       addAudit(me().name, "web", `Confirmed “${post.title}” is on ${name}${url ? `: ${url}` : ""}`);
       return job;
+    }),
+  /** (R0) A browser post that missed its time (no browser online): post now, move to the next good time, or skip. */
+  missed: (postId: string, choice: "post_now" | "next_time" | "skip") =>
+    write(async (): Promise<{ post: ContentItem; jobs: PublishJob[] }> => {
+      const db = getDb();
+      const post = findPost(postId);
+      const failed = db.jobs.filter((j) => j.postId === post.id && j.state === "failed");
+      const t = browserTexts(db.workspace.languages.default).missed;
+      const answer = () => ({ post, jobs: db.jobs.filter((j) => j.postId === post.id) });
+      if (post.status !== "failed" || !failed.length || !failed.every((j) => j.browserMissed)) {
+        if (db.lastMissed?.postId === post.id && db.lastMissed.choice === choice) return answer();
+        throw new ApiError("This post isn't waiting for a choice after a missed time any more.", "conflict");
+      }
+      if (choice === "post_now") {
+        if (db.workspace.pausedUntil) throw new ApiError("Posting is paused. Resume posting first.", "conflict");
+        for (const j of failed) {
+          delete j.browserMissed;
+          await publishVersion(post, j.platform);
+        }
+        const all = db.jobs.filter((j) => j.postId === post.id);
+        if (all.every((j) => j.state === "published")) {
+          post.status = "published";
+          post.failReason = undefined;
+        } else post.failReason = all.find((j) => j.state === "failed")?.attempts.at(-1)?.result;
+      } else if (choice === "next_time") {
+        const taken = db.posts.filter((p) => p.id !== post.id).map((p) => p.scheduledAt);
+        const at = nextGoodTime(bestGrid(), nowWall(), taken, avoidHours(db.analytics.lessons ?? [], db.analytics.insights));
+        if (!at) throw new ApiError(t.noTime, "conflict");
+        post.scheduledAt = at;
+        post.status = "scheduled";
+        post.failReason = undefined;
+      } else {
+        post.status = "draft";
+        post.failReason = undefined;
+      }
+      db.lastMissed = { postId: post.id, choice };
+      const label = choice === "post_now" ? t.postNow : choice === "next_time" ? t.nextTime : t.skip;
+      addAudit(me().name, "web", `Chose “${label}” for “${post.title}” after it missed its time (no browser was online)`);
+      return answer();
     }),
 };

@@ -53,6 +53,23 @@ outside localhost: production extension builds refuse http and localhost origins
   `browser_offline`. One job at a time per device.
 - Waiting codes never use a try: the job waits ("… Waiting for your browser") and is woken when a device connects or the
   workspace resumes; after `BROWSER_GRACE_MINUTES` it fails with the fix (the usual failure alert on Telegram).
+- **(R0) Remind before, not after.** The scheduler's tick (`browserReminders`) looks at approved/scheduled posts due
+  in the next `BROWSER_REMIND_BEFORE_MS` (1 h) on the browser route; if `pickDevice` answers `browser_offline` or
+  `account_not_in_browser` it sends ONE notice per post and time: in-app (kind `browser_reminder`, link
+  /app/accounts) and Telegram (`browser_reminder`, "⏰ Open Chrome or Brave with the ContentBee extension on your
+  computer so your 18:00 post on <Platform> can go out.", obeys the `publish_failed` preference). Deduped by an audit
+  row `post.browser_reminder` with `detail.at` = the post's time (a moved post is reminded again). Never for the API
+  route, a paused workspace, paused browser posting, the kill switch, a paused campaign or a post already running.
+  Texts: `browser-texts.ts` (`reminder`), `reminderText()` in `rules/browser-route.ts`.
+- **(R0) One tap after a miss.** When the grace window ends with nothing pressed, the job's checkpoint gets
+  `browserMissed: true` (job view `browserMissed`). A failed post whose failed jobs are all missed (never
+  `needsCheck`) offers three choices on the Queue's failed card, in the calendar's post sheet and on Telegram (the
+  failure alert's buttons ▶️ Post now / 🕒 Move to the next good time / ⏭️ Skip): `POST /v1/posts/:id/missed`
+  `{choice: post_now | next_time | skip}` (access `publish`). **Post now** retries every job (a fresh waiting time;
+  refused while paused); **Move to the next good time** puts it back on the schedule at the best free hour at least
+  1 h ahead (`nextGoodTime`: the planning grid, 08–22, not another post's time, not a lesson/insight's avoid hour);
+  **Skip** takes it off the schedule as a draft (event `skip`, failed → draft). Audit `post.missed_choice` with the
+  choice (via web or Telegram); the same choice again answers the post as it is, any other request is 409.
 - Daily cap per account (`BROWSER_DAILY_CAP`, default 3): an extra post waits for room (30-minute polls), never fails.
 - Dedupe: the job key is the engine's job key; the extension remembers finished keys and answers a repeat from its
   record. An error after the post button (`after_submit`) is class `unknown`: the engine runs `findExisting` (a
@@ -212,6 +229,26 @@ app (Settings → Accounts → Connect your browser, texts in `browser-texts.ts`
 `install-1-download.png` … `install-7-pair.png`). Updates: replace the folder's contents with the new zip, click Reload;
 the server's version check tells the extension when it is too old.
 
+**Keep running with the window closed (R0, extension 1.0.17).** The manifest asks for the `background` permission.
+Chrome's permission list says it "makes Chrome start up early (as soon as the user logs into their computer, before
+they launch Chrome), and shut down late (even after its last window is closed, until the user explicitly quits
+Chrome)" (https://developer.chrome.com/docs/extensions/reference/permissions-list). That only works while the
+browser's own setting is on: Chrome's is "Continue running background apps when Google Chrome is closed"
+(chrome://settings/system; the Enterprise policy `BackgroundModeEnabled` documents the same switch,
+https://chromeenterprise.google/policies/background-mode-enabled/; Edge's policy page describes the Chromium
+behaviour: started at OS sign-in, kept running after the last window closes,
+https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/backgroundmodeenabled). Brave has
+"Continue running background apps when Brave is closed" at brave://settings/system; Brave has no official page for
+it and users report it is sometimes unreliable (e.g.
+https://community.brave.com/t/problem-with-continue-running-background-apps-when-brave-is-closed/225784), so the
+guide also says how to start the browser with the computer (Windows: a shortcut in `shell:startup`; Mac: Login Items)
+and to keep the computer from sleeping at posting times. The in-app guide (Accounts → Connect your browser, section
+"Keep posting with the window closed", `browserTexts().keepRunning*`), the README tester steps, STORE.md (permission
+justification) and PRIVACY.md say this. Reconnecting needs no click: the service worker connects at start, on
+`runtime.onStartup` and on the one-minute `cb-keepalive` alarm; a drivers test stops the service worker (CDP
+`ServiceWorker.stopAllWorkers`) and waits for it to say hello again by itself. Not yet checked by hand on both
+browsers: the supervisor's R0 browser test closes the window and checks the extension stays connected.
+
 ## 8. Tests
 - Unit: `shared/src/rules/__tests__/browser.test.ts` (protocol, URLs, results, pairing codes, route rules, error
   outcomes, presence, page numbers); extension unit tests (`apps/extension/src/lib/__tests__`, build rules).
@@ -221,6 +258,12 @@ the server's version check tells the extension when it is too old.
   and Instagram pages through `context.route`, a fake ContentBee server).
 - Mock e2e `apps/web/e2e/browser-route.spec.ts`; real-API e2e `apps/web/e2e-real/browser-route.spec.ts`.
 - Contract parity: `apps/web/src/lib/api/__tests__/contract-parity.test.ts` (X1).
+- R0: `apps/api/src/__tests__/offline.int.test.ts` (reminder once in the app and on Telegram, not for the API route /
+  paused / paused browser posting / a browser online; missed post's three choices, idempotent, 409, Telegram Skip),
+  `shared/src/rules/__tests__/offline-safety.test.ts`, web `lib/__tests__/publish.test.ts` (R0 cases),
+  `e2e/publish.spec.ts` + `e2e/browser-route.spec.ts` (keep-running section), `e2e-real/offline.spec.ts` (test routes
+  `/v1/test/browser/miss` and `/v1/test/prewrite`, only in the e2e server), drivers "(R0) a stopped service worker
+  starts again by itself and reconnects".
 - Round 9: `browser.int.test.ts` "a pressed post that can't be confirmed is never posted again by itself" (no second
   dispatch, plain retry 409, adapter guard, step history; "It's there" with a link; "Post again" = one new row);
   `telegram.int.test.ts` (🔁 refuses it); web `lib/__tests__/publish.test.ts` and `e2e/publish.spec.ts` (needs-check

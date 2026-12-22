@@ -150,7 +150,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.16");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.17");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -161,7 +161,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.16", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.17", browser: "chrome" } });
   await popup.close();
 });
 
@@ -443,6 +443,23 @@ test("token rotation: the new token is stored, acknowledged and used on the next
   await expect.poll(() => server.received.filter((m) => m.t === "hello").length, { timeout: 20_000 }).toBe(hellos + 1);
   expect((server.received.filter((m) => m.t === "hello").at(-1) as Extract<ClientMsg, { t: "hello" }>).token).toBe(next);
   await server.connected();
+});
+
+test("(R0) a stopped service worker starts again by itself and reconnects, with no Reload", async () => {
+  test.setTimeout(120_000);
+  const hellos = server.received.filter((m) => m.t === "hello").length;
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  // the browser stops the extension's worker (as Chrome does after idle time or when the browser starts in the background)
+  await cdp.send("ServiceWorker.enable");
+  const stopped = new Promise<void>((r) => sw.once("close", () => r()));
+  await cdp.send("ServiceWorker.stopAllWorkers");
+  await Promise.race([stopped, page.waitForTimeout(10_000)]);
+  await page.close();
+  // nothing opened, nothing clicked: the keep-alive alarm (every minute) wakes it and it says hello again
+  await expect.poll(() => server.received.filter((m) => m.t === "hello").length, { timeout: 90_000, intervals: [1_000] }).toBeGreaterThan(hellos);
+  await server.connected();
+  sw = context.serviceWorkers().find((w) => w.url().includes(extId)) ?? (await context.waitForEvent("serviceworker"));
 });
 
 test("revoked: the extension forgets its token and the popup says it's disconnected", async () => {

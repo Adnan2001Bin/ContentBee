@@ -3,6 +3,7 @@
    numbers the page showed mapped to the metrics tables. The engine, the API and the mock all use these. */
 import { registry } from "../platforms/registry";
 import type { PlatformId, PublishErrorClass, PublishRoute } from "../platforms/types";
+import type { TelegramButton } from "../types";
 import { ONLINE_MS, versionAtLeast, type ErrorCode, type MetricsData } from "./browser-protocol";
 import { browserTexts, fill } from "./browser-texts";
 
@@ -75,6 +76,36 @@ export function waitText(code: WaitCode, o: { platform: string; account: string;
   const t = browserTexts(o.lang);
   const name = registry.has(o.platform) ? registry.manifest(o.platform as PlatformId).name : o.platform;
   return fill(t.errors[code === "paused" ? "browser_paused" : code], { platform: name, account: o.account });
+}
+
+/** (R0) How long before a browser post's time ContentBee checks that a browser that can post it is online (and, if
+ *  not, tells the team once). */
+export const BROWSER_REMIND_BEFORE_MS = 60 * 60_000;
+/** (R0) The wait codes a reminder is sent for: the computer or browser is off, or the online browser lacks the
+ *  account. A paused or switched-off route is not something opening a browser fixes. */
+export const REMIND_CODES = ["browser_offline", "account_not_in_browser"] as const;
+export type RemindCode = (typeof REMIND_CODES)[number];
+export const isRemindCode = (c: string | null | undefined): c is RemindCode => !!c && (REMIND_CODES as readonly string[]).includes(c);
+
+const platformName = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p);
+
+/** (R0) The reminder's sentence: names from the registry, `time` already formatted for the workspace's region,
+ *  `list` joins names in the workspace's language. */
+export function reminderText(o: { code: RemindCode; platforms: string[]; account: string; time: string; lang?: string | null; list?: (names: string[]) => string }): string {
+  const t = browserTexts(o.lang);
+  const names = o.platforms.map(platformName);
+  const platform = o.list ? o.list(names) : names.join(", ");
+  return fill(o.code === "account_not_in_browser" ? t.reminder.account : t.reminder.offline, { platform, account: o.account, time: o.time });
+}
+
+/** (R0) The three choices after a browser post missed its time (Telegram's buttons; the app shows the same words). */
+export function missedButtons(lang?: string | null): TelegramButton[] {
+  const t = browserTexts(lang).missed;
+  return [
+    { label: `▶️ ${t.postNow}`, action: "missed_now" },
+    { label: `🕒 ${t.nextTime}`, action: "missed_next" },
+    { label: `⏭️ ${t.skip}`, action: "missed_skip" },
+  ];
 }
 
 /** Daily windows for a browser post: the post's page is read once a day for a week (no 1-hour read: it would open a

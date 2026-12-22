@@ -17,7 +17,10 @@
      weekly tick here (the research on each region's week-start day, then next week's automatic plan). Only in this
      script. FakeLlm answers, so nothing is spent.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
-import { autoPlanSweep, fakeHandlers, runJob, weeklyTick } from "@contentbee/ai";
+import { autoPlanSweep, fakeHandlers, runJob, startJob, weeklyTick } from "@contentbee/ai";
+import { postsRepo, publishingRepo, schema, withWorkspace } from "@contentbee/db";
+import { eq } from "drizzle-orm";
+import { waitText } from "@contentbee/shared/rules/browser-route";
 import { resetChatLimits } from "../telegram/chat";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
@@ -129,6 +132,36 @@ async function main() {
     const b = req.body as { platform: string; class?: string };
     mockControls.failNext.push(b.class ? `${b.platform}:${b.class}` : b.platform);
     return { ok: true };
+  });
+  // (R0) Makes a post a browser post that missed its time (no browser online through the grace window): failed, with a
+  // failed browser job per platform marked `browserMissed`, nothing posted. Only in this script.
+  const postWs = async (postId: string) => (await withSystem(db.db, (s) => s.tx.select({ ws: schema.posts.workspaceId }).from(schema.posts).where(eq(schema.posts.id, postId))))[0]?.ws;
+  app.post("/v1/test/browser/miss", async (req) => {
+    const b = req.body as { postId: string; title?: string };
+    const ws = await postWs(b.postId);
+    if (!ws) return { ok: false };
+    await withWorkspace(db.db, ws, async (s) => {
+      const post = (await postsRepo.get(s, b.postId))!;
+      const reason = waitText("browser_offline", { platform: post.versions[0]?.platform ?? "", account: "" });
+      await postsRepo.update(s, post.id, { status: "failed", failReason: reason, scheduledAt: new Date(clock.now().getTime() - 3 * 3600_000), ...(b.title ? { title: b.title } : {}) });
+      for (const v of post.versions) {
+        const row = await publishingRepo.insert(s, { postId: post.id, platform: v.platform, socialAccountId: null, idempotencyKey: `e2e-miss-${post.id}-${v.platform}`, postVersionHash: String(post.version), runAt: clock.now() });
+        if (row) {
+          await publishingRepo.update(s, row.id, { state: "failed", step: 4, note: reason, finishedAt: clock.now(), checkpoint: { seq: 1, tries: 1, route: "browser", browserMissed: true } });
+          await publishingRepo.addAttempt(s, row.id, { at: clock.now(), step: 4, result: reason, errorClass: "permanent", errorCode: "browser_offline" });
+        }
+      }
+    });
+    return { ok: true };
+  });
+  // (R0) ContentBee's pre-write of one Approval-mode idea post (the hourly sweep's job for it), as an idea due tomorrow.
+  app.post("/v1/test/prewrite", async (req) => {
+    const b = req.body as { postId: string; title?: string };
+    const ws = await postWs(b.postId);
+    if (!ws) return { ok: false };
+    await withWorkspace(db.db, ws, (s) => postsRepo.update(s, b.postId, { status: "idea", ai: null, scheduledAt: new Date(clock.now().getTime() + 24 * 3600_000), ...(b.title ? { title: b.title } : {}) }));
+    const job = await startJob(ai, { workspaceId: ws, memberId: null }, "post.generate", { postId: b.postId, via: "ai", ahead: true }, b.postId);
+    return { ok: true, jobId: job.id };
   });
   // (AWP) The test clock knob and the worker's weekly tick (research, then next week's automatic plan).
   const demoNow = wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone);

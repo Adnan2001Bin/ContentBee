@@ -35,6 +35,7 @@ import {
   TelegramStatusSchema,
   RetryInputSchema,
   ConfirmPostedInputSchema,
+  MissedChoiceInputSchema,
   SocialAccountSchema,
   AnalysePhotoInputSchema,
   AnalysePhotosInputSchema,
@@ -405,6 +406,8 @@ export const publishingRoutes = [
   defineRoute({ id: "publishing.publishNow", area: "publishing", method: "POST", path: "/v1/posts/:id/publish-now", access: "publish", out: PublishNowOutSchema, errors: [...POST_GONE, "conflict"] }),
   /** A new attempt on the same failed job (never a second job). */
   defineRoute({ id: "publishing.retry", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/retry", access: "publish", in: RetryInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict"] }),
+  // (R0) A browser post that missed its time (no browser online through the grace window): post now, next good time, skip.
+  defineRoute({ id: "publishing.missed", area: "publishing", method: "POST", path: "/v1/posts/:id/missed", access: "publish", in: MissedChoiceInputSchema, out: PublishNowOutSchema, errors: [...POST_GONE, "conflict", "invalid"] }),
   defineRoute({ id: "publishing.confirm", area: "publishing", method: "POST", path: "/v1/publishing/jobs/:id/confirm", access: "publish", in: ConfirmPostedInputSchema, out: PublishJobSchema, errors: [...U, "not_found", "conflict", "invalid"] }),
 ] as const;
 

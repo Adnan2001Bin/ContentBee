@@ -21,6 +21,10 @@ export const ACTION_ACCESS: Record<TelegramAction, Action | "member"> = {
   time: "edit",
   undo: "edit",
   retry: "publish",
+  // (R0) a browser post that missed its time: the same access as the app's route (publish)
+  missed_now: "publish",
+  missed_next: "publish",
+  missed_skip: "publish",
   reconnect: "member",
   remind_later: "member",
   open: "member",

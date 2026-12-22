@@ -35,7 +35,7 @@ async function mayEdit(s: ScopedTx, memberId: string | null): Promise<boolean> {
 
 /** Saves the options and fills the captions with the best one per platform and language: every caption when nobody
  *  changed the post since the job started, otherwise only the empty ones (a person's words are never overwritten). */
-export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: { memberId: string | null; startVersion: number; via: "ai" | "autopilot" }): Promise<void> {
+export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: { memberId: string | null; startVersion: number; via: "ai" | "autopilot"; ahead?: boolean }): Promise<void> {
   await postsRepo.lock(s, postId);
   const r = await postsRepo.get(s, postId);
   if (!r) throw new PostTextError("That post no longer exists.");
@@ -63,7 +63,9 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
   await postsRepo.update(s, postId, { ai, status: to });
   // (V1 fix round 1) new words on an approved or scheduled post go out only when the rules let them
   if (before) await recheckSchedule(s, postId, before, to);
-  const what = ai.fallback ? `Wrote a simple version of “${r.title}” (AI unavailable)` : `The AI wrote captions for “${r.title}”`;
+  // (R0) a pre-write says so: ContentBee wrote it ahead of time, nobody asked
+  const ahead = o.ahead ? " ahead of time" : "";
+  const what = ai.fallback ? `Wrote a simple version of “${r.title}”${ahead} (AI unavailable)` : o.ahead ? `ContentBee wrote “${r.title}” ahead of time` : `The AI wrote captions for “${r.title}”`;
   await auditRepo.append(s, { actorMemberId: o.memberId, actorLabel: "ContentBee", via: o.via, action: "post.written", targetType: "post", targetId: postId, detail: { what } });
 }
 
@@ -170,7 +172,7 @@ export async function writePost(
   rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"]; images?: AiRuntime["images"] },
   ref: { workspaceId: string; memberId: string | null; runId: string | null },
   postId: string,
-  o: { final: boolean; brief?: string; via?: "ai" | "autopilot"; progress?: (pct: number) => Promise<void> },
+  o: { final: boolean; brief?: string; via?: "ai" | "autopilot"; ahead?: boolean; progress?: (pct: number) => Promise<void> },
 ): Promise<WriteOutcome> {
   const loaded = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     if (!(await mayEdit(s, ref.memberId))) throw new PostTextError("You can't change posts any more. Ask the owner.");
@@ -225,7 +227,7 @@ export async function writePost(
   await o.progress?.(80);
   const via = o.via ?? "ai";
   const gate = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
-    await saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via });
+    await saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via, ahead: !!o.ahead && via !== "autopilot" });
     // The stored review must be of what was saved: a person's words kept meanwhile (or the simple version) get code's
     // checks now, and the AI review again when they send it.
     const saved = await loadGate(s, postId);
@@ -240,6 +242,13 @@ export async function writePost(
   if (via === "autopilot") {
     autopilot = await withWorkspace(rt.db, ref.workspaceId, (s) => handOn(s, postId, gate.review, gate.score, rt.clock.now()));
     if (autopilot && !autopilot.auto) await rt.notifier?.notify(ref.workspaceId, { kind: "approval_waiting", postId }).catch(() => {});
+  } else if (o.ahead) {
+    // (R0) Approval mode: the finished post goes for approval (app notice here, Telegram's preview with Approve / Edit / Reject)
+    const sent = await withWorkspace(rt.db, ref.workspaceId, (s) => handOnAhead(s, postId, gate.review, rt.clock.now()));
+    if (sent) {
+      autopilot = { auto: false, reason: sent.reason };
+      await rt.notifier?.notify(ref.workspaceId, { kind: "approval_waiting", postId }).catch(() => {});
+    }
   }
   return { postId, fallback: ai.fallback, fixes, model: ai.model, provider: ai.provider, score: gate.score, needsPerson: gate.review.needsPerson, tries, autopilot };
 }
@@ -268,6 +277,30 @@ export async function handOn(s: ScopedTx, postId: string, review: PostReview, sc
   return d;
 }
 
+/** (R0, owner decision 2026-12-22) A post on Approval-mode platforms that ContentBee wrote ahead of time goes for
+ *  approval as a finished post: review, an audit line, and the in-app notice for approvers (Telegram's preview is sent by
+ *  the caller). A post a person already moved on (not a draft any more) is left alone. The gate's blocking failures
+ *  are named in the notice, so the approver sees what to fix first. */
+export async function handOnAhead(s: ScopedTx, postId: string, review: PostReview, now: Date): Promise<{ reason: string } | null> {
+  await postsRepo.lock(s, postId);
+  const r = await postsRepo.get(s, postId);
+  if (!r || r.status !== "draft" || r.deletedAt) return null;
+  const to = nextStatus(r.status as PostStatus, "submit");
+  if (!to) return null;
+  const hard = hardFailures(await ruleGate(s, postId));
+  const person = review.needsPerson ? review.reasons[0] : null;
+  const reason = hard.length ? `Fix first: ${hard[0]}` : person ? `Check first: ${person}` : "Written ahead of time, ready for you";
+  await postsRepo.update(s, postId, { status: to, changesRequested: false });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `ContentBee wrote “${r.title}” ahead of time and sent it for approval` } });
+  for (const m of await membersRepo.list(s)) {
+    if (m.status !== "active" || !can(m.role as Role, "approve")) continue;
+    const prefs = await prefsRepo.get(s, m.id);
+    if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
+    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `“${r.title}” is written and waiting for your approval (${reason.charAt(0).toLowerCase()}${reason.slice(1)})`, link: `/app/approvals?post=${postId}`, at: now });
+  }
+  return { reason };
+}
+
 /** (A3 fix) The in-app notice when Autopilot holds a written post for approval (Telegram already gets its own): one per
  *  active member who may approve and keeps the "A post needs my approval" alert on in the app (Settings → Notifications). */
 export async function approvalNoticeInApp(s: ScopedTx, postId: string, title: string, reason: string, now: Date): Promise<number> {
@@ -286,16 +319,16 @@ export async function approvalNoticeInApp(s: ScopedTx, postId: string, title: st
  *  stock, a giveaway has no details): the post stays an idea, and each active member who may edit posts and keeps
  *  "A post needs my approval" on in the app gets a notice with the reason and a link to the post. Telegram follows
  *  the same alert (the notifier's `autopilot_failed`). Returns the post's title (null: the post is gone). */
-export async function autopilotFailedInApp(s: ScopedTx, postId: string, reason: string, now: Date): Promise<string | null> {
+export async function autopilotFailedInApp(s: ScopedTx, postId: string, reason: string, now: Date, who = "Autopilot"): Promise<string | null> {
   const r = await postsRepo.get(s, postId);
   if (!r || r.deletedAt) return null;
   for (const m of await membersRepo.list(s)) {
     if (m.status !== "active" || !can(m.role as Role, "edit")) continue;
     const prefs = await prefsRepo.get(s, m.id);
     if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
-    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `Autopilot couldn't write “${r.title}”: ${reason}`, link: `/app/studio/${postId}`, at: now });
+    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `${who} couldn't write “${r.title}”: ${reason}`, link: `/app/studio/${postId}`, at: now });
   }
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.autopilot_failed", targetType: "post", targetId: postId, detail: { what: `Autopilot couldn't write “${r.title}”: ${reason}` } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: who === "Autopilot" ? "autopilot" : "ai", action: "post.autopilot_failed", targetType: "post", targetId: postId, detail: { what: `${who} couldn't write “${r.title}”: ${reason}` } });
   return r.title;
 }
 

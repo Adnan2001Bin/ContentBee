@@ -626,6 +626,8 @@ async function browserWait(e: Engine, job: JobRow, c: Checkpoint, code: string, 
   const grace = e.browser?.config.graceMs ?? 2 * 3600_000;
   if (code !== CAP_CODE && now.getTime() - since.getTime() >= grace) {
     delete c.browserWaitSince;
+    // (R0) nothing went to a browser: the person picks "Post now", "Move to the next good time" or "Skip"
+    if (!c.publishCalledAt) c.browserMissed = true;
     return failRun(e, job, c, "permanent", reason, code, 4);
   }
   const next: Checkpoint = { ...c, browserWaitSince: since.toISOString() };

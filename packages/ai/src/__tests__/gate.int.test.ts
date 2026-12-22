@@ -69,7 +69,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
   it("a clean version passes in one write: review by the AI stored with the run, score set, no person needed", async () => {
     const w = await world();
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     expect(w.fake.calls.map((c) => c.task)).toEqual(["post.generate", "post.review"]);
     const q = await w.quality();
     const review = q.review as PostReview;
@@ -83,7 +83,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
   it("a failing version is written again with the reasons (as data); the second one passes", async () => {
     const w = await world({ bad: 1 });
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     expect(w.fake.calls.map((c) => c.task)).toEqual(["post.generate", "post.review", "post.generate", "post.review"]);
     const second = w.fake.calls[2].req;
     expect(second.input.some((p) => "untrusted" in p && p.source === "the quality reviewer's reasons")).toBe(true);
@@ -97,7 +97,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
   it("regenerates at most twice: three failing writes keep the last version and flag it for a person", async () => {
     const w = await world({ bad: 5 });
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     expect(w.fake.calls.filter((c) => c.task === "post.generate")).toHaveLength(3);
     const q = await w.quality();
     expect(q.needsPerson).toBe(true);
@@ -110,8 +110,8 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
 
   it("Autopilot schedules a pre-written post when the gate passes on every platform (approval row, audit as Autopilot)", async () => {
     const w = await world({ autopilot: ["facebook", "instagram"], minScore: 60 });
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(1);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    await prewriteSweep(w.ai, db.db); // (R0) every workspace's ideas are swept; the queue is read for this one
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     const r = (await w.read())!;
     expect(r.status).toBe("scheduled");
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
@@ -122,7 +122,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
   it("Autopilot holds AI text the reviewer failed (even with a low minimum score) and tells the approvers", async () => {
     const w = await world({ bad: 5, autopilot: ["facebook", "instagram"], minScore: 0 });
     await prewriteSweep(w.ai, db.db);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     const r = (await w.read())!;
     expect(r.status).toBe("review");
     expect(w.notices).toEqual([{ kind: "approval_waiting", postId: w.post.id }]);
@@ -137,7 +137,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
     const quiet = await makeMember(db.db, w.ws.id, "approver");
     await withWorkspace(db.db, w.ws.id, (s) => prefsRepo.upsert(s, quiet.id, { notify: { approval_waiting: { inapp: false } } }));
     await prewriteSweep(w.ai, db.db);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     const rows = await withWorkspace(db.db, w.ws.id, async (s) => (await Promise.all([w.owner, approver, editor, quiet].map((m) => notificationsRepo.list(s, 50, m.id)))).flat());
     const mine = rows.filter((n) => n.kind === "approval_waiting" && n.memberId);
     expect(mine.map((n) => n.memberId).sort()).toEqual([w.owner.id, approver.id].sort());
@@ -149,11 +149,11 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
     const w = await world();
     await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { title: "Tie-dye scarf giveaway" }));
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, w.post.id);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["failed"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["failed"]);
     expect(w.fake.calls).toHaveLength(0);
     await withWorkspace(db.db, w.ws.id, (s) => postsRepo.update(s, w.post.id, { giveaway: { prize: "a scarf", howToEnter: "tag a friend", endsOn: "2026-04-10" } }));
     await startJob(w.ai, w.ref, "post.generate", { postId: w.post.id }, `${w.post.id}:2`);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     const gen = w.fake.calls.find((c) => c.task === "post.generate")!;
     expect(textOf(gen.req)).toContain("Giveaway set by the business (facts): prize: a scarf");
   });
@@ -161,7 +161,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
   it("(A6 fix) Autopilot never schedules a caption that reads like instructions, even when the AI reviewer passes it", async () => {
     const w = await world({ writer: orderingWriter(), autopilot: ["facebook", "instagram"], minScore: 0 });
     await prewriteSweep(w.ai, db.db);
-    expect(await runQueued(w.ai, w.ai.memQueue.drain())).toEqual(["done"]);
+    expect(await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id))).toEqual(["done"]);
     expect((await w.read())!.status).toBe("review");
     const q = await w.quality();
     expect(q.review as PostReview).toMatchObject({ by: "ai", needsPerson: true });
@@ -204,7 +204,7 @@ describe.skipIf(!run)("quality gate on the database (A3)", () => {
       throw new AiError("unavailable", "The AI service is busy.");
     });
     await prewriteSweep(w.ai, db.db);
-    const states = await runQueued(w.ai, w.ai.memQueue.drain());
+    const states = await runQueued(w.ai, w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id));
     expect(states).toEqual(["done"]);
     const q = await w.quality();
     expect(q.review as PostReview).toMatchObject({ by: "rules" });

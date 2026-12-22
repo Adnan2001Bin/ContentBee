@@ -36,6 +36,8 @@ export type MockDb = {
   /** (A7 browser test) The owner's choice per product photo for images (media id → "cutout" | "framed"). */
   cutoutChoices?: Record<string, "cutout" | "framed">;
   notifySoon?: boolean;
+  /** (R0) The last choice after a missed browser post (a repeat of it answers, not refuses). */
+  lastMissed?: { postId: string; choice: string };
   billing: Billing;
   plans: Plan[];
   usage: Usage[];

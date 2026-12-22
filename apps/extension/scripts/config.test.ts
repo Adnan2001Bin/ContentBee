@@ -22,7 +22,7 @@ describe("build config", () => {
     const key = "A".repeat(200);
     const c = resolveConfig({ mode: "production", apiOrigin: "https://app.example.com", publicKey: key });
     const m = manifestFor(c, "1.2.3");
-    expect(m.permissions).toEqual(["storage", "alarms", "scripting", "debugger"]);
+    expect(m.permissions).toEqual(["storage", "alarms", "scripting", "debugger", "background"]);
     expect(m.host_permissions).toEqual(["https://*.facebook.com/*", "https://*.instagram.com/*", "https://app.example.com/*"]);
     expect(m.minimum_chrome_version).toBe("116");
     expect(m.key).toBe(key);

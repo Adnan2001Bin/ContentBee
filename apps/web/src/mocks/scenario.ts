@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
 import { publishDuePosts, publishPostNow } from "./publishing";
@@ -79,6 +80,34 @@ export function unconfirmFailed(): ScenarioResult {
   job.needsCheck = true;
   commit();
   return { ok: true, message: `Publish was pressed on ${registry.manifest(job.platform).name} but not confirmed.` };
+}
+
+/** (R0) No browser was online through the failed post's grace window: it offers Post now / next good time / Skip. */
+export function missFailedForBrowser(): ScenarioResult {
+  const db = getDb();
+  const post = db.posts.find((p) => p.status === "failed");
+  const jobs = post ? db.jobs.filter((j) => j.postId === post.id && j.state === "failed") : [];
+  if (!post || !jobs.length) return { ok: false, message: "No failed post to mark." };
+  for (const j of jobs) {
+    j.browserMissed = true;
+    delete j.needsCheck;
+  }
+  post.failReason = waitText("browser_offline", { platform: jobs[0].platform, account: "" });
+  addNotification("publish_failed", `“${post.title}” didn't post: no browser was online`);
+  commit();
+  return { ok: true, message: `“${post.title}” missed its time: no browser was online.` };
+}
+
+/** (R0) The notice about 1 hour before a browser post when no browser is online (the server sends it by itself). */
+export function remindBrowserOffline(): ScenarioResult {
+  const db = getDb();
+  const next = db.posts.filter((p) => ["scheduled", "approved"].includes(p.status) && p.scheduledAt > nowWall()).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
+  if (!next) return { ok: false, message: "No scheduled post." };
+  const time = new Intl.DateTimeFormat(db.workspace.region.locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(`${next.scheduledAt}:00Z`));
+  const text = reminderText({ code: "browser_offline", platforms: next.platforms, account: "", time, lang: db.workspace.languages.default, list: (n) => new Intl.ListFormat(db.workspace.region.locale, { type: "conjunction" }).format(n) });
+  addNotification("publishing", text);
+  commit();
+  return { ok: true, message: text };
 }
 
 /** Ends a platform's access now: its account needs reconnecting and its upcoming posts wait. */

@@ -40,7 +40,8 @@ export type PostEvent =
   | "publishFail"
   | "hold" // the login ended (on hold until reconnect)
   | "release" // reconnected or retried: back on the schedule
-  | "offSchedule"; // (V1 fix round 1) a saved change to an approved or scheduled post that the rules send to a person
+  | "offSchedule" // (V1 fix round 1) a saved change to an approved or scheduled post that the rules send to a person
+  | "skip"; // (R0) a browser post that missed its time is skipped: off the schedule, kept as a draft
 
 /** Posts that went out (or are going out) can't change. */
 export const LOCKED_STATUSES: readonly PostStatus[] = ["publishing", "published"];
@@ -63,6 +64,7 @@ const TABLE: Record<PostEvent, Partial<Record<PostStatus, PostStatus | "same">>>
   hold: { approved: "reconnect", scheduled: "reconnect", publishing: "reconnect", failed: "reconnect" },
   release: { reconnect: "scheduled", failed: "scheduled" },
   offSchedule: { approved: "draft", scheduled: "draft" },
+  skip: { failed: "draft" },
 };
 
 /** The status after an event, or null when the post can't take it from where it is. */
@@ -104,6 +106,26 @@ export function bestFreeHour(grid: number[][] | undefined, date: string, taken: 
   // (A9) hours an active lesson or insight says to avoid are used only when no other hour is free
   const hours = free.filter((h) => !avoid.includes(h));
   return (hours.length ? hours : free).sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0))[0] ?? 20;
+}
+
+/** (R0) "Move to the next good time" for a post that missed its time: the best free hour (08–22, by the planning grid)
+ *  of the first day that has one, at least `leadMinutes` after now, never in an hour to avoid (A9) and never an hour
+ *  that already has a post. Looks up to 8 days ahead; null when nothing fits (the person picks a time). */
+export function nextGoodTime(grid: number[][] | undefined, nowWall: WallTime, taken: readonly WallTime[], avoid: readonly number[] = [], leadMinutes = 60): WallTime | null {
+  const [d0, t0] = nowWall.split("T");
+  const [hh, mm] = (t0 ?? "00:00").split(":").map(Number);
+  const earliest = hh * 60 + mm + leadMinutes;
+  for (let i = 0; i < 8; i++) {
+    const date = addDays(d0, i);
+    const minHour = i === 0 ? Math.ceil(earliest / 60) : Math.ceil(Math.max(0, earliest - 1440 * i) / 60);
+    const busy = taken.filter((t) => t.slice(0, 10) === date).map((t) => Number(t.slice(11, 13)));
+    const row = grid?.[mondayIndex(date)] ?? [];
+    const hours = Array.from({ length: 15 }, (_, k) => k + 8).filter((h) => h >= minHour && !busy.includes(h) && !avoid.includes(h));
+    if (!hours.length) continue;
+    const best = hours.sort((a, b) => (row[b] ?? 0) - (row[a] ?? 0) || a - b)[0];
+    return `${date}T${pad(best)}:00`;
+  }
+  return null;
 }
 
 /** One best-time grid for planning from the per-platform grids: the mean of every platform's grid ([Mon..Sun][0..23]). */

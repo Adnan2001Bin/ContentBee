@@ -3,7 +3,9 @@
    caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
-import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { browserTexts } from "@contentbee/shared/rules/browser-texts";
+import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
 import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
@@ -253,9 +255,13 @@ export class Bot implements Notifier {
         const post = await postsRepo.get(s, n.postId);
         if (!post) return [];
         const names = platformNames(post.versions.map((v) => v.platform));
-        const buttons: TelegramButton[] = [{ label: "🔁 Retry now", action: "retry" }, { label: "✏️ Edit", action: "edit" }];
+        // (R0) a browser post that missed its time because no browser was online: Post now / next good time / Skip
+        const missed = publishingRepo.missedJobs((await publishingRepo.latestPerPlatform(s, post.id)).values());
+        const mt = browserTexts(p.defaultLanguage).missed;
+        const buttons: TelegramButton[] = missed ? missedButtons(p.defaultLanguage) : [{ label: "🔁 Retry now", action: "retry" }, { label: "✏️ Edit", action: "edit" }];
+        const text = missed ? `⚠️ “${post.title}” didn't post on ${platformNames(missed.map((j) => j.platform))}. ${mt.title} ${mt.help}` : `⚠️ “${post.title}” didn't post on ${names}. ${post.failReason ?? ""}`.trim();
         for (const c of await this.chatsFor(s, "publish_failed")) {
-          res.push(await this.say(p, c, { text: `⚠️ “${post.title}” didn't post on ${names}. ${post.failReason ?? ""}`.trim(), postId: post.id, buttons, link: { href: "/app/queue?tab=failed", label: "Open the queue" } }));
+          res.push(await this.say(p, c, { text, postId: post.id, buttons, link: { href: "/app/queue?tab=failed", label: "Open the queue" } }));
         }
       }
       if (n.kind === "publish_delayed") {
@@ -298,8 +304,16 @@ export class Bot implements Notifier {
         const post = await postsRepo.get(s, n.postId);
         if (!post || post.deletedAt) return [];
         for (const c of await this.chatsFor(s, "approval_waiting", "edit")) {
-          res.push(await this.say(p, c, { text: `⚠️ Autopilot couldn't write “${post.title}”: ${n.reason}`, link: { href: `/app/studio/${post.id}`, label: "Open the post" } }));
+          res.push(await this.say(p, c, { text: `⚠️ ${n.who ?? "Autopilot"} couldn't write “${post.title}”: ${n.reason}`, link: { href: `/app/studio/${post.id}`, label: "Open the post" } }));
         }
+      }
+      if (n.kind === "browser_reminder") {
+        // (R0) one notice before a browser post when no browser that can post it is online (the engine sends it once)
+        const post = await postsRepo.get(s, n.postId);
+        if (!post?.scheduledAt || !["approved", "scheduled"].includes(post.status)) return [];
+        const list = (xs: string[]) => new Intl.ListFormat(p.fmt.region.locale || "en", { type: "conjunction" }).format(xs);
+        const text = `⏰ ${reminderText({ code: n.code, platforms: n.platforms, account: n.account, time: p.fmt.time(instantToWallTime(post.scheduledAt, p.tz)), lang: p.defaultLanguage, list })}`;
+        for (const c of await this.chatsFor(s, "publish_failed")) res.push(await this.say(p, c, { text, linkPostId: post.id, link: { href: "/app/accounts", label: browserTexts(p.defaultLanguage).devicesTitle } }));
       }
       if (n.kind === "video_ready") {
         // (A8) Only the person who asked on Telegram, in their own chat (their role is checked again: edit).

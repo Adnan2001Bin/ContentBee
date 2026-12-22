@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { mockApi as api } from "@/mocks/api";
-import { expireToken, failNextPublish, resetDemo } from "@/mocks/scenario";
-import { getDb } from "@/mocks/state";
+import { expireToken, failNextPublish, missFailedForBrowser, remindBrowserOffline, resetDemo } from "@/mocks/scenario";
+import { missedOf } from "@/components/publish/missed-choices";
+import { getDb, nowWall } from "@/mocks/state";
 
 /* F10 (testing.md): mock connect/disconnect; expired token → reconnect; publish succeeds, fails and retries. */
 
@@ -112,6 +113,39 @@ describe("publishing queue", () => {
     const res = await api.publishing.retry(job.id, { repost: true });
     expect(res.state).toBe("published");
     expect(res.needsCheck).toBeUndefined();
+  });
+
+  it("(R0) a post that missed its time for want of a browser: Post now, next good time or Skip, refused otherwise", async () => {
+    const failed = getDb().posts.find((p) => p.status === "failed")!;
+    await expect(api.publishing.missed(failed.id, "post_now")).rejects.toMatchObject({ code: "conflict" });
+    expect(missedOf(failed, getDb().jobs)).toEqual([]);
+    expect(missFailedForBrowser().ok).toBe(true);
+    expect(missedOf(failed, getDb().jobs).length).toBeGreaterThan(0);
+    const moved = await api.publishing.missed(failed.id, "next_time");
+    expect(moved.post.status).toBe("scheduled");
+    expect(moved.post.scheduledAt > nowWall()).toBe(true);
+    // the same choice again answers; another one is refused
+    expect((await api.publishing.missed(failed.id, "next_time")).post.status).toBe("scheduled");
+    await expect(api.publishing.missed(failed.id, "skip")).rejects.toMatchObject({ code: "conflict" });
+    expect(getDb().audit[0].what).toMatch(/^Chose “Move to the next good time” for /);
+  });
+
+  it("(R0) Skip keeps the post as a draft; Post now publishes it when the browser is back", async () => {
+    missFailedForBrowser();
+    const failed = getDb().posts.find((p) => p.status === "failed")!;
+    expect((await api.publishing.missed(failed.id, "skip")).post.status).toBe("draft");
+    resetDemo();
+    missFailedForBrowser();
+    const again = getDb().posts.find((p) => p.status === "failed")!;
+    const r = await api.publishing.missed(again.id, "post_now");
+    expect(["published", "failed"]).toContain(r.post.status);
+    expect(r.jobs.every((j) => !j.browserMissed)).toBe(true);
+  });
+
+  it("(R0) the before-post reminder names the platform from the registry", () => {
+    const r = remindBrowserOffline();
+    expect(r.ok).toBe(true);
+    expect(r.message).toMatch(/^Open Chrome or Brave .+ post on .+ can go out\.$/);
   });
 
   it("publish now refuses while paused or for posts not scheduled", async () => {

@@ -8,7 +8,7 @@ import { FakeClock, uuidv7 } from "@contentbee/config";
 import { MemoryObjectStore } from "@contentbee/media";
 import { aiRepo, auditRepo, postsRepo, productsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { createTestDatabase, makeMember, makePost, makeProduct, makeWorkspace, type TestDb } from "@contentbee/db/testing";
-import { mediaAssets, postMedia, workspacePlatformModes, members } from "@contentbee/db/schema";
+import { mediaAssets, notifications, postMedia, workspacePlatformModes, members, workspaces } from "@contentbee/db/schema";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import type { PostAi } from "@contentbee/shared/rules/captions";
 import { eq } from "drizzle-orm";
@@ -167,11 +167,11 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     const w = await world();
     const later = await makePost(db.db, w.ws.id, "idea", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-20T15:00:00Z") });
     const draft = await makePost(db.db, w.ws.id, "draft", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-07T10:00:00Z") });
-    // No Autopilot yet: nothing.
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(0);
     await withSystem(db.db, (s) => s.tx.insert(workspacePlatformModes).values({ workspaceId: w.ws.id, platform: "instagram", mode: "autopilot" }));
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(1);
-    const refs = w.ai.memQueue.drain();
+    await prewriteSweep(w.ai, db.db);
+    // (R0) every workspace's ideas are written now; this one's is the Autopilot hand-on
+    const refs = w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id);
+    expect(refs).toHaveLength(1);
     expect(await runQueued(w.ai, refs)).toEqual(["done"]);
     const r = (await w.read())!;
     // A3: the post is on Facebook too, which isn't on Autopilot, so it goes to a person (never auto-approved).
@@ -182,8 +182,56 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
     expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "autopilot", actorMemberId: null });
     // Written once: the next sweep leaves it (and never touched the later idea or the draft).
-    expect((await prewriteSweep(w.ai, db.db)).started).toBe(0);
+    await prewriteSweep(w.ai, db.db);
+    expect(w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id)).toHaveLength(0);
     const untouched = await withWorkspace(db.db, w.ws.id, async (s) => [await postsRepo.get(s, later.id), await postsRepo.get(s, draft.id)]);
     expect(untouched.map((p) => p!.ai)).toEqual([null, null]);
+  });
+
+  it("(R0) Approval mode: the sweep writes the idea 48 h ahead and sends it for approval as a finished post (app notice, Telegram notice, audit)", async () => {
+    const w = await world();
+    const notices: unknown[] = [];
+    (w.ai as { notifier: unknown }).notifier = { notify: async (_ws: string, n: unknown) => void notices.push(n) };
+    const later = await makePost(db.db, w.ws.id, "idea", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-20T15:00:00Z") });
+    // a person already saved this one in the editor (a draft): it is never written over
+    const typed = await makePost(db.db, w.ws.id, "draft", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-07T12:00:00Z") });
+    await withWorkspace(db.db, w.ws.id, (s) => postsRepo.setVersions(s, typed.id, [{ platform: "facebook", captions: { en: "My own words" }, hashtags: [], ratio: "" }]));
+    const sweep = await prewriteSweep(w.ai, db.db);
+    expect(sweep.approval).toBeGreaterThanOrEqual(1);
+    const refs = w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id);
+    expect(refs).toHaveLength(1);
+    expect(await runQueued(w.ai, refs)).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect(r.status).toBe("review");
+    expect((r.ai as PostAi).fallback).toBeNull();
+    expect(notices).toContainEqual({ kind: "approval_waiting", postId: w.post.id });
+    const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
+    expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", actorMemberId: null, actorLabel: "ContentBee" });
+    expect((audit.find((a) => a.action === "post.written")!.detail as { what: string }).what).toMatch(/ahead of time/);
+    expect((audit.find((a) => a.action === "post.submitted")!.detail as { what: string }).what).toMatch(/ContentBee wrote .* ahead of time and sent it for approval/);
+    const inApp = await withSystem(db.db, (s) => s.tx.select().from(notifications).where(eq(notifications.workspaceId, w.ws.id)));
+    expect(inApp.some((n) => n.kind === "approval_waiting" && n.memberId === w.owner.id && /waiting for your approval/.test(n.text))).toBe(true);
+    // never twice: written once, the later idea and the typed one untouched
+    await prewriteSweep(w.ai, db.db);
+    expect(w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id)).toHaveLength(0);
+    const others = await withWorkspace(db.db, w.ws.id, async (s) => [await postsRepo.get(s, later.id), await postsRepo.get(s, typed.id)]);
+    expect(others.map((p) => p!.ai)).toEqual([null, null]);
+    expect((others[1]!.versions[0].captions as Record<string, string>).en).toBe("My own words");
+  });
+
+  it("(R0) Approval mode respects a paused workspace and the caps: paused → nothing; a reached cap → the simple version, still sent for approval", async () => {
+    const w = await world({ monthlyUsd: 0.000001, dailyUsd: 3, globalMonthlyUsd: 30 });
+    await withSystem(db.db, (s) => s.tx.update(workspaces).set({ pausedUntil: new Date("2026-04-10T00:00:00Z") }).where(eq(workspaces.id, w.ws.id)));
+    await prewriteSweep(w.ai, db.db);
+    expect(w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id)).toHaveLength(0);
+    await withSystem(db.db, (s) => s.tx.update(workspaces).set({ pausedUntil: null }).where(eq(workspaces.id, w.ws.id)));
+    await prewriteSweep(w.ai, db.db);
+    const refs = w.ai.memQueue.drain().filter((r) => r.workspaceId === w.ws.id);
+    expect(refs).toHaveLength(1);
+    expect(await runQueued(w.ai, refs)).toEqual(["done"]);
+    const r = (await w.read())!;
+    expect((r.ai as PostAi).fallback).toBe("cap");
+    expect(r.status).toBe("review");
+    expect(w.ai.fake.calls).toHaveLength(0);
   });
 });

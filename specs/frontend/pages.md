@@ -187,3 +187,10 @@ Every page keeps only its main job; these parts were removed from the wireframes
 - An account linked through the browser shows "Linked through your browser" instead of the access meter and has no "Refresh access".
 - Public page `/privacy/extension`: the extension's privacy policy (texts in `shared/rules/browser-texts.ts`).
 - All texts come from `browserTexts(lang)` (English for now; other languages fall back to English); platform names from the registry. The demo's fake extension pairs ~2.5 s after a code is shown.
+
+## R0 · Offline safety (2026-12-22)
+- **Install guide**: after the 7 steps, a section "Keep posting with the window closed" (`data-testid="keep-running"`): turn on "Continue running background apps when Google Chrome is closed" (chrome://settings/system) / "… when Brave is closed" (brave://settings/system), start the browser with the computer (Windows `shell:startup`, Mac Login Items), keep the computer awake at posting times, and that ContentBee reminds about an hour before a post if no browser is online.
+- **Missed post** (a browser post whose grace window ended with no browser online): the Queue's failed card and the calendar's post sheet show "No browser was online, so this post didn't go out." with three buttons (`data-testid="missed-choices"`, component `components/publish/missed-choices.tsx`): **Post now**, **Move to the next good time**, **Skip**; Retry now / Smaller image are hidden for it. Toasts: "“X” is posting now", "“X” moved to <time>", "Skipped “X”. It's back in your drafts." Only people who may publish see the buttons.
+- **Approvals**: posts written by ContentBee ahead of time arrive as finished posts (the usual approval card; the audit says "ContentBee wrote “X” ahead of time and sent it for approval").
+- **Notifications**: the 1-hour browser reminder (kind `browser_reminder`, link to Accounts).
+- **Demo scenario panel**: "No browser online for the failed post" (makes the demo's failed post a missed browser post) and "Remind: browser offline before a post".

@@ -33,6 +33,7 @@ import type { ContentItem } from "@contentbee/shared/types";
 import { fallbackText } from "@contentbee/shared/rules/captions";
 import { planFallbackText } from "@contentbee/shared/rules/strategy";
 import { WriteButton } from "@/components/ui/write-button";
+import { MissedChoices, missedOf } from "@/components/publish/missed-choices";
 import { useWritingProgress } from "@/lib/writing";
 
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
@@ -82,6 +83,10 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
 
   const router = useRouter();
   const canEdit = useCan("edit");
+  const canPublish = useCan("publish");
+  // (R0) a browser post that missed its time offers Post now / next good time / Skip here too
+  const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.publishing.jobs, enabled: p.status === "failed" });
+  const missed = canPublish && jobs.data ? missedOf(p, jobs.data) : [];
   // A2: an idea post (no words yet) gets "Write it": the text engine writes it, then the editor opens.
   // While it writes (often 15–20 s) the other buttons that change this post are off, so nothing races the job.
   const progress = useWritingProgress();
@@ -137,6 +142,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
         {p.failReason && <Alert tone={p.status === "reconnect" ? "warn" : "danger"} icon={<AlertTriangle />}>{p.failReason}</Alert>}
+        {missed.length > 0 && <MissedChoices p={p} onDone={() => { void qc.invalidateQueries({ queryKey: ["posts"] }); void qc.invalidateQueries({ queryKey: ["jobs"] }); }} />}
         {p.note && <Alert tone="info" icon={<Info />}>{p.note}</Alert>}
         {/* (A5) Why the planner put this post here (the strategy agent, or the simple plan standing in). */}
         {p.plan?.why && p.status === "idea" && (

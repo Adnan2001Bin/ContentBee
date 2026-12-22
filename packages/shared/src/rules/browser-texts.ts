@@ -50,6 +50,15 @@ export type BrowserTexts = {
   privacyTitle: string;
   privacy: string[];
   errors: Record<string, string>;
+  /** (R0) Keep the browser running with its windows closed, and start it with the computer. */
+  keepRunningTitle: string;
+  keepRunningIntro: string;
+  keepRunningSteps: { title: string; body: string }[];
+  /** (R0) The notice about 1 hour before a browser post when no browser that can post it is online. {time} = the
+   *  post's time in the workspace's region, {platform} = registry names, {account} = the account's name. */
+  reminder: { offline: string; account: string };
+  /** (R0) A browser post that missed its time because no browser was online: the three choices and what they say. */
+  missed: { title: string; help: string; postNow: string; nextTime: string; skip: string; postNowDone: string; movedDone: string; skippedDone: string; noTime: string };
 };
 
 const en: BrowserTexts = {
@@ -63,7 +72,7 @@ const en: BrowserTexts = {
   riskBody: [
     "The ContentBee extension posts for you in your own browser, as if you clicked the buttons yourself.",
     "Facebook and Instagram don't allow automated posting from a browser in their rules. They can limit or block an account that does it. We post slowly and only a few times a day to keep that risk low, but we can't remove it.",
-    "Posts only go out while your computer is on and Chrome or Brave is open with the extension. If it isn't, your post waits and then fails with a message, and we tell you.",
+    "Posts only go out while your computer is on and Chrome or Brave runs with the extension. About an hour before a post we tell you if no browser is online; if it still can't go out, it waits and then asks you: post now, move it to the next good time, or skip it.",
     "When Facebook or Instagram change their pages, posting can stop until we update the extension. ContentBee then stops and tells you; it never guesses.",
     "The extension never reads or sends your passwords or cookies. It sends ContentBee only the link of each post, its numbers and short error messages.",
   ],
@@ -148,6 +157,28 @@ const en: BrowserTexts = {
     cancelled: "This was cancelled. Nothing was posted.",
     internal: "Something went wrong in the extension. Nothing was posted.",
     after_submit: "The browser stopped right after pressing Post, so we don't know yet if it posted. We'll check before trying again.",
+  },
+  keepRunningTitle: "Keep posting with the window closed",
+  keepRunningIntro: "Posts go out only while your computer is on and the browser runs with the ContentBee extension. These settings keep it running without an open window.",
+  keepRunningSteps: [
+    { title: "Let the browser run in the background", body: "Chrome: open chrome://settings/system and turn on “Continue running background apps when Google Chrome is closed”. Brave: open brave://settings/system and turn on “Continue running background apps when Brave is closed”. Closing the last window then keeps ContentBee working; the browser's icon stays next to the clock. Choose Exit there only when you want posting to stop." },
+    { title: "Start the browser with your computer", body: "With that setting on, the extension asks the browser to start when you sign in and stay in the background. If it doesn't start by itself on Windows: press Windows + R, type shell:startup, press Enter and put a shortcut to Chrome or Brave in that folder. On a Mac: System Settings → General → Login Items → add Chrome or Brave." },
+    { title: "Keep the computer awake at posting times", body: "A sleeping computer can't post. On Windows: Settings → System → Power & battery → Screen, sleep & hibernate timeouts, and set the sleep time to Never while plugged in (or keep it awake around your posting times)." },
+  ],
+  reminder: {
+    offline: "Open Chrome or Brave with the ContentBee extension on your computer so your {time} post on {platform} can go out.",
+    account: "Log in to {account} on {platform} in the browser with the ContentBee extension so your {time} post can go out.",
+  },
+  missed: {
+    title: "No browser was online, so this post didn't go out. Nothing was posted.",
+    help: "Open Chrome or Brave with the ContentBee extension, then choose:",
+    postNow: "Post now",
+    nextTime: "Move to the next good time",
+    skip: "Skip",
+    postNowDone: "“{title}” goes out as soon as your browser is online.",
+    movedDone: "“{title}” moved to {time}.",
+    skippedDone: "Skipped “{title}”. It's back in your drafts.",
+    noTime: "No good time is free in the next days. Pick a time yourself.",
   },
 };
 

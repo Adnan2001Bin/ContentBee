@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Alert, Chip } from "@/components/ui/misc";
 import { PublishTracker } from "@/components/ui/score-ring";
+import { MissedChoices, missedOf } from "@/components/publish/missed-choices";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
@@ -286,6 +287,8 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
   // (X1 round 9) A browser post we pressed Publish on but couldn't confirm is never retried by "Retry now": the person
   // says "It's there" or "Post again" for it.
   const unsure = failedJobs.all.filter((j) => j.needsCheck);
+  // (R0) no browser was online through the waiting time: Post now / next good time / Skip instead of Retry
+  const missed = recon ? [] : missedOf(p, jobs);
   const toRetry = (failedJobs.all.length ? failedJobs.all : job ? [job] : []).filter((j) => !j.needsCheck);
   const pid = job?.platform ?? p.platforms[0];
   const name = registry.manifest(pid).name;
@@ -345,8 +348,9 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
         ) : (
           <>
             {unsure.map((j) => <Unconfirmed key={j.id} job={j} title={p.title} onDone={onDone} />)}
-            {toRetry.length > 0 && <Button size="sm" onClick={() => retry.mutate(false)} loading={retry.isPending && retry.variables === false} disabled={retry.isPending}><RotateCw aria-hidden />Retry now</Button>}
-            {toRetry.length > 0 && p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
+            {missed.length > 0 && <MissedChoices p={p} onDone={onDone} />}
+            {toRetry.length > 0 && !missed.length && <Button size="sm" onClick={() => retry.mutate(false)} loading={retry.isPending && retry.variables === false} disabled={retry.isPending}><RotateCw aria-hidden />Retry now</Button>}
+            {toRetry.length > 0 && !missed.length && p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit post</Link></Button>
           </>
         )}

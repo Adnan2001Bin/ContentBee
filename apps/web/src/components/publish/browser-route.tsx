@@ -177,6 +177,16 @@ export function BrowserRouteSection() {
               </li>
             ))}
           </ol>
+          {/* (R0) keep the browser running with its windows closed and start it with the computer */}
+          <section className="flex flex-col gap-2 rounded-md bg-sunken p-3.5" data-testid="keep-running" aria-labelledby="keep-running-title">
+            <h3 id="keep-running-title" className="text-sm font-semibold">{t.keepRunningTitle}</h3>
+            <p className="text-sm text-muted-foreground">{t.keepRunningIntro}</p>
+            <ul className="flex flex-col gap-2">
+              {t.keepRunningSteps.map((st) => (
+                <li key={st.title}><div className="text-sm font-semibold">{st.title}</div><p className="text-sm text-muted-foreground">{st.body}</p></li>
+              ))}
+            </ul>
+          </section>
           <Alert tone="info">{t.debuggerNotice}</Alert>
           <Alert tone="info">{t.updateSteps}</Alert>
           <DialogFooter><Button onClick={() => { setGuide(false); if (s.ackAt) pair.mutate(); else { setUnderstood(false); setRisk(true); } }}>{t.newCode}</Button></DialogFooter>

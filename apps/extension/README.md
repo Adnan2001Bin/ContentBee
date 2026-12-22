@@ -20,7 +20,18 @@ person can post to, and an error code with a short message. See [PRIVACY.md](PRI
 6. Pin the extension: click the puzzle-piece icon in the toolbar, then the pin next to "ContentBee Publisher".
 7. In ContentBee open **Settings → Accounts → Connect your browser** and make a code. Click the ContentBee icon in the
    toolbar, type the code and press **Connect**.
-8. Keep this browser open (it can be in the background): posts go out from it at their time.
+8. Keep this browser running: posts go out from it at their time. It doesn't need an open window (R0, version 1.0.17
+   and later, `background` permission):
+   - **Chrome:** open `chrome://settings/system` and turn on **Continue running background apps when Google Chrome is
+     closed**. **Brave:** open `brave://settings/system` and turn on **Continue running background apps when Brave is
+     closed**. Closing the last window then keeps the extension posting; the browser's icon stays in the tray next to
+     the clock. Choose **Exit** there only when posting should stop.
+   - **Start with the computer:** with that setting on, the `background` permission makes the browser start when you
+     sign in to Windows and stay in the background. If it doesn't on your computer: press **Windows + R**, type
+     `shell:startup`, press Enter and put a shortcut to Chrome or Brave in that folder. On a Mac: System Settings →
+     General → Login Items → add the browser.
+   - A sleeping computer can't post: keep it awake around posting times (Windows Settings → System → Power & battery).
+   About an hour before a post ContentBee tells you (app and Telegram) if no browser that can post it is online.
 
 **Updating:** when ContentBee needs a newer extension, the popup says "Please update the ContentBee extension".
 Unzip the new zip over the same folder (replace its contents), then press **Reload** (the circular arrow) on the

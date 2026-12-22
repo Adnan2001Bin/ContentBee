@@ -140,6 +140,31 @@ test.describe("publishing queue", () => {
     await expect(card).toHaveCount(0);
   });
 
+  test("(R0) a post that missed its time because no browser was online: Post now, next good time or Skip", async ({ page }) => {
+    await page.goto("/app/queue?tab=failed");
+    const card = page.getByRole("article", { name: "Weekend sale reminder" });
+    await expect(card).toBeVisible();
+    await panel(page, (p) => p.getByRole("button", { name: "No browser online for the failed post" }).click());
+    const box = card.getByTestId("missed-choices");
+    await expect(box).toContainText("No browser was online, so this post didn't go out.");
+    await expect(box.getByRole("button", { name: "Post now" })).toBeVisible();
+    await expect(box.getByRole("button", { name: "Skip" })).toBeVisible();
+    // instead of Retry
+    await expect(card.getByRole("button", { name: "Retry now" })).toHaveCount(0);
+    await box.getByRole("button", { name: "Move to the next good time" }).click();
+    await expect(page.getByText(/^“Weekend sale reminder” moved to /)).toBeVisible();
+    await expect(card).toHaveCount(0);
+  });
+
+  test("(R0) Skip keeps the missed post as a draft", async ({ page }) => {
+    await page.goto("/app/queue?tab=failed");
+    await expect(page.getByRole("article", { name: "Weekend sale reminder" })).toBeVisible();
+    await panel(page, (p) => p.getByRole("button", { name: "No browser online for the failed post" }).click());
+    const box = page.getByRole("article", { name: "Weekend sale reminder" }).getByTestId("missed-choices");
+    await box.getByRole("button", { name: "Skip" }).click();
+    await expect(page.getByText("Skipped “Weekend sale reminder”. It's back in your drafts.")).toBeVisible();
+  });
+
   test("a post on hold can move to a new time", async ({ page }) => {
     await page.goto("/app/queue");
     await expect(page.getByText(/is on hold\./)).toBeVisible();

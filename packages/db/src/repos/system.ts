@@ -120,11 +120,18 @@ export function duePosts(s: SystemTx, now: Date, limit = 500): Promise<DuePost[]
     .limit(limit);
 }
 
-/** (A2) Idea posts Autopilot writes ahead of time: never written by the AI yet, due in (now, until], on at least one
- *  platform the workspace runs on Autopilot, in active workspaces that are not paused. Ids only. */
-export function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200): Promise<DuePost[]> {
+/** (A2) Idea posts ContentBee writes ahead of time: never written by the AI yet, due in (now, until], on at least one
+ *  platform, in active workspaces that are not paused. (R0) Every mode: `autopilot` = at least one of its platforms runs
+ *  on Autopilot (the A2 hand-on), else the post is written and sent for approval as a finished post. A post a person
+ *  saved in the editor is a draft, not an idea, so it is never picked; words saved while the job runs are kept
+ *  (saveCaptions). Ids only. */
+export function prewriteIdeas(s: SystemTx, now: Date, until: Date, limit = 200): Promise<(DuePost & { autopilot: boolean })[]> {
   return s.tx
-    .select({ workspaceId: posts.workspaceId, postId: posts.id })
+    .select({
+      workspaceId: posts.workspaceId,
+      postId: posts.id,
+      autopilot: sql<boolean>`exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = "posts"."workspace_id" and v.post_id = "posts"."id" and m.mode = 'autopilot')`,
+    })
     .from(posts)
     .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
     .where(
@@ -137,11 +144,41 @@ export function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200)
         eq(workspaces.status, "active"),
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
-        sql`exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = ${posts.workspaceId} and v.post_id = ${posts.id} and m.mode = 'autopilot')`,
+        sql`exists (select 1 from ${postVersions} v where v.workspace_id = "posts"."workspace_id" and v.post_id = "posts"."id")`,
         // (A4 fix) A pre-write that failed for a reason only a person can fix (out of stock, giveaway details) told
         // the team once; it isn't tried (and told) again every hour, only after a day or once the post changed.
         // (Outer columns written out in full: inside a subquery an unqualified name would mean the inner table's.)
         sql`not exists (select 1 from ${aiRuns} r where r.workspace_id = "posts"."workspace_id" and r.task = 'post.generate' and r.status = 'failed' and r.input->>'postId' = "posts"."id"::text and r.finished_at > ${new Date(now.getTime() - 864e5)} and r.finished_at > "posts"."updated_at")`,
+      ),
+    )
+    .orderBy(asc(posts.scheduledAt), asc(posts.id))
+    .limit(limit);
+}
+
+/** (A2) The Autopilot part of `prewriteIdeas`: posts with at least one platform on Autopilot. */
+export async function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit = 200): Promise<DuePost[]> {
+  return (await prewriteIdeas(s, now, until, limit)).filter((d) => d.autopilot).map(({ workspaceId, postId }) => ({ workspaceId, postId }));
+}
+
+/** (R0) Approved or scheduled posts due in (from, to] in active, unpaused workspaces whose campaign isn't paused and
+ *  that have no live publish job: the posts the before-post browser check looks at. Ids only. */
+export function soonPosts(s: SystemTx, from: Date, to: Date, limit = 500): Promise<DuePost[]> {
+  return s.tx
+    .select({ workspaceId: posts.workspaceId, postId: posts.id })
+    .from(posts)
+    .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
+    .leftJoin(campaigns, and(eq(campaigns.workspaceId, posts.workspaceId), eq(campaigns.id, posts.campaignId)))
+    .where(
+      and(
+        inArray(posts.status, ["approved", "scheduled"]),
+        gt(posts.scheduledAt, from),
+        lte(posts.scheduledAt, to),
+        isNull(posts.deletedAt),
+        eq(workspaces.status, "active"),
+        eq(workspaces.pausedForever, false),
+        or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, from)),
+        or(isNull(campaigns.id), eq(campaigns.paused, false)),
+        sql`not exists (select 1 from ${publishJobs} j where j.workspace_id = ${posts.workspaceId} and j.post_id = ${posts.id} and j.state in ('queued', 'publishing'))`,
       ),
     )
     .orderBy(asc(posts.scheduledAt), asc(posts.id))

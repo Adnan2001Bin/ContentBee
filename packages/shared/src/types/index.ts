@@ -270,6 +270,9 @@ export type PublishJob = {
   firstResults?: string;
   /** (X1 round 9) The browser pressed Publish but the post wasn't confirmed: a person says "It's there" or "Post again". */
   needsCheck?: boolean;
+  /** (R0) The browser route waited its whole grace window and no browser could take it (nothing was posted): the person
+   *  picks "Post now", "Move to the next good time" or "Skip". */
+  browserMissed?: boolean;
 };
 
 /* ---------- learning ---------- */
@@ -322,7 +325,9 @@ export type WeeklyReport = { title: string; lines: string[] };
 /* ---------- approvals and Telegram ---------- */
 export type TelegramAction =
   | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
-  | "reason" | "time" | "retry" | "open" | "confirm" | "cancel" | "use_video" | "keep_video";
+  | "reason" | "time" | "retry" | "open" | "confirm" | "cancel" | "use_video" | "keep_video"
+  /** (R0) A browser post that missed its time because no browser was online: post now, move to the next good time, skip. */
+  | "missed_now" | "missed_next" | "missed_skip";
 /** `value` carries the choice (a reject reason, a wall time), a link (`open`), or (A6) the action a chat message asked
  *  for, as JSON, that a person confirms with the button (`confirm`; the role is checked again on the tap). */
 export type TelegramButton = { label: string; action: TelegramAction; value?: string };

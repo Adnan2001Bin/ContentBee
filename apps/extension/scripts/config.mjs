@@ -51,7 +51,9 @@ export function manifestFor(cfg, version, { store = false } = {}) {
     background: { service_worker: "background.js", type: "module" },
     // debugger: only to keep ContentBee's own job tab rendering while it is behind other windows (owner decision
     // 2026-12-22; three Emulation/Page commands, see src/tabs.ts).
-    permissions: ["storage", "alarms", "scripting", "debugger"],
+    // background (R0, owner decision 2026-12-22): the browser starts at sign-in and keeps running with its windows
+    // closed (when "Continue running background apps" is on), so posts go out without an open window.
+    permissions: ["storage", "alarms", "scripting", "debugger", "background"],
     host_permissions: ["https://*.facebook.com/*", "https://*.instagram.com/*", cfg.hostPermission],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
   };

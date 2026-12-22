@@ -22,6 +22,12 @@ test("browser route: notice → guide → code → paired → link a Page → pa
   await expect(guide.getByText("Turn on Developer mode")).toBeVisible();
   await expect(guide.getByText(/brave:\/\/extensions/)).toBeVisible();
   await expect(guide.getByRole("img")).toHaveCount(7);
+  // (R0) keep posting with the window closed, start with the computer (the browsers' own setting names)
+  const keep = guide.getByTestId("keep-running");
+  await expect(keep.getByRole("heading", { name: "Keep posting with the window closed" })).toBeVisible();
+  await expect(keep).toContainText("Continue running background apps when Google Chrome is closed");
+  await expect(keep).toContainText("Continue running background apps when Brave is closed");
+  await expect(keep).toContainText("shell:startup");
   await guide.getByRole("button", { name: "Show a pairing code" }).click();
   await expect(guide).toBeHidden();
 

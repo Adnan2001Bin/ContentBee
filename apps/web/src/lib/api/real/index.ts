@@ -555,6 +555,11 @@ const publishing: Publishing = {
   retry: (jobId, opts = {}) => wcall<PublishJob>("publishing.retry", { params: { id: jobId }, body: { ...(opts.smallerImage ? { smallerImage: true } : {}), ...(opts.repost ? { repost: true } : {}) } }),
   /** (X1 round 9) "It's there": the unconfirmed browser post is on the page. */
   confirm: (jobId, url) => wcall<PublishJob>("publishing.confirm", { params: { id: jobId }, body: url ? { url } : {} }),
+  /** (R0) A browser post that missed its time: post now, move to the next good time, or skip. */
+  missed: async (postId, choice) => {
+    const r = await wcall<PublishNowOut>("publishing.missed", { params: { id: postId }, body: { choice } });
+    return { post: seen(r.post), jobs: r.jobs };
+  },
 };
 
 type Analytics = MockApi["analytics"];

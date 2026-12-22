@@ -2,17 +2,23 @@
    daily token health check and the metric windows. Cross-workspace queries run as cb_system and return ids only; the
    work itself runs inside each workspace (cb_app). */
 import { rebuildIn } from "./analytics";
-import { accountsRepo, automationRepo, notificationsRepo, postsRepo, publishingRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { accountsRepo, auditRepo, automationRepo, notificationsRepo, postsRepo, publishingRepo, schema, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { and, eq, sql } from "drizzle-orm";
+import { markets } from "@contentbee/shared/markets/registry";
+import { BROWSER_REMIND_BEFORE_MS, isRemindCode, reminderText, type RemindCode } from "@contentbee/shared/rules/browser-route";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { regionFmt } from "@contentbee/shared/rules/region";
+import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { accountCanPost, TOKEN_WARN_DAYS } from "@contentbee/shared/rules/publishing";
 import { connectedWithSecret } from "./connected";
-import { browserAdapter } from "./browser";
+import { browserAdapter, pickDevice, routeFor } from "./browser";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { here, type Engine } from "./deps";
 import { approvedBy, flush, holdQueued, outbox, releaseOnHold, startPost, type StartResult } from "./publish";
 import type { MetricsRef } from "./queue";
 
-export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number };
+export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number; reminded?: number };
 
 /** Finds due posts and starts them (§3.1), then hands queued jobs to the queue again in case Redis lost them (§1.1). */
 export async function tick(e: Engine): Promise<TickResult> {
@@ -41,8 +47,75 @@ export async function tick(e: Engine): Promise<TickResult> {
     }
   }
   r.requeued = await requeue(e);
+  // (R0) about 1 hour before a browser post: is a browser that can post it online? (told once per post and time)
+  r.reminded = await browserReminders(e).catch((err: unknown) => (e.log.error({ err }, "tick: browser reminders failed"), 0));
   if (r.due) e.log.info({ ...r }, "tick");
   return r;
+}
+
+/** (R0) The audit action of a sent before-post reminder; its `detail.at` is the post time it was for. */
+export const REMINDER_ACTION = "post.browser_reminder";
+
+async function remindedFor(s: ScopedTx, postId: string, at: string): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: schema.auditEvents.id })
+    .from(schema.auditEvents)
+    .where(and(eq(schema.auditEvents.workspaceId, s.workspaceId), eq(schema.auditEvents.targetId, postId), eq(schema.auditEvents.action, REMINDER_ACTION), sql`${schema.auditEvents.detail}->>'at' = ${at}`))
+    .limit(1);
+  return !!row;
+}
+
+/** (R0, owner decision 2026-12-22) Remind before, not after: an approved or scheduled post due within the hour whose
+ *  platform goes by the browser route, while no browser of the workspace that can post to the account is online (the
+ *  same pick the publish step makes), gets ONE notice in the app and on Telegram (`browser_reminder`): open the browser,
+ *  or log in to the account there. Never twice for the same post and time (an audit row with the time), never for the
+ *  API route, a paused workspace (the query), paused browser posting or the switched-off route (opening a browser
+ *  wouldn't help). Returns how many posts were reminded. */
+export async function browserReminders(e: Engine): Promise<number> {
+  if (!e.browser?.config.enabled) return 0;
+  const now = e.clock.now();
+  const soon = await withSystem(e.systemDb, (s) => systemRepo.soonPosts(s, now, new Date(now.getTime() + BROWSER_REMIND_BEFORE_MS)));
+  let sent = 0;
+  for (const d of soon) {
+    const out = outbox();
+    try {
+      const did = await withWorkspace(e.db, d.workspaceId, async (s) => {
+        const w = await workspacesRepo.getCurrent(s);
+        if (!w || w.browserPaused) return false;
+        const post = await postsRepo.get(s, d.postId);
+        if (!post?.scheduledAt || !["approved", "scheduled"].includes(post.status)) return false;
+        const at = post.scheduledAt.toISOString();
+        if (await remindedFor(s, post.id, at)) return false;
+        const missing: { platform: string; code: RemindCode; account: string }[] = [];
+        for (const v of post.versions) {
+          if ((await routeFor(e, s, v.platform)) !== "browser") continue;
+          const account = await accountsRepo.forPlatform(s, v.platform);
+          if (!account) continue; // no account: the post is held for a login, a browser wouldn't help
+          const pick = await pickDevice(e, s, v.platform, account.externalId);
+          if ("wait" in pick && isRemindCode(pick.wait)) missing.push({ platform: v.platform, code: pick.wait, account: account.name });
+        }
+        if (!missing.length) return false;
+        // the computer being off is the first thing to fix; otherwise the account the online browser lacks
+        const code: RemindCode = missing.some((m) => m.code === "browser_offline") ? "browser_offline" : "account_not_in_browser";
+        const these = missing.filter((m) => m.code === code);
+        const region = regionOfStored(w, markets.regions());
+        const fmt = regionFmt(region, instantToWallTime(now, region.timezone));
+        const lang = w.defaultLanguage || "en";
+        const list = (names: string[]) => new Intl.ListFormat(w.locale || lang, { type: "conjunction" }).format(names);
+        const text = reminderText({ code, platforms: these.map((m) => m.platform), account: these[0].account, time: fmt.time(instantToWallTime(post.scheduledAt!, region.timezone)), lang, list });
+        await notificationsRepo.add(s, { kind: "browser_reminder", text, link: "/app/accounts", at: now });
+        await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: REMINDER_ACTION, targetType: "post", targetId: post.id, detail: { what: `Reminded the team to open the browser for “${post.title}”: ${text}`, at } });
+        out.events.push({ type: "notification.created" });
+        out.notices.push({ kind: "browser_reminder", postId: post.id, code, platforms: these.map((m) => m.platform), account: these[0].account });
+        return true;
+      });
+      await flush(e, d.workspaceId, out);
+      if (did) sent++;
+    } catch (err) {
+      e.log.error({ err, postId: d.postId }, "browser reminder failed for a post");
+    }
+  }
+  return sent;
 }
 
 /** Every queued job goes to the queue with its current id (a no-op while it is already waiting there). */

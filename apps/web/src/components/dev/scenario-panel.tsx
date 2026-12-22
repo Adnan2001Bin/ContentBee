@@ -18,7 +18,7 @@ import { useClock, useMe, useMembers, useWorkspace } from "@/lib/api/hooks";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { BRAND_PRESETS } from "@/lib/brand";
 import { formatLongDate, formatTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
-import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, unconfirmFailed, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
+import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, unconfirmFailed, missFailedForBrowser, remindBrowserOffline, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
 import { isPersistOn, setPersist } from "@/mocks/state";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { useBrand } from "@/stores/brand";
@@ -120,6 +120,14 @@ function Panel() {
               <Button size="sm" variant="ghost" onClick={() => report(unconfirmFailed())}>
                 <TriangleExclamationPoint aria-hidden />
                 Couldn&apos;t confirm the failed post
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => report(missFailedForBrowser())}>
+                <TriangleExclamationPoint aria-hidden />
+                No browser online for the failed post
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => report(remindBrowserOffline())}>
+                <TriangleExclamationPoint aria-hidden />
+                Remind: browser offline before a post
               </Button>
               {platforms.map((p) => (
                 <Button key={p.id} size="sm" variant="ghost" onClick={() => report(expireToken(p.id))}>

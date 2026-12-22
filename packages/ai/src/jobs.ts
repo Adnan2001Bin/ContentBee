@@ -115,12 +115,13 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   },
   // A2: the post's captions per platform and language (the simple version when the AI can't), saved on the post.
   "post.generate": async (rt, run, progress, final) => {
-    const { postId, brief, via } = run.input as { postId: string; brief?: string; via?: "ai" | "autopilot" };
-    const out = await writePost(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, postId, { final, brief: brief ?? "", via: via ?? "ai", progress }).catch(async (e: unknown) => {
+    const { postId, brief, via, ahead } = run.input as { postId: string; brief?: string; via?: "ai" | "autopilot"; ahead?: boolean };
+    const out = await writePost(rt, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, postId, { final, brief: brief ?? "", via: via ?? "ai", ahead: !!ahead, progress }).catch(async (e: unknown) => {
       // A4 fix: an Autopilot pre-write that can't run (out of stock, giveaway without details) is never silent.
-      if (via === "autopilot" && e instanceof PostTextError) {
-        const title = await withWorkspace(rt.db, run.workspaceId, (s) => autopilotFailedInApp(s, postId, e.message, rt.clock.now())).catch(() => null);
-        if (title) await rt.notifier?.notify(run.workspaceId, { kind: "autopilot_failed", postId, reason: e.message }).catch(() => {});
+      // (R0) Nor is an Approval-mode pre-write.
+      if ((via === "autopilot" || ahead) && e instanceof PostTextError) {
+        const title = await withWorkspace(rt.db, run.workspaceId, (s) => autopilotFailedInApp(s, postId, e.message, rt.clock.now(), via === "autopilot" ? "Autopilot" : "ContentBee")).catch(() => null);
+        if (title) await rt.notifier?.notify(run.workspaceId, { kind: "autopilot_failed", postId, reason: e.message, ...(via === "autopilot" ? {} : { who: "ContentBee" }) }).catch(() => {});
       }
       throw e;
     });

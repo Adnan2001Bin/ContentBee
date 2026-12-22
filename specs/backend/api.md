@@ -171,6 +171,7 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `publishing.publishNow(postId)` | `POST /v1/posts/:id/publish-now` → `{post, jobs}` | publish | `Idempotency-Key`; enqueues one job per platform version; returns immediately with the jobs. `conflict` unless scheduled/approved, or "Posting is paused. Resume posting first." With a key, a repeat while the post is publishing answers the same post and jobs |
 | `publishing.start(postId)` | merged into `publish-now` (the page shows steps from SSE) | publish | |
 | `publishing.retry(jobId, {smallerImage})` | `POST /v1/publishing/jobs/:id/retry` → the job (`queued`) | publish | `conflict` unless `failed` ("It's already published.", "Reconnect <Platform> first.", "It's already being published."); a new cycle of tries on the same job; the outcome arrives by SSE |
+| `publishing.missed(postId, choice)` (R0) | `POST /v1/posts/:id/missed` `{choice: post_now \| next_time \| skip}` → `{post, jobs}` | publish | Only for a failed post whose failed jobs all missed their browser grace window (`browserMissed`, never `needsCheck`), else `conflict`. post_now = retry each job (refused while paused); next_time = the best free planning-grid hour ≥ 1 h ahead, back to scheduled; skip = draft. Audit `post.missed_choice` (web / Telegram); the same choice again answers the post as it is. |
 
 ### 2.8 Analytics (B10)
 | Mock call | Endpoint | Role | Notes |
