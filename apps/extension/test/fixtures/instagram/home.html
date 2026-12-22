@@ -65,9 +65,29 @@
         if (e.inputType === "insertText" && e.data) state += e.data;
         else if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") state += "\n";
         count.textContent = [...state].length.toLocaleString("en-US") + "/2,200";
+        // Live round 8: while the text ends in a hashtag, a suggestion list shows under the box.
+        suggest(/#[\w]+$/.test(state));
+      });
+      function suggest(on) {
+        const open = d.querySelector("#suggest");
+        if (on && !open) {
+          const l = document.createElement("div");
+          l.id = "suggest";
+          l.setAttribute("role", "listbox");
+          l.innerHTML = '<div role="option"><span>#ootdmagazine</span><span>5,861,902 posts</span></div><div role="option"><span>#ootd</span><span>100M posts</span></div>';
+          box.parentElement.append(l);
+        } else if (!on && open) open.remove();
+      }
+      // One Escape closes only the list; an Escape with no list starts closing the dialog (never wanted).
+      box.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (d.querySelector("#suggest")) suggest(false);
+        else document.body.dataset.discard = "1";
       });
       d.querySelector('[role="button"]').addEventListener("click", () => {
         const kind = files.some((f) => f.type.startsWith("video")) ? "reel" : "post";
+        // Share pressed while the suggestions are open drops the caption (the live suspect of round 8).
+        if (d.querySelector("#suggest")) state = "";
         const all = posts();
         all.push({ id: "C" + Date.now().toString(36) + Math.floor(Math.random() * 1000), caption: state.trim(), kind, n: files.length });
         localStorage.setItem(KEY, JSON.stringify(all));

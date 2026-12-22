@@ -194,7 +194,12 @@ describe.skipIf(!run)("posts, planning, approvals, automation", () => {
       expect(Number(res.json().error.fields.version)).toBe(now.version); // the tab keeps editing without a conflict
       // and an empty caption is refused too
       const empty = await a.post(`/v1/posts/${p.id}/submit`, draft({ versions: { facebook: { captions: { en: " " }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: " " }, hashtags: [], ratio: "4:5" } } }));
-      expect(empty.json().error.message).toBe("Write a caption first.");
+      expect(empty.statusCode).toBe(422);
+      expect(empty.json().error.message).toBe("Fix 2 problems first: Facebook: Caption has words; Instagram: Caption has words.");
+      // (live 2026-12-22) words on Facebook but only hashtags on Instagram: refused, naming Instagram
+      const tagsOnly = await a.post(`/v1/posts/${p.id}/submit`, draft({ versions: { facebook: { captions: { en: "Linen season is here." }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: "#FashionStore #SummerCollection #LinenSeason #OOTD" }, hashtags: [], ratio: "4:5" } } }));
+      expect(tagsOnly.statusCode).toBe(422);
+      expect(tagsOnly.json().error.message).toBe("Fix 1 problem first: Instagram: Caption has words.");
     });
 
     it("If-Match: a stale version is a conflict; Idempotency-Key returns the first post", async () => {

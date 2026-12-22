@@ -8,7 +8,7 @@ import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixO
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
 import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@7";
+export const DRIVER_VERSION = "instagram.publish@8";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
@@ -49,12 +49,30 @@ export const countMatches = (seen: number, want: number) => seen > 0 && Math.abs
 /** The number in the caption counter near the box ("123/2,200"), or null when there is none. */
 function captionCount(sel: InstagramSelectors, box: HTMLElement): number | null {
   const root = box.closest<HTMLElement>(sel.dialog) ?? document.body;
-  for (const el of root.querySelectorAll<HTMLElement>("span, div")) {
+  // The counter's number and "/2,200" may be separate text nodes or elements: read the textContent of small elements.
+  for (const el of root.querySelectorAll<HTMLElement>("*")) {
     if (el.childElementCount > 3 || el.contains(box)) continue;
-    const m = sel.captionCounter.exec((el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim());
+    const m = sel.captionCounter.exec((el.textContent ?? "").replace(/\s+/g, " ").trim());
     if (m) return Number(m[1].replace(/\D/g, ""));
   }
   return null;
+}
+
+/** Instagram's hashtag/mention suggestions under the caption: a visible list, or rows like "#tag 5,861,902 posts". */
+function suggestionsOpen(sel: InstagramSelectors, box: HTMLElement): boolean {
+  const root = box.closest<HTMLElement>(sel.dialog) ?? document.body;
+  for (const el of root.querySelectorAll<HTMLElement>(sel.captionSuggest)) if (!el.contains(box) && visible(el)) return true;
+  for (const el of root.querySelectorAll<HTMLElement>("a, div, span, li")) {
+    if (el.childElementCount > 6 || el.contains(box) || !visible(el)) continue;
+    if (sel.captionSuggestRow.test((el.textContent ?? "").replace(/\s+/g, " ").trim())) return true;
+  }
+  return false;
+}
+
+/** A spot in the create dialog that does nothing when clicked (its heading), to close the suggestions without keys. */
+function neutralSpot(sel: InstagramSelectors, box: HTMLElement): HTMLElement {
+  const root = box.closest<HTMLElement>(sel.dialog) ?? document.body;
+  return root.querySelector<HTMLElement>('h1, h2, [role="heading"]') ?? root;
 }
 
 export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult> {
@@ -151,13 +169,30 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     // counter must show the caption's length, and the box its text.
     const how = await typeCaption(box, body.caption, ctx);
     ctx.progress(`caption_${how}`);
-    const want = captionLength(body.caption);
-    let seen: number | null = null;
-    const ok = await waitFor(() => {
-      seen = captionCount(sel, box);
-      return seen !== null && countMatches(seen, want) && textShows(box, body.caption) ? true : null;
-    }, "the caption counter", 6_000, ctx).catch(() => false);
-    if (!ok) throw new DriverError("ui_changed", seen === null ? "The caption didn't register (Instagram's caption counter wasn't found), so nothing was posted." : `The caption didn't register (Instagram counted ${seen} of ${want} characters), so nothing was posted.`);
+    let typed = body.caption;
+    const counted = async (label: string) => {
+      const want = captionLength(typed);
+      let seen: number | null = null;
+      const ok = await waitFor(() => {
+        seen = captionCount(sel, box);
+        return seen !== null && countMatches(seen, want) && textShows(box, body.caption) ? true : null;
+      }, label, 6_000, ctx).catch(() => false);
+      if (seen !== null) ctx.progress(`caption_counted:${seen}`);
+      if (!ok) throw new DriverError("ui_changed", seen === null ? "The caption didn't register (Instagram's caption counter wasn't found), so nothing was posted." : `The caption didn't register (Instagram counted ${seen} of ${want} characters), so nothing was posted.`);
+    };
+    await counted("the caption counter");
+    // Live round 8: a caption ending in a hashtag leaves Instagram's hashtag suggestions open under the box, and Share
+    // pressed then drops the caption. Close them with ONE typed space (never Escape: a second Escape starts closing
+    // the dialog), or a click on a neutral spot when trusted typing isn't available.
+    if (suggestionsOpen(sel, box)) {
+      if (how === "trusted" && ctx.trustedType && (await ctx.trustedType(" "))) typed = `${body.caption} `;
+      else click(neutralSpot(sel, box));
+      const closed = await waitFor(() => (!suggestionsOpen(sel, box) ? true : null), "the hashtag suggestions to close", 3_000, ctx).catch(() => false);
+      if (!closed) throw new DriverError("ui_changed", "Instagram's hashtag suggestions didn't close (step: caption), so nothing was posted.");
+      ctx.progress("caption_suggestions_closed");
+    }
+    await sleep(800);
+    await counted("the caption counter (before Share)");
   }
   ctx.progress("caption_typed");
 

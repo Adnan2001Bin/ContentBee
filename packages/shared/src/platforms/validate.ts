@@ -10,6 +10,15 @@ export function countHashtags(text: string): number {
   return (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length;
 }
 
+/** A caption with words: something besides hashtags, @mentions, emoji and punctuation (live 2026-12-22: an Instagram
+ *  version left with only hashtags went out as a post without a caption). */
+export function captionHasWords(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#@][\p{L}\p{N}_.]+/gu, " "));
+}
+
+/** Formats that may go out without words (a story shows no caption). */
+export const WORDLESS_FORMATS: Format[] = ["story"];
+
 const NEEDS_MEDIA: Format[] = ["image", "carousel", "video", "reel", "story"];
 
 /** Checks one platform version of a post against that platform's manifest. Used by every adapter and the quality gate. */
@@ -18,6 +27,9 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
   const add = (code: string, message: string, severity: ValidationIssue["severity"] = "error") => issues.push({ code, message, severity });
 
   if (!m.formats.includes(post.format)) add("format", `${m.name} can't publish ${post.format} posts.`);
+
+  if (!WORDLESS_FORMATS.includes(post.format) && !captionHasWords(post.caption))
+    add("caption_empty", post.caption.trim() ? `The ${m.name} caption has only hashtags, so nothing was posted. Write its words in the editor.` : `The ${m.name} caption is empty, so nothing was posted. Write its words in the editor.`);
 
   const len = [...post.caption].length;
   if (len > m.text.maxCaption) add("caption_length", `Caption is ${len} characters; ${m.name} allows ${m.text.maxCaption}.`);

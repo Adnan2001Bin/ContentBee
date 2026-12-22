@@ -148,7 +148,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.12");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.13");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -159,7 +159,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.12", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.13", browser: "chrome" } });
   await popup.close();
 });
 
@@ -343,6 +343,15 @@ test("Instagram: check mode finds the post; the wrong account and a login wall s
   expect(error(await server.run(igPost("ig-login-1")))).toMatchObject({ code: "not_logged_in" });
   scenario.igHome = "home";
   expect((await stateOf("instagram", "igposts")).length).toBe(before);
+});
+
+test("Instagram: a caption ending in hashtags closes the suggestion list with one space before Share (live round 8)", async () => {
+  const job = igPost("ig-hashtags-end", { caption: "Linen season is here.\n#LinenSeason #OOTD" });
+  expect(result(await server.run(job))).toMatchObject({ found: true });
+  const steps = server.progressOf(job.jobId);
+  expect(steps).toEqual(expect.arrayContaining(["caption_trusted", "caption_suggestions_closed", "caption_counted:40", "caption_counted:41", "submitted", "posted"]));
+  const posts = (await stateOf("instagram", "igposts")) as { caption: string }[];
+  expect(posts.at(-1)!.caption).toBe("Linen season is here.\n#LinenSeason #OOTD");
 });
 
 test("the daily cap per account and Pause stop posts before a page opens", async () => {

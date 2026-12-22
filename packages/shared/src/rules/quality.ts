@@ -9,6 +9,7 @@ import { imageGateCheck, type PostImage } from "./images";
 import { videoGateChecks, type VideoOutput } from "./video";
 import { isVideoFormat, NO_VIDEO_CHECK, ownVideoChecks, type OwnVideoFacts } from "./own-video";
 import type { Format } from "../platforms/types";
+import { captionHasWords, WORDLESS_FORMATS } from "../platforms/validate";
 
 export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
@@ -141,6 +142,12 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
   else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
     : { label: `Image ratio fits ${i.manifest.name}`, status: "fail", note: `${i.manifest.name} takes ${ratios.join(", ")}`, fix: "ratio", fixLabel: `Use ${ratios[0]}` });
+  // A version with no words (empty, or only hashtags) can't be sent (live 2026-12-22); a story needs none.
+  if (!(i.format && WORDLESS_FORMATS.includes(i.format))) {
+    const texts = Object.values(i.captions).filter((c) => c?.trim());
+    if (!texts.some((c) => captionHasWords(c)))
+      out.push({ label: "Caption has words", status: "fail", note: texts.length ? `The ${i.manifest.name} caption has only hashtags` : `The ${i.manifest.name} caption is empty` });
+  }
   const max = i.manifest.text.maxCaption;
   const longest = Math.max(0, ...Object.values(i.captions).map((c) => captionLength(c, i.hashtags)));
   out.push(longest <= max ? { label: `Caption length ${longest.toLocaleString(i.region.locale)} / ${max.toLocaleString(i.region.locale)}`, status: "pass" }

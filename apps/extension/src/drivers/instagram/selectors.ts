@@ -22,6 +22,9 @@ export type InstagramSelectors = {
   captionBox: string;
   /** The caption's character counter next to the box ("0/2,200"): what Instagram's editor really holds. */
   captionCounter: RegExp;
+  /** Instagram's hashtag/mention suggestion list under the caption box, and the words of one of its rows. */
+  captionSuggest: string;
+  captionSuggestRow: RegExp;
   /** Where a post page shows its caption (live 2026-12-22: no h1, no article; the right-hand panel in main or a dialog). */
   postPanel: string;
   share: Matcher;
@@ -53,6 +56,8 @@ export const INSTAGRAM: Record<string, InstagramSelectors> = {
     shared: /your (?:post|reel) has been shared/i,
     shareFailed: /(couldn['’]t be shared|could not be shared|something went wrong)/i,
     captionCounter: /^(\d[\d,.\u00a0 ]*)\s*\/\s*2[,.\u00a0 ]?200$/,
+    captionSuggest: '[role="listbox"], [role="option"]',
+    captionSuggestRow: /^[#@][\p{L}\p{N}_.]+ ?[\d.,]+\s*[KMB]? ?posts?$/iu,
     postPanel: '[role="dialog"], main',
     gridLink: 'main a[href*="/p/"], main a[href*="/reel/"]',
     postId: [/\/(?:p|reel)\/([\w-]+)/],

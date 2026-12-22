@@ -10,7 +10,7 @@ import { createTestDatabase, makePost, makeWorkspace, type TestDb } from "@conte
 import { META_PLATFORMS } from "@contentbee/platforms-server";
 import { FAKE_IDS, fakeMeta, type FakeGraph } from "@contentbee/platforms-server/testing";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { addAccount, completeConnect, forgetPlatformUser, startConnect } from "../accounts";
 import { here } from "../deps";
 import { flush, outbox, runPublishJob } from "../publish";
@@ -235,6 +235,20 @@ describe.skipIf(!run)("publishing engine with the Meta plug-ins (B8)", () => {
     const js = await jobs(ws.id, p.id);
     expect(js.every((j) => j.attempts[0]?.errorCode === "media_missing" && /no video yet/.test(j.attempts[0]?.result ?? ""))).toBe(true);
     expect(graph.calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("an Instagram version with only hashtags is never sent (live 2026-12-22); Facebook with words still goes", async () => {
+    const { ws, t, graph, runAll } = await world();
+    const p = await post(ws.id, ["facebook", "instagram"], "image");
+    await withSystem(db.db, (s) =>
+      s.tx.update(schema.postVersions).set({ captions: { en: "#FashionStore #SummerCollection #LinenSeason #OOTD" }, hashtags: [] }).where(and(eq(schema.postVersions.postId, p.id), eq(schema.postVersions.platform, "instagram"))),
+    );
+    await tick(t.e);
+    expect((await runAll()).sort()).toEqual(["failed", "published"]);
+    const ig = await job(ws.id, p.id, "instagram");
+    expect(ig.attempts[0]).toMatchObject({ errorCode: "caption_empty" });
+    expect(ig.attempts[0]?.result).toMatch(/Instagram caption has only hashtags/);
+    expect(graph.calls.some((c) => c.method === "POST" && c.path.includes(FAKE_IDS.ig))).toBe(false);
   });
 
   it("metrics come from Meta's insights with the stored token", async () => {

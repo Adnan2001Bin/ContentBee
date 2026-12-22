@@ -246,3 +246,29 @@ describe("platform checks, gate lines, subtitles, labels", () => {
     expect(videoLabel({ kind: "card", fallback: "check_failed", track: null, check: { status: "fail" } })).toMatch(/Brand-colour cards.*changed the product's look.*check failed/);
   });
 });
+
+describe("the quality gate never passes a platform version without words (live 2026-12-22)", () => {
+  const ws = { region: { currency: "USD", locale: "en-US" }, brand: { banned: [], tone: "Friendly", hashtags: [] } } as never;
+  const ctx = { manifest: (p: Parameters<typeof registry.manifest>[0]) => registry.manifest(p), product: null, workspace: ws };
+  it("a saved Instagram version with only hashtags fails its gate; the Facebook version with words passes", () => {
+    const post = {
+      platforms: ["facebook", "instagram"] as never,
+      format: "text" as never,
+      captions: { en: "Linen season is here." },
+      versions: <Record<string, unknown>>{
+        facebook: { captions: { en: "Linen season is here." }, hashtags: [], ratio: "1:1" },
+        instagram: { captions: { en: "#FashionStore #SummerCollection #LinenSeason #OOTD" }, hashtags: [], ratio: "1:1" },
+      },
+      media: [],
+    };
+    const [fb, ig] = gateFor(post as never, ctx);
+    expect(fb.checks.find((c) => /Caption has words/.test(c.label))).toBeUndefined();
+    expect(ig.checks.find((c) => /Caption has words/.test(c.label))).toMatchObject({ status: "fail", note: "The Instagram caption has only hashtags" });
+    const empty = gateFor({ ...post, versions: { ...post.versions, instagram: { captions: { en: "" }, hashtags: ["OOTD"], ratio: "1:1" } } as never }, ctx)[1];
+    expect(empty.checks.find((c) => /Caption has words/.test(c.label))).toMatchObject({ status: "fail", note: "The Instagram caption is empty" });
+  });
+  it("an Instagram version nobody changed follows the main caption, so it has words", () => {
+    const [, ig] = gateFor({ platforms: ["facebook", "instagram"] as never, captions: { en: "Linen season is here." }, media: [] }, ctx);
+    expect(ig.checks.some((c) => /Caption has words/.test(c.label))).toBe(false);
+  });
+});

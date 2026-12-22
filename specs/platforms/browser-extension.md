@@ -149,7 +149,11 @@ counter next to the box ("123/2,200") against the caption's length (exact or wit
 the box's text, and otherwise stops before Share (`ui_changed`, "The caption didn't register…"). Business Suite
 (`facebook.publish@8`) uses trusted typing too, with the DOM typing as fallback. Instagram's post page has no `h1`
 and no `article` (live): "verify" waits for the caption's start in the right-hand panel (`main` or a dialog), never
-matches an empty caption, and keeps the newest 4 candidates; metrics wait for the numbers or the photo instead. If attaching fails (another debugger, e.g. DevTools, is
+matches an empty caption, and keeps the newest 4 candidates. Round 8 (`instagram.publish@8`, live 2026-12-22): a
+caption ending in a hashtag leaves Instagram's hashtag suggestions open, and Share then drops the caption; the driver
+closes them with ONE typed space (or a click on the dialog's heading without trusted typing; never Escape, a second
+Escape starts closing the dialog), checks they are gone, waits 800 ms and checks the counter again before Share; the
+counter value goes into the job's progress (`caption_counted:<n>`); metrics wait for the numbers or the photo instead. If attaching fails (another debugger, e.g. DevTools, is
 on the tab) the window is brought to the front instead and the job's popup log line says "debugger mode unavailable"
 (progress step `debugger_unavailable`); if the person cancels Chrome's debugging bar mid-job, the window is brought
 forward too. Chrome shows "ContentBee started debugging this browser" while attached: the popup and the Accounts
