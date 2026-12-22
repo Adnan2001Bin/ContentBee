@@ -60,14 +60,30 @@ if (!window.__cbHook) {
       if (!caught || !Array.isArray(m.files)) return out(m.nonce, "nofiles");
       const input = caught;
       const dt = new DataTransfer();
-      for (const f of m.files) if (f && f.buffer instanceof ArrayBuffer) dt.items.add(new File([f.buffer], String(f.name), { type: String(f.type) }));
+      // The bytes can arrive as an ArrayBuffer of the other world, so `instanceof ArrayBuffer` fails here (live
+      // 2026-12-22: "took 0 of 1 files"). Copy them through a typed array, which works for any buffer-like value.
+      const kinds: string[] = [];
+      for (const f of m.files) {
+        const buf = f?.buffer as unknown;
+        kinds.push(Object.prototype.toString.call(buf));
+        let bytes: Uint8Array<ArrayBuffer> | null = null;
+        try {
+          if (buf && typeof (buf as ArrayBuffer).byteLength === "number") bytes = new Uint8Array(buf as ArrayBuffer).slice() as Uint8Array<ArrayBuffer>;
+        } catch {
+          bytes = null;
+        }
+        if (bytes && bytes.byteLength > 0) dt.items.add(new File([bytes], String(f.name), { type: String(f.type) }));
+      }
       input.files = dt.files;
+      // Count BEFORE the events: Business Suite reads the files in its change handler and then empties the input at
+      // once (live 2026-12-22: the photo was taken, yet the count afterwards was 0).
+      const count = input.files?.length ?? 0;
       // Proof the change reached the same input the page made (its own listener runs before ours only if added first).
       let changeSeen = false;
       input.addEventListener("change", () => (changeSeen = true), { once: true });
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      out(m.nonce, "set", { count: input.files?.length ?? 0, changeSeen, same: input === caught, attached: input.isConnected });
+      out(m.nonce, "set", { count, changeSeen, same: input === caught, attached: input.isConnected, kinds: kinds.join(",") });
     } else if (m.kind === "disarm") {
       armed = null;
       caught = null;

@@ -8,7 +8,7 @@ import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, prefixO
 import { instagramPage, loggedInHandle, normHandle, postIdOf } from "./page";
 import type { InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.publish@2";
+export const DRIVER_VERSION = "instagram.publish@4";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Lookup = { mode: "post" | "check"; candidates?: string[] };
@@ -27,7 +27,17 @@ function createInput(sel: InstagramSelectors): HTMLInputElement | null {
 
 /** The "Post" item of the create menu: a link or menu item whose words are exactly "Post" (not the New post button). */
 function postItem(sel: InstagramSelectors, opener: HTMLElement, before: Set<Element>): HTMLElement | null {
-  return findAll(sel.createMenuPost).find((el) => !before.has(el) && el !== opener && !el.contains(opener) && !opener.contains(el)) ?? null;
+  const ok = (el: HTMLElement) => el !== opener && !el.contains(opener) && !opener.contains(el);
+  // Live 2026-12-22: in the 1256-wide job window the menu's "Post" link is already in the page (hidden) before the
+  // click, so "appeared after the click" never matched. Prefer the visible "Post" that sits in the same small menu as
+  // "Live video"; fall back to one that appeared after the click.
+  const inMenu = (el: HTMLElement) => {
+    let x: HTMLElement | null = el.parentElement;
+    for (let i = 0; i < 6 && x; i++, x = x.parentElement) if (/(^|\n)\s*live video\s*(\n|$)/i.test(x.innerText ?? "")) return true;
+    return false;
+  };
+  const all = findAll(sel.createMenuPost).filter(ok);
+  return all.find((el) => visible(el) && inMenu(el)) ?? all.find((el) => !before.has(el)) ?? null;
 }
 
 export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult> {
@@ -47,14 +57,27 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   // Live 2026-12-21: "New post" opens a small menu of links ("Post", "Live video", "Ad"); "Post" opens the dialog
   // "Create new post" with `form > input[type=file][multiple]`. The menu item is clicked once (again after 4 s if
   // nothing opened), never in a loop.
-  let clickedAt = 0;
+  // Live 2026-12-22: in the job window the "Post" item was on screen but one plain click on it opened nothing. So:
+  // let the menu finish opening (1.2 s after it appears), click it; if nothing opened after 3 s, click its inner label;
+  // then focus it and press Enter. Each try once, never in a loop.
+  let seenAt = 0;
+  let tries = 0;
+  let lastAt = 0;
   const input = await waitFor(() => {
     const found = createInput(sel);
     if (found) return found;
     const item = postItem(sel, btn, before);
-    if (item && Date.now() - clickedAt > 4_000) {
-      clickedAt = Date.now();
-      click(item);
+    if (!item) return null;
+    const now = Date.now();
+    if (!seenAt) seenAt = now;
+    if (now - seenAt < 1_200 || (tries > 0 && now - lastAt < 3_000) || tries >= 3) return null;
+    lastAt = now;
+    tries++;
+    if (tries === 1) click(item);
+    else if (tries === 2) click((item.querySelector("span, div") as HTMLElement | null) ?? item);
+    else {
+      item.focus();
+      for (const type of ["keydown", "keypress", "keyup"]) item.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     }
     return null;
   }, "the create-post window", 20_000, ctx);

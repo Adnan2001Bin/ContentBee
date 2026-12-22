@@ -13,7 +13,7 @@ import { facebookPage, postIdOf } from "./page";
 import type { FacebookSelectors } from "./selectors";
 import { pageUrl } from "./urls";
 
-export const DRIVER_VERSION = "facebook.publish@5";
+export const DRIVER_VERSION = "facebook.publish@7";
 
 type Publish = Extract<JobBody, { kind: "publish" }>;
 type Locate = { mode: "post" | "check"; tries?: number };
@@ -54,6 +54,20 @@ function findPost(sel: FacebookSelectors, caption: string): { url: string; postI
       hovered.add(a);
       a.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       a.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    }
+  }
+  // Live 2026-12-22: on a new-style Page the post card is NOT [role=article]. Find the element holding the caption,
+  // then the nearest ancestor that holds a post link (the closest one, so another post's link is never taken).
+  if (!want) return null;
+  const leaves = [...document.querySelectorAll<HTMLElement>("div[dir], span[dir], div, span")].filter((el) => !el.closest(sel.article) && !el.querySelector(sel.article) && el.childElementCount <= 3 && visible(el) && (el.innerText ?? "").replace(/\s+/g, " ").includes(want) && (el.innerText ?? "").length < want.length + 400);
+  for (const leaf of leaves) {
+    let x: HTMLElement | null = leaf.parentElement;
+    for (let i = 0; i < 25 && x; i++, x = x.parentElement) {
+      const link = x.querySelector<HTMLAnchorElement>(sel.postLink);
+      if (!link) continue;
+      const url = absUrl(link.getAttribute("href") ?? "");
+      if (url && isPlatformUrl(url, "facebook")) return { url: postUrl(url), postId: postIdOf(sel, url) };
+      break;
     }
   }
   return null;
@@ -273,7 +287,7 @@ async function addMedia(sel: FacebookSelectors, body: Publish, ctx: DriverCtx): 
       const r = await hook.give(files);
       if (!r.answered) throw stop("The page didn't answer when the files were handed over (step: hand the files to the picker), so nothing was posted.");
       if (!r.caught) throw stop("The picker Facebook opened was gone when the files came (step: picker caught), so nothing was posted.");
-      if (r.count < files.length) throw stop(`The picker took ${r.count} of ${files.length} files (step: files set), so nothing was posted.`);
+      if (r.count < files.length) throw stop(`The picker took ${r.count} of ${files.length} files (step: files set; got ${String((r as { kinds?: unknown }).kinds ?? "?")}), so nothing was posted.`);
       ctx.progress("files_set");
       if (!r.changeSeen) throw stop("The picker didn't announce the files (step: change dispatched), so nothing was posted.");
       ctx.progress("change_sent");
@@ -382,8 +396,11 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
     await closeList(sel, c);
     if (!ok) throw stop(`“Post to” no longer showed only the Page “${body.account.name}” (step: before Publish), so nothing was posted.`);
   }
+  // Live 2026-12-22: after typing, Business Suite swaps the text box for a different element (the old one is gone) and
+  // shows the text in its "Facebook Feed preview". So the caption counts as there when the box OR the preview shows it.
   const box = captionBox(sel);
-  if (body.caption && (!box || !textShows(box, body.caption))) throw stop("The caption wasn't in the box any more (step: before Publish), so nothing was posted.");
+  const inPreview = body.caption ? textShows(document.body, body.caption) : true;
+  if (body.caption && !(box && textShows(box, body.caption)) && !inPreview) throw stop("The caption wasn't in the post any more (step: before Publish), so nothing was posted.");
   if (!offOk(sel)) throw stop("Facebook Story, Boost or the date switch was on (step: before Publish), so nothing was posted.");
   await ctx.pace();
   const next = { url: pageUrl(body.account.id), action: "locate", data: { mode: "post" } satisfies Locate };

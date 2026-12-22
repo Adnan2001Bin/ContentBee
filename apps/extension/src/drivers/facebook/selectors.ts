@@ -89,7 +89,7 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
       { selector: '[role="switch"], input[type="checkbox"]', aria: /^boost/i },
       { selector: '[role="switch"], input[type="checkbox"]', aria: /^set date and time$/i },
     ],
-    publishButton: { selector: BTN, text: /^publish$/i, aria: /^publish$/i },
+    publishButton: { selector: BTN, text: /^publish( to facebook)?$/i, aria: /^publish( to facebook)?$/i }, // live 2026-12-22: "Publish to Facebook" once only the Page is chosen
     publishedText: /(your post (?:was|has been|is) (?:published|shared|now live)|post (?:published|shared)(?: successfully)?|published successfully)/i,
     publishFailedText: /(couldn['’]t (?:publish|post|share)|failed to (?:publish|post)|something went wrong)/i,
     uploadRejectedText: /(file type (?:is )?not supported|unsupported file|can['’]t upload (?:this|your) (?:file|photo|video)|(?:photo|video|file) (?:couldn['’]t|could not) be uploaded)/i,

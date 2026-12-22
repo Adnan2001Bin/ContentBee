@@ -72,9 +72,23 @@ export async function waitFor<T>(get: () => T | null | undefined | false, what: 
       const stage = ctx.isSubmitted() ? "after_submit" : "before_submit";
       // A hidden or covered window stops drawing menus and dialogs: say so instead of "the page changed".
       if (document.visibilityState === "hidden") throw new DriverError("window_hidden", WINDOW_HIDDEN, stage);
-      throw new DriverError("ui_changed", `The page didn't show ${what} as expected, so nothing more was done.`, stage);
+      throw new DriverError("ui_changed", `The page didn't show ${what} as expected, so nothing more was done.${pageNote()}`, stage);
     }
     await sleep(150);
+  }
+}
+
+/** A short, content-free note on what the page showed when a wait ran out: counts and control names only (no post
+ *  text, no personal data), so a live failure says which step's layout differed. */
+function pageNote(): string {
+  try {
+    const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map((d) => (d.getAttribute("aria-label") || d.querySelector("h1,h2,[role=heading]")?.textContent || "").trim().slice(0, 30));
+    const menus = [...document.querySelectorAll<HTMLElement>('[role="menu"],[role="listbox"]')].length;
+    const links = [...document.querySelectorAll<HTMLElement>('a[role="link"],[role="menuitem"]')].map((a) => (a.innerText || "").trim()).filter((t) => /^(post|live video|ad|create)$/i.test(t));
+    const svg = [...document.querySelectorAll("svg[aria-label]")].map((x) => x.getAttribute("aria-label")).filter((t) => /^(new post|create|post)$/i.test(t ?? ""));
+    return ` [page: ${document.visibilityState}, ${innerWidth}x${innerHeight}, dialogs ${dialogs.length}${dialogs.length ? " (" + dialogs.join("|") + ")" : ""}, menus ${menus}, menu links ${links.join("|") || "none"}, icons ${svg.join("|") || "none"}]`;
+  } catch {
+    return "";
   }
 }
 
@@ -176,7 +190,7 @@ export function pickerHook() {
       const bytes = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, buffer: await f.arrayBuffer() })));
       send("files", { files: bytes });
       const r = await until(["set", "nofiles"], 5_000);
-      return { answered: !!r, caught: !!r && r.kind === "set", count: r && r.kind === "set" ? Number(r.count) || 0 : 0, changeSeen: !!r?.changeSeen };
+      return { answered: !!r, caught: !!r && r.kind === "set", count: r && r.kind === "set" ? Number(r.count) || 0 : 0, changeSeen: !!r?.changeSeen, kinds: r?.kinds };
     },
     disarm: (afterMs = 0) => {
       if (off) return;
