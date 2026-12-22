@@ -55,6 +55,8 @@ export type FacebookSelectors = {
   afterPublishDialog: RegExp;
   postId: RegExp[];
   reactions: string;
+  /** A post's own action buttons: on a photo page (new-style Pages) there is no [role=article], only these. */
+  postActions: string;
   commentsText: RegExp;
   sharesText: RegExp;
   viewsText: RegExp;
@@ -103,6 +105,8 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     postLink: 'a[href*="/posts/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="story_fbid="], a[href*="/permalink/"], a[href*="/photo/?fbid="], a[href*="/photo.php?fbid="]',
     postId: [/\/posts\/([\w-]+)/, /\/videos\/(\d+)/, /\/reel\/(\d+)/, /story_fbid=([\w-]+)/, /\/permalink\/(\d+)/, /[?&]fbid=([\w-]+)/],
     reactions: '[aria-label^="See who reacted"], [aria-label^="Like:"]',
+    // Live 2026-12-22: the photo page of a new-style Page post: "React with Like to <Page>'s post", "Comment on …".
+    postActions: '[aria-label^="React with Like to"], [aria-label^="Comment on"][aria-label$="post"]',
     commentsText: /(\d[\d.,\s]*[KMB]?)\s+comments?\b/i,
     sharesText: /(\d[\d.,\s]*[KMB]?)\s+shares?\b/i,
     viewsText: /(\d[\d.,\s]*[KMB]?)\s+(?:views|plays)\b/i,

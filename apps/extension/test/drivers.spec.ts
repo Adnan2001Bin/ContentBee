@@ -150,7 +150,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.15");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.16");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -161,7 +161,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.15", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.16", browser: "chrome" } });
   await popup.close();
 });
 
@@ -403,6 +403,8 @@ test("Facebook: a photo post the feed shows only as a photo is found on its phot
     expect(server.progressOf(check.jobId)).toEqual(expect.arrayContaining(["photo_open"]));
     // a caption that isn't on any photo page: not found, after looking at no more than 3 photos
     expect(result(await server.run(fbPost("fb-photo-check-2", { mode: "check", caption: "Never on this Page" })))).toEqual({ found: false });
+    // Live 2026-12-22: results are read on the photo page too (no article there); no reactions yet = no numbers, no error.
+    expect(result(await server.run({ jobId: jid(), key: "m-photo", body: { kind: "readMetrics", platform: "facebook", account: fbAccount, postId: "p", url: String(data.url) } }))).toEqual({});
   } finally {
     scenario.fbPhotoOnly = false;
   }
