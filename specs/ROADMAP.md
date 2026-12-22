@@ -240,6 +240,28 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 - **Do**: lessons from edits and rejection reasons (`brain_lessons`, with evidence and Undo); insight explanations written by the AI from B10's numbers (labels unchanged: verified at 5+ posts a side); the strategy agent reads insights and lessons (with the existing Undo / Bring it back); a small experiment per week (hook style, time, format) labelled as an experiment; pgvector + Voyage only if a workspace's history outgrows the prompt.
 - **Done when**: an undone lesson or insight stops affecting the next plan (tested), and the analytics page and weekly report show AI explanations on the real API.
 
+### R0 · Offline safety + finished posts for approval (owner decision 2026-12-22)
+- **Read**: `platforms/browser-extension.md`, `ai/architecture.md` (Autopilot pre-write, AWP), `backend/jobs.md` §X1, DECISIONS 2026-12-22
+- **Do**: (1) **Approval mode writes too**: idea posts on a platform in Approval mode are written automatically 48 h before their time (the same `post.generate` pre-write as Autopilot) and sent as a finished post for Approve / Edit / Reject in the app and on Telegram; (2) **remind before, not after**: about 1 h before a browser-route post, if no browser of the workspace is online, a Telegram/app notice ("open Chrome so your 18:00 post can go out"); (3) **one tap after a miss**: a post that missed its grace window offers "Post now", "Move to the next good time" or "Skip" (app + Telegram); (4) **keep running**: the extension asks for the `background` permission so it keeps working with the browser window closed, and the install guide shows "Continue running background apps" and "open the browser when Windows starts" for Chrome and Brave (tested on both before promising it); (5) **catch up**: a missed research gathering runs when the browser comes back, and the weekly plan waits a little for it.
+- **Done when**: unit, integration and e2e tests pass; the browser test shows the before-post reminder, a missed post's three choices, an Approval-mode post written 48 h ahead and approved from Telegram's fake harness, and the extension still connected after the browser window is closed.
+
+### R1 · Platform trend signals (owner decision 2026-12-22)
+- **Read**: `platforms/browser-extension.md`, DECISIONS 2026-12-22 (Research 2), `ai/architecture.md` §9
+- **Do**: onboarding/settings pick 2–5 competitors and 5–10 niche hashtags (AI suggests, the owner confirms); browser jobs that read, in the customer's own logged-in browser, the niche's hashtag pages (top posts and their likes/comments), the niche's Reels/Explore (formats, hooks, sound names only) and the chosen competitors' recent posts with their counts; only numbers and short public text are kept, never data about the people who commented. **Human pace (required):** a few pages with varied pauses (seconds to a minute) spread over hours, a daily page limit per account, one job at a time, a background window that never slows the customer's work, and a full stop with a notice on any checkpoint, warning or block.
+- **Done when**: driver tests against local fake pages, pacing/limit/stop tests and the browser test on the owner's TEST accounts (read only) pass.
+
+### R2 · The page's own insights
+- **Do**: browser jobs read the Page's and Instagram's insights (reach, followers, the hours followers are online, top posts) from Business Suite / the Professional Dashboard, with the same human-pace rules; stored as the business's own results with evidence; best times and formats come from the audience's online hours.
+- **Done when**: tests pass and the browser test reads the TEST accounts' insights.
+
+### R3 · Trend analyst in the research agent
+- **Do**: the research agent combines web research with R1 and R2 (every finding with evidence, labels checked by code as today); a fast trend check twice a week that suggests one extra post for approval when a strong trend fits the business.
+- **Done when**: golden cases and integration tests pass; the browser test with real AI shows a report built on platform signals.
+
+### R4 · Reach playbook + comment helper
+- **Do**: the strategy and text agents always try the approach most likely to raise reach (never promised): formats by what works (Reels from the customer's own videos), first-line hooks, carousels for saves, a niche + medium + local hashtag mix checked against R1, posting at the audience's online hours, one A/B experiment a week measured by A9, a warning when the posting rhythm drops; the comment helper: new comments on our posts arrive on Telegram with a suggested reply, and the extension posts the reply the owner approves.
+- **Done when**: tests pass and the browser test shows a plan following the playbook and one approved reply posted on the TEST accounts.
+
 ### A10 · Phase 4 check + OpenAI adapter
 - **Needs**: `OPENAI_API_KEY` in `.env` with a spend limit (owner track §11).
 - **Do**: the **OpenAI adapter** for production (owner's choice) behind `LlmProvider`, with a search source for research on OpenAI's side (its own search tool or a separate search API, checked in current docs), compared with Claude on the golden cases and recorded; the full-journey e2e with AI on the real API (fakes in CI) and once live (`@live`, budget set by the owner); golden quality cases; a simulated month on the demo seed to measure real cost per task and per workspace on the production provider (replace the estimates in `ai/providers.md` §6); the cache hit rate; follow-ups recorded.
