@@ -185,7 +185,19 @@ forward too. Chrome shows "ContentBee started debugging this browser" while atta
 install guide tell people that's normal. A driver wait that runs out while the page is
 hidden stops with `window_hidden` ("The ContentBee posting window was hidden or covered. Keep it open until it
 finishes."; transient, retried like any stop before submit).
-Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there).
+Round 10 (`instagram.publish@10`, extension 1.0.15, live 2026-12-22): Instagram's hashtag suggestion list can open
+LATE, after the driver's first look (live: the counter said 119 of 118, within tolerance, but the list was open, so
+the job stopped safely before Share). The driver waits 1.5 s after typing, closes the list, and checks again right
+before Share (a typed space only once per job, otherwise the neutral click on the dialog heading); the stop reasons
+say which it was (list still open, or a wrong count). Live result: Share with the full caption and hashtags (steps
+`caption_focus_trusted` › `caption_trusted` › `caption_counted:119` › `caption_suggestions_closed:caption` ›
+`caption_counted:120` › `submitted` › `share_trusted`), found by "verify", posted once. Facebook in the same test
+published by itself and its link was found at once on the photo page (`photo/?fbid=…`).
+Metrics read the post's own page (unchanged; a new-Pages-experience Page shows its public numbers there). Round 11
+(`facebook.metrics@2`, extension 1.0.16, live 2026-12-22): a new-style Page's photo page has no `[role=article]`; the
+post's own buttons (`aria-label` "React with Like to …" / "Comment on … post") show the post is there, and the numbers
+are read around them. Live reads (Facebook 24h and 2d, Instagram) finished with zeros saved (`{}`, source browser) for
+a post without reactions; reading non-zero numbers live is still unverified (fixtures only).
 Instagram keeps instagram.com (`instagram.publish@2`, live 2026-12-21): "New post" (`svg[aria-label="New post"]`)
 opens a small menu of links "Post" / "Live video" / "Ad"; the driver clicks the "Post" link that appeared (once, again
 after 4 s), then uses the "Create new post" dialog's `form > input[type=file][multiple]`; the steps after the upload
