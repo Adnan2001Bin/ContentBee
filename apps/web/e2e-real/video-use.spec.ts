@@ -110,7 +110,7 @@ test("(V1 fix round 2) changing only the time in the editor keeps an Approved po
       await time.selectOption(h);
       await expect(page.getByText(/This change needs an approval/)).toHaveCount(0);
       await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first().click();
-      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible(); // the first save's toast may still be on screen
       await expect(page.getByText("Saved, off the schedule")).toHaveCount(0);
       const now = (await apiCall(page, "GET", `/v1/posts/${p.id}`)).body as { status: string; scheduledAt: string };
       expect(now.status, `${title} at ${h}`).toBe(status);
