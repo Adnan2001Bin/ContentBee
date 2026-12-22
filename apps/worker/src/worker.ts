@@ -103,8 +103,9 @@ export function startWorker(config: Config): WorkerHandle {
           log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done");
           const pruned = await withSystem(system.db, (s) => systemRepo.pruneTelegramUpdates(s, new Date(clock.now().getTime() - 7 * 864e5)));
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
-          // A2: Autopilot writes idea posts due in the next 48 hours (drafts with captions; never sent or approved here).
-          if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "autopilot prewrite failed"), { started: 0 }))) }, "autopilot prewrite");
+          // A2 + R0: idea posts due in the next 48 hours are written ahead (Autopilot: its own rules; Approval mode: sent
+          // for approval as finished posts).
+          if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "prewrite failed"), { started: 0 }))) }, "prewrite");
           // A4: the weekly research on each region's week-start day (the simple version when the AI is off), then (AWP)
           // next week's automatic plan where the research is done (the AI's research job also starts it when it ends).
           // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself:
