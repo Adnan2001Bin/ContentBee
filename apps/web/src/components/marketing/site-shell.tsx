@@ -74,7 +74,7 @@ export function SiteNav({ active }: { active?: string }) {
             <Link href={LOGIN_HREF}>Log in</Link>
           </Button>
           <Button asChild size="sm">
-            <Link href={SIGNUP_HREF}>Start free</Link>
+            <Link href={SIGNUP_HREF}>Start free trial</Link>
           </Button>
           <Button variant="ghost" size="icon-sm" className="xl:hidden" aria-label="Menu" onClick={() => setMenu(true)}>
             <Menu />
@@ -109,7 +109,7 @@ export function SiteNav({ active }: { active?: string }) {
               <Link href={LOGIN_HREF}>Log in</Link>
             </Button>
             <Button asChild className="flex-1">
-              <Link href={SIGNUP_HREF}>Start free</Link>
+              <Link href={SIGNUP_HREF}>Start free trial</Link>
             </Button>
           </div>
         </SheetContent>

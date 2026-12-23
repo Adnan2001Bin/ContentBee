@@ -19,7 +19,7 @@ import { planMoney, usePlans, type Period, type PlanPricing } from "./plans";
 import { SIGNUP_HREF, SectionHead } from "./site-shell";
 
 const BILLING_FAQ = [
-  { q: "Is there a free trial?", a: "Yes. Start free with no card, and pay only when you pick a plan." },
+  { q: "Is there a free trial?", a: "Yes: 14 days free, with up to 15 posts. You add a card to start, nothing is charged for 14 days, and you can cancel anytime before then." },
   { q: "What if I run out of credits?", a: "We tell you at 80%. Add credits in one tap or wait for next month." },
   { q: "Can I change plans later?", a: "Any time. Upgrades start now; downgrades start next month." },
 ];
@@ -39,7 +39,7 @@ export function PricingPage() {
         <div className="mk-wrap relative">
           <span className="h-in type-eyebrow">Pricing</span>
           <h1 id="pricing-title" className="h-in two-tone mx-auto mt-[18px] max-w-[880px] type-display-l" style={{ ["--i" as string]: 1 }}>
-            Simple monthly prices. <span className="tone block">Start free, no card needed.</span>
+            Simple monthly prices. <span className="tone block">14 days free. Cancel anytime.</span>
           </h1>
           <p className="h-in mx-auto mt-5 max-w-[620px] type-lead text-ink-2 max-md:text-lg max-md:leading-7" style={{ ["--i" as string]: 2 }}>
             Every plan includes {platforms}. Pay yearly for 2 months free.
@@ -122,13 +122,13 @@ export function PricingPage() {
             <div className="hex-bg absolute inset-0" aria-hidden />
             <div className="relative">
               <h2 id="pcta-title" className="mx-auto max-w-[720px] type-h2 text-[#1A1712]">
-                Not sure which plan? Start free and decide later.
+                Not sure which plan? Try it free for 14 days.
               </h2>
               <p className="mx-auto mt-4 max-w-[520px] text-lg leading-7 text-[rgb(26_23_18/.78)]">Your first weekly plan is ready in about 6 minutes.</p>
               <div className="mt-8 flex flex-wrap justify-center gap-3">
                 <Button asChild size="xl" className="bg-[#1A1712] text-[#FBF9F4] hover:bg-[#2B2720]">
                   <Link href={SIGNUP_HREF}>
-                    Start free
+                    Start free trial
                     <ArrowRight />
                   </Link>
                 </Button>
@@ -190,12 +190,11 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Pl
         </div>
       </div>
       <Button asChild size="lg" variant={plan.popular ? "primary" : "ink"} className="relative">
-        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`}>Start free with {plan.name}</Link>
+        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`}>Start free trial on {plan.name}</Link>
       </Button>
-      <dl className="relative grid grid-cols-2 gap-2">
+      <dl className="relative grid grid-cols-3 gap-2">
         {[
           [plan.posts, "posts a month"],
-          [plan.images, "AI images"],
           [plan.workspaces, plan.workspaces === 1 ? "workspace" : "workspaces"],
           [plan.seats, "team seats"],
         ].map(([n, l]) => (
@@ -206,7 +205,7 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Pl
         ))}
       </dl>
       <ul className="relative flex flex-col gap-2.5 text-sm">
-        {plan.features.slice(0, 3).map((f) => (
+        {plan.features.map((f) => (
           <li key={f} className="flex items-start gap-[9px]">
             <Check className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
             {f}
@@ -227,7 +226,6 @@ function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: Plan
   const pop = plans.findIndex((p) => p.popular);
   const numbers: [string, (p: Plan) => number][] = [
     ["Posts", (p) => p.posts],
-    ["AI images", (p) => p.images],
     ["Workspaces", (p) => p.workspaces],
     ["Team seats", (p) => p.seats],
   ];

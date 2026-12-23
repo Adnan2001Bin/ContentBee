@@ -44,7 +44,7 @@ export function Features() {
               <ArtPlaceholder className={cn("h-28", q.isPending && "skel")} />
             </Tile>
           )}
-          <Tile icon={<ImageIcon />} title="Your real product, recognisably the same" body="New scenes and text around it. Its shape, colours, label and details stay; only its light and shine may be adjusted.">
+          <Tile icon={<ImageIcon />} title="Your own photos, posted as they are" body="ContentBee never crops, retouches or writes on your photos. It tells you when one doesn't fit a platform.">
             {d ? (
               <div className="grid grid-cols-3 gap-2">
                 {VARIANT_BG.map((bg) => (
@@ -364,7 +364,7 @@ export function PricingTeaser() {
     <section className="mk-sec tight" id="pricing" aria-labelledby="pricing-title">
       <div className="mk-wrap">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
-          <SectionHead id="pricing-title" eyebrow="Pricing" title="Simple monthly prices." tone="Start free, no card." className="mb-0! md:mb-0!" />
+          <SectionHead id="pricing-title" eyebrow="Pricing" title="Simple monthly prices." tone="14 days free. Cancel anytime." className="mb-0! md:mb-0!" />
           <PeriodToggle period={period} onChange={setPeriod} />
         </div>
         <PlanGrid period={period} />
@@ -466,7 +466,7 @@ export function FinalCta() {
             <div className="mt-2 flex flex-wrap gap-3">
               <Button asChild size="xl" className="bg-[#1A1712] text-[#FBF9F4] hover:bg-[#2B2720]">
                 <Link href={SIGNUP_HREF}>
-                  Start free
+                  Start free trial
                   <ArrowRight />
                 </Link>
               </Button>

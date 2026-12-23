@@ -145,7 +145,7 @@ const STEPS: Step[] = [
     d: (s) => {
       const langs = s ? captionLangs(s.workspace).map((l) => l.name) : [];
       const all = langs.length ? `in ${new Intl.ListFormat("en", { type: "conjunction" }).format(langs)} (or any supported language)` : "in your languages";
-      return `Captions ${all}, images from your real product photos, and your own product videos posted as Reels. A quality check runs on every post.`;
+      return `Captions ${all}, your own product photos posted as they are, and your own product videos posted as Reels. A quality check runs on every post.`;
     },
     url: "studio",
     body: (s) => {

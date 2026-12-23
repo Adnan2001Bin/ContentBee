@@ -43,7 +43,7 @@ export function Hero() {
         <div className="h-in mt-[34px] flex flex-wrap justify-center gap-3" style={{ ["--i" as string]: 3 }}>
           <Button asChild size="xl" className="max-md:w-full">
             <Link href={SIGNUP_HREF}>
-              Start free
+              Start free trial
               <ArrowRight />
             </Link>
           </Button>
@@ -53,7 +53,7 @@ export function Hero() {
           </Button>
         </div>
         <ul className="h-in mt-[22px] flex flex-wrap justify-center gap-x-[22px] gap-y-2 text-[13px] text-muted-foreground" style={{ ["--i" as string]: 4 }}>
-          {["No card needed", platforms, "Never your password"].map((t) => (
+          {["14 days free", platforms, "Never your password"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5">
               <CircleCheck className="size-4 text-ok" aria-hidden />
               {t}

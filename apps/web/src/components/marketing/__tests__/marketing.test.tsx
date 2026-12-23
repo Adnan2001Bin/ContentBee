@@ -79,7 +79,7 @@ describe("marketing components", () => {
     expect(within(card).getByText(formatMoney(growth.month, billing))).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Yearly" }));
     expect(within(card).getByText(formatMoney(growth.year, billing))).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: `Start free on ${growth.name}` })).toHaveAttribute("href", `/signup?plan=${growth.id}`);
+    expect(within(card).getByRole("link", { name: `Start free trial on ${growth.name}` })).toHaveAttribute("href", `/signup?plan=${growth.id}`);
   });
 
   it("plans show an error with a retry when billing can't load", async () => {

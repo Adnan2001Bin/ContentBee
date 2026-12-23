@@ -137,4 +137,5 @@ export const WAITING_FOR_VIDEO = "Waiting for your video: upload it in the edito
 
 /** (V1, 2026-12-20) The line every plan carries: the owner's own product videos are posted (ContentBee doesn't make
  *  videos; plans have no video quota). */
-export const OWN_VIDEO_FEATURE = "Post your own product videos (Reels and videos)";
+/** (2026-12-24, I1) Own photos too: ContentBee posts the owner's photos and videos as they are. */
+export const OWN_VIDEO_FEATURE = "Your own photos and videos, posted as uploaded";

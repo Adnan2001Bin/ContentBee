@@ -191,7 +191,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
               <div>
                 <h1 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">{mode === "signup" ? "Create your account" : "Welcome back"}</h1>
                 <p className="mt-2.5 text-[15px] leading-[22px] text-muted-foreground">
-                  {mode === "signup" ? (plan ? `Start free on ${plan.name}. No card needed.` : "Start free, no card needed.") : "See what's waiting for you today."}
+                  {mode === "signup" ? (plan ? `Start your 14-day free trial on ${plan.name}.` : "Start your 14-day free trial.") : "See what's waiting for you today."}
                 </p>
 
                 <Segmented

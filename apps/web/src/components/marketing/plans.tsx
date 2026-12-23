@@ -50,8 +50,8 @@ export function PlanCard({ plan, billing, period, features = "summary", current 
   const price = period === "month" ? plan.month : plan.year;
   const lines =
     features === "full"
-      ? [`${plan.posts} posts a month`, `${plan.images} AI images`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features]
-      : [`${plan.posts} posts a month`, `${plan.images} AI images`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features.filter((f) => f === OWN_VIDEO_FEATURE)];
+      ? [`${plan.posts} posts a month`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features]
+      : [`${plan.posts} posts a month`, plan.workspaces > 1 ? `${plan.workspaces} workspaces` : `${plan.seats} team seats`, ...plan.features.filter((f) => f === OWN_VIDEO_FEATURE)];
   return (
     <Card
       pad="none"
@@ -81,8 +81,8 @@ export function PlanCard({ plan, billing, period, features = "summary", current 
         ))}
       </ul>
       <Button asChild size="lg" variant={plan.popular ? "primary" : "ghost"} className="mt-auto">
-        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`Start free on ${plan.name}`}>
-          {current ? "Your plan" : "Start free"}
+        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`Start free trial on ${plan.name}`}>
+          {current ? "Your plan" : "Start free trial"}
         </Link>
       </Button>
     </Card>

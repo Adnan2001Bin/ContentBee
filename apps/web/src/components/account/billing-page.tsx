@@ -203,7 +203,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
               <span className="font-heading text-2xl font-semibold tabular-nums">{money(cycle === "year" ? x.year : x.month)}<span className="text-sm font-normal text-muted-foreground"> / {cycle}</span></span>
               <span className="text-xs text-muted-foreground">{x.for}</span>
               <ul className="mt-1 flex flex-col gap-1 text-xs">
-                {[`${x.posts} posts a month`, `${x.images} AI images`, `${x.workspaces} workspace${x.workspaces > 1 ? "s" : ""} · ${x.seats} seats`].map((t) => <li key={t} className="flex gap-1.5"><Check className="size-3.5 shrink-0 text-ok" aria-hidden />{t}</li>)}
+                {[`${x.posts} posts a month`, `${x.workspaces} workspace${x.workspaces > 1 ? "s" : ""} · ${x.seats} seats`].map((t) => <li key={t} className="flex gap-1.5"><Check className="size-3.5 shrink-0 text-ok" aria-hidden />{t}</li>)}
               </ul>
             </button>
           ))}
@@ -212,7 +212,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
           <span className="text-sm"><b className="block">{same ? "No change" : `${p.name}, paid ${cycle === "year" ? "yearly" : "monthly"}`}</b><span className="text-muted-foreground">{same ? "You are already on this plan." : cycle === "year" ? `Then ${money(p.year)} a year.` : p.month > cur.month ? "You pay the difference today." : `Starts on ${day(d.billing.renewsOn)}.`}</span></span>
           <b className="font-heading text-xl tabular-nums">{same ? "–" : <>{money(today)} <span className="text-sm font-normal text-muted-foreground">today</span></>}</b>
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} languages, your own product videos and Telegram approvals.</p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} languages, your own photos and videos, and Telegram approvals.</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Keep {d.trialEndsOn ? "trial" : cur.name}</Button>
           <Button disabled={same} loading={change.isPending} onClick={() => change.mutate()}><Receipt aria-hidden />Confirm change</Button>

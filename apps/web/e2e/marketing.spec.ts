@@ -35,12 +35,12 @@ test.describe("marketing site", () => {
 
   test("the nav and the main CTA lead to sign-up", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("banner").getByRole("link", { name: "Start free" }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Start free trial" }).click();
     await expect(page).toHaveURL(/\/signup$/);
     await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
 
     await page.goto("/");
-    await page.locator("#top").getByRole("link", { name: "Start free" }).click();
+    await page.locator("#top").getByRole("link", { name: "Start free trial" }).click();
     await expect(page).toHaveURL(/\/signup$/);
   });
 
@@ -51,9 +51,9 @@ test.describe("marketing site", () => {
     await expect(pricing.getByTestId("plan-growth")).toContainText("/ month");
     await pricing.getByRole("radio", { name: "Yearly" }).click();
     await expect(pricing.getByTestId("plan-growth")).toContainText("/ year");
-    await pricing.getByRole("link", { name: "Start free on Growth" }).click();
+    await pricing.getByRole("link", { name: "Start free trial on Growth" }).click();
     await expect(page).toHaveURL(/\/signup\?plan=growth$/);
-    await expect(page.getByText("Start free on Growth. No card needed.")).toBeVisible();
+    await expect(page.getByText("Start your 14-day free trial on Growth.")).toBeVisible();
   });
 
   test("the mode switch and the Telegram demo respond", async ({ page }) => {

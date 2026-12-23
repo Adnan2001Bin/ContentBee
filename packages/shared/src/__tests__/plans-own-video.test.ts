@@ -14,7 +14,7 @@ describe("plans without a video quota", () => {
     }
   });
   it("every plan lists posting the owner's own videos, in words with no country or currency", () => {
-    for (const p of plans) expect(p.features).toContain("Post your own product videos (Reels and videos)");
+    for (const p of plans) expect(p.features).toContain("Your own photos and videos, posted as uploaded");
   });
   it("usage has no video credits", () => {
     expect(usage.map((u) => u.key)).not.toContainEqual(expect.stringMatching(/video/i));

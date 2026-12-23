@@ -17,7 +17,9 @@ export const billing: Billing = {
   localNote: "Local currencies and payment methods come with market packs."
 };
 
-/** "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. (V1, 2026-12-20) No video quota:
+/** (2026-12-24, owner) Plan cards updated: no "AI images" (ContentBee posts the owner's own photos, I1), no "Client
+ *  approval links" (not built), new features listed; `images` stays in the data until B11a replaces the limits.
+ *  "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. (V1, 2026-12-20) No video quota:
  *  ContentBee doesn't make videos; every plan posts the owner's own videos (they cost about as little as a text post). */
 export const plans: Plan[] = [
   {
@@ -30,7 +32,7 @@ export const plans: Plan[] = [
     images: 30,
     workspaces: 1,
     seats: 2,
-    features: ["{enabledPlatforms}", "Captions in {captionLanguageCount} languages", OWN_VIDEO_FEATURE, "Telegram approvals", "Weekly research"]
+    features: ["{enabledPlatforms}", "Posted from your own browser", OWN_VIDEO_FEATURE, "Captions in {captionLanguageCount} languages", "Weekly AI research (web + platform trends)", "Telegram approvals", "Comment replies you approve"]
   },
   {
     id: "growth",
@@ -48,7 +50,9 @@ export const plans: Plan[] = [
       OWN_VIDEO_FEATURE,
       "Autopilot with rules",
       "Campaigns",
-      "Best-time scheduling",
+      "Trend check twice a week, with extra post ideas",
+      "Your Page's insights and followers' online hours",
+      "Reach playbook + weekly A/B test",
       "Weekly learning report"
     ]
   },
@@ -62,7 +66,7 @@ export const plans: Plan[] = [
     images: 300,
     workspaces: 5,
     seats: 15,
-    features: ["Everything in Growth", OWN_VIDEO_FEATURE, "5 client workspaces", "All-clients overview", "Client approval links"]
+    features: ["Everything in Growth", OWN_VIDEO_FEATURE, "5 client workspaces", "All-clients overview"]
   }
 ];
 
@@ -70,11 +74,6 @@ export const usage: Usage[] = [
   {
     key: "Posts",
     used: 56,
-    of: 90
-  },
-  {
-    key: "AI images",
-    used: 41,
     of: 90
   },
   {

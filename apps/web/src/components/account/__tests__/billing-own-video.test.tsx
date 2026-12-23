@@ -15,7 +15,7 @@ const withQuery = (ui: React.ReactNode) => render(<QueryClientProvider client={n
 describe("billing without video credits", () => {
   beforeEach(() => resetDemo());
 
-  it("the billing page has usage for posts and AI images only, and no video credits or top-up", async () => {
+  it("the billing page has usage for posts only (no AI images since I1), and no video credits or top-up", async () => {
     withQuery(<BillingPage />);
     expect(await screen.findByText(/This month.s usage/i)).toBeInTheDocument();
     const page = document.body.textContent ?? "";
@@ -30,7 +30,7 @@ describe("billing without video credits", () => {
     const { plans } = await api.billing.get();
     for (const p of plans) {
       const card = await screen.findByTestId(`plan-${p.id}`);
-      expect(within(card).getByText("Post your own product videos (Reels and videos)")).toBeInTheDocument();
+      expect(within(card).getByText("Your own photos and videos, posted as uploaded")).toBeInTheDocument();
       expect(within(card).queryByText(/video credits|videos a month|AI video/i)).toBeNull();
     }
   });
