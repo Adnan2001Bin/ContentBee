@@ -21,6 +21,11 @@ const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after
 const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false };
 /** (R1) Trend pages the fake platforms served (path and time): pacing and limits are checked on these. */
 const trendHits: { path: string; at: number }[] = [];
+/** (R2) Own-insights pages the fake platforms served (path and time). */
+const insightHits: { path: string; at: number }[] = [];
+/** (R2) The Page whose public page is the insights fixture, and an asset id whose Business Suite pages show nothing. */
+const OWN_PAGE_ID = "100200999";
+const BLANK_ASSET = "998";
 /** What the fake Business Suite composer published (the fake public Page shows these). */
 type FbPost = { id: string; text: string; to: string[]; story: boolean; boost: boolean; scheduled: boolean; media: { name: string; type: string; size: number; isFile?: boolean }[] };
 const fbPosts: FbPost[] = [];
@@ -49,12 +54,17 @@ async function fixture(route: Route) {
       fbPosts.push({ ...p, id: `pfbid0${Date.now()}${fbPosts.length}` });
       return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     }
-    if (url.pathname === "/latest/composer/") {
+    // (R2) Business Suite insights (an asset id whose pages show nothing for the "no numbers" case)
+    if (url.pathname.startsWith("/latest/insights/") && url.searchParams.get("asset_id") === BLANK_ASSET) file = "insights/blank.html";
+    else if (url.pathname === "/latest/insights/results") file = "insights/fb-results.html";
+    else if (url.pathname === "/latest/insights/audience") file = "insights/fb-audience.html";
+    else if (url.pathname === "/latest/composer/") {
       composerHits.push(url.searchParams.get("asset_id") ?? "");
       file = scenario.biz.login ? "facebook/login.html" : "facebook/composer.html";
     } else if (url.pathname === "/latest/posts/published_posts") file = "facebook/published.html";
   } else if (host === "www.facebook.com") {
     if (url.pathname === "/rivalpage" || url.pathname === "/rivalpage/") file = "trends/fb-page.html";
+    else if (url.pathname === "/profile.php" && url.searchParams.get("id") === OWN_PAGE_ID) file = "insights/fb-page.html";
     else if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
     else if (/^\/\d+\/posts\//.test(url.pathname)) file = "facebook/post.html";
     else if (url.pathname === "/photo/") file = "facebook/photo.html";
@@ -63,6 +73,10 @@ async function fixture(route: Route) {
     if (url.pathname === "/__state") file = "blank";
     else if (/^\/explore\/(tags\/[\w]+\/)?$/.test(url.pathname) || url.pathname === "/rivalbakery/") file = "trends/ig-grid.html";
     else if (/^\/(p|reel)\/TR[\w-]+\/?$/.test(url.pathname)) file = "trends/ig-post.html";
+    // (R2) the own account's profile (and someone else's, logged in), its insights page and its own posts
+    else if (url.pathname === "/beeown/" || url.pathname === "/notmine/") file = "insights/ig-profile.html";
+    else if (url.pathname === "/accounts/insights/") file = "insights/ig-insights.html";
+    else if (/^\/(p|reel)\/OWN[\w-]+\/?$/.test(url.pathname)) file = "insights/own-post";
     else if (url.pathname === "/") file = `instagram/${scenario.igHome}.html`;
     else if (/^\/(p|reel)\/[\w-]+\/?$/.test(url.pathname)) file = "instagram/post.html";
     else if (/^\/[\w.]+\/?$/.test(url.pathname)) file = "instagram/profile.html";
@@ -72,11 +86,20 @@ async function fixture(route: Route) {
     return route.abort();
   }
   if (file.startsWith("trends/")) trendHits.push({ path: url.pathname, at: Date.now() });
-  let body = file === "blank" ? "<!doctype html><html lang=en><body>state</body></html>" : await readFile(join(FIX, file), "utf8");
+  if (file.startsWith("insights/")) insightHits.push({ path: url.pathname, at: Date.now() });
+  // (R2) an own post: the trend post page (comments from other people that must never leave the page)
+  if (file === "insights/own-post") file = "trends/ig-post.html";
+  let body =
+    file === "blank"
+      ? "<!doctype html><html lang=en><body>state</body></html>"
+      : file === "insights/blank.html"
+        ? "<!doctype html><html lang=en><body><div role=main><h1>Insights</h1><p>Loading…</p></div></body></html>"
+        : await readFile(join(FIX, file), "utf8");
   const cfg = { page: "Bee Bakery", ig: "beebakery", other: "Hive Coffee", ...scenario.biz };
   body = body
     .replaceAll("{{TITLE}}", url.pathname.split("/").filter(Boolean).join(" "))
     .replaceAll("{{STOP}}", scenario.trendStop ? `<div role="dialog"><h2>Help us confirm it's you</h2><p>We noticed unusual activity.</p></div>` : "")
+    .replaceAll("{{OWN}}", url.pathname === "/beeown/" ? `<a href="/accounts/edit/" role="link">Edit profile</a> <a href="/accounts/insights/?timeframe=30&amp;utm=x" role="link">Professional dashboard</a>` : "")
     .replaceAll("{{HANDLE}}", scenario.igHandle)
     .replaceAll("{{CFG}}", JSON.stringify(cfg))
     .replaceAll("{{PHOTO_ONLY}}", JSON.stringify(scenario.fbPhotoOnly))
@@ -158,7 +181,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.20");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.21");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -169,7 +192,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.20", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.21", browser: "chrome" } });
   await popup.close();
 });
 
@@ -508,6 +531,105 @@ test("(R1) a checkpoint stops the read at once and holds in this browser until C
     expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendStop").then((r) => r["cb.trendStop"] ?? {}))).toEqual({});
   } finally {
     scenario.trendStop = false;
+  }
+});
+
+/* ---------- (R2) the page's own insights: read only, own account only, numbers only, same pace and stops ---------- */
+
+const insightsJob = (key: string, platform: "instagram" | "facebook", account: { id: string; handle?: string; assetId?: string }, extra: Record<string, unknown> = {}) => ({
+  jobId: jid(),
+  key,
+  body: { kind: "readInsights" as const, platform, account: { name: "Bee Bakery", handle: "", ...account }, maxPages: 5, pauseMs: { min: 2_000, max: 2_400 }, dailyPages: 30, ...extra },
+});
+const NOBODY = ["Jane Commenter", "SECRET FB COMMENT", "OWNER NAME", "Hometown", "jane_follower", "commenter_jane", "commenter_bob", "SECRET COMMENT", "PRIVATE-ISH", "friend_anna", "honey cake is back", "glaze", "sourdough every morning"];
+const gapsOk = (hits: { at: number }[]) => hits.every((h, i) => i === 0 || h.at - hits[i - 1].at >= 450);
+
+test("(R2) Facebook: Business Suite results + audience, then the own Page: totals, online hours, content split and own top posts; nothing about people", async () => {
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+  const from = insightHits.length;
+  const data = result(await server.run(insightsJob("i-fb-1", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID }, { maxPages: 3 }))) as Record<string, unknown> & { activeHours: { tz: string; hours: number[] } };
+  const hits = insightHits.slice(from);
+  expect(hits.map((h) => h.path)).toEqual(["/latest/insights/results", "/latest/insights/audience", "/profile.php"]);
+  expect(gapsOk(hits)).toBe(true);
+  expect(data).toMatchObject({ pages: 3, sources: ["insights", "audience", "profile", "posts"], periodDays: 28, reach: 5400, engaged: 320, followersChange: 42, profileVisits: 210, followers: 1200 });
+  expect(data.formats).toEqual([{ format: "reel", share: 62 }, { format: "image", share: 28 }, { format: "text", share: 10 }]);
+  expect(data.activeHours.tz).toMatch(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$|^UTC$/);
+  expect(data.activeHours.hours).toHaveLength(24);
+  expect(data.activeHours.hours.slice(19, 22)).toEqual([100, 100, 100]);
+  expect(data.activeHours.hours[3]).toBe(4);
+  expect(data.topPosts).toEqual([
+    { url: `https://www.facebook.com/${OWN_PAGE_ID}/posts/pfbid0OWN1`, format: "image", likes: 140, comments: 12, shares: 3 },
+    { url: "https://www.facebook.com/reel/555666/", format: "reel", likes: 60, comments: 4, views: 2100 },
+  ]);
+  const sent = JSON.stringify(data);
+  for (const p of NOBODY) expect(sent).not.toContain(p);
+  // the same daily reading budget as trend reads
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => (r["cb.trendPages"] as { byPlatform: Record<string, number> }).byPlatform.facebook))).toBe(3);
+});
+
+test("(R2) Facebook without the Page's asset id reads only the public Page; a job's page cap is kept", async () => {
+  const from = insightHits.length;
+  const data = result(await server.run(insightsJob("i-fb-2", "facebook", { id: OWN_PAGE_ID }, { maxPages: 2 }))) as Record<string, unknown>;
+  expect(insightHits.slice(from).map((h) => h.path)).toEqual(["/profile.php"]);
+  expect(data).toMatchObject({ pages: 1, sources: ["profile", "posts"], followers: 1200 });
+  // with the asset id but one page allowed: Business Suite's results only
+  const one = result(await server.run(insightsJob("i-fb-3", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID }, { maxPages: 1 }))) as Record<string, unknown>;
+  expect(one).toMatchObject({ pages: 1, sources: ["insights"], reach: 5400 });
+  expect(one.topPosts).toBeUndefined();
+});
+
+test("(R2) Instagram: the own profile (checked), its insights page and its own posts; nothing about people", async () => {
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+  const from = insightHits.length;
+  const data = result(await server.run(insightsJob("i-ig-1", "instagram", { id: "beeown", handle: "beeown" }))) as Record<string, unknown> & { activeHours: { hours: number[] } };
+  const hits = insightHits.slice(from);
+  // the profile, its own "Professional dashboard" link (read, not clicked), then its own posts (duplicates skipped)
+  expect(hits.map((h) => h.path)).toEqual(["/beeown/", "/accounts/insights/", "/p/OWNA/", "/reel/OWNB/", "/p/OWNC/"]);
+  expect(gapsOk(hits)).toBe(true);
+  expect(data).toMatchObject({ pages: 5, sources: ["profile", "insights", "audience", "posts"], periodDays: 30, reach: 8900, engaged: 640, followers: 1250, followersChange: 35 });
+  expect(data.formats).toEqual([{ format: "reel", share: 62 }, { format: "image", share: 28 }, { format: "story", share: 10 }]);
+  // 8 bars every 3 hours: each hour takes its bar; the 6 PM bar is the highest
+  expect(data.activeHours.hours.slice(18, 21)).toEqual([100, 100, 100]);
+  expect(data.activeHours.hours.slice(0, 3)).toEqual([10, 10, 10]);
+  expect(data.topPosts).toEqual([
+    { url: "https://www.instagram.com/p/OWNA/", format: "image", likes: 2345, comments: 67 },
+    { url: "https://www.instagram.com/reel/OWNB/", format: "reel", likes: 2345, comments: 67, views: 45600 },
+    { url: "https://www.instagram.com/p/OWNC/", format: "image", likes: 2345, comments: 67 },
+  ]);
+  const sent = JSON.stringify(data);
+  for (const p of NOBODY) expect(sent).not.toContain(p);
+});
+
+test("(R2) Instagram logged in as another account: nothing is read (wrong_account), and reading is not stopped", async () => {
+  const from = insightHits.length;
+  const e = error(await server.run(insightsJob("i-ig-2", "instagram", { id: "notmine", handle: "notmine" })));
+  expect(e).toMatchObject({ code: "wrong_account", stage: "before_submit" });
+  expect(e.message).toContain("@notmine");
+  expect(insightHits.slice(from).map((h) => h.path)).toEqual(["/notmine/"]);
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendStop").then((r) => r["cb.trendStop"] ?? {}))).toEqual({});
+});
+
+test("(R2) insights pages that show no numbers fail safely (ui_changed) without stopping the platform", async () => {
+  test.setTimeout(90_000);
+  const e = error(await server.run(insightsJob("i-fb-4", "facebook", { id: OWN_PAGE_ID, assetId: BLANK_ASSET }, { maxPages: 2 })));
+  expect(e).toMatchObject({ code: "ui_changed", stage: "before_submit" });
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendStop").then((r) => r["cb.trendStop"] ?? {}))).toEqual({});
+});
+
+test("(R2) a checkpoint on an insights page stops reading on that platform at once (trend reads too) until a later Resume", async () => {
+  scenario.trendStop = true;
+  try {
+    const from = insightHits.length;
+    expect(error(await server.run(insightsJob("i-stop-1", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID })))).toMatchObject({ code: "checkpoint", stage: "before_submit" });
+    expect(insightHits.slice(from).map((h) => h.path)).toEqual(["/latest/insights/results"]);
+    scenario.trendStop = false;
+    const before = trendHits.length;
+    expect(error(await server.run(trendJob("i-stop-2", "facebook", { kind: "competitor", value: "rivalpage" })))).toMatchObject({ code: "checkpoint" });
+    expect(trendHits.length).toBe(before);
+    expect(result(await server.run(insightsJob("i-stop-3", "facebook", { id: OWN_PAGE_ID }, { maxPages: 1, resumedAt: new Date().toISOString() })))).toMatchObject({ pages: 1 });
+  } finally {
+    scenario.trendStop = false;
+    await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
   }
 });
 

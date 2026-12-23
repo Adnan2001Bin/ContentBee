@@ -6,6 +6,7 @@ export * from "./browser";
 export * from "./crypto";
 export * from "./deps";
 export * from "./events";
+export * from "./insights";
 export * from "./publish";
 export * from "./queue";
 export * from "./rate";

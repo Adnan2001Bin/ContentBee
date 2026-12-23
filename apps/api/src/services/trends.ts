@@ -3,13 +3,14 @@
    behind the existing interface, or code's rule-based ones). The reads themselves are planned by the engine
    (engine/trends.ts) and done by the extension at a human pace. */
 import { createHash } from "node:crypto";
-import { aiRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, insightsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { AiError, loadBrain, suggestTrends, TRENDS_PROMPT_VERSION } from "@contentbee/ai";
 import { paceOf, trendState, trendTick } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { checkPicks, competitorCandidates, pendingTargets, ruleSuggestions, trendPace, trendPlatforms, trendTargets, type PlanWait, type TrendPicks, type TrendTarget } from "@contentbee/shared/rules/trends";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { insightsPlatforms, nextReadAt, refreshMsOf, type InsightsWait } from "@contentbee/shared/rules/insights";
 import type { TrendStatus } from "@contentbee/shared/contract";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -29,9 +30,16 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
   let targets: (TrendTarget & { lastReadAt: number | null })[];
   let paired: boolean;
   let dailyLimit: number;
+  // (R2) the own insights: why not now, and per own account the last try
+  let insightsWait: InsightsWait | null;
+  let insightTargets: { platform: string; name: string; lastAttemptAt: number | null }[];
+  let refreshMs = refreshMsOf(false);
   if (d.engine) {
     const st = await trendState(d.engine, s);
     wait = "wait" in st.plan ? st.plan.wait : null;
+    insightsWait = "wait" in st.insights.plan ? st.insights.plan.wait : null;
+    insightTargets = st.insights.targets;
+    refreshMs = st.insights.refreshMs;
     today = st.pagesToday;
     settings = st.settings;
     targets = st.targets;
@@ -45,7 +53,15 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
     wait = settings.on ? "offline" : "off";
     paired = false;
     dailyLimit = trendPace({}).dailyPages;
+    insightsWait = settings.insightsOn ? "offline" : "off";
+    insightTargets = [];
+    for (const p of insightsPlatforms()) {
+      const a = await accountsRepo.forPlatform(s, p);
+      if (a) insightTargets.push({ platform: p, name: a.name, lastAttemptAt: null });
+    }
   }
+  const latest = new Map((await insightsRepo.latest(s)).map((r) => [r.platform, r.readAt]));
+  const jobs = await insightsRepo.lastJobs(s);
   const now = d.clock.now().getTime();
   const pending = pendingTargets(targets, now, Object.keys(settings.stops));
   const reads = targets.map((t) => t.lastReadAt).filter((x): x is number => x != null);
@@ -71,6 +87,16 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
       const r = (j.result ?? null) as { items?: unknown[]; pages?: number } | null;
       return { platform: j.platform ?? "", kind: b.target?.kind ?? "hashtag", target: b.target?.value ?? "", state: j.state, pages: r?.pages ?? 0, items: r?.items?.length ?? 0, at: wall(j.finishedAt ?? j.createdAt) };
     }),
+    insights: {
+      on: settings.insightsOn,
+      wait: insightsWait,
+      accounts: insightTargets.map((t) => {
+        const last = latest.get(t.platform) ?? null;
+        const next = settings.insightsOn && !settings.stops[t.platform] ? nextReadAt(t.lastAttemptAt, refreshMs, settings.nextAt?.getTime() ?? null) : null;
+        const j = jobs.get(t.platform);
+        return { platform: t.platform as PlatformId, name: t.name, lastReadAt: last ? wall(last) : null, nextReadAt: next !== null ? wall(new Date(Math.max(next, now))) : null, state: j ? (j.state === "failed" && j.errorCode ? `failed: ${j.errorCode}` : j.state) : null };
+      }),
+    },
   };
 }
 
@@ -81,23 +107,29 @@ export function status(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendStatus> 
 const pnames = (ids: string[]) => ids.map((p) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p)).join(", ");
 
 /** Saves picks and/or on/off. Turning on needs 5–10 hashtags and 2–5 competitors; off withdraws pending reads. */
-export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks }): Promise<TrendStatus> {
+export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean }): Promise<TrendStatus> {
   const res = await withWorkspace(d.db, ctx.workspaceId, async (s) => {
     const cur = await trendsRepo.settings(s);
     const on = input.on ?? cur.on;
+    const insightsOn = input.insightsOn ?? cur.insightsOn;
     const raw = input.picks ?? cur.picks;
-    const { picks, problems } = checkPicks(raw, on);
+    // the picks' minimum counts only matter for trend reading (insights need no picks)
+    const { picks, problems } = checkPicks(raw, on && (input.on !== undefined || input.picks !== undefined));
     if (problems.length) throw new HttpError("invalid", problems.join(" "), { picks: "count" });
     if (on && !trendPlatforms().length) throw new HttpError("invalid", "No platform can read trends yet.");
+    if (insightsOn && !insightsPlatforms().length) throw new HttpError("invalid", "No platform can read insights yet.");
     const now = d.clock.now();
-    await trendsRepo.save(s, { on, picks });
+    await trendsRepo.save(s, { on, picks, insightsOn });
     if (!on) await trendsRepo.cancelPending(s, now);
+    if (!insightsOn) await trendsRepo.cancelPending(s, now, undefined, ["readInsights"]);
+    if (input.insightsOn !== undefined && input.insightsOn !== cur.insightsOn) await audit(s, ctx, input.insightsOn ? "insights.on" : "insights.off", input.insightsOn ? `Turned on reading your insights (${pnames(insightsPlatforms())})` : "Turned off reading your insights");
     if (input.picks) await audit(s, ctx, "trends.picks", `Changed trend reading picks: ${picks.hashtags.length} hashtags, ${picks.competitors.length} competitors`);
     if (input.on !== undefined && input.on !== cur.on) await audit(s, ctx, input.on ? "trends.on" : "trends.off", input.on ? `Turned on trend reading (${pnames(trendPlatforms())})` : "Turned off trend reading");
     return statusIn(d, s);
   });
-  if (res.on && d.engine) await trendTick(d.engine, [ctx.workspaceId]).catch(() => []);
-  return res.on && d.engine ? status(d, ctx) : res;
+  const reading = res.on || res.insights.on;
+  if (reading && d.engine) await trendTick(d.engine, [ctx.workspaceId]).catch(() => []);
+  return reading && d.engine ? status(d, ctx) : res;
 }
 
 /** The owner checked the account in the browser and resumes reading on that platform. */

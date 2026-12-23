@@ -2,7 +2,9 @@
 /* (R1) Settings → Trend reading: on/off, the owner's picks (2–5 competitors and 5–10 niche hashtags, suggested by the
    AI or by rules and confirmed by the owner), today's pages against the limit, the last read, why nothing is read right
    now, recent reads, and a stop after a checkpoint with "Resume". Texts come from the shared trend texts (by language);
-   platform names from the registry. `TrendPicksEditor` is reused in onboarding. */
+   platform names from the registry. `TrendPicksEditor` is reused in onboarding.
+   (R2) A sibling "Your page's insights" card: its own switch, per own account the last and the next read, and why not
+   now; a stop after a checkpoint is the same stop as above (one per platform, one Resume). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
 import Link from "next/link";
@@ -23,6 +25,7 @@ import type { TrendStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { fill, normalizeHandle, normalizeHashtag, PICK_LIMITS, trendPlatforms, trendTexts, type TrendPicks } from "@contentbee/shared/rules/trends";
+import { insightsTexts } from "@contentbee/shared/rules/insights";
 
 export const TRENDS_QK = ["trends"] as const;
 const pname = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p);
@@ -124,7 +127,8 @@ export function TrendsTab() {
   const [edit, setPicks] = useState<TrendPicks | null>(null);
   const done = (next: TrendStatus) => qc.setQueryData(TRENDS_QK, next);
   const fail = (e: Error) => toast.error(e.message);
-  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks }) => api.trends.save(i), onSuccess: (n, i) => { done(n); setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
+  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
+  const it = insightsTexts(lang);
   const resume = useMutation({ mutationFn: (p: PlatformId) => api.trends.resume(p), onSuccess: (n, p) => { done(n); toast(fill(t.resumed, { platform: pname(p) })); }, onError: fail });
 
   if (!s || !fmt) return <Card pad="lg" aria-busy="true"><p className="text-sm text-muted-foreground">…</p></Card>;
@@ -167,6 +171,35 @@ export function TrendsTab() {
           </div>
         </dl>
         {s.wait && <p role="status" className="text-sm text-muted-foreground">{t.waits[s.wait]} {s.progress.total > 0 && `(${s.progress.read}/${s.progress.total})`}</p>}
+      </Card>
+
+      <Card pad="lg" role="region" aria-labelledby="insights-h" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-prose">
+            <h2 id="insights-h" className="text-[17px] font-semibold">{it.title}</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{it.intro}</p>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <Switch checked={s.insights.on} disabled={!owner || save.isPending} aria-label={it.on} onCheckedChange={(on) => save.mutate({ insightsOn: on })} />
+            {it.on}
+          </label>
+        </div>
+        {s.insights.accounts.length > 0 ? (
+          <ul aria-label={it.title} className="flex flex-col gap-2 text-sm">
+            {s.insights.accounts.map((a) => (
+              <li key={a.platform} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-sunken px-3 py-2">
+                <span className="flex items-center gap-1.5 font-medium"><PlatformIcon id={a.platform} />{a.name}</span>
+                <span><span className="text-muted-foreground">{it.lastRead}: </span>{a.lastReadAt ? fmt.when(a.lastReadAt) : it.never}</span>
+                {a.nextReadAt && <span><span className="text-muted-foreground">{it.nextRead}: </span>{fmt.when(a.nextReadAt)}</span>}
+                {a.state?.startsWith("failed") && <Badge tone="danger">failed</Badge>}
+                {s.stops.some((st) => st.platform === a.platform) && <Badge tone="danger">{fill(t.stoppedTitle, { platform: pname(a.platform) })}</Badge>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">{it.noAccount}</p>
+        )}
+        {s.insights.wait && <p role="status" className="text-sm text-muted-foreground">{it.waits[s.insights.wait]}</p>}
       </Card>
 
       <Card pad="lg" role="region" aria-label={`${t.hashtags} · ${t.competitors}`} className="flex flex-col gap-4">

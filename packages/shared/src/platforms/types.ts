@@ -56,8 +56,10 @@ export type PlatformManifest = {
    *  the extension's drivers can post (a subset of `formats`). */
   routes?: PublishRoute[];
   /** (R1) `trends`: what the extension can read at a human pace for trend signals on this platform (the niche's
-   *  hashtag pages, its Explore/Reels, chosen competitors' recent posts). Missing = none. */
-  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[] };
+   *  hashtag pages, its Explore/Reels, chosen competitors' recent posts). Missing = none.
+   *  (R2) `insights`: the extension can read the account's own insights (reach, followers, when followers are online,
+   *  top posts) on this platform. Missing = no. */
+  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[]; insights?: boolean };
 };
 
 /** (R1) A kind of read-only trend page the extension can read for a platform. */

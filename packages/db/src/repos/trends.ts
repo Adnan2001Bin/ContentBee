@@ -1,6 +1,8 @@
 /* (R1) Trend reading: the workspace's settings (on/off, picks, the planner's "not before", stops per platform and the
    owner's Resume) and the platform signals the browser read. Pages read per day and the last read of each page come
-   from the browser jobs themselves (kind `readTrends`), so nothing is counted twice. */
+   from the browser jobs themselves (kind `readTrends`), so nothing is counted twice.
+   (R2) The same settings row says whether the business's own insights are read (`insightsOn`); both kinds of reading
+   share one job at a time, the planner's gap, the daily page budget per platform and the stops. */
 import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
 import { browserDeviceLinks, browserJobs, trendSettings, trendSignals, workspaces } from "../schema";
@@ -11,14 +13,16 @@ export type SettingsRow = typeof trendSettings.$inferSelect;
 export type SignalRow = typeof trendSignals.$inferSelect;
 export type Picks = { competitors: { platform: string; handle: string }[]; hashtags: string[] };
 export type Stop = { code: string; at: string; message: string };
-export type Settings = { on: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
+export type Settings = { on: boolean; insightsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
 
-const EMPTY: Settings = { on: false, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
+const EMPTY: Settings = { on: false, insightsOn: false, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
+/** (R2) The browser jobs that read pages at a human pace (they share the budget, the gap and one-at-a-time). */
+export const READ_KINDS = ["readTrends", "readInsights"] as const;
 
 function toSettings(r: SettingsRow | undefined): Settings {
   if (!r) return { ...EMPTY, picks: { competitors: [], hashtags: [] }, stops: {}, resumed: {} };
   const p = (r.picks ?? {}) as Partial<Picks>;
-  return { on: r.on, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
+  return { on: r.on, insightsOn: r.insightsOn, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
 }
 
 export async function settings(s: ScopedTx): Promise<Settings> {
@@ -27,7 +31,7 @@ export async function settings(s: ScopedTx): Promise<Settings> {
 }
 
 /** Saves part of the settings (a row is made the first time). */
-export async function save(s: ScopedTx, patch: Partial<{ on: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
+export async function save(s: ScopedTx, patch: Partial<{ on: boolean; insightsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
   const [r] = await s.tx
     .insert(trendSettings)
     .values({ workspaceId: s.workspaceId, ...patch })
@@ -85,8 +89,8 @@ export async function lastReads(s: ScopedTx): Promise<Map<string, Date>> {
   return new Map(rows.map((r) => [`${r.platform}:${r.kind}:${r.value}`, r.at]));
 }
 
-/** Trend pages read since a time, per platform. A finished job counts the pages it reported; one a browser took that
- *  stopped or is still running counts its full allowance (never under-counted). */
+/** Reading pages (trends and, R2, insights: one budget) read since a time, per platform. A finished job counts the pages
+ *  it reported; one a browser took that stopped or is still running counts its full allowance (never under-counted). */
 export async function pagesSince(s: ScopedTx, since: Date): Promise<Record<string, number>> {
   const rows = await s.tx
     .select({
@@ -94,17 +98,17 @@ export async function pagesSince(s: ScopedTx, since: Date): Promise<Record<strin
       pages: sql<number>`coalesce(sum(case when ${browserJobs.state} = 'done' then coalesce((${browserJobs.result}->>'pages')::int, 0) else coalesce((${browserJobs.body}->>'maxPages')::int, 0) end), 0)::int`,
     })
     .from(browserJobs)
-    .where(and(eq(browserJobs.workspaceId, s.workspaceId), eq(browserJobs.kind, "readTrends"), gte(browserJobs.createdAt, since), or(eq(browserJobs.state, "done"), eq(browserJobs.state, "sent"), and(eq(browserJobs.state, "failed"), sql`${browserJobs.sentAt} is not null`))))
+    .where(and(eq(browserJobs.workspaceId, s.workspaceId), inArray(browserJobs.kind, [...READ_KINDS]), gte(browserJobs.createdAt, since), or(eq(browserJobs.state, "done"), eq(browserJobs.state, "sent"), and(eq(browserJobs.state, "failed"), sql`${browserJobs.sentAt} is not null`))))
     .groupBy(browserJobs.platform);
   return Object.fromEntries(rows.map((r) => [r.platform ?? "", r.pages]));
 }
 
-/** A trend job waiting for a browser or being read now (one at a time per workspace). */
+/** A reading job (trends or, R2, insights) waiting for a browser or being read now (one at a time per workspace). */
 export async function openJob(s: ScopedTx): Promise<boolean> {
   const [r] = await s.tx
     .select({ id: browserJobs.id })
     .from(browserJobs)
-    .where(and(eq(browserJobs.workspaceId, s.workspaceId), eq(browserJobs.kind, "readTrends"), inArray(browserJobs.state, ["pending", "sent"])))
+    .where(and(eq(browserJobs.workspaceId, s.workspaceId), inArray(browserJobs.kind, [...READ_KINDS]), inArray(browserJobs.state, ["pending", "sent"])))
     .limit(1);
   return !!r;
 }
@@ -119,12 +123,13 @@ export function recentJobs(s: ScopedTx, limit = 8) {
     .limit(limit);
 }
 
-/** Pending trend jobs are withdrawn (reading turned off, a stop): they never reach a browser. */
-export async function cancelPending(s: ScopedTx, now: Date, platform?: string): Promise<number> {
+/** Pending reading jobs are withdrawn (reading turned off, a stop): they never reach a browser. `kinds`: which kinds
+ *  (default: trend reads; a stop withdraws both). */
+export async function cancelPending(s: ScopedTx, now: Date, platform?: string, kinds: readonly string[] = ["readTrends"]): Promise<number> {
   const rows = await s.tx
     .update(browserJobs)
     .set({ state: "cancelled", finishedAt: now })
-    .where(and(eq(browserJobs.workspaceId, s.workspaceId), eq(browserJobs.kind, "readTrends"), eq(browserJobs.state, "pending"), ...(platform ? [eq(browserJobs.platform, platform)] : [])))
+    .where(and(eq(browserJobs.workspaceId, s.workspaceId), inArray(browserJobs.kind, [...kinds]), eq(browserJobs.state, "pending"), ...(platform ? [eq(browserJobs.platform, platform)] : [])))
     .returning({ id: browserJobs.id });
   return rows.length;
 }
@@ -155,7 +160,8 @@ export async function pendingReads(s: ScopedTx, now: Date): Promise<{ on: boolea
 
 /* ---------- system side ---------- */
 
-/** Active workspaces with trend reading on and at least one paired browser (ids only; the planning runs inside each). */
+/** Active workspaces with trend reading or (R2) insights reading on and at least one paired browser (ids only; the
+ *  planning runs inside each). */
 export function readingWorkspaces(s: SystemTx, limit = 500): Promise<{ workspaceId: string }[]> {
   return s.tx
     .select({ workspaceId: trendSettings.workspaceId })
@@ -163,7 +169,7 @@ export function readingWorkspaces(s: SystemTx, limit = 500): Promise<{ workspace
     .innerJoin(workspaces, eq(workspaces.id, trendSettings.workspaceId))
     .where(
       and(
-        eq(trendSettings.on, true),
+        or(eq(trendSettings.on, true), eq(trendSettings.insightsOn, true)),
         eq(workspaces.status, "active"),
         sql`exists (select 1 from ${browserDeviceLinks} l where l.workspace_id = ${trendSettings.workspaceId} and l.revoked_at is null)`,
       ),

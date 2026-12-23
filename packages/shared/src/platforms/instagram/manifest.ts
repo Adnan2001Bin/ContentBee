@@ -42,7 +42,7 @@ export const manifest: PlatformManifest = {
   docsCheckedOn: "2026-12-13",
   // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/instagram)
   routes: ["api", "browser"],
-  browser: { formats: ["image", "carousel", "reel"], homeUrl: "https://www.instagram.com/", trends: ["hashtag", "explore", "competitor"] },
+  browser: { formats: ["image", "carousel", "reel"], homeUrl: "https://www.instagram.com/", trends: ["hashtag", "explore", "competitor"], insights: true },
   docs: [
     "https://developers.facebook.com/docs/instagram-platform/content-publishing",
     "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",

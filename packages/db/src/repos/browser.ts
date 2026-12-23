@@ -244,8 +244,9 @@ export function pendingFor(s: SystemTx, workspaceIds: string[], deviceId: string
     .select()
     .from(browserJobs)
     .where(and(inArray(browserJobs.workspaceId, workspaceIds), eq(browserJobs.state, "pending"), gt(browserJobs.expiresAt, now), or(isNull(browserJobs.deviceId), eq(browserJobs.deviceId, deviceId))))
-    // (R1) trend reads come after everything else: publishing (and its checks, metrics, scans) has priority
-    .orderBy(sql`(${browserJobs.kind} = 'readTrends')`, asc(browserJobs.createdAt))
+    // (R1) trend reads (and R2 insights reads) come after everything else: publishing (and its checks, metrics, scans)
+    // has priority
+    .orderBy(sql`(${browserJobs.kind} in ('readTrends', 'readInsights'))`, asc(browserJobs.createdAt))
     .limit(limit);
 }
 
@@ -318,7 +319,7 @@ export async function timeoutTrendReads(s: SystemTx, sentBefore: Date, now: Date
   const rows = await s.tx
     .update(browserJobs)
     .set({ state: "failed", errorCode: "timeout", errorStage: "before_submit", errorMessage: "The browser didn't finish reading in time.", finishedAt: now })
-    .where(and(eq(browserJobs.kind, "readTrends"), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
+    .where(and(inArray(browserJobs.kind, ["readTrends", "readInsights"]), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
     .returning({ id: browserJobs.id });
   return rows.length;
 }

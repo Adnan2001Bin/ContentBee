@@ -51,7 +51,7 @@ export const METRIC_SOURCES = ["api", "browser"] as const;
 export const PUBLISH_ROUTES = ["api", "browser"] as const;
 /** (X1) How an account was linked: the official login, or picked from what the browser extension found. */
 export const ACCOUNT_LINKS = ["oauth", "browser"] as const;
-export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends"] as const;
+export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"] as const;
 /** (R1) The kinds of trend page the extension reads. */
 export const TREND_KINDS = ["hashtag", "explore", "competitor"] as const;
 export const BROWSER_JOB_STATES = ["pending", "sent", "done", "failed", "expired", "cancelled"] as const;
@@ -1554,6 +1554,8 @@ export const trendSettings = pgTable(
   {
     workspaceId: wsId().primaryKey(),
     on: boolean().notNull().default(false),
+    /** (R2) Read the business's own insights in its browser (same pace, budget and stops as trend reading). */
+    insightsOn: boolean().notNull().default(false),
     /** {competitors: [{platform, handle}], hashtags: string[]} */
     picks: jsonb().notNull().default({ competitors: [], hashtags: [] }),
     nextAt: tstz(),
@@ -1591,6 +1593,40 @@ export const trendSignals = pgTable(
     readAt: tstz().notNull(),
   },
   (t) => [index("trend_signals_ws_read_idx").on(t.workspaceId, t.readAt.desc()), index("trend_signals_ws_target_idx").on(t.workspaceId, t.platform, t.kind, t.target), oneOf("trend_signals_kind_check", t.kind, TREND_KINDS), workspacePolicy()],
+);
+
+/** (R2) One read of the business's OWN account insights in its browser: aggregate numbers for the period the platform
+ *  states, when the followers are online (24 hourly scores in the workspace's time zone, 7 daily scores), the
+ *  content-type split and the account's own top posts with their numbers. Never anything about a follower. */
+export const accountInsights = pgTable(
+  "account_insights",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** The browser job that read it (no foreign key: old jobs may be cleaned up). */
+    jobId: uuid(),
+    platform: text().notNull(),
+    /** "browser": read from the platform's pages in the customer's own browser. */
+    source: text().notNull().default("browser"),
+    periodDays: integer(),
+    reach: bigint({ mode: "number" }),
+    engaged: bigint({ mode: "number" }),
+    followers: bigint({ mode: "number" }),
+    followersChange: bigint({ mode: "number" }),
+    profileVisits: bigint({ mode: "number" }),
+    /** 24 scores 0–100, the workspace's own hours (moved from the browser's time zone). */
+    activeHours: jsonb(),
+    /** 7 scores 0–100, Monday first. */
+    activeDays: jsonb(),
+    /** [{format, share}] */
+    formats: jsonb().notNull().default([]),
+    /** [{url, format, reach?, views?, likes?, comments?, shares?, postedAt?}] */
+    topPosts: jsonb().notNull().default([]),
+    /** Which kinds of page gave numbers. */
+    sources: text().array().notNull().default(sql`'{}'::text[]`),
+    readAt: tstz().notNull(),
+  },
+  (t) => [index("account_insights_ws_platform_read_idx").on(t.workspaceId, t.platform, t.readAt.desc()), workspacePolicy()],
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */

@@ -53,7 +53,8 @@ export function createExecutor(d: ExecutorDeps) {
     }
 
     // (R1) a trend read never clicks or types, and its window never comes to the front (it never steals focus)
-    const reading = b.kind === "readTrends";
+    // (R2) and the same for an own-insights read
+    const reading = b.kind === "readTrends" || b.kind === "readInsights";
     const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger, !dev.noTrustedClick && !reading, !reading);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
@@ -83,7 +84,7 @@ export function createExecutor(d: ExecutorDeps) {
         if (!isPlatformUrl(step.url, step.platform)) return { ok: false, code: "ui_changed", message: "A driver asked to open a page outside the platform, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
         // (R1) a trend read: never more pages than the job allows, and a random pause (seconds to about a minute)
         // before every page after the first, like a person reading
-        if (b.kind === "readTrends") {
+        if (b.kind === "readTrends" || b.kind === "readInsights") {
           if (i >= b.maxPages) return { ok: false, code: "internal", message: "The read asked for more pages than allowed, so the browser stopped.", stage: "before_submit" };
           if (i > 0) await pause(pageGap(Math.random(), b.pauseMs.min, b.pauseMs.max) * (dev.fastPace ? 0.25 : 1), ctx.signal);
         }

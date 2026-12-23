@@ -3,18 +3,23 @@
    a checkpoint/warning/login wall/block stops that platform with a notice in the app and on Telegram), and the signals
    as research and the Research page use them.
 
+   (R2) The same planner also starts the business's own insights reads (insights.ts) when one is due: they go first,
+   share the one-job-at-a-time, the gap, the reading hours, the daily page budget and the stops.
+
    Pace is enforced here AND in the extension: one trend job at a time per workspace (and one job at a time per browser
    in the gateway, publishing first), a random gap between jobs, reading hours, a daily page limit per platform, no read
    close to a post's time, and a stop that holds until the owner presses Resume. */
 import { accountsRepo, auditRepo, browserRepo, notificationsRepo, postsRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { parseResult, TRENDS_MIN_VERSION, versionAtLeast, type JobBody } from "@contentbee/shared/rules/browser-protocol";
+import { INSIGHTS_MIN_VERSION, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type JobBody } from "@contentbee/shared/rules/browser-protocol";
+import { insightsStopNoticeText } from "@contentbee/shared/rules/insights";
 import { deviceOnline } from "@contentbee/shared/rules/browser-route";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { checkPicks, cleanTrendItem, hookOf, isTrendStop, jobGap, planNextRead, stopNoticeText, TREND_DEFAULTS, trendPace, trendTargets, type PlanResult, type PlanWait, type TrendPace, type TrendTarget } from "@contentbee/shared/rules/trends";
 import type { Engine } from "./deps";
 import { flush, outbox } from "./publish";
+import { insightsJob, insightsState, storeInsights, type InsightsState, type OnlineDevice } from "./insights";
 
 /** The audit action of a stop (one per stop) and the notification kind. */
 export const TREND_STOP_ACTION = "trends.stopped";
@@ -40,6 +45,10 @@ export type TrendState = {
   paired: boolean;
   pace: TrendPace;
   plan: PlanResult;
+  /** (R2) The own insights' planner and accounts. */
+  insights: InsightsState;
+  /** (R2) Online browsers that know `readInsights`, with their scanned accounts. */
+  insightsOnline: OnlineDevice[];
 };
 
 /** Everything the planner and Settings need, read inside the workspace. */
@@ -63,6 +72,11 @@ export async function trendState(e: Engine, s: ScopedTx): Promise<TrendState> {
   const cfg = e.browser?.config;
   const usable = cfg?.enabled && !w?.browserPaused;
   const online = usable ? devices.filter((d) => deviceOnline(d, leaseNow) && versionAtLeast(d.extVersion || "0.0.0", TRENDS_MIN_VERSION)).map((d) => ({ id: d.id, loggedIn: (d.loggedIn ?? {}) as Record<string, boolean> })) : [];
+  const insightsOnline: OnlineDevice[] = usable
+    ? devices
+        .filter((d) => deviceOnline(d, leaseNow) && versionAtLeast(d.extVersion || "0.0.0", INSIGHTS_MIN_VERSION))
+        .map((d) => ({ id: d.id, loggedIn: (d.loggedIn ?? {}) as Record<string, boolean>, accounts: ((d.accounts ?? []) as { platform: string; id: string }[]).map((a) => ({ platform: a.platform, id: a.id })) }))
+    : [];
   const pace = paceOf(e);
   const plan = planNextRead({
     now: now.getTime(),
@@ -77,16 +91,32 @@ export async function trendState(e: Engine, s: ScopedTx): Promise<TrendState> {
     publishSoon: soon.length > 0,
     browserOnline: online.length > 0,
   });
-  return { on: settings.on, settings, targets, pagesToday, dayStart, hour, tz, openJob, publishSoon: soon.length > 0, online, paired: devices.length > 0, pace, plan };
+  const insights = await insightsState(e, s, { now, hour, on: settings.insightsOn, stopped: Object.keys(settings.stops), pagesToday, pace, nextAt: settings.nextAt, openJob, publishSoon: soon.length > 0, online: insightsOnline });
+  return { on: settings.on, settings, targets, pagesToday, dayStart, hour, tz, openJob, publishSoon: soon.length > 0, online, paired: devices.length > 0, pace, plan, insights, insightsOnline };
 }
 
-export type TrendPlanOutcome = { workspaceId: string; wait?: PlanWait; jobId?: string; target?: string };
+export type TrendPlanOutcome = { workspaceId: string; wait?: PlanWait; jobId?: string; target?: string; /** (R2) */ kind?: "readTrends" | "readInsights"; insightsWait?: string };
 
-/** Plans one workspace: a trend job for the stalest due page when the pace allows, else why not. */
+/** Plans one workspace: (R2) an own-insights read when one is due, else a trend job for the stalest due page when the
+ *  pace allows, else why not. */
 export async function planTrendsFor(e: Engine, workspaceId: string): Promise<TrendPlanOutcome> {
   const out = await withWorkspace(e.db, workspaceId, async (s): Promise<TrendPlanOutcome> => {
     const st = await trendState(e, s);
-    if ("wait" in st.plan) return { workspaceId, wait: st.plan.wait };
+    const ip = st.insights.plan;
+    if ("read" in ip) {
+      // the browser that has this account in its scan (the workspace's own account, never another one)
+      const device = st.insightsOnline.find((d) => d.accounts.some((a) => a.platform === ip.read.platform && a.id === ip.read.externalId));
+      const body = device ? await insightsJob(s, ip.read, device.id, { maxPages: ip.maxPages, pace: st.pace, resumedAt: st.settings.resumed[ip.read.platform] }) : null;
+      if (device && body) {
+        const now = e.clock.now();
+        const leaseNow = e.leaseClock.now().getTime();
+        const { row } = await browserRepo.createJob(s, { kind: "readInsights", key: `insights:${ip.read.platform}:${Math.floor(now.getTime() / 60_000)}`, platform: ip.read.platform, socialAccountId: ip.read.accountId, deviceId: device.id, body, expiresAt: new Date(leaseNow + TREND_DEFAULTS.pickupMs) });
+        await trendsRepo.save(s, { nextAt: new Date(now.getTime() + jobGap(Math.random(), st.pace)) });
+        return { workspaceId, jobId: row.id, target: `${ip.read.platform}:insights`, kind: "readInsights" };
+      }
+    }
+    const insightsWait = "wait" in ip ? ip.wait : undefined;
+    if ("wait" in st.plan) return { workspaceId, wait: st.plan.wait, ...(insightsWait ? { insightsWait } : {}) };
     const { read, maxPages } = st.plan;
     // a browser that says it is logged in to the platform (or hasn't said), the first such
     const device = st.online.find((d) => d.loggedIn[read.platform] !== false) ?? st.online[0];
@@ -107,7 +137,7 @@ export async function planTrendsFor(e: Engine, workspaceId: string): Promise<Tre
     const { row } = await browserRepo.createJob(s, { kind: "readTrends", key: `trends:${read.key}:${Math.floor(now.getTime() / 60_000)}`, platform: read.platform, socialAccountId: null, deviceId: device.id, body, expiresAt: new Date(leaseNow + TREND_DEFAULTS.pickupMs) });
     // the next job not before a random gap (spread over hours)
     await trendsRepo.save(s, { nextAt: new Date(now.getTime() + jobGap(Math.random(), st.pace)) });
-    return { workspaceId, jobId: row.id, target: read.key };
+    return { workspaceId, jobId: row.id, target: read.key, kind: "readTrends" };
   });
   if (out.jobId) e.browser?.wake?.(workspaceId);
   return out;
@@ -139,17 +169,25 @@ const pname = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformI
 /** A browser answered a trend job (the gateway calls this after the answer is saved). Signals are cleaned again and
  *  stored; a stop code stops that platform (pending trend jobs withdrawn) with ONE notice in the app and on Telegram. */
 export async function trendAnswer(e: Engine, job: browserRepo.JobRow): Promise<{ stored: number; stopped: boolean }> {
-  if (job.kind !== "readTrends") return { stored: 0, stopped: false };
-  const body = job.body as Extract<JobBody, { kind: "readTrends" }>;
+  if (job.kind !== "readTrends" && job.kind !== "readInsights") return { stored: 0, stopped: false };
+  const own = job.kind === "readInsights";
+  const body = job.body as Extract<JobBody, { kind: "readTrends" | "readInsights" }>;
   const out = outbox();
   const r = await withWorkspace(e.db, job.workspaceId, async (s) => {
     const now = e.clock.now();
-    if (job.state === "done") {
+    if (own && job.state === "done") {
+      // (R2) the business's own insights: a snapshot, the best-time grid and insights rebuilt
+      const w = await workspacesRepo.getCurrent(s);
+      const { stored } = await storeInsights(s, job, now, w?.timezone || "UTC");
+      return { stored: stored ? 1 : 0, stopped: false };
+    }
+    if (!own && job.state === "done") {
+      const tb = body as Extract<JobBody, { kind: "readTrends" }>;
       const data = parseResult("readTrends", job.result);
       if (!data) return { stored: 0, stopped: false };
       const rows: trendsRepo.NewSignal[] = data.items.map((raw) => {
         const i = cleanTrendItem(raw);
-        return { jobId: job.id, platform: body.platform, kind: body.target.kind, target: body.target.value.toLowerCase(), url: i.url, format: i.format, likes: i.likes ?? null, comments: i.comments ?? null, views: i.views ?? null, snippet: i.snippet, hook: hookOf(i.snippet), hashtags: i.hashtags, sound: i.sound ?? null, postedAt: i.postedAt ? new Date(i.postedAt) : null, readAt: now };
+        return { jobId: job.id, platform: tb.platform, kind: tb.target.kind, target: tb.target.value.toLowerCase(), url: i.url, format: i.format, likes: i.likes ?? null, comments: i.comments ?? null, views: i.views ?? null, snippet: i.snippet, hook: hookOf(i.snippet), hashtags: i.hashtags, sound: i.sound ?? null, postedAt: i.postedAt ? new Date(i.postedAt) : null, readAt: now };
       });
       const stored = await trendsRepo.addSignals(s, rows);
       await trendsRepo.pruneSignals(s, new Date(now.getTime() - TREND_DEFAULTS.keepMs));
@@ -157,14 +195,15 @@ export async function trendAnswer(e: Engine, job: browserRepo.JobRow): Promise<{
     }
     if (job.state === "failed" && isTrendStop(job.errorCode)) {
       const fresh = await trendsRepo.stop(s, body.platform, { code: job.errorCode!, at: now.toISOString(), message: (job.errorMessage ?? "").slice(0, 300) });
-      await trendsRepo.cancelPending(s, now, body.platform);
+      // a stop holds for every kind of reading on that platform (same account, same browser)
+      await trendsRepo.cancelPending(s, now, body.platform, trendsRepo.READ_KINDS);
       if (!fresh) return { stored: 0, stopped: true };
       const w = await workspacesRepo.getCurrent(s);
-      const text = stopNoticeText(body.platform, w?.defaultLanguage);
+      const text = own ? insightsStopNoticeText(body.platform, w?.defaultLanguage) : stopNoticeText(body.platform, w?.defaultLanguage);
       await notificationsRepo.add(s, { kind: TREND_NOTICE_KIND, text, link: "/app/settings?tab=trends", at: now });
-      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: TREND_STOP_ACTION, targetType: "browser_job", targetId: job.id, detail: { what: `Stopped reading trends on ${pname(body.platform)}: the page showed ${job.errorCode} (${(job.errorMessage ?? "").slice(0, 120)})` } });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: TREND_STOP_ACTION, targetType: "browser_job", targetId: job.id, detail: { what: `Stopped reading ${own ? "insights" : "trends"} on ${pname(body.platform)}: the page showed ${job.errorCode} (${(job.errorMessage ?? "").slice(0, 120)})` } });
       out.events.push({ type: "notification.created" });
-      out.notices.push({ kind: "trends_stopped", platform: body.platform, code: job.errorCode! });
+      out.notices.push({ kind: "trends_stopped", platform: body.platform, code: job.errorCode!, ...(own ? { what: "insights" as const } : {}) });
       return { stored: 0, stopped: true };
     }
     return { stored: 0, stopped: false };

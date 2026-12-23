@@ -1,7 +1,7 @@
 /* Analytics (api.md §2.8, B10): read from the rollups, best-time grid and insights the worker builds from collected
    metrics (engine `rebuildIn`). The CSV and the weekly PDF are made here; nothing is fetched from a platform on a
    page view. */
-import { analyticsRepo, automationRepo, learningRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { analyticsRepo, automationRepo, insightsRepo, learningRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { startLearning, type JobView } from "@contentbee/ai";
 import { analyticsPlace, insightExplanation, LEARN_DAYS, metricPosts, resultsFor, weeklyReportFor } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -11,7 +11,10 @@ import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { addDays } from "@contentbee/shared/rules/region";
 import { weeklyReportPdf } from "@contentbee/shared/rules/report-pdf";
-import type { Analytics, Insight, Lesson, LessonArea, LessonEffect, LessonEvidence, WallTime, WeeklyReport } from "@contentbee/shared/types";
+import { INSIGHTS_DEFAULTS, onlineText } from "@contentbee/shared/rules/insights";
+import { dayKey, formatTime } from "@contentbee/shared/rules/format";
+import type { AnalyticsPlace } from "@contentbee/engine";
+import type { Analytics, AudienceInsight, Insight, Lesson, LessonArea, LessonEffect, LessonEvidence, WallTime, WeeklyReport } from "@contentbee/shared/types";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
@@ -60,8 +63,45 @@ export function overview(d: ServiceDeps, ctx: WorkspaceCtx): Promise<Analytics> 
       insights: (await analyticsRepo.listInsights(s)).map(toInsight),
       lessons: (await learningRepo.listLessons(s)).map((r) => toLesson(r, p.region.timezone)),
       bestTime: await automationRepo.bestTimes(s),
+      audience: await audience(s, p),
     };
   });
+}
+
+/** (R2) The business's own insights per platform: the newest read, its online hours in words (the region's time format)
+ *  and the followers count at each read of the last months. */
+async function audience(s: ScopedTx, p: AnalyticsPlace): Promise<AudienceInsight[]> {
+  const tz = p.region.timezone;
+  const rows = await insightsRepo.since(s, new Date(p.now.getTime() - INSIGHTS_DEFAULTS.keepMs));
+  const latest = await insightsRepo.latest(s);
+  const nums = (v: unknown, n: number) => (Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number") ? (v as number[]) : null);
+  const hour = (h: number) => formatTime(wallTimeToInstant(`2026-01-05T${String(h).padStart(2, "0")}:00`, tz), p.region);
+  const day = (d: number) => p.fmt.weekday(addDays("2026-01-05", d), "long");
+  return latest
+    .filter((r) => registry.has(r.platform))
+    .map((r): AudienceInsight => {
+      const hours = nums(r.activeHours, 24);
+      const days = nums(r.activeDays, 7);
+      const trend = new Map<string, number>();
+      for (const x of rows) if (x.platform === r.platform && x.followers !== null) trend.set(dayKey(x.readAt, tz), x.followers);
+      type Post = { url: string; format: string; reach?: number; views?: number; likes?: number; comments?: number; shares?: number };
+      return {
+        platform: r.platform as PlatformId,
+        readAt: instantToWallTime(r.readAt, tz) as WallTime,
+        periodDays: r.periodDays,
+        reach: r.reach,
+        engaged: r.engaged,
+        followers: r.followers,
+        followersChange: r.followersChange,
+        profileVisits: r.profileVisits,
+        hours,
+        days,
+        online: hours ? onlineText(hours, days, { hour, day }) : null,
+        formats: Array.isArray(r.formats) ? (r.formats as { format: string; share: number }[]) : [],
+        topPosts: (Array.isArray(r.topPosts) ? (r.topPosts as Post[]) : []).map((x) => ({ url: x.url, format: x.format, reach: x.reach ?? null, views: x.views ?? null, likes: x.likes ?? null, comments: x.comments ?? null, shares: x.shares ?? null })),
+        followersTrend: [...trend].map(([d, followers]) => ({ day: d, followers })),
+      };
+    });
 }
 
 export function period(d: ServiceDeps, ctx: WorkspaceCtx, q: PeriodQuery): Promise<PeriodResults> {

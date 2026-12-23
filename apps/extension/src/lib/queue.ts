@@ -3,8 +3,10 @@
    (R1) Trend reads come last: a post that arrives first stops a running trend read; trend pages count per platform per
    local day against the job's limit (never above the hard limit); a checkpoint, warning, login page or block stops
    trend reading on that platform in this browser until ContentBee says the owner resumed.
+   (R2) Own-insights reads (`readInsights`) are reads too: last in line, stopped by a post, counted in the same daily
+   page budget per platform, and held by the same stop.
    The service worker gives it `execute` (open a tab, run a driver); unit tests give it fakes. */
-import { DEFAULT_DAILY_CAP, PACE, parseResult, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
+import { DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { refuseJob } from "./guards";
 import { K, type KV, type LogEntry } from "./store";
 
@@ -30,7 +32,9 @@ export type QueueDeps = {
   timeoutMs?: (kind: Job["body"]["kind"]) => number;
 };
 
-export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 2 * 60_000, ping: 10_000, readTrends: 18 * 60_000 } as const;
+export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 2 * 60_000, ping: 10_000, readTrends: 18 * 60_000, readInsights: 18 * 60_000 } as const;
+/** (R2) The jobs that read pages at a human pace. */
+const isRead = (j: Job) => j.body.kind === "readTrends" || j.body.kind === "readInsights";
 /** (R1) The error codes that stop trend reading on a platform (same list as the server's). */
 export const TREND_STOP_CODES: readonly ErrorCode[] = ["checkpoint", "blocked_by_platform", "not_logged_in"];
 const DONE_KEEP = 500;
@@ -65,12 +69,12 @@ export class JobQueue {
   /** Adds a job. A job id already waiting or running is ignored (the server may resend after a reconnect). */
   push(job: Job): void {
     if (this.running?.job.jobId === job.jobId || this.waiting.some((j) => j.jobId === job.jobId)) return;
-    if (job.body.kind === "readTrends") this.waiting.push(job);
+    if (isRead(job)) this.waiting.push(job);
     else {
-      // (R1) everything else goes before waiting trend reads; a post stops a running trend read
-      const i = this.waiting.findIndex((j) => j.body.kind === "readTrends");
+      // (R1) everything else goes before waiting reads; a post stops a running read
+      const i = this.waiting.findIndex(isRead);
       this.waiting.splice(i < 0 ? this.waiting.length : i, 0, job);
-      if (job.body.kind === "publish" && this.running?.job.body.kind === "readTrends") {
+      if (job.body.kind === "publish" && this.running && isRead(this.running.job)) {
         this.running.cancelled = true;
         this.running.abort.abort();
       }
@@ -126,12 +130,12 @@ export class JobQueue {
       return false;
     }
     let run = job;
-    if (b.kind === "readTrends") {
+    if (b.kind === "readTrends" || b.kind === "readInsights") {
       // (R1) a stop in this browser holds until the owner resumed (a resumedAt later than the stop)
       const stops = (await this.d.kv.get<TrendStops>(K.trendStop)) ?? {};
       const st = stops[b.platform];
       if (st && !(b.resumedAt && Date.parse(b.resumedAt) > Date.parse(st.at))) {
-        this.fail(job, "checkpoint", "Trend reading is stopped in this browser after the platform showed a check or warning. Open the platform, finish what it asks, then press Resume in ContentBee.", "before_submit");
+        this.fail(job, "checkpoint", "Reading this platform (trends and insights) is stopped in this browser after it showed a check or warning. Open the platform, finish what it asks, then press Resume in ContentBee.", "before_submit");
         return false;
       }
       if (st) {
@@ -144,7 +148,7 @@ export class JobQueue {
         this.fail(job, "daily_cap", `This browser already read ${used} trend pages on this platform today. The rest wait until tomorrow.`, "before_submit");
         return false;
       }
-      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, TREND_HARD.pagesPerJob, limit - used)) } };
+      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, b.kind === "readInsights" ? INSIGHTS_HARD.pagesPerJob : TREND_HARD.pagesPerJob, limit - used)) } } as Job;
     }
     const posting = b.kind === "publish" && b.mode === "post";
     if (b.kind === "publish") {
@@ -202,7 +206,7 @@ export class JobQueue {
     const cancelled = this.running?.cancelled;
     this.running = null;
     if (cancelled && !outcome.ok) outcome = { ok: false, code: "cancelled", message: "Cancelled by ContentBee.", stage: submitted ? "after_submit" : "before_submit" };
-    if (b.kind === "readTrends") {
+    if (b.kind === "readTrends" || b.kind === "readInsights") {
       // every page opened counts, also when the read stopped half way
       if (pages) await this.bumpTrendPages(b.platform, pages);
       if (!outcome.ok && TREND_STOP_CODES.includes(outcome.code)) {
@@ -210,7 +214,7 @@ export class JobQueue {
         stops[b.platform] = { code: outcome.code, at: new Date(this.now()).toISOString() };
         await this.d.kv.set(K.trendStop, stops);
         // a stop ends every waiting trend read for that platform (one notice, no second look at the page)
-        for (const w of this.waiting.filter((j) => j.body.kind === "readTrends" && j.body.platform === b.platform)) this.cancel(w.jobId);
+        for (const w of this.waiting.filter((j) => isRead(j) && "platform" in j.body && j.body.platform === b.platform)) this.cancel(w.jobId);
       }
     }
 

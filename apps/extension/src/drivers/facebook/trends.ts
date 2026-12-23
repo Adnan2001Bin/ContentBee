@@ -25,14 +25,14 @@ const COMMENTS = /(\d[\d.,]*\s?[KMB]?)\s+comments?\b/i;
 const VIEWS = /(\d[\d.,]*\s?[KMB]?)\s+(?:views|plays)\b/i;
 
 /** A post's own part: a copy without nested articles (comments), comment lists and comment forms. */
-function ownPart(article: HTMLElement): HTMLElement {
+export function ownPart(article: HTMLElement): HTMLElement {
   const copy = article.cloneNode(true) as HTMLElement;
   for (const el of copy.querySelectorAll('[role="article"], ul, form, [contenteditable]')) el.remove();
   return copy;
 }
 
 /** A feed post: an article, or (new-style Pages, live R1 test) a feed unit marked only by `aria-posinset`. */
-const feedUnit = (sel: FacebookSelectors) => `${sel.article}, [aria-posinset]`;
+export const feedUnit = (sel: FacebookSelectors) => `${sel.article}, [aria-posinset]`;
 
 export async function page(_body: unknown, ctx: DriverCtx): Promise<StepResult> {
   const sel = trendPage();

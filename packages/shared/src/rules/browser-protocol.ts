@@ -2,7 +2,8 @@
    browser extension (Manifest V3) say to each other over the WebSocket. Pure, versioned, zod-checked on both ends.
 
    Safety rules that live here (both sides import them):
-   - Only five job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`, and (R1) `readTrends`). The server never sends code, and the
+   - Only six job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`, (R1) `readTrends` and (R2)
+     `readInsights`). The server never sends code, and the
      only absolute URLs it may send are on the platforms' own sites (PLATFORM_HOSTS). Media comes as a token the
      extension turns into a URL on its own configured API origin.
    - The extension sends back only ids/URLs of posts, numbers, account names/ids/avatar URLs and an error code with a
@@ -131,13 +132,33 @@ export const ReadTrendsJob = z.strictObject({
    *  the owner resumed after it. */
   resumedAt: z.string().datetime().optional(),
 });
+/* (R2) Read-only insights of the workspace's OWN account (the Page / Instagram account it posts to, never another
+   one): reach, followers, the hours its followers are online, top posts and the content-type split, as the platform's
+   own insights pages and the account's own profile show them. Same human pace and stops as trend reads (the pages count
+   against the same daily reading budget per platform). Only aggregate numbers come back (InsightsData): never names,
+   pictures or any data of individual followers, viewers or commenters. */
+/** The first extension version that knows `readInsights` (older ones are never sent one). */
+export const INSIGHTS_MIN_VERSION = "1.0.21";
+/** The extension's own ceilings for an insights read. */
+export const INSIGHTS_HARD = { pagesPerJob: 6, topPosts: 10, formats: 6 } as const;
+export const ReadInsightsJob = z.strictObject({
+  kind: z.literal("readInsights"),
+  platform,
+  /** The workspace's own account on this platform (Facebook: with the Page's Business Suite asset id). */
+  account: BrowserAccountRef,
+  maxPages: z.number().int().min(1).max(INSIGHTS_HARD.pagesPerJob),
+  pauseMs: z.strictObject({ min: z.number().int().min(0).max(TREND_HARD.pauseMaxMs), max: z.number().int().min(0).max(TREND_HARD.pauseMaxMs) }),
+  /** Reading pages (trends + insights) per platform per day in this browser. */
+  dailyPages: z.number().int().min(1).max(TREND_HARD.dailyPages),
+  resumedAt: z.string().datetime().optional(),
+});
 export const ListAccountsJob = z.strictObject({ kind: z.literal("listAccounts"), platforms: z.array(platform).min(1).max(BROWSER_PLATFORMS.length) });
 export const PingJob = z.strictObject({ kind: z.literal("ping") });
 
-export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob, ReadTrendsJob]);
+export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob, ReadTrendsJob, ReadInsightsJob]);
 export type JobBody = z.infer<typeof JobBody>;
 export type JobKind = JobBody["kind"];
-export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends"] as const satisfies readonly JobKind[];
+export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"] as const satisfies readonly JobKind[];
 
 export const Job = z.strictObject({
   jobId: id,
@@ -210,10 +231,54 @@ export const TrendsData = z.strictObject({
 });
 export type TrendsData = z.infer<typeof TrendsData>;
 
+/** (R2) A 0–100 score per slot (the platform's own chart, scaled so its highest slot is 100). */
+const score = z.number().int().min(0).max(100);
+/** (R2) One of the account's own top posts: its link, format and numbers. No caption, no comments, no names. */
+export const InsightPost = z.strictObject({
+  url: platformUrl,
+  format: z.enum(["image", "carousel", "video", "reel", "text"]),
+  reach: count.optional(),
+  views: count.optional(),
+  likes: count.optional(),
+  comments: count.optional(),
+  shares: count.optional(),
+  postedAt: z.string().datetime().optional(),
+});
+export type InsightPost = z.infer<typeof InsightPost>;
+/** (R2) What an insights read brings back: aggregate numbers about the business's own account only. */
+export const InsightsData = z.strictObject({
+  /** Pages the job opened (counted against the daily reading budget). */
+  pages: z.number().int().min(0).max(INSIGHTS_HARD.pagesPerJob),
+  /** The page kinds that gave numbers (the live test reads which ones worked). */
+  sources: z.array(z.enum(["insights", "audience", "profile", "posts"])).max(4),
+  /** The period the platform's numbers cover, in days, when the page says (e.g. 28 or 30). */
+  periodDays: z.number().int().min(1).max(366).optional(),
+  reach: count.optional(),
+  /** Accounts engaged / content interactions. */
+  engaged: count.optional(),
+  followers: count.optional(),
+  /** The change in followers over the period (may be negative). */
+  followersChange: z.number().int().min(-10_000_000_000).max(10_000_000_000).optional(),
+  profileVisits: count.optional(),
+  /** When the followers are online, as the platform's chart shows it, in the browser's time zone `tz`. */
+  activeHours: z
+    .strictObject({
+      tz: z.string().max(60).regex(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$|^UTC$/),
+      hours: z.array(score).length(24),
+      /** Monday first, when the page shows days. */
+      days: z.array(score).length(7).optional(),
+    })
+    .optional(),
+  /** The split of reach or views by content type, as percentages. */
+  formats: z.array(z.strictObject({ format: z.enum(["image", "carousel", "video", "reel", "text", "story"]), share: z.number().min(0).max(100) })).max(INSIGHTS_HARD.formats).optional(),
+  topPosts: z.array(InsightPost).max(INSIGHTS_HARD.topPosts).optional(),
+});
+export type InsightsData = z.infer<typeof InsightsData>;
+
 export type PublishData = z.infer<typeof PublishData>;
 export type MetricsData = z.infer<typeof MetricsData>;
 export type AccountsData = z.infer<typeof AccountsData>;
-export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData, readTrends: TrendsData } as const;
+export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData, readTrends: TrendsData, readInsights: InsightsData } as const;
 
 /** The error codes a job can end with. `ui_changed` = the page wasn't what the driver knows: it stopped. */
 export const ERROR_CODES = [

@@ -28,7 +28,7 @@ export type BrowserDeps = {
 };
 
 /** How long each kind may take once a browser has it (the extension's own limits are shorter). */
-export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 2 * 60_000, ping: 30_000, readTrends: 20 * 60_000 } as const;
+export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 2 * 60_000, ping: 30_000, readTrends: 20 * 60_000, readInsights: 20 * 60_000 } as const;
 /** How long a job waits for a browser to take it before it counts as "no browser online". */
 export const BROWSER_PICKUP_MS = 90_000;
 
@@ -266,7 +266,7 @@ export async function wakeBrowserWaiting(e: Engine, workspaceId: string): Promis
 }
 
 /** Housekeeping for the gateway's loop: pending jobs past their pickup time expire; devices left "connected" by a
- *  stopped API go offline; (R1) trend reads never answered end as a timeout. */
+ *  stopped API go offline; (R1) trend reads (and R2 insights reads) never answered end as a timeout. */
 export async function browserHousekeeping(e: Pick<Engine, "systemDb" | "leaseClock">): Promise<{ expired: number; stale: number; trendTimeouts: number }> {
   const now = e.leaseClock.now();
   return withSystem(e.systemDb, async (s) => ({

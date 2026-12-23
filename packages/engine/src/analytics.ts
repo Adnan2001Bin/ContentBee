@@ -3,7 +3,7 @@
    the raw rows (post metrics + the account's daily numbers). A rebuild is idempotent: running it twice changes nothing.
    The daily sweep also reads the last two days of account numbers (platforms revise them for ~48 h), re-creates
    missing 1 h / 24 h / 7 d windows (Redis may have been emptied) and asks again weekly for posts up to 90 days old. */
-import { accountsRepo, analyticsRepo, learningRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, analyticsRepo, insightsRepo, learningRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { markets } from "@contentbee/shared/markets/registry";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { bestTimeGrid, dailyRollups, insightRules, mondayDow, periodResults, weeklyReport, weeklyRollups, type DayRollup, type MetricPost, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
@@ -16,6 +16,7 @@ import { experimentLine, ruleExplanation, explanationProblem } from "@contentbee
 import type { PlanExperiment } from "@contentbee/shared/rules/strategy";
 import type { ResearchLabel } from "@contentbee/shared/types";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
+import { audienceGrid, audienceInsights, blendGrids, INSIGHTS_DEFAULTS, type AudienceSnapshot } from "@contentbee/shared/rules/insights";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { connectedWithSecret } from "./connected";
 import type { Engine } from "./deps";
@@ -77,14 +78,41 @@ export async function rebuildIn(s: ScopedTx, now: Date): Promise<RebuildResult> 
 
   const learnFrom = dayKey(new Date(now.getTime() - LEARN_DAYS * DAY), tz);
   const measured = posts.filter((p) => p.measured && p.reach > 0 && p.day >= learnFrom);
-  const grids = bestTimeGrid(measured);
+  // (R2) the audience's online hours (the business's own insights, read in its browser) weigh into the grid next to
+  // its own post results; a platform with only one of them uses that one
+  const snaps = await audienceSnapshots(s, now);
+  const audience: Record<string, number[][]> = {};
+  for (const sn of snaps) {
+    if (audience[sn.platform] || !sn.hours) continue; // newest first
+    const g = audienceGrid(sn.hours, sn.days);
+    if (g) audience[sn.platform] = g;
+  }
+  const grids = blendGrids(bestTimeGrid(measured), audience);
   await analyticsRepo.replaceBestTime(s, grids, now);
-  const rules = insightRules(measured, {
-    number: (n) => formatNumber(n, region.locale),
-    hour: (h) => formatTime(wallTimeToInstant(`2026-01-05T${String(h).padStart(2, "0")}:00`, tz), region),
-  });
+  const hourText = (h: number) => formatTime(wallTimeToInstant(`2026-01-05T${String(h).padStart(2, "0")}:00`, tz), region);
+  const rules = insightRules(measured, { number: (n) => formatNumber(n, region.locale), hour: hourText });
+  // (R2) when the followers are online and a content type that clearly leads, as insights (ESTIMATED, with the read's
+  // date): research, the plan and the learning loop read them like every other insight, and Undo works the same
+  const fmt = regionFmt(region, instantToWallTime(now, tz));
+  rules.push(
+    ...audienceInsights(snaps, now, {
+      hour: hourText,
+      day: (d) => fmt.date(addDays("2026-01-05", d), { weekday: "long" }),
+      date: (at) => fmt.date(dayKey(at, tz), { day: "numeric", month: "short" }),
+      number: (n) => formatNumber(n, region.locale),
+    }),
+  );
   await analyticsRepo.replaceRuleInsights(s, rules, now);
   return { days: days.length, weeks: weeks.length, grids: Object.keys(grids).length, insights: rules.length };
+}
+
+/** (R2) The fresh insights snapshots, newest first, as the grid and the insights use them. */
+async function audienceSnapshots(s: ScopedTx, now: Date): Promise<AudienceSnapshot[]> {
+  const rows = await insightsRepo.since(s, new Date(now.getTime() - INSIGHTS_DEFAULTS.freshMs));
+  const nums = (v: unknown, n: number) => (Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number") ? (v as number[]) : null);
+  return rows
+    .map((r) => ({ platform: r.platform, readAt: r.readAt, periodDays: r.periodDays, hours: nums(r.activeHours, 24), days: nums(r.activeDays, 7), formats: Array.isArray(r.formats) ? (r.formats as { format: string; share: number }[]) : [] }))
+    .sort((a, b) => b.readAt.getTime() - a.readAt.getTime());
 }
 
 export function rebuildAnalytics(e: Pick<Engine, "db" | "clock">, workspaceId: string): Promise<RebuildResult> {

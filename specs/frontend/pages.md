@@ -201,3 +201,8 @@ Every page keeps only its main job; these parts were removed from the wireframes
 - **Research page**: a "Platform signals" section (ESTIMATED label, "From your browser" badge, read date per page, top posts and their formats, typical likes/views, opening lines, sounds; "worth trying, never a promise of reach"); empty → a link to Settings → Trend reading.
 - **Notifications**: `trends_stopped` links to Settings → Trend reading.
 - **Scenario panel**: "Read a trend page now" (the demo browser reads the next due page) and "Trend reading hits a checkpoint" (stop + notice).
+
+## R2 · The page's own insights (2026-12-23)
+- **Settings → Trend reading → "Your page's insights"** (a sibling card in `settings-trends.tsx`): its own switch "Read my insights in my browser" (managers; no picks needed), a row per own connected account (platform icon, name, last read, next read, failed/stopped badges), why nothing is read right now; a stop is the same red alert per platform as trend reading, with Resume.
+- **Analytics → "Your audience"** (`components/analytics/audience-card.tsx`, above Best time; filtered by the platform chips): "From your browser" badge, per platform "Your audience is online most around …", followers with the change in the period, reach, engaged, content-type shares, top posts (links to the business's own posts with their numbers), followers at each read, "Read <date> · last N days". The insights list gets ESTIMATED "Your … followers are online most around …" and "Reels bring N % of your … reach" with Why?/Undo. Never a promise of reach.
+- **Scenario panel**: "Read the page's insights now" (made-up totals for the next due own account) and "Insights reading hits a checkpoint" (stop + notice).

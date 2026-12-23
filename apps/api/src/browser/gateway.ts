@@ -15,7 +15,7 @@ import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@con
 import { BROWSER_TIMEOUT_MS, browserHousekeeping, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { CLOSE, HEARTBEAT_MS, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
 import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -294,7 +294,8 @@ export class BrowserGateway {
       if (m.code === "ui_changed") this.d.log.warn({ deviceId: conn.deviceId, platform: job.platform, kind: job.kind, stage: m.stage }, "browser driver: the page looked different (ui_changed)");
     }
     // (R1) a trend read's answer: signals stored, or a stop with its notice
-    if (saved?.kind === "readTrends") await trendAnswer(this.d.engine, saved).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: trend answer failed"));
+    // (R2) and the own insights' answer: a snapshot, or the same stop
+    if (saved?.kind === "readTrends" || saved?.kind === "readInsights") await trendAnswer(this.d.engine, saved).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: trend answer failed"));
     if (saved)
       await withWorkspace(this.d.db, job.workspaceId, (s) =>
         auditRepo.append(s, { actorMemberId: null, actorLabel: `Browser: ${conn.name}`, via: "system", action: `browser.${job.kind}`, targetType: "browser_job", targetId: job.id, detail: { what: line } }),
@@ -310,7 +311,7 @@ export class BrowserGateway {
     if (conn.socket.readyState !== conn.socket.OPEN) return; // its close handler releases what it held
     if (conn.busy && now.getTime() < conn.busyUntil) {
       // (R1) publishing has priority: a post waiting for this browser stops a trend read it is busy with
-      if (conn.busyKind === "readTrends" && !conn.cancelAsked) {
+      if ((conn.busyKind === "readTrends" || conn.busyKind === "readInsights") && !conn.cancelAsked) {
         const ids = conn.workspaces.map((w) => w.workspaceId);
         const waiting = await withSystem(this.d.db, (s) => browserRepo.pendingFor(s, ids, conn.deviceId, now));
         if (waiting.some((j) => j.kind === "publish")) {
@@ -332,7 +333,8 @@ export class BrowserGateway {
     for (const w of conn.workspaces) w.paused = paused.has(w.workspaceId);
     const always = (kind: string) => kind === "listAccounts" || kind === "ping";
     // (R1) trend reads only to extensions that know them
-    const knows = (kind: string) => kind !== "readTrends" || versionAtLeast(conn.ext, TRENDS_MIN_VERSION);
+    // (R2) insights reads only to 1.0.21+
+    const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : true);
     // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
     const next = pending.find((j) => knows(j.kind) && (always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId))));
     if (!next) return;
@@ -392,6 +394,11 @@ function describe(job: browserRepo.JobRow, data: unknown, device: string, on: st
       const b = job.body as { platform: string; target: { kind: "hashtag" | "explore" | "competitor"; value: string } };
       const d = data as { items: unknown[]; pages: number };
       return `Browser “${device}” read ${targetTitle(b.platform, b.target.kind, b.target.value)}: ${d.items.length} public ${d.items.length === 1 ? "post" : "posts"} (${d.pages} ${d.pages === 1 ? "page" : "pages"})`;
+    }
+    case "readInsights": {
+      // (R2) never the numbers, only which account and which pages
+      const d = data as { pages: number; sources: string[] };
+      return `Browser “${device}” read the insights of your ${on} account (${d.pages} ${d.pages === 1 ? "page" : "pages"}${d.sources.length ? `: ${d.sources.join(", ")}` : ""})`;
     }
     case "listAccounts": {
       const d = data as { accounts: unknown[] };

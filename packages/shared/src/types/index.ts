@@ -339,6 +339,31 @@ export type Analytics = {
   lessons: Lesson[];
   /** 7 × 24 scores (0–100), Monday first. */
   bestTime: Partial<Record<PlatformId, number[][]>>;
+  /** (R2) The business's own insights per platform, read in its own browser (newest read). */
+  audience?: AudienceInsight[];
+};
+/** (R2) One platform's own insights as the Analytics page shows them: totals for the period the platform says, when
+ *  the followers are online (in the workspace's time zone), the content-type split and the account's own top posts,
+ *  "from your browser" with the read's date. Never anything about a follower. */
+export type AudienceInsight = {
+  platform: PlatformId;
+  readAt: WallTime;
+  periodDays: number | null;
+  reach: number | null;
+  engaged: number | null;
+  followers: number | null;
+  followersChange: number | null;
+  profileVisits: number | null;
+  /** 24 scores (0–100), the workspace's own hours. */
+  hours: number[] | null;
+  /** 7 scores (0–100), Monday first. */
+  days: number[] | null;
+  /** "around 19:00–21:00 on Tuesday and Wednesday" (the region's time format). */
+  online: string | null;
+  formats: { format: string; share: number }[];
+  topPosts: { url: string; format: string; reach: number | null; views: number | null; likes: number | null; comments: number | null; shares: number | null }[];
+  /** The followers count at each read (oldest first). */
+  followersTrend: { day: DateOnly; followers: number }[];
 };
 export type WeeklyReport = { title: string; lines: string[] };
 

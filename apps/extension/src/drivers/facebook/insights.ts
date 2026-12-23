@@ -1,0 +1,123 @@
+/* (R2) Facebook: the Page's OWN insights, read only. Up to three pages, each after a random pause (the service worker):
+   1. Meta Business Suite → Insights → Results for the Page's asset id: reach / viewers, follows, visits, interactions,
+      the period ("Last 28 days") and the content-type split when shown;
+   2. Business Suite → Insights → Audience: when the followers are online (the "Most active times" chart), when shown;
+   3. the public Page: the followers count and its own recent posts' numbers (the top posts).
+   Without an asset id (an account found by an older scan) only the public Page is read. Never a follower's or a
+   commenter's name or picture; comment threads are cut away like in the trend reader. The Business Suite URLs are
+   UNVERIFIED against the live site (urls.ts); a page that shows nothing is skipped, and only a read where no page gave
+   any number fails (`ui_changed`, which never stops reading). */
+import { parseCount } from "../../lib/numbers";
+import { DriverError, uiLang, waitFor, type DriverCtx, type StepResult } from "../common";
+import { activeHoursOnPage, anyNumbers, answer, formatSplitOnPage, labeledNumbers, merge, periodOnPage, softWait, type InsightsAcc, type InsightsBody, type OwnPost } from "../insights-common";
+import { checkStop, postLink, scrollSome } from "../trend-common";
+import { feedUnit, ownPart } from "./trends";
+import { FACEBOOK, type FacebookSelectors } from "./selectors";
+import { insightsUrl, pageUrl } from "./urls";
+
+export const DRIVER_VERSION = "facebook.insights@1";
+
+function insightsPage(): FacebookSelectors {
+  const sel = FACEBOOK[uiLang()];
+  if (!sel) throw new DriverError("unsupported_language", "Facebook is set to a language the extension can't read yet. Switch Facebook to English and try again.");
+  checkStop("Facebook");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Facebook is asking for a security check, so ContentBee stopped reading there. Open Facebook, finish what it asks, then press Resume in ContentBee.");
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Facebook in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  return sel;
+}
+
+const start = (data: InsightsAcc | undefined): InsightsAcc => ({ ...(data ?? { pages: 0, sources: [] }), pages: (data?.pages ?? 0) + 1 });
+const stop = () => checkStop("Facebook");
+
+function finish(acc: InsightsAcc): StepResult {
+  if (!anyNumbers(acc)) throw new DriverError("ui_changed", "Facebook's insights pages didn't show any numbers ContentBee knows, so nothing was read. Nothing was clicked or changed.");
+  return { done: answer(acc) };
+}
+
+/** The next page of the read, if the job still has a page left. */
+function next(body: InsightsBody, acc: InsightsAcc, step: { url: string; action: string }): StepResult {
+  if (acc.pages >= body.maxPages) return finish(acc);
+  return { next: { ...step, data: acc } };
+}
+
+/** 1. Business Suite → Insights → Results. */
+export async function results(body: InsightsBody, ctx: DriverCtx, data?: InsightsAcc): Promise<StepResult> {
+  insightsPage();
+  let acc = start(data);
+  // Business Suite draws its cards late: wait for a known label (soft: a page without one is just unread)
+  await softWait(() => Object.keys(labeledNumbers()).length > 0, 25_000, ctx, stop);
+  await ctx.pace();
+  await scrollSome(1, () => ctx.pace());
+  stop();
+  acc = merge(acc, { ...labeledNumbers(), periodDays: periodOnPage() }, "insights");
+  const split = formatSplitOnPage();
+  if (split) acc = { ...acc, formats: split, sources: acc.sources.includes("insights") ? acc.sources : [...acc.sources, "insights"] };
+  ctx.progress(`results_${acc.sources.includes("insights") ? "read" : "empty"}`);
+  return next(body, acc, { url: insightsUrl(body.account.assetId!, "audience"), action: "insightsAudience" });
+}
+
+/** 2. Business Suite → Insights → Audience: when the followers are online. */
+export async function audience(body: InsightsBody, ctx: DriverCtx, data?: InsightsAcc): Promise<StepResult> {
+  insightsPage();
+  let acc = start(data);
+  const hours = await softWait(() => activeHoursOnPage(), 25_000, ctx, stop);
+  await ctx.pace();
+  stop();
+  if (hours) acc = { ...acc, activeHours: hours, sources: [...acc.sources, "audience"] };
+  acc = merge(acc, { ...labeledNumbers(), periodDays: periodOnPage() }, "audience");
+  ctx.progress(`audience_${hours ? "read" : "empty"}`);
+  return next(body, acc, { url: pageUrl(body.account.id), action: "insightsFeed" });
+}
+
+const COMMENTS = /(\d[\d.,]*\s?[KMB]?)\s+comments?\b/i;
+const SHARES = /(\d[\d.,]*\s?[KMB]?)\s+shares?\b/i;
+const VIEWS = /(\d[\d.,]*\s?[KMB]?)\s+(?:views|plays)\b/i;
+const FOLLOWERS = /(\d[\d.,]*\s?[KMB]?)\s+followers\b/i;
+
+/** 3. The public Page: its followers count and its own recent posts' numbers. */
+export async function feed(body: InsightsBody, ctx: DriverCtx, data?: InsightsAcc): Promise<StepResult> {
+  const sel = insightsPage();
+  let acc = start(data);
+  const unit = feedUnit(sel);
+  const top = () => [...document.querySelectorAll<HTMLElement>(unit)].filter((a) => !a.parentElement?.closest(unit));
+  await waitFor(() => (top().length ? top() : null) || (stop(), null), "the Page's posts", 20_000, ctx);
+  await ctx.pace();
+  await scrollSome(2, () => ctx.pace());
+  stop();
+  // the followers count in the Page's header (the part above the feed), never inside a post
+  const header = (document.querySelector(sel.main) ?? document.body).cloneNode(true) as HTMLElement;
+  for (const el of header.querySelectorAll(unit)) el.remove();
+  const f = FOLLOWERS.exec((header.textContent ?? "").replace(/\s+/g, " "));
+  const followers = f ? parseCount(f[1]) : null;
+  if (followers !== null) acc = merge(acc, { followers }, "profile");
+  const posts: OwnPost[] = [];
+  const seen = new Set<string>();
+  for (const a of top()) {
+    if (posts.length >= 6) break;
+    const own = ownPart(a);
+    const link = own.querySelector<HTMLAnchorElement>(sel.postLink);
+    const url = link ? postLink(link.href || link.getAttribute("href") || "", ["fbid", "story_fbid", "id", "v"]) : null;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const text = (own.textContent ?? "").replace(/\s+/g, " ");
+    const reactEl = own.querySelector<HTMLElement>('[aria-label^="All reactions"], [aria-label^="Like:"], [aria-label^="See who reacted"]');
+    const likes = reactEl ? (parseCount(reactEl.getAttribute("aria-label")) ?? parseCount(reactEl.textContent)) : null;
+    const reach = sel.reachText.exec(text);
+    const imgs = own.querySelectorAll('a[href*="/photo"] img, a[href*="fbid="] img, img[data-visualcompletion="media-vc-image"]').length;
+    const format: OwnPost["format"] = /\/reel\//.test(url) ? "reel" : own.querySelector("video") || /\/videos\//.test(url) ? "video" : imgs > 1 ? "carousel" : imgs === 1 ? "image" : "text";
+    const p: OwnPost = { url, format };
+    const num = (m: RegExpExecArray | null) => (m ? parseCount(m[1]) : null);
+    const set = (k: "reach" | "likes" | "comments" | "shares" | "views", v: number | null) => {
+      if (v !== null && v >= 0) p[k] = v;
+    };
+    set("reach", num(reach));
+    set("likes", likes);
+    set("comments", num(COMMENTS.exec(text)));
+    set("shares", num(SHARES.exec(text)));
+    set("views", num(VIEWS.exec(text)));
+    posts.push(p);
+  }
+  if (posts.length) acc = { ...acc, topPosts: [...(acc.topPosts ?? []), ...posts], sources: acc.sources.includes("posts") ? acc.sources : [...acc.sources, "posts"] };
+  ctx.progress("read");
+  return finish(acc);
+}

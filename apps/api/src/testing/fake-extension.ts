@@ -42,6 +42,27 @@ export class FakeExtension {
         const n = Math.max(0, b.maxPages - (b.platform === "instagram" ? 1 : 0)) || 1;
         return { data: { pages: b.platform === "instagram" ? b.maxPages : 1, items: Array.from({ length: n }, (_, i) => ({ url: `${host}T${this.jobs.length}x${i}/`, format: i % 2 ? "image" : "reel", likes: 1000 + i, comments: 10 + i, snippet: `Fresh bread daily! Thanks @friend${i} #bread`, hashtags: ["bread"], ...(i % 2 ? {} : { views: 20_000 + i, sound: "Original audio" }) })) } };
       },
+      // (R2) the own account's insights: totals, the online hours (in the browser's time zone), the content split and
+      // two of its own top posts (no names, no captions)
+      readInsights: (job) => {
+        const b = job.body as Extract<Job["body"], { kind: "readInsights" }>;
+        const host = b.platform === "instagram" ? "https://www.instagram.com/p/" : `https://www.facebook.com/${b.account.id}/posts/`;
+        const hours = Array.from({ length: 24 }, (_, h) => (h >= 19 && h <= 21 ? 100 : h >= 9 && h <= 22 ? 40 : 5));
+        return {
+          data: {
+            pages: Math.min(b.maxPages, 3),
+            sources: ["insights", "audience", "profile"],
+            periodDays: 28,
+            reach: 5400,
+            engaged: 320,
+            followers: 1250,
+            followersChange: 42,
+            activeHours: { tz: "UTC", hours, days: [100, 90, 80, 85, 70, 60, 55] },
+            formats: [{ format: "reel", share: 64 }, { format: "image", share: 26 }, { format: "carousel", share: 10 }],
+            topPosts: [{ url: `${host}OWN1/`, format: "reel", reach: 2100, likes: 140, comments: 12 }, { url: `${host}OWN2/`, format: "image", reach: 900, likes: 60, comments: 4 }],
+          },
+        };
+      },
     };
   }
 

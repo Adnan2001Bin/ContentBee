@@ -111,3 +111,28 @@ test("owner: region follows the country, alerts and the audit log (B4)", async (
   await page.getByLabel("Country").selectOption(before);
   await expect(page.getByText(`Region set to ${before}`)).toBeVisible();
 });
+
+/* (R2) Settings → Trend reading → "Your page's insights" on the real API: its own switch (no picks needed), saved and
+   still on after a reload; the demo workspace's own accounts are listed, not read yet (no browser in this test). */
+test("owner: insights reading has its own switch and lists the own accounts", async ({ page }) => {
+  await logIn(page, OWNER);
+  await page.goto("/app/settings?tab=trends");
+  const card = page.getByRole("region", { name: "Your page's insights" });
+  await expect(card).toBeVisible();
+  const on = card.getByRole("switch", { name: "Read my insights in my browser" });
+  await expect(on).not.toBeChecked();
+  try {
+    await on.click();
+    await expect(on).toBeChecked();
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Your page's insights" }).getByRole("switch", { name: "Read my insights in my browser" })).toBeChecked();
+    await expect(card.getByRole("status")).toBeVisible();
+  } finally {
+    // leave the shared demo workspace as it was
+    const sw = page.getByRole("region", { name: "Your page's insights" }).getByRole("switch", { name: "Read my insights in my browser" });
+    if (await sw.isChecked()) {
+      await sw.click();
+      await expect(sw).not.toBeChecked();
+    }
+  }
+});

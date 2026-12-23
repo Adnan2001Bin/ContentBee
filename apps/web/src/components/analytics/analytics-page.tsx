@@ -1,7 +1,8 @@
 "use client";
 /* Analytics & learning (wireframe 17): period + platform filters, KPIs, reach / engagement over time, what the AI
    learned (Why? drawer with Undo; A9: each insight's explanation and a Refresh), the lessons from the team's edits and
-   rejections (A9, with evidence and Undo), the weekly report, top posts and best time to post. */
+   rejections (A9, with evidence and Undo), the weekly report, top posts, (R2) "Your audience" from the page's own
+   insights read in the browser, and best time to post. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarDays, Download, Eye, FileText, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { cn } from "cn";
@@ -25,6 +26,7 @@ import { addDays, inSentence, type RegionFmt } from "@contentbee/shared/rules/re
 import type { Kpi } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { AudienceCard } from "./audience-card";
 import { Heatmap, LineChart } from "./charts";
 import { Explanation, LessonsCard, useLearn, WeeklyReportCard } from "./learning-panels";
 
@@ -206,6 +208,8 @@ export function AnalyticsPage() {
             </ol>
           ) : <p className="text-sm text-muted-foreground">No published posts on this platform yet.</p>}
         </section>
+
+        <AudienceCard rows={(base.data.audience ?? []).filter((a) => shown.some((m) => m.id === a.platform))} fmt={fmt} lang={ws.data.languages?.default} />
 
         <section aria-labelledby="best-h">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">

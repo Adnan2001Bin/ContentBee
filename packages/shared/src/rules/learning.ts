@@ -209,7 +209,11 @@ export function ruleExplanation(i: Pick<Insight, "label" | "key">): string {
         ? "One kind of post reached more people on average than your other posts."
         : kind === "pillar"
           ? "Posts on one topic reached more people on average than your other posts."
-          : "Your own results show a difference between these posts.";
+          : kind === "audience"
+            ? "This comes from your own insights page, read in your browser: what the platform itself shows for your account."
+            : "Your own results show a difference between these posts.";
+  // (R2) an insight from the platform's own insights page isn't a comparison of your posts: it is a hint to try
+  if (kind === "audience") return `${what} Treat it as a hint and keep watching your own results.`;
   const sure = i.label === "verified" ? "There are 5 or more posts on each side, so the difference is worth acting on." : "There are fewer than 5 posts on one side, so treat it as a hint and keep watching.";
   return `${what} ${sure}`;
 }

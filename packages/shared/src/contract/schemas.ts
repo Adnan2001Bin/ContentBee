@@ -873,7 +873,7 @@ export const BrowserHealthSchema = z.object({
 });
 export const BrowserJobSummarySchema = z.object({
   id: z.string(),
-  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping", "readTrends"]),
+  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"]),
   platform: z.string().nullable(),
   state: z.string(),
   errorCode: z.string().nullable(),
@@ -995,6 +995,23 @@ export const LessonSchema = z.object({
   effect: z.object({ kind: z.literal("avoid_hour"), hour: z.number().int().min(0).max(23) }).nullable().optional(),
 });
 export const LessonUndoInputSchema = z.object({ undone: z.boolean() });
+/** (R2) One platform's own insights (aggregates only, from the customer's own browser). */
+export const AudienceInsightSchema = z.object({
+  platform: PlatformIdSchema,
+  readAt: WallTimeSchema,
+  periodDays: z.number().int().nullable(),
+  reach: z.number().nullable(),
+  engaged: z.number().nullable(),
+  followers: z.number().nullable(),
+  followersChange: z.number().nullable(),
+  profileVisits: z.number().nullable(),
+  hours: z.array(z.number()).length(24).nullable(),
+  days: z.array(z.number()).length(7).nullable(),
+  online: z.string().nullable(),
+  formats: z.array(z.object({ format: z.string(), share: z.number() })),
+  topPosts: z.array(z.object({ url: z.string(), format: z.string(), reach: z.number().nullable(), views: z.number().nullable(), likes: z.number().nullable(), comments: z.number().nullable(), shares: z.number().nullable() })),
+  followersTrend: z.array(z.object({ day: z.string(), followers: z.number() })),
+});
 export const AnalyticsSchema = z.object({
   kpis: z.array(KpiSchema),
   weeks: z.array(z.string()),
@@ -1006,6 +1023,8 @@ export const AnalyticsSchema = z.object({
   insights: z.array(InsightSchema),
   lessons: z.array(LessonSchema),
   bestTime: z.partialRecord(PlatformIdSchema, z.array(z.array(z.number()))),
+  /** (R2) The business's own insights, read in its own browser. */
+  audience: z.array(AudienceInsightSchema).optional(),
 });
 export const PeriodSchema = z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)]));
 export const PeriodQuerySchema = z.object({ period: PeriodSchema.default(30), platform: z.union([PlatformIdSchema, z.array(PlatformIdSchema)]).optional() });
@@ -1085,9 +1104,17 @@ export const TrendStatusSchema = z.object({
   progress: z.object({ read: z.number().int(), total: z.number().int() }),
   /** The latest trend reads. */
   recent: z.array(z.object({ platform: z.string(), kind: TrendKindSchema, target: z.string(), state: z.string(), pages: z.number().int(), items: z.number().int(), at: WallTimeSchema })),
+  /** (R2) Reading the business's own insights (same pace, budget and stops as trend reading). */
+  insights: z.object({
+    on: z.boolean(),
+    /** Why nothing is read right now (null: a read is due or running). */
+    wait: z.enum(["off", "no_account", "not_in_browser", "done", "open_job", "hours", "publish_soon", "offline", "gap", "limit", "stopped"]).nullable(),
+    /** One row per platform that can read its insights and has a connected account. */
+    accounts: z.array(z.object({ platform: PlatformIdSchema, name: z.string(), lastReadAt: WallTimeSchema.nullable(), nextReadAt: WallTimeSchema.nullable(), state: z.string().nullable() })),
+  }),
 });
 export type TrendStatus = z.infer<typeof TrendStatusSchema>;
-export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional() }).strict();
+export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional(), /** (R2) Read the own insights. */ insightsOn: z.boolean().optional() }).strict();
 export const ResumeTrendsInputSchema = z.object({ platform: PlatformIdSchema }).strict();
 export const TrendSuggestionSchema = TrendPicksSchema.extend({ by: z.enum(["ai", "rules"]) });
 export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;

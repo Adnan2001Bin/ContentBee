@@ -17,6 +17,10 @@ public results of those posts. This page says what it reads, what it sends, and 
   public pages you picked (niche hashtags, Instagram Explore, the competitors you chose) in a background window, scrolls
   them and reads the top posts' visible numbers and a short part of their public caption. It never clicks, types, likes,
   follows or comments there, and it stops at once if the platform shows a check, a warning or a login page.
+- Only if you turn on insights reading in ContentBee (version 1.0.21 and later): about every two days, slowly and in the
+  same background window, it opens your own Page's or account's insights pages (Meta Business Suite insights, the
+  Instagram professional dashboard), your own profile and a few of your own posts, and reads only the totals they show
+  about your own account. On Instagram it first checks that the profile is the account logged in to this browser.
 
 ## What it sends to ContentBee
 Only:
@@ -25,13 +29,17 @@ Only:
 - the names, ids and profile picture links of the accounts it found;
 - for trend reading: each top post's link, format, visible numbers (likes, comments, views), a public caption snippet
   of at most 150 characters with @mentions removed, its hashtags and its sound name;
+- for insights reading: your own account's totals (reach, engaged accounts, followers and their change, profile visits,
+  the period), when your followers are online as a 0–100 score per hour (with your browser's time zone), the share
+  of each content type, and your own top posts' links, formats and numbers. Never anything about one follower;
 - an error code and a short message when something stops it (for example "not logged in");
 - the extension's version and the browser's name (Chrome, Brave…), and a name you give this browser.
 
 ## What it never does
 - It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
 - It never sends screenshots, page contents, messages, comments' text, friends' or followers' details, nor who liked or
-  commented on any post (also when reading trends).
+  commented on any post (also when reading trends or your insights; the insights pages' lists of top followers,
+  cities or comments are never read).
 - It uses the browser's debugger permission only to keep its own posting tab working while that window is behind your
   other windows (the page acts focused and isn't put to sleep) and to type your approved caption into the caption box
   the way a keyboard does. It attaches only to the tab it opened for the job,

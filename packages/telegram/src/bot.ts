@@ -7,6 +7,7 @@ import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, pub
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
 import { stopNoticeText, trendTexts } from "@contentbee/shared/rules/trends";
+import { insightsStopNoticeText } from "@contentbee/shared/rules/insights";
 import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
@@ -319,7 +320,8 @@ export class Bot implements Notifier {
       if (n.kind === "trends_stopped") {
         // (R1) trend reading stopped on a platform (checkpoint, warning, login page, block): one notice per stop, to
         // people who manage the workspace and keep failures on; the link opens Settings → Trend reading (Resume)
-        const text = `🛑 ${stopNoticeText(n.platform, p.defaultLanguage)}`;
+        // (R2) the same stop after reading the own insights says so
+        const text = `🛑 ${n.what === "insights" ? insightsStopNoticeText(n.platform, p.defaultLanguage) : stopNoticeText(n.platform, p.defaultLanguage)}`;
         for (const c of await this.chatsFor(s, "publish_failed", "manage")) res.push(await this.say(p, c, { text, link: { href: "/app/settings?tab=trends", label: trendTexts(p.defaultLanguage).title } }));
       }
       if (n.kind === "video_ready") {

@@ -6,7 +6,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
-import { demoReadTrends, demoTrendCheckpoint } from "./api/trends";
+import { demoInsightsCheckpoint, demoReadInsights, demoReadTrends, demoTrendCheckpoint } from "./api/trends";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
 
@@ -121,6 +121,20 @@ export function readTrendPage(): ScenarioResult {
 /** (R1) The next trend read hits a checkpoint: reading stops on that platform with a notice, until Resume. */
 export function stopTrendsCheckpoint(): ScenarioResult {
   const r = demoTrendCheckpoint();
+  commit();
+  return r;
+}
+
+/** (R2) The demo browser reads the next due own account's insights (made-up totals; Analytics shows "Your audience"). */
+export function readInsightsNow(): ScenarioResult {
+  const r = demoReadInsights();
+  commit();
+  return r;
+}
+
+/** (R2) The next insights read hits a checkpoint: reading stops on that platform (trends too), until Resume. */
+export function stopInsightsCheckpoint(): ScenarioResult {
+  const r = demoInsightsCheckpoint();
   commit();
   return r;
 }

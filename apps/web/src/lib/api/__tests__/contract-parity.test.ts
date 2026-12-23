@@ -10,8 +10,9 @@ import {
   ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
   BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
   TrendStatusSchema, TrendSuggestionSchema,
+  AnalyticsSchema,
 } from "@contentbee/shared/contract";
-import { readTrendPage, stopTrendsCheckpoint } from "@/mocks/scenario";
+import { readInsightsNow, readTrendPage, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { mockApi } from "@/mocks/api";
@@ -212,6 +213,36 @@ describe("mock ↔ contract parity (R1 trend reading)", () => {
     expect(stopped.stops.map((x) => x.platform)).toEqual(["instagram"]);
     expect((await mockApi.notifications.list())[0]).toMatchObject({ kind: "trends_stopped" });
     expect(TrendStatusSchema.parse(await mockApi.trends.resume("instagram")).stops).toEqual([]);
+  });
+});
+
+describe("mock ↔ contract parity (R2 the page's own insights)", () => {
+  beforeEach(() => resetDb());
+
+  it("its own switch (no picks needed), a row per own account, a demo read shown on Analytics with its insights and best time, a checkpoint stop and Resume", async () => {
+    const s0 = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(s0.insights.on).toBe(false);
+    expect(s0.insights.wait).toBe("off");
+    expect(readInsightsNow().ok).toBe(false);
+    const on = TrendStatusSchema.parse(await mockApi.trends.save({ insightsOn: true }));
+    expect(on.on).toBe(false);
+    expect(on.insights.on).toBe(true);
+    expect(on.insights.accounts.length).toBeGreaterThan(0);
+    const p = on.insights.accounts[0].platform;
+    const before = AnalyticsSchema.parse(await mockApi.analytics.get());
+    expect(readInsightsNow().ok).toBe(true);
+    const a = AnalyticsSchema.parse(await mockApi.analytics.get());
+    const row = a.audience!.find((x) => x.platform === p)!;
+    expect(row).toMatchObject({ periodDays: 28, followersChange: 42, online: expect.stringMatching(/^around /) });
+    expect(a.insights.some((i) => i.key === `audience:hours:${p}` && i.label === "estimated" && i.evidence.startsWith("From your browser"))).toBe(true);
+    expect(a.bestTime[p]).not.toEqual(before.bestTime[p]);
+    const after = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(after.insights.accounts.find((x) => x.platform === p)).toMatchObject({ lastReadAt: expect.any(String), state: "done" });
+    expect(stopInsightsCheckpoint().ok).toBe(true);
+    const stopped = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(stopped.stops).toHaveLength(1);
+    expect((await mockApi.notifications.list())[0]).toMatchObject({ kind: "trends_stopped", text: expect.stringMatching(/^Reading your insights stopped on /) });
+    expect(TrendStatusSchema.parse(await mockApi.trends.resume(stopped.stops[0].platform)).stops).toEqual([]);
   });
 });
 

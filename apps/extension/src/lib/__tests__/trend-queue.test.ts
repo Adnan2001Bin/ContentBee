@@ -146,3 +146,70 @@ describe("JobQueue trend reads (R1)", () => {
     expect(s.seen.map((j) => j.jobId)).toEqual([r1.jobId, p.jobId, r2.jobId]);
   });
 });
+
+/* (R2) Own-insights reads follow the same rules: last in line, stopped by a post, one page budget with trend reads, the
+   same stop until a later Resume. */
+const insights = (o: Record<string, unknown> = {}): Job => ({
+  jobId: `i${++n}`,
+  key: `insights:${n}`,
+  workspaceId: WS,
+  expiresAt: "2026-12-21T11:00:00Z",
+  body: { kind: "readInsights", platform: "instagram", account: { id: "bee", name: "Bee", handle: "bee" }, maxPages: 5, pauseMs: { min: 4000, max: 60000 }, dailyPages: 30, ...o } as Job["body"],
+});
+
+describe("JobQueue own-insights reads (R2)", () => {
+  it("share the daily page budget with trend reads and are cut to what is left", async () => {
+    const s = setup(async (job, ctx) => {
+      const pages = job.body.kind === "readInsights" ? job.body.maxPages : 4;
+      for (let i = 0; i < pages; i++) ctx.progress("open_x");
+      return { ok: true, data: job.body.kind === "readInsights" ? { pages, sources: ["profile"], followers: 10 } : { items: [], pages } };
+    });
+    s.q.push(read({ dailyPages: 6 }));
+    s.q.push(insights({ dailyPages: 6 }));
+    await s.q.idle();
+    // 4 trend pages + the 2 left for insights
+    expect(s.seen.map((j) => (j.body as { maxPages: number }).maxPages)).toEqual([4, 2]);
+    expect(await s.kv.get(K.trendPages)).toEqual({ day: localDay(NOW), byPlatform: { instagram: 6 } });
+    const third = insights({ dailyPages: 6 });
+    s.q.push(third);
+    await s.q.idle();
+    expect(s.final(third.jobId)).toMatchObject({ t: "error", code: "daily_cap" });
+  });
+
+  it("a post goes first and stops a running insights read", async () => {
+    let release: () => void = () => {};
+    const s = setup(
+      (job, ctx) =>
+        new Promise<Outcome>((resolve) => {
+          if (job.body.kind !== "readInsights") return resolve({ ok: true, data: { found: true } });
+          release = () => resolve({ ok: true, data: { pages: 1, sources: [] } });
+          ctx.signal.addEventListener("abort", () => resolve({ ok: false, code: "cancelled", message: "x", stage: "before_submit" }));
+        }),
+    );
+    const i = insights();
+    s.q.push(i);
+    await new Promise((r) => setTimeout(r, 10));
+    const p = post();
+    s.q.push(p);
+    await s.q.idle();
+    release();
+    expect(s.final(i.jobId)).toMatchObject({ t: "error", code: "cancelled" });
+    expect(s.final(p.jobId)).toMatchObject({ t: "result" });
+  });
+
+  it("a checkpoint on an insights read stops trend reads on that platform too, until a later Resume", async () => {
+    const s = setup(async (job) => (job.body.kind === "readInsights" ? { ok: false, code: "checkpoint", message: "check", stage: "before_submit" } : { ok: true, data: { items: [], pages: 1 } }));
+    const i = insights();
+    s.q.push(i);
+    await s.q.idle();
+    expect(s.final(i.jobId)).toMatchObject({ code: "checkpoint" });
+    const t = read();
+    s.q.push(t);
+    await s.q.idle();
+    expect(s.final(t.jobId)).toMatchObject({ code: "checkpoint" });
+    const resumed = read({ resumedAt: new Date(NOW + 1000).toISOString() });
+    s.q.push(resumed);
+    await s.q.idle();
+    expect(s.final(resumed.jobId)).toMatchObject({ t: "result" });
+  });
+});
