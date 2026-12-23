@@ -25,6 +25,10 @@ export const ACTION_ACCESS: Record<TelegramAction, Action | "member"> = {
   missed_now: "publish",
   missed_next: "publish",
   missed_skip: "publish",
+  // (R4) a comment's reply: the same access as the app's Approve (approve)
+  comment_approve: "approve",
+  comment_edit: "approve",
+  comment_skip: "approve",
   reconnect: "member",
   remind_later: "member",
   open: "member",

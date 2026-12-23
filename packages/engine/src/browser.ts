@@ -28,7 +28,7 @@ export type BrowserDeps = {
 };
 
 /** How long each kind may take once a browser has it (the extension's own limits are shorter). */
-export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 2 * 60_000, ping: 30_000, readTrends: 20 * 60_000, readInsights: 20 * 60_000 } as const;
+export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 2 * 60_000, ping: 30_000, readTrends: 20 * 60_000, readInsights: 20 * 60_000, readComments: 20 * 60_000, postReply: 3 * 60_000 } as const;
 /** How long a job waits for a browser to take it before it counts as "no browser online". */
 export const BROWSER_PICKUP_MS = 90_000;
 
@@ -272,6 +272,7 @@ export async function browserHousekeeping(e: Pick<Engine, "systemDb" | "leaseClo
   return withSystem(e.systemDb, async (s) => ({
     expired: await browserRepo.expireJobs(s, now),
     stale: await browserRepo.markStale(s, new Date(now.getTime() - 2 * 60_000)),
+    // (R4) comment reads too (the same timeout as trend reads)
     trendTimeouts: await browserRepo.timeoutTrendReads(s, new Date(now.getTime() - BROWSER_TIMEOUT_MS.readTrends - 60_000), now),
   }));
 }

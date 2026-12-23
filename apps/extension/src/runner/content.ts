@@ -65,6 +65,19 @@ if (!window.__cbDriver) {
           });
           send({ t: "click", id, x, y });
         }),
+      trustedEnter: () =>
+        new Promise<boolean>((resolve) => {
+          const id = ++typeId;
+          const timer = setTimeout(() => {
+            typing.delete(id);
+            resolve(false);
+          }, 10_000);
+          typing.set(id, (ok) => {
+            clearTimeout(timer);
+            resolve(ok);
+          });
+          send({ t: "enter", id });
+        }),
       trustedType: (text) =>
         new Promise<boolean>((resolve) => {
           const id = ++typeId;

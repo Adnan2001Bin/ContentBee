@@ -5,9 +5,11 @@ The ContentBee Publisher extension (Chrome and Brave, Manifest V3) posts the pos
 browser**, and reads the public numbers of those posts. ContentBee's server sends it jobs over a WebSocket; the
 protocol is `packages/shared/src/rules/browser-protocol.ts`.
 
-It never reads or sends cookies or passwords, never sends screenshots or page text. It sends back only: the post's
+It never reads or sends cookies or passwords, never sends screenshots or whole pages. It sends back only: the post's
 link and id, numbers (likes, comments, shares, views, reach where shown), the names/ids/pictures of the accounts the
-person can post to, and an error code with a short message. See [PRIVACY.md](PRIVACY.md).
+person can post to, and an error code with a short message; with the owner's switches on (R1–R4) also short public
+text of the trend and insights reads and the text and display name of comments on the business's own posts. The only
+write besides publishing is an approved comment reply (`postReply`, 1.0.23+). See [PRIVACY.md](PRIVACY.md).
 
 ## For pilot testers: install the extension by hand
 

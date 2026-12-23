@@ -114,6 +114,15 @@ export type LanguageFacts = {
    *  `visibleBut` ("{issues}" = the problems joined by `and`) or `lead` when the product is hard to see, then one
    *  piece of advice per problem. Keys: rules/still-design.ts TipKey. */
   imageTips?: { good: string; visibleBut: string; lead: string; and: string; issues: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask" | "extra", string>; advice: Record<"small" | "low_res" | "blurry" | "dark" | "bright" | "uneven" | "cluttered" | "cropped" | "mask" | "extra", string> };
+  /** (R4) The reach playbook's and the comment helper's words (rules/playbook.ts, rules/comments.ts). Lower case,
+   *  matched as whole words or phrases. A language without them checks only what needs no words (length, "?", links).
+   *  - `clickbait`: a first line that baits instead of saying something ("you won't believe", "wait for it").
+   *  - `promises`: claims nobody can back (reach, sales, "guaranteed", "go viral"): never in a hook, a reason or a reply.
+   *  - `broadTags`: hashtags so general they bury a small business's post (#love, #instagood): never in the mix.
+   *  - `spam`, `abuse`: comments that are flagged, never answered.
+   *  - `questionWords`: how a question starts when people leave out the "?".
+   *  - `praise`: words of a kind comment; `thanks`: short replies code may suggest to one when the AI is off. */
+  reach?: { clickbait: string[]; promises: string[]; broadTags: string[]; spam: string[]; abuse: string[]; questionWords: string[]; praise: string[]; thanks: string[] };
 };
 
 /** How customers can order (A8 fix): what a call to action may point to. */
@@ -123,6 +132,16 @@ export type Season = "winter" | "spring" | "summer" | "autumn";
 
 const FACTS: Record<LanguageCode, LanguageFacts> = {
   en: {
+    reach: {
+      clickbait: ["you won't believe", "you wont believe", "won't believe", "wait for it", "wait till you see", "this one trick", "what happens next", "shocking", "mind blowing", "mind-blowing", "click here", "must see", "must-see", "omg", "insane", "secret they don't want", "nobody talks about", "you've been doing it wrong"],
+      promises: ["guaranteed", "guarantee", "go viral", "goes viral", "viral", "100%", "best in the world", "number one", "#1", "will reach", "more followers", "more reach", "more sales", "double your", "triple your", "instant results"],
+      broadTags: ["love", "instagood", "photooftheday", "instagram", "follow", "followme", "like4like", "likeforlike", "follow4follow", "f4f", "l4l", "fyp", "foryou", "foryoupage", "viral", "explore", "explorepage", "trending", "happy", "cute", "beautiful", "picoftheday", "instadaily", "style", "fashion", "food", "art", "photography", "reels", "reelsinstagram", "tbt"],
+      spam: ["follow me", "follow back", "follow for follow", "check my page", "check out my page", "visit my profile", "dm me for", "dm for promo", "promote your page", "earn money", "make money", "work from home", "crypto", "bitcoin", "forex", "investment opportunity", "free followers", "buy followers", "click my link", "link in my bio", "giveaway winner", "you have won", "claim your prize", "whatsapp me", "telegram me"],
+      abuse: ["idiot", "stupid", "moron", "scam", "scammer", "fraud", "garbage", "trash", "hate you", "shut up", "loser", "pathetic", "disgusting", "fuck", "shit", "bitch", "bastard", "asshole", "dumb"],
+      questionWords: ["how", "how much", "what", "when", "where", "which", "who", "why", "do you", "does it", "does this", "is it", "is this", "are they", "are these", "can i", "can you", "could you", "will you", "would you", "is there", "any chance"],
+      praise: ["love", "lovely", "beautiful", "gorgeous", "amazing", "great", "nice", "stunning", "awesome", "perfect", "wonderful", "cute", "pretty", "fantastic", "delicious", "yum", "wow", "congrats", "congratulations", "thank you", "thanks"],
+      thanks: ["Thank you so much!", "Thank you, that means a lot!", "So glad you like it, thank you!"],
+    },
     imageTips: {
       good: "Your photo works well: the product is clear, sharp and evenly lit.",
       visibleBut: "Your product is clearly visible, but {issues}.",
@@ -181,6 +200,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     headlineMax: 22,
   },
   es: {
+    reach: {
+      clickbait: ["no vas a creer", "no creerás", "espera a ver", "lo que pasa después", "impactante", "increíble truco", "haz clic", "tienes que ver"],
+      promises: ["garantizado", "garantizada", "garantizados", "garantizadas", "viral", "100%", "el mejor del mundo", "número uno", "más seguidores", "más ventas", "más alcance"],
+      broadTags: ["amor", "love", "instagood", "photooftheday", "instagram", "follow", "like4like", "fyp", "parati", "viral", "explore", "trending", "feliz", "moda", "comida", "reels"],
+      spam: ["sígueme", "sigueme", "sígueme y te sigo", "visita mi perfil", "mira mi página", "gana dinero", "trabaja desde casa", "cripto", "bitcoin", "seguidores gratis", "compra seguidores", "has ganado", "escríbeme al whatsapp"],
+      abuse: ["idiota", "estúpido", "estúpida", "imbécil", "estafa", "estafador", "basura", "asco", "cállate", "mierda", "puta"],
+      questionWords: ["cómo", "cuánto", "cuánta", "qué", "cuándo", "dónde", "cuál", "quién", "por qué", "tienen", "tienes", "hay", "se puede", "puedo", "hacen", "envían"],
+      praise: ["me encanta", "encanta", "precioso", "preciosa", "hermoso", "hermosa", "bonito", "bonita", "increíble", "genial", "maravilloso", "perfecto", "delicioso", "rico", "gracias", "felicidades"],
+      thanks: ["¡Muchas gracias!", "¡Gracias, nos alegra mucho!", "¡Qué bien que te guste, gracias!"],
+    },
     imageTips: {
       good: "Tu foto funciona bien: el producto se ve claro, nítido y bien iluminado.",
       visibleBut: "Tu producto se ve con claridad, pero {issues}.",

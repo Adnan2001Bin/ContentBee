@@ -4,6 +4,9 @@
 import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
+  ApproveCommentInputSchema,
+  CommentDecisionSchema,
+  CommentListSchema,
   BrowserStatusSchema,
   SetRouteInputSchema,
   PairCodeOutSchema,
@@ -448,7 +451,17 @@ export const trendRoutes = [
   defineRoute({ id: "trends.check", area: "trends", method: "POST", path: "/v1/trends/check", access: "edit", accepted: true, out: AiJobSchema, errors: [...U, "invalid", "plan_limit", "rate_limited"], limit: { max: 6, window: "10 minutes" } }),
 ] as const;
 
-export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes, ...trendRoutes];
+/* ---------- R4: the comment helper (Approvals → Comments, Telegram) ---------- */
+export const commentRoutes = [
+  /** New comments on the own recent posts with their suggested replies or flags, and the ones replied to (30 days). */
+  defineRoute({ id: "comments.list", area: "comments", method: "GET", path: "/v1/comments", access: "member", out: CommentListSchema, errors: [...U] }),
+  /** Approve the suggested reply, or an edited one (`text`): only then a browser job types it under that comment. */
+  defineRoute({ id: "comments.approve", area: "comments", method: "POST", path: "/v1/comments/:id/approve", access: "approve", in: ApproveCommentInputSchema, out: CommentDecisionSchema, errors: [...U, "not_found", "invalid", "conflict"] }),
+  /** No reply. */
+  defineRoute({ id: "comments.skip", area: "comments", method: "POST", path: "/v1/comments/:id/skip", access: "approve", out: CommentDecisionSchema, errors: [...U, "not_found", "conflict"] }),
+] as const;
+
+export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes, ...trendRoutes, ...commentRoutes];
 
 /* B9: Telegram. Each person links their own chat (a one-time code sent to the bot); the chat log and the test message
    are the caller's own. Taps and typed messages arrive at the bot webhook (POST /v1/webhooks/telegram, outside this

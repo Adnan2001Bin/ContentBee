@@ -1,6 +1,7 @@
 /* The Fastify app. `buildApp` takes its dependencies (config, clock, checks, and from B3 the database, auth and email)
    so tests can pass fakes and call `app.inject`. Without `core` only /health and /ready exist (B1 tests, smoke checks). */
 import type { AiRuntime } from "@contentbee/ai";
+import { startSuggestions } from "@contentbee/ai";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { serializerCompiler, validatorCompiler } from "@fastify/type-provider-zod";
@@ -28,6 +29,7 @@ import { b10Handlers } from "./routes/b10";
 import { a1Handlers } from "./routes/a1";
 import { x1Handlers } from "./routes/x1";
 import { r1Handlers } from "./routes/r1";
+import { r4Handlers } from "./routes/r4";
 import { BrowserGateway } from "./browser/gateway";
 import { extensionRoutes } from "./browser/routes";
 import { eventRoutes } from "./routes/events";
@@ -140,7 +142,9 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, trendCheckFast: !!core.trendCheckFast };
   // (X1) The browser route: the extension's socket gateway, when the engine has the browser route configured.
   if (core.engine.browser) {
-    const gateway = new BrowserGateway({ db: core.db, engine: core.engine, config: core.engine.browser.config, log: app.log, sub: core.browser?.sub ?? null, ...(core.browser?.dispatchMs ? { dispatchMs: core.browser.dispatchMs } : {}) });
+    // (R4) new comments get their suggested replies: the AI job with the AI on, code's rules at once otherwise
+    const onComments = (workspaceId: string, ids: string[]) => startSuggestions({ db: core.db, clock: deps.clock, rt: core.ai ?? null, notifier: core.telegram?.bot ?? null, events: core.engine.events }, workspaceId, ids);
+    const gateway = new BrowserGateway({ db: core.db, engine: core.engine, config: core.engine.browser.config, log: app.log, sub: core.browser?.sub ?? null, onComments, ...(core.browser?.dispatchMs ? { dispatchMs: core.browser.dispatchMs } : {}) });
     services.browserGateway = gateway;
     if (!core.engine.browser.wake) core.engine.browser.wake = () => gateway.wake();
     await gateway.start();
@@ -151,7 +155,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
   await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
   const live = core.videoMaker ? routes : routes.filter((r) => r.area !== "video");
   if (!core.videoMaker) for (const r of routes) if (r.area === "video") delete handlers[r.id];

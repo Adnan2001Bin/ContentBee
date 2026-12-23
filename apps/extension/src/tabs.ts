@@ -54,7 +54,8 @@ export function createExecutor(d: ExecutorDeps) {
 
     // (R1) a trend read never clicks or types, and its window never comes to the front (it never steals focus)
     // (R2) and the same for an own-insights read
-    const reading = b.kind === "readTrends" || b.kind === "readInsights";
+    // (R4) and the same for a comment read; an approved reply types (trusted, into its reply box only)
+    const reading = b.kind === "readTrends" || b.kind === "readInsights" || b.kind === "readComments";
     const tab = await openTab(dev.windowMode ?? "window", ctx, !dev.noDebugger, !dev.noTrustedClick && !reading, !reading);
     const stop = () => void tab.close();
     ctx.signal.addEventListener("abort", stop, { once: true });
@@ -84,7 +85,7 @@ export function createExecutor(d: ExecutorDeps) {
         if (!isPlatformUrl(step.url, step.platform)) return { ok: false, code: "ui_changed", message: "A driver asked to open a page outside the platform, so the browser stopped.", stage: submitted ? "after_submit" : "before_submit" };
         // (R1) a trend read: never more pages than the job allows, and a random pause (seconds to about a minute)
         // before every page after the first, like a person reading
-        if (b.kind === "readTrends" || b.kind === "readInsights") {
+        if (b.kind === "readTrends" || b.kind === "readInsights" || b.kind === "readComments") {
           if (i >= b.maxPages) return { ok: false, code: "internal", message: "The read asked for more pages than allowed, so the browser stopped.", stage: "before_submit" };
           if (i > 0) await pause(pageGap(Math.random(), b.pauseMs.min, b.pauseMs.max) * (dev.fastPace ? 0.25 : 1), ctx.signal);
         }
@@ -133,7 +134,7 @@ async function download(d: ExecutorDeps, refs: Extract<Job["body"], { kind: "pub
   return out;
 }
 
-type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void>; typeText: (text: string) => Promise<boolean>; clickAt: (x: number, y: number) => Promise<boolean> };
+type OpenTab = { id: () => number; navigate: (url: string) => Promise<void>; close: () => Promise<void>; typeText: (text: string) => Promise<boolean>; pressEnter: () => Promise<boolean>; clickAt: (x: number, y: number) => Promise<boolean> };
 
 /** A real left click at a viewport point of the job tab. */
 async function clickTrusted(tabId: number, x: number, y: number): Promise<void> {
@@ -146,6 +147,13 @@ async function clickTrusted(tabId: number, x: number, y: number): Promise<void> 
 
 /** Types text into the focused element of the job tab with trusted input: each line with Input.insertText, Enter
  *  between lines. */
+/** (R4) One Enter in the focused element of the job tab (sends an approved reply from its reply box). */
+async function enterTrusted(tabId: number): Promise<void> {
+  const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r", unmodifiedText: "\r" });
+  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
+}
+
 async function typeTrusted(tabId: number, text: string): Promise<void> {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   for (let i = 0; i < lines.length; i++) {
@@ -246,6 +254,15 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
       if (!mayFocus || !attached || closed || text.length > MAX_TYPE) return false;
       try {
         await typeTrusted(tabId, text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    pressEnter: async () => {
+      if (!mayFocus || !attached || closed) return false;
+      try {
+        await enterTrusted(tabId);
         return true;
       } catch {
         return false;
@@ -352,6 +369,9 @@ async function runStep(tab: OpenTab, step: Step, body: Job["body"], media: Media
       } else if (m.t === "type") {
         const id = m.id;
         void tab.typeText(String(m.text)).then((ok) => !settled && port.postMessage({ t: "typed", id, ok } satisfies PortIn));
+      } else if (m.t === "enter") {
+        const id = m.id;
+        void tab.pressEnter().then((ok) => !settled && port.postMessage({ t: "typed", id, ok } satisfies PortIn));
       } else if (m.t === "step") end(() => resolve(m.result));
       else if (m.t === "fail") end(() => reject(new StepFailed({ ok: false, code: m.code, message: m.message, stage: m.stage === "after_submit" || flags.submitted() ? "after_submit" : "before_submit" })));
     });

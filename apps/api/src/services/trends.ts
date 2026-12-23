@@ -3,7 +3,8 @@
    behind the existing interface, or code's rule-based ones). The reads themselves are planned by the engine
    (engine/trends.ts) and done by the extension at a human pace. */
 import { createHash } from "node:crypto";
-import { accountsRepo, aiRepo, insightsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, commentsRepo, insightsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { commentsPlatforms, type CommentsWait } from "@contentbee/shared/rules/comments";
 import { AiError, loadBrain, startTrendCheck, suggestTrends, trendCheckWindow, TRENDS_PROMPT_VERSION, type JobView } from "@contentbee/ai";
 import { paceOf, trendState, trendTick } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -36,8 +37,11 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
   let insightTargets: { platform: string; name: string; lastAttemptAt: number | null }[];
   let refreshMs = refreshMsOf(false);
   let hours: readonly [number, number];
+  // (R4) the comment helper: why nothing is read now
+  let commentsWait: CommentsWait | null;
   if (d.engine) {
     const st = await trendState(d.engine, s);
+    commentsWait = "wait" in st.comments.plan ? st.comments.plan.wait : null;
     wait = "wait" in st.plan ? st.plan.wait : null;
     insightsWait = "wait" in st.insights.plan ? st.insights.plan.wait : null;
     insightTargets = st.insights.targets;
@@ -58,6 +62,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
     dailyLimit = trendPace({}).dailyPages;
     hours = trendPace({}).hours;
     insightsWait = settings.insightsOn ? "offline" : "off";
+    commentsWait = settings.commentsOn ? "offline" : "off";
     insightTargets = [];
     for (const p of insightsPlatforms()) {
       const a = await accountsRepo.forPlatform(s, p);
@@ -92,6 +97,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
       return { platform: j.platform ?? "", kind: b.target?.kind ?? "hashtag", target: b.target?.value ?? "", state: j.state, pages: r?.pages ?? 0, items: r?.items?.length ?? 0, at: wall(j.finishedAt ?? j.createdAt) };
     }),
     check: await checkView(d, s, settings.checkOn),
+    comments: { on: settings.commentsOn, wait: commentsWait, open: await commentsRepo.countOpen(s) },
     insights: {
       on: settings.insightsOn,
       wait: insightsWait,
@@ -125,7 +131,7 @@ export function status(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendStatus> 
 const pnames = (ids: string[]) => ids.map((p) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p)).join(", ");
 
 /** Saves picks and/or on/off. Turning on needs 5–10 hashtags and 2–5 competitors; off withdraws pending reads. */
-export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }): Promise<TrendStatus> {
+export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean; commentsOn?: boolean }): Promise<TrendStatus> {
   const res = await withWorkspace(d.db, ctx.workspaceId, async (s) => {
     const cur = await trendsRepo.settings(s);
     const on = input.on ?? cur.on;
@@ -138,7 +144,11 @@ export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: bool
     if (insightsOn && !insightsPlatforms().length) throw new HttpError("invalid", "No platform can read insights yet.");
     const now = d.clock.now();
     const checkOn = input.checkOn ?? cur.checkOn;
-    await trendsRepo.save(s, { on, picks, insightsOn, checkOn });
+    const commentsOn = input.commentsOn ?? cur.commentsOn;
+    if (commentsOn && !commentsPlatforms().length) throw new HttpError("invalid", "No platform can read comments yet.");
+    await trendsRepo.save(s, { on, picks, insightsOn, checkOn, commentsOn });
+    if (!commentsOn) await trendsRepo.cancelPending(s, now, undefined, ["readComments"]);
+    if (input.commentsOn !== undefined && input.commentsOn !== cur.commentsOn) await audit(s, ctx, input.commentsOn ? "comments.on" : "comments.off", input.commentsOn ? `Turned on the comment helper (${pnames(commentsPlatforms())}): replies only after approval` : "Turned off the comment helper");
     if (input.checkOn !== undefined && input.checkOn !== cur.checkOn) await audit(s, ctx, input.checkOn ? "trends.check_on" : "trends.check_off", input.checkOn ? "Turned on the twice-weekly trend check" : "Turned off the twice-weekly trend check");
     if (!on) await trendsRepo.cancelPending(s, now);
     if (!insightsOn) await trendsRepo.cancelPending(s, now, undefined, ["readInsights"]);
@@ -147,7 +157,7 @@ export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: bool
     if (input.on !== undefined && input.on !== cur.on) await audit(s, ctx, input.on ? "trends.on" : "trends.off", input.on ? `Turned on trend reading (${pnames(trendPlatforms())})` : "Turned off trend reading");
     return statusIn(d, s);
   });
-  const reading = res.on || res.insights.on;
+  const reading = res.on || res.insights.on || res.comments.on;
   if (reading && d.engine) await trendTick(d.engine, [ctx.workspaceId]).catch(() => []);
   return reading && d.engine ? status(d, ctx) : res;
 }

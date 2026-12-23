@@ -28,7 +28,9 @@ export type PlatformManifest = {
   /** What the owner needs before connecting, in plain words. */
   requirements: string;
   formats: Format[];
-  text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean };
+  /** (R4) `hookChars`: about how many characters of a caption show before the platform folds it ("… more"): the first
+   *  line, the hook, should say what matters within them (the reach playbook's code check). Missing = 90. */
+  text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean; hookChars?: number };
   media: {
     /** (A7.5) `safe`: the shares of a TALL image (height/width ≥ 1.6, a story-like post) the app's own bars cover (top,
      *  bottom, each side); words, logos and the product stay inside. Shorter images have no overlay. */
@@ -58,8 +60,10 @@ export type PlatformManifest = {
   /** (R1) `trends`: what the extension can read at a human pace for trend signals on this platform (the niche's
    *  hashtag pages, its Explore/Reels, chosen competitors' recent posts). Missing = none.
    *  (R2) `insights`: the extension can read the account's own insights (reach, followers, when followers are online,
-   *  top posts) on this platform. Missing = no. */
-  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[]; insights?: boolean };
+   *  top posts) on this platform. Missing = no.
+   *  (R4) `comments`: the extension can read the comments on the account's own posts and type a reply a person
+   *  approved (the comment helper). Missing = no. */
+  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[]; insights?: boolean; comments?: boolean };
 };
 
 /** (R1) A kind of read-only trend page the extension can read for a platform. */

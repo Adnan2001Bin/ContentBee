@@ -18,7 +18,7 @@ export const manifest: PlatformManifest = {
   accountLabel: "Professional account",
   requirements: "A Professional (Business or Creator) account linked to a Facebook Page",
   formats: ["image", "carousel", "reel", "story"],
-  text: { maxCaption: 2200, maxHashtags: 30, hashtagsAdvised: 5, linksClickable: false, textOnlyPosts: false },
+  text: { maxCaption: 2200, maxHashtags: 30, hashtagsAdvised: 5, linksClickable: false, textOnlyPosts: false, hookChars: 125 },
   media: {
     image: { ratios: ["4:5", "1:1", "1.91:1"], maxMB: 8, types: ["jpeg"], safe: { top: 0.14, bottom: 0.2, side: 0.06 } },
     carousel: { min: 2, max: 10 },
@@ -42,7 +42,7 @@ export const manifest: PlatformManifest = {
   docsCheckedOn: "2026-12-13",
   // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/instagram)
   routes: ["api", "browser"],
-  browser: { formats: ["image", "carousel", "reel"], homeUrl: "https://www.instagram.com/", trends: ["hashtag", "explore", "competitor"], insights: true },
+  browser: { formats: ["image", "carousel", "reel"], homeUrl: "https://www.instagram.com/", trends: ["hashtag", "explore", "competitor"], insights: true, comments: true },
   docs: [
     "https://developers.facebook.com/docs/instagram-platform/content-publishing",
     "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",

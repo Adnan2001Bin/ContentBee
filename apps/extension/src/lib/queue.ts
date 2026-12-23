@@ -5,8 +5,11 @@
    trend reading on that platform in this browser until ContentBee says the owner resumed.
    (R2) Own-insights reads (`readInsights`) are reads too: last in line, stopped by a post, counted in the same daily
    page budget per platform, and held by the same stop.
+   (R4) Comment reads (`readComments`) are reads too. An approved reply (`postReply`) is a write: deduped like a post
+   (by its job key AND by the comment: a comment this browser already answered is never answered again), never
+   retried here.
    The service worker gives it `execute` (open a tab, run a driver); unit tests give it fakes. */
-import { DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
+import { COMMENTS_HARD, DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { refuseJob } from "./guards";
 import { K, type KV, type LogEntry } from "./store";
 
@@ -32,9 +35,11 @@ export type QueueDeps = {
   timeoutMs?: (kind: Job["body"]["kind"]) => number;
 };
 
-export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 2 * 60_000, ping: 10_000, readTrends: 18 * 60_000, readInsights: 18 * 60_000 } as const;
+export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 2 * 60_000, ping: 10_000, readTrends: 18 * 60_000, readInsights: 18 * 60_000, readComments: 18 * 60_000, postReply: 2 * 60_000 } as const;
 /** (R2) The jobs that read pages at a human pace. */
-const isRead = (j: Job) => j.body.kind === "readTrends" || j.body.kind === "readInsights";
+const isRead = (j: Job) => j.body.kind === "readTrends" || j.body.kind === "readInsights" || j.body.kind === "readComments";
+/** (R4) The comment a reply answers, as remembered in `done` (one answer per comment from this browser). */
+export const replyKey = (b: { platform: string; url: string; comment: { id: string } }) => `reply:${b.platform}:${b.url.replace(/[?#].*$/, "").replace(/\/$/, "")}:${b.comment.id}`;
 /** (R1) The error codes that stop trend reading on a platform (same list as the server's). */
 export const TREND_STOP_CODES: readonly ErrorCode[] = ["checkpoint", "blocked_by_platform", "not_logged_in"];
 const DONE_KEEP = 500;
@@ -134,7 +139,7 @@ export class JobQueue {
       return false;
     }
     let run = job;
-    if (b.kind === "readTrends" || b.kind === "readInsights") {
+    if (b.kind === "readTrends" || b.kind === "readInsights" || b.kind === "readComments") {
       // (R1) a stop in this browser holds until the owner resumed (a resumedAt later than the stop)
       const stops = (await this.d.kv.get<TrendStops>(K.trendStop)) ?? {};
       const st = stops[b.platform];
@@ -156,7 +161,8 @@ export class JobQueue {
         this.fail(job, "daily_cap", `This browser already read ${Math.max(used, hard)} pages (trends and insights) on this platform today. The rest wait until tomorrow.`, "before_submit");
         return false;
       }
-      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, b.kind === "readInsights" ? INSIGHTS_HARD.pagesPerJob : TREND_HARD.pagesPerJob, room)) } } as Job;
+      const perJob = b.kind === "readInsights" ? INSIGHTS_HARD.pagesPerJob : b.kind === "readComments" ? COMMENTS_HARD.postsPerJob : TREND_HARD.pagesPerJob;
+      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, perJob, room)), ...(b.kind === "readComments" ? { posts: b.posts.slice(0, Math.max(1, Math.min(b.maxPages, perJob, room))) } : {}) } } as Job;
     }
     const posting = b.kind === "publish" && b.mode === "post";
     if (b.kind === "publish") {
@@ -172,6 +178,16 @@ export class JobQueue {
           this.fail(job, "daily_cap", `This account already had ${cap} posts from this browser today. The rest wait until tomorrow.`, "before_submit");
           return false;
         }
+      }
+    }
+
+    if (b.kind === "postReply") {
+      // (R4) the same job again, or the same comment answered already from this browser: never typed twice
+      const done = (await this.d.kv.get<Done>(K.done)) ?? {};
+      const hit = done[job.key] ?? (b.mode === "post" ? done[replyKey(b)] : undefined);
+      if (hit) {
+        this.ok(job, { found: true, repeated: true });
+        return false;
       }
     }
 
@@ -214,7 +230,7 @@ export class JobQueue {
     const cancelled = this.running?.cancelled;
     this.running = null;
     if (cancelled && !outcome.ok) outcome = { ok: false, code: "cancelled", message: "Cancelled by ContentBee.", stage: submitted ? "after_submit" : "before_submit" };
-    if (b.kind === "readTrends" || b.kind === "readInsights") {
+    if (b.kind === "readTrends" || b.kind === "readInsights" || b.kind === "readComments") {
       // every page opened counts, also when the read stopped half way
       if (pages) await this.bumpTrendPages(b.platform, b.day ?? localDay(this.now()), pages);
       if (!outcome.ok && TREND_STOP_CODES.includes(outcome.code)) {
@@ -235,6 +251,10 @@ export class JobQueue {
       if (b.kind === "publish" && (data as { found: boolean }).found) {
         await this.remember(job.key, data);
         if (posting) await this.bump(b.account.id);
+      }
+      if (b.kind === "postReply" && (data as { found: boolean }).found) {
+        await this.remember(job.key, data);
+        await this.remember(replyKey(b), data);
       }
       if (b.kind === "listAccounts") await this.d.kv.set(K.accounts, data);
       this.ok(job, data);

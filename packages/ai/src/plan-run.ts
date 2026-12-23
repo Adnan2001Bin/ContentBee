@@ -6,7 +6,9 @@
    rule planner (shared/rules/posts.ts, campaign-plan.ts) stands in when the AI is off, over budget, failing or plans
    nothing usable, and says why. Planned posts are idea posts (a person approves every post); the team gets the
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
-import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { applyPlaybook, type PlaybookCtx } from "@contentbee/shared/rules/playbook";
+import { ownVideoChecks } from "@contentbee/shared/rules/own-video";
 type PostRow = postsRepo.PostWithVersions;
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -238,6 +240,37 @@ async function weekContext(s: ScopedTx, now: Date, date: string, runId: string |
   return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0], already };
 }
 
+/** (R4) What the reach playbook goes by for a week's plan: the active insights with their keys (own results VERIFIED or
+ *  ESTIMATED, the browser-read audience ESTIMATED), this week's platform signals, the owner's unused own videos that
+ *  fit a Reel on every platform, each product's photo count and the audience's online hours. */
+export async function playbookContext(s: ScopedTx, l: Pick<Loaded, "facts" | "captionLanguages" | "fmt" | "products">, now: Date): Promise<PlaybookCtx & { videoIds: string[] }> {
+  const rows = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone);
+  const insights = rows.map((i) => ({ key: (i.source as { key?: string } | null)?.key ?? "", label: i.label as "verified" | "estimated" | "ai", title: i.title, evidence: i.evidence })).filter((i) => i.key);
+  const audienceHours: Record<string, { title: string; evidence: string }> = {};
+  for (const i of insights) if (i.key.startsWith("audience:hours:")) audienceHours[i.key.split(":")[2]] = { title: i.title, evidence: i.evidence };
+  const signals = (await trendsRepo.weekSignals(s, now)).groups;
+  const platforms = l.facts.platforms;
+  const manifests = platforms.map((p) => registry.manifest(p));
+  const videos = (await mediaRepo.listReady(s, { kind: "video", limit: 20 })).filter((v) =>
+    manifests.every((m) => !m.formats.includes("reel") || !ownVideoChecks(m, "reel", { seconds: v.durationMs != null ? v.durationMs / 1000 : null, width: v.width, height: v.height, bytes: Number(v.bytes ?? 0), mime: v.mime }).some((c) => c.status === "fail")),
+  );
+  const videoIds = await mediaRepo.unused(s, videos.map((v) => v.id));
+  const photos = await mediaRepo.productPhotos(s, l.products.map((p) => p.id));
+  return {
+    insights,
+    signals,
+    ownVideos: videoIds.length,
+    videoIds,
+    platforms,
+    accepts: (ps, f) => (ps.length ? ps : platforms).every((id) => registry.manifest(id).formats.includes(f)),
+    photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind === "image").length])),
+    audienceHours,
+    timeNote: l.facts.timeNote ?? null,
+    fmt: { hour: l.fmt.time },
+    lang: l.captionLanguages[0],
+  };
+}
+
 /** (A9) How often each format was used this week (the format experiment tries the one used less). */
 const formatsUsed = (existing: { format: string }[]): Partial<Record<Format, number>> => {
   const out: Partial<Record<Format, number>> = {};
@@ -285,6 +318,12 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
     const i = specs.indexOf(specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil))[exp.index]);
     if (i >= 0 && exp.post.at > ctx.l.facts.nowWall) specs = specs.map((x, k) => (k === i ? exp.post : x));
   }
+  // (R4) the reach playbook: formats by evidence (Reels from the owner's own unused videos first, a carousel for saves
+  // where a product has the photos), every post's choices with their reasons and labels; the experiment and campaign
+  // posts keep their format
+  const pb = await withWorkspace(d.db, ref.workspaceId, (s) => playbookContext(s, ctx.l, d.now()));
+  const played = applyPlaybook(specs, pb);
+  specs = played.posts;
   await progress(80);
   const what = `for the week of ${ctx.l.fmtShort(ctx.first)}${ref.auto ? " (automatically, after the weekly research)" : ""}`;
   const link = ref.auto ? `/app/calendar?date=${ctx.first}` : "/app/calendar";
@@ -292,6 +331,8 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   const how = by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : "";
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages }, specs, ref.memberId);
+    // (R4) each Reel the playbook made gets one of the owner's own unused videos (never the same one twice)
+    for (const [k, i] of played.reelFromVideo.entries()) if (rows[i] && pb.videoIds[k]) await postsRepo.setMedia(s, rows[i].id, [pb.videoIds[k]]);
     const count = countText(rows.length, { one: "post", other: "posts" });
     // (A9 follow-up) the week's date as the workspace writes dates (its language and region), never ISO
     const week = ctx.l.fmtShort(ctx.first);

@@ -6,6 +6,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
+import { demoNewComment, demoRhythmDrop } from "./api/comments";
 import { demoInsightsCheckpoint, demoNextCheckWindow, demoReadInsights, demoReadTrends, demoTrendCheckpoint, runDemoCheck } from "./api/trends";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
@@ -144,6 +145,21 @@ export function stopInsightsCheckpoint(): ScenarioResult {
 export function runTrendCheckNow(): ScenarioResult {
   demoNextCheckWindow();
   const r = runDemoCheck();
+  commit();
+  return r;
+}
+
+/** (R4) A new comment arrives on one of the demo's own published posts: a suggested reply (or a flag) in Approvals →
+ *  Comments and in the Telegram chat. */
+export function newCommentArrives(): ScenarioResult {
+  const r = demoNewComment();
+  commit();
+  return r;
+}
+
+/** (R4) The posting rhythm dropped: the warning in the app and on Telegram (once a week). */
+export function rhythmDrops(): ScenarioResult {
+  const r = demoRhythmDrop();
   commit();
   return r;
 }

@@ -14,6 +14,9 @@ export function firstStep(body: Exclude<JobBody, { kind: "ping" | "listAccounts"
   if (body.kind === "readMetrics") return { platform: body.platform, url: body.url, action: "metrics" };
   if (body.kind === "readTrends") return trendStep(body);
   if (body.kind === "readInsights") return insightsStep(body);
+  // (R4) the own posts' comments, one post page after the other; an approved reply on our own post's page
+  if (body.kind === "readComments") return { platform: body.platform, url: body.posts[0].url, action: "comments" };
+  if (body.kind === "postReply") return { platform: body.platform, url: body.url, action: "reply" };
   if (body.platform === "facebook") {
     // "check" looks at the public Page; a post goes through the Business Suite composer, which needs the Page's asset
     // id (without it the driver stops at once on the Pages list and asks to look for the Pages again).

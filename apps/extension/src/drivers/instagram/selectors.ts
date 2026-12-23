@@ -36,6 +36,22 @@ export type InstagramSelectors = {
   likesText: RegExp;
   viewsText: RegExp;
   commentsText: RegExp;
+  /* (R4) comments on our own post (UNVERIFIED against the real site) */
+  /** One comment: a list item in the post's panel holding the commenter's profile link and the comment's words. */
+  comment: string;
+  /** The commenter's profile link inside a comment. */
+  commentAuthor: string;
+  /** The comment's own link (its time): /p/<code>/c/<comment id>/. */
+  commentLink: string;
+  commentIdHref: RegExp;
+  /** Words in a comment row that are not its text ("12 likes", "Reply", "1d", "See translation"). */
+  commentNoise: RegExp;
+  replyButton: Matcher;
+  /** The post's comment box (a reply goes in it after "Reply", with "@handle " already there). */
+  replyBox: string;
+  replySubmit: Matcher;
+  /** A post that was deleted or isn't visible ("Sorry, this page isn't available."). */
+  goneText: RegExp;
 };
 
 export const INSTAGRAM: Record<string, InstagramSelectors> = {
@@ -65,6 +81,15 @@ export const INSTAGRAM: Record<string, InstagramSelectors> = {
     likesText: /(\d[\d.,\s]*[KMB]?)\s+likes?\b/i,
     viewsText: /(\d[\d.,\s]*[KMB]?)\s+(?:views|plays)\b/i,
     commentsText: /view all\s+(\d[\d.,\s]*[KMB]?)\s+comments?\b/i,
+    comment: '[role="dialog"] ul li, main ul li',
+    commentAuthor: 'a[href^="/"]',
+    commentLink: 'a[href*="/c/"]',
+    commentIdHref: /\/c\/(\d+)\/?/,
+    commentNoise: /^(?:\d[\d.,]*[KMB]?\s+likes?|reply|see translation|view replies.*|hide replies|\d+\s*[smhdwy]|\d+\s*(?:min|hr|wk)s?|edited|liked by .+|pinned)$/i,
+    replyButton: { selector: '[role="button"], button', text: /^reply$/i },
+    replyBox: 'textarea[aria-label^="Add a comment"], [contenteditable="true"][aria-label^="Add a comment"]',
+    replySubmit: { selector: '[role="button"], button', text: /^post$/i },
+    goneText: /(sorry, this page isn['’]t available|the link you followed may be broken|post isn['’]t available)/i,
   },
 };
 

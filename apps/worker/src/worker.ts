@@ -9,7 +9,7 @@ import { Redis } from "ioredis";
 import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult, type TrendCheckSweepResult } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
-import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
+import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, rhythmSweep, startWorkers, type RunningWorkers } from "@contentbee/engine";
 import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
 import { realAdapters } from "@contentbee/platforms-server";
 import { Bot, HttpBotClient, reportsTick } from "@contentbee/telegram";
@@ -111,6 +111,9 @@ export function startWorker(config: Config): WorkerHandle {
           log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done");
           const pruned = await withSystem(system.db, (s) => systemRepo.pruneTelegramUpdates(s, new Date(clock.now().getTime() - 7 * 864e5)));
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
+          // (R4) comments and their suggestions are kept 30 days at most
+          const comments = await withSystem(system.db, (s) => systemRepo.pruneComments(s, clock.now()));
+          if (comments) log.info({ comments }, "old comments removed");
           // A2 + R0: idea posts due in the next 48 hours are written ahead (Autopilot: its own rules; Approval mode: sent
           // for approval as finished posts).
           if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "prewrite failed"), { started: 0 }))) }, "prewrite");
@@ -126,6 +129,9 @@ export function startWorker(config: Config): WorkerHandle {
           // only with AI_RESEARCH_AUTORUN; code's rules otherwise)
           const learned = await learnSweep({ db: app.db, systemDb: system.db, clock, rt: ai, autorun: config.ai.researchAutorun }).catch((err: unknown) => (log.error({ err }, "learning sweep failed"), null));
           if (learned && !learned.off && learned.started) log.info({ ...learned }, "learning sweep");
+          // (R4) the reach playbook's rhythm warning (at most once a week per workspace)
+          const rhythm = await rhythmSweep(e).catch((err: unknown) => (log.error({ err }, "rhythm sweep failed"), null));
+          if (rhythm?.warned) log.info({ ...rhythm }, "posting rhythm warnings");
           // (R3) the twice-weekly trend check: one line per workspace whose window was due
           if ("error" in weekly.trendChecks) log.error({ err: weekly.trendChecks.error }, "trend check sweep failed");
           else if (Array.isArray(weekly.trendChecks)) for (const r of weekly.trendChecks) {

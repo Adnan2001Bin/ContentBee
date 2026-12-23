@@ -18,7 +18,7 @@ import { useClock, useMe, useMembers, useWorkspace } from "@/lib/api/hooks";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { BRAND_PRESETS } from "@/lib/brand";
 import { formatLongDate, formatTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
-import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, unconfirmFailed, missFailedForBrowser, remindBrowserOffline, readTrendPage, stopTrendsCheckpoint, readInsightsNow, stopInsightsCheckpoint, runTrendCheckNow, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
+import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, unconfirmFailed, missFailedForBrowser, remindBrowserOffline, readTrendPage, stopTrendsCheckpoint, readInsightsNow, stopInsightsCheckpoint, runTrendCheckNow, newCommentArrives, rhythmDrops, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
 import { isPersistOn, setPersist } from "@/mocks/state";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { useBrand } from "@/stores/brand";
@@ -148,6 +148,14 @@ function Panel() {
               <Button size="sm" variant="ghost" onClick={() => report(runTrendCheckNow())}>
                 <FlaskConical aria-hidden />
                 Run the trend check now
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => report(newCommentArrives())}>
+                <FlaskConical aria-hidden />
+                New comment arrives
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => report(rhythmDrops())}>
+                <TriangleExclamationPoint aria-hidden />
+                Rhythm drop
               </Button>
               {platforms.map((p) => (
                 <Button key={p.id} size="sm" variant="ghost" onClick={() => report(expireToken(p.id))}>

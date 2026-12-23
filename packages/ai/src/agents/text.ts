@@ -6,7 +6,7 @@
 import { languages } from "@contentbee/shared/markets/languages";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
+import type { Format, PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
 import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
@@ -16,7 +16,8 @@ import type { Giveaway } from "@contentbee/shared/types";
 import { offSeasonTag } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { CallRef } from "../meter";
-import { briefPart, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
+import { hookProblem, hookRule, mixHashtags, type TagStats } from "@contentbee/shared/rules/playbook";
+import { briefPart, CAPTION_PLAYBOOK_PROMPT_VERSION, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
@@ -60,7 +61,15 @@ export type PostFacts = {
   lessons?: string[];
   /** (A9) The week's hook experiment on this post ("Open with a question to the reader."), or null. */
   experiment?: string | null;
+  /** (R4) The reach playbook (posts it planned only): the first line's fold and the hashtag mix's inputs. Missing: the
+   *  caption-7 writing and code's plain hashtag pick, unchanged. */
+  playbook?: PlaybookWriting | null;
 };
+
+/** (R4) What the writer needs for the playbook: the fold (`hookChars`, the tightest of the post's platforms), the
+ *  owner's niche picks, the local tags and words from the workspace's region, what the platform signals say about each
+ *  hashtag, and whether there were signals at all (the mix's label). */
+export type PlaybookWriting = { hookChars: number; picks: string[]; local: string[]; localWords: string[]; stats: [string, TagStats][]; signals: boolean; lang: string };
 
 /** (V1) Said with the owner's video frames: what they are for, and that nothing seen in them is a fact. */
 export const OWN_VIDEO_NOTE =
@@ -125,7 +134,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   const manifests = f.platforms.map((id) => registry.manifest(id));
   const res = await callLlm(rt, ref, {
     task: "post.generate",
-    promptVersion: CAPTION_PROMPT_VERSION,
+    promptVersion: f.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION,
     model: "writer",
     effort: "low",
     system: captionSystem(),
@@ -148,6 +157,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           country: countryCode(f.region),
           ...(f.lessons?.length ? { lessons: f.lessons } : {}),
           ...(f.experiment ? { experiment: f.experiment } : {}),
+          ...(f.playbook ? { hook: hookRule(f.playbook.hookChars) } : {}),
         }),
       },
       ...briefPart(f.brief),
@@ -182,18 +192,28 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
     const m = registry.manifest(id);
     const av = a.versions.find((v) => norm(v.platform) === id) ?? a.versions[f.platforms.indexOf(id)] ?? a.versions[0];
     const fits = tagInSeason(f);
-    const hashtags = pickHashtags((av?.hashtags ?? []).filter((t) => fits(t) && tagFitsProduct(t, f.otherProductWords ?? [])), f.brandHashtags.filter(fits), m);
+    const aiTags = (av?.hashtags ?? []).filter((t) => fits(t) && tagFitsProduct(t, f.otherProductWords ?? []));
+    // (R4) the playbook's niche + medium + local mix (never a broad tag) on the posts it planned; else the plain pick
+    const hashtags = f.playbook ? playbookTags(f, f.playbook, aiTags.length ? aiTags : [], m) : pickHashtags(aiTags, f.brandHashtags.filter(fits), m);
     const captions: Record<string, CaptionSet> = {};
     for (const lang of f.languages) {
       const al = av?.languages.find((l) => norm(l.language) === lang);
-      const kept: { text: string; reason: string; from: number }[] = [];
+      const kept: { text: string; reason: string; from: number; long?: boolean }[] = [];
       (al?.options ?? []).slice(0, 3).forEach((o, i) => {
         const c = checkCaption(captionText(o), facts, { max: m.text.maxCaption, hashtags, money });
         c.fixes.forEach((x) => fixes.add(x));
-        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, ui), from: i });
+        // (R4) the playbook's hook check by code: clickbait, a promise or shouting in the first line drops the option
+        const hook = f.playbook && c.text ? hookProblem(c.text, { lang, max: f.playbook.hookChars }) : null;
+        if (hook && hook.code !== "long") {
+          fixes.add(`An option was left out: ${hook.note.charAt(0).toLowerCase()}${hook.note.slice(1)}.`);
+          return;
+        }
+        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, ui), from: i, long: hook?.code === "long" });
       });
       if (kept.length) {
-        const best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
+        let best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
+        // (R4) a first line that runs past the fold isn't the best when another option's doesn't
+        if (kept[best]?.long && kept.some((k) => !k.long)) best = kept.findIndex((k) => !k.long);
         // A4 fix: a reason the model wrote in the caption's language was dropped; code writes a short one instead.
         captions[lang] = { options: kept.map(({ text, reason }, i) => ({ text, reason: reason || optionReason({ text }, i, best) })), best };
       } else {
@@ -206,6 +226,12 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
     versions[id] = { hashtags, captions };
   }
   return { versions, fixes: [...fixes] };
+}
+
+/** (R4) The playbook's hashtag mix for one platform version (brand tags first, then local, niche, medium; never broad). */
+export function playbookTags(f: Pick<PostFacts, "brandHashtags">, p: PlaybookWriting, aiTags: string[], m: Pick<PlatformManifest, "text">): string[] {
+  const max = Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity);
+  return mixHashtags({ brand: f.brandHashtags, candidates: aiTags, picks: p.picks, local: p.local, localWords: p.localWords, stats: new Map(p.stats), max, lang: p.lang, signals: p.signals }).tags;
 }
 
 /* ---------- edits: rewrite chips, Translate, typed changes ---------- */

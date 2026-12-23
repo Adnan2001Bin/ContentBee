@@ -32,6 +32,9 @@ export type DriverCtx = {
   /** Types into the focused element with the browser's own trusted input (debugger mode: CDP Input.insertText, Enter
    *  between lines). false = not available (no debugger on this tab), nothing was typed. */
   trustedType?(text: string): Promise<boolean>;
+  /** (R4) Presses Enter once in the focused element with the browser's own key event (debugger mode), to send an
+   *  approved reply when the reply box has no send button. false = not available. */
+  trustedEnter?(): Promise<boolean>;
   /** A real mouse click at a viewport point (debugger mode: CDP Input.dispatchMouseEvent). false = not available. */
   trustedClick?(x: number, y: number): Promise<boolean>;
   /** The job's media as Files (downloaded by the service worker, passed in chunks). */
@@ -91,7 +94,11 @@ function pageNote(): string {
     const menus = [...document.querySelectorAll<HTMLElement>('[role="menu"],[role="listbox"]')].length;
     const links = [...document.querySelectorAll<HTMLElement>('a[role="link"],[role="menuitem"]')].map((a) => (a.innerText || "").trim()).filter((t) => /^(post|live video|ad|create)$/i.test(t));
     const svg = [...document.querySelectorAll("svg[aria-label]")].map((x) => x.getAttribute("aria-label")).filter((t) => /^(new post|create|post)$/i.test(t ?? ""));
-    return ` [page: ${document.visibilityState}, ${innerWidth}x${innerHeight}, dialogs ${dialogs.length}${dialogs.length ? " (" + dialogs.join("|") + ")" : ""}, menus ${menus}, menu links ${links.join("|") || "none"}, icons ${svg.join("|") || "none"}]`;
+    // (R3 follow-up) post units and the post buttons' generic names (counts and fixed words only)
+    const articles = document.querySelectorAll('[role="article"]').length;
+    const units = document.querySelectorAll("[aria-posinset]").length;
+    const acts = [...new Set([...document.querySelectorAll<HTMLElement>('[role="button"][aria-label]')].map((b) => (b.getAttribute("aria-label") ?? "").trim()).filter((t) => /^(like|remove like|leave a comment|comment|share|reply|send)$/i.test(t)))];
+    return ` [page: ${document.visibilityState}, ${innerWidth}x${innerHeight}, dialogs ${dialogs.length}${dialogs.length ? " (" + dialogs.join("|") + ")" : ""}, menus ${menus}, menu links ${links.join("|") || "none"}, icons ${svg.join("|") || "none"}, articles ${articles}, units ${units}, buttons ${acts.join("|") || "none"}, path ${location.pathname.split("/")[1]?.slice(0, 12) || "/"}]`;
   } catch {
     return "";
   }

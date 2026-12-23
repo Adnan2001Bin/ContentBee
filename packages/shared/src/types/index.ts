@@ -377,7 +377,9 @@ export type TelegramAction =
   | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
   | "reason" | "time" | "retry" | "open" | "confirm" | "cancel" | "use_video" | "keep_video"
   /** (R0) A browser post that missed its time because no browser was online: post now, move to the next good time, skip. */
-  | "missed_now" | "missed_next" | "missed_skip";
+  | "missed_now" | "missed_next" | "missed_skip"
+  /** (R4) A new comment's suggested reply: approve it, write your own (reply to the bot's ask), or no reply. */
+  | "comment_approve" | "comment_edit" | "comment_skip";
 /** `value` carries the choice (a reject reason, a wall time), a link (`open`), or (A6) the action a chat message asked
  *  for, as JSON, that a person confirms with the button (`confirm`; the role is checked again on the tap). */
 export type TelegramButton = { label: string; action: TelegramAction; value?: string };
@@ -415,7 +417,9 @@ export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "
 
 /** (A5) `posts_planned`: the strategy agent (or the rule planner standing in) planned new idea posts. */
 /** (R1) `trends_stopped`: trend reading stopped on a platform (a checkpoint, warning, login page or block). */
-export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned" | "trends_stopped";
+/** (R4) `comment_new`: a new comment on an own post waits with a suggested reply (or a flag); `rhythm_drop`: the
+ *  posting rhythm dropped (once a week). */
+export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned" | "trends_stopped" | "comment_new" | "rhythm_drop";
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
 
 /* ---------- video ---------- */

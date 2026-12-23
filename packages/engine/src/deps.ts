@@ -48,7 +48,13 @@ export type Notice =
   | { kind: "week_planned"; week: string; postIds: string[] }
   /** (R1) Trend reading stopped on a platform (a checkpoint, warning, login page or block): check the account in the
    *  browser, then resume in Settings → Trend reading. Sent once per stop. */
-  | { kind: "trends_stopped"; platform: string; code: string; /** (R2) the read that stopped was the own insights */ what?: "insights" };
+  | { kind: "trends_stopped"; platform: string; code: string; /** (R2) the read that stopped was the own insights; (R4) the comments */ what?: "insights" | "comments" }
+  /** (R4) A new comment on an own post waits with a suggested reply (or a flag for a person): Approve / Edit / Skip. */
+  | { kind: "comment_new"; commentId: string }
+  /** (R4) An approved reply went out (`ok`) or didn't. */
+  | { kind: "comment_reply"; commentId: string; ok: boolean }
+  /** (R4) The posting rhythm dropped (once a week): the facts and a way out. */
+  | { kind: "rhythm_drop"; text: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

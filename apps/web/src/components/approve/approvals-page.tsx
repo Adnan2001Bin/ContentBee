@@ -1,7 +1,8 @@
 "use client";
 /* Approvals inbox (wireframe 12): list with Waiting / Changes / Approved / All and platform filter, bulk approve,
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
-   reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous. */
+   reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous.
+   (R4) A "Comments" view (?tab=comments): new comments on the own posts with suggested replies (comments-inbox.tsx). */
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, TrendingUp, Undo2, Workflow, Wrench, X } from "lucide-react";
@@ -36,6 +37,8 @@ import { defaultRatio, videoRatio } from "@contentbee/shared/rules/studio";
 import { isVideoFormat, WAITING_FOR_VIDEO } from "@contentbee/shared/rules/own-video";
 import { imageHeadline, imageLabel, imageTip } from "@contentbee/shared/rules/images";
 import { FORMAT_LABEL, type PlatformId, type PlatformManifest } from "@contentbee/shared/platforms/types";
+import { CommentsInbox, useOpenComments } from "./comments-inbox";
+import { PlaybookChoices } from "@/components/post/playbook-choices";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
 const REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
@@ -54,7 +57,11 @@ export function ApprovalsPage() {
   const [filter, setFilter] = useState<Filter>("waiting");
   const [pf, setPf] = useState<PlatformId | "">("");
   // (R3) "Open in Approvals" (the trend check's extra post) opens that post: ?post=<id>, until another post is picked
-  const asked = useSearchParams().get("post");
+  const params = useSearchParams();
+  const asked = params.get("post");
+  // (R4) Posts or Comments (?tab=comments opens the comments, e.g. from a notice or Telegram)
+  const [view, setView] = useState<"posts" | "comments">(params.get("tab") === "comments" ? "comments" : "posts");
+  const openComments = useOpenComments();
   const [picked, setCur] = useState<string | null>(null);
   const cur = picked ?? asked;
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -95,6 +102,12 @@ export function ApprovalsPage() {
         </div>
       </div>
 
+      <Segmented label="Approve" size="sm" value={view} onChange={setView} className="w-fit" options={[
+        { value: "posts", label: <>Posts <Count n={waiting} /></> },
+        { value: "comments", label: <>Comments <Count n={openComments} /></> },
+      ]} />
+
+      {view === "comments" ? <CommentsInbox /> : <>
       {telegramLast.data && (
         // (A7.5 browser test) the entry may name Telegram itself ("Linked Telegram"): never "… Telegram on Telegram"
         <Alert tone="info" icon={<Send />}><b>{/telegram/i.test(telegramLast.data.what) ? telegramLast.data.what : `${telegramLast.data.what} on Telegram`}</b> · {fmt?.time(telegramLast.data.at)}</Alert>
@@ -157,6 +170,7 @@ export function ApprovalsPage() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }
@@ -270,6 +284,8 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
           {p.plan.trend.evidence.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs">{p.plan.trend.evidence.map((e) => <li key={e}>{e}</li>)}</ul>}
         </Alert>
       ) : null}
+      {/* (R4) the reach playbook's choices for this post (reasons and labels) */}
+      <PlaybookChoices playbook={p.plan?.playbook} className="mx-5 mt-4" />
       {/* A3: the quality gate's AI reviewer asks a person to look (Autopilot held it). */}
       {p.review?.needsPerson ? (
         <Alert tone="warn" icon={<ShieldAlert />} className="mx-5 mt-4"><b>Needs a person:</b> {p.review.reasons.slice(0, 3).join(" ")}</Alert>

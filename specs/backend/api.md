@@ -312,3 +312,11 @@ The extension's own endpoints (outside the contract and CSRF: no cookies; device
 - `POST /v1/trends/check` (edit; 6 per 10 min): 202 + the `trend.check` job for the current window (a checked window answers with its check, never a second post); off → 422 `invalid` "The trend check is off. …". AI off: a finished job.
 - `GET /v1/research` adds `trendCheck` (the same view) and each source's `browser: true` when it was read in the business's own browser.
 - `ContentItem.plan.trend`: `{ key, title, platform, format, strength, window, evidence[] }` on the trend check's extra post.
+
+## R4 · Reach playbook + comment helper (2026-12-23)
+- `GET /v1/comments` (member): `{ on, comments: CommentView[] }` (newest first; `CommentView`: id, platform, postId, postTitle, postUrl, author, text, at (wall time), status, flag (`spam` | `abuse` | `cant_answer` | null), suggestion, reply, by (`ai` | `rules`), error).
+- `POST /v1/comments/:id/approve` (approve) `{ text? }` (an edited reply, ≤ 600): code checks the reply (one line, no link, no price but the product's, no offer, no promise, no banned word, no other @mention) → 422 `invalid` with the reason; a decided comment → 409; approved → the `postReply` job; returns `{ comment }`. Audited `comment.approve` / `comment.edit`.
+- `POST /v1/comments/:id/skip` (approve): skipped, nothing posted; 409 when already decided. Audited `comment.skip`.
+- `PUT /v1/trends` also takes `commentsOn` (manage; default off; audited `comments.on` / `comments.off`); `TrendStatus.comments`: `{ on, wait, open }`.
+- Telegram: the `comment_new` card (💬 the post, the platform, the handle, the comment, the suggestion or why it needs a person) with ✅ Approve (only with a suggestion) / ✏️ Edit (the next typed message, or a reply to the card, is the reply) / Skip; "✅ Replied to …" (`comment_replied`, on by default in Telegram and the app); "📉" rhythm warning (`rhythm_drop`).
+- `ContentItem.plan.playbook`: `{ choices: [{ kind (format | hook | carousel | hashtags | time | experiment), what, why, label (verified | estimated | default) }] }`.

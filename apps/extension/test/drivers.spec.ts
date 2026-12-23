@@ -18,7 +18,9 @@ const ASSET_ID = "999";
 
 type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate" | "morePosts"; changed: boolean; login: boolean };
 const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
-const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false };
+const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false, commentsChanged: false };
+/** (R4) Own post pages the comment jobs opened (path and time). */
+const commentHits: { path: string; at: number }[] = [];
 /** (R1) Trend pages the fake platforms served (path and time): pacing and limits are checked on these. */
 const trendHits: { path: string; at: number }[] = [];
 /** (R2) Own-insights pages the fake platforms served (path and time). */
@@ -66,11 +68,17 @@ async function fixture(route: Route) {
     if (url.pathname === "/rivalpage" || url.pathname === "/rivalpage/") file = "trends/fb-page.html";
     else if (url.pathname === "/profile.php" && url.searchParams.get("id") === OWN_PAGE_ID) file = "insights/fb-page.html";
     else if (url.pathname.startsWith("/pages/")) file = "facebook/pages.html";
+    // (R4) the Page's own posts with comments; (R3 follow-up) post pages in the newer layouts and a deleted post
+    else if (/^\/\d+\/posts\/pfbidC\w*$/.test(url.pathname)) file = "comments/fb-post.html";
+    else if (/^\/\d+\/posts\/pfbidNEW\w*$/.test(url.pathname)) file = "facebook/post-new.html";
+    else if (/^\/\d+\/posts\/pfbidUNIT\w*$/.test(url.pathname)) file = "facebook/post-unit.html";
+    else if (/^\/\d+\/posts\/pfbidGONE\w*$/.test(url.pathname)) file = "facebook/gone.html";
     else if (/^\/\d+\/posts\//.test(url.pathname)) file = "facebook/post.html";
     else if (url.pathname === "/photo/") file = "facebook/photo.html";
     else if (url.pathname === "/profile.php" || /^\/\d+\/?$/.test(url.pathname)) file = "facebook/page.html";
   } else if (host === "www.instagram.com") {
     if (url.pathname === "/__state") file = "blank";
+    else if (/^\/p\/CMT[\w-]*\/?$/.test(url.pathname)) file = "comments/ig-post.html";
     else if (/^\/explore\/(tags\/[\w]+\/)?$/.test(url.pathname) || url.pathname === "/rivalbakery/") file = "trends/ig-grid.html";
     else if (/^\/(p|reel)\/TR[\w-]+\/?$/.test(url.pathname)) file = "trends/ig-post.html";
     // (R2) the own account's profile (and someone else's, logged in), its insights page and its own posts
@@ -87,6 +95,7 @@ async function fixture(route: Route) {
   }
   if (file.startsWith("trends/")) trendHits.push({ path: url.pathname, at: Date.now() });
   if (file.startsWith("insights/")) insightHits.push({ path: url.pathname, at: Date.now() });
+  if (file.startsWith("comments/")) commentHits.push({ path: url.pathname, at: Date.now() });
   // (R2) an own post: the trend post page (comments from other people that must never leave the page)
   if (file === "insights/own-post") file = "trends/ig-post.html";
   let body =
@@ -101,6 +110,7 @@ async function fixture(route: Route) {
     .replaceAll("{{STOP}}", scenario.trendStop ? `<div role="dialog"><h2>Help us confirm it's you</h2><p>We noticed unusual activity.</p></div>` : "")
     .replaceAll("{{OWN}}", url.pathname === "/beeown/" ? `<a href="/accounts/edit/" role="link">Edit profile</a> <a href="/accounts/insights/?timeframe=30&amp;utm=x" role="link">Professional dashboard</a>` : "")
     .replaceAll("{{HANDLE}}", scenario.igHandle)
+    .replaceAll("{{COMMENTS_CHANGED}}", JSON.stringify(scenario.commentsChanged))
     .replaceAll("{{CFG}}", JSON.stringify(cfg))
     .replaceAll("{{PHOTO_ONLY}}", JSON.stringify(scenario.fbPhotoOnly))
     .replaceAll("{{POSTS}}", JSON.stringify(fbPosts.map((p) => ({ id: p.id, text: p.text }))));
@@ -181,7 +191,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.22");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.23");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -192,7 +202,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.22", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.23", browser: "chrome" } });
   await popup.close();
 });
 
@@ -630,6 +640,127 @@ test("(R2) a checkpoint on an insights page stops reading on that platform at on
     scenario.trendStop = false;
     await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
   }
+});
+
+/* ---------- (R4) comments on our own posts (read only) and approved replies ---------- */
+
+const fbPostUrl = (id: string) => `https://www.facebook.com/${PAGE_ID}/posts/${id}`;
+const commentsJob = (key: string, platform: "facebook" | "instagram", urls: string[], extra: Record<string, unknown> = {}) => ({
+  jobId: jid(),
+  key,
+  body: { kind: "readComments" as const, platform, account: platform === "facebook" ? fbAccount : igAccount(), posts: urls.map((url, i) => ({ postId: `p${i}`, url })), maxPages: urls.length, pauseMs: { min: 2_000, max: 2_400 }, dailyPages: 30, ...extra },
+});
+const replyJob = (key: string, platform: "facebook" | "instagram", url: string, comment: { id: string; author: string; start: string }, reply: string, mode: "post" | "check" = "post") => ({
+  jobId: jid(),
+  key,
+  body: { kind: "postReply" as const, platform, account: platform === "facebook" ? fbAccount : igAccount(), url, comment, reply, mode },
+});
+const savedReplies = async (url: string, store: string) => {
+  const page = await context.newPage();
+  await page.goto(url);
+  const v = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "[]"), `${store}:${new URL(url).pathname}`);
+  await page.close();
+  return v as { to: string; text: string; trusted?: boolean }[];
+};
+
+test("(R4) Facebook: the comments on two own posts, read with a human pause; only id, name and words; the Page's own comment left out, an answered one marked", async () => {
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
+  const from = commentHits.length;
+  const job = commentsJob("c-fb-1", "facebook", [fbPostUrl("pfbidC1"), fbPostUrl("pfbidC2")]);
+  const data = result(await server.run(job)) as { pages: number; posts: { url: string; comments: Record<string, unknown>[] }[] };
+  const hits = commentHits.slice(from);
+  expect(hits.map((h) => h.path)).toEqual([`/${PAGE_ID}/posts/pfbidC1`, `/${PAGE_ID}/posts/pfbidC2`]);
+  expect(hits[1].at - hits[0].at).toBeGreaterThanOrEqual(450);
+  expect(data.pages).toBe(2);
+  expect(data.posts[0].url).toBe(fbPostUrl("pfbidC1"));
+  expect(data.posts[0].comments).toEqual([
+    { id: "1111", author: "Jane Commenter", text: "Do you deliver to the old town on Sundays?", replied: false },
+    { id: "2222", author: "Bob Buyer", text: "Looks delicious, saving this one", replied: true },
+    { id: "4444", author: "Promo Bot", text: "Earn 5000 a week from home, click my profile", replied: false },
+  ]);
+  // nothing else about the commenters (no profile links) and never the Page's own words
+  const sent = JSON.stringify(data);
+  for (const w of ["/u1111", "Thanks for all the love", "Thank you Bob", "almond loaf is back"]) expect(sent).not.toContain(w);
+  // both pages count in the shared reading budget
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => Object.values((r["cb.trendPages"] as { byDay: Record<string, Record<string, number>> }).byDay)[0].facebook))).toBe(2);
+});
+
+test("(R4) Instagram: comment rows of an own post; the caption and the account's own rows are not comments", async () => {
+  const data = result(await server.run(commentsJob("c-ig-1", "instagram", ["https://www.instagram.com/p/CMT1/"]))) as { pages: number; posts: { comments: Record<string, unknown>[] }[] };
+  expect(data.pages).toBe(1);
+  expect(data.posts[0].comments).toEqual([
+    { id: "17890001", author: "jane.c", text: "Is the almond loaf gluten free?", at: "2026-12-23T08:00:00.000Z", replied: false },
+    { id: "17890002", author: "bob_b", text: "Great colours on this one", at: "2026-12-23T07:00:00.000Z", replied: true },
+  ]);
+  expect(JSON.stringify(data)).not.toContain("Fresh almond loaf");
+});
+
+test("(R4) Facebook: an approved reply goes into THAT comment's reply box (trusted typing), is sent with Enter and seen; never twice", async () => {
+  const url = fbPostUrl("pfbidC3");
+  const comment = { id: "1111", author: "Jane Commenter", start: "Do you deliver to the old town" };
+  // check before anything: not there yet, nothing typed
+  expect(result(await server.run(replyJob("r-fb-0", "facebook", url, comment, "Yes, every Sunday morning!", "check")))).toEqual({ found: false });
+  const job = replyJob("reply:c1:p1", "facebook", url, comment, "Yes, every Sunday morning!");
+  expect(result(await server.run(job))).toEqual({ found: true });
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["comment_found", "reply_trusted", "reply_sent", "reply_seen"]));
+  expect(await savedReplies(url, "fbReplies")).toEqual([{ to: "1111", text: "Yes, every Sunday morning!", trusted: true }]);
+  // the same job key again: the stored answer, no page; the same comment under a new key: never typed again
+  const before = commentHits.length;
+  expect(result(await server.run(replyJob("reply:c1:p1", "facebook", url, comment, "Yes, every Sunday morning!")))).toEqual({ found: true, repeated: true });
+  expect(result(await server.run(replyJob("reply:c1:p2", "facebook", url, comment, "Yes, every Sunday morning!")))).toEqual({ found: true, repeated: true });
+  expect(commentHits.length).toBe(before);
+  // check mode sees it on the page
+  expect(result(await server.run(replyJob("reply:c1:c1", "facebook", url, comment, "Yes, every Sunday morning!", "check")))).toEqual({ found: true });
+  expect(await savedReplies(url, "fbReplies")).toHaveLength(1);
+});
+
+test("(R4) Instagram: Reply → “@handle ” in the comment box → the approved text → Post, then seen", async () => {
+  const url = "https://www.instagram.com/p/CMT2/";
+  const job = replyJob("reply:c2:p1", "instagram", url, { id: "17890001", author: "jane.c", start: "Is the almond loaf gluten free?" }, "Not yet, but we are working on one.");
+  expect(result(await server.run(job))).toEqual({ found: true });
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["comment_found", "reply_sent", "reply_seen"]));
+  expect(await savedReplies(url, "igReplies")).toEqual([{ to: "17890001", text: "@jane.c Not yet, but we are working on one." }]);
+});
+
+test("(R4) a changed comment layout stops with ui_changed before anything is typed; a deleted post says post_gone", async () => {
+  scenario.commentsChanged = true;
+  try {
+    const url = fbPostUrl("pfbidC4");
+    const e = error(await server.run(replyJob("reply:c3:p1", "facebook", url, { id: "1111", author: "Jane Commenter", start: "Do you deliver" }, "Yes!")));
+    expect(e).toMatchObject({ code: "ui_changed", stage: "before_submit" });
+    expect(await savedReplies(url, "fbReplies")).toEqual([]);
+  } finally {
+    scenario.commentsChanged = false;
+  }
+  expect(error(await server.run(replyJob("reply:c4:p1", "facebook", fbPostUrl("pfbidGONE1"), { id: "1111", author: "Jane Commenter", start: "Do you deliver" }, "Yes!")))).toMatchObject({ code: "post_gone", stage: "before_submit" });
+  // a read skips a deleted post (no comments) and goes on
+  const data = result(await server.run(commentsJob("c-fb-gone", "facebook", [fbPostUrl("pfbidGONE2")]))) as { posts: { comments: unknown[] }[] };
+  expect(data.posts[0].comments).toEqual([]);
+});
+
+test("(R4) a checkpoint on an own post page stops comment reading (and trend reads) on that platform until a later Resume; a reply job is never a read", async () => {
+  scenario.trendStop = true;
+  try {
+    const from = commentHits.length;
+    expect(error(await server.run(commentsJob("c-stop-1", "facebook", [fbPostUrl("pfbidC5"), fbPostUrl("pfbidC6")])))).toMatchObject({ code: "checkpoint", stage: "before_submit" });
+    expect(commentHits.slice(from).map((h) => h.path)).toEqual([`/${PAGE_ID}/posts/pfbidC5`]);
+    scenario.trendStop = false;
+    const before = trendHits.length;
+    expect(error(await server.run(trendJob("c-stop-2", "facebook", { kind: "competitor", value: "rivalpage" })))).toMatchObject({ code: "checkpoint" });
+    expect(trendHits.length).toBe(before);
+    expect(result(await server.run(commentsJob("c-stop-3", "facebook", [fbPostUrl("pfbidC5")], { resumedAt: new Date().toISOString() })))).toMatchObject({ pages: 1 });
+  } finally {
+    scenario.trendStop = false;
+    await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
+  }
+});
+
+test("(R3 follow-up) Facebook results on new-style post pages: the post's own buttons or feed unit, numbers only from that post; a deleted post is post_gone", async () => {
+  const read = (key: string, id: string) => server.run({ jobId: jid(), key, body: { kind: "readMetrics", platform: "facebook", account: fbAccount, postId: id, url: fbPostUrl(id) } });
+  expect(result(await read("m-new", "pfbidNEW1"))).toEqual({ likes: 12, comments: 3 });
+  expect(result(await read("m-unit", "pfbidUNIT1"))).toEqual({ likes: 45, comments: 6, shares: 2 });
+  const gone = error(await read("m-gone", "pfbidGONE3"));
+  expect(gone).toMatchObject({ code: "post_gone", stage: "before_submit" });
 });
 
 test("the daily cap per account and Pause stop posts before a page opens", async () => {

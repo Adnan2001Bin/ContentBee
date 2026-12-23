@@ -2,7 +2,7 @@
    photos and the short-lived public links. Storage itself lives in @contentbee/media; this is only the rows. */
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
-import { mediaAssets, mediaLinks, productMedia } from "../schema";
+import { mediaAssets, mediaLinks, postMedia, posts, productMedia } from "../schema";
 import type { ScopedTx } from "../scope";
 
 export type MediaRow = typeof mediaAssets.$inferSelect;
@@ -128,6 +128,18 @@ export async function productPhotos(s: ScopedTx, productIds: string[]): Promise<
     .orderBy(asc(productMedia.position));
   for (const r of rows) out.set(r.productId, [...(out.get(r.productId) ?? []), r.media]);
   return out;
+}
+
+/** (R4) Of these files, the ones no live post uses yet (the playbook makes a Reel from an unused own video). */
+export async function unused(s: ScopedTx, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const used = await s.tx
+    .select({ id: postMedia.mediaId })
+    .from(postMedia)
+    .innerJoin(posts, and(eq(posts.workspaceId, postMedia.workspaceId), eq(posts.id, postMedia.postId)))
+    .where(and(eq(postMedia.workspaceId, s.workspaceId), inArray(postMedia.mediaId, ids), isNull(posts.deletedAt)));
+  const set = new Set(used.map((r) => r.id));
+  return ids.filter((id) => !set.has(id));
 }
 
 /** Replaces a product's photos with these media ids, in this order. */

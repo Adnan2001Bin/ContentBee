@@ -51,7 +51,7 @@ export const METRIC_SOURCES = ["api", "browser"] as const;
 export const PUBLISH_ROUTES = ["api", "browser"] as const;
 /** (X1) How an account was linked: the official login, or picked from what the browser extension found. */
 export const ACCOUNT_LINKS = ["oauth", "browser"] as const;
-export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"] as const;
+export const BROWSER_JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights", "readComments", "postReply"] as const;
 /** (R1) The kinds of trend page the extension reads. */
 export const TREND_KINDS = ["hashtag", "explore", "competitor"] as const;
 export const BROWSER_JOB_STATES = ["pending", "sent", "done", "failed", "expired", "cancelled"] as const;
@@ -1558,6 +1558,8 @@ export const trendSettings = pgTable(
     insightsOn: boolean().notNull().default(false),
     /** (R3) The twice-weekly trend check (an extra post for approval when a strong trend fits). */
     checkOn: boolean().notNull().default(true),
+    /** (R4) The comment helper: read comments on the own recent posts and suggest replies (each reply needs a person). */
+    commentsOn: boolean().notNull().default(false),
     /** {competitors: [{platform, handle}], hashtags: string[]} */
     picks: jsonb().notNull().default({ competitors: [], hashtags: [] }),
     nextAt: tstz(),
@@ -1661,6 +1663,53 @@ export const trendChecks = pgTable(
     at: tstz().notNull(),
   },
   (t) => [uniqueIndex("trend_checks_ws_window_key").on(t.workspaceId, t.window), index("trend_checks_ws_at_idx").on(t.workspaceId, t.at.desc()), oneOf("trend_checks_outcome_check", t.outcome, ["running", "suggested", "none"]), workspacePolicy()],
+);
+
+/** (R4) A comment on one of the workspace's OWN posts, read in its browser, and what a person decided about it. Kept:
+ *  the comment's text (≤ 500), the commenter's display handle (≤ 60, the reply's context), the post's link; nothing else
+ *  about the commenter. Deleted after 30 days (COMMENT_DEFAULTS.keepDays). A reply goes out only after `approved`. */
+export const postComments = pgTable(
+  "post_comments",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** Our post (no foreign key: a deleted post keeps its comments until they are pruned). */
+    postId: uuid(),
+    platform: text().notNull(),
+    postUrl: text().notNull(),
+    /** rules/comments.ts commentKey: platform + post link + the comment's id (a re-read never makes it twice). */
+    key: text().notNull(),
+    externalId: text().notNull(),
+    author: text().notNull(),
+    text: text().notNull(),
+    commentedAt: tstz(),
+    readAt: tstz().notNull(),
+    status: text().notNull().default("new"),
+    /** CommentKind: spam, abuse, question, praise, other. */
+    kind: text(),
+    /** Why it waits for a person (spam, abuse, cant_answer). */
+    flag: text(),
+    suggestion: text(),
+    /** "ai" or "rules". */
+    by: text(),
+    /** The approved (maybe edited) reply. */
+    reply: text(),
+    decidedBy: uuid(),
+    decidedAt: tstz(),
+    /** The postReply browser job's key (`reply:<id>`, `:c<n>` for a check). */
+    jobKey: text(),
+    attempts: smallint().notNull().default(0),
+    repliedAt: tstz(),
+    error: text(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("post_comments_ws_key").on(t.workspaceId, t.key),
+    index("post_comments_ws_status_idx").on(t.workspaceId, t.status, t.readAt.desc()),
+    index("post_comments_read_idx").on(t.readAt),
+    oneOf("post_comments_status_check", t.status, ["new", "suggested", "flagged", "approved", "posting", "replied", "failed", "skipped"]),
+    workspacePolicy(),
+  ],
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */

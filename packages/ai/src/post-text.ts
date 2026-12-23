@@ -19,7 +19,9 @@ import type { PostStatus } from "@contentbee/shared/types";
 import { moneyOf, visualBacking, writeCaptions, type PostFacts } from "./agents/text";
 import { capScopeOf, fallbackFor, loadPostFacts, ownVideoFrames, PostTextError } from "./post-facts";
 export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
-import { CAPTION_PROMPT_VERSION } from "./prompts/caption";
+import { CAPTION_PLAYBOOK_PROMPT_VERSION, CAPTION_PROMPT_VERSION } from "./prompts/caption";
+import { mixHashtags, withChoice } from "@contentbee/shared/rules/playbook";
+import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import { chainMemo, codeItems, memoryMemo, reviewTexts, type ReviewMemo, type ReviewTarget } from "./agents/reviewer";
 import { autopilotCheck, autopilotInput, buildReview, dbReviewMemo, hardFailures, loadGate, postContent, recheckSchedule, reviewLoaded, ruleGate, storeGate, type GateLoad } from "./gate";
 import type { CallRef } from "./meter";
@@ -177,7 +179,7 @@ export async function writePost(
 ): Promise<WriteOutcome> {
   const loaded = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     if (!(await mayEdit(s, ref.memberId))) throw new PostTextError("You can't change posts any more. Ask the owner.");
-    return { ...(await loadPostFacts(s, postId)), gate: await loadGate(s, postId) };
+    return { ...(await loadPostFacts(s, postId, rt.clock.now())), gate: await loadGate(s, postId) };
   });
   if (!nextStatus(loaded.status, "save")) throw new PostTextError("This post is already out, so it can't be changed.");
   // (V1) the owner's own video: the writer sees its cover frame (context only, never facts)
@@ -217,7 +219,7 @@ export async function writePost(
     }
     const w = last!.w;
     review = last!.review;
-    ai = { runId: ref.runId, promptVersion: CAPTION_PROMPT_VERSION, model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
+    ai = { runId: ref.runId, promptVersion: facts.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION, model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
     fixes = w.fixes;
   } catch (e) {
     if (e instanceof AiError && e.kind === "invalid" && !e.retryable && /out of stock/.test(e.message)) throw new PostTextError(e.message);
@@ -229,6 +231,8 @@ export async function writePost(
   const via = o.via ?? "ai";
   const gate = await withWorkspace(rt.db, ref.workspaceId, async (s) => {
     await saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via, ahead: !!o.ahead && via !== "autopilot" });
+    // (R4) the playbook's hashtag mix and its reason go on the post's plan (what the Why? drawer shows)
+    if (facts.playbook) await savePlaybookTags(s, postId, facts, ai);
     // The stored review must be of what was saved: a person's words kept meanwhile (or the simple version) get code's
     // checks now, and the AI review again when they send it.
     const saved = await loadGate(s, postId);
@@ -353,4 +357,16 @@ export async function writePostSimple(db: Db, now: Date, ref: { workspaceId: str
   const ai = standIn(loaded.facts, { at: now.toISOString(), fallback: "off" });
   await withWorkspace(db, ref.workspaceId, (s) => saveCaptions(s, postId, ai, { memberId: ref.memberId, startVersion: loaded.version, via: "ai" }));
   return { postId, fallback: "off", fixes: [], model: "", provider: "stand-in" };
+}
+
+/** (R4) The hashtag mix of the version with the most slots, as a playbook choice with its reason and label. */
+async function savePlaybookTags(s: ScopedTx, postId: string, facts: PostFacts, ai: PostAi): Promise<void> {
+  const p = facts.playbook;
+  const row = await postsRepo.get(s, postId);
+  const plan = row?.plan as PostPlan | null;
+  if (!p || !plan?.playbook) return;
+  const tags = Object.values(ai.versions ?? {}).map((v) => v.hashtags).sort((a, b) => b.length - a.length)[0] ?? [];
+  if (!tags.length) return;
+  const mix = mixHashtags({ brand: facts.brandHashtags, candidates: tags, picks: p.picks, local: p.local, localWords: p.localWords, stats: new Map(p.stats), max: tags.length, lang: p.lang, signals: p.signals });
+  await postsRepo.setPlan(s, postId, { ...plan, playbook: withChoice(plan.playbook, mix.choice) });
 }

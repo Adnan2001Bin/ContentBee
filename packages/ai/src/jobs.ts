@@ -25,6 +25,7 @@ import { learnRun } from "./learn-run";
 import { LEARN_PROMPT_VERSION } from "./prompts/learning";
 import { TREND_CHECK_PROMPT_VERSION } from "./prompts/trend-check";
 import { trendCheckRun } from "./trend-check-run";
+import { COMMENT_REPLY_PROMPT_VERSION, suggestReplies } from "./comments-run";
 import type { CampaignInput } from "@contentbee/shared/rules/posts";
 import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
@@ -33,7 +34,7 @@ import { ImageError, makePostImage } from "./images";
 import { infoOf, makePostVideo, planVideo, saveProgress, saveWaiting, setRenderState, VideoError } from "./videos";
 import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render" | "learn.rebuild" | "trend.check";
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render" | "learn.rebuild" | "trend.check" | "comment.reply";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -213,6 +214,13 @@ const HANDLERS: Record<AiJobKind, Handler> = {
     const out = await trendCheckRun({ db: rt.db, clock: rt.clock, rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, window, { via: via ?? "schedule" });
     if (out.outcome === "suggested") await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
     return { output: out, provider: out.by === "ai" ? rt.provider.name : "stand-in", promptVersion: TREND_CHECK_PROMPT_VERSION };
+  },
+  // (R4) Suggested replies to new comments on the own posts (each waits for a person; nothing is posted by itself).
+  "comment.reply": async (rt, run, progress) => {
+    const { ids } = run.input as { ids: string[] };
+    await progress(10);
+    const out = await suggestReplies({ db: rt.db, clock: rt.clock, rt, notifier: rt.notifier, events: rt.events }, run.workspaceId, ids, run.id);
+    return { output: out, provider: out.by === "rules" ? "stand-in" : rt.provider.name, promptVersion: COMMENT_REPLY_PROMPT_VERSION };
   },
   // A5: a new campaign's proposal (nothing saved) or "Fill empty slots" of a saved one.
   "plan.campaign": async (rt, run, progress) => {

@@ -12,6 +12,7 @@ import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import * as F from "@contentbee/shared/fixtures";
 import type { ContentItem, TelegramButton, TelegramMessage, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
+import { pressComment, typedComment } from "./comments";
 
 const fmt = () => regionFmt(getDb().workspace.region, nowWall());
 const findPost = (id: string): ContentItem => {
@@ -114,6 +115,8 @@ export const telegramApi = {
       if (!m?.buttons?.[index]) throw new ApiError("That message has no such button.", "not_found");
       if (m.done) throw new ApiError("That was already answered.", "conflict");
       const b = m.buttons[index];
+      // (R4) a comment's Approve / Edit / Skip
+      if (pressComment(b.action, b.value)) return db.telegram.map(withState);
       const p = m.postId ? findPost(m.postId) : null;
       if (p) db.telegramActive = p.id;
       switch (b.action) {
@@ -205,6 +208,8 @@ export const telegramApi = {
       const q = text.trim();
       if (!q) throw new ApiError("Type a message first.", "invalid");
       say({ kind: "me", text: q });
+      // (R4) the chat was waiting for an edited comment reply
+      if (typedComment(q)) return db.telegram.map(withState);
       const pid = db.telegramActive ?? [...db.telegram].reverse().find((x) => x.kind === "preview")?.postId;
       const p = pid ? db.posts.find((x) => x.id === pid) : undefined;
       if (!p) { say({ kind: "bot", text: "Nothing is waiting for you right now. I'll message you when there is. 🎉" }); return db.telegram.map(withState); }

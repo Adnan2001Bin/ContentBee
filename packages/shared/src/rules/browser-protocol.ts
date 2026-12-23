@@ -2,8 +2,8 @@
    browser extension (Manifest V3) say to each other over the WebSocket. Pure, versioned, zod-checked on both ends.
 
    Safety rules that live here (both sides import them):
-   - Only six job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`, (R1) `readTrends` and (R2)
-     `readInsights`). The server never sends code, and the
+   - Only eight job kinds exist (`publish`, `readMetrics`, `listAccounts`, `ping`, (R1) `readTrends`, (R2)
+     `readInsights`, (R4) `readComments` and `postReply`). The server never sends code, and the
      only absolute URLs it may send are on the platforms' own sites (PLATFORM_HOSTS). Media comes as a token the
      extension turns into a URL on its own configured API origin.
    - The extension sends back only ids/URLs of posts, numbers, account names/ids/avatar URLs and an error code with a
@@ -162,13 +162,51 @@ export const ReadInsightsJob = z.strictObject({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   resumedAt: z.string().datetime().optional(),
 });
+/* (R4, owner decision 2026-12-22 "comment helper") Read-only: the newest comments on the workspace's OWN recent posts
+   (the posts it published itself, by their links), at the same human pace and inside the same reading budget and stops
+   as trend and insights reads. Only each comment's text (short) and the commenter's display handle (for the reply's
+   context) come back; never profile data, pictures, private messages, cookies or passwords. */
+/** The first extension version that knows `readComments` and `postReply` (older ones are never sent one). */
+export const COMMENTS_MIN_VERSION = "1.0.23";
+/** The extension's own ceilings for comment reads and replies. */
+export const COMMENTS_HARD = { postsPerJob: 3, commentsPerPost: 20, text: 500, author: 60, reply: 600, commentStart: 120 } as const;
+/** A comment's id: the platform's own (Facebook's `comment_id`) or one the extension makes from the comment itself. */
+const commentId = z.string().min(1).max(120).regex(/^[\w.:-]+$/);
+export const ReadCommentsJob = z.strictObject({
+  kind: z.literal("readComments"),
+  platform,
+  /** The workspace's own account on this platform (the posts are its own). */
+  account: BrowserAccountRef,
+  /** The own posts to look at, newest first (their links as stored when they were published). */
+  posts: z.array(z.strictObject({ postId: shortText(200), url: platformUrl })).min(1).max(COMMENTS_HARD.postsPerJob),
+  maxPages: z.number().int().min(1).max(COMMENTS_HARD.postsPerJob),
+  pauseMs: z.strictObject({ min: z.number().int().min(0).max(TREND_HARD.pauseMaxMs), max: z.number().int().min(0).max(TREND_HARD.pauseMaxMs) }),
+  dailyPages: z.number().int().min(1).max(TREND_HARD.dailyPages),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  resumedAt: z.string().datetime().optional(),
+});
+/* (R4) A write, ONLY after a person approved it: the approved reply typed into the reply box of ONE comment on the
+   workspace's own post (trusted typing limited to that reply box and its submit button), then checked on the page.
+   `check` mode only looks whether the reply is already there (before any second try); it never types. */
+export const PostReplyJob = z.strictObject({
+  kind: z.literal("postReply"),
+  platform,
+  account: BrowserAccountRef,
+  /** Our own post's link. */
+  url: platformUrl,
+  /** The comment to answer: its id, the commenter's handle and the start of its text (to find it again). */
+  comment: z.strictObject({ id: commentId, author: shortText(COMMENTS_HARD.author), start: shortText(COMMENTS_HARD.commentStart) }),
+  /** The approved reply: one line (a new line would send it early). */
+  reply: z.string().min(1).max(COMMENTS_HARD.reply).refine((t) => !/[\r\n]/.test(t), "one line"),
+  mode: z.enum(["post", "check"]),
+});
 export const ListAccountsJob = z.strictObject({ kind: z.literal("listAccounts"), platforms: z.array(platform).min(1).max(BROWSER_PLATFORMS.length) });
 export const PingJob = z.strictObject({ kind: z.literal("ping") });
 
-export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob, ReadTrendsJob, ReadInsightsJob]);
+export const JobBody = z.discriminatedUnion("kind", [PublishJob, ReadMetricsJob, ListAccountsJob, PingJob, ReadTrendsJob, ReadInsightsJob, ReadCommentsJob, PostReplyJob]);
 export type JobBody = z.infer<typeof JobBody>;
 export type JobKind = JobBody["kind"];
-export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"] as const satisfies readonly JobKind[];
+export const JOB_KINDS = ["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights", "readComments", "postReply"] as const satisfies readonly JobKind[];
 
 export const Job = z.strictObject({
   jobId: id,
@@ -289,10 +327,30 @@ export const InsightsData = z.strictObject({
 });
 export type InsightsData = z.infer<typeof InsightsData>;
 
+/** (R4) One comment on our own post: its id, the commenter's display handle and its text (short). `replied`: the
+ *  account itself already answered it on the page (never suggested again). Nothing else about the commenter. */
+export const CommentItem = z.strictObject({
+  id: commentId,
+  author: shortText(COMMENTS_HARD.author),
+  text: z.string().min(1).max(COMMENTS_HARD.text),
+  at: z.string().datetime().optional(),
+  replied: z.boolean().default(false),
+});
+export type CommentItem = z.infer<typeof CommentItem>;
+export const CommentsData = z.strictObject({
+  pages: z.number().int().min(0).max(COMMENTS_HARD.postsPerJob),
+  posts: z.array(z.strictObject({ url: platformUrl, comments: z.array(CommentItem).max(COMMENTS_HARD.commentsPerPost) })).max(COMMENTS_HARD.postsPerJob),
+});
+export type CommentsData = z.infer<typeof CommentsData>;
+/** (R4) A reply's answer: `found` = the reply is on the page under the comment (typed now, found by `check`, or this
+ *  key was done already: `repeated`). */
+export const ReplyData = z.strictObject({ found: z.boolean(), repeated: z.boolean().optional() });
+export type ReplyData = z.infer<typeof ReplyData>;
+
 export type PublishData = z.infer<typeof PublishData>;
 export type MetricsData = z.infer<typeof MetricsData>;
 export type AccountsData = z.infer<typeof AccountsData>;
-export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData, readTrends: TrendsData, readInsights: InsightsData } as const;
+export const RESULT_SCHEMA = { publish: PublishData, readMetrics: MetricsData, listAccounts: AccountsData, ping: PingData, readTrends: TrendsData, readInsights: InsightsData, readComments: CommentsData, postReply: ReplyData } as const;
 
 /** The error codes a job can end with. `ui_changed` = the page wasn't what the driver knows: it stopped. */
 export const ERROR_CODES = [
@@ -310,6 +368,8 @@ export const ERROR_CODES = [
   /** (R1) A checkpoint, warning, "try again later", login wall or block on a trend read: trend reading stops for this
    *  platform until the owner resumes it. */
   "checkpoint",
+  /** (R4 / the R3 live test) The post's page says it isn't there any more (deleted or hidden): nothing to read. */
+  "post_gone",
   "daily_cap",
   "paused",
   "busy",

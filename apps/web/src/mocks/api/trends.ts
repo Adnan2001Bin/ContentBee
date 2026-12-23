@@ -11,6 +11,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { AudienceInsight, Insight, PlatformSignal } from "@contentbee/shared/types";
 import { audienceGrid, audienceInsights, blendGrids, INSIGHTS_DEFAULTS, insightsPlatforms, insightsStopNoticeText, onlineText } from "@contentbee/shared/rules/insights";
 import { regionFmt } from "@contentbee/shared/rules/region";
+import { commentsPlatforms } from "@contentbee/shared/rules/comments";
 import { addDays } from "@contentbee/shared/rules/region";
 import { addAudit, addNotification, getDb, me, nextId, nowWall } from "../state";
 import { duplicatesPlan, ruleTrendIdea, TREND_CHECK_WHY, trendCandidates, trendCheckDecision, trendCheckTexts, trendCheckViewOf, trendPlanOf, trendSlot, trendWhy, trendWindow, type TrendCheckSkip, type TrendCheckView } from "@contentbee/shared/rules/trend-check";
@@ -38,6 +39,8 @@ export type MockTrends = {
   checks?: MockCheck[];
   /** (R3) The scenario panel's "new window" count (the demo clock stands still). */
   checkRound?: number;
+  /** (R4) The comment helper's switch (default off). */
+  commentsOn?: boolean;
 };
 
 /** (R3) One check of the demo's trend check. */
@@ -78,7 +81,19 @@ function view(): TrendStatus {
     recent: t.recent.slice(0, 8),
     insights: insightsView(t),
     check: mockCheckView(),
+    comments: commentsView(t),
   };
+}
+
+/** (R4) The comment helper's line in Settings: on/off, what it waits for, how many comments wait for a person. */
+function commentsView(t: MockTrends): TrendStatus["comments"] {
+  const db = getDb() as ReturnType<typeof getDb> & { comments?: { list: { status: string }[] } };
+  const open = (db.comments?.list ?? []).filter((c) => ["suggested", "flagged", "failed"].includes(c.status)).length;
+  const can = new Set<string>(commentsPlatforms());
+  const accounts = db.accounts.filter((a) => can.has(a.platform));
+  const posts = db.posts.filter((p) => p.status === "published" && p.platforms.some((x) => can.has(x)));
+  const wait: TrendStatus["comments"]["wait"] = !t.commentsOn ? "off" : !accounts.length ? "no_account" : !posts.length ? "no_posts" : accounts.every((a) => t.stops[a.platform]) ? "stopped" : !browserPaired() ? "offline" : "gap";
+  return { on: !!t.commentsOn, wait, open };
 }
 
 /** (R2) The demo's own accounts that can be read (connected, on a platform that reads insights). */
@@ -109,7 +124,7 @@ function nowWallPlus(wall: string, ms: number): string {
 
 export const trendsApi = {
   get: () => read("page", view, view),
-  save: (input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }) =>
+  save: (input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean; commentsOn?: boolean }) =>
     write(() => {
       const t = state();
       const on = input.on ?? t.on;
@@ -121,6 +136,10 @@ export const trendsApi = {
       if (input.insightsOn !== undefined && input.insightsOn !== !!t.insightsOn) {
         t.insightsOn = input.insightsOn;
         addAudit(me().name, "web", input.insightsOn ? `Turned on reading your insights (${insightsPlatforms().map(pname).join(", ")})` : "Turned off reading your insights");
+      }
+      if (input.commentsOn !== undefined && input.commentsOn !== !!t.commentsOn) {
+        t.commentsOn = input.commentsOn;
+        addAudit(me().name, "web", input.commentsOn ? `Turned on the comment helper (${commentsPlatforms().map(pname).join(", ")})` : "Turned off the comment helper");
       }
       if (input.checkOn !== undefined && input.checkOn !== (t.checkOn ?? true)) {
         t.checkOn = input.checkOn;

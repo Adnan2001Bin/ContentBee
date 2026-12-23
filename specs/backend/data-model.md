@@ -179,3 +179,8 @@ At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are
 - `trend_settings.check_on` (default true): the twice-weekly trend check.
 - `trend_checks` (RLS, forced): workspace, `window` (the window's local start date, or its wall time with `TREND_CHECK_FAST`), outcome (`running` | `suggested` | `none`), skip, text, by (`ai` | `rules`), trend (jsonb: the chosen candidate), candidates (jsonb, up to 3), post id, run id, at. Unique (workspace, window): one check, and at most one extra post, per window.
 - `posts.plan.trend` (jsonb, no migration): the extra post's trend (key `<platform>:<format>`, title, platform, format, strength, window, evidence lines).
+
+## R4 · Comments (migration 0026, 2026-12-23)
+- `trend_settings.comments_on` (default false): the comment helper.
+- `post_comments` (RLS, forced): workspace, post id (no foreign key), platform, post url, key (unique per workspace: platform + post link + comment id), external id, author (display handle only), text (≤ 500), commented at, read at, status (`new` | `suggested` | `flagged` | `approved` | `posting` | `replied` | `failed` | `skipped`), kind, flag, suggestion, by, reply (the approved text), decided by/at, job key, attempts, replied at, error. Pruned after 30 days (by the read and the worker's hourly maintenance). Nothing else about the commenter.
+- `posts.plan.playbook` (jsonb, no migration): the reach playbook's choices with their reasons and labels.

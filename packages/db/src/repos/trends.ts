@@ -13,16 +13,17 @@ export type SettingsRow = typeof trendSettings.$inferSelect;
 export type SignalRow = typeof trendSignals.$inferSelect;
 export type Picks = { competitors: { platform: string; handle: string }[]; hashtags: string[] };
 export type Stop = { code: string; at: string; message: string };
-export type Settings = { on: boolean; insightsOn: boolean; /** (R3) The twice-weekly trend check. */ checkOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
+export type Settings = { on: boolean; insightsOn: boolean; /** (R3) The twice-weekly trend check. */ checkOn: boolean; /** (R4) The comment helper. */ commentsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
 
-const EMPTY: Settings = { on: false, insightsOn: false, checkOn: true, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
-/** (R2) The browser jobs that read pages at a human pace (they share the budget, the gap and one-at-a-time). */
-export const READ_KINDS = ["readTrends", "readInsights"] as const;
+const EMPTY: Settings = { on: false, insightsOn: false, checkOn: true, commentsOn: false, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
+/** (R2) The browser jobs that read pages at a human pace (they share the budget, the gap and one-at-a-time).
+ *  (R4) Comment reads too. */
+export const READ_KINDS = ["readTrends", "readInsights", "readComments"] as const;
 
 function toSettings(r: SettingsRow | undefined): Settings {
   if (!r) return { ...EMPTY, picks: { competitors: [], hashtags: [] }, stops: {}, resumed: {} };
   const p = (r.picks ?? {}) as Partial<Picks>;
-  return { on: r.on, insightsOn: r.insightsOn, checkOn: r.checkOn, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
+  return { on: r.on, insightsOn: r.insightsOn, checkOn: r.checkOn, commentsOn: r.commentsOn, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
 }
 
 export async function settings(s: ScopedTx): Promise<Settings> {
@@ -31,7 +32,7 @@ export async function settings(s: ScopedTx): Promise<Settings> {
 }
 
 /** Saves part of the settings (a row is made the first time). */
-export async function save(s: ScopedTx, patch: Partial<{ on: boolean; insightsOn: boolean; checkOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
+export async function save(s: ScopedTx, patch: Partial<{ on: boolean; insightsOn: boolean; checkOn: boolean; commentsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
   const [r] = await s.tx
     .insert(trendSettings)
     .values({ workspaceId: s.workspaceId, ...patch })
@@ -161,7 +162,7 @@ export async function pendingReads(s: ScopedTx, now: Date): Promise<{ on: boolea
 
 /* ---------- system side ---------- */
 
-/** Active workspaces with trend reading or (R2) insights reading on and at least one paired browser (ids only; the
+/** Active workspaces with trend reading, (R2) insights reading or (R4) the comment helper on and at least one paired browser (ids only; the
  *  planning runs inside each). */
 export function readingWorkspaces(s: SystemTx, limit = 500): Promise<{ workspaceId: string }[]> {
   return s.tx
@@ -170,7 +171,7 @@ export function readingWorkspaces(s: SystemTx, limit = 500): Promise<{ workspace
     .innerJoin(workspaces, eq(workspaces.id, trendSettings.workspaceId))
     .where(
       and(
-        or(eq(trendSettings.on, true), eq(trendSettings.insightsOn, true)),
+        or(eq(trendSettings.on, true), eq(trendSettings.insightsOn, true), eq(trendSettings.commentsOn, true)),
         eq(workspaces.status, "active"),
         sql`exists (select 1 from ${browserDeviceLinks} l where l.workspace_id = ${trendSettings.workspaceId} and l.revoked_at is null)`,
       ),

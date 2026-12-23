@@ -21,6 +21,11 @@ public results of those posts. This page says what it reads, what it sends, and 
   same background window, it opens your own Page's or account's insights pages (Meta Business Suite insights, the
   Instagram professional dashboard), your own profile and a few of your own posts, and reads only the totals they show
   about your own account. On Instagram it first checks that the profile is the account logged in to this browser.
+- Only if you turn on the comment helper in ContentBee (version 1.0.23 and later): every few hours, slowly and in the
+  same background window, it opens a few of your own recent posts and reads their new comments: each comment's text
+  and the commenter's display name only. When you approve a reply in ContentBee (never by itself), it opens that post,
+  types exactly the reply you approved into that one comment's reply box, presses its reply button and checks that
+  the reply shows.
 
 ## What it sends to ContentBee
 Only:
@@ -32,17 +37,21 @@ Only:
 - for insights reading: your own account's totals (reach, engaged accounts, followers and their change, profile visits,
   the period), when your followers are online as a 0–100 score per hour (with your browser's time zone), the share
   of each content type, and your own top posts' links, formats and numbers. Never anything about one follower;
+- for the comment helper: on your own recent posts, each comment's id, text (at most 500 characters), the commenter's
+  display name and when it was written, and whether your account already answered it; after an approved reply, only
+  whether the reply now shows;
 - an error code and a short message when something stops it (for example "not logged in");
 - the extension's version and the browser's name (Chrome, Brave…), and a name you give this browser.
 
 ## What it never does
 - It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
-- It never sends screenshots, page contents, messages, comments' text, friends' or followers' details, nor who liked or
-  commented on any post (also when reading trends or your insights; the insights pages' lists of top followers,
-  cities or comments are never read).
+- It never sends screenshots, page contents, private messages, friends' or followers' details, nor who liked any post,
+  and other people's comments only as above (the text and display name of comments on your own posts, with the comment
+  helper on; never when reading trends or your insights; the insights pages' lists of top followers, cities or
+  comments are never read). It never replies, likes, hides or deletes anything by itself.
 - It uses the browser's debugger permission only to keep its own posting tab working while that window is behind your
   other windows (the page acts focused and isn't put to sleep) and to type your approved caption into the caption box
-  the way a keyboard does. It attaches only to the tab it opened for the job,
+  (and an approved comment reply into that comment's reply box) the way a keyboard does. It attaches only to the tab it opened for the job,
   never reads cookies, storage, network traffic or page content through it, and detaches when the job ends. While it
   is attached, Chrome shows "ContentBee started debugging this browser". That's normal.
 - It asks for the browser's background permission only so posts can go out while no browser window is open (the

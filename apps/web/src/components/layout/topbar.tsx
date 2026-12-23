@@ -1,7 +1,7 @@
 "use client";
 import {
   Bell, Check, ChevronDown, CircleCheck, CircleX, Clock, Globe, MapPin, Menu, Moon, Pause, Play, Plus, Search, Send, Settings2, Sparkles, Sun,
-  TriangleExclamationPoint, Workflow,
+  TriangleExclamationPoint, Workflow, MessageCircle, TrendingDown,
 } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
@@ -158,6 +158,8 @@ const N_META: Record<Notification["kind"], { icon: React.ReactNode; tone: string
   published: { icon: <CircleCheck />, tone: "bg-ok-tint text-ok-ink" },
   posts_planned: { icon: <Sparkles />, tone: "bg-ai-tint text-ai-ink" },
   trends_stopped: { icon: <TriangleExclamationPoint />, tone: "bg-warn-tint text-warn-ink" },
+  comment_new: { icon: <MessageCircle />, tone: "bg-brand-tint-2 text-brand-text" },
+  rhythm_drop: { icon: <TrendingDown />, tone: "bg-warn-tint text-warn-ink" },
 };
 
 function NotificationsButton() {

@@ -9,6 +9,9 @@ import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/sh
 import { formatCaptionDate } from "@contentbee/shared/rules/format";
 
 export const CAPTION_PROMPT_VERSION = "caption-7";
+/** (R4) The same prompt with the reach playbook's hook rule: used only for posts the playbook planned (the recorded
+ *  runs of other posts keep caption-7, byte for byte). */
+export const CAPTION_PLAYBOOK_PROMPT_VERSION = "caption-8";
 
 /** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
 export const SOFT_MAX = 600;
@@ -137,6 +140,8 @@ export type CaptionPostInput = {
   lessons?: string[];
   /** (A9) This post is the week's hook-style experiment: what to try in every option's hook. */
   experiment?: string | null;
+  /** (R4) The reach playbook's first-line rule (caption-8 only). */
+  hook?: string | null;
 };
 
 /** What the post is about, from its title and campaign step ("Thank you", "Weekend offer: Linen Shirt", a teaser). */
@@ -184,6 +189,8 @@ export function captionInput(p: CaptionPostInput): string {
     // (A9) only when there are any: the recorded runs without lessons keep their exact input
     ...(p.lessons?.length ? ["Lessons from this business's own edits and rejections (follow them unless a rule above says otherwise):", ...p.lessons.slice(0, 8).map((l) => `- ${l}`)] : []),
     ...(p.experiment ? [`This post is this week's small experiment: ${p.experiment} Do it in every option's hook; keep every rule above.`] : []),
+    // (R4) only on posts the reach playbook planned (caption-8)
+    ...(p.hook ? [p.hook] : []),
   ]
     .filter(Boolean)
     .join("\n");

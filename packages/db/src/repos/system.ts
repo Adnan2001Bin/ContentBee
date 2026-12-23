@@ -2,8 +2,9 @@
    facts; the caller then works inside withWorkspace(). Keep this list short and reviewed: nothing here may return
    another workspace's content. */
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { aiRuns, brainSignals, campaigns, insights, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
+import { aiRuns, brainSignals, postComments, campaigns, insights, platformDataRequests, researchReports, mediaAssets, mediaLinks, members, plans, posts, postVersions, publishJobs, socialAccounts, telegramLinkCodes, telegramLinks, telegramMessages, telegramUpdates, workspacePlatformModes, workspaces } from "../schema";
 import type { SystemTx } from "../scope";
+import { COMMENT_DEFAULTS } from "@contentbee/shared/rules/comments";
 
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
 
@@ -368,6 +369,24 @@ export async function telegramRepliedPost(s: SystemTx, chatId: number, tgMessage
     .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.tgMessageId, tgMessageId), eq(telegramMessages.direction, "out"), sql`${aboutPost} is not null`))
     .limit(1);
   return row?.postId ? { workspaceId: row.workspaceId, postId: row.postId } : null;
+}
+
+/** (R4) The comment a bot message asks a reply for ("write the reply"), when a person replied to it in this chat. */
+export async function telegramRepliedComment(s: SystemTx, chatId: number, tgMessageId: number): Promise<{ workspaceId: string; commentId: string } | null> {
+  const [row] = await s.tx
+    .select({ workspaceId: telegramMessages.workspaceId, commentId: sql<string | null>`${telegramMessages.undo}->>'comment'` })
+    .from(telegramMessages)
+    .where(and(eq(telegramMessages.chatId, chatId), eq(telegramMessages.tgMessageId, tgMessageId), eq(telegramMessages.direction, "out"), sql`${telegramMessages.undo} ? 'comment'`))
+    .limit(1);
+  return row?.commentId && /^[0-9a-f-]{36}$/i.test(row.commentId) ? { workspaceId: row.workspaceId, commentId: row.commentId } : null;
+}
+
+/** (R4) Comments (and their suggestions) older than the keep time, in every workspace (the worker's hourly
+ *  maintenance; a read prunes its own workspace too, but a workspace that stopped reading still forgets them). */
+export async function pruneComments(s: SystemTx, now: Date): Promise<number> {
+  const before = new Date(now.getTime() - COMMENT_DEFAULTS.keepDays * 864e5);
+  const rows = await s.tx.delete(postComments).where(lt(postComments.readAt, before)).returning({ id: postComments.id });
+  return rows.length;
 }
 
 /** Webhook idempotency: true the first time an update id is seen. */

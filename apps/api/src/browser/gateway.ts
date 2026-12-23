@@ -1,4 +1,5 @@
-/* (X1) The browser route's socket gateway: the ContentBee extensions connect here (WSS in production), say hello with
+/* (R4: also comment reads and approved replies, from 1.0.23.)
+   (X1) The browser route's socket gateway: the ContentBee extensions connect here (WSS in production), say hello with
    their device token, and get browser jobs one at a time. Postgres holds every job (browser_jobs); this gateway only
    hands pending ones to an online browser that may take them and writes back the answers. A job is woken at once by
    the worker (Redis pub/sub `cb:browser:wake`) or a call in this process, and a 1-second loop catches anything missed.
@@ -12,10 +13,10 @@ import type { WebSocket } from "ws";
 import type { Redis } from "ioredis";
 import type { BrowserRouteConfig } from "@contentbee/config";
 import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@contentbee/db";
-import { BROWSER_TIMEOUT_MS, browserHousekeeping, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
+import { BROWSER_TIMEOUT_MS, browserHousekeeping, commentsHousekeeping, dispatchReplies, replyAnswer, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { CLOSE, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, COMMENTS_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
 import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -50,6 +51,8 @@ export type GatewayDeps = {
   /** A Redis connection for the wake channel (a subscribed connection can do nothing else: pass a dedicated one). */
   sub?: Redis | null;
   dispatchMs?: number;
+  /** (R4) New comments on the own posts were stored: their suggested replies are made (the AI job, or code's rules). */
+  onComments?: (workspaceId: string, ids: string[]) => Promise<unknown>;
 };
 
 const name = (p: string | null) => (p && registry.has(p) ? registry.manifest(p as PlatformId).name : (p ?? ""));
@@ -191,6 +194,8 @@ export class BrowserGateway {
     if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS) await this.scan(device.id, workspaces[0].workspaceId).catch(() => {});
     // Posts waiting for a browser go now.
     for (const w of workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
+    // (R4) approved replies that waited for a browser that knows them
+    if (versionAtLeast(m.ext.version, COMMENTS_MIN_VERSION)) for (const w of workspaces) await dispatchReplies(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: replies not queued"));
     // (R1 catch-up) trend reads missed while no browser was online: the planner may start the next one now (still paced)
     if (versionAtLeast(m.ext.version, TRENDS_MIN_VERSION)) await trendTick(this.d.engine, workspaces.map((w) => w.workspaceId)).catch((err) => this.d.log.warn({ err }, "browser gateway: trend planner failed"));
     void this.dispatch();
@@ -295,7 +300,13 @@ export class BrowserGateway {
     }
     // (R1) a trend read's answer: signals stored, or a stop with its notice
     // (R2) and the own insights' answer: a snapshot, or the same stop
-    if (saved?.kind === "readTrends" || saved?.kind === "readInsights") await trendAnswer(this.d.engine, saved).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: trend answer failed"));
+    // (R4) comments on the own posts: stored, then their suggestions (never a reply by itself)
+    if (saved?.kind === "readTrends" || saved?.kind === "readInsights" || saved?.kind === "readComments") {
+      const r = await trendAnswer(this.d.engine, saved).catch((err) => (this.d.log.error({ err, jobId: saved?.id }, "browser gateway: trend answer failed"), null));
+      if (r?.comments?.length && this.d.onComments) await this.d.onComments(saved.workspaceId, r.comments).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: comment suggestions failed"));
+    }
+    // (R4) an approved reply's answer: replied, a check before any second try, or failed
+    if (saved?.kind === "postReply") await replyAnswer(this.d.engine, saved).catch((err) => this.d.log.error({ err, jobId: saved?.id }, "browser gateway: reply answer failed"));
     if (saved)
       await withWorkspace(this.d.db, job.workspaceId, (s) =>
         auditRepo.append(s, { actorMemberId: null, actorLabel: `Browser: ${conn.name}`, via: "system", action: `browser.${job.kind}`, targetType: "browser_job", targetId: job.id, detail: { what: line } }),
@@ -311,7 +322,7 @@ export class BrowserGateway {
     if (conn.socket.readyState !== conn.socket.OPEN) return; // its close handler releases what it held
     if (conn.busy && now.getTime() < conn.busyUntil) {
       // (R1) publishing has priority: a post waiting for this browser stops a trend read it is busy with
-      if ((conn.busyKind === "readTrends" || conn.busyKind === "readInsights") && !conn.cancelAsked) {
+      if ((conn.busyKind === "readTrends" || conn.busyKind === "readInsights" || conn.busyKind === "readComments") && !conn.cancelAsked) {
         const ids = conn.workspaces.map((w) => w.workspaceId);
         const waiting = await withSystem(this.d.db, (s) => browserRepo.pendingFor(s, ids, conn.deviceId, now));
         if (waiting.some((j) => j.kind === "publish")) {
@@ -334,7 +345,8 @@ export class BrowserGateway {
     const always = (kind: string) => kind === "listAccounts" || kind === "ping";
     // (R1) trend reads only to extensions that know them
     // (R2) insights reads only to 1.0.21+
-    const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : true);
+    // (R4) comment reads and approved replies only to 1.0.23+
+    const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : kind === "readComments" || kind === "postReply" ? versionAtLeast(conn.ext, COMMENTS_MIN_VERSION) : true);
     // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
     const next = pending.find((j) => knows(j.kind) && (always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId))));
     if (!next) return;
@@ -358,7 +370,11 @@ export class BrowserGateway {
     try {
       do {
         this.again = false;
-        if (++this.ticks % 30 === 0) await browserHousekeeping(this.d.engine).catch(() => null);
+        if (++this.ticks % 30 === 0) {
+          // (R4) replies first: an expired or unanswered reply tells its comment before the generic expiry
+          await commentsHousekeeping(this.d.engine).catch(() => null);
+          await browserHousekeeping(this.d.engine).catch(() => null);
+        }
         const refresh = this.ticks % 30 === 0;
         const now = this.now();
         for (const conn of [...this.conns.values()]) {
@@ -399,6 +415,18 @@ function describe(job: browserRepo.JobRow, data: unknown, device: string, on: st
       // (R2) never the numbers, only which account and which pages
       const d = data as { pages: number; sources: string[] };
       return `Browser “${device}” read the insights of your ${on} account (${d.pages} ${d.pages === 1 ? "page" : "pages"}${d.sources.length ? `: ${d.sources.join(", ")}` : ""})`;
+    }
+    case "readComments": {
+      // (R4) never the comments, only how many and where
+      const d = data as { pages: number; posts: { comments: unknown[] }[] };
+      const n = d.posts.reduce((a, p) => a + p.comments.length, 0);
+      return `Browser “${device}” read the comments of ${d.pages} of your ${on} ${d.pages === 1 ? "post" : "posts"} (${n} ${n === 1 ? "comment" : "comments"})`;
+    }
+    case "postReply": {
+      const d = data as { found: boolean; repeated?: boolean };
+      const check = (job.body as { mode?: string }).mode === "check";
+      if (check) return d.found ? `Browser “${device}” found the approved reply on ${on}` : `Browser “${device}” looked on ${on}: the reply isn't there`;
+      return d.repeated ? `Browser “${device}” had already posted the approved reply on ${on}` : `Browser “${device}” posted the approved reply on ${on}`;
     }
     case "listAccounts": {
       const d = data as { accounts: unknown[] };

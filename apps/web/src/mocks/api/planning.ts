@@ -1,6 +1,7 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
 import { avoidHours, pickExperiment, weekNumber } from "@contentbee/shared/rules/learning";
+import { applyPlaybook } from "@contentbee/shared/rules/playbook";
 import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { regionFmt } from "@contentbee/shared/rules/region";
 import { hourText } from "./analytics";
@@ -156,7 +157,23 @@ export const postPlanApi = {
       // (A9) one post of the week is a small experiment, labelled as one
       const exp = pickExperiment(specs, { week: weekNumber(first), grid: bestGrid(), avoid, fmt: { hour: hourText }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)) });
       if (exp && exp.post.at > nowWall()) specs[exp.index] = exp.post;
-      const made = specs.map(ideaPost);
+      // (R4) the reach playbook: formats by evidence (the demo's insights and platform signals), a carousel for saves
+      // where a product has 3+ photos, and every post's choices with their reasons and labels
+      const insights = db.analytics.insights.filter((i) => !i.undone && i.key).map((i) => ({ key: i.key!, label: i.label, title: i.title, evidence: i.evidence }));
+      const audienceHours = Object.fromEntries(insights.filter((i) => i.key.startsWith("audience:hours:")).map((i) => [i.key.split(":")[2], { title: i.title, evidence: i.evidence }]));
+      const played = applyPlaybook(specs, {
+        insights,
+        signals: (db.research.signals ?? []).map((g) => ({ platform: g.platform, title: g.title, posts: g.posts, formats: g.formats, readAt: g.readAt })),
+        ownVideos: 0,
+        platforms: enabledIds(),
+        accepts: (ps, f) => (ps.length ? ps : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)),
+        photos: Object.fromEntries(db.products.map((p) => [p.id, (p.images ?? []).length])),
+        audienceHours,
+        timeNote: null,
+        fmt: { hour: hourText },
+        lang: db.workspace.languages.default,
+      });
+      const made = played.posts.map(ideaPost);
       db.posts.push(...made);
       // (A9 follow-up) the week's date as the workspace writes dates, never ISO
       const week = regionFmt(db.workspace.region, nowWall()).date(first, { day: "numeric", month: "long" });

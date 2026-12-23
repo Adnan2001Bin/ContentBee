@@ -32,6 +32,8 @@ export type PortOut =
   | { t: "chunk"; m: number; c: number }
   /** Type this text into the focused box with the browser's own (trusted) input, in debugger mode. */
   | { t: "type"; id: number; text: string }
+  /** (R4) Press Enter once in the focused box with the browser's own key event, in debugger mode (answered by "typed"). */
+  | { t: "enter"; id: number }
   /** Click at this point of the job tab's viewport (CSS pixels) with the browser's own mouse, in debugger mode. */
   | { t: "click"; id: number; x: number; y: number }
   | { t: "step"; result: StepResult }

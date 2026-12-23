@@ -39,7 +39,8 @@ outside localhost: production extension builds refuse http and localhost origins
   `error {jobId, code, message ≤ 300, stage before_submit|after_submit}`, `rotated`. Strict objects: unknown fields fail.
 - Server → client: `welcome {deviceId, workspaces, heartbeatMs, dailyCap, paused}`, `update_required {min}` (+ close
   4426; minimum `EXTENSION_MIN_VERSION`), `rotate`, `job`, `cancel`, `pong`, `revoked` (close 4401).
-- Jobs: only `publish` (mode `post` | `check`), `readMetrics`, `listAccounts`, `ping`. Media are tokens for
+- Jobs: only `publish` (mode `post` | `check`), `readMetrics`, `listAccounts`, `ping` (and, from R1–R4, the read-only
+  `readTrends`, `readInsights`, `readComments` and the approved-only `postReply` (mode `post` | `check`), §9–§11). Media are tokens for
   `GET /v1/extension/media/:token` (device Bearer + a short-lived signed media link of a workspace the device serves);
   metric URLs must be on the plug-in's own hosts. Answers are checked against the kind's schema before they are stored.
 - Heartbeat every 20 s keeps the MV3 service worker alive (Chrome ≥ 116); online = connected and seen within 60 s.
@@ -215,6 +216,12 @@ Metrics read the post's own page (unchanged; a new-Pages-experience Page shows i
 post's own buttons (`aria-label` "React with Like to …" / "Comment on … post") show the post is there, and the numbers
 are read around them. Live reads (Facebook 24h and 2d, Instagram) finished with zeros saved (`{}`, source browser) for
 a post without reactions; reading non-zero numbers live is still unverified (fixtures only).
+R4 (`facebook.metrics@3`, extension 1.0.23, after a live `ui_changed` on 2026-12-23): the numbers are read only inside
+the post itself — its `[role=article]` that isn't a comment, a feed unit `[aria-posinset]`, or on a `/photo/?fbid=` page
+the main/dialog that holds the post's own action buttons ("Like", "Leave a comment", "Comment", "Write a comment…") —
+never from comments, captions or the page around it (leaf `aria-label`s first, then the root's text); a post the page
+says is gone ("This content isn't available …") fails `post_gone`; nothing found fails `ui_changed` (never a guess).
+Fixtures `facebook/post-new.html`, `post-unit.html`, `gone.html`.
 Instagram keeps instagram.com (`instagram.publish@2`, live 2026-12-21): "New post" (`svg[aria-label="New post"]`)
 opens a small menu of links "Post" / "Live video" / "Ad"; the driver clicks the "Post" link that appeared (once, again
 after 4 s), then uses the "Create new post" dialog's `form > input[type=file][multiple]`; the steps after the upload
@@ -319,3 +326,44 @@ Read only, in the customer's own logged-in browser, at trend reading's human pac
 4. Watch the background window: Business Suite Results → Audience → the Page; Instagram profile → insights page → own posts. Nothing clicked or typed, no focus taken.
 5. Settings shows each account's last and next read; Analytics shows "Your audience · From your browser" (online hours, followers, reach, top posts, read date) and "What the AI learned" an ESTIMATED "Your … followers are online most around …"; the Best time grid changes; the audit log has "read the insights of your … account".
 6. If a page shows a check: red stop in Settings, a bell notice and Telegram "🛑 Reading your insights stopped on …"; trend reading on that platform is stopped too until Resume.
+
+## 11. R4 · Comment helper (built 2026-12-23; browser test pending)
+Owner decision 2026-12-22 (Research 2): reads extend to **comments on the workspace's own posts**; the only new write
+is a **reply a person approved**. Needs extension **1.0.23** (`COMMENTS_MIN_VERSION`); an older extension gets neither
+job. Own switch: Settings → Trend reading → "Comment helper" (`trend_settings.comments_on`, default off, managers,
+audited `comments.on/off`). Which platforms: those whose manifest has `browser.comments: true` (Facebook, Instagram).
+
+- **Read job**: `readComments { platform, account, posts: [{postId, url}] (≤ 3, newest first), maxPages, pauseMs, dailyPages, day?, resumedAt? }`:
+  the workspace's own posts on that platform published in the last 7 days (their stored links), each platform about
+  every 4 hours (`TREND_FAST`: 10 min), only when an online ≥ 1.0.23 browser's scan shows the own account. Answer
+  `CommentsData { pages, posts: [{url, comments: [{id, author, text, at?, replied}]}] }` (strict; ≤ 20 comments a
+  post, text ≤ 500, handle ≤ 60). Never profile data, pictures, private messages, cookies or passwords.
+- **Pace**: trend reading's (§9): one read job of any kind per workspace at a time, the same gap, reading hours,
+  publish first, the shared daily page budget per platform (one page per post read) and the same full stop on a
+  checkpoint/login wall/block (stops every read kind on that platform; Telegram "🛑 Reading comments stopped on …").
+  The extension enforces its own ceilings again (`COMMENTS_HARD`, per-job post cap, background tab, no focus).
+- **Drivers** (`facebook.comments@1`, `instagram.comments@1`, `drivers/comments-common.ts`): open the post's link,
+  wait, read the comment list. Facebook: `[role=article][aria-label^="Comment by …"]` (replies "Reply by …"), id from
+  the comment's `comment_id=` link (else a hash of author + text), a Page reply under a comment marks it `replied`.
+  Instagram: the post's comment list, id from the comment's `/c/<id>/` link (else a hash). The account's own comments
+  are left out on the server too. A removed post gives an empty list (Facebook) or `post_gone`.
+- **Reply job** (only after Approve, never Autopilot): `postReply { platform, account, url, comment: {id, author, start}, reply (one line), mode: post | check }`.
+  The driver finds that comment (id, else author + start of text); `check` only looks whether our reply is under it
+  (never types); `post` clicks that comment's Reply, prefers the reply box named after the author (Facebook "Reply to
+  …"; Instagram's box must start with "@author"), types the approved text with the publish route's **trusted typing**
+  (only into that box), sends with the box's submit button (trusted click) or a trusted Enter (CDP
+  `Input.dispatchKeyEvent`, port message `enter`) where the page has no button, and verifies the reply shows under the
+  comment. Answer `ReplyData { found, repeated? }`. Dedupe in the extension by job key and by platform + post +
+  comment id (`cb.done`), so a repeated job answers `repeated` without typing. Errors: `ui_changed` /
+  `post_gone` before the button (stop, nothing sent), a failure after the button → the server sends a `check` first.
+- **Server** (`engine/comments.ts`): reply keys `reply:<commentId>:p<n>` (post) and `:c<n>` (check); a failure after
+  the button or a timeout → a check job; a check that finds nothing allows one more post (at most 2); found → replied
+  (audit `comment.replied`, in-app + Telegram "✅ Replied to …"); an approved reply waits up to 24 h for a browser
+  that knows `postReply`.
+
+### Browser test (owner's TEST accounts; the supervisor asks the owner before a reply is posted)
+1. API with `TREND_FAST=true` (comment reads about every 10 min), extension 1.0.23 (`pnpm --filter @contentbee/extension build:dev`) loaded and paired in the TEST workspace; `EXTENSION_MIN_VERSION` ≤ 1.0.23.
+2. A post published by ContentBee in the last 7 days on the TEST Facebook Page and/or Instagram @abtech2001 (its link stored), with a comment written by another account (or the owner's personal profile).
+3. Settings → Trend reading → "Comment helper": turn on "Read comments and suggest replies". On the next scheduler tick the background window opens the post and reads its comments (nothing clicked or typed).
+4. Approvals → Comments shows the comment with a suggested reply (or a flag: spam / abuse / needs you); Telegram gets "💬 New comment … Suggested reply: …" with ✅ Approve / ✏️ Edit / Skip; the bell has a "New comment" notice.
+5. Approve (app or Telegram) → a `postReply` job types the reply under that comment in the background window and checks it shows; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".

@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (R4): the account's OWN Instagram post with comment rows. "Reply" puts "@handle " in the comment box;
+     "Post" sends it. Replies sent here are kept in localStorage per post. Never the real site. -->
+<html lang="en"><head><meta charset="utf-8"><title>Instagram</title></head>
+<body>{{STOP}}<main><div>
+  <div><img alt="Photo by beebakery" src="https://scontent.cdninstagram.com/v/own.jpg" width="40" height="40"></div>
+  <div>
+    <ul id="list"></ul>
+    <section><span>48 likes</span></section>
+    <section><form id="f"><textarea aria-label="Add a comment…" placeholder="Add a comment…"></textarea><div role="button" id="post">Post</div></form></section>
+  </div>
+</div></main>
+<script>
+  const KEY = "igReplies:" + location.pathname;
+  const code = location.pathname.split("/")[2];
+  const comments = [
+    { id: "17890001", author: "jane.c", text: "Is the almond loaf gluten free?", at: "2026-12-23T08:00:00.000Z" },
+    { id: "17890002", author: "bob_b", text: "Great colours on this one", at: "2026-12-23T07:00:00.000Z" },
+    { id: "17890003", author: "beebakery", text: "Thanks everyone for coming by!" },
+  ];
+  const preset = [{ to: "17890002", text: "@bob_b thank you!" }];
+  const saved = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+  let replyTo = null;
+  function render() {
+    const replies = [...preset, ...saved()];
+    const caption = '<li><a href="/beebakery/">beebakery</a> <h1>Fresh almond loaf, sliced.</h1></li>';
+    document.getElementById("list").innerHTML = caption + comments.map((c) => {
+      const rs = replies.filter((r) => r.to === c.id).map((r) => '<li><a href="/beebakery/">beebakery</a> <span>' + r.text + "</span></li>").join("");
+      return '<li data-id="' + c.id + '"><a href="/' + c.author + '/">' + c.author + '</a> <span>' + c.text + '</span> <a href="/p/' + code + "/c/" + c.id + '/">' + (c.at ? '<time datetime="' + c.at + '">2h</time>' : "1d") + '</a> <span>3 likes</span> <div role="button" class="reply">Reply</div>' + (rs ? "<ul>" + rs + "</ul>" : "") + "</li>";
+    }).join("");
+  }
+  render();
+  const ta = document.querySelector("textarea");
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".reply");
+    if (btn) {
+      const li = btn.closest("li");
+      const c = comments.find((x) => x.id === li.dataset.id);
+      replyTo = c.id;
+      ta.value = "@" + c.author + " ";
+      ta.focus();
+      return;
+    }
+    if (e.target.closest("#post")) {
+      const text = ta.value.trim();
+      if (!text || !replyTo) return;
+      localStorage.setItem(KEY, JSON.stringify([...saved(), { to: replyTo, text }]));
+      ta.value = "";
+      replyTo = null;
+      setTimeout(render, 300);
+    }
+  });
+</script>
+</body></html>

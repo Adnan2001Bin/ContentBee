@@ -22,7 +22,9 @@ export type AiNotifier = {
       // (A8) A video someone asked for on Telegram is ready (or couldn't be made): sent to that person's chat.
       | { kind: "video_ready"; postId: string; memberId: string; ok: boolean; reason?: string }
       // (AWP) ContentBee planned next week by itself: the summary to the approvers' chats.
-      | { kind: "week_planned"; week: string; postIds: string[] },
+      | { kind: "week_planned"; week: string; postIds: string[] }
+      // (R4) A new comment on an own post waits with a suggested reply (or a flag): Approve / Edit / Skip.
+      | { kind: "comment_new"; commentId: string },
   ): Promise<void>;
 };
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };

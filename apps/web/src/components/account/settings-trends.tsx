@@ -4,7 +4,9 @@
    now, recent reads, and a stop after a checkpoint with "Resume". Texts come from the shared trend texts (by language);
    platform names from the registry. `TrendPicksEditor` is reused in onboarding.
    (R2) A sibling "Your page's insights" card: its own switch, per own account the last and the next read, and why not
-   now; a stop after a checkpoint is the same stop as above (one per platform, one Resume). */
+   now; a stop after a checkpoint is the same stop as above (one per platform, one Resume).
+   (R4) A "Comment helper" card: its own switch (manage), why it isn't reading now, and the comments waiting for a
+   person (a link to Approvals → Comments). Replies only ever go out after a person approves them. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
 import Link from "next/link";
@@ -27,6 +29,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { fill, normalizeHandle, normalizeHashtag, PICK_LIMITS, trendPlatforms, trendTexts, type TrendPicks } from "@contentbee/shared/rules/trends";
 import { insightsTexts } from "@contentbee/shared/rules/insights";
 import { trendCheckTexts } from "@contentbee/shared/rules/trend-check";
+import { commentTexts, fillText as fillComment } from "@contentbee/shared/rules/comments";
 
 export const TRENDS_QK = ["trends"] as const;
 const pname = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p);
@@ -128,8 +131,9 @@ export function TrendsTab() {
   const [edit, setPicks] = useState<TrendPicks | null>(null);
   const done = (next: TrendStatus) => qc.setQueryData(TRENDS_QK, next);
   const fail = (e: Error) => toast.error(e.message);
-  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined && i.checkOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
+  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean; commentsOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined && i.checkOn === undefined && i.commentsOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
   const it = insightsTexts(lang);
+  const ct = commentTexts(lang);
   const resume = useMutation({ mutationFn: (p: PlatformId) => api.trends.resume(p), onSuccess: (n, p) => { done(n); toast(fill(t.resumed, { platform: pname(p) })); }, onError: fail });
 
   if (!s || !fmt) return <Card pad="lg" aria-busy="true"><p className="text-sm text-muted-foreground">…</p></Card>;
@@ -222,6 +226,23 @@ export function TrendsTab() {
             {s.check.next && <><span className="ml-3 text-muted-foreground">{trendCheckTexts.next}: </span>{fmt.when(s.check.next)}</>}
           </p>
         )}
+      </Card>
+
+      {/* (R4) the comment helper: its own switch; replies go out only after a person approves them */}
+      <Card pad="lg" role="region" aria-labelledby="comments-h" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-prose">
+            <h2 id="comments-h" className="text-[17px] font-semibold">{ct.settingsTitle}</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{ct.settingsHelp}</p>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <Switch checked={s.comments.on} disabled={!owner || save.isPending} aria-label={ct.toggle} onCheckedChange={(on) => save.mutate({ commentsOn: on })} />
+            {ct.toggle}
+          </label>
+        </div>
+        <p className="text-sm text-muted-foreground">{ct.never}</p>
+        {s.comments.wait && s.comments.on && <p role="status" className="text-sm text-muted-foreground" data-testid="comments-wait">{ct.waits[s.comments.wait]}</p>}
+        {s.comments.open > 0 && <Link href="/app/approvals?tab=comments" className="text-sm font-semibold text-brand-text underline-offset-2 hover:underline">{fillComment(ct.openLine, { n: s.comments.open })}</Link>}
       </Card>
 
       <Card pad="lg" role="region" aria-label={`${t.hashtags} · ${t.competitors}`} className="flex flex-col gap-4">

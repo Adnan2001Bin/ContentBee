@@ -11,6 +11,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
+import { PlaybookChoices } from "@/components/post/playbook-choices";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -157,6 +158,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         {p.plan?.trend && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="trend-post"><TrendingUp className="size-4 shrink-0" aria-hidden /><span>{trendPostLine(p.plan.trend)}</span></p>}
         {/* (A9) the week's small experiment: what this post tries (one post is a hint, never proof) */}
         {p.plan?.experiment && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="experiment"><FlaskConical className="size-4 shrink-0" aria-hidden /><span><b>Experiment:</b> {p.plan.experiment.what} One post is a hint, not proof.</span></p>}
+        {/* (R4) the reach playbook's choices, each with its reason and label */}
+        <PlaybookChoices playbook={p.plan?.playbook} />
         {p.platforms.length > 1 && (
           <Segmented label="Preview for" size="sm" value={pf} onChange={setPf} options={p.platforms.map((x) => ({ value: x, label: <><PlatformIcon id={x} />{registry.manifest(x).name}</> }))} />
         )}

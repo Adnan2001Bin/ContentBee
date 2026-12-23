@@ -50,3 +50,4 @@ export { TRENDS_PROMPT_VERSION } from "./prompts/trends";
 export { trendCheckAi, toIdea as toTrendIdea, fakeTrendCheckAnswer, type TrendCheckFacts } from "./agents/trend-check";
 export { TREND_CHECK_PROMPT_VERSION } from "./prompts/trend-check";
 export { trendCheckRun, trendCheckSweep, startTrendCheck, currentWindow as trendCheckWindow, loadTrendCheck, type TrendCheckDeps, type TrendCheckResult, type TrendCheckSweepResult } from "./trend-check-run";
+export { suggestReplies, startSuggestions, commentReplyAi, fakeCommentReplyAnswer, classifyIn as classifyCommentIn, COMMENT_REPLY_PROMPT_VERSION, type CommentsDeps, type SuggestResult, type CommentNotice } from "./comments-run";

@@ -14,6 +14,10 @@ export function refuseJob(job: Job, now: number): Refusal | null {
     if (b.format === "reel" && b.media.some((m) => m.kind !== "video")) return { code: "media_unsupported", message: "A Reel needs a video." };
   }
   if (b.kind === "readMetrics" && !isPlatformUrl(b.url, b.platform)) return { code: "internal", message: "The post link isn't on the platform's own site." };
+  // (R4) comments and replies only on the platform's own pages (the workspace's own posts)
+  if (b.kind === "readComments" && b.posts.some((p) => !isPlatformUrl(p.url, b.platform))) return { code: "internal", message: "A post link isn't on the platform's own site." };
+  if (b.kind === "postReply" && !isPlatformUrl(b.url, b.platform)) return { code: "internal", message: "The post link isn't on the platform's own site." };
+  if (b.kind === "postReply" && (/[\r\n]/.test(b.reply) || !b.reply.trim())) return { code: "internal", message: "The reply must be one line." };
   return null;
 }
 

@@ -4,11 +4,12 @@
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
-import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { automationRepo, commentsRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
 import { stopNoticeText, trendTexts } from "@contentbee/shared/rules/trends";
 import { insightsStopNoticeText } from "@contentbee/shared/rules/insights";
+import { commentsStopNoticeText, commentTexts, fillText } from "@contentbee/shared/rules/comments";
 import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
@@ -324,8 +325,33 @@ export class Bot implements Notifier {
         // (R1) trend reading stopped on a platform (checkpoint, warning, login page, block): one notice per stop, to
         // people who manage the workspace and keep failures on; the link opens Settings → Trend reading (Resume)
         // (R2) the same stop after reading the own insights says so
-        const text = `🛑 ${n.what === "insights" ? insightsStopNoticeText(n.platform, p.defaultLanguage) : stopNoticeText(n.platform, p.defaultLanguage)}`;
+        const text = `🛑 ${n.what === "insights" ? insightsStopNoticeText(n.platform, p.defaultLanguage) : n.what === "comments" ? commentsStopNoticeText(n.platform, p.defaultLanguage) : stopNoticeText(n.platform, p.defaultLanguage)}`;
         for (const c of await this.chatsFor(s, "publish_failed", "manage")) res.push(await this.say(p, c, { text, link: { href: "/app/settings?tab=trends", label: trendTexts(p.defaultLanguage).title } }));
+      }
+      if (n.kind === "comment_new") {
+        // (R4) a new comment on an own post: the suggestion (or why a person must answer) with Approve / Edit / Skip,
+        // to the people who may approve and keep "A new comment has a suggested reply" on
+        const row = await commentsRepo.get(s, n.commentId);
+        if (!row || !["suggested", "flagged"].includes(row.status)) return [];
+        const t = commentTexts(p.defaultLanguage);
+        const post = row.postId ? await postsRepo.get(s, row.postId) : null;
+        const pn = registry.has(row.platform) ? registry.manifest(row.platform as never).name : row.platform;
+        const head = fillText(t.card, { post: post?.title || pn, platform: pn, author: row.author, text: row.text.slice(0, 300) });
+        const body = row.status === "flagged" ? fillText(t.flagged[(row.flag ?? "cant_answer") as "spam"], { platform: pn }) : `${t.suggestion}\n“${row.suggestion}”`;
+        const buttons: TelegramButton[] = row.status === "flagged" ? [{ label: t.edit, action: "comment_edit", value: row.id }, { label: t.skip, action: "comment_skip", value: row.id }] : [{ label: t.approve, action: "comment_approve", value: row.id }, { label: t.edit, action: "comment_edit", value: row.id }, { label: t.skip, action: "comment_skip", value: row.id }];
+        for (const c of await this.chatsFor(s, "new_comment", "approve")) res.push(await this.say(p, c, { text: `${head}\n\n${body}\n\n${t.never}`, buttons, link: { href: "/app/approvals?tab=comments", label: t.title } }));
+      }
+      if (n.kind === "comment_reply") {
+        const row = await commentsRepo.get(s, n.commentId);
+        if (!row) return [];
+        const t = commentTexts(p.defaultLanguage);
+        const pn = registry.has(row.platform) ? registry.manifest(row.platform as never).name : row.platform;
+        const text = n.ok ? fillText(t.replied, { author: row.author, platform: pn }) : fillText(t.failed, { author: row.author, platform: pn, reason: (row.error ?? "").replace(/^needs_check:/, "") });
+        for (const c of await this.chatsFor(s, "comment_replied", "approve")) res.push(await this.say(p, c, { text, link: { href: "/app/approvals?tab=comments", label: t.title } }));
+      }
+      if (n.kind === "rhythm_drop") {
+        // (R4) the posting rhythm dropped (the engine sends it at most once a week)
+        for (const c of await this.chatsFor(s, "rhythm_drop", "edit")) res.push(await this.say(p, c, { text: `📉 ${n.text}`, link: { href: "/app/calendar", label: "Open the calendar" } }));
       }
       if (n.kind === "video_ready") {
         // (A8) Only the person who asked on Telegram, in their own chat (their role is checked again: edit).

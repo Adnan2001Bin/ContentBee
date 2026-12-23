@@ -297,7 +297,7 @@ export const DeleteWorkspaceOutSchema = z.object({ deleted: z.string(), now: z.s
 
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned", "trends_stopped"]),
+  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned", "trends_stopped", "comment_new", "rhythm_drop"]),
   text: z.string(),
   at: WallTimeSchema,
   read: z.boolean(),
@@ -472,7 +472,9 @@ const PlanFallbackSchema = z.enum(["off", "cap", "failed"]);
 export const PlanExperimentSchema = z.object({ kind: z.enum(["hook", "time", "format"]), what: z.string().max(200), from: z.string().max(40).optional(), to: z.string().max(40).optional() });
 /** (R3) The trend an extra post came from (shared/rules/trend-check.ts TrendPlan). */
 export const TrendPlanSchema = z.object({ key: z.string().max(80), title: z.string().max(300), platform: PlatformIdSchema, format: z.enum(FORMATS), strength: z.enum(["strong", "medium", "weak"]), readAt: z.string().max(10), window: z.string().max(20), evidence: z.array(z.string().max(300)).max(6) });
-export const PostPlanSchema = z.object({ why: z.string().max(400), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional(), experiment: PlanExperimentSchema.nullable().optional(), trend: TrendPlanSchema.nullable().optional() });
+/** (R4) The reach playbook's choices on a post (shared/rules/playbook.ts PostPlaybook). */
+export const PostPlaybookSchema = z.object({ choices: z.array(z.object({ kind: z.enum(["format", "hook", "carousel", "hashtags", "time", "experiment"]), what: z.string().max(300), why: z.string().max(400), label: z.enum(["verified", "estimated", "default"]) })).max(8) });
+export const PostPlanSchema = z.object({ why: z.string().max(400), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional(), experiment: PlanExperimentSchema.nullable().optional(), trend: TrendPlanSchema.nullable().optional(), playbook: PostPlaybookSchema.nullable().optional() });
 const CaptionsSchema = z.record(z.string(), z.string());
 
 export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
@@ -882,7 +884,7 @@ export const BrowserHealthSchema = z.object({
 });
 export const BrowserJobSummarySchema = z.object({
   id: z.string(),
-  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights"]),
+  kind: z.enum(["publish", "readMetrics", "listAccounts", "ping", "readTrends", "readInsights", "readComments", "postReply"]),
   platform: z.string().nullable(),
   state: z.string(),
   errorCode: z.string().nullable(),
@@ -954,7 +956,7 @@ export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAc
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
 
 /* ---------- B9 Telegram ---------- */
-const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video", "missed_now", "missed_next", "missed_skip"]);
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video", "missed_now", "missed_next", "missed_skip", "comment_approve", "comment_edit", "comment_skip"]);
 export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
 export const TelegramMessageSchema = z.object({
   id: z.string(),
@@ -1124,10 +1126,43 @@ export const TrendStatusSchema = z.object({
   }),
   /** (R3) The twice-weekly trend check (its own switch; an extra post only for approval). */
   check: TrendCheckViewSchema,
+  /** (R4) The comment helper: reading comments on the own recent posts (same pace, budget and stops). */
+  comments: z.object({
+    on: z.boolean(),
+    wait: z.enum(["off", "no_account", "no_posts", "not_in_browser", "done", "open_job", "hours", "publish_soon", "offline", "gap", "limit", "stopped"]).nullable(),
+    /** Comments waiting for a person. */
+    open: z.number().int(),
+  }),
 });
 export type TrendStatus = z.infer<typeof TrendStatusSchema>;
-export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional(), /** (R2) Read the own insights. */ insightsOn: z.boolean().optional(), /** (R3) The twice-weekly trend check. */ checkOn: z.boolean().optional() }).strict();
+export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional(), /** (R2) Read the own insights. */ insightsOn: z.boolean().optional(), /** (R3) The twice-weekly trend check. */ checkOn: z.boolean().optional(), /** (R4) The comment helper. */ commentsOn: z.boolean().optional() }).strict();
 export const ResumeTrendsInputSchema = z.object({ platform: PlatformIdSchema }).strict();
 export const TrendSuggestionSchema = TrendPicksSchema.extend({ by: z.enum(["ai", "rules"]) });
 export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;
 export type BrowserCandidate = z.infer<typeof BrowserCandidateSchema>;
+
+/* ---------- (R4) comments on the own posts ---------- */
+export const CommentStatusSchema = z.enum(["new", "suggested", "flagged", "approved", "posting", "replied", "failed", "skipped"]);
+export const CommentViewSchema = z.object({
+  id: z.string(),
+  platform: PlatformIdSchema,
+  postId: z.string().nullable(),
+  postTitle: z.string(),
+  postUrl: z.string(),
+  author: z.string(),
+  text: z.string(),
+  at: WallTimeSchema,
+  status: CommentStatusSchema,
+  /** Why it waits for a person instead of a suggestion. */
+  flag: z.enum(["spam", "abuse", "cant_answer"]).nullable(),
+  suggestion: z.string().nullable(),
+  /** The reply as approved (or edited). */
+  reply: z.string().nullable(),
+  by: z.enum(["ai", "rules"]).nullable(),
+  error: z.string().nullable(),
+});
+export type CommentView = z.infer<typeof CommentViewSchema>;
+export const CommentListSchema = z.object({ on: z.boolean(), comments: z.array(CommentViewSchema) });
+export type CommentList = z.infer<typeof CommentListSchema>;
+export const ApproveCommentInputSchema = z.object({ text: z.string().min(1).max(600).optional() }).strict();
+export const CommentDecisionSchema = z.object({ comment: CommentViewSchema }).strict();

@@ -61,6 +61,28 @@ export type FacebookSelectors = {
   sharesText: RegExp;
   viewsText: RegExp;
   reachText: RegExp;
+  /** (R3 follow-up) A new-style Page's feed unit (no role=article, live R1: marked only by aria-posinset). */
+  feedUnit: string;
+  /** The words of a post that was deleted or can't be seen ("This content isn't available right now"). */
+  goneText: RegExp;
+  /* (R4) comments on our own post */
+  /** One comment (live markup, unverified: an article labelled "Comment by …"; replies are "Reply by …"). */
+  comment: string;
+  /** A comment's own label: group 1 = the commenter's display name. */
+  commentLabel: RegExp;
+  /** A reply's own label (a reply under a comment): group 1 = who replied. */
+  replyLabel: RegExp;
+  /** The comment's text inside it. */
+  commentText: string;
+  /** A comment's own link (its time), holding Facebook's comment id. */
+  commentLink: string;
+  commentIdHref: RegExp;
+  /** The comment's "Reply" button. */
+  replyButton: Matcher;
+  /** The reply box that opens under the comment. */
+  replyBox: Matcher;
+  /** The reply box's own send button (when Facebook shows one; else Enter sends it). */
+  replySubmit: Matcher;
   /* the Pages list */
   main: string;
   pageIdHref: RegExp[];
@@ -106,11 +128,24 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     postId: [/\/posts\/([\w-]+)/, /\/videos\/(\d+)/, /\/reel\/(\d+)/, /story_fbid=([\w-]+)/, /\/permalink\/(\d+)/, /[?&]fbid=([\w-]+)/],
     reactions: '[aria-label^="See who reacted"], [aria-label^="Like:"]',
     // Live 2026-12-22: the photo page of a new-style Page post: "React with Like to <Page>'s post", "Comment on …".
-    postActions: '[aria-label^="React with Like to"], [aria-label^="Comment on"][aria-label$="post"]',
+    // (R3 follow-up) a post page's own buttons in the newer layout ("Like", "Leave a comment", "Remove Like") and the
+    // comment box under it: signs the post itself is shown, never numbers.
+    postActions: '[aria-label^="React with Like to"], [aria-label^="Comment on"][aria-label$="post"], [role="button"][aria-label="Like"], [role="button"][aria-label="Remove Like"], [role="button"][aria-label="Leave a comment"], [role="button"][aria-label="Comment"], [contenteditable="true"][aria-label^="Write a comment"], [contenteditable="true"][aria-label^="Comment as"]',
     commentsText: /(\d[\d.,\s]*[KMB]?)\s+comments?\b/i,
     sharesText: /(\d[\d.,\s]*[KMB]?)\s+shares?\b/i,
     viewsText: /(\d[\d.,\s]*[KMB]?)\s+(?:views|plays)\b/i,
     reachText: /(\d[\d.,\s]*[KMB]?)\s+(?:people|accounts)\s+reached\b/i,
+    feedUnit: "[aria-posinset]",
+    goneText: /(this content isn['’]t available(?: right now)?|this (?:post|page) isn['’]t available|the link you followed may be broken|content not found)/i,
+    comment: '[role="article"][aria-label^="Comment by"], [role="article"][aria-label^="Reply by"]',
+    commentLabel: /^comment by (.+?)(?:\s+(?:\d+\s*(?:s|m|h|d|w|y|min|mins|hr|hrs)\b.*|(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
+    replyLabel: /^reply by (.+?)(?:\s+to\s+.+?)?(?:\s+(?:\d+\s*(?:s|m|h|d|w|y)\b.*|(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
+    commentText: 'div[dir="auto"], span[dir="auto"]',
+    commentLink: 'a[href*="comment_id="]',
+    commentIdHref: /[?&]comment_id=([\w.:-]+)/,
+    replyButton: { selector: BTN, text: /^reply$/i, aria: /^reply$/i },
+    replyBox: { selector: '[contenteditable="true"][role="textbox"], [contenteditable="true"]', aria: /^(?:reply to .+|write a reply.*|reply as .+)$/i },
+    replySubmit: { selector: BTN, aria: /^(?:reply|comment|post|send|press enter to post\.?)$/i },
     main: '[role="main"]',
     pageIdHref: [/facebook\.com\/profile\.php\?id=(\d+)/, /facebook\.com\/(\d{5,})\/?(?:[?#]|$)/],
     assetIdHref: /[?&](?:asset_id|page_id)=(\d+)/,

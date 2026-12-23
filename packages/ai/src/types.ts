@@ -27,7 +27,9 @@ export type AiTask =
   /** (R1) Suggested niche hashtags and competitors for trend reading (the owner confirms). */
   | "trends.suggest"
   /** (R3) The twice-weekly trend check's small call: which strong trend (if any) fits, and one post idea. */
-  | "trend.check";
+  | "trend.check"
+  /** (R4) A suggested reply to one new comment on the business's own post (a person approves, edits or skips it). */
+  | "comment.reply";
 
 /** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
 export type ModelRole = "writer" | "fast";

@@ -15,7 +15,7 @@ export const manifest: PlatformManifest = {
   accountLabel: "Page",
   requirements: "A Facebook Page you manage",
   formats: ["text", "image", "carousel", "video", "reel", "story"],
-  text: { maxCaption: 63206, hashtagsAdvised: 3, linksClickable: true, textOnlyPosts: true },
+  text: { maxCaption: 63206, hashtagsAdvised: 3, linksClickable: true, textOnlyPosts: true, hookChars: 125 },
   media: {
     image: { ratios: ["9:16", "4:5", "1:1", "1.91:1"], maxMB: 10, types: ["jpeg", "png", "gif", "bmp", "tiff"], safe: { top: 0.14, bottom: 0.2, side: 0.06 } },
     carousel: { min: 2, max: 10 },
@@ -36,7 +36,7 @@ export const manifest: PlatformManifest = {
   docsCheckedOn: "2026-12-13",
   // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/facebook)
   routes: ["api", "browser"],
-  browser: { formats: ["text", "image", "carousel", "video", "reel"], homeUrl: "https://www.facebook.com/", trends: ["competitor"], insights: true },
+  browser: { formats: ["text", "image", "carousel", "video", "reel"], homeUrl: "https://www.facebook.com/", trends: ["competitor"], insights: true, comments: true },
   docs: [
     "https://developers.facebook.com/docs/pages-api/posts",
     "https://developers.facebook.com/docs/graph-api/reference/page/photos/",

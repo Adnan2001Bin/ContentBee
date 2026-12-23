@@ -22,6 +22,8 @@ import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "../services/common";
 import * as automation from "../services/automation";
+import * as comments from "../services/comments";
+import { commentTexts, fillText } from "@contentbee/shared/rules/comments";
 import * as posts from "../services/posts";
 import * as pub from "../services/publishing";
 import { hashCode } from "../services/telegram";
@@ -348,6 +350,23 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return confirmTap(deps, bot, ctx, chat, b.value);
     case "cancel":
       return cancelTap();
+    // (R4) a new comment's reply: the same services as the app (role checked again: approve); never posted otherwise
+    case "comment_approve": {
+      const { comment } = await comments.approve(deps, ctx, b.value ?? "", {}, "telegram");
+      const ct = commentTexts();
+      return { tone: "ok", done: fillText(ct.approved, { author: comment.author, platform: platformNames([comment.platform]) }), out: [] };
+    }
+    case "comment_skip": {
+      await comments.skip(deps, ctx, b.value ?? "", "telegram");
+      return { tone: "info", done: commentTexts().skipped, out: [] };
+    }
+    case "comment_edit": {
+      const ct = commentTexts();
+      const view = (await comments.list(deps, ctx)).comments.find((c) => c.id === b.value);
+      if (!view || !["suggested", "flagged", "failed"].includes(view.status)) throw new HttpError("conflict", "This comment was already decided.");
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: `${fillText(ct.editAsk, { author: view.author })}${view.suggestion ? `\n\n${ct.suggestion} “${view.suggestion}”` : ""}`, undo: { comment: view.id } })]);
+      return { tone: "info", done: "✏️ Waiting for your reply", out };
+    }
   }
 }
 
@@ -389,7 +408,31 @@ export async function recheck(deps: ServiceDeps, ctx: WorkspaceCtx, postId: stri
 
 /* ---------- typed messages ---------- */
 
+/** (R4) The reply a person typed for a comment (as a reply to the bot's ask): approved as written when the checks pass. */
+async function commentTyped(deps: ServiceDeps, bot: Bot, asked: { workspaceId: string; commentId: string }, chatId: number, fromId: number, text: string, req: FastifyRequest) {
+  const ws = asked.workspaceId;
+  const who = await withWorkspace(deps.db, ws, async (s) => {
+    const w = await memberOf(s, chatId, fromId);
+    if (w) await bot.heard(await place(s, deps.clock), w.chat, text);
+    return w;
+  });
+  if (!who) return void (await bot.d.client.send({ chatId, text: T().howToLink }).catch(() => {}));
+  const sayHere = async (m: Parameters<Bot["say"]>[2]) => bot.deliver(await inWs(deps, ws, async (p) => [await bot.say(p, who.chat, m)]));
+  if (!mayUse(who.member.role, "comment_approve")) return sayHere({ text: T().approverOnly(roleLabel(who.member.role as Role)) });
+  try {
+    const { comment } = await comments.approve(deps, asCtx(ws, who.member, req), asked.commentId, { text }, "telegram");
+    return sayHere({ text: fillText(commentTexts().approved, { author: comment.author, platform: platformNames([comment.platform]) }), link: { href: "/app/approvals?tab=comments", label: commentTexts().title } });
+  } catch (e) {
+    const msg = fail(e);
+    if (!msg) throw e;
+    return sayHere({ text: `⚠️ ${msg}`, undo: { comment: asked.commentId } });
+  }
+}
+
 async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLinkHit[], chatId: number, fromId: number, text: string, req: FastifyRequest, replyTo: number | null = null) {
+  // (R4) a reply to the bot's "write the reply" ask is the reply to that comment (approved as written, checked first)
+  const asked = replyTo ? await withSystem(deps.db, (s) => systemRepo.telegramRepliedComment(s, chatId, replyTo)) : null;
+  if (asked && links.some((l) => l.workspaceId === asked.workspaceId)) return commentTyped(deps, bot, asked, chatId, fromId, text, req);
   // (A6) A reply to one of the bot's post messages is about that post; otherwise the newest post message in the chat.
   const replied = replyTo ? await withSystem(deps.db, (s) => systemRepo.telegramRepliedPost(s, chatId, replyTo)) : null;
   const latest = replied && links.some((l) => l.workspaceId === replied.workspaceId) ? replied : await withSystem(deps.db, (s) => systemRepo.telegramLatestPostMessage(s, chatId));

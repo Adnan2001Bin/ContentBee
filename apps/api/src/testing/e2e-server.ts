@@ -18,9 +18,12 @@
      script. FakeLlm answers, so nothing is spent.
    - (R3) POST /v1/test/trends/signals {strong?: false, clear?: true} gives the demo workspace fresh Instagram signals (two pages where
      Reels lead, or one mixed page) and clears its trend checks and extra posts, so "Check now" can run again (clear: only that).
+   - (R4) POST /v1/test/comments {clear?: true} puts three comments (praise, a question, spam) on one of the demo's own
+     published Facebook posts as the extension's read would, with their suggestions (FakeLlm), or clears the demo's
+     comments and reply jobs (clear: only that). No browser is online, so an approved reply waits ("posting").
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
-import { autoPlanSweep, fakeHandlers, runJob, startJob, weeklyTick } from "@contentbee/ai";
-import { DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
+import { autoPlanSweep, fakeHandlers, runJob, startJob, suggestReplies, weeklyTick } from "@contentbee/ai";
+import { commentsRepo, DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
 import { and, eq, sql } from "drizzle-orm";
 import { waitText } from "@contentbee/shared/rules/browser-route";
 import { resetChatLimits } from "../telegram/chat";
@@ -184,6 +187,28 @@ async function main() {
     const rows = b.strong === false ? page("linen", "hashtag", ["reel", "image", "carousel", "image"]) : [...page("linen", "hashtag", ["reel", "reel", "reel", "image", "carousel"]), ...page("explore", "explore", ["reel", "reel", "reel", "image"])];
     await withWorkspace(db.db, ws, (s) => trendsRepo.addSignals(s, rows));
     return { ok: true, count: rows.length };
+  });
+  // (R4) Comments on an own published post, as a read would store them, with their suggestions; or a clean slate.
+  app.post("/v1/test/comments", async (req) => {
+    const b = (req.body ?? {}) as { clear?: boolean };
+    const ws = DEMO.workspaceId;
+    await withSystem(db.db, async (s) => {
+      await s.tx.delete(schema.postComments).where(eq(schema.postComments.workspaceId, ws));
+      await s.tx.delete(schema.browserJobs).where(and(eq(schema.browserJobs.workspaceId, ws), eq(schema.browserJobs.kind, "postReply")));
+    });
+    if (b.clear) return { ok: true, count: 0 };
+    const post = (await withSystem(db.db, (s) => s.tx.select().from(schema.posts).where(and(eq(schema.posts.workspaceId, ws), eq(schema.posts.status, "published"))).limit(1)))[0];
+    if (!post) return { ok: false };
+    const url = "https://www.facebook.com/100200300/posts/pfbid0E2E1";
+    const now = clock.now();
+    const rows = [
+      { id: "e2e-praise", author: "Maya Rose", text: "Love this, it looks amazing!" },
+      { id: "e2e-question", author: "Dan K", text: "Do you ship to my town? How long does it take?" },
+      { id: "e2e-spam", author: "Promo Deals", text: "Earn money fast from home, click my profile www.example.com" },
+    ].map((c, i) => ({ postId: post.id, platform: "facebook", postUrl: url, key: `facebook:${url}:${c.id}`, externalId: c.id, author: c.author, text: c.text, commentedAt: new Date(now.getTime() - (i + 1) * 600_000), readAt: now }));
+    const added = await withWorkspace(db.db, ws, (s) => commentsRepo.addNew(s, rows));
+    const out = await suggestReplies({ db: db.db, clock, rt: ai, notifier: bot, events: liveEvents }, ws, added.map((r) => r.id));
+    return { ok: true, count: added.length, suggested: out.suggested, flagged: out.flagged };
   });
   // (AWP) The test clock knob and the worker's weekly tick (research, then next week's automatic plan).
   const demoNow = wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone);

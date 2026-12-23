@@ -236,7 +236,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     expect(msg).toMatch(/permission denied/);
   });
 
-  it("the fake's handlers cover the A1–A9, A7.5 and R1 tasks", () => {
-    expect(Object.keys(fakeHandlers()).sort()).toEqual(["chat.reply", "image.analyze", "learn.lessons", "photo.read", "plan.campaign", "plan.week", "post.generate", "post.review", "post.rewrite", "research.run", "trend.check", "trends.suggest", "video.storyboard", "website.read"]);
+  it("the fake's handlers cover the A1–A9, A7.5, R1 and R4 tasks", () => {
+    expect(Object.keys(fakeHandlers()).sort()).toEqual(["chat.reply", "comment.reply", "image.analyze", "learn.lessons", "photo.read", "plan.campaign", "plan.week", "post.generate", "post.review", "post.rewrite", "research.run", "trend.check", "trends.suggest", "video.storyboard", "website.read"]);
   });
 });

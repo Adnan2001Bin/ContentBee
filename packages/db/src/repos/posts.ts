@@ -92,6 +92,12 @@ export async function setScore(s: ScopedTx, id: string, score: number | null): P
   await s.tx.update(posts).set({ score }).where(and(mine(s, id), isNull(posts.deletedAt)));
 }
 
+/** (R4) The post's plan with the reach playbook's choices the writer added (the hashtag mix and its reason): derived,
+ *  like the score, so no version bump. */
+export async function setPlan(s: ScopedTx, id: string, plan: unknown): Promise<void> {
+  await s.tx.update(posts).set({ plan }).where(and(mine(s, id), isNull(posts.deletedAt)));
+}
+
 /** (A7) The engine's image: like the score, it doesn't count as an edit (no version bump), so an image that finishes
  *  while someone edits the caption doesn't make their tab stale. */
 export async function setImage(s: ScopedTx, id: string, image: unknown): Promise<void> {

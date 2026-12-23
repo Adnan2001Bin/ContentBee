@@ -246,7 +246,7 @@ export function pendingFor(s: SystemTx, workspaceIds: string[], deviceId: string
     .where(and(inArray(browserJobs.workspaceId, workspaceIds), eq(browserJobs.state, "pending"), gt(browserJobs.expiresAt, now), or(isNull(browserJobs.deviceId), eq(browserJobs.deviceId, deviceId))))
     // (R1) trend reads (and R2 insights reads) come after everything else: publishing (and its checks, metrics, scans)
     // has priority
-    .orderBy(sql`(${browserJobs.kind} in ('readTrends', 'readInsights'))`, asc(browserJobs.createdAt))
+    .orderBy(sql`(${browserJobs.kind} in ('readTrends', 'readInsights', 'readComments'))`, asc(browserJobs.createdAt))
     .limit(limit);
 }
 
@@ -287,12 +287,13 @@ export async function setStep(s: SystemTx, id: string, deviceId: string, step: s
 export async function releaseDevice(s: SystemTx, deviceId: string, now: Date): Promise<number> {
   const held = await s.tx.select({ id: browserJobs.id, kind: browserJobs.kind }).from(browserJobs).where(and(eq(browserJobs.deviceId, deviceId), eq(browserJobs.state, "sent")));
   for (const j of held) {
-    if (j.kind === "publish")
+    // (R4) a reply may have gone out too: the same `timeout` after the button (a check comes before any second try)
+    if (j.kind === "publish" || j.kind === "postReply")
       await s.tx
         .update(browserJobs)
         .set({ state: "failed", errorCode: "timeout", errorStage: "after_submit", errorMessage: "The browser closed while it was posting.", finishedAt: now })
         .where(and(eq(browserJobs.id, j.id), eq(browserJobs.state, "sent")));
-    else if (j.kind === "readTrends")
+    else if (j.kind === "readTrends" || j.kind === "readComments")
       // (R1) a trend read never moves on to another browser at once (human pace): it ends, the planner reads later
       await s.tx
         .update(browserJobs)
@@ -301,6 +302,16 @@ export async function releaseDevice(s: SystemTx, deviceId: string, now: Date): P
     else await s.tx.update(browserJobs).set({ state: "pending", deviceId: null, sentAt: null }).where(and(eq(browserJobs.id, j.id), eq(browserJobs.state, "sent")));
   }
   return held.length;
+}
+
+/** (R4) Approved replies no browser took in time end as expired (returned: the engine tells the comment). Runs before
+ *  `expireJobs`. */
+export function expireReplies(s: SystemTx, now: Date): Promise<JobRow[]> {
+  return s.tx
+    .update(browserJobs)
+    .set({ state: "expired", finishedAt: now })
+    .where(and(eq(browserJobs.kind, "postReply"), eq(browserJobs.state, "pending"), lt(browserJobs.expiresAt, now)))
+    .returning();
 }
 
 /** Pending jobs past their deadline end as expired (no browser took them in time). */
@@ -319,9 +330,20 @@ export async function timeoutTrendReads(s: SystemTx, sentBefore: Date, now: Date
   const rows = await s.tx
     .update(browserJobs)
     .set({ state: "failed", errorCode: "timeout", errorStage: "before_submit", errorMessage: "The browser didn't finish reading in time.", finishedAt: now })
-    .where(and(inArray(browserJobs.kind, ["readTrends", "readInsights"]), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
+    .where(and(inArray(browserJobs.kind, ["readTrends", "readInsights", "readComments"]), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
     .returning({ id: browserJobs.id });
   return rows.length;
+}
+
+/** (R4) Replies a browser took long ago and never answered end as a timeout AFTER the button (the reply may be on the
+ *  page: the comment helper looks with a `check` job before any second try). Returns them (the engine updates each
+ *  comment). */
+export function timeoutReplies(s: SystemTx, sentBefore: Date, now: Date): Promise<JobRow[]> {
+  return s.tx
+    .update(browserJobs)
+    .set({ state: "failed", errorCode: "timeout", errorStage: "after_submit", errorMessage: "The browser didn't answer in time after typing the reply.", finishedAt: now })
+    .where(and(eq(browserJobs.kind, "postReply"), eq(browserJobs.state, "sent"), lt(browserJobs.sentAt, sentBefore)))
+    .returning();
 }
 
 /** Devices whose sockets were left marked connected by a stopped API (their last message is older than `before`). */
