@@ -42,7 +42,11 @@ const LOG_KEEP = 10;
 
 type Done = Record<string, { data: unknown; at: number }>;
 type Counts = { day: string; byAccount: Record<string, number> };
-type TrendPages = { day: string; byPlatform: Record<string, number> };
+/** (R2 fix) Pages read per platform per budget day: the workspace's local day the job names (`body.day`), else this
+ *  browser's local day; the last few days kept. */
+type TrendPages = { byDay: Record<string, Record<string, number>> };
+/** The hard safety cap's count: per platform per local day of this browser. */
+type TrendHard = { day: string; byPlatform: Record<string, number> };
 type TrendStops = Record<string, { code: string; at: string }>;
 
 /** The local calendar day of an instant (the cap counts per local day of this browser). */
@@ -142,13 +146,17 @@ export class JobQueue {
         delete stops[b.platform];
         await this.d.kv.set(K.trendStop, stops);
       }
-      const limit = Math.min(b.dailyPages, TREND_HARD.dailyPages);
-      const used = await this.trendPagesFor(b.platform);
-      if (used >= limit) {
-        this.fail(job, "daily_cap", `This browser already read ${used} trend pages on this platform today. The rest wait until tomorrow.`, "before_submit");
+      // (R2 fix) the budget counts in the day the server names (the workspace's local day), so both agree whatever
+      // this browser's time zone; the hard cap counts this browser's own local day as a safety net
+      const day = b.day ?? localDay(this.now());
+      const used = await this.trendPagesFor(b.platform, day);
+      const hard = await this.hardPagesFor(b.platform);
+      const room = Math.min(Math.min(b.dailyPages, TREND_HARD.dailyPages) - used, TREND_HARD.dailyPages - hard);
+      if (room <= 0) {
+        this.fail(job, "daily_cap", `This browser already read ${Math.max(used, hard)} pages (trends and insights) on this platform today. The rest wait until tomorrow.`, "before_submit");
         return false;
       }
-      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, b.kind === "readInsights" ? INSIGHTS_HARD.pagesPerJob : TREND_HARD.pagesPerJob, limit - used)) } } as Job;
+      run = { ...job, body: { ...b, maxPages: Math.max(1, Math.min(b.maxPages, b.kind === "readInsights" ? INSIGHTS_HARD.pagesPerJob : TREND_HARD.pagesPerJob, room)) } } as Job;
     }
     const posting = b.kind === "publish" && b.mode === "post";
     if (b.kind === "publish") {
@@ -208,7 +216,7 @@ export class JobQueue {
     if (cancelled && !outcome.ok) outcome = { ok: false, code: "cancelled", message: "Cancelled by ContentBee.", stage: submitted ? "after_submit" : "before_submit" };
     if (b.kind === "readTrends" || b.kind === "readInsights") {
       // every page opened counts, also when the read stopped half way
-      if (pages) await this.bumpTrendPages(b.platform, pages);
+      if (pages) await this.bumpTrendPages(b.platform, b.day ?? localDay(this.now()), pages);
       if (!outcome.ok && TREND_STOP_CODES.includes(outcome.code)) {
         const stops = (await this.d.kv.get<TrendStops>(K.trendStop)) ?? {};
         stops[b.platform] = { code: outcome.code, at: new Date(this.now()).toISOString() };
@@ -273,17 +281,28 @@ export class JobQueue {
     return c && c.day === localDay(this.now()) ? (c.byAccount[accountId] ?? 0) : 0;
   }
 
-  private async trendPagesFor(platform: string): Promise<number> {
+  private async trendPagesFor(platform: string, day: string): Promise<number> {
     const c = await this.d.kv.get<TrendPages>(K.trendPages);
+    return c?.byDay?.[day]?.[platform] ?? 0;
+  }
+
+  private async hardPagesFor(platform: string): Promise<number> {
+    const c = await this.d.kv.get<TrendHard>(K.trendHard);
     return c && c.day === localDay(this.now()) ? (c.byPlatform[platform] ?? 0) : 0;
   }
 
-  private async bumpTrendPages(platform: string, n: number) {
-    const day = localDay(this.now());
+  private async bumpTrendPages(platform: string, day: string, n: number) {
     const c = await this.d.kv.get<TrendPages>(K.trendPages);
-    const next: TrendPages = c && c.day === day ? c : { day, byPlatform: {} };
-    next.byPlatform[platform] = (next.byPlatform[platform] ?? 0) + n;
-    await this.d.kv.set(K.trendPages, next);
+    const byDay = { ...(c?.byDay ?? {}) };
+    byDay[day] = { ...(byDay[day] ?? {}), [platform]: (byDay[day]?.[platform] ?? 0) + n };
+    // keep the last 4 budget days only
+    for (const k of Object.keys(byDay).sort().slice(0, -4)) delete byDay[k];
+    await this.d.kv.set(K.trendPages, { byDay });
+    const local = localDay(this.now());
+    const h = await this.d.kv.get<TrendHard>(K.trendHard);
+    const hard: TrendHard = h && h.day === local ? h : { day: local, byPlatform: {} };
+    hard.byPlatform[platform] = (hard.byPlatform[platform] ?? 0) + n;
+    await this.d.kv.set(K.trendHard, hard);
   }
 
   private async bump(accountId: string) {

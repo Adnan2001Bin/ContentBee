@@ -1624,6 +1624,8 @@ export const accountInsights = pgTable(
     topPosts: jsonb().notNull().default([]),
     /** Which kinds of page gave numbers. */
     sources: text().array().notNull().default(sql`'{}'::text[]`),
+    /** (R2 fix) `viewers` (reach is the viewers count), `few_followers` (no audience data yet: a normal outcome). */
+    notes: text().array().notNull().default(sql`'{}'::text[]`),
     readAt: tstz().notNull(),
   },
   (t) => [index("account_insights_ws_platform_read_idx").on(t.workspaceId, t.platform, t.readAt.desc()), workspacePolicy()],

@@ -54,7 +54,7 @@ describe("JobQueue trend reads (R1)", () => {
     const s = setup(pagesRead(4));
     s.q.push(read({ dailyPages: 6 }));
     await s.q.idle();
-    expect(await s.kv.get(K.trendPages)).toEqual({ day: localDay(NOW), byPlatform: { instagram: 4 } });
+    expect(await s.kv.get(K.trendPages)).toEqual({ byDay: { [localDay(NOW)]: { instagram: 4 } } });
     // 2 left: the job is cut to 2 pages
     const second = read({ dailyPages: 6 });
     s.q.push(second);
@@ -98,7 +98,7 @@ describe("JobQueue trend reads (R1)", () => {
     expect(s.final(waitingOther.jobId)).toMatchObject({ t: "error", code: "checkpoint" });
     expect(s.exec).toHaveBeenCalledTimes(2);
     expect(await s.kv.get(K.trendStop)).toEqual({ instagram: { code: "checkpoint", at: new Date(NOW).toISOString() }, facebook: { code: "checkpoint", at: new Date(NOW).toISOString() } });
-    expect(((await s.kv.get(K.trendPages)) as { byPlatform: Record<string, number> }).byPlatform).toEqual({ instagram: 1, facebook: 1 });
+    expect(((await s.kv.get(K.trendPages)) as { byDay: Record<string, Record<string, number>> }).byDay[localDay(NOW)]).toEqual({ instagram: 1, facebook: 1 });
     fail = false;
     // held: no Resume, or an older one
     const held = read({ resumedAt: "2026-12-20T00:00:00.000Z" });
@@ -169,7 +169,7 @@ describe("JobQueue own-insights reads (R2)", () => {
     await s.q.idle();
     // 4 trend pages + the 2 left for insights
     expect(s.seen.map((j) => (j.body as { maxPages: number }).maxPages)).toEqual([4, 2]);
-    expect(await s.kv.get(K.trendPages)).toEqual({ day: localDay(NOW), byPlatform: { instagram: 6 } });
+    expect(await s.kv.get(K.trendPages)).toEqual({ byDay: { [localDay(NOW)]: { instagram: 6 } } });
     const third = insights({ dailyPages: 6 });
     s.q.push(third);
     await s.q.idle();
@@ -211,5 +211,42 @@ describe("JobQueue own-insights reads (R2)", () => {
     s.q.push(resumed);
     await s.q.idle();
     expect(s.final(resumed.jobId)).toMatchObject({ t: "result" });
+  });
+});
+
+/* (R2 fix, live 2026-12-23: workspace America/Chicago, browser UTC+6) The budget counts in the day the server names,
+   so a new workspace day reads again even when the browser's own day is the same; the hard cap per local day stays;
+   a daily_cap refusal counts no pages. */
+describe("JobQueue reading budget day (R2 fix)", () => {
+  it("counts per the job's day: a new workspace day has its own budget while the browser's local day hasn't changed", async () => {
+    const s = setup(async (job, ctx) => {
+      const pages = (job.body as { maxPages: number }).maxPages;
+      for (let i = 0; i < pages; i++) ctx.progress("open_x");
+      return { ok: true, data: { pages, sources: ["profile"], followers: 1 } };
+    });
+    s.q.push(insights({ dailyPages: 5, maxPages: 5, day: "2026-12-20" }));
+    await s.q.idle();
+    const refused = insights({ dailyPages: 5, day: "2026-12-20" });
+    s.q.push(refused);
+    await s.q.idle();
+    expect(s.final(refused.jobId)).toMatchObject({ code: "daily_cap" });
+    // the refusal counted nothing
+    expect(((await s.kv.get(K.trendPages)) as { byDay: Record<string, Record<string, number>> }).byDay["2026-12-20"]).toEqual({ instagram: 5 });
+    // the workspace's next day (same local day of this browser): read again
+    const next = insights({ dailyPages: 5, maxPages: 5, day: "2026-12-21" });
+    s.q.push(next);
+    await s.q.idle();
+    expect(s.final(next.jobId)).toMatchObject({ t: "result" });
+    expect(await s.kv.get(K.trendHard)).toEqual({ day: localDay(NOW), byPlatform: { instagram: 10 } });
+  });
+
+  it("the hard cap per local day of this browser still holds across workspace days", async () => {
+    const s = setup(pagesRead(1));
+    await s.kv.set(K.trendHard, { day: localDay(NOW), byPlatform: { instagram: TREND_HARD.dailyPages } });
+    const j = read({ dailyPages: 30, day: "2026-12-22" });
+    s.q.push(j);
+    await s.q.idle();
+    expect(s.final(j.jobId)).toMatchObject({ code: "daily_cap", stage: "before_submit" });
+    expect(s.exec).not.toHaveBeenCalled();
   });
 });

@@ -57,7 +57,7 @@ async function fixture(route: Route) {
     // (R2) Business Suite insights (an asset id whose pages show nothing for the "no numbers" case)
     if (url.pathname.startsWith("/latest/insights/") && url.searchParams.get("asset_id") === BLANK_ASSET) file = "insights/blank.html";
     else if (url.pathname === "/latest/insights/results") file = "insights/fb-results.html";
-    else if (url.pathname === "/latest/insights/audience") file = "insights/fb-audience.html";
+    else if (url.pathname === "/latest/insights/people" && url.searchParams.get("audience_tab") === "demographics") file = "insights/fb-people.html";
     else if (url.pathname === "/latest/composer/") {
       composerHits.push(url.searchParams.get("asset_id") ?? "");
       file = scenario.biz.login ? "facebook/login.html" : "facebook/composer.html";
@@ -181,7 +181,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.21");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.22");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -192,7 +192,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.21", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.22", browser: "chrome" } });
   await popup.close();
 });
 
@@ -451,7 +451,7 @@ const trendJob = (key: string, platform: "instagram" | "facebook", target: { kin
 const PEOPLE = ["commenter_jane", "commenter_bob", "SECRET COMMENT", "PRIVATE-ISH", "friend_anna", "Jane Commenter", "SECRET FB COMMENT", "PRIVATE FB REPLY", "Someone Else", "99 likes"];
 
 test("(R1) Instagram: a hashtag's top posts are read page by page with human pauses; only counts and short public text come back", async () => {
-  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
   const from = trendHits.length;
   const job = trendJob("t-ig-1", "instagram", { kind: "hashtag", value: "sourdough" });
   const data = result(await server.run(job)) as { items: Record<string, unknown>[]; pages: number };
@@ -470,7 +470,7 @@ test("(R1) Instagram: a hashtag's top posts are read page by page with human pau
   for (const p of PEOPLE) expect(sent).not.toContain(p);
   expect(sent).not.toContain("rival_baker");
   // the pages it opened were counted for today's limit in this browser
-  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => (r["cb.trendPages"] as { byPlatform: Record<string, number> }).byPlatform.instagram))).toBe(4);
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => Object.values((r["cb.trendPages"] as { byDay: Record<string, Record<string, number>> }).byDay)[0].instagram))).toBe(4);
 });
 
 test("(R1) Instagram: Explore and a competitor's profile; Facebook: a competitor's Page with its comment threads cut away", async () => {
@@ -497,7 +497,7 @@ test("(R1) the daily trend page limit stops a read before any page opens; the jo
   await sw.evaluate(async () => {
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    await chrome.storage.local.set({ "cb.trendPages": { day, byPlatform: { instagram: 8 } } });
+    await chrome.storage.local.set({ "cb.trendPages": { byDay: { [day]: { instagram: 8 } } } });
   });
   let from = trendHits.length;
   expect(error(await server.run(trendJob("t-cap-1", "instagram", { kind: "hashtag", value: "bakery" }, { dailyPages: 8 })))).toMatchObject({ code: "daily_cap", stage: "before_submit" });
@@ -507,7 +507,7 @@ test("(R1) the daily trend page limit stops a read before any page opens; the jo
   const data = result(await server.run(trendJob("t-cap-2", "instagram", { kind: "hashtag", value: "bakery" }, { dailyPages: 10 }))) as { pages: number };
   expect(data.pages).toBe(2);
   expect(trendHits.length - from).toBe(2);
-  await sw.evaluate(() => chrome.storage.local.remove("cb.trendPages"));
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard"]));
 });
 
 test("(R1) a checkpoint stops the read at once and holds in this browser until ContentBee says the owner resumed", async () => {
@@ -544,27 +544,26 @@ const insightsJob = (key: string, platform: "instagram" | "facebook", account: {
 const NOBODY = ["Jane Commenter", "SECRET FB COMMENT", "OWNER NAME", "Hometown", "jane_follower", "commenter_jane", "commenter_bob", "SECRET COMMENT", "PRIVATE-ISH", "friend_anna", "honey cake is back", "glaze", "sourdough every morning"];
 const gapsOk = (hits: { at: number }[]) => hits.every((h, i) => i === 0 || h.at - hits[i - 1].at >= 450);
 
-test("(R2) Facebook: Business Suite results + audience, then the own Page: totals, online hours, content split and own top posts; nothing about people", async () => {
-  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+test("(R2) Facebook: Business Suite results (cards: viewers as reach) + audience (followers, not enough for demographics), then the own Page; nothing about people", async () => {
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
   const from = insightHits.length;
-  const data = result(await server.run(insightsJob("i-fb-1", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID }, { maxPages: 3 }))) as Record<string, unknown> & { activeHours: { tz: string; hours: number[] } };
+  const data = result(await server.run(insightsJob("i-fb-1", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID }, { maxPages: 3, day: "2026-12-20" }))) as Record<string, unknown>;
   const hits = insightHits.slice(from);
-  expect(hits.map((h) => h.path)).toEqual(["/latest/insights/results", "/latest/insights/audience", "/profile.php"]);
+  expect(hits.map((h) => h.path)).toEqual(["/latest/insights/results", "/latest/insights/people", "/profile.php"]);
   expect(gapsOk(hits)).toBe(true);
-  expect(data).toMatchObject({ pages: 3, sources: ["insights", "audience", "profile", "posts"], periodDays: 28, reach: 5400, engaged: 320, followersChange: 42, profileVisits: 210, followers: 1200 });
+  // the card totals, never the axis numbers, dates or timestamps after them; "Views" and "Link clicks" aren't kept
+  expect(data).toMatchObject({ pages: 3, sources: ["insights", "audience", "posts"], periodDays: 30, reach: 1200, engaged: 320, followersChange: 42, profileVisits: 210, followers: 57 });
+  expect([...(data.notes as string[])].sort()).toEqual(["few_followers", "viewers"]);
+  expect(data.activeHours).toBeUndefined();
   expect(data.formats).toEqual([{ format: "reel", share: 62 }, { format: "image", share: 28 }, { format: "text", share: 10 }]);
-  expect(data.activeHours.tz).toMatch(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$|^UTC$/);
-  expect(data.activeHours.hours).toHaveLength(24);
-  expect(data.activeHours.hours.slice(19, 22)).toEqual([100, 100, 100]);
-  expect(data.activeHours.hours[3]).toBe(4);
   expect(data.topPosts).toEqual([
     { url: `https://www.facebook.com/${OWN_PAGE_ID}/posts/pfbid0OWN1`, format: "image", likes: 140, comments: 12, shares: 3 },
     { url: "https://www.facebook.com/reel/555666/", format: "reel", likes: 60, comments: 4, views: 2100 },
   ]);
   const sent = JSON.stringify(data);
   for (const p of NOBODY) expect(sent).not.toContain(p);
-  // the same daily reading budget as trend reads
-  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => (r["cb.trendPages"] as { byPlatform: Record<string, number> }).byPlatform.facebook))).toBe(3);
+  // the same daily reading budget as trend reads, counted in the day the server named
+  expect(await sw.evaluate(() => chrome.storage.local.get("cb.trendPages").then((r) => (r["cb.trendPages"] as { byDay: Record<string, Record<string, number>> }).byDay["2026-12-20"].facebook))).toBe(3);
 });
 
 test("(R2) Facebook without the Page's asset id reads only the public Page; a job's page cap is kept", async () => {
@@ -574,12 +573,12 @@ test("(R2) Facebook without the Page's asset id reads only the public Page; a jo
   expect(data).toMatchObject({ pages: 1, sources: ["profile", "posts"], followers: 1200 });
   // with the asset id but one page allowed: Business Suite's results only
   const one = result(await server.run(insightsJob("i-fb-3", "facebook", { id: OWN_PAGE_ID, assetId: ASSET_ID }, { maxPages: 1 }))) as Record<string, unknown>;
-  expect(one).toMatchObject({ pages: 1, sources: ["insights"], reach: 5400 });
+  expect(one).toMatchObject({ pages: 1, sources: ["insights"], reach: 1200, notes: ["viewers"] });
   expect(one.topPosts).toBeUndefined();
 });
 
 test("(R2) Instagram: the own profile (checked), its insights page and its own posts; nothing about people", async () => {
-  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+  await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
   const from = insightHits.length;
   const data = result(await server.run(insightsJob("i-ig-1", "instagram", { id: "beeown", handle: "beeown" }))) as Record<string, unknown> & { activeHours: { hours: number[] } };
   const hits = insightHits.slice(from);
@@ -629,7 +628,7 @@ test("(R2) a checkpoint on an insights page stops reading on that platform at on
     expect(result(await server.run(insightsJob("i-stop-3", "facebook", { id: OWN_PAGE_ID }, { maxPages: 1, resumedAt: new Date().toISOString() })))).toMatchObject({ pages: 1 });
   } finally {
     scenario.trendStop = false;
-    await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendStop"]));
+    await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard", "cb.trendStop"]));
   }
 });
 

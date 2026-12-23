@@ -211,6 +211,7 @@ export function demoReadInsights(): { ok: boolean; message: string } {
     online: onlineText(hours, days, { hour, day }),
     formats,
     topPosts: [0, 1, 2].map((i) => ({ url: `${home}p/OWN${i + 1}/`, format: formats[i % formats.length].format, reach: 2_100 - 600 * i, views: null, likes: 140 - 40 * i, comments: 12 - 3 * i, shares: null })),
+    notes: [],
     followersTrend: [...(prev?.followersTrend ?? [{ day: addDays(at.slice(0, 10), -2), followers: followers - 24 }]), { day: at.slice(0, 10), followers }],
   };
   db.analytics.audience = [...(db.analytics.audience ?? []).filter((a) => a.platform !== p), row];

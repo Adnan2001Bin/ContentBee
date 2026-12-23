@@ -10,7 +10,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { checkPicks, competitorCandidates, pendingTargets, ruleSuggestions, trendPace, trendPlatforms, trendTargets, type PlanWait, type TrendPicks, type TrendTarget } from "@contentbee/shared/rules/trends";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
-import { insightsPlatforms, nextReadAt, refreshMsOf, type InsightsWait } from "@contentbee/shared/rules/insights";
+import { insightsPlatforms, nextReadAt, nextReadingTime, refreshMsOf, type InsightsWait } from "@contentbee/shared/rules/insights";
 import type { TrendStatus } from "@contentbee/shared/contract";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -34,6 +34,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
   let insightsWait: InsightsWait | null;
   let insightTargets: { platform: string; name: string; lastAttemptAt: number | null }[];
   let refreshMs = refreshMsOf(false);
+  let hours: readonly [number, number];
   if (d.engine) {
     const st = await trendState(d.engine, s);
     wait = "wait" in st.plan ? st.plan.wait : null;
@@ -45,6 +46,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
     targets = st.targets;
     paired = st.paired;
     dailyLimit = paceOf(d.engine).dailyPages;
+    hours = paceOf(d.engine).hours;
   } else {
     settings = await trendsRepo.settings(s);
     const reads = await trendsRepo.lastReads(s);
@@ -53,6 +55,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
     wait = settings.on ? "offline" : "off";
     paired = false;
     dailyLimit = trendPace({}).dailyPages;
+    hours = trendPace({}).hours;
     insightsWait = settings.insightsOn ? "offline" : "off";
     insightTargets = [];
     for (const p of insightsPlatforms()) {
@@ -92,9 +95,10 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
       wait: insightsWait,
       accounts: insightTargets.map((t) => {
         const last = latest.get(t.platform) ?? null;
+        // (R2 fix) the real next time: never a time already past, after today's limit resets, inside reading hours
         const next = settings.insightsOn && !settings.stops[t.platform] ? nextReadAt(t.lastAttemptAt, refreshMs, settings.nextAt?.getTime() ?? null) : null;
         const j = jobs.get(t.platform);
-        return { platform: t.platform as PlatformId, name: t.name, lastReadAt: last ? wall(last) : null, nextReadAt: next !== null ? wall(new Date(Math.max(next, now))) : null, state: j ? (j.state === "failed" && j.errorCode ? `failed: ${j.errorCode}` : j.state) : null };
+        return { platform: t.platform as PlatformId, name: t.name, lastReadAt: last ? wall(last) : null, nextReadAt: next !== null ? wall(new Date(nextReadingTime(next, { now, tz, hours, limitReached: (today[t.platform] ?? 0) >= dailyLimit }))) : null, state: j ? (j.state === "failed" && j.errorCode ? `failed: ${j.errorCode}` : j.state) : null };
       }),
     },
   };

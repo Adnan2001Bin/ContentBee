@@ -364,6 +364,8 @@ export type AudienceInsight = {
   topPosts: { url: string; format: string; reach: number | null; views: number | null; likes: number | null; comments: number | null; shares: number | null }[];
   /** The followers count at each read (oldest first). */
   followersTrend: { day: DateOnly; followers: number }[];
+  /** (R2 fix) `viewers`: "reach" is the platform's viewers count; `few_followers`: no audience data yet. */
+  notes: ("viewers" | "few_followers")[];
 };
 export type WeeklyReport = { title: string; lines: string[] };
 

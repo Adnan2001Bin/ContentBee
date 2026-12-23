@@ -42,6 +42,8 @@ export function AudienceCard({ rows, fmt, lang }: { rows: readonly AudienceInsig
               </span>
             </div>
             {a.online && <p className="rounded-md bg-ai-tint px-3 py-2 text-sm font-medium text-ai-ink">{fill(t.onlineMost, { when: a.online })}</p>}
+            {a.notes.includes("few_followers") && <p className="rounded-md bg-sunken px-3 py-2 text-sm">{fill(t.fewFollowers, { platform: pname(a.platform) })}</p>}
+            {!a.online && <p className="text-xs text-muted-foreground">{fill(t.noOnlineHours, { platform: pname(a.platform) })}</p>}
             <dl className="grid grid-cols-3 gap-2 text-sm">
               {a.followers !== null && (
                 <div className="rounded-md bg-sunken px-3 py-2">
@@ -52,7 +54,7 @@ export function AudienceCard({ rows, fmt, lang }: { rows: readonly AudienceInsig
               )}
               {a.reach !== null && (
                 <div className="rounded-md bg-sunken px-3 py-2">
-                  <dt className="text-muted-foreground">{t.reach}</dt>
+                  <dt className="text-muted-foreground">{a.notes.includes("viewers") ? t.viewers : t.reach}</dt>
                   <dd className="font-semibold tabular-nums">{fmt.compact(a.reach)}</dd>
                 </div>
               )}

@@ -16,6 +16,7 @@ import { INSIGHTS_MIN_VERSION, parseResult, TRENDS_MIN_VERSION, versionAtLeast, 
 import { insightsStopNoticeText } from "@contentbee/shared/rules/insights";
 import { deviceOnline } from "@contentbee/shared/rules/browser-route";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { addDays } from "@contentbee/shared/rules/region";
 import { checkPicks, cleanTrendItem, hookOf, isTrendStop, jobGap, planNextRead, stopNoticeText, TREND_DEFAULTS, trendPace, trendTargets, type PlanResult, type PlanWait, type TrendPace, type TrendTarget } from "@contentbee/shared/rules/trends";
 import type { Engine } from "./deps";
 import { flush, outbox } from "./publish";
@@ -37,6 +38,8 @@ export type TrendState = {
   targets: (TrendTarget & { lastReadAt: number | null })[];
   pagesToday: Record<string, number>;
   dayStart: Date;
+  /** (R2 fix) The workspace's local day (YYYY-MM-DD): the reading budget's day, sent in every read job. */
+  day: string;
   hour: number;
   tz: string;
   openJob: boolean;
@@ -92,7 +95,7 @@ export async function trendState(e: Engine, s: ScopedTx): Promise<TrendState> {
     browserOnline: online.length > 0,
   });
   const insights = await insightsState(e, s, { now, hour, on: settings.insightsOn, stopped: Object.keys(settings.stops), pagesToday, pace, nextAt: settings.nextAt, openJob, publishSoon: soon.length > 0, online: insightsOnline });
-  return { on: settings.on, settings, targets, pagesToday, dayStart, hour, tz, openJob, publishSoon: soon.length > 0, online, paired: devices.length > 0, pace, plan, insights, insightsOnline };
+  return { on: settings.on, settings, targets, pagesToday, dayStart, day: wall.slice(0, 10), hour, tz, openJob, publishSoon: soon.length > 0, online, paired: devices.length > 0, pace, plan, insights, insightsOnline };
 }
 
 export type TrendPlanOutcome = { workspaceId: string; wait?: PlanWait; jobId?: string; target?: string; /** (R2) */ kind?: "readTrends" | "readInsights"; insightsWait?: string };
@@ -106,7 +109,7 @@ export async function planTrendsFor(e: Engine, workspaceId: string): Promise<Tre
     if ("read" in ip) {
       // the browser that has this account in its scan (the workspace's own account, never another one)
       const device = st.insightsOnline.find((d) => d.accounts.some((a) => a.platform === ip.read.platform && a.id === ip.read.externalId));
-      const body = device ? await insightsJob(s, ip.read, device.id, { maxPages: ip.maxPages, pace: st.pace, resumedAt: st.settings.resumed[ip.read.platform] }) : null;
+      const body = device ? await insightsJob(s, ip.read, device.id, { maxPages: ip.maxPages, pace: st.pace, resumedAt: st.settings.resumed[ip.read.platform], day: st.day }) : null;
       if (device && body) {
         const now = e.clock.now();
         const leaseNow = e.leaseClock.now().getTime();
@@ -131,6 +134,7 @@ export async function planTrendsFor(e: Engine, workspaceId: string): Promise<Tre
       maxPages,
       pauseMs: { min: st.pace.pauseMinMs, max: st.pace.pauseMaxMs },
       dailyPages: st.pace.dailyPages,
+      day: st.day,
       ...(resumedAt ? { resumedAt } : {}),
     };
     const leaseNow = e.leaseClock.now().getTime();
@@ -192,6 +196,16 @@ export async function trendAnswer(e: Engine, job: browserRepo.JobRow): Promise<{
       const stored = await trendsRepo.addSignals(s, rows);
       await trendsRepo.pruneSignals(s, new Date(now.getTime() - TREND_DEFAULTS.keepMs));
       return { stored, stopped: false };
+    }
+    if (job.state === "failed" && job.errorCode === "daily_cap") {
+      // (R2 fix) the browser's own page cap is used up: no more reads until the workspace's next day (never a tight
+      // retry loop); the refusal opened no page and counts nothing
+      const w = await workspacesRepo.getCurrent(s);
+      const tz = w?.timezone || "UTC";
+      const tomorrow = wallTimeToInstant(`${addDays(instantToWallTime(now, tz).slice(0, 10), 1)}T00:00`, tz);
+      const cur = await trendsRepo.settings(s);
+      if (!cur.nextAt || cur.nextAt < tomorrow) await trendsRepo.save(s, { nextAt: tomorrow });
+      return { stored: 0, stopped: false };
     }
     if (job.state === "failed" && isTrendStop(job.errorCode)) {
       const fresh = await trendsRepo.stop(s, body.platform, { code: job.errorCode!, at: now.toISOString(), message: (job.errorMessage ?? "").slice(0, 300) });

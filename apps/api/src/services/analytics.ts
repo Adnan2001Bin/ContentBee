@@ -100,6 +100,7 @@ async function audience(s: ScopedTx, p: AnalyticsPlace): Promise<AudienceInsight
         formats: Array.isArray(r.formats) ? (r.formats as { format: string; share: number }[]) : [],
         topPosts: (Array.isArray(r.topPosts) ? (r.topPosts as Post[]) : []).map((x) => ({ url: x.url, format: x.format, reach: x.reach ?? null, views: x.views ?? null, likes: x.likes ?? null, comments: x.comments ?? null, shares: x.shares ?? null })),
         followersTrend: [...trend].map(([d, followers]) => ({ day: d, followers })),
+        notes: (r.notes ?? []).filter((n): n is "viewers" | "few_followers" => n === "viewers" || n === "few_followers"),
       };
     });
 }

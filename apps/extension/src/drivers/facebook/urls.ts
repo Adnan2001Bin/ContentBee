@@ -10,8 +10,10 @@ export const composerUrl = (assetId: string) => `https://business.facebook.com/l
 /** Facebook's "Pages you manage" list. */
 export const PAGES_LIST = "https://www.facebook.com/pages/?category=your_pages";
 
-/** (R2) Meta Business Suite's insights for one Page (its asset id): "results" (reach, follows, visits) and "audience"
- *  (when the followers are online). UNVERIFIED against the live site: chosen from Business Suite's left menu
- *  (Insights → Results / Audience) and the composer's own `latest/…?asset_id=` pattern; the R2 live test confirms or
- *  fixes them here. */
-export const insightsUrl = (assetId: string, view: "results" | "audience") => `https://business.facebook.com/latest/insights/${view}?asset_id=${encodeURIComponent(assetId)}`;
+/** (R2) Meta Business Suite's insights for one Page (its asset id; a page id shows "this content isn't available").
+ *  Live 2026-12-23: Results `latest/insights/results?asset_id=…` (Views, Viewers, Content interactions, Link clicks,
+ *  Visits, Follows); the audience lives at `latest/insights/people?asset_id=…&audience_tab=demographics` (Followers ·
+ *  Lifetime; demographics only from 100 followers) — `latest/insights/audience` redirects to the home page. Facebook adds
+ *  `business_id` by itself. */
+export const insightsUrl = (assetId: string, view: "results" | "people") =>
+  view === "results" ? `https://business.facebook.com/latest/insights/results?asset_id=${encodeURIComponent(assetId)}` : `https://business.facebook.com/latest/insights/people?asset_id=${encodeURIComponent(assetId)}&audience_tab=demographics`;

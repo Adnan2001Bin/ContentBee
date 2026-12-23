@@ -7,7 +7,7 @@
    (shared/rules/insights-page.ts), aria-labels first, then visible text, then chart bars; a reader that finds nothing
    returns nothing (the page is "unread", never guessed). Only a job where no page gave any number fails (`ui_changed`),
    which never stops reading on the platform. */
-import { countOf, dayOf, daysFromPoints, formatShares, hourOf, hoursFromPoints, insightField, isActiveTimesLabel, isFormatSplitLabel, periodDaysOf, signedCountOf, splitFormatOf, type InsightField, type SplitFormat } from "@contentbee/shared/rules/insights-page";
+import { cardRest, cardTotalOf, countOf, dayOf, daysFromPoints, formatShares, hourOf, hoursFromPoints, insightField, isActiveTimesLabel, isFormatSplitLabel, periodDaysOf, signedCountOf, splitFormatOf, type InsightField, type SplitFormat } from "@contentbee/shared/rules/insights-page";
 import { sleep, type DriverCtx } from "./common";
 
 export type InsightsFormat = "image" | "carousel" | "video" | "reel" | "text";
@@ -26,6 +26,8 @@ export type InsightsAcc = {
   activeHours?: { tz: string; hours: number[]; days?: number[] };
   formats?: { format: SplitFormat; share: number }[];
   topPosts?: OwnPost[];
+  /** (R2 fix) `viewers`: reach is the viewers count; `few_followers`: no audience data yet (a normal outcome). */
+  notes?: ("viewers" | "few_followers")[];
   /** Pages still to open (own post links). */
   queue?: string[];
   /** The next fixed page after the post queue. */
@@ -33,7 +35,7 @@ export type InsightsAcc = {
 };
 export type InsightsBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string; assetId?: string }; maxPages: number };
 
-const clean = (s: string | null | undefined) => (s ?? "").replace(/[\s\u00a0\u202f]+/g, " ").trim();
+const clean = (s: string | null | undefined) => (s ?? "").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[\s\u00a0\u202f]+/g, " ").trim();
 
 /** Short text elements that may be a label (a heading, a card title, a cell): their whole text is at most 40 chars. */
 function labelElements(root: ParentNode): HTMLElement[] {
@@ -57,9 +59,9 @@ function valueNear(label: HTMLElement, signed: boolean): number | null {
     const r = document.createRange();
     r.setStartAfter(label);
     r.setEnd(el, el.childNodes.length);
-    const rest = clean(r.toString()).replace(/^[\s:·•]+/, "");
-    const m = /^([+\-−–]?\s*\d[\d.,\s\u00a0\u202f]*\s?[KMB]?)(?![\w%])/i.exec(rest);
-    if (m) return signed ? signedCountOf(m[1]) : countOf(m[1]);
+    // the first standalone number after filler words ("Lifetime", "Export"); never "38 100%" read as one number
+    const v = cardTotalOf(textWithGaps(r.cloneContents()), signed);
+    if (v !== null) return v;
   }
   return null;
 }
@@ -87,11 +89,59 @@ export function labeledNumbers(root: ParentNode = document): Partial<Record<Insi
   return out;
 }
 
+/** (R2 fix, live Business Suite 2026-12-23) Metric cards: a heading (`[role="heading"]`, e.g. `span[role=heading]
+ *  [aria-level=3]` "Viewers") whose own box holds only the label and an "Export" button; the total sits further down
+ *  in the card, followed by a percent, the chart's axis labels, dates and unix timestamps. From each known heading
+ *  walk up (≤ 8 levels) to the first box whose text right after the heading starts with a number, and take only that
+ *  first number. Returns the fields found and the label each came from (lower case). */
+export function cardNumbers(root: ParentNode = document): { fields: Partial<Record<InsightField, number>>; labels: Partial<Record<InsightField, string>> } {
+  const fields: Partial<Record<InsightField, number>> = {};
+  const labels: Partial<Record<InsightField, string>> = {};
+  for (const h of root.querySelectorAll<HTMLElement>('[role="heading"], h1, h2, h3, h4, h5, h6')) {
+    if (h.childElementCount > 2) continue;
+    const text = clean(h.textContent);
+    const f = insightField(text);
+    if (!f || fields[f] !== undefined) continue;
+    let box: HTMLElement | null = h.parentElement;
+    for (let i = 0; i < 8 && box; i++, box = box.parentElement) {
+      const r = document.createRange();
+      r.setStartAfter(h);
+      r.setEnd(box, box.childNodes.length);
+      // a space between elements' texts (textContent glues "Export" and "38" together)
+      const rest = textWithGaps(r.cloneContents()).slice(0, 200);
+      // only the label's own box so far (" Export"): go up to the card
+      if (!cardRest(rest)) continue;
+      const v = cardTotalOf(rest, f === "followersChange");
+      if (v !== null) {
+        fields[f] = v;
+        labels[f] = text.toLowerCase();
+      }
+      break;
+    }
+  }
+  return { fields, labels };
+}
+
+/** A fragment's text with a space between block and inline elements (like innerText, without layout). */
+function textWithGaps(n: Node): string {
+  const parts: string[] = [];
+  const walk = (x: Node) => {
+    if (x.nodeType === Node.TEXT_NODE) parts.push(x.nodeValue ?? "");
+    else {
+      parts.push(" ");
+      x.childNodes.forEach(walk);
+      parts.push(" ");
+    }
+  };
+  walk(n);
+  return parts.join("").replace(/[\s\u00a0\u202f]+/g, " ").trim();
+}
+
 /** The period the page says ("Last 28 days"), from short texts only. */
 export function periodOnPage(root: ParentNode = document): number | null {
   for (const el of root.querySelectorAll<HTMLElement>('[role="button"], button, span, div, [aria-label]')) {
     const t = clean(el.getAttribute("aria-label") || el.textContent);
-    if (t.length > 40) continue;
+    if (t.length > 80) continue;
     const d = periodDaysOf(t);
     if (d) return d;
   }
@@ -227,7 +277,8 @@ export function answer(acc: InsightsAcc): Record<string, unknown> {
   const out: Record<string, unknown> = { pages: rest.pages, sources: rest.sources };
   for (const k of ["periodDays", "reach", "engaged", "followers", "followersChange", "profileVisits", "activeHours", "formats"] as const) if (rest[k] !== undefined) out[k] = rest[k];
   if (rest.topPosts?.length) out.topPosts = rest.topPosts.slice(0, 10);
+  if (rest.notes?.length) out.notes = [...new Set(rest.notes)];
   return out;
 }
 
-export const anyNumbers = (a: InsightsAcc) => a.reach !== undefined || a.followers !== undefined || a.engaged !== undefined || !!a.activeHours || !!a.formats?.length || !!a.topPosts?.length;
+export const anyNumbers = (a: InsightsAcc) => !!a.notes?.includes("few_followers") || a.reach !== undefined || a.followers !== undefined || a.engaged !== undefined || !!a.activeHours || !!a.formats?.length || !!a.topPosts?.length;

@@ -60,6 +60,8 @@ export class FakeExtension {
             activeHours: { tz: "UTC", hours, days: [100, 90, 80, 85, 70, 60, 55] },
             formats: [{ format: "reel", share: 64 }, { format: "image", share: 26 }, { format: "carousel", share: 10 }],
             topPosts: [{ url: `${host}OWN1/`, format: "reel", reach: 2100, likes: 140, comments: 12 }, { url: `${host}OWN2/`, format: "image", reach: 900, likes: 60, comments: 4 }],
+            // (R2 fix) Business Suite shows viewers, no longer reach
+            ...(b.platform === "facebook" ? { notes: ["viewers"] } : {}),
           },
         };
       },

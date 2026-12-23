@@ -169,6 +169,13 @@
       "when": 1797996350406,
       "tag": "0023_account_insights",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798006763513,
+      "tag": "0024_insights_notes",
+      "breakpoints": true
     }
   ]
 }

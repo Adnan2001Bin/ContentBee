@@ -10,12 +10,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountsRepo, analyticsRepo, auditRepo, automationRepo, insightsRepo, schema, trendsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { AnalyticsSchema, BrowserStatusSchema, PairCodeOutSchema, TelegramLinkCodeSchema, TrendStatusSchema } from "@contentbee/shared/contract";
 import type { Job } from "@contentbee/shared/rules/browser-protocol";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { and, eq } from "drizzle-orm";
 import { trendTick } from "@contentbee/engine";
 import { FakeExtension } from "../testing/fake-extension";
 import { Agent, makeHarness, signUp, teamWorkspace, TG_SECRET, type Harness, type Role } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
+const addDaysTo = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const PAGE = { platform: "facebook", id: "1029384756", name: "Test Bakery", handle: "testbakery", assetId: "1572860000000001", avatarUrl: null };
 const IG = { platform: "instagram", id: "17841400000000001", name: "testbakery", handle: "testbakery", avatarUrl: null };
 const PICKS = {
@@ -70,7 +72,7 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
   }
   /** A browser with the extension at `version`, paired, online, showing the Page and the Instagram account; both are
    *  linked to the workspace through the browser. */
-  async function browser(t: Team, version = "1.0.21", link: ("facebook" | "instagram")[] = ["facebook", "instagram"]) {
+  async function browser(t: Team, version = "1.0.22", link: ("facebook" | "instagram")[] = ["facebook", "instagram"]) {
     const owner = t.as("owner");
     expect((await owner.post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(200);
     const code = PairCodeOutSchema.parse((await owner.post("/v1/browser/pair-code")).json()).code;
@@ -115,11 +117,11 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
     expect((await audits(t.ws.id)).map((a) => a.action)).toContain("insights.off");
   });
 
-  it("an extension older than 1.0.21 never gets an insights job", async () => {
+  it("an extension older than 1.0.22 never gets an insights job", async () => {
     const t = await team();
     await t.as("owner").put("/v1/trends", { insightsOn: true });
-    const x = await browser(t, "1.0.20");
-    // a 1.0.20 browser is no browser for insights
+    const x = await browser(t, "1.0.21");
+    // a 1.0.21 browser is no browser for insights
     expect((await trendTick(h.engine.e, [t.ws.id]))[0].insightsWait).toBe("offline");
     await new Promise((r) => setTimeout(r, 400));
     expect(insightJobs(x)).toHaveLength(0);
@@ -139,6 +141,8 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
     await until(async () => insightJobs(x).length === 1 || null);
     const job = insightJobs(x)[0];
     expect(job.body).toMatchObject({ kind: "readInsights", platform: "facebook", account: { id: PAGE.id, assetId: PAGE.assetId }, maxPages: 5, dailyPages: 10 });
+    // (R2 fix) the budget's day is the workspace's local day (Dhaka), whatever the browser's zone
+    expect(job.body.day).toBe(instantToWallTime(h.clock.now(), "Asia/Dhaka").slice(0, 10));
     await settle(t.ws.id);
     // the answer is stored right after the job is marked done
     const snaps = await until(async () => {
@@ -166,6 +170,7 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
     expect(a.audience).toHaveLength(1);
     expect(a.audience![0]).toMatchObject({ platform: "facebook", reach: 5400, followers: 1250, followersChange: 42, periodDays: 28, readAt: expect.stringMatching(/^2026-/) });
     expect(a.audience![0].online).toMatch(/^around /);
+    expect(a.audience![0].notes).toEqual(["viewers"]);
     expect(a.audience![0].topPosts[0]).toMatchObject({ url: `https://www.facebook.com/${PAGE.id}/posts/OWN1/`, format: "reel", reach: 2100, likes: 140, views: null });
     const ins = a.insights.find((i) => i.key === "audience:hours:facebook");
     expect(ins).toMatchObject({ label: "estimated", title: expect.stringContaining("Your Facebook followers are online most around"), evidence: expect.stringContaining("From your browser") });
@@ -195,7 +200,7 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
   it("only the workspace's own connected accounts: nothing for an account the workspace hasn't linked", async () => {
     const t = await team();
     await t.as("owner").put("/v1/trends", { insightsOn: true });
-    const x = await browser(t, "1.0.21", ["instagram"]);
+    const x = await browser(t, "1.0.22", ["instagram"]);
     await tick(t.ws.id);
     await until(async () => insightJobs(x).length === 1 || null);
     expect(insightJobs(x).every((j) => j.body.platform === "instagram" && j.body.account.id === IG.id)).toBe(true);
@@ -268,6 +273,80 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
     expect(insightJobs(x).filter((j) => j.body.platform === "facebook").at(-1)!.body).toMatchObject({ resumedAt: expect.any(String) });
     x.close();
   }, 60_000);
+
+  it("(R2 fix) a browser's daily_cap refusal counts no pages, is no attempt, and moves the next read to the workspace's next day (no tight retry); Settings shows the real next time", async () => {
+    const t = await team("America/Chicago");
+    await t.as("owner").put("/v1/trends", { insightsOn: true });
+    const x = await browser(t);
+    const normal = x.handlers.readInsights;
+    x.handlers.readInsights = () => ({ error: { code: "daily_cap", message: "This browser already read 20 pages (trends and insights) on this platform today." } });
+    await tick(t.ws.id);
+    await until(async () => insightJobs(x).length === 1 || null);
+    await settle(t.ws.id);
+    const st = await until(async () => {
+      const v = await withWorkspace(h.db.db, t.ws.id, (s) => trendsRepo.settings(s));
+      return v.nextAt && v.nextAt.getTime() > h.clock.now().getTime() + 60 * 60_000 ? v : null;
+    });
+    // the workspace's next midnight (Chicago)
+    const today = instantToWallTime(h.clock.now(), "America/Chicago").slice(0, 10);
+    expect(instantToWallTime(st.nextAt!, "America/Chicago")).toBe(`${addDaysTo(today, 1)}T00:00`);
+    expect(await withWorkspace(h.db.db, t.ws.id, (s) => trendsRepo.pagesSince(s, new Date(0)))).toEqual({ facebook: 0 });
+    // no new job on the next ticks the same day
+    for (let i = 0; i < 2; i++) {
+      await later();
+      expect((await tick(t.ws.id)).insightsWait).toBe("gap");
+    }
+    expect(insightJobs(x)).toHaveLength(1);
+    // Settings: the next read is the next day, never a time already past
+    const s1 = await status(t);
+    const row = s1.insights.accounts.find((r) => r.platform === "facebook")!;
+    expect(row.state).toBe("failed: daily_cap");
+    expect(row.nextReadAt! >= `${addDaysTo(today, 1)}T00:00`).toBe(true);
+    // the next day it reads again (the refusal was no attempt)
+    x.handlers.readInsights = normal;
+    h.clock.tick("24h");
+    h.engine.leaseClock.tick("24h");
+    await new Promise((r) => setTimeout(r, 700));
+    await tick(t.ws.id);
+    await until(async () => insightJobs(x).length === 2 || null);
+    expect(insightJobs(x)[1].body).toMatchObject({ platform: "facebook", day: instantToWallTime(h.clock.now(), "America/Chicago").slice(0, 10) });
+    await settle(t.ws.id);
+    x.close();
+  }, 60_000);
+
+  it("(R2 fix) Settings' next read after today's page limit is the next day's reading hours", async () => {
+    const t = await team();
+    await t.as("owner").put("/v1/trends", { on: true, picks: PICKS, insightsOn: true });
+    const x = await browser(t);
+    for (let i = 0; i < 12; i++) {
+      const out = await tick(t.ws.id);
+      if (out.wait === "limit" && out.insightsWait !== "gap") break;
+      if (out.jobId) await settle(t.ws.id);
+      await later();
+    }
+    const s = await status(t);
+    const now = instantToWallTime(h.clock.now(), "UTC");
+    for (const r of s.insights.accounts) if (r.nextReadAt && (s.today.find((d) => d.platform === r.platform)?.pages ?? 0) >= s.dailyLimit) expect(r.nextReadAt >= `${addDaysTo(now.slice(0, 10), 1)}T00:00`).toBe(true);
+    for (const r of s.insights.accounts) if (r.nextReadAt) expect(r.nextReadAt >= now).toBe(true);
+    x.close();
+  }, 60_000);
+
+  it("(R2 fix) 'not enough followers yet' is a normal outcome: stored with its note, and no audience hours blend into best times", async () => {
+    const t = await team();
+    await t.as("owner").put("/v1/trends", { insightsOn: true });
+    const x = await browser(t, "1.0.22", ["facebook"]);
+    x.handlers.readInsights = () => ({ data: { pages: 3, sources: ["insights", "audience"], periodDays: 30, reach: 1, engaged: 0, followers: 0, followersChange: 0, profileVisits: 0, notes: ["viewers", "few_followers"] } });
+    await tick(t.ws.id);
+    await until(async () => insightJobs(x).length === 1 || null);
+    await settle(t.ws.id);
+    const snap = await until(async () => (await withWorkspace(h.db.db, t.ws.id, (s) => insightsRepo.latest(s)))[0]);
+    expect(snap).toMatchObject({ followers: 0, notes: ["viewers", "few_followers"], activeHours: null });
+    expect((await withWorkspace(h.db.db, t.ws.id, (s) => automationRepo.bestTimes(s))).facebook).toBeUndefined();
+    const a = AnalyticsSchema.parse((await t.as("viewer").get("/v1/analytics")).json());
+    expect(a.audience![0]).toMatchObject({ notes: ["viewers", "few_followers"], hours: null, online: null });
+    expect(a.insights.some((i) => i.key?.startsWith("audience:hours:"))).toBe(false);
+    x.close();
+  });
 
   it("an answer with anything beyond numbers (a caption, people) is refused and nothing is stored", async () => {
     const t = await team();

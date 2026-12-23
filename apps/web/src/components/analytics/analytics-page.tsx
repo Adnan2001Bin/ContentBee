@@ -27,6 +27,7 @@ import type { Kpi } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { AudienceCard } from "./audience-card";
+import { insightsTexts } from "@contentbee/shared/rules/insights";
 import { Heatmap, LineChart } from "./charts";
 import { Explanation, LessonsCard, useLearn, WeeklyReportCard } from "./learning-panels";
 
@@ -123,6 +124,11 @@ export function AnalyticsPage() {
   const cells = grid.flatMap((r, d) => r.map((v, h) => ({ d, h, v }))).sort((a, b) => b.v - a.v);
   const best: typeof cells = [];
   for (const c of cells) if (best.length < 3 && !best.some((b) => b.d === c.d)) best.push(c);
+  // (R2 fix) the grid includes the followers' online hours (read in the browser): those slots are ESTIMATED
+  const audienceRow = (base.data.audience ?? []).find((a) => a.platform === heatPf && a.hours);
+  const ownResults = posts.data.some((p) => p.metrics && p.status === "published" && p.platforms.includes(heatPf));
+  const slotsFrom: "own" | "mixed" | "audience" = !audienceRow ? "own" : ownResults ? "mixed" : "audience";
+  const audienceTexts = insightsTexts(ws.data.languages?.default);
   const hourLabel = (h: number) => fmt.time(`${MONDAY}T${String(h).padStart(2, "0")}:00`);
   const hours = Array.from({ length: 18 }, (_, i) => i + 6);
   const ins = why !== null ? base.data.insights[why] : null;
@@ -221,7 +227,8 @@ export function AnalyticsPage() {
               {grid.length ? <Heatmap rows={order.map((d) => grid[d])} rowLabels={order.map(dayName)} hours={hours} hourLabel={hourLabel} label={`When ${registry.manifest(heatPf).name} followers are online, by day and hour`} /> : <p className="text-sm text-muted-foreground">Not enough data yet.</p>}
             </Card>
             <Card pad="lg">
-              <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Your best slots</h3><ResearchLabel kind="verified" /></div>
+              <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Your best slots</h3><ResearchLabel kind={slotsFrom === "own" ? "verified" : "estimated"} /></div>
+              {slotsFrom !== "own" && <p className="mb-2 text-xs text-muted-foreground">{slotsFrom === "mixed" ? audienceTexts.bestSlotsMixed : audienceTexts.bestSlotsAudience}</p>}
               <ol className="flex flex-col gap-2">
                 {best.map((c, i) => (
                   <li key={`${c.d}-${c.h}`} className="flex items-center gap-3 rounded-md bg-sunken p-2.5">

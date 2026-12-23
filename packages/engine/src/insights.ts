@@ -52,7 +52,7 @@ export async function insightsState(
 }
 
 /** The job body for one own account: its ids from the workspace, the Facebook Page's asset id from the browser's scan. */
-export async function insightsJob(s: ScopedTx, read: InsightsTarget, deviceId: string, o: { maxPages: number; pace: TrendPace; resumedAt?: string }): Promise<JobBody | null> {
+export async function insightsJob(s: ScopedTx, read: InsightsTarget, deviceId: string, o: { maxPages: number; pace: TrendPace; resumedAt?: string; day: string }): Promise<JobBody | null> {
   const a = await accountsRepo.forPlatform(s, read.platform);
   if (!a || a.externalId !== read.externalId) return null;
   const assetId = await scannedAssetId(s, read.platform, a.externalId, deviceId);
@@ -63,6 +63,7 @@ export async function insightsJob(s: ScopedTx, read: InsightsTarget, deviceId: s
     maxPages: o.maxPages,
     pauseMs: { min: o.pace.pauseMinMs, max: o.pace.pauseMaxMs },
     dailyPages: o.pace.dailyPages,
+    day: o.day,
     ...(o.resumedAt ? { resumedAt: o.resumedAt } : {}),
   };
 }
@@ -90,6 +91,7 @@ export async function storeInsights(s: ScopedTx, job: browserRepo.JobRow, now: D
     formats: d.formats ?? [],
     topPosts: d.topPosts ?? [],
     sources: d.sources,
+    notes: d.notes ?? [],
     readAt: now,
   });
   // the followers count on today's account row, only for an account linked through the browser (an API-linked

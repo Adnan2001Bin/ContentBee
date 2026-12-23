@@ -130,6 +130,9 @@ export const ReadTrendsJob = z.strictObject({
   dailyPages: z.number().int().min(1).max(TREND_HARD.dailyPages),
   /** When the owner last pressed "Resume" after a stop: an earlier local stop in the extension holds until a job says
    *  the owner resumed after it. */
+  /** (R2 fix) The workspace's local day (YYYY-MM-DD) the daily page budget counts in: the extension counts per this
+   *  day, so the server and the browser agree whatever the browser's own time zone. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   resumedAt: z.string().datetime().optional(),
 });
 /* (R2) Read-only insights of the workspace's OWN account (the Page / Instagram account it posts to, never another
@@ -138,9 +141,13 @@ export const ReadTrendsJob = z.strictObject({
    against the same daily reading budget per platform). Only aggregate numbers come back (InsightsData): never names,
    pictures or any data of individual followers, viewers or commenters. */
 /** The first extension version that knows `readInsights` (older ones are never sent one). */
-export const INSIGHTS_MIN_VERSION = "1.0.21";
+export const INSIGHTS_MIN_VERSION = "1.0.22";
 /** The extension's own ceilings for an insights read. */
 export const INSIGHTS_HARD = { pagesPerJob: 6, topPosts: 10, formats: 6 } as const;
+/** (R2 fix) The notes an insights read may carry (see `InsightsData.notes`). */
+export const INSIGHT_NOTES = ["viewers", "few_followers"] as const;
+export type InsightNote = (typeof INSIGHT_NOTES)[number];
+
 export const ReadInsightsJob = z.strictObject({
   kind: z.literal("readInsights"),
   platform,
@@ -150,6 +157,9 @@ export const ReadInsightsJob = z.strictObject({
   pauseMs: z.strictObject({ min: z.number().int().min(0).max(TREND_HARD.pauseMaxMs), max: z.number().int().min(0).max(TREND_HARD.pauseMaxMs) }),
   /** Reading pages (trends + insights) per platform per day in this browser. */
   dailyPages: z.number().int().min(1).max(TREND_HARD.dailyPages),
+  /** (R2 fix) The workspace's local day (YYYY-MM-DD) the daily page budget counts in: the extension counts per this
+   *  day, so the server and the browser agree whatever the browser's own time zone. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   resumedAt: z.string().datetime().optional(),
 });
 export const ListAccountsJob = z.strictObject({ kind: z.literal("listAccounts"), platforms: z.array(platform).min(1).max(BROWSER_PLATFORMS.length) });
@@ -272,6 +282,10 @@ export const InsightsData = z.strictObject({
   /** The split of reach or views by content type, as percentages. */
   formats: z.array(z.strictObject({ format: z.enum(["image", "carousel", "video", "reel", "text", "story"]), share: z.number().min(0).max(100) })).max(INSIGHTS_HARD.formats).optional(),
   topPosts: z.array(InsightPost).max(INSIGHTS_HARD.topPosts).optional(),
+  /** (R2 fix) What the numbers mean or why some are missing: `viewers` = "reach" is the platform's viewers count
+   *  (Business Suite shows viewers, no longer reach); `few_followers` = the platform shows no audience data yet (e.g.
+   *  Facebook below 100 followers who aren't friends), a normal outcome. */
+  notes: z.array(z.enum(INSIGHT_NOTES)).max(INSIGHT_NOTES.length).optional(),
 });
 export type InsightsData = z.infer<typeof InsightsData>;
 

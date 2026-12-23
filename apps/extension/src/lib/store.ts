@@ -48,8 +48,10 @@ export const K = {
   done: "cb.done",
   counts: "cb.counts",
   dev: "cb.dev",
-  /** (R1) Trend pages read today per platform ({ day, byPlatform }). */
+  /** (R1, R2 fix) Pages read (trends + insights) per budget day per platform ({ byDay: { [day]: { [platform]: n } } }); the day is the workspace day the job names. */
   trendPages: "cb.trendPages",
+  /** (R2 fix) Pages read per platform per local day of THIS browser: the hard safety cap (TREND_HARD.dailyPages). */
+  trendHard: "cb.trendHard",
   /** (R1) Platforms where trend reading stopped in this browser ({ [platform]: { code, at } }) until ContentBee says
    *  the owner resumed (a job's resumedAt later than the stop). */
   trendStop: "cb.trendStop",

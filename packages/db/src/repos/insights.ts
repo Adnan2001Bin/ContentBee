@@ -40,10 +40,12 @@ export async function lastAttempts(s: ScopedTx): Promise<Map<string, Date>> {
   const rows = await s.tx
     .select({ platform: browserJobs.platform, at: sql<Date>`max(coalesce(${browserJobs.finishedAt}, ${browserJobs.sentAt}))`.mapWith((v: string | Date) => new Date(v)) })
     .from(browserJobs)
-    .where(and(eq(browserJobs.workspaceId, s.workspaceId), eq(browserJobs.kind, "readInsights"), inArray(browserJobs.state, ["done", "failed"]), sql`${browserJobs.sentAt} is not null`))
+    .where(and(eq(browserJobs.workspaceId, s.workspaceId), eq(browserJobs.kind, "readInsights"), inArray(browserJobs.state, ["done", "failed"]), sql`${browserJobs.sentAt} is not null`, sql`coalesce(${browserJobs.errorCode}, '') <> 'daily_cap'`))
     .groupBy(browserJobs.platform);
   return new Map(rows.filter((r) => r.platform).map((r) => [r.platform!, r.at]));
 }
+
+/* (R2 fix) A daily_cap refusal is no attempt (nothing was read): the account is read on the next budget day. */
 
 /** The latest insights jobs per platform (Settings shows each one's state). */
 export async function lastJobs(s: ScopedTx): Promise<Map<string, { state: string; errorCode: string | null; at: Date }>> {

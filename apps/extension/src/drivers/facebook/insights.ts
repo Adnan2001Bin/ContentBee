@@ -1,7 +1,11 @@
 /* (R2) Facebook: the Page's OWN insights, read only. Up to three pages, each after a random pause (the service worker):
-   1. Meta Business Suite → Insights → Results for the Page's asset id: reach / viewers, follows, visits, interactions,
-      the period ("Last 28 days") and the content-type split when shown;
-   2. Business Suite → Insights → Audience: when the followers are online (the "Most active times" chart), when shown;
+   1. Meta Business Suite → Insights → Results for the Page's asset id: metric cards (live 2026-12-23: Views, Viewers,
+      Content interactions, Link clicks, Visits, Follows; Business Suite shows viewers, no longer reach, so "Viewers" is
+      sent as reach with the note `viewers`), the period ("Last 30 days: …") and the content-type split when shown;
+   2. Business Suite → Insights → Audience (`people?…&audience_tab=demographics`): the followers total ("Followers ·
+      Lifetime"); below 100 followers who aren't friends Facebook shows no audience data ("You need 100 followers …"):
+      the note `few_followers`, a normal outcome; Business Suite no longer shows a "most active times" chart here (read
+      only if one ever shows);
    3. the public Page: the followers count and its own recent posts' numbers (the top posts).
    Without an asset id (an account found by an older scan) only the public Page is read. Never a follower's or a
    commenter's name or picture; comment threads are cut away like in the trend reader. The Business Suite URLs are
@@ -9,7 +13,8 @@
    any number fails (`ui_changed`, which never stops reading). */
 import { parseCount } from "../../lib/numbers";
 import { DriverError, uiLang, waitFor, type DriverCtx, type StepResult } from "../common";
-import { activeHoursOnPage, anyNumbers, answer, formatSplitOnPage, labeledNumbers, merge, periodOnPage, softWait, type InsightsAcc, type InsightsBody, type OwnPost } from "../insights-common";
+import { FEW_FOLLOWERS_TEXT } from "@contentbee/shared/rules/insights-page";
+import { activeHoursOnPage, anyNumbers, answer, cardNumbers, formatSplitOnPage, labeledNumbers, merge, periodOnPage, softWait, type InsightsAcc, type InsightsBody, type OwnPost } from "../insights-common";
 import { checkStop, postLink, scrollSome } from "../trend-common";
 import { feedUnit, ownPart } from "./trends";
 import { FACEBOOK, type FacebookSelectors } from "./selectors";
@@ -40,32 +45,47 @@ function next(body: InsightsBody, acc: InsightsAcc, step: { url: string; action:
   return { next: { ...step, data: acc } };
 }
 
+/** The page's numbers: the metric cards first, the generic label reader for what they didn't give. */
+function pageNumbers(acc: InsightsAcc, source: "insights" | "audience"): InsightsAcc {
+  const cards = cardNumbers();
+  const generic = labeledNumbers();
+  let next = merge(acc, { ...generic, ...cards.fields, periodDays: periodOnPage() }, source);
+  if (cards.labels.reach && /viewers/.test(cards.labels.reach) && next.reach !== undefined) next = { ...next, notes: [...(next.notes ?? []), "viewers"] };
+  return next;
+}
+
 /** 1. Business Suite → Insights → Results. */
 export async function results(body: InsightsBody, ctx: DriverCtx, data?: InsightsAcc): Promise<StepResult> {
   insightsPage();
   let acc = start(data);
-  // Business Suite draws its cards late: wait for a known label (soft: a page without one is just unread)
-  await softWait(() => Object.keys(labeledNumbers()).length > 0, 25_000, ctx, stop);
+  // Business Suite draws its cards late: wait for a card with its total (soft: a page without one is just unread)
+  await softWait(() => Object.keys(cardNumbers().fields).length > 0 || Object.keys(labeledNumbers()).length > 0, 25_000, ctx, stop);
   await ctx.pace();
   await scrollSome(1, () => ctx.pace());
   stop();
-  acc = merge(acc, { ...labeledNumbers(), periodDays: periodOnPage() }, "insights");
+  acc = pageNumbers(acc, "insights");
   const split = formatSplitOnPage();
   if (split) acc = { ...acc, formats: split, sources: acc.sources.includes("insights") ? acc.sources : [...acc.sources, "insights"] };
   ctx.progress(`results_${acc.sources.includes("insights") ? "read" : "empty"}`);
-  return next(body, acc, { url: insightsUrl(body.account.assetId!, "audience"), action: "insightsAudience" });
+  return next(body, acc, { url: insightsUrl(body.account.assetId!, "people"), action: "insightsAudience" });
 }
 
-/** 2. Business Suite → Insights → Audience: when the followers are online. */
+// innerText keeps the gaps between blocks ("Age & gender" / "You need …"); textContent glues them
+const fewFollowers = () => FEW_FOLLOWERS_TEXT.test((document.body?.innerText || document.body?.textContent || "").replace(/\s+/g, " "));
+
+/** 2. Business Suite → Insights → Audience (demographics): the followers total, or "not enough followers yet". */
 export async function audience(body: InsightsBody, ctx: DriverCtx, data?: InsightsAcc): Promise<StepResult> {
   insightsPage();
   let acc = start(data);
-  const hours = await softWait(() => activeHoursOnPage(), 25_000, ctx, stop);
+  await softWait(() => cardNumbers().fields.followers !== undefined || labeledNumbers().followers !== undefined || fewFollowers(), 25_000, ctx, stop);
   await ctx.pace();
   stop();
-  if (hours) acc = { ...acc, activeHours: hours, sources: [...acc.sources, "audience"] };
-  acc = merge(acc, { ...labeledNumbers(), periodDays: periodOnPage() }, "audience");
-  ctx.progress(`audience_${hours ? "read" : "empty"}`);
+  acc = pageNumbers(acc, "audience");
+  if (fewFollowers()) acc = { ...acc, notes: [...(acc.notes ?? []), "few_followers"], sources: acc.sources.includes("audience") ? acc.sources : [...acc.sources, "audience"] };
+  // a "most active times" chart, if Business Suite ever shows one again
+  const hours = activeHoursOnPage();
+  if (hours) acc = { ...acc, activeHours: hours, sources: acc.sources.includes("audience") ? acc.sources : [...acc.sources, "audience"] };
+  ctx.progress(`audience_${acc.sources.includes("audience") ? (acc.notes?.includes("few_followers") ? "few_followers" : "read") : "empty"}`);
   return next(body, acc, { url: pageUrl(body.account.id), action: "insightsFeed" });
 }
 

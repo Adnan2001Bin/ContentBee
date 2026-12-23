@@ -24,7 +24,7 @@ export const ACTIVE_TIMES_LABELS = ["most active times", "active times", "when y
 /** The headings of the content-type split. */
 export const FORMAT_SPLIT_LABELS = ["by content type", "content type", "reach by content type", "views by content type", "interactions by content type", "top content types"] as const;
 
-const norm = (s: string | null | undefined) => (s ?? "").replace(/[\s\u00a0\u202f]+/g, " ").trim().toLowerCase().replace(/[:·•]+$/, "").trim();
+const norm = (s: string | null | undefined) => (s ?? "").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[\s\u00a0\u202f]+/g, " ").trim().toLowerCase().replace(/[:·•]+$/, "").trim();
 
 /** Which number a label names, or null. */
 export function insightField(label: string | null | undefined): InsightField | null {
@@ -33,6 +33,31 @@ export function insightField(label: string | null | undefined): InsightField | n
   for (const [field, list] of Object.entries(INSIGHT_LABELS) as [InsightField, readonly string[]][]) if (list.includes(l)) return field;
   return null;
 }
+
+/** (R2 fix, live Business Suite 2026-12-23) The words a metric card puts between its label and its total: a
+ *  zero-width space, the "Export" button, "Lifetime", an info mark. */
+const CARD_FILLER = /^(?:[\s\u00a0\u202f\u200b-\u200d\ufeff:·•ⓘ\u2139]|export\b|lifetime\b|info\b|more info\b)+/i;
+/** A card's text after its label without the filler words (" Export 38 …" → "38 …"; " Export" → ""). */
+export const cardRest = (rest: string | null | undefined) => (rest ?? "").replace(CARD_FILLER, "").trim();
+/** One standalone count token: digits with "," or "." groups and an optional K/M/B, followed by a space, the end or
+ *  a "%" that belongs to the NEXT number (never "38 100%" read as 38100). */
+const TOKEN = /^([+\-−–]?\d[\d.,]*\s?[KMB]?)(?![\w%.,])/i;
+
+/** The total a metric card shows right after its label: `rest` is the card's text after the label (" Export 38
+ *  100% Nov 22 …" → 38). Only the FIRST token after the filler words counts, so the chart's axis labels, dates and
+ *  unix timestamps further on are never read. null when the card shows no number there. */
+export function cardTotalOf(rest: string | null | undefined, signed = false): number | null {
+  const r = cardRest(rest);
+  const m = TOKEN.exec(r);
+  if (!m) return null;
+  const tok = m[1].replace(/\s/g, "");
+  return signed ? signedCountOf(tok) : countOf(tok);
+}
+
+/** (R2 fix) The audience page's "not enough followers yet" state: Business Suite shows demographic data only from
+ *  100 followers who are not also friends ("You need 100 followers who are not also friends to see …"). A normal
+ *  outcome, never a failure. */
+export const FEW_FOLLOWERS_TEXT = /you need \d[\d,.]* (?:followers|people)\b/i;
 
 export const isActiveTimesLabel = (s: string | null | undefined) => (ACTIVE_TIMES_LABELS as readonly string[]).includes(norm(s));
 export const isFormatSplitLabel = (s: string | null | undefined) => (FORMAT_SPLIT_LABELS as readonly string[]).includes(norm(s));

@@ -95,7 +95,8 @@ export async function pagesSince(s: ScopedTx, since: Date): Promise<Record<strin
   const rows = await s.tx
     .select({
       platform: browserJobs.platform,
-      pages: sql<number>`coalesce(sum(case when ${browserJobs.state} = 'done' then coalesce((${browserJobs.result}->>'pages')::int, 0) else coalesce((${browserJobs.body}->>'maxPages')::int, 0) end), 0)::int`,
+      // (R2 fix) a read the browser refused for its daily cap opened no page: it counts nothing
+      pages: sql<number>`coalesce(sum(case when ${browserJobs.state} = 'done' then coalesce((${browserJobs.result}->>'pages')::int, 0) when ${browserJobs.state} = 'failed' and ${browserJobs.errorCode} = 'daily_cap' then 0 else coalesce((${browserJobs.body}->>'maxPages')::int, 0) end), 0)::int`,
     })
     .from(browserJobs)
     .where(and(eq(browserJobs.workspaceId, s.workspaceId), inArray(browserJobs.kind, [...READ_KINDS]), gte(browserJobs.createdAt, since), or(eq(browserJobs.state, "done"), eq(browserJobs.state, "sent"), and(eq(browserJobs.state, "failed"), sql`${browserJobs.sentAt} is not null`))))

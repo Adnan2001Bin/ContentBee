@@ -17,7 +17,7 @@ import { registry } from "../platforms/registry";
 import type { PlatformId } from "../platforms/types";
 import type { InsightsData, InsightPost } from "./browser-protocol";
 import { INSIGHTS_HARD, isPlatformUrl, type BrowserPlatform } from "./browser-protocol";
-import { instantToWallTime } from "./format";
+import { instantToWallTime, wallTimeToInstant } from "./format";
 import { inReadingHours, type TrendPace } from "./trends";
 import { toScores } from "./insights-page";
 
@@ -113,6 +113,22 @@ export function nextReadAt(lastAttemptAt: number | null, refreshMs: number, next
   return Math.max(lastAttemptAt + refreshMs, nextAt ?? 0);
 }
 
+/** (R2 fix) The earliest time a planned read can really happen, for Settings' "Next read": not before now, not today
+ *  when today's page budget is used up (from the next day's reading hours in the workspace's time zone), and inside
+ *  the reading hours. Wall-clock arithmetic on the workspace's zone, never a fixed country. */
+export function nextReadingTime(candidate: number, o: { now: number; tz: string; hours: readonly [number, number]; limitReached: boolean }): number {
+  const wallDay = (ms: number) => instantToWallTime(ms, o.tz).slice(0, 10);
+  const plusDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const at = (day: string, hour: number) => wallTimeToInstant(`${day}T${String(Math.min(hour, 23)).padStart(2, "0")}:00`, o.tz).getTime();
+  let t = Math.max(candidate, o.now);
+  if (o.limitReached) t = Math.max(t, at(plusDays(wallDay(o.now), 1), o.hours[0]));
+  if (o.hours[0] <= 0 && o.hours[1] >= 24) return t;
+  const hour = Number(instantToWallTime(t, o.tz).slice(11, 13));
+  if (hour < o.hours[0]) return at(wallDay(t), o.hours[0]);
+  if (hour >= o.hours[1]) return at(plusDays(wallDay(t), 1), o.hours[0]);
+  return t;
+}
+
 /* ---------- what is kept ---------- */
 
 /** An answer as kept: the top posts must be on the job's own platform (else dropped), numbers whole, at most
@@ -134,11 +150,12 @@ export function cleanInsights(d: InsightsData, platform: BrowserPlatform): Insig
   if (d.activeHours) out.activeHours = d.activeHours;
   if (d.formats?.length) out.formats = d.formats;
   if (posts.length) out.topPosts = posts;
+  if (d.notes?.length) out.notes = [...new Set(d.notes)];
   return out;
 }
 
 /** Whether an answer holds anything worth storing. */
-export const hasNumbers = (d: InsightsData) => d.reach !== undefined || d.followers !== undefined || d.engaged !== undefined || !!d.activeHours || !!d.formats?.length || !!d.topPosts?.length;
+export const hasNumbers = (d: InsightsData) => !!d.notes?.includes("few_followers") || d.reach !== undefined || d.followers !== undefined || d.engaged !== undefined || !!d.activeHours || !!d.formats?.length || !!d.topPosts?.length;
 
 /* ---------- time zones ---------- */
 
@@ -280,6 +297,11 @@ const en = {
   read: "Read {date}",
   period: "last {n} days",
   noInsights: "No insights read yet. Turn on insights reading in Settings → Trend reading.",
+  viewers: "Viewers",
+  fewFollowers: "Not enough followers yet for audience data. {platform} shows it from 100 followers.",
+  noOnlineHours: "{platform} doesn't show when your followers are online, so best times come from your own posts' results.",
+  bestSlotsMixed: "From your posts' results and your followers' online hours (read in your browser)",
+  bestSlotsAudience: "From your followers' online hours (read in your browser)",
   stopNotice: "Reading your insights stopped on {platform}: the page showed a checkpoint, a warning or a login page. Check {platform} in your browser, then resume it in Settings → Trend reading.",
   waits: {
     off: "Insights reading is off.",

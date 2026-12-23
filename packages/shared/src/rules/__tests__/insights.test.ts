@@ -1,3 +1,6 @@
+import { cardRest, cardTotalOf, FEW_FOLLOWERS_TEXT } from "../insights-page";
+import { nextReadingTime } from "../insights";
+import { instantToWallTime, wallTimeToInstant } from "../format";
 /* (R2) The page's own insights: labels → numbers, the "when your followers are online" chart → 24 scores, the
    human-pace planner (shared budget and stops with trend reads), what is kept (own platform only, nothing about
    people), the time-zone move, the best-time blend and the insights research and the plan read. */
@@ -88,9 +91,9 @@ describe("insights page parsing (R2)", () => {
 });
 
 describe("insights protocol (R2)", () => {
-  it("jobs carry the own account; only 1.0.21+ knows them; the answer is strict (no names, no captions)", () => {
-    expect(versionAtLeast("1.0.21", INSIGHTS_MIN_VERSION)).toBe(true);
-    expect(versionAtLeast("1.0.20", INSIGHTS_MIN_VERSION)).toBe(false);
+  it("jobs carry the own account; only 1.0.22+ knows them (R2 fix); the answer is strict (no names, no captions)", () => {
+    expect(versionAtLeast("1.0.22", INSIGHTS_MIN_VERSION)).toBe(true);
+    expect(versionAtLeast("1.0.21", INSIGHTS_MIN_VERSION)).toBe(false);
     expect(ReadInsightsJob.safeParse({ kind: "readInsights", platform: "facebook", account: { id: "1", name: "P", handle: "", assetId: "9" }, maxPages: 5, pauseMs: { min: 2000, max: 6000 }, dailyPages: 30 }).success).toBe(true);
     expect(ReadInsightsJob.safeParse({ kind: "readInsights", platform: "facebook", maxPages: 5, pauseMs: { min: 2000, max: 6000 }, dailyPages: 30 }).success).toBe(false);
     const ok = { pages: 3, sources: ["insights", "profile"], reach: 1200, followers: 340, activeHours: { tz: "Asia/Dhaka", hours: Array(24).fill(50) }, topPosts: [{ url: "https://www.instagram.com/p/A1/", format: "reel", views: 900 }] };
@@ -208,5 +211,55 @@ describe("insights in best times and planning (R2)", () => {
 
   it("the stop notice names the platform", () => {
     expect(insightsStopNoticeText("instagram")).toBe("Reading your insights stopped on Instagram: the page showed a checkpoint, a warning or a login page. Check Instagram in your browser, then resume it in Settings → Trend reading.");
+  });
+});
+
+/* (R2 fix, from the live Business Suite pages 2026-12-23) */
+describe("R2 fix: Business Suite cards, few followers, the budget day, the next read time", () => {
+  it("a card's total is the first standalone number after its filler words, never the axis numbers or timestamps", () => {
+    expect(cardTotalOf("\u200b Export 38 100% Nov 22 Nov 27 0 5 10 15 20 1795334400")).toBe(38);
+    expect(cardTotalOf("\u200b Export 1.2K 100% Nov 22")).toBe(1200);
+    expect(cardTotalOf(" Export 1,234 12% 0 5")).toBe(1234);
+    expect(cardTotalOf("\u200b Lifetime 0 You need 100 followers")).toBe(0);
+    expect(cardTotalOf("\u200b Export +42 3%", true)).toBe(42);
+    expect(cardTotalOf("\u200b Export")).toBeNull();
+    expect(cardTotalOf("Viewers \u200b Export 1 100%")).toBeNull();
+    expect(cardRest("\u200b Export")).toBe("");
+    expect(insightField("Viewers\u200b")).toBe("reach");
+    expect(insightField("Follows")).toBe("followersChange");
+    expect(insightField("Visits")).toBe("profileVisits");
+    expect(insightField("Content interactions")).toBe("engaged");
+    expect(insightField("Views")).toBeNull();
+    expect(insightField("Link clicks")).toBeNull();
+    expect(periodDaysOf("Last 30 days: Nov 22, 2026 – Dec 21, 2026")).toBe(30);
+  });
+
+  it("'You need 100 followers' is recognised; notes are kept, refused when unknown, and few followers alone is worth storing", () => {
+    expect(FEW_FOLLOWERS_TEXT.test("You need 100 followers who are not also friends to see this demographic data.")).toBe(true);
+    expect(FEW_FOLLOWERS_TEXT.test("Age & genderYou need 100 followers who are not also friends")).toBe(true);
+    expect(FEW_FOLLOWERS_TEXT.test("Followers Lifetime 0")).toBe(false);
+    const d = InsightsData.parse({ pages: 2, sources: ["audience"], followers: 0, notes: ["few_followers", "viewers"] });
+    expect(cleanInsights(d, "facebook").notes).toEqual(["few_followers", "viewers"]);
+    expect(hasNumbers(InsightsData.parse({ pages: 1, sources: [], notes: ["few_followers"] }))).toBe(true);
+    expect(InsightsData.safeParse({ pages: 1, sources: [], notes: ["top_followers"] }).success).toBe(false);
+    expect(ReadInsightsJob.safeParse({ kind: "readInsights", platform: "facebook", account: { id: "1", name: "B", handle: "" }, maxPages: 3, pauseMs: { min: 4000, max: 60000 }, dailyPages: 30, day: "2026-12-23" }).success).toBe(true);
+    expect(ReadInsightsJob.safeParse({ kind: "readInsights", platform: "facebook", account: { id: "1", name: "B", handle: "" }, maxPages: 3, pauseMs: { min: 4000, max: 60000 }, dailyPages: 30, day: "23/12/2026" }).success).toBe(false);
+    expect(INSIGHTS_MIN_VERSION).toBe("1.0.22");
+  });
+
+  it("the next read is never in the past, waits for the next day's reading hours after today's limit, and stays inside reading hours", () => {
+    const tz = "America/Chicago";
+    const at = (w: string) => wallTimeToInstant(w, tz).getTime();
+    const wall = (ms: number) => instantToWallTime(ms, tz);
+    const now = at("2026-12-22T23:50");
+    // a time already past → now, but 23:50 is outside 08–22 → tomorrow 08:00
+    expect(wall(nextReadingTime(at("2026-12-22T23:42"), { now, tz, hours: [8, 22], limitReached: false }))).toBe("2026-12-23T08:00");
+    // limit reached at 15:00 → tomorrow's 08:00
+    expect(wall(nextReadingTime(at("2026-12-22T15:10"), { now: at("2026-12-22T15:00"), tz, hours: [8, 22], limitReached: true }))).toBe("2026-12-23T08:00");
+    // before the reading hours → today at 08:00
+    expect(wall(nextReadingTime(at("2026-12-22T05:00"), { now: at("2026-12-22T04:00"), tz, hours: [8, 22], limitReached: false }))).toBe("2026-12-22T08:00");
+    // inside the hours, in the future: unchanged; the dev pace (0–24) only waits for the limit
+    expect(wall(nextReadingTime(at("2026-12-22T16:00"), { now: at("2026-12-22T15:00"), tz, hours: [8, 22], limitReached: false }))).toBe("2026-12-22T16:00");
+    expect(wall(nextReadingTime(at("2026-12-22T16:00"), { now: at("2026-12-22T15:00"), tz, hours: [0, 24], limitReached: true }))).toBe("2026-12-23T00:00");
   });
 });

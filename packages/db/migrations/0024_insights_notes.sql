@@ -1,0 +1,1 @@
+ALTER TABLE "account_insights" ADD COLUMN "notes" text[] DEFAULT '{}'::text[] NOT NULL;

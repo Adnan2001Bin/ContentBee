@@ -1011,6 +1011,7 @@ export const AudienceInsightSchema = z.object({
   formats: z.array(z.object({ format: z.string(), share: z.number() })),
   topPosts: z.array(z.object({ url: z.string(), format: z.string(), reach: z.number().nullable(), views: z.number().nullable(), likes: z.number().nullable(), comments: z.number().nullable(), shares: z.number().nullable() })),
   followersTrend: z.array(z.object({ day: z.string(), followers: z.number() })),
+  notes: z.array(z.enum(["viewers", "few_followers"])),
 });
 export const AnalyticsSchema = z.object({
   kpis: z.array(KpiSchema),
