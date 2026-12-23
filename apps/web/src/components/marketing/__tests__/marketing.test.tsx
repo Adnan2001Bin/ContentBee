@@ -117,7 +117,8 @@ describe("marketing components", () => {
 async function loginWithPrefill() {
   renderWithQuery(<AuthPage initialMode="login" />);
   const [owner] = await api.members.list();
-  await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue(owner.email));
+  // a loaded CI runner can take over 1 s to prefill: give it 5 s
+  await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue(owner.email), { timeout: 5000 });
   return screen.getByLabelText("Email");
 }
 

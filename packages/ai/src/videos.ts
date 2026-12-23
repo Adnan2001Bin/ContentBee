@@ -440,6 +440,10 @@ export async function makePostVideo(rt: VideoRuntime, ref: CallRef, postId: stri
   const drawnFamily = (f: LookFamily): DrawnFamily => (f === "photo_scene" ? (hookFacts && hookFacts.lightness < 0.45 ? "clean_minimal" : "fresh_daylight") : f);
   if (family === "photo_scene" && !bestScene) {
     family = drawnFamily(family);
+    // a new video never repeats the last video's drawn stand-in (with no library scenes, e.g. the image engine off, the
+    // stand-in was the same every time and "New video" looked unchanged)
+    const lastFamily = parseLookId(last?.look?.id)?.family;
+    if (fresh && lastFamily === family) family = family === "clean_minimal" ? "fresh_daylight" : "clean_minimal";
     why.push(`no library scene scores ≥ ${SCENE_FIT_MIN} (best ${scored[0]?.score ?? "none"}): a drawn ${family} set`);
   }
   const drawn = true;

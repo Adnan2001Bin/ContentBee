@@ -9,8 +9,10 @@ import { expect, test, type Page } from "@playwright/test";
 test.describe.configure({ timeout: 120_000 });
 
 async function scenario(page: Page, button: string) {
-  // on a phone the toasts sit over the panel's button: wait until they are gone
-  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
+  // on a phone the toasts sit over the panel's button: wait until they are gone. The pointer is moved off them first:
+  // a toast under the pointer pauses its timer (that made this flaky on mobile)
+  await page.mouse.move(1, 1);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 20_000 });
   await page.getByRole("button", { name: "Open the scenario panel" }).click();
   await page.getByRole("dialog").getByRole("button", { name: button }).click();
   await page.keyboard.press("Escape");
