@@ -229,6 +229,8 @@ export type AutopilotPostIn = {
   step: ContentItem["step"];
   review: PostReview | null;
   ai: { fallback: unknown } | null;
+  /** (R3) The trend check's extra post: never approved by Autopilot. */
+  trend?: boolean;
 };
 
 /** Every platform of the post is on Autopilot and passes the rules (A3: the real score and the review included), and
@@ -268,6 +270,7 @@ export async function autopilotInput(s: ScopedTx, postId: string, review: PostRe
       step: r.step as ContentItem["step"],
       review,
       ai: (r.ai as PostAi | null) ?? null,
+      ...((r.plan as { trend?: unknown } | null)?.trend ? { trend: true } : {}),
     },
     tz: w?.timezone ?? "UTC",
     modes: await workspacesRepo.modes(s),

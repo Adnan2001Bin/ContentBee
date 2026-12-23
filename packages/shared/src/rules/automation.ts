@@ -5,6 +5,9 @@ import type { AutomationRules, ContentItem, PublishMode } from "../types";
 import type { PlatformId } from "../platforms/types";
 import { needsPersonText, type PostReview } from "./review";
 
+/** (R3) Why Autopilot never approves a trend post (also on Telegram and in Approvals). */
+export const TREND_APPROVAL_REASON = "An extra post from the trend check: you approve it first";
+
 export type Decision = { auto: boolean; reason: string };
 
 /** Keywords per built-in "always ask" topic; custom topics match their own words. */
@@ -31,6 +34,8 @@ export type AutopilotPost = Pick<ContentItem, "format" | "score" | "title" | "ca
   ai?: { fallback: unknown } | null;
   /** (V1) The post has the owner's video (a Reel or video post without one waits; missing = not known, no check). */
   hasOwnVideo?: boolean;
+  /** (R3) An extra post the trend check suggested: always for a person's approval, never by Autopilot. */
+  trend?: boolean;
 };
 
 export function autopilotDecision(
@@ -40,6 +45,8 @@ export function autopilotDecision(
   rules: Pick<AutomationRules, "formats" | "minScore" | "alwaysAsk">,
 ): Decision {
   if (mode !== "autopilot") return { auto: false, reason: `${platform.name} is on Approval` };
+  // (R3, owner decision 2026-12-22) the trend check's extra post always waits for a person, even on Autopilot
+  if (post.trend) return { auto: false, reason: TREND_APPROVAL_REASON };
   if (!rules.formats[post.format]) return { auto: false, reason: `${FORMAT_NAME[post.format] ?? post.format} always come to you` };
   // (V1, DECISIONS 2026-12-20) ContentBee doesn't make videos: a video post without the owner's video waits for it
   // (never an empty video post, never swapped for a photo without the owner knowing)

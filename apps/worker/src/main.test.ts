@@ -51,4 +51,11 @@ describe("automatic weekly plan log lines (AWP)", () => {
     expect(l).toMatchObject({ level: "info", msg: "weekly research done, automatic weekly plan skipped: no platform is connected", fields: { autoPlan: "skipped", skip: "no_platform", week: "2026-04-13" } });
     expect(aiJobLine({ task: "research.run", runId: "r", workspaceId: "w", outcome: "done", ms: 1, try: 1, output: { by: "ai" } }).level).toBe("debug");
   });
+  it("(R3) the trend check's line: started, suggested, no extra post (why), failed", async () => {
+    const { trendCheckLine } = await import("./worker");
+    expect(trendCheckLine({ workspaceId: "w", window: "2026-12-22", outcome: "started", jobId: "j" })).toMatchObject({ level: "info", msg: "trend check started", fields: { jobId: "j", window: "2026-12-22" } });
+    expect(trendCheckLine({ workspaceId: "w", window: "2026-12-22", outcome: "done", result: { workspaceId: "w", outcome: "suggested", skip: null, text: "t", postId: "p", by: "rules", window: "2026-12-22" } })).toMatchObject({ level: "info", msg: "trend check suggested an extra post for approval", fields: { postId: "p" } });
+    expect(trendCheckLine({ workspaceId: "w", window: "2026-12-22", outcome: "done", result: { workspaceId: "w", outcome: "none", skip: "weak", text: "No trend was strong enough.", postId: null, by: "rules", window: "2026-12-22" } })).toMatchObject({ msg: "trend check: no extra post (No trend was strong enough.)", fields: { skip: "weak" } });
+    expect(trendCheckLine({ workspaceId: "w", window: "", outcome: "failed", why: "boom" })).toMatchObject({ level: "warn", fields: { error: "boom" } });
+  });
 });

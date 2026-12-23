@@ -2,6 +2,7 @@
    in packages/config); without one (`off`) the services keep the rule-based stand-ins. A real provider is refused
    under NODE_ENV=test unless AI_LIVE=1 (specs/ai/testing.md §2: no test in CI calls a paid API). */
 import { fakeTrendsAnswer } from "./agents/trends";
+import { fakeTrendCheckAnswer } from "./agents/trend-check";
 import type { AiConfig, Clock } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
 import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
@@ -51,7 +52,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer, "learn.lessons": fakeLearnAnswer, "trends.suggest": fakeTrendsAnswer };
+  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer, "learn.lessons": fakeLearnAnswer, "trends.suggest": fakeTrendsAnswer, "trend.check": fakeTrendCheckAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {

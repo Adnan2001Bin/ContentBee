@@ -22,6 +22,7 @@ import type { AiNotifier } from "./meter";
 import { planWeekRun, weekHasPlan, type WeekOutcome } from "./plan-run";
 import { RESEARCH_HOUR, researchSweep, researchSweepOff, weekStartInstant } from "./research-run";
 import type { AiRuntime } from "./runtime";
+import { trendCheckSweep, type TrendCheckSweepResult } from "./trend-check-run";
 
 export type AutoPlanDeps = { db: Db; clock: Clock; rt: AiRuntime | null; notifier: AiNotifier | null };
 
@@ -95,17 +96,19 @@ export async function autoPlanSweep(d: AutoPlanDeps, systemDb: Db, opts: { limit
   return out;
 }
 
-export type WeeklyTickResult = { research: { started?: number; made?: number; waiting?: number; off?: true; error?: string }; plans: AutoPlanResult[] | { error: string } | { off: true } };
+export type WeeklyTickResult = { research: { started?: number; made?: number; waiting?: number; off?: true; error?: string }; plans: AutoPlanResult[] | { error: string } | { off: true }; /** (R3) */ trendChecks: TrendCheckSweepResult[] | { error: string } | { off: true } };
 
 /** The weekly part of the worker's hourly maintenance: the research on each region's week-start day (the AI's, only
  *  with `autorun`; else nothing that costs money; the simple version when the AI is off), then next week's plan where
- *  the research is done. The e2e server's test route runs the same. */
-export async function weeklyTick(d: { ai: AiRuntime | null; db: Db; systemDb: Db; clock: Clock; notifier: AiNotifier | null; autorun: boolean }): Promise<WeeklyTickResult> {
-  if (d.ai && !d.autorun) return { research: { off: true }, plans: { off: true } };
+ *  the research is done, then (R3) the twice-weekly trend check where its window is due (same autorun rule). The e2e
+ *  server's test route runs the same. */
+export async function weeklyTick(d: { ai: AiRuntime | null; db: Db; systemDb: Db; clock: Clock; notifier: AiNotifier | null; autorun: boolean; trendCheckFast?: boolean }): Promise<WeeklyTickResult> {
+  if (d.ai && !d.autorun) return { research: { off: true }, plans: { off: true }, trendChecks: { off: true } };
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const research = d.ai
     ? await researchSweep(d.ai, d.systemDb).catch((e: unknown) => ({ error: msg(e) }))
     : await researchSweepOff(d.db, d.systemDb, d.clock.now()).catch((e: unknown) => ({ error: msg(e) }));
   const plans = await autoPlanSweep({ db: d.db, clock: d.clock, rt: d.ai, notifier: d.notifier }, d.systemDb).catch((e: unknown) => ({ error: msg(e) }));
-  return { research, plans };
+  const trendChecks = await trendCheckSweep({ db: d.db, clock: d.clock, rt: d.ai, notifier: d.notifier }, d.systemDb, { fast: !!d.trendCheckFast }).catch((e: unknown) => ({ error: msg(e) }));
+  return { research, plans, trendChecks };
 }

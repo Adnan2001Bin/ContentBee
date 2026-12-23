@@ -72,6 +72,8 @@ export type CoreDeps = {
   /** (V1) VIDEO_MAKER_ENABLED: the video maker's routes (`video.*`) exist only when it is on; off (the default), they
    *  answer not_found like any unknown route. */
   videoMaker?: boolean;
+  /** (R3) TREND_CHECK_FAST: a trend-check window every 15 minutes (dev tests only). */
+  trendCheckFast?: boolean;
   /** (X1) The browser route's gateway: a dedicated Redis connection for the worker's wake-ups (none: this process's own
    *  wake-ups and a 1-second loop), and the loop's period (tests shorten it). */
   browser?: { sub?: Redis | null; dispatchMs?: number; pairLimitMax?: number };
@@ -135,7 +137,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, trendCheckFast: !!core.trendCheckFast };
   // (X1) The browser route: the extension's socket gateway, when the engine has the browser route configured.
   if (core.engine.browser) {
     const gateway = new BrowserGateway({ db: core.db, engine: core.engine, config: core.engine.browser.config, log: app.log, sub: core.browser?.sub ?? null, ...(core.browser?.dispatchMs ? { dispatchMs: core.browser.dispatchMs } : {}) });

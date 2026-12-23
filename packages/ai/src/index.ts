@@ -47,3 +47,6 @@ export { checkLearn, fakeLearnAnswer, learnAi, signalLine } from "./agents/learn
 export { autoPlanFacts, autoPlanOne, autoPlanSweep, researchDoneThisWeek, weeklyTick, type AutoPlanDeps, type AutoPlanResult, type WeeklyTickResult } from "./auto-plan";
 export { suggestTrends, toPicks as toTrendPicks, fakeTrendsAnswer, type TrendSuggestFacts } from "./agents/trends";
 export { TRENDS_PROMPT_VERSION } from "./prompts/trends";
+export { trendCheckAi, toIdea as toTrendIdea, fakeTrendCheckAnswer, type TrendCheckFacts } from "./agents/trend-check";
+export { TREND_CHECK_PROMPT_VERSION } from "./prompts/trend-check";
+export { trendCheckRun, trendCheckSweep, startTrendCheck, currentWindow as trendCheckWindow, loadTrendCheck, type TrendCheckDeps, type TrendCheckResult, type TrendCheckSweepResult } from "./trend-check-run";

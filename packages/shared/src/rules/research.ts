@@ -47,7 +47,8 @@ export type PageCheck = { url: string; text: string | null; published: string | 
 export const RESEARCH_PAGE_CHECKS = 5;
 
 export type EvidenceContext = {
-  insights: readonly { id: string; label: ResearchLabel; title: string; undone?: boolean }[];
+  /** `browser` (R3): an insight read in the customer's own browser (R2's `audience:*`): ESTIMATED at most. */
+  insights: readonly { id: string; label: ResearchLabel; title: string; undone?: boolean; browser?: boolean }[];
   results: readonly WebResult[];
   holidays: readonly { id: string; name: string; date: string }[];
   /** The live pages code opened (missing: none was opened, so no web quote can be VERIFIED). */
@@ -215,7 +216,8 @@ export function evidenceLabel(e: Evidence, ctx: EvidenceContext, claim = ""): Re
   switch (e.kind) {
     case "own": {
       const i = ctx.insights.find((x) => x.id === e.insightId && !x.undone);
-      return i ? i.label : "ai";
+      // (R3) what the platform's own insights page showed in the customer's browser: never a checked fact
+      return i ? (i.browser ? lowerLabel(i.label, "estimated") : i.label) : "ai";
     }
     case "calendar":
       return ctx.holidays.some((h) => h.id === e.holidayId) ? "verified" : "ai";
@@ -232,8 +234,17 @@ export function evidenceLabel(e: Evidence, ctx: EvidenceContext, claim = ""): Re
 /** The label of a finding: the best its evidence supports, never above what the agent proposed. No evidence: an AI
  *  suggestion. */
 export function labelFor(evidence: readonly Evidence[], ctx: EvidenceContext, opts: { claim?: string; proposed?: ResearchLabel } = {}): ResearchLabel {
-  const best = evidence.reduce<ResearchLabel>((l, e) => higherLabel(l, evidenceLabel(e, ctx, opts.claim ?? "")), "ai");
+  let best = evidence.reduce<ResearchLabel>((l, e) => higherLabel(l, evidenceLabel(e, ctx, opts.claim ?? "")), "ai");
+  // (R3) a finding that rests even in part on what the customer's own browser read (platform signals, the page's own
+  // insights page) is never a checked fact: ESTIMATED at most, whatever else it cites
+  if (browserDerived(evidence, ctx)) best = lowerLabel(best, "estimated");
   return opts.proposed ? lowerLabel(best, opts.proposed) : best;
+}
+
+/** (R3) Whether a finding cites anything read in the customer's own browser (a platform signal, or an own insight read
+ *  on the platform's insights page). */
+export function browserDerived(evidence: readonly Evidence[], ctx: EvidenceContext): boolean {
+  return evidence.some((e) => (e.kind === "platform" && !!ctx.signals?.some((x) => x.id === e.signalId)) || (e.kind === "own" && !!ctx.insights.find((x) => x.id === e.insightId && !x.undone)?.browser));
 }
 
 const host = (url: string) => normalizeUrl(url).split("/")[0];
@@ -245,7 +256,7 @@ export function sourcesFor(evidence: readonly Evidence[], ctx: EvidenceContext):
   for (const e of evidence) {
     if (e.kind === "own") {
       const i = ctx.insights.find((x) => x.id === e.insightId && !x.undone);
-      if (i) out.push({ kind: "own", title: `Your results: ${i.title}` });
+      if (i) out.push(i.browser ? { kind: "own", title: `From your browser: ${i.title}`, browser: true } : { kind: "own", title: `Your results: ${i.title}` });
     } else if (e.kind === "calendar") {
       const h = ctx.holidays.find((x) => x.id === e.holidayId);
       if (h) out.push({ kind: "calendar", title: `${h.name} (holiday calendar of your market)`, date: h.date });
@@ -287,6 +298,8 @@ export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, la
   const plat = evidence.filter((e): e is Extract<Evidence, { kind: "platform" }> => e.kind === "platform").map((e) => ctx.signals?.find((x) => x.id === e.signalId)).filter((x): x is NonNullable<typeof x> => !!x);
   if (own) {
     const i = ctx.insights.find((x) => x.id === own.insightId)!;
+    // (R3) the platform's own insights page, read in the customer's browser
+    if (i.browser) return `From your browser: ${i.title} (what the platform's own insights page shows). An estimate to keep checking against your own results, not a promise of reach.`;
     if (i.label !== "verified") return `From your own results, on a few posts so far: ${i.title}`;
     // (A4 fix) The AI may rate a finding lower than its evidence; the basis then says so instead of implying more.
     return label === "verified" ? `From your own results (5 or more posts on each side): ${i.title}` : `From your own results (5 or more posts on each side), rated as an estimate to be careful: ${i.title}`;
@@ -294,23 +307,47 @@ export function basisFor(evidence: readonly Evidence[], ctx: EvidenceContext, la
   if (cal) return "The holiday calendar of your market.";
   if (plat.length) {
     const posts = plat.reduce((n, g) => n + g.posts, 0);
-    return `Read in your own browser: ${posts} public top ${posts === 1 ? "post" : "posts"} and their counts on ${plat.map((g) => g.title).join(", ")}. A few posts, read once: an estimate, not a promise of reach.`;
+    const read = `Read in your own browser: ${posts} public top ${posts === 1 ? "post" : "posts"} and their counts on ${plat.map((g) => g.title).join(", ")}. A few posts, read once: an estimate, not a promise of reach.`;
+    // (R3) the web agrees: both are named, the web part as code saw it on the page
+    const web = webPart(evidence, ctx, claim);
+    return web ? `${read} Also on the web: ${web}` : read;
   }
   if (comp.length) {
     const posts = comp.reduce((n, c) => n + (c.posts ?? 0), 0);
     return posts ? `Based on ${posts} public posts on ${comp.length} ${comp.length === 1 ? "page" : "pages"}.` : `Based on ${comp.length} public ${comp.length === 1 ? "page" : "pages"}.`;
   }
+  return webPart(evidence, ctx, claim);
+}
+
+/** The web sources' part of a basis, said from what code itself saw on the live page ("" when none). */
+function webPart(evidence: readonly Evidence[], ctx: EvidenceContext, claim: string): string {
   const web = evidence.filter((e): e is Extract<Evidence, { kind: "web" }> => e.kind === "web" && !!resultFor(e.url, ctx) && pageCheckOf(e, ctx) !== "not_found");
-  if (web.length) {
-    // (A4 fix) Said from what code itself saw on the live page, the most telling reason first.
-    const checks = web.map((e) => ({ e, c: webCheck(e, ctx, claim)! }));
-    const ok = checks.find((x) => x.c.why === "ok");
-    if (ok) return `Quoted from ${host(ok.e.url)}: we opened the page and found these words, with the figure, on it.`;
-    const order: WebCheck["why"][] = ["second_hand", "figure_missing", "no_figure", "not_found", "unreachable", "not_checked"];
-    const { e, c } = [...checks].sort((a, b) => order.indexOf(a.c.why) - order.indexOf(b.c.why))[0];
-    return webBasis(host(e.url), c);
+  if (!web.length) return "";
+  // (A4 fix) The most telling reason first.
+  const checks = web.map((e) => ({ e, c: webCheck(e, ctx, claim)! }));
+  const ok = checks.find((x) => x.c.why === "ok");
+  if (ok) return `Quoted from ${host(ok.e.url)}: we opened the page and found these words, with the figure, on it.`;
+  const order: WebCheck["why"][] = ["second_hand", "figure_missing", "no_figure", "not_found", "unreachable", "not_checked"];
+  const { e, c } = [...checks].sort((a, b) => order.indexOf(a.c.why) - order.indexOf(b.c.why))[0];
+  return webBasis(host(e.url), c);
+}
+
+/* ---------- (R3) where a finding comes from ---------- */
+
+/** Where a finding's evidence was read: the customer's own browser (platform signals, the page's own insights), the
+ *  web, the business's own results, or the market's holiday calendar. */
+export type ResearchOrigin = "browser" | "web" | "own" | "calendar";
+export const ORIGIN_TEXT: Record<ResearchOrigin, string> = { browser: "From your browser", web: "From the web", own: "Your results", calendar: "Holiday calendar" };
+
+/** The origins of a finding's checked sources, in their order (none for an AI suggestion: it has no source). */
+export function originsOf(sources: readonly ResearchSource[] | undefined, label?: ResearchLabel): ResearchOrigin[] {
+  if (label === "ai") return [];
+  const out: ResearchOrigin[] = [];
+  for (const s of sources ?? []) {
+    const o: ResearchOrigin = s.kind === "platform" || (s.kind === "own" && s.browser) ? "browser" : s.kind;
+    if (!out.includes(o)) out.push(o);
   }
-  return "";
+  return out;
 }
 
 /** One web source's basis in plain words (why it is or isn't VERIFIED). */
@@ -347,6 +384,8 @@ export function howSure(label: ResearchLabel, sources: readonly ResearchSource[]
     if (has("calendar")) return "Verified means the date comes from your market's holiday calendar.";
     return "Verified means it comes from a source we can name. You can check it yourself.";
   }
+  // (R3) the platform's own insights page, read in the customer's browser
+  if (sources?.some((s) => s.kind === "own" && s.browser) && !sources.some((s) => s.kind === "own" && !s.browser)) return "Estimated means it comes from what the platform's own insights page showed in your browser: a good hint, not a checked fact, and never a promise of reach.";
   if (has("own")) return "Estimated means it comes from your own results but isn't a checked fact yet, so the real effect could be bigger or smaller.";
   if (has("platform")) return "Estimated means your browser read these public posts and their counts on the platform: what did well for others, not a promise for you.";
   if (has("web")) return "Estimated means the source supports this only in part (see below), so treat it as a good guess, not a checked fact.";
@@ -578,7 +617,7 @@ export type StandInInput = {
   today: string;
   /** Holidays of the market pack in the coming weeks (dated), the nearest first. */
   holidays: readonly { id: string; name: string; date: string; idea: string }[];
-  insights: readonly { id: string; label: ResearchLabel; title: string; evidence: string; undone?: boolean }[];
+  insights: readonly { id: string; label: ResearchLabel; title: string; evidence: string; undone?: boolean; browser?: boolean }[];
   /** Products that may be promoted (in stock or stock not given). */
   products: readonly string[];
   /** The last report's content mix (kept when there is one). */

@@ -5,7 +5,7 @@
    share one job at a time, the planner's gap, the daily page budget per platform and the stops. */
 import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
-import { browserDeviceLinks, browserJobs, trendSettings, trendSignals, workspaces } from "../schema";
+import { browserDeviceLinks, browserJobs, members, posts, trendChecks, trendSettings, trendSignals, workspaces } from "../schema";
 import type { ScopedTx, SystemTx } from "../scope";
 import { checkPicks, pendingTargets, signalGroups, trendTargets, type SignalGroup, type TrendSignalRow } from "@contentbee/shared/rules/trends";
 
@@ -13,16 +13,16 @@ export type SettingsRow = typeof trendSettings.$inferSelect;
 export type SignalRow = typeof trendSignals.$inferSelect;
 export type Picks = { competitors: { platform: string; handle: string }[]; hashtags: string[] };
 export type Stop = { code: string; at: string; message: string };
-export type Settings = { on: boolean; insightsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
+export type Settings = { on: boolean; insightsOn: boolean; /** (R3) The twice-weekly trend check. */ checkOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string>; updatedAt: Date | null };
 
-const EMPTY: Settings = { on: false, insightsOn: false, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
+const EMPTY: Settings = { on: false, insightsOn: false, checkOn: true, picks: { competitors: [], hashtags: [] }, nextAt: null, stops: {}, resumed: {}, updatedAt: null };
 /** (R2) The browser jobs that read pages at a human pace (they share the budget, the gap and one-at-a-time). */
 export const READ_KINDS = ["readTrends", "readInsights"] as const;
 
 function toSettings(r: SettingsRow | undefined): Settings {
   if (!r) return { ...EMPTY, picks: { competitors: [], hashtags: [] }, stops: {}, resumed: {} };
   const p = (r.picks ?? {}) as Partial<Picks>;
-  return { on: r.on, insightsOn: r.insightsOn, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
+  return { on: r.on, insightsOn: r.insightsOn, checkOn: r.checkOn, picks: { competitors: p.competitors ?? [], hashtags: p.hashtags ?? [] }, nextAt: r.nextAt, stops: (r.stops ?? {}) as Record<string, Stop>, resumed: (r.resumed ?? {}) as Record<string, string>, updatedAt: r.updatedAt };
 }
 
 export async function settings(s: ScopedTx): Promise<Settings> {
@@ -31,7 +31,7 @@ export async function settings(s: ScopedTx): Promise<Settings> {
 }
 
 /** Saves part of the settings (a row is made the first time). */
-export async function save(s: ScopedTx, patch: Partial<{ on: boolean; insightsOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
+export async function save(s: ScopedTx, patch: Partial<{ on: boolean; insightsOn: boolean; checkOn: boolean; picks: Picks; nextAt: Date | null; stops: Record<string, Stop>; resumed: Record<string, string> }>): Promise<Settings> {
   const [r] = await s.tx
     .insert(trendSettings)
     .values({ workspaceId: s.workspaceId, ...patch })
@@ -173,6 +173,73 @@ export function readingWorkspaces(s: SystemTx, limit = 500): Promise<{ workspace
         or(eq(trendSettings.on, true), eq(trendSettings.insightsOn, true)),
         eq(workspaces.status, "active"),
         sql`exists (select 1 from ${browserDeviceLinks} l where l.workspace_id = ${trendSettings.workspaceId} and l.revoked_at is null)`,
+      ),
+    )
+    .orderBy(asc(trendSettings.workspaceId))
+    .limit(limit);
+}
+
+/* ---------- (R3) the twice-weekly trend check ---------- */
+
+export type CheckRow = typeof trendChecks.$inferSelect;
+/** A check left `running` this long (its process died) is taken over by the next run. */
+export const CHECK_STALE_MS = 15 * 60_000;
+
+/** Claims a check window: a new row (`running`), or the window's existing row (`fresh: false`: already checked, or a
+ *  live run holds it). The unique (workspace, window) index makes a window's check happen once. */
+export async function claimCheck(s: ScopedTx, window: string, at: Date, runId: string | null): Promise<{ row: CheckRow; fresh: boolean }> {
+  const [made] = await s.tx.insert(trendChecks).values({ id: uuidv7(), workspaceId: s.workspaceId, window, at, runId }).onConflictDoNothing().returning();
+  if (made) return { row: made, fresh: true };
+  const [cur] = await s.tx.select().from(trendChecks).where(and(eq(trendChecks.workspaceId, s.workspaceId), eq(trendChecks.window, window))).for("update");
+  if (cur.outcome === "running" && at.getTime() - cur.at.getTime() > CHECK_STALE_MS) {
+    const [taken] = await s.tx.update(trendChecks).set({ at, runId }).where(eq(trendChecks.id, cur.id)).returning();
+    return { row: taken, fresh: true };
+  }
+  return { row: cur, fresh: false };
+}
+
+export async function finishCheck(s: ScopedTx, id: string, patch: { outcome: "suggested" | "none"; skip: string | null; text: string; by: "ai" | "rules"; trend: unknown; candidates: unknown; postId: string | null; at: Date }): Promise<CheckRow> {
+  const [r] = await s.tx.update(trendChecks).set(patch).where(and(eq(trendChecks.workspaceId, s.workspaceId), eq(trendChecks.id, id))).returning();
+  return r;
+}
+
+/** A failed run lets the window be checked again (its row goes). */
+export async function dropCheck(s: ScopedTx, id: string): Promise<void> {
+  await s.tx.delete(trendChecks).where(and(eq(trendChecks.workspaceId, s.workspaceId), eq(trendChecks.id, id), eq(trendChecks.outcome, "running")));
+}
+
+export async function checkFor(s: ScopedTx, window: string): Promise<CheckRow | null> {
+  const [r] = await s.tx.select().from(trendChecks).where(and(eq(trendChecks.workspaceId, s.workspaceId), eq(trendChecks.window, window)));
+  return r ?? null;
+}
+
+/** The newest finished check. */
+export async function latestCheck(s: ScopedTx): Promise<CheckRow | null> {
+  const [r] = await s.tx.select().from(trendChecks).where(and(eq(trendChecks.workspaceId, s.workspaceId), sql`${trendChecks.outcome} <> 'running'`)).orderBy(desc(trendChecks.at)).limit(1);
+  return r ?? null;
+}
+
+/** Trend keys of the trend check's extra posts made since a time (deleted ones don't count). */
+export async function recentTrendKeys(s: ScopedTx, since: Date): Promise<string[]> {
+  const rows = await s.tx
+    .select({ key: sql<string>`${posts.plan}->'trend'->>'key'` })
+    .from(posts)
+    .where(and(eq(posts.workspaceId, s.workspaceId), sql`${posts.deletedAt} is null`, gte(posts.createdAt, since), sql`${posts.plan}->'trend'->>'key' is not null`));
+  return [...new Set(rows.map((r) => r.key))];
+}
+
+/** (R3) Active workspaces whose trend check is on (ids and region only; the check decides inside each): a settings row
+ *  with `check_on`, and a member visited lately or the workspace is new (`activeSince`). */
+export function checkWorkspaces(s: SystemTx, activeSince: Date, limit = 500): Promise<{ workspaceId: string; timezone: string | null; weekStart: string | null }[]> {
+  return s.tx
+    .select({ workspaceId: trendSettings.workspaceId, timezone: workspaces.timezone, weekStart: workspaces.weekStart })
+    .from(trendSettings)
+    .innerJoin(workspaces, eq(workspaces.id, trendSettings.workspaceId))
+    .where(
+      and(
+        eq(trendSettings.checkOn, true),
+        eq(workspaces.status, "active"),
+        sql`(${workspaces.createdAt} >= ${activeSince.toISOString()}::timestamptz or exists (select 1 from ${members} m where m.workspace_id = ${trendSettings.workspaceId} and m.status = 'active' and m.last_active_at >= ${activeSince.toISOString()}::timestamptz))`,
       ),
     )
     .orderBy(asc(trendSettings.workspaceId))

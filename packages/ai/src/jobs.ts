@@ -23,6 +23,8 @@ import { fillRun, planWeekRun, proposeRun } from "./plan-run";
 import { autoPlanOne } from "./auto-plan";
 import { learnRun } from "./learn-run";
 import { LEARN_PROMPT_VERSION } from "./prompts/learning";
+import { TREND_CHECK_PROMPT_VERSION } from "./prompts/trend-check";
+import { trendCheckRun } from "./trend-check-run";
 import type { CampaignInput } from "@contentbee/shared/rules/posts";
 import { imageFormat } from "@contentbee/shared/rules/images";
 import type { Format } from "@contentbee/shared/platforms/types";
@@ -31,7 +33,7 @@ import { ImageError, makePostImage } from "./images";
 import { infoOf, makePostVideo, planVideo, saveProgress, saveWaiting, setRenderState, VideoError } from "./videos";
 import { STORYBOARD_PROMPT_VERSION } from "./prompts/storyboard";
 
-export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render" | "learn.rebuild";
+export type AiJobKind = "website.read" | "post.generate" | "research.run" | "plan.week" | "plan.campaign" | "image.generate" | "video.render" | "learn.rebuild" | "trend.check";
 export type JobView = { id: string; task: string; status: AiRunRow["status"]; progress: number; result: unknown; error: string | null };
 
 export const hashInput = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
@@ -202,6 +204,15 @@ const HANDLERS: Record<AiJobKind, Handler> = {
   "learn.rebuild": async (rt, run, progress) => {
     const out = await learnRun({ db: rt.db, now: () => rt.clock.now(), rt }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, progress);
     return { output: out, ...(out.model ? { model: out.model } : {}), provider: out.provider, promptVersion: LEARN_PROMPT_VERSION };
+  },
+  // (R3) The twice-weekly trend check for one window (code's rules + one small AI call; at most one extra post, for
+  // approval). The window comes in the input, so a run never drifts into the next one.
+  "trend.check": async (rt, run, progress) => {
+    const { window, via } = run.input as { window: string; via?: "schedule" | "manual" };
+    await progress(10);
+    const out = await trendCheckRun({ db: rt.db, clock: rt.clock, rt, notifier: rt.notifier }, { workspaceId: run.workspaceId, memberId: run.memberId, runId: run.id }, window, { via: via ?? "schedule" });
+    if (out.outcome === "suggested") await rt.events?.emit(run.workspaceId, { type: "notification.created" }).catch(() => {});
+    return { output: out, provider: out.by === "ai" ? rt.provider.name : "stand-in", promptVersion: TREND_CHECK_PROMPT_VERSION };
   },
   // A5: a new campaign's proposal (nothing saved) or "Fill empty slots" of a saved one.
   "plan.campaign": async (rt, run, progress) => {

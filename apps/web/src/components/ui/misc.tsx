@@ -75,9 +75,9 @@ const ALERT_TONES = {
   ai: "bg-ai-tint text-ai-ink",
 };
 
-export function Alert({ tone = "info", icon, children, action, className }: { tone?: keyof typeof ALERT_TONES; icon?: ReactNode; children: ReactNode; action?: ReactNode; className?: string }) {
+export function Alert({ tone = "info", icon, children, action, className, "data-testid": testId }: { tone?: keyof typeof ALERT_TONES; icon?: ReactNode; children: ReactNode; action?: ReactNode; className?: string; "data-testid"?: string }) {
   return (
-    <div role={tone === "danger" ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-md border border-transparent px-3.5 py-3 text-sm", ALERT_TONES[tone], className)}>
+    <div role={tone === "danger" ? "alert" : "status"} data-testid={testId} className={cn("flex items-start gap-3 rounded-md border border-transparent px-3.5 py-3 text-sm", ALERT_TONES[tone], className)}>
       {icon && <span className="mt-0.5 shrink-0 [&_svg]:size-[18px]">{icon}</span>}
       <div className="flex-1 text-ink">{children}</div>
       {action}

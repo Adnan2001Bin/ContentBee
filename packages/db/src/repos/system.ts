@@ -130,7 +130,8 @@ export function prewriteIdeas(s: SystemTx, now: Date, until: Date, limit = 200):
     .select({
       workspaceId: posts.workspaceId,
       postId: posts.id,
-      autopilot: sql<boolean>`exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = "posts"."workspace_id" and v.post_id = "posts"."id" and m.mode = 'autopilot')`,
+      // (R3) the trend check's extra post is never Autopilot's: it is written and sent for approval like Approval mode's
+      autopilot: sql<boolean>`(("posts"."plan"->'trend'->>'key') is null and exists (select 1 from ${postVersions} v join ${workspacePlatformModes} m on m.workspace_id = v.workspace_id and m.platform = v.platform where v.workspace_id = "posts"."workspace_id" and v.post_id = "posts"."id" and m.mode = 'autopilot'))`,
     })
     .from(posts)
     .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))

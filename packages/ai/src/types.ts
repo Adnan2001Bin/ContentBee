@@ -25,7 +25,9 @@ export type AiTask =
    *  can't measure, with visual evidence; everything measurable is code's. */
   | "image.analyze"
   /** (R1) Suggested niche hashtags and competitors for trend reading (the owner confirms). */
-  | "trends.suggest";
+  | "trends.suggest"
+  /** (R3) The twice-weekly trend check's small call: which strong trend (if any) fits, and one post idea. */
+  | "trend.check";
 
 /** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
 export type ModelRole = "writer" | "fast";

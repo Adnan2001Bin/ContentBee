@@ -501,6 +501,11 @@ const trends: MockApi["trends"] = {
   save: (input) => wcall<TrendStatus>("trends.save", { body: input }),
   resume: (platform) => wcall<TrendStatus>("trends.resume", { body: { platform } }),
   suggest: () => wcall<TrendStatus["picks"] & { by: "ai" | "rules" }>("trends.suggest", { body: {} }),
+  /** (R3) "Check now": the trend check for the current window as a job, followed to its end; then the check's view. */
+  check: async () => {
+    await followJob<unknown>(await wcall<AiJobView>("trends.check", { body: {} }), "The trend check is still running. Check again in a minute.");
+    return (await wcall<TrendStatus>("trends.get")).check;
+  },
 };
 
 /* ---------- X1: the browser route (the ContentBee extension) ---------- */

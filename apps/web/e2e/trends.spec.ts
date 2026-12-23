@@ -52,7 +52,8 @@ test("trend reading: picks → on → a read shows on Research → checkpoint st
 
   await page.goto("/app/settings?tab=trends");
   await scenario(page, "Trend reading hits a checkpoint");
-  const stop = page.getByText(/^Trend reading stopped on /);
+  // the alert title (the badge and a toast may say the same)
+  const stop = page.getByText(/^Trend reading stopped on /).first();
   await expect(stop).toBeVisible();
   await page.getByRole("region", { name: "Trend reading" }).getByRole("button", { name: "Resume" }).click();
   await expect(page.getByText(/^Trend reading resumed on /)).toBeVisible();

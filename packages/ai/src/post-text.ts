@@ -2,6 +2,7 @@
    when the AI can't), and save them as the studio would: through the post state machine, with the member's role checked
    again, an audit row (via "ai") and a live `post.updated`. Used by the `post.generate` job (worker), by the API when the
    AI is off, and by the Autopilot sweep that writes idea posts ahead of time. */
+import { TREND_APPROVAL_REASON } from "@contentbee/shared/rules/automation";
 import { auditRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -289,14 +290,16 @@ export async function handOnAhead(s: ScopedTx, postId: string, review: PostRevie
   if (!to) return null;
   const hard = hardFailures(await ruleGate(s, postId));
   const person = review.needsPerson ? review.reasons[0] : null;
-  const reason = hard.length ? `Fix first: ${hard[0]}` : person ? `Check first: ${person}` : "Written ahead of time, ready for you";
+  // (R3) the trend check's extra post says where it came from (and is always a person's to approve)
+  const trend = (r.plan as { trend?: { title?: string } | null } | null)?.trend ?? null;
+  const reason = hard.length ? `Fix first: ${hard[0]}` : person ? `Check first: ${person}` : trend ? TREND_APPROVAL_REASON : "Written ahead of time, ready for you";
   await postsRepo.update(s, postId, { status: to, changesRequested: false });
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `ContentBee wrote “${r.title}” ahead of time and sent it for approval` } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: trend ? `ContentBee wrote the trend check's extra post “${r.title}” and sent it for approval` : `ContentBee wrote “${r.title}” ahead of time and sent it for approval` } });
   for (const m of await membersRepo.list(s)) {
     if (m.status !== "active" || !can(m.role as Role, "approve")) continue;
     const prefs = await prefsRepo.get(s, m.id);
     if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
-    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `“${r.title}” is written and waiting for your approval (${reason.charAt(0).toLowerCase()}${reason.slice(1)})`, link: `/app/approvals?post=${postId}`, at: now });
+    await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: trend ? `Extra post from the trend check: “${r.title}” is written and waiting for your approval${reason === TREND_APPROVAL_REASON ? "" : ` (${reason.charAt(0).toLowerCase()}${reason.slice(1)})`}` : `“${r.title}” is written and waiting for your approval (${reason.charAt(0).toLowerCase()}${reason.slice(1)})`, link: `/app/approvals?post=${postId}`, at: now });
   }
   return { reason };
 }

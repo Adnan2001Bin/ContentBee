@@ -470,7 +470,9 @@ const PlanFallbackSchema = z.enum(["off", "cap", "failed"]);
 /** (A5) Why the planner planned a post and who planned it (shared/rules/strategy.ts PostPlan). */
 /** (A9) The week's experiment on one post (shared/rules/strategy.ts PlanExperiment). */
 export const PlanExperimentSchema = z.object({ kind: z.enum(["hook", "time", "format"]), what: z.string().max(200), from: z.string().max(40).optional(), to: z.string().max(40).optional() });
-export const PostPlanSchema = z.object({ why: z.string().max(400), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional(), experiment: PlanExperimentSchema.nullable().optional() });
+/** (R3) The trend an extra post came from (shared/rules/trend-check.ts TrendPlan). */
+export const TrendPlanSchema = z.object({ key: z.string().max(80), title: z.string().max(300), platform: PlatformIdSchema, format: z.enum(FORMATS), strength: z.enum(["strong", "medium", "weak"]), readAt: z.string().max(10), window: z.string().max(20), evidence: z.array(z.string().max(300)).max(6) });
+export const PostPlanSchema = z.object({ why: z.string().max(400), by: z.enum(["ai", "rules"]), fallback: PlanFallbackSchema.nullable().optional(), auto: z.boolean().optional(), experiment: PlanExperimentSchema.nullable().optional(), trend: TrendPlanSchema.nullable().optional() });
 const CaptionsSchema = z.record(z.string(), z.string());
 
 export const ClockSchema = z.object({ iso: z.string(), wall: WallTimeSchema });
@@ -672,7 +674,13 @@ export const CampaignPatchSchema = z.object({ name: z.string().max(120), goal: z
 
 const LabelSchema = z.enum(["verified", "estimated", "ai"]);
 /** (A4) A finding's source: a web page with its URL, date and the quoted text, own analytics, or the holiday calendar. */
-export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar", "platform"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional(), check: z.enum(["found", "not_found", "unreachable", "not_checked"]).optional() });
+export const ResearchSourceSchema = z.object({ kind: z.enum(["web", "own", "calendar", "platform"]), title: z.string(), url: z.string().optional(), date: z.string().nullable().optional(), quote: z.string().optional(), check: z.enum(["found", "not_found", "unreachable", "not_checked"]).optional(), browser: z.boolean().optional() });
+/** (R3) The twice-weekly trend check as Settings and the Research page show it. */
+export const TrendCheckViewSchema = z.object({
+  on: z.boolean(),
+  last: z.object({ at: WallTimeSchema, outcome: z.enum(["suggested", "none"]), text: z.string(), postId: z.string().nullable(), trend: z.string().nullable() }).nullable(),
+  next: WallTimeSchema.nullable(),
+});
 /** (R1) One page's platform signals (read in the customer's own browser). */
 export const PlatformSignalSchema = z.object({
   platform: PlatformIdSchema,
@@ -717,6 +725,7 @@ export const ResearchReportSchema = z.object({
   fallback: z.enum(["off", "cap", "failed"]).nullable().optional(),
   searches: z.number().int().optional(),
   signals: z.array(PlatformSignalSchema).optional(),
+  trendCheck: TrendCheckViewSchema.optional(),
 });
 export const ToggleIdeaInputSchema = z.object({ idea: z.string().min(1).max(200) }).strict();
 
@@ -1113,9 +1122,11 @@ export const TrendStatusSchema = z.object({
     /** One row per platform that can read its insights and has a connected account. */
     accounts: z.array(z.object({ platform: PlatformIdSchema, name: z.string(), lastReadAt: WallTimeSchema.nullable(), nextReadAt: WallTimeSchema.nullable(), state: z.string().nullable() })),
   }),
+  /** (R3) The twice-weekly trend check (its own switch; an extra post only for approval). */
+  check: TrendCheckViewSchema,
 });
 export type TrendStatus = z.infer<typeof TrendStatusSchema>;
-export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional(), /** (R2) Read the own insights. */ insightsOn: z.boolean().optional() }).strict();
+export const SaveTrendsInputSchema = z.object({ on: z.boolean().optional(), picks: TrendPicksSchema.optional(), /** (R2) Read the own insights. */ insightsOn: z.boolean().optional(), /** (R3) The twice-weekly trend check. */ checkOn: z.boolean().optional() }).strict();
 export const ResumeTrendsInputSchema = z.object({ platform: PlatformIdSchema }).strict();
 export const TrendSuggestionSchema = TrendPicksSchema.extend({ by: z.enum(["ai", "rules"]) });
 export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;

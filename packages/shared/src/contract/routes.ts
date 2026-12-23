@@ -443,6 +443,9 @@ export const trendRoutes = [
   defineRoute({ id: "trends.resume", area: "trends", method: "POST", path: "/v1/trends/resume", access: "manage", in: ResumeTrendsInputSchema, out: TrendStatusSchema, errors: [...U, "invalid"] }),
   /** Suggested competitors and hashtags (the AI's, or code's from the business brain when the AI is off). */
   defineRoute({ id: "trends.suggest", area: "trends", method: "POST", path: "/v1/trends/suggest", access: "manage", out: TrendSuggestionSchema, errors: [...U, "rate_limited"], limit: { max: 10, window: "10 minutes" } }),
+  /** (R3) "Check now": the trend check for the current window (202 + the job; a window already checked answers with its
+   *  check, never a second extra post). With the AI off the code-only check answers as an already finished job. */
+  defineRoute({ id: "trends.check", area: "trends", method: "POST", path: "/v1/trends/check", access: "edit", accepted: true, out: AiJobSchema, errors: [...U, "invalid", "plan_limit", "rate_limited"], limit: { max: 6, window: "10 minutes" } }),
 ] as const;
 
 export const b7Routes: readonly RouteDef[] = [...accountRoutes, ...publishingRoutes, ...browserRoutes, ...trendRoutes];

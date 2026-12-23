@@ -440,7 +440,7 @@ const NEEDS: Record<string, Action> = {
   "settings.saveWorkspace": "manage", "settings.setCountry": "manage", "settings.exportAll": "manage", "settings.disconnectAll": "manage", "settings.deleteWorkspace": "manage",
   "clients.create": "manage",
   "browser.setRoute": "manage", "browser.pairCode": "manage", "browser.disconnect": "manage", "browser.pause": "manage", "browser.scan": "manage", "browser.link": "manage",
-  "trends.save": "manage", "trends.resume": "manage", "trends.suggest": "manage",
+  "trends.save": "manage", "trends.resume": "manage", "trends.suggest": "manage", "trends.check": "edit",
   "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",
   "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
   "media.upload": "edit", "media.remove": "edit",

@@ -26,6 +26,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { fill, normalizeHandle, normalizeHashtag, PICK_LIMITS, trendPlatforms, trendTexts, type TrendPicks } from "@contentbee/shared/rules/trends";
 import { insightsTexts } from "@contentbee/shared/rules/insights";
+import { trendCheckTexts } from "@contentbee/shared/rules/trend-check";
 
 export const TRENDS_QK = ["trends"] as const;
 const pname = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p);
@@ -127,7 +128,7 @@ export function TrendsTab() {
   const [edit, setPicks] = useState<TrendPicks | null>(null);
   const done = (next: TrendStatus) => qc.setQueryData(TRENDS_QK, next);
   const fail = (e: Error) => toast.error(e.message);
-  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
+  const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined && i.checkOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
   const it = insightsTexts(lang);
   const resume = useMutation({ mutationFn: (p: PlatformId) => api.trends.resume(p), onSuccess: (n, p) => { done(n); toast(fill(t.resumed, { platform: pname(p) })); }, onError: fail });
 
@@ -200,6 +201,27 @@ export function TrendsTab() {
           <p className="text-sm text-muted-foreground">{it.noAccount}</p>
         )}
         {s.insights.wait && <p role="status" className="text-sm text-muted-foreground">{it.waits[s.insights.wait]}</p>}
+      </Card>
+
+      {/* (R3) the twice-weekly trend check: its own switch; an extra post only for approval, also on Autopilot */}
+      <Card pad="lg" role="region" aria-labelledby="trend-check-h" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-prose">
+            <h2 id="trend-check-h" className="text-[17px] font-semibold">{trendCheckTexts.title}</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{trendCheckTexts.sub}</p>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <Switch checked={s.check.on} disabled={!owner || save.isPending} aria-label={trendCheckTexts.toggle} onCheckedChange={(on) => save.mutate({ checkOn: on })} />
+            {trendCheckTexts.toggle}
+          </label>
+        </div>
+        <p className="text-sm text-muted-foreground">{trendCheckTexts.toggleNote}</p>
+        {s.check.on && (
+          <p className="text-sm" data-testid="trend-check-settings">
+            <span className="text-muted-foreground">{trendCheckTexts.last}: </span>{s.check.last ? `${fmt.when(s.check.last.at)} · ${s.check.last.text}` : trendCheckTexts.never}
+            {s.check.next && <><span className="ml-3 text-muted-foreground">{trendCheckTexts.next}: </span>{fmt.when(s.check.next)}</>}
+          </p>
+        )}
       </Card>
 
       <Card pad="lg" role="region" aria-label={`${t.hashtags} · ${t.competitors}`} className="flex flex-col gap-4">

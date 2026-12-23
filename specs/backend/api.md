@@ -305,3 +305,10 @@ The extension's own endpoints (outside the contract and CSRF: no cookies; device
 - (R2) `GET /v1/analytics` → `audience?: AudienceInsight[]`: per platform the newest insights read in the browser (readAt, periodDays, reach, engaged, followers, followersChange, profileVisits, hours[24] in the workspace's zone, days[7], `online` text, formats, top posts with links and numbers, followers at each read, notes `viewers` / `few_followers`). Read jobs (`readTrends`, `readInsights`) carry `day`, the workspace's local day the page budget counts in (R2 fix round 1); `TrendStatus.insights.accounts[].nextReadAt` is never past and after today's limit the next day's reading hours. Browser job kind `readInsights` in `BrowserJobSummary`.
 - `GET /v1/research` adds `signals` (this week's platform signals per page, with read dates).
 - Notification kind `trends_stopped` (in-app, Telegram under the `publish_failed` preference for managers).
+
+## R3 · Trend analyst + trend check (2026-12-23)
+- `TrendStatus.check`: `{ on, last: { at, outcome (suggested | none), text, postId, trend } | null, next }` (wall times in the workspace's zone; `next` null when off).
+- `PUT /v1/trends` also takes `checkOn` (manage; default on; audited `trends.check_on` / `trends.check_off`).
+- `POST /v1/trends/check` (edit; 6 per 10 min): 202 + the `trend.check` job for the current window (a checked window answers with its check, never a second post); off → 422 `invalid` "The trend check is off. …". AI off: a finished job.
+- `GET /v1/research` adds `trendCheck` (the same view) and each source's `browser: true` when it was read in the business's own browser.
+- `ContentItem.plan.trend`: `{ key, title, platform, format, strength, window, evidence[] }` on the trend check's extra post.

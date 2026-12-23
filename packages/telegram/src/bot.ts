@@ -3,6 +3,7 @@
    caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
+import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { automationRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
@@ -218,7 +219,9 @@ export class Bot implements Notifier {
     // A3: the same gate as the app; when a person must look, the preview says why.
     const run = (await postsRepo.latestQuality(p.s, [postId])).get(postId);
     const person = needsPersonText(run?.review as PostReview | null);
-    const text = (line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`) + (person ? `\n⚠️ ${person}` : "");
+    // (R3) the trend check's extra post says so (and that it is the approver's call; reach isn't promised)
+    const trend = (post.plan as { trend?: { title: string } | null } | null)?.trend ?? null;
+    const text = (line ?? `New post for ${platformNames(platforms)} · ${when} · Quality ${post.score ?? "–"}/100`) + (trend ? `\n📈 ${trendPostLine(trend)}` : "") + (person ? `\n⚠️ ${person}` : "");
     const caption = ((post.versions[0]?.captions ?? {}) as Record<string, string>)[p.defaultLanguage] ?? "";
     const { photo, video, mediaId, tooBig } = await this.photoOf(p.s, postId);
     const big = tooBig ? `\n${TOO_BIG}` : "";

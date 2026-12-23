@@ -1556,6 +1556,8 @@ export const trendSettings = pgTable(
     on: boolean().notNull().default(false),
     /** (R2) Read the business's own insights in its browser (same pace, budget and stops as trend reading). */
     insightsOn: boolean().notNull().default(false),
+    /** (R3) The twice-weekly trend check (an extra post for approval when a strong trend fits). */
+    checkOn: boolean().notNull().default(true),
     /** {competitors: [{platform, handle}], hashtags: string[]} */
     picks: jsonb().notNull().default({ competitors: [], hashtags: [] }),
     nextAt: tstz(),
@@ -1629,6 +1631,36 @@ export const accountInsights = pgTable(
     readAt: tstz().notNull(),
   },
   (t) => [index("account_insights_ws_platform_read_idx").on(t.workspaceId, t.platform, t.readAt.desc()), workspacePolicy()],
+);
+
+/** (R3) One trend check per workspace and window (twice a week, in the workspace's time zone): what it decided, why, by
+ *  whom (the AI's pick checked by code, or code alone), the trend it used and the one extra post it made for approval.
+ *  The unique window makes a check idempotent: a second run for the same window finds it. */
+export const trendChecks = pgTable(
+  "trend_checks",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: wsId(),
+    /** The window's key (its first local date, or in TREND_CHECK_FAST its local start time). */
+    window: text().notNull(),
+    /** `running` while a run holds it, then `suggested` or `none`. */
+    outcome: text().notNull().default("running"),
+    /** A TrendCheckSkip when none ("weak", "no_signals"…). */
+    skip: text(),
+    /** The owner-facing sentence (what was suggested, or why nothing). */
+    text: text().notNull().default(""),
+    by: text().notNull().default("rules"),
+    /** The TrendPlan used (title, platform, format, strength, evidence), or null. */
+    trend: jsonb(),
+    /** Every candidate's key and strength (audit). */
+    candidates: jsonb().notNull().default([]),
+    /** The extra post (no foreign key: a deleted post keeps the check's history). */
+    postId: uuid(),
+    /** The AI run (or inline run) that holds it. */
+    runId: uuid(),
+    at: tstz().notNull(),
+  },
+  (t) => [uniqueIndex("trend_checks_ws_window_key").on(t.workspaceId, t.window), index("trend_checks_ws_at_idx").on(t.workspaceId, t.at.desc()), oneOf("trend_checks_outcome_check", t.outcome, ["running", "suggested", "none"]), workspacePolicy()],
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */

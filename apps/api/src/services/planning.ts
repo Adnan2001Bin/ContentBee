@@ -20,6 +20,7 @@ import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { tell } from "./telegram";
 import { createIdeas, enabledIds, here, planningGrid, toInstant, toWall, type Here } from "./posts";
+import { checkView } from "./trends";
 
 const CAMPAIGN_GONE = "That campaign no longer exists.";
 
@@ -200,7 +201,7 @@ export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: s
 /** Seasonal events link to a campaign whose name holds the event's name (e.g. Mother's Day → "Mother's Day Gift Edit"). */
 const norm = (t: string) => t.toLowerCase().replace(/[’']/g, "'");
 
-async function report(h: Here): Promise<ResearchReport> {
+async function report(h: Here, deps: ServiceDeps): Promise<ResearchReport> {
   const r = await researchRepo.latest(h.s);
   const inPlan = await researchRepo.planItems(h.s);
   const campaigns = await campaignsRepo.list(h.s);
@@ -234,11 +235,14 @@ async function report(h: Here): Promise<ResearchReport> {
   // (R1) What the business's own browser read on the platforms this week (counts of public top posts), with dates
   const { groups } = await trendsRepo.weekSignals(h.s, h.now);
   const signals: PlatformSignal[] = groups.map((g) => ({ platform: g.platform as PlatformId, kind: g.kind, target: g.target, title: g.title, posts: g.posts, formats: g.formats, medianLikes: g.medianLikes, medianComments: g.medianComments, medianViews: g.medianViews, hooks: g.hooks, sounds: g.sounds, readAt: toWall(h, new Date(g.readAt)), url: g.url }));
-  return { ...withLinks, events, inPlan, ...(signals.length ? { signals } : {}) };
+  // (R3) the twice-weekly trend check: its newest result (an extra post for approval, or why none) and the next check
+  const settings = await trendsRepo.settings(h.s);
+  const trendCheck = await checkView(deps, h.s, settings.checkOn);
+  return { ...withLinks, events, inPlan, ...(signals.length ? { signals } : {}), trendCheck };
 }
 
 export function research(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<ResearchReport> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => report(await here(s, deps)));
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => report(await here(s, deps), deps));
 }
 
 /** (A4) Runs this week's research again as a job (202 + its id; the page follows it and then reads the report).

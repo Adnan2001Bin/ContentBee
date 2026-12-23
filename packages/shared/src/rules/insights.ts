@@ -322,3 +322,7 @@ export function insightsTexts(lang?: string | null): InsightsTexts {
   return ALL[(lang ?? "en").toLowerCase().split(/[-_]/)[0]] ?? en;
 }
 export const insightsStopNoticeText = (platform: string, lang?: string | null) => insightsTexts(lang).stopNotice.replace(/\{platform\}/g, pname(platform));
+
+/** (R3) An insight made from the page's own insights read in the customer's browser (`audience:*`): research shows it
+ *  "from your browser" and it is ESTIMATED at most. */
+export const isBrowserInsightKey = (key: string | null | undefined): boolean => !!key && key.startsWith("audience:");

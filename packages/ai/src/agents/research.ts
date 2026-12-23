@@ -31,7 +31,8 @@ export type ResearchFacts = {
   language: string;
   /** One line about the business (from the brain: what it sells, for whom). */
   business: string;
-  insights: { id: string; label: ResearchLabel; title: string; evidence: string; undone?: boolean }[];
+  /** `browser` (R3): an insight made from the page's own insights read in the business's browser (R2, `audience:*`). */
+  insights: { id: string; label: ResearchLabel; title: string; evidence: string; undone?: boolean; browser?: boolean }[];
   holidays: { id: string; name: string; date: string; idea: string }[];
   /** A date (YYYY-MM-DD) as the interface language writes it for the region (Intl, code). */
   fmtDate?: (date: string) => string;
@@ -82,12 +83,14 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
   const signals = (f.signals ?? []).slice(0, 8);
   const day = (iso: string) => (f.fmtDate ? f.fmtDate(iso.slice(0, 10)) : iso.slice(0, 10));
   const signalLines = signals.map((g, i) => signalLine(`P${i + 1}`, g, day));
+  // (R3) the trend analyst: platform signals and/or the page's own insights from the browser; neither → research-4 as before
+  const trend = signalLines.length > 0 || insights.some((i) => i.browser);
   const res = await callLlm(rt, ref, {
     task: "research.run",
-    promptVersion: researchPromptVersion(signalLines.length > 0),
+    promptVersion: researchPromptVersion(trend),
     model: "writer",
     effort: "medium",
-    system: researchSystem(signalLines.length > 0),
+    system: researchSystem(trend),
     brain,
     cache: "long",
     input: [
@@ -98,7 +101,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
           country: f.country,
           season: f.season ?? null,
           uiLanguage: f.uiLanguage,
-          insights: insights.map((x, i) => ({ ref: `I${i + 1}`, title: x.title, evidence: x.evidence, label: x.label })),
+          insights: insights.map((x, i) => ({ ref: `I${i + 1}`, title: x.title, evidence: x.evidence, label: x.label, ...(x.browser ? { browser: true } : {}) })),
           holidays: holidays.map((h, i) => ({ ref: `H${i + 1}`, name: h.name, when: f.fmtDate ? f.fmtDate(h.date) : h.date, idea: h.idea })),
           products: f.products.slice(0, 12),
           campaigns: f.campaigns.slice(0, 4),
@@ -111,7 +114,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
       ...(signalBlock(signalLines) ? [signalBlock(signalLines)!] : []),
       ...sources.map(({ ref: id, r }) => ({ untrusted: r.quotes.join("\n").slice(0, 4_000), source: `${id} ${r.url}` })),
     ],
-    schema: signalLines.length ? ResearchAnswerSignalsSchema : ResearchAnswerSchema,
+    schema: trend ? ResearchAnswerSignalsSchema : ResearchAnswerSchema,
     maxOutputTokens: researchMaxTokens,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -286,6 +289,11 @@ export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   if (has("I1")) findings.push({ topic: "Audience", title: "Your audience responds to this", detail: "Keep doing it.", evidence: [{ ref: "I1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   // (R1) a platform signal: the leading format on the first signal page (ESTIMATED at most)
   if (has("P1")) findings.push({ topic: "Trends", title: "Reels lead the top posts on your niche's pages", detail: "Try a short Reel with a clear first line this week.", evidence: [{ ref: "P1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  // (R3) the trend analyst: the web and the browser agree (both cited); code keeps it ESTIMATED (no figure checked)
+  if (has("P1") && has("S1")) findings.push({ topic: "Trends", title: "Short videos of the product are what the web and your niche's top posts show", detail: "Film the product up close in a short Reel.", evidence: [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }, { ref: "P1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
+  // (R3) an own result read in the business's own browser (the platform's insights page): ESTIMATED at most
+  const browserIns = t.match(/^- (I\d+) \([a-z]+, read in the business's own browser\): ([^.\n]+)/m);
+  if (browserIns) findings.push({ topic: "Audience", title: browserIns[2].trim(), detail: "Plan the week's posts for those hours.", evidence: [{ ref: browserIns[1], quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   if (has("H1")) findings.push({ topic: "Seasonal", title: "A holiday is coming", detail: "Plan a post for it.", evidence: [{ ref: "H1", quote: "", attributedTo: "" }], label: "verified", fitsBusiness: true, fitsSeason: true });
   // Out of season for a market in its winter or spring (code drops it), and one the model itself says doesn't fit.
   findings.push({ topic: "Trends", title: "Summer beach looks are trending", detail: "Show light outfits for hot days.", evidence: [], label: "ai", fitsBusiness: true, fitsSeason: true });

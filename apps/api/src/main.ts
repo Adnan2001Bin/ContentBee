@@ -58,7 +58,7 @@ async function main() {
   log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast, cutout: config.ai.images?.cutout.provider ?? "off", scenes: config.ai.images?.scene.provider ?? "library", video: config.ai.video?.renderer ?? "off" }, ai ? "AI is on" : "AI is off (stand-ins answer)");
   // (A6 fix) The webhook answers at once and hands each update to the `telegram` queue; its worker runs in this process.
   const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret, queue: { bull: { connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }) } } } : undefined;
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, videoMaker: config.videoMaker, ...(telegram ? { telegram } : {}),
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, videoMaker: config.videoMaker, trendCheckFast: !!config.ai.trendCheckFast, ...(telegram ? { telegram } : {}),
     // (X1) the browser route's gateway hears the worker's "a job is waiting" on its own Redis connection
     browser: { sub: new Redis(config.redisUrl, { lazyConnect: false }) } } });
   app.log.info({ defaultRoute: config.browser.defaultRoute, browserRoute: config.browser.enabled ? "on" : "switched off", minExtension: config.browser.minExtensionVersion }, "publishing routes");

@@ -9,10 +9,10 @@ import {
   AiJobSchema, AiUsageSchema, WebsiteSuggestionSchema,
   ApproveManyOutSchema, SocialAccountSchema, PublishJobSchema, ConnectOutSchema, OAuthCandidateSchema, AddAccountOutSchema,
   BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
-  TrendStatusSchema, TrendSuggestionSchema,
+  TrendStatusSchema, TrendSuggestionSchema, TrendCheckViewSchema,
   AnalyticsSchema,
 } from "@contentbee/shared/contract";
-import { readInsightsNow, readTrendPage, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
+import { readInsightsNow, readTrendPage, runTrendCheckNow, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { mockApi } from "@/mocks/api";
@@ -213,6 +213,40 @@ describe("mock ↔ contract parity (R1 trend reading)", () => {
     expect(stopped.stops.map((x) => x.platform)).toEqual(["instagram"]);
     expect((await mockApi.notifications.list())[0]).toMatchObject({ kind: "trends_stopped" });
     expect(TrendStatusSchema.parse(await mockApi.trends.resume("instagram")).stops).toEqual([]);
+  });
+});
+
+describe("mock ↔ contract parity (R3 the trend check)", () => {
+  beforeEach(() => resetDb());
+
+  it("Check now with two strong pages: one extra post for review (marked as the trend check's), the same window again makes none; the switch off refuses", async () => {
+    const s0 = TrendStatusSchema.parse(await mockApi.trends.get());
+    expect(s0.check).toMatchObject({ on: true, last: null });
+    expect(ResearchReportSchema.parse(await mockApi.research.get()).trendCheck).toMatchObject({ on: true, last: null });
+    // nothing read yet: no extra post, and why
+    expect(TrendCheckViewSchema.parse(await mockApi.trends.check()).last).toMatchObject({ outcome: "none", text: expect.stringMatching(/^No platform signals/) });
+    expect(runTrendCheckNow().ok).toBe(true);
+    const picks = { hashtags: ["linen", "dress", "boutique", "ootd", "summer"], competitors: [{ platform: "instagram" as const, handle: "rival" }, { platform: "instagram" as const, handle: "other" }] };
+    TrendStatusSchema.parse(await mockApi.trends.save({ on: true, picks }));
+    expect(readTrendPage().ok).toBe(true);
+    expect(readTrendPage().ok).toBe(true);
+    const before = (await mockApi.posts.list({})).length;
+    const r = runTrendCheckNow();
+    expect(r.message).toMatch(/^Suggested an extra post for your approval/);
+    const posts = await mockApi.posts.list({});
+    expect(posts.length).toBe(before + 1);
+    const extra = posts.filter((p) => p.plan?.trend);
+    expect(extra).toHaveLength(1);
+    expect(extra[0]).toMatchObject({ status: "review", platforms: ["instagram"] });
+    ContentItemSchema.parse(extra[0]);
+    expect(extra[0].plan!.why).toContain("reach isn't promised");
+    // "Check now" in the same window: the window's check, no second post
+    expect(TrendCheckViewSchema.parse(await mockApi.trends.check()).last).toMatchObject({ outcome: "suggested", postId: extra[0].id });
+    expect((await mockApi.posts.list({})).filter((p) => p.plan?.trend)).toHaveLength(1);
+    expect((await mockApi.notifications.list())[0]).toMatchObject({ kind: "approval_waiting", text: expect.stringMatching(/^Extra post from the trend check/) });
+    // the switch off: Check now refuses (as the API's 422)
+    expect(TrendStatusSchema.parse(await mockApi.trends.save({ checkOn: false })).check).toMatchObject({ on: false, next: null });
+    await expect(mockApi.trends.check()).rejects.toThrow(/The trend check is off/);
   });
 });
 

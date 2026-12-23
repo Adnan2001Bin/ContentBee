@@ -16,10 +16,12 @@
      reset?: true} moves the pinned clock (reset: back to the demo's "now"); POST /v1/test/weekly runs the worker's
      weekly tick here (the research on each region's week-start day, then next week's automatic plan). Only in this
      script. FakeLlm answers, so nothing is spent.
+   - (R3) POST /v1/test/trends/signals {strong?: false, clear?: true} gives the demo workspace fresh Instagram signals (two pages where
+     Reels lead, or one mixed page) and clears its trend checks and extra posts, so "Check now" can run again (clear: only that).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { autoPlanSweep, fakeHandlers, runJob, startJob, weeklyTick } from "@contentbee/ai";
-import { postsRepo, publishingRepo, schema, withWorkspace } from "@contentbee/db";
-import { eq } from "drizzle-orm";
+import { DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
+import { and, eq, sql } from "drizzle-orm";
 import { waitText } from "@contentbee/shared/rules/browser-route";
 import { resetChatLimits } from "../telegram/chat";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
@@ -162,6 +164,26 @@ async function main() {
     await withWorkspace(db.db, ws, (s) => postsRepo.update(s, b.postId, { status: "idea", ai: null, scheduledAt: new Date(clock.now().getTime() + 24 * 3600_000), ...(b.title ? { title: b.title } : {}) }));
     const job = await startJob(ai, { workspaceId: ws, memberId: null }, "post.generate", { postId: b.postId, via: "ai", ahead: true }, b.postId);
     return { ok: true, jobId: job.id };
+  });
+  // (R3) Fresh platform signals for the demo workspace: two Instagram pages where Reels lead (a strong trend), and a
+  // clean slate for the trend check (the demo's checks and its extra posts go), so "Check now" can run again.
+  app.post("/v1/test/trends/signals", async (req) => {
+    const b = (req.body ?? {}) as { strong?: boolean; clear?: boolean };
+    const ws = DEMO.workspaceId;
+    const readAt = new Date(clock.now().getTime() - 2 * 3600_000);
+    const page = (target: string, kind: string, formats: string[]) => {
+      const jobId = crypto.randomUUID();
+      return formats.map((format, i) => ({ jobId, platform: "instagram", kind, target, url: `https://www.instagram.com/p/${target.toUpperCase()}E2E${i}/`, format, likes: 800 + 100 * i, comments: 12 + i, views: format === "reel" ? 15_000 : null, snippet: "", hook: i === 0 ? "Three ways to wear it" : "", hashtags: [], sound: format === "reel" ? "Original audio" : null, postedAt: null, readAt }));
+    };
+    await withSystem(db.db, async (s) => {
+      await s.tx.delete(schema.trendChecks).where(eq(schema.trendChecks.workspaceId, ws));
+      await s.tx.delete(schema.trendSignals).where(eq(schema.trendSignals.workspaceId, ws));
+      await s.tx.delete(schema.posts).where(and(eq(schema.posts.workspaceId, ws), sql`${schema.posts.plan}->'trend' is not null`));
+    });
+    if (b.clear) return { ok: true, count: 0 };
+    const rows = b.strong === false ? page("linen", "hashtag", ["reel", "image", "carousel", "image"]) : [...page("linen", "hashtag", ["reel", "reel", "reel", "image", "carousel"]), ...page("explore", "explore", ["reel", "reel", "reel", "image"])];
+    await withWorkspace(db.db, ws, (s) => trendsRepo.addSignals(s, rows));
+    return { ok: true, count: rows.length };
   });
   // (AWP) The test clock knob and the worker's weekly tick (research, then next week's automatic plan).
   const demoNow = wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone);

@@ -6,6 +6,7 @@
    this week stays, marked with why this run couldn't. */
 import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { researchWaitsForSignals } from "@contentbee/shared/rules/trends";
+import { isBrowserInsightKey } from "@contentbee/shared/rules/insights";
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
 import { dayKey, formatCaptionDate, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -38,7 +39,9 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const ui = uiLanguage();
   const cc = countryCode(region);
   const holidays = holidaysBetween(region, today, addDays(today, RESEARCH_DAYS_AHEAD)).map((h) => ({ id: h.id, name: h.name, date: h.date, idea: h.idea }));
-  const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence }));
+  // (R3) insights made from the page's own insights read in the business's browser (R2) are marked: ESTIMATED at most,
+  // shown "from your browser", and they make the research the trend analyst (research-6)
+  const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence, ...(isBrowserInsightKey((i.source as { key?: string } | null)?.key) ? { browser: true } : {}) }));
   // Products that may be promoted: not out of stock (unknown stock is fine), and not switched off for the AI. (A5 fix)
   // Out-of-season ones only when nothing else is (a summer dress in a northern December).
   const seasonsHere = markets.seasonsFor(region.country);

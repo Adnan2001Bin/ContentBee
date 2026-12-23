@@ -4,7 +4,7 @@
    (engine/trends.ts) and done by the extension at a human pace. */
 import { createHash } from "node:crypto";
 import { accountsRepo, aiRepo, insightsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { AiError, loadBrain, suggestTrends, TRENDS_PROMPT_VERSION } from "@contentbee/ai";
+import { AiError, loadBrain, startTrendCheck, suggestTrends, trendCheckWindow, TRENDS_PROMPT_VERSION, type JobView } from "@contentbee/ai";
 import { paceOf, trendState, trendTick } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -12,6 +12,7 @@ import { checkPicks, competitorCandidates, pendingTargets, ruleSuggestions, tren
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { insightsPlatforms, nextReadAt, nextReadingTime, refreshMsOf, type InsightsWait } from "@contentbee/shared/rules/insights";
 import type { TrendStatus } from "@contentbee/shared/contract";
+import { trendCheckTexts, trendCheckViewOf, type TrendCheckView } from "@contentbee/shared/rules/trend-check";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { aiOn } from "./ai";
@@ -90,6 +91,7 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
       const r = (j.result ?? null) as { items?: unknown[]; pages?: number } | null;
       return { platform: j.platform ?? "", kind: b.target?.kind ?? "hashtag", target: b.target?.value ?? "", state: j.state, pages: r?.pages ?? 0, items: r?.items?.length ?? 0, at: wall(j.finishedAt ?? j.createdAt) };
     }),
+    check: await checkView(d, s, settings.checkOn),
     insights: {
       on: settings.insightsOn,
       wait: insightsWait,
@@ -104,6 +106,18 @@ async function statusIn(d: ServiceDeps, s: ScopedTx): Promise<TrendStatus> {
   };
 }
 
+/** (R3) The trend check as Settings and the Research page show it: on/off, the newest result, the next check (the
+ *  current window's when it hasn't been checked, else the next window's), in the workspace's time zone. */
+export async function checkView(d: ServiceDeps, s: ScopedTx, on: boolean): Promise<TrendCheckView> {
+  const now = d.clock.now();
+  const win = await trendCheckWindow(s, now, d.trendCheckFast);
+  const wall = (ms: number) => instantToWallTime(new Date(ms), win.tz);
+  const last = await trendsRepo.latestCheck(s);
+  const checked = await trendsRepo.checkFor(s, win.key);
+  const next = checked ? win.nextDueAt : Math.max(win.dueAt, now.getTime());
+  return trendCheckViewOf({ on, last: last ? { at: wall(last.at.getTime()), outcome: last.outcome, text: last.text, postId: last.postId, trend: last.trend as { title?: string } | null } : null, next: wall(next) });
+}
+
 export function status(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendStatus> {
   return withWorkspace(d.db, ctx.workspaceId, (s) => statusIn(d, s));
 }
@@ -111,7 +125,7 @@ export function status(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendStatus> 
 const pnames = (ids: string[]) => ids.map((p) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p)).join(", ");
 
 /** Saves picks and/or on/off. Turning on needs 5–10 hashtags and 2–5 competitors; off withdraws pending reads. */
-export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean }): Promise<TrendStatus> {
+export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }): Promise<TrendStatus> {
   const res = await withWorkspace(d.db, ctx.workspaceId, async (s) => {
     const cur = await trendsRepo.settings(s);
     const on = input.on ?? cur.on;
@@ -123,7 +137,9 @@ export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: bool
     if (on && !trendPlatforms().length) throw new HttpError("invalid", "No platform can read trends yet.");
     if (insightsOn && !insightsPlatforms().length) throw new HttpError("invalid", "No platform can read insights yet.");
     const now = d.clock.now();
-    await trendsRepo.save(s, { on, picks, insightsOn });
+    const checkOn = input.checkOn ?? cur.checkOn;
+    await trendsRepo.save(s, { on, picks, insightsOn, checkOn });
+    if (input.checkOn !== undefined && input.checkOn !== cur.checkOn) await audit(s, ctx, input.checkOn ? "trends.check_on" : "trends.check_off", input.checkOn ? "Turned on the twice-weekly trend check" : "Turned off the twice-weekly trend check");
     if (!on) await trendsRepo.cancelPending(s, now);
     if (!insightsOn) await trendsRepo.cancelPending(s, now, undefined, ["readInsights"]);
     if (input.insightsOn !== undefined && input.insightsOn !== cur.insightsOn) await audit(s, ctx, input.insightsOn ? "insights.on" : "insights.off", input.insightsOn ? `Turned on reading your insights (${pnames(insightsPlatforms())})` : "Turned off reading your insights");
@@ -179,3 +195,12 @@ export async function suggest(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendP
   }
 }
 
+
+/** (R3) "Check now": the trend check for the current window (a window already checked answers with its result, never a
+ *  second extra post). With the AI on a job (202); with the AI off code's check, as an already finished job. */
+export async function checkNow(d: ServiceDeps, ctx: WorkspaceCtx): Promise<JobView> {
+  const on = await withWorkspace(d.db, ctx.workspaceId, async (s) => (await trendsRepo.settings(s)).checkOn);
+  if (!on) throw new HttpError("invalid", trendCheckTexts.off);
+  const { job } = await startTrendCheck({ db: d.db, clock: d.clock, rt: aiOn(d) ? (d.ai ?? null) : null, notifier: d.ai?.notifier ?? d.bot ?? null }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, { fast: !!d.trendCheckFast, via: "manual" });
+  return job;
+}

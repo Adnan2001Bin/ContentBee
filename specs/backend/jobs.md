@@ -20,7 +20,7 @@ Built in **B7** (engine with the mock platform), **B8** (real Meta adapters), **
 | `notify` | events | Telegram messages, in-app notifications, SSE publish | 5 | 5 |
 | `email` | events | send email via `EmailSender` (outbox) | 3 | 6, exponential up to 1 h |
 | `telegram` (A6 fix) | the bot webhook | one stored Telegram update (`telegram_updates`): the API process's worker runs it through the API's services and sends the replies; job id `tg-<update id>`; retries 2 s → 10 s → 30 s, never after the run marked `acting`; updates still queued after a minute are handed over again | 4 | 4 |
-| `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper; (A2) Autopilot pre-write; (A4) weekly research; (AWP) next week's automatic plan after it (`weeklyTick`, ai/architecture.md §24) | 1 | 1 |
+| `maintenance` | schedule | expired links, unused media, old `telegram_updates`, retention pruning, stuck-job reaper; (A2) Autopilot pre-write; (A4) weekly research; (AWP) next week's automatic plan after it; (R3) the twice-weekly trend check after both (`weeklyTick` → `trendCheckSweep`, ai/architecture.md §24, §28) | 1 | 1 |
 | `ai` | (Phase 4) research, plan, copy, image | agents | later | later |
 
 *(B7 built: `publish`, `metrics`, `tokens`, `maintenance` (media cleanup) and a `scheduler` queue for the tick and the reaper, in `packages/engine` (`startWorkers`). `media` processing stays inline in the API (see DECISIONS 2026-12-13): images take well under a second; the queue is used when videos get the FFmpeg probe/transcode.)*
@@ -137,3 +137,8 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 - A browser connecting (or the workspace resuming / switching to the browser route) wakes the workspace's waiting jobs (`wakeBrowserWaiting`).
 - Metrics: daily windows 24h…7d for browser posts (no 1h, no weekly pull), read outside the write transaction; source `browser`. Account-day pulls skip browser-linked accounts.
 - Housekeeping (gateway loop): expire pending jobs past their pickup, mark devices stale after 2 minutes without a ping, release a device's sent jobs when its socket closes (a sent publish becomes `timeout` after-submit, so it is checked).
+
+## R3 · Trend check (2026-12-23)
+- AI job `trend.check` on the `ai` queue (idempotency key `trend.check:<workspace>:window:<window>:<input hash>`); with the AI off the same code runs inline as a finished job.
+- The hourly maintenance tick (`weeklyTick`) runs `trendCheckSweep` after the research and automatic-plan sweeps: per active workspace with `trend_settings.check_on`, the current window (region's week start + 1 and + 4 days, from 10:00 local; `TREND_CHECK_FAST` 15-min windows) when due and not yet in `trend_checks`. The unique (workspace, window) row is the idempotency guard; a crashed check's running row is taken over after 15 min, an unexpected error drops it so the next tick retries.
+- A suggested post queues `post.generate` (`via: ai, ahead: true`): written, review, the approval notice in-app and on Telegram. The worker logs one line per check (`trendCheckLine`: started / suggested / no extra post (why) / failed).

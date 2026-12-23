@@ -5,6 +5,7 @@ import type { ResumeTrendsInputSchema, SaveTrendsInputSchema } from "@contentbee
 import type { Ctx, Handlers, WorkspaceCtx } from "../plugins/contract";
 import type { ServiceDeps } from "../services/common";
 import * as trends from "../services/trends";
+import { aiHttpError } from "../services/ai";
 
 type In<S extends z.ZodType> = z.infer<S>;
 const ws = (c: Ctx) => c as WorkspaceCtx;
@@ -15,5 +16,7 @@ export function r1Handlers(d: ServiceDeps): Handlers {
     "trends.save": (ctx, { body }) => trends.save(d, ws(ctx), body as In<typeof SaveTrendsInputSchema>),
     "trends.resume": (ctx, { body }) => trends.resume(d, ws(ctx), (body as In<typeof ResumeTrendsInputSchema>).platform),
     "trends.suggest": (ctx) => trends.suggest(d, ws(ctx)),
+    // (R3) "Check now" (202 + the job)
+    "trends.check": (ctx) => trends.checkNow(d, ws(ctx)).catch((e: unknown) => Promise.reject(aiHttpError(e))),
   };
 }

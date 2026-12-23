@@ -221,7 +221,8 @@ describe.skipIf(!run)("automatic weekly plan (AWP)", () => {
     const t = await team(h, who);
     const calls = h.ai!.fake.calls.length;
     const out = await tick(h, false);
-    expect(out).toEqual({ research: { off: true }, plans: { off: true } });
+    // (R3) the trend check too
+    expect(out).toEqual({ research: { off: true }, plans: { off: true }, trendChecks: { off: true } });
     expect(h.ai!.memQueue.drain()).toEqual([]);
     expect(h.ai!.fake.calls.length).toBe(calls);
     expect(await nextWeekPosts(h, t.ws.id)).toHaveLength(0);

@@ -6,7 +6,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
-import { demoInsightsCheckpoint, demoReadInsights, demoReadTrends, demoTrendCheckpoint } from "./api/trends";
+import { demoInsightsCheckpoint, demoNextCheckWindow, demoReadInsights, demoReadTrends, demoTrendCheckpoint, runDemoCheck } from "./api/trends";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
 
@@ -135,6 +135,15 @@ export function readInsightsNow(): ScenarioResult {
 /** (R2) The next insights read hits a checkpoint: reading stops on that platform (trends too), until Resume. */
 export function stopInsightsCheckpoint(): ScenarioResult {
   const r = demoInsightsCheckpoint();
+  commit();
+  return r;
+}
+
+/** (R3) The twice-weekly trend check runs now in a new window (the demo clock stands still): one extra post for
+ *  approval when a strong, fresh trend fits (read two trend pages first), otherwise why not. */
+export function runTrendCheckNow(): ScenarioResult {
+  demoNextCheckWindow();
+  const r = runDemoCheck();
   commit();
   return r;
 }

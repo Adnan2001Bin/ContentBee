@@ -19,6 +19,7 @@ import type { Format } from "@contentbee/shared/platforms/types";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import type { Campaign, ContentItem, ResearchReport, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
+import { mockCheckView } from "./trends";
 
 export const bestGrid = () => {
   const bt = getDb().analytics.bestTime;
@@ -86,7 +87,7 @@ function togglePlan(key: string, title: string, productId: string | null = null,
 
 export const researchApi = {
   get: () =>
-    read("page", () => withEvents(getDb().research), () => ({ ...getDb().research, week: 0, findings: [], competitors: [], events: [], inPlan: {} })),
+    read("page", (): ResearchReport => ({ ...withEvents(getDb().research), trendCheck: mockCheckView() }), (): ResearchReport => ({ ...getDb().research, week: 0, findings: [], competitors: [], events: [], inPlan: {} })),
   /** Run the weekly research again (the AI). A forced error leaves last week's results. */
   run: (opts?: { onProgress?: (pct: number) => void }) =>
     authWrite(() => {
@@ -94,7 +95,7 @@ export const researchApi = {
       const db = getDb();
       db.research.updatedAt = nowWall();
       addAudit("ContentBee", "web", "Ran this week's research again");
-      return withEvents(db.research);
+      return { ...withEvents(db.research), trendCheck: mockCheckView() } as ResearchReport;
     }, "This week's research couldn't finish. Your plan still uses last week's research."),
   /** "Use in plan" on a finding: adds (or removes) an idea post for next week. Returns whether it is now in the plan. */
   toggleFinding: (id: string) =>

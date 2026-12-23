@@ -13,6 +13,12 @@ import { audienceGrid, audienceInsights, blendGrids, INSIGHTS_DEFAULTS, insights
 import { regionFmt } from "@contentbee/shared/rules/region";
 import { addDays } from "@contentbee/shared/rules/region";
 import { addAudit, addNotification, getDb, me, nextId, nowWall } from "../state";
+import { duplicatesPlan, ruleTrendIdea, TREND_CHECK_WHY, trendCandidates, trendCheckDecision, trendCheckTexts, trendCheckViewOf, trendPlanOf, trendSlot, trendWhy, trendWindow, type TrendCheckSkip, type TrendCheckView } from "@contentbee/shared/rules/trend-check";
+import { simplePostAi } from "@contentbee/shared/rules/captions";
+import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format";
+import { defaultRatio } from "@contentbee/shared/rules/studio";
+import { promotable } from "@contentbee/shared/rules/brand-kit";
+import { ideaPost, bestGrid } from "./planning";
 import { ApiError, read, write } from "./core";
 
 export type MockTrends = {
@@ -27,7 +33,15 @@ export type MockTrends = {
   /** (R2) */
   insightsOn?: boolean;
   insightsRead?: Record<string, string>;
+  /** (R3) The twice-weekly trend check: its switch (default on) and the checks made, newest first. */
+  checkOn?: boolean;
+  checks?: MockCheck[];
+  /** (R3) The scenario panel's "new window" count (the demo clock stands still). */
+  checkRound?: number;
 };
+
+/** (R3) One check of the demo's trend check. */
+export type MockCheck = { window: string; at: string; outcome: "suggested" | "none"; skip: TrendCheckSkip | null; text: string; postId: string | null; trend: string | null };
 
 function state(): MockTrends {
   const db = getDb() as ReturnType<typeof getDb> & { trends?: MockTrends };
@@ -63,6 +77,7 @@ function view(): TrendStatus {
     progress: { read: targets.filter((x) => t.read.includes(x.key)).length, total: targets.length },
     recent: t.recent.slice(0, 8),
     insights: insightsView(t),
+    check: mockCheckView(),
   };
 }
 
@@ -94,7 +109,7 @@ function nowWallPlus(wall: string, ms: number): string {
 
 export const trendsApi = {
   get: () => read("page", view, view),
-  save: (input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean }) =>
+  save: (input: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean }) =>
     write(() => {
       const t = state();
       const on = input.on ?? t.on;
@@ -106,6 +121,10 @@ export const trendsApi = {
       if (input.insightsOn !== undefined && input.insightsOn !== !!t.insightsOn) {
         t.insightsOn = input.insightsOn;
         addAudit(me().name, "web", input.insightsOn ? `Turned on reading your insights (${insightsPlatforms().map(pname).join(", ")})` : "Turned off reading your insights");
+      }
+      if (input.checkOn !== undefined && input.checkOn !== (t.checkOn ?? true)) {
+        t.checkOn = input.checkOn;
+        addAudit(me().name, "web", input.checkOn ? "Turned on the twice-weekly trend check" : "Turned off the twice-weekly trend check");
       }
       if (input.picks) addAudit(me().name, "web", `Changed trend reading picks: ${picks.hashtags.length} hashtags, ${picks.competitors.length} competitors`);
       if (input.on !== undefined) addAudit(me().name, "web", input.on ? "Turned on trend reading" : "Turned off trend reading");
@@ -119,6 +138,13 @@ export const trendsApi = {
         addAudit(me().name, "web", `Resumed trend reading on ${pname(platform)}`);
       }
       return view();
+    }),
+  /** (R3) "Check now": the trend check for the current window (a checked window answers with its result). */
+  check: () =>
+    write((): TrendCheckView => {
+      if (!(state().checkOn ?? true)) throw new ApiError(trendCheckTexts.off, "invalid");
+      runDemoCheck();
+      return mockCheckView();
     }),
   suggest: () =>
     write((): TrendPicks & { by: "ai" | "rules" } => {
@@ -238,4 +264,106 @@ export function demoInsightsCheckpoint(): { ok: boolean; message: string } {
   addNotification("trends_stopped", insightsStopNoticeText(p, lang));
   addAudit("ContentBee", "system", `Stopped reading insights on ${pname(p)}: the page showed a checkpoint`);
   return { ok: true, message: fill(trendTexts(lang).stoppedTitle, { platform: pname(p) }) };
+}
+
+/* ---------- (R3) the twice-weekly trend check in the demo ---------- */
+
+/** The demo's current check window (its clock stands still: the scenario panel's "new window" moves to the next). */
+function demoWindow() {
+  const db = getDb();
+  const r = db.workspace.region;
+  const w = trendWindow(db.nowMs, r.timezone, r.weekStart);
+  const round = state().checkRound ?? 0;
+  return { ...w, key: round ? `${w.key}#${round}` : w.key };
+}
+
+const wallOf = (ms: number) => instantToWallTime(ms, getDb().workspace.region.timezone);
+
+export function mockCheckView(): TrendCheckView {
+  const t = state();
+  const w = demoWindow();
+  const last = t.checks?.[0] ?? null;
+  const checked = t.checks?.some((c) => c.window === w.key);
+  const next = checked ? w.nextDueAt : Math.max(w.dueAt, getDb().nowMs);
+  return trendCheckViewOf({ on: t.checkOn ?? true, last: last ? { at: last.at, outcome: last.outcome, text: last.text, postId: last.postId, trend: last.trend ? { title: last.trend } : null } : null, next: wallOf(next) });
+}
+
+/** The demo's check for the current window, with the same rules as the real one (code's idea: the demo never calls a
+ *  model). A strong trend that fits makes one extra post, written (the simple version) and waiting in Approvals. */
+export function runDemoCheck(): { ok: boolean; message: string } {
+  const t = state();
+  const db = getDb();
+  const w = demoWindow();
+  const done = t.checks?.find((c) => c.window === w.key);
+  if (done) return { ok: false, message: `${trendCheckTexts.already} ${done.text}` };
+  const now = db.nowMs;
+  const at = nowWall();
+  const connected = new Set(db.accounts.map((a) => a.platform));
+  const formats: Record<string, readonly string[]> = {};
+  for (const m of registry.enabled()) if (connected.has(m.id)) formats[m.id] = m.formats;
+  const findings = db.research.findings.filter((f) => f.label !== "ai").map((f) => ({ id: f.id, label: f.label, title: f.title, detail: f.detail }));
+  const insights = db.analytics.insights.map((i) => ({ id: i.id ?? i.key ?? "", key: i.key ?? "", title: i.title, undone: !!i.undone }));
+  const groups = signalGroups(t.rows);
+  const candidates = trendCandidates(groups, { now, formats, name: pname, findings, insights });
+  const paused = db.workspace.pausedUntil === "forever";
+  const recentTrendKeys = db.posts.filter((p) => p.plan?.trend).map((p) => p.plan!.trend!.key);
+  const today = at.slice(0, 10);
+  const planned = db.posts.filter((p) => p.scheduledAt >= addDays(today, -1) && p.scheduledAt < addDays(today, 8)).map((p) => ({ title: p.title, at: p.scheduledAt }));
+  const record = (c: Omit<MockCheck, "window" | "at">) => {
+    t.checks = [{ window: w.key, at, ...c }, ...(t.checks ?? [])];
+    addAudit("ContentBee", "web", c.outcome === "suggested" ? `Trend check: suggested an extra post “${db.posts.find((p) => p.id === c.postId)?.title ?? ""}” for approval` : `Trend check: no extra post. ${c.text}`);
+  };
+  const none = (skip: TrendCheckSkip) => {
+    record({ outcome: "none", skip, text: TREND_CHECK_WHY[skip], postId: null, trend: null });
+    return { ok: true, message: TREND_CHECK_WHY[skip] };
+  };
+  const decision = trendCheckDecision({ on: t.checkOn ?? true, candidates, signalCount: groups.length, paused, postsLeft: null, recentTrendKeys });
+  if (!decision.go) return none(decision.skip);
+  const c = decision.candidates[0];
+  const products = db.products.filter((p) => promotable({ stock: p.stock, promote: p.promote })).map((p) => ({ id: p.id, name: p.name }));
+  const idea = ruleTrendIdea(c, products, planned);
+  if (duplicatesPlan(idea.title, planned)) return none("duplicate");
+  const slot = trendSlot(db.analytics.bestTime[c.platform] ?? bestGrid(), at, planned.map((p) => p.at), { pausedUntil: db.workspace.pausedUntil && db.workspace.pausedUntil !== "forever" ? db.workspace.pausedUntil : null });
+  if (!slot) return none("no_room");
+  const fmt = regionFmt(db.workspace.region, at);
+  const plan = { why: trendWhy(c, (d) => fmt.date(`${d}T00:00`, { day: "numeric", month: "long" })), by: "rules" as const, auto: true, trend: trendPlanOf(c, w.key, pname) };
+  const post = ideaPost({ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? "Product" : "Behind the scenes", plan });
+  writeSimple(post);
+  post.status = "review";
+  db.posts.push(post);
+  addNotification("approval_waiting", `Extra post from the trend check: “${post.title}” is written and waiting for your approval`);
+  addAudit("ContentBee", "web", `ContentBee wrote the trend check's extra post “${post.title}” and sent it for approval`);
+  record({ outcome: "suggested", skip: null, text: trendCheckTexts.suggested(post.title), postId: post.id, trend: c.title });
+  return { ok: true, message: trendCheckTexts.suggested(post.title) };
+}
+
+/** The simple version of a post's captions (the demo never calls a model), as the studio's "Write it" writes it. */
+function writeSimple(p: ReturnType<typeof ideaPost>): void {
+  const db = getDb();
+  const ws = db.workspace;
+  const product = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
+  const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
+  const ai = simplePostAi(
+    { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", ctas: ws.brand.ctas, platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
+    ws.region,
+    (pid) => registry.manifest(pid),
+    { at: new Date(db.nowMs).toISOString(), fallback: "off" },
+  );
+  p.ai = ai;
+  p.versions = Object.fromEntries(
+    p.platforms.map((pid) => {
+      const v = ai.versions[pid]!;
+      const captions = { ...p.captions, ...Object.fromEntries(Object.entries(v.captions).map(([l, set]) => [l, set.options[set.best].text])) };
+      return [pid, { captions, hashtags: v.hashtags, ratio: defaultRatio(registry.manifest(pid)) }];
+    }),
+  );
+  p.captions = { ...p.versions[p.platforms[0]]!.captions };
+  p.score = 80;
+}
+
+/** (R3) Scenario panel: the next check window (the demo clock stands still), so the check can run again. */
+export function demoNextCheckWindow(): { ok: boolean; message: string } {
+  const t = state();
+  t.checkRound = (t.checkRound ?? 0) + 1;
+  return { ok: true, message: "A new trend-check window started." };
 }

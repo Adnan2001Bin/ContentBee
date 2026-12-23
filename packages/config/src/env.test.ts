@@ -30,6 +30,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", TREND_FAST: "true" })).toThrow(/TREND_FAST/);
   });
 
+  it("(R3) the trend check's fast windows: off by default, refused in production", () => {
+    expect(loadConfig(valid).ai.trendCheckFast).toBe(false);
+    expect(loadConfig({ ...valid, TREND_CHECK_FAST: "true" }).ai.trendCheckFast).toBe(true);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", TREND_CHECK_FAST: "true" })).toThrow(/TREND_CHECK_FAST/);
+  });
+
   it("converts types (port number, boolean flag)", () => {
     const c = loadConfig({ ...valid, API_PORT: "8080", S3_FORCE_PATH_STYLE: "true" });
     expect(c.api.port).toBe(8080);

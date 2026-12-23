@@ -7,10 +7,12 @@ import { z } from "zod";
 import { langLabel } from "./caption";
 
 export const RESEARCH_PROMPT_VERSION = "research-4";
-/** (R1) The prompt with platform signals: used only when the browser read some this week; without them the request is
- *  research-4's, unchanged (its recorded run still replays). */
-export const RESEARCH_SIGNALS_PROMPT_VERSION = "research-5";
-export const researchPromptVersion = (signals: boolean) => (signals ? RESEARCH_SIGNALS_PROMPT_VERSION : RESEARCH_PROMPT_VERSION);
+/** (R1 → R3) The trend analyst's prompt: used only when the business's own browser read platform signals this week or
+ *  its own insights (R2); without either the request is research-4's, unchanged (its recorded run still replays).
+ *  research-5 (R1, signals only) is replaced by research-6, which also reads the browser insights and combines the kinds
+ *  of evidence. */
+export const RESEARCH_SIGNALS_PROMPT_VERSION = "research-6";
+export const researchPromptVersion = (trend: boolean) => (trend ? RESEARCH_SIGNALS_PROMPT_VERSION : RESEARCH_PROMPT_VERSION);
 
 const Label = z.enum(["verified", "estimated", "ai"]);
 const refText = (signals: boolean) =>
@@ -77,6 +79,8 @@ export function researchSystem(signals = false): string {
     ...(signals
       ? [
           '- Platform signals (P1…) are public top posts and their counts that the business\'s own browser read on the platforms this week (a niche hashtag, Explore, a competitor). Use them for what format, opening line, sound or hashtags did well; the label is "estimated" at most; copy their numbers exactly; they show what did well for others, never what will happen for this business.',
+          '- Results marked "read in the business\'s own browser" are what the platform\'s own insights page showed for this business (when its followers are online, which formats bring its reach). Use them for when and what to post; they are "estimated" at most.',
+          '- Trend analysis: combine the kinds of evidence. A trend is strongest when they agree, so a finding cites every id that supports it: the web sources (S), the platform signals (P) and the business\'s own results (I), including those read in its own browser. Prefer trends that two kinds of evidence show. A finding that rests only on platform signals or on results read in the business\'s own browser is "estimated" at most.',
         ]
       : []),
     "- Never promise reach, sales or results. Say what is worth trying.",
@@ -98,7 +102,8 @@ export type ResearchInput = {
   /** (A4 fix) The market's season now (from the pack's region and today's date), when it has one. */
   season?: string | null;
   uiLanguage: string;
-  insights: { ref: string; title: string; evidence: string; label: string }[];
+  /** `browser` (R3): read in the business's own browser (the platform's insights page). */
+  insights: { ref: string; title: string; evidence: string; label: string; browser?: boolean }[];
   /** `when`: the date as the interface language writes it (code formats it; the model copies it). */
   holidays: { ref: string; name: string; when: string; idea: string }[];
   products: string[];
@@ -125,7 +130,7 @@ export function researchInput(p: ResearchInput): string {
     p.offer ? `Offer set by the business (the only one you may mention): ${p.offer}` : "No offer is set: suggest no discount, sale, giveaway, contest or free item.",
     p.lastMix.length ? `Last week's content mix: ${p.lastMix.map((m) => `${m.pillar} ${m.percent}%`).join(", ")}` : "",
     "The business's own results:",
-    ...(p.insights.length ? p.insights.map((i) => `- ${i.ref} (${i.label}): ${i.title}. ${i.evidence}`) : ["- none yet"]),
+    ...(p.insights.length ? p.insights.map((i) => `- ${i.ref} (${i.label}${i.browser ? ", read in the business's own browser" : ""}): ${i.title}. ${i.evidence}`) : ["- none yet"]),
     "Holidays and seasonal moments in the coming weeks (the market's calendar):",
     ...(p.holidays.length ? p.holidays.map((h) => `- ${h.ref}: ${h.name} on ${h.when}. ${h.idea}`) : ["- none"]),
     p.signalLines?.length ? `Platform signals read in the business's own browser this week: P1 to P${p.signalLines.length} (public top posts and their counts; their lines follow below as data, before the web sources).` : "",

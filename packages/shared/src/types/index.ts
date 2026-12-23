@@ -152,7 +152,8 @@ export type ResearchLabel = "verified" | "estimated" | "ai";
  *  read but the words `not_found`, the page `unreachable`, or `not_checked` (over the run's page budget). `date`: the
  *  page's own published date when it gives one, else the search's, else null. `quote` only when found. */
 /** `platform` (R1): read in the customer's own browser (public posts' counts on a hashtag, Explore or a competitor). */
-export type ResearchSource = { kind: "web" | "own" | "calendar" | "platform"; title: string; url?: string; date?: string | null; quote?: string; check?: ResearchCheck };
+/** `browser` (R3, own only): one of the business's own insights read in its own browser (the platform's insights page). */
+export type ResearchSource = { kind: "web" | "own" | "calendar" | "platform"; title: string; url?: string; date?: string | null; quote?: string; check?: ResearchCheck; browser?: boolean };
 export type ResearchCheck = "found" | "not_found" | "unreachable" | "not_checked";
 export type ResearchFinding = {
   id: string;
@@ -190,6 +191,8 @@ export type ResearchReport = {
   /** (R1) What the customer's own browser read on the platforms in the last week, one group per page (hashtag,
    *  Explore, competitor): public posts' counts and short public text, "from your browser". */
   signals?: PlatformSignal[];
+  /** (R3) The twice-weekly trend check: on/off, its last result (an extra post for approval, or why none) and the next. */
+  trendCheck?: import("../rules/trend-check").TrendCheckView;
 };
 /** (R1) One page's platform signals as the Research page shows them. */
 export type PlatformSignal = {

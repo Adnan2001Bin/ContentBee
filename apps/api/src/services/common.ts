@@ -33,6 +33,8 @@ export type ServiceDeps = {
   videoMaker?: boolean;
   /** (X1) The browser route's socket gateway (present when the engine has the browser route). */
   browserGateway?: BrowserGateway | null;
+  /** (R3) TREND_CHECK_FAST (dev tests only): a trend-check window every 15 minutes, so "Check now" can run again. */
+  trendCheckFast?: boolean;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

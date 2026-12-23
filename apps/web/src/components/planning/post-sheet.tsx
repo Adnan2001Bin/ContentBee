@@ -1,9 +1,10 @@
 "use client";
 /* Post details from the calendar: preview per platform, quality score, move (keyboard-friendly), delete with Undo,
    approve, and a link to the studio. */
+import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { GIVEAWAY_MISSING } from "@contentbee/shared/rules/facts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, FlaskConical, Info, Move, PenLine, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, FlaskConical, Info, Move, PenLine, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -152,6 +153,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         )}
         {/* (AWP) ContentBee's automatic weekly plan made it (after the weekly research) */}
         {p.plan?.auto && <p className="flex items-center gap-1.5 text-sm text-ai-ink"><Sparkles className="size-4 shrink-0" aria-hidden /><span><b>Planned by ContentBee</b> automatically after the weekly research.</span></p>}
+        {/* (R3) the trend check's extra post (always for a person's approval) */}
+        {p.plan?.trend && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="trend-post"><TrendingUp className="size-4 shrink-0" aria-hidden /><span>{trendPostLine(p.plan.trend)}</span></p>}
         {/* (A9) the week's small experiment: what this post tries (one post is a hint, never proof) */}
         {p.plan?.experiment && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="experiment"><FlaskConical className="size-4 shrink-0" aria-hidden /><span><b>Experiment:</b> {p.plan.experiment.what} One post is a hint, not proof.</span></p>}
         {p.platforms.length > 1 && (

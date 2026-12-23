@@ -2,7 +2,10 @@
 /* Research (wireframe 07): top opportunity with idea chips, this week's findings with Why? and Use in plan, Run again.
    (A4) Run again starts the research agent as a job right away while the steps play; the Why? drawer lists the
    sources code could read back (link, title, date, quote) and what the label is based on; a simple-version report
-   says why the AI didn't write it. (R1) Platform signals: what the business's own browser read on the platforms. */
+   says why the AI didn't write it. (R1) Platform signals: what the business's own browser read on the platforms.
+   (R3) Each finding says where it came from ("From your browser", "From the web", your results, the holiday calendar),
+   and the trend check card shows the twice-weekly check: its last result (an extra post waiting in Approvals, or why
+   none), the next check and "Check now". */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CalendarPlus, Check, CircleHelp, CloudOff, Link2, Megaphone, Plus, RefreshCw, RotateCw, Telescope, TrendingUp } from "lucide-react";
 import { cn } from "cn";
@@ -19,9 +22,10 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { qk, useCampaigns, useRegionFmt, useResearch } from "@/lib/api/hooks";
+import { qk, useCampaigns, useCan, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { useMediaQuery } from "@/lib/use-media";
-import { howSure, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
+import { howSure, ORIGIN_TEXT, originsOf, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
+import { trendCheckTexts } from "@contentbee/shared/rules/trend-check";
 import type { ResearchCheck, ResearchReport, ResearchSource } from "@contentbee/shared/types";
 import { formatWord, trendTexts } from "@contentbee/shared/rules/trends";
 import { PlatformIcon } from "@/components/platform/platform-icon";
@@ -251,7 +255,15 @@ export function ResearchPage() {
                     style={{ animationDelay: `${i * 50}ms` }}
                   >
                     <span className="w-[136px] shrink-0"><ResearchLabel kind={f.label} /></span>
-                    <span className="min-w-0 flex-1 basis-[220px] text-sm font-semibold">{f.title}</span>
+                    <span className="min-w-0 flex-1 basis-[220px] text-sm font-semibold">
+                      {f.title}
+                      {/* (R3) where the finding came from (only what code could read back) */}
+                      {originsOf(f.sources, f.label).length > 0 && (
+                        <span className="mt-1 flex flex-wrap gap-1.5 font-normal" data-testid="finding-origin">
+                          {originsOf(f.sources, f.label).map((o) => <Badge key={o} tone={o === "browser" ? "ai" : "neutral"}>{ORIGIN_TEXT[o]}</Badge>)}
+                        </span>
+                      )}
+                    </span>
                     <span className="flex gap-1.5 max-md:w-full max-md:justify-end">
                       <Button variant="quiet" size="sm" onClick={() => setWhy(f.id)} aria-label={`Why? ${f.title}`}><CircleHelp aria-hidden /><span className="max-md:sr-only">Why?</span></Button>
                       <Button variant={on ? "ok-ghost" : "ghost"} size="sm" aria-pressed={on} onClick={() => toggleFinding.mutate(f.id)} aria-label={`${on ? "In plan" : "Use in plan"}: ${f.title}`}>
@@ -281,12 +293,52 @@ export function ResearchPage() {
               </ul>
             </section>
           )}
+          <TrendCheckCard report={r} fmt={fmt} />
           <PlatformSignals report={r} fmt={fmt} />
         </div>
       )}
 
       <WhySheet id={why} report={r} mult={mult} fmtDate={(d) => (fmt ? fmt.date(d.slice(0, 10), { day: "numeric", month: "short", year: "numeric" }) : d)} eventCampaignName={eventCampaign ? `${eventCampaign.name}` : null} onClose={() => setWhy(null)} onUse={(id) => toggleFinding.mutate(id)} />
     </div>
+  );
+}
+
+/** (R3) The twice-weekly trend check: the last result (an extra post for approval, or why none), the next check and
+ *  "Check now" (a window already checked answers with its result: never a second extra post). */
+function TrendCheckCard({ report, fmt }: { report: ResearchReport; fmt: ReturnType<typeof useRegionFmt> }) {
+  const qc = useQueryClient();
+  const canEdit = useCan("edit");
+  const t = trendCheckTexts;
+  const c = report.trendCheck;
+  const check = useMutation({
+    mutationFn: () => api.trends.check(),
+    onSuccess: (v) => {
+      void qc.invalidateQueries({ queryKey: qk.research });
+      void qc.invalidateQueries({ queryKey: ["posts"] });
+      toast(v.last?.text ?? t.never, { icon: <TrendingUp className="size-4" /> });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  if (!c || !fmt) return null;
+  return (
+    <section className="mt-6 rounded-xl border border-line bg-surface p-5 shadow-sm md:p-6" aria-labelledby="trend-check-h" data-testid="trend-check">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="trend-check-h" className="type-section-title">{t.title}</h2>
+        {c.on && canEdit && <Button size="sm" variant="ghost" onClick={() => check.mutate()} loading={check.isPending}><TrendingUp aria-hidden />{t.checkNow}</Button>}
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{t.sub}</p>
+      {!c.on ? (
+        <p className="text-sm text-muted-foreground">{t.off} <Link href="/app/settings?tab=trends" className="text-brand-text underline">{trendTexts().title}</Link></p>
+      ) : (
+        <div className="flex flex-col gap-1 text-sm">
+          <p data-testid="trend-check-last">
+            <b>{t.last}:</b> {c.last ? <>{fmt.when(c.last.at)} · {c.last.text}</> : t.never}
+            {c.last?.postId && <> <Link href={`/app/approvals?post=${c.last.postId}`} className="text-brand-text underline">{t.open}</Link></>}
+          </p>
+          {c.next && <p className="text-muted-foreground"><b>{t.next}:</b> {fmt.when(c.next)}</p>}
+        </div>
+      )}
+    </section>
   );
 }
 

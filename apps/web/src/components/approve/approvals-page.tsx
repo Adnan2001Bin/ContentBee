@@ -2,10 +2,12 @@
 /* Approvals inbox (wireframe 12): list with Waiting / Changes / Approved / All and platform filter, bulk approve,
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
    reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous. */
+import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, Undo2, Workflow, Wrench, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, TrendingUp, Undo2, Workflow, Wrench, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PlatformIcon } from "@/components/platform/platform-icon";
@@ -51,7 +53,10 @@ export function ApprovalsPage() {
   const fmt = useRegionFmt();
   const [filter, setFilter] = useState<Filter>("waiting");
   const [pf, setPf] = useState<PlatformId | "">("");
-  const [cur, setCur] = useState<string | null>(null);
+  // (R3) "Open in Approvals" (the trend check's extra post) opens that post: ?post=<id>, until another post is picked
+  const asked = useSearchParams().get("post");
+  const [picked, setCur] = useState<string | null>(null);
+  const cur = picked ?? asked;
   const [sel, setSel] = useState<Set<string>>(new Set());
   const refresh = () => qc.invalidateQueries({ queryKey: ["posts"] });
 
@@ -256,6 +261,14 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       ) : null}
       {late && p.status === "review" ? (
         <Alert tone="warn" icon={<Clock />} className="mx-5 mt-4"><b>Its time passed:</b> it was planned for {fmt.when(p.scheduledAt)}. Pick a new time in the editor, then approve it.</Alert>
+      ) : null}
+      {/* (R3) the trend check's extra post: which trend, where it was seen, and that it is the approver's call */}
+      {p.plan?.trend ? (
+        <Alert tone="ai" icon={<TrendingUp className="text-ai-ink" />} className="mx-5 mt-4" data-testid="trend-post">
+          <b>{trendPostLine(p.plan.trend)}</b>
+          {p.plan.why && <span className="mt-1 block">{p.plan.why}</span>}
+          {p.plan.trend.evidence.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs">{p.plan.trend.evidence.map((e) => <li key={e}>{e}</li>)}</ul>}
+        </Alert>
       ) : null}
       {/* A3: the quality gate's AI reviewer asks a person to look (Autopilot held it). */}
       {p.review?.needsPerson ? (

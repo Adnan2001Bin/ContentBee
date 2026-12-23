@@ -136,6 +136,9 @@ const EnvSchema = z.object({
   /** (R1) Dev/supervised tests only: short pauses (2–6 s) and gaps (1–2 min) between trend reads, reading at any hour.
    *  Same page limits and stops. Refused in production. */
   TREND_FAST: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
+  /** (R3) Dev/supervised tests only: the twice-weekly trend check gets a new window every 15 minutes, due at once (so
+   *  "Check now" can run again). Refused in production. */
+  TREND_CHECK_FAST: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -201,6 +204,8 @@ export type AiConfig = {
   researchMaxSearches: number;
   /** (A4 fix) Whether the worker runs the weekly research by itself (AI_RESEARCH_AUTORUN). */
   researchAutorun: boolean;
+  /** (R3) TREND_CHECK_FAST: a trend-check window every 15 minutes (dev tests only). */
+  trendCheckFast?: boolean;
   /** (A7) The image engine's services (keys never logged). Missing: the library and no cut-out service. */
   images?: ImagesConfig;
   /** (A8) The video engine. Missing: no videos (the studio keeps the stand-in). (V1) Only with VIDEO_MAKER_ENABLED. */
@@ -266,6 +271,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (e.NODE_ENV === "production" && ["true", "on", "1"].includes(e.TREND_FAST)) {
     throw new ConfigError(["TREND_FAST: the fast trend-reading pace is refused when NODE_ENV=production"]);
   }
+  if (e.NODE_ENV === "production" && ["true", "on", "1"].includes(e.TREND_CHECK_FAST)) {
+    throw new ConfigError(["TREND_CHECK_FAST: the fast trend-check windows are refused when NODE_ENV=production"]);
+  }
   if (e.NODE_ENV === "production" && e.APP_CLOCK) {
     throw new ConfigError(["APP_CLOCK: a pinned clock is refused when NODE_ENV=production"]);
   }
@@ -308,6 +316,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     caps: { monthlyUsd: e.AI_MONTHLY_CAP_USD, dailyUsd: e.AI_DAILY_CAP_USD, globalMonthlyUsd: e.AI_GLOBAL_MONTHLY_CAP_USD },
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
+    trendCheckFast: ["true", "on", "1"].includes(e.TREND_CHECK_FAST),
     images,
     ...(videoMaker ? { video: {
       renderer: e.VIDEO_RENDERER,

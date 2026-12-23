@@ -6,7 +6,7 @@
    (A8 fix) AI jobs hold a lease too: a stalled one is taken over by its retry; the AI sweep (every minute) fails the
    ones no retry took over, so nothing waits forever. */
 import { Redis } from "ioredis";
-import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult } from "@contentbee/ai";
+import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult, type TrendCheckSweepResult } from "@contentbee/ai";
 import { createClock, createLogger, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, startWorkers, type RunningWorkers } from "@contentbee/engine";
@@ -43,6 +43,14 @@ export function autoPlanLine(r: AutoPlanResult, seen: Map<string, string>): { le
   const first = seen.get(r.workspaceId) !== key;
   seen.set(r.workspaceId, key);
   return { level: first ? "info" : "debug", fields, msg: `automatic weekly plan skipped: ${r.why}` };
+}
+
+/** (R3) One log line per workspace's trend check: started (AI job), done (code's check: suggested or why not), failed. */
+export function trendCheckLine(r: TrendCheckSweepResult): { level: "info" | "warn"; fields: Record<string, unknown>; msg: string } {
+  const fields = { workspaceId: r.workspaceId, window: r.window, outcome: r.outcome, ...(r.jobId ? { jobId: r.jobId } : {}), ...(r.result ? { result: r.result.outcome, ...(r.result.skip ? { skip: r.result.skip } : {}), ...(r.result.postId ? { postId: r.result.postId } : {}) } : {}) };
+  if (r.outcome === "failed") return { level: "warn", fields: { ...fields, error: r.why }, msg: "trend check failed" };
+  if (r.outcome === "started") return { level: "info", fields, msg: "trend check started" };
+  return { level: "info", fields, msg: r.result?.outcome === "suggested" ? "trend check suggested an extra post for approval" : `trend check: no extra post (${r.result?.text ?? ""})` };
 }
 
 /** How long a stop waits for running jobs before giving up on them (their leases bring them back). */
@@ -110,7 +118,7 @@ export function startWorker(config: Config): WorkerHandle {
           // next week's automatic plan where the research is done (the AI's research job also starts it when it ends).
           // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself:
           // with the AI on and autorun off, neither runs.
-          const weekly = await weeklyTick({ ai, db: app.db, systemDb: system.db, clock, notifier: bot, autorun: config.ai.researchAutorun });
+          const weekly = await weeklyTick({ ai, db: app.db, systemDb: system.db, clock, notifier: bot, autorun: config.ai.researchAutorun, trendCheckFast: !!config.ai.trendCheckFast });
           if ("off" in weekly.research) log.debug("weekly research and plan: autorun off (AI_RESEARCH_AUTORUN)");
           else if (weekly.research.error) log.error({ err: weekly.research.error }, "weekly research failed");
           else log.info({ ...weekly.research }, ai ? "weekly research" : "weekly research (simple)");
@@ -118,6 +126,12 @@ export function startWorker(config: Config): WorkerHandle {
           // only with AI_RESEARCH_AUTORUN; code's rules otherwise)
           const learned = await learnSweep({ db: app.db, systemDb: system.db, clock, rt: ai, autorun: config.ai.researchAutorun }).catch((err: unknown) => (log.error({ err }, "learning sweep failed"), null));
           if (learned && !learned.off && learned.started) log.info({ ...learned }, "learning sweep");
+          // (R3) the twice-weekly trend check: one line per workspace whose window was due
+          if ("error" in weekly.trendChecks) log.error({ err: weekly.trendChecks.error }, "trend check sweep failed");
+          else if (Array.isArray(weekly.trendChecks)) for (const r of weekly.trendChecks) {
+            const line = trendCheckLine(r);
+            log[line.level](line.fields, line.msg);
+          }
           if ("error" in weekly.plans) log.error({ err: weekly.plans.error }, "automatic weekly plan sweep failed");
           else if (Array.isArray(weekly.plans))
             for (const r of weekly.plans) {
