@@ -12,6 +12,7 @@ export { photoSuggestions, products } from "./products";
 export { jobs } from "./publishing";
 export { research } from "./research";
 export { SAMPLE_REEL, SAMPLE_REEL_ID, sampleReelMedia } from "./sample-video";
+export { SAMPLE_PHOTOS, SAMPLE_DETAIL_PHOTO, SAMPLE_TALL_PHOTO, samplePhotoId, samplePhotoMedia, type SamplePhoto } from "./sample-photos";
 export { telegram } from "./telegram";
 export { video } from "./video";
 export { accounts, clients, members, workspace } from "./workspace";

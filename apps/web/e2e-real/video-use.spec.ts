@@ -55,7 +55,9 @@ test("(V1 fix round 1) a scheduled post: adding a platform on Approval takes it 
   try {
     const ws = (await apiCall(page, "GET", "/v1/workspace")).body as { languages: { default: string }; modes: Record<string, string> };
     expect(ws.modes).toMatchObject({ facebook: "autopilot", instagram: "approval" }); // the demo
-    const fbOnly = { title: "Bypass check", platforms: ["facebook"], versions: { facebook: { captions: { [ws.languages.default]: "We packed every order by hand this week. Thank you for being here." }, hashtags: [], ratio: "4:5" } }, scheduledAt: made.scheduledAt };
+    // (I1) a photo post carries the owner's photo (the demo product's sample photo), so it can be approved as it is
+    const photo = ((await apiCall(page, "GET", "/v1/products")).body as { images?: { id: string }[] }[]).flatMap((p) => p.images ?? [])[0];
+    const fbOnly = { title: "Bypass check", platforms: ["facebook"], versions: { facebook: { captions: { [ws.languages.default]: "We packed every order by hand this week. Thank you for being here." }, hashtags: [], ratio: "4:5" } }, scheduledAt: made.scheduledAt, media: [photo.id] };
     const sub = await apiCall(page, "POST", `/v1/posts/${made.id}/submit`, fbOnly);
     expect(sub.status, JSON.stringify(sub.body)).toBe(200);
     if (sub.body.status === "review") expect((await apiCall(page, "POST", `/v1/posts/${made.id}/approve`, {})).body.status).toBe("scheduled");

@@ -8,6 +8,8 @@ import type { InlineButton } from "./client";
 /** What a button needs. `member` = anyone linked (a link, snoozing a reminder). */
 export const ACTION_ACCESS: Record<TelegramAction, Action | "member"> = {
   approve: "approve",
+  // (I1) approve without the photo: a text post where the platforms take one
+  approve_text: "approve",
   reject: "approve",
   reason: "approve",
   edit: "edit",

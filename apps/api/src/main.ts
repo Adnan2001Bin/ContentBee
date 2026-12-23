@@ -54,11 +54,11 @@ async function main() {
   const images = config.ai.images ? createImageEngine(config.ai.images, store) : null;
   // (A8) The video engine: the API only reads its music library and starts render jobs; the worker renders.
   const videos = config.ai.video ? createVideoEngine(config.ai.video, store) : null;
-  const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot, images, videos });
-  log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast, cutout: config.ai.images?.cutout.provider ?? "off", scenes: config.ai.images?.scene.provider ?? "library", video: config.ai.video?.renderer ?? "off" }, ai ? "AI is on" : "AI is off (stand-ins answer)");
+  const ai = createAi(config.ai, { db: database.db, clock, queue: aiQueue, events, notifier: bot, images, videos, files: store });
+  log.info({ provider: config.ai.provider, writer: config.ai.models.writer, fast: config.ai.models.fast, imageEngine: config.imageEngine ? "on" : "off (own photos as uploaded)", cutout: config.ai.images?.cutout.provider ?? "off", scenes: config.ai.images?.scene.provider ?? "off", video: config.ai.video?.renderer ?? "off" }, ai ? "AI is on" : "AI is off (stand-ins answer)");
   // (A6 fix) The webhook answers at once and hands each update to the `telegram` queue; its worker runs in this process.
   const telegram = bot && config.telegram ? { bot, username: config.telegram.username, webhookSecret: config.telegram.webhookSecret, queue: { bull: { connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }) } } } : undefined;
-  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, videoMaker: config.videoMaker, trendCheckFast: !!config.ai.trendCheckFast, ...(telegram ? { telegram } : {}),
+  const app = await buildApp({ config, clock, checks, core: { db: database.db, email: new ConsoleEmailSender(log), redis, store, scanner, engine: publishing, ai, aiCaps: config.ai.caps, videoMaker: config.videoMaker, imageEngine: config.imageEngine, trendCheckFast: !!config.ai.trendCheckFast, ...(telegram ? { telegram } : {}),
     // (X1) the browser route's gateway hears the worker's "a job is waiting" on its own Redis connection
     browser: { sub: new Redis(config.redisUrl, { lazyConnect: false }) } } });
   app.log.info({ defaultRoute: config.browser.defaultRoute, browserRoute: config.browser.enabled ? "on" : "switched off", minExtension: config.browser.minExtensionVersion }, "publishing routes");

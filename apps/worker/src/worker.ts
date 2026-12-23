@@ -7,7 +7,7 @@
    ones no retry took over, so nothing waits forever. */
 import { Redis } from "ioredis";
 import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult, type TrendCheckSweepResult } from "@contentbee/ai";
-import { createClock, createLogger, type Config } from "@contentbee/config";
+import { createClock, createLogger, setImageEngine, type Config } from "@contentbee/config";
 import { createDb, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, rhythmSweep, startWorkers, type RunningWorkers } from "@contentbee/engine";
 import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
@@ -59,6 +59,8 @@ export const STOP_GRACE_MS = 90_000;
 export function startWorker(config: Config): WorkerHandle {
   const log = createLogger(config, "worker");
   const clock = createClock(config.pinnedClock);
+  // (I1) the image engine is off by default: the gate, the engine and the bot use the owner's photos as uploaded
+  setImageEngine(config.imageEngine);
   // Workspace work runs as cb_app under RLS; the cross-workspace reads (due posts, leases, tokens, cleanup) as cb_system.
   const app = createDb(config.databaseUrl, { max: 8, applicationName: "contentbee-worker" });
   const system = createDb(config.databaseSystemUrl, { max: 3, applicationName: "contentbee-worker-system" });
@@ -79,7 +81,8 @@ export function startWorker(config: Config): WorkerHandle {
     queue,
     tokenKeys: config.tokenKeys,
     rate: new RedisRateGate(rateRedis),
-    media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }),
+    // (I1) with the image engine off, photos go to the platform exactly as uploaded (byte for byte)
+    media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }, { asUploaded: !config.imageEngine }),
     ...(bot ? { notifier: bot } : {}),
     // (X1) the browser route: a browser job written here wakes the API's socket gateway at once
     browser: { config: config.browser, wake: () => void wakeRedis.publish("cb:browser:wake", "1").catch(() => {}) },
@@ -92,7 +95,7 @@ export function startWorker(config: Config): WorkerHandle {
   // (A7) The image engine runs image jobs here (cut-outs cached in storage next to their photos).
   // (A8) The video engine renders here (Remotion in headless Chrome, FFmpeg when it fails), one render at a time.
   const videos = config.ai.video ? createVideoEngine(config.ai.video, store) : null;
-  const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot, images: config.ai.images ? createImageEngine(config.ai.images, store) : null, videos });
+  const ai = createAi(config.ai, { db: app.db, clock, queue: aiQueue, events, notifier: bot, images: config.ai.images ? createImageEngine(config.ai.images, store) : null, videos, files: store });
   let aiWorker: ReturnType<typeof startAiWorker> | null = null;
   let aiSweep: ReturnType<typeof setInterval> | null = null;
   const sweep = async () => {

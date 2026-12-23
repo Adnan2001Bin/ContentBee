@@ -6,7 +6,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { serializerCompiler, validatorCompiler } from "@fastify/type-provider-zod";
 import type { Redis } from "ioredis";
-import { loggerOptions, uuidv7, type Clock, type Config } from "@contentbee/config";
+import { loggerOptions, setImageEngine, uuidv7, type Clock, type Config } from "@contentbee/config";
 import type { Db } from "@contentbee/db";
 import { noScanner, type ObjectStore, type Scanner } from "@contentbee/media";
 import type { Engine } from "@contentbee/engine";
@@ -41,6 +41,9 @@ import { healthRoutes } from "./routes/health";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
 
+/** (I1) The image engine's routes: registered only with IMAGE_ENGINE_ENABLED. */
+export const IMAGE_ENGINE_ROUTES = new Set(["posts.newImage", "posts.rerenderImage", "products.photoCutout", "products.setCutoutChoice"]);
+
 export type CoreDeps = {
   db: Db;
   email: EmailSender;
@@ -74,6 +77,10 @@ export type CoreDeps = {
   /** (V1) VIDEO_MAKER_ENABLED: the video maker's routes (`video.*`) exist only when it is on; off (the default), they
    *  answer not_found like any unknown route. */
   videoMaker?: boolean;
+  /** (I1) IMAGE_ENGINE_ENABLED: the image engine's routes ("New image", "Re-render", the cut-out check and choice)
+   *  exist only when it is on; off (the default), they answer not_found and posts use the owner's own photos. Also
+   *  sets the process switch (`setImageEngine`) the gate, the engine and the bot read. */
+  imageEngine?: boolean;
   /** (R3) TREND_CHECK_FAST: a trend-check window every 15 minutes (dev tests only). */
   trendCheckFast?: boolean;
   /** (X1) The browser route's gateway: a dedicated Redis connection for the worker's wake-ups (none: this process's own
@@ -139,7 +146,8 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, trendCheckFast: !!core.trendCheckFast };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast };
+  setImageEngine(!!core.imageEngine);
   // (X1) The browser route: the extension's socket gateway, when the engine has the browser route configured.
   if (core.engine.browser) {
     // (R4) new comments get their suggested replies: the AI job with the AI on, code's rules at once otherwise
@@ -157,8 +165,10 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
-  const live = core.videoMaker ? routes : routes.filter((r) => r.area !== "video");
-  if (!core.videoMaker) for (const r of routes) if (r.area === "video") delete handlers[r.id];
+  // (I1) the image engine is off by default: its routes aren't registered either
+  const off = (r: RouteDef) => (!core.videoMaker && r.area === "video") || (!core.imageEngine && IMAGE_ENGINE_ROUTES.has(r.id));
+  const live = routes.filter((r) => !off(r));
+  for (const r of routes) if (off(r)) delete handlers[r.id];
   await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...live, ...(core.extra?.routes ?? [])] }, handlers);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });

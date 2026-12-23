@@ -31,6 +31,7 @@ export function fakeAi(o: { db: Db; clock: Clock; caps?: Caps; fake?: FakeLlm; /
     // (A4 fix) Quote checks never touch the network in tests: the fake search serves its own pages.
     checkPage: o.checkPage !== undefined ? o.checkPage : (fakeSearch?.readPage ?? null),
     images: o.images !== undefined ? o.images : o.store ? fakeImageEngine(o.store) : null,
-    videos: o.videos !== undefined ? o.videos : o.store ? fakeVideoEngine(o.store) : null });
+    videos: o.videos !== undefined ? o.videos : o.store ? fakeVideoEngine(o.store) : null,
+    ...(o.store ? { files: o.store } : {}) });
   return { ...rt, fake, fakeSearch, memQueue };
 }

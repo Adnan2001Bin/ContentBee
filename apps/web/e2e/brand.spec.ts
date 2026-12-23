@@ -108,24 +108,14 @@ test.describe("business brain", () => {
     await expect(products.getByRole("button", { name: "Edit Breezy Cotton Tunic" })).toBeVisible();
   });
 
-  test("products: the main photo's cut-out check and the owner's choice (A7 browser test)", async ({ page }) => {
+  test("(I1) products: a photo is added as it is; no cut-out check while the image engine is off", async ({ page }) => {
     await page.goto("/app/brand?tab=products");
     await page.getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
     const sheet = page.getByRole("dialog");
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAIAAACh0Q7HAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAUklEQVRYhe3YwQkAMAhD0Y6aUTJaRusYPfSBd0HUT/5Z86SOxjXqWa44p3og8zIDEoXFwGJhcbAYWCwsDhalxQjmpSJGvoRuKsE2SjEk6j7B4gUig7K11lmYggAAAABJRU5ErkJggg==", "base64");
     await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: png });
-    const check = sheet.getByTestId("cutout-check");
-    await expect(check).toBeVisible();
-    await expect(check.getByText("How images show this photo").first()).toBeVisible();
-    await check.getByRole("button", { name: "See the cut-out" }).click();
-    await expect(check.getByText("Is this only your product?")).toBeVisible();
-    // (A8: A7 follow-up) plain yes/no answers under the shown cut-out
-    await expect(check.getByRole("radio", { name: "Yes, only my product" })).toBeChecked();
-    await check.getByRole("radio", { name: "No, show my whole photo" }).check();
-    await expect(page.getByText("Images show this photo framed")).toBeVisible();
-    await expect(check.getByTestId("cutout-note")).toHaveText("You chose to show this photo framed in images.");
-    await check.getByRole("button", { name: "Let the edge check decide" }).click();
-    await expect(check.getByRole("radio", { name: "Yes, only my product" })).toBeChecked();
+    await expect(sheet.getByAltText(/Photo of Breezy Cotton Tunic/).first()).toBeVisible();
+    await expect(sheet.getByTestId("cutout-check")).toHaveCount(0);
   });
 
   test("products: filters, out-of-stock note and table view", async ({ page }) => {

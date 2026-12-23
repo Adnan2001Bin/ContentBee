@@ -5,7 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, CalendarCheck, Check, Clapperboard, Gift, CloudCheck, Languages, Lock, ShieldAlert, Megaphone, PenLine, Plus, RefreshCw, Rocket, Save, Send, ShieldCheck,
-  Smartphone, Sparkles, SunMoon, Undo2, Upload, ImageOff, Lightbulb, RotateCcw,
+  Smartphone, Sparkles, SunMoon, Undo2, Upload, ImageOff, Lightbulb, RotateCcw, ImagePlus, AlertTriangle,
 } from "lucide-react";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { cn } from "cn";
@@ -46,6 +46,8 @@ import type { ContentItem, PostVersion, Product, ProductImage, Workspace } from 
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import { MediaPicker } from "./media-picker";
+import { imageEngineOn } from "@/lib/own-photo";
+import { mediaNeedOf, needText, ownPhotosOf, PHOTO_FIX, photoWarnings, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
 import { imageBadge, imageHeadline, imageLabel, imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
 import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
@@ -59,13 +61,21 @@ const BGS = ["", "#E8F2EC", "#F3E6DA", "#E6EEF6", "#F1E8F4"];
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8);
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** (I1) A post that waits for the owner's photo: a quiet tile with an "add a photo" mark (no words: any language). */
+export const NEEDS_PHOTO_ART = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#EFEDE8"/><g fill="none" stroke="#9A958C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="40" height="32" rx="4"/><circle cx="42" cy="46" r="4"/><path d="M70 58 58 47 38 66"/><path d="M76 24v12M70 30h12"/></g></svg>')}`;
+
 /** The post's picture: (A8 browser test) the cover of the video the post uses, (A7) the image engine's render for the
  *  shape (the first slide), else the drawn stand-in. Big views play the video itself (PostVideo). */
-export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed" | "image"> & Partial<Pick<ContentItem, "media" | "video">>, products: ArtProduct[], slide = 0, ratio = "4:5", thumb = false): string {
+export function studioArt(p: Pick<ContentItem, "id" | "title" | "productId" | "imageSeed" | "image"> & Partial<Pick<ContentItem, "media" | "video" | "format" | "mediaNeed">>, products: ArtProduct[], slide = 0, ratio = "4:5", thumb = false): string {
   const vid = slide === 0 ? postVideo(p) : null;
   if (vid?.coverSrc) return vid.coverSrc;
+  // (I1) the owner's own photo, as uploaded
+  const own = (p.media ?? []).filter((x) => x.kind !== "video")[slide];
+  if (own?.src) return (thumb && own.thumb) || own.src;
   const render = slide === 0 ? renderFor(p.image, ratio) : null;
   if (render?.src) return (thumb && render.thumb) || render.src;
+  // (I1) a photo post with no photo (and no engine image) shows that it waits for the owner's photo: never a drawing
+  if (p.mediaNeed || (!p.image && (p.format === "image" || p.format === "carousel" || p.format === "story") && !(p.media ?? []).length)) return NEEDS_PHOTO_ART;
   const prod = p.productId ? products.find((x) => x.id === p.productId) : undefined;
   const seed = ((p.imageSeed ?? 0) + slide) % BGS.length;
   if (prod) return seed ? productArt(prod, { bg: BGS[seed] }) : productArt(prod);
@@ -132,10 +142,12 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [undo, setUndo] = useState<{ text: string; lang: LanguageCode; plat: PlatformId; label: string; kind?: RewriteKind; simple?: string | null; clean?: number | null } | null>(null);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
   // (A7) The image engine's image (renders per shape, how it was made, the product check)
-  const [aiImage, setAiImage] = useState<PostImage | null>(p.image ?? null);
+  // (I1) only while the server's image engine is on (IMAGE_ENGINE_ENABLED); off, posts use the owner's own photos
+  const engineOn = imageEngineOn(ws);
+  const [aiImage, setAiImage] = useState<PostImage | null>(engineOn ? (p.image ?? null) : null);
   // an image made in the background (the first image after "Write it", Telegram) arrives with the post's refresh
   const [imageAt, setImageAt] = useState(p.image?.at ?? null);
-  if ((p.image?.at ?? null) !== imageAt && p.image && (!aiImage || p.image.at > aiImage.at)) {
+  if (engineOn && (p.image?.at ?? null) !== imageAt && p.image && (!aiImage || p.image.at > aiImage.at)) {
     setImageAt(p.image.at);
     setAiImage(p.image);
   }
@@ -175,7 +187,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const gate = included.map((pid) => {
     const mm = registry.manifest(pid);
     const vv = versions[pid]!;
-    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }), ownVideo: videoInUse({ media, video: p.video }) ? null : ownVideoOf(media), format, aiTone: aiToneFor(review, pid, Object.fromEntries(included.map((x) => [x, versions[x]!.captions]))), ctas: ws.brand.ctas ?? [] });
+    const checks = qualityChecks({ manifest: mm, captions: Object.fromEntries(langs.map((l) => [l, vv.captions[l] ?? ""])), hashtags: vv.hashtags, ratio: vv.ratio, photo: photoOf(media), product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: media.length ? null : aiImage, video: videoInUse({ media, video: p.video }), ownVideo: videoInUse({ media, video: p.video }) ? null : ownVideoOf(media), format, ...(engineOn ? {} : { ownImages: true, photos: ownPhotosOf(media) }), aiTone: aiToneFor(review, pid, Object.fromEntries(included.map((x) => [x, versions[x]!.captions]))), ctas: ws.brand.ctas ?? [] });
     return { pid, checks, score: review ? gateScore(checks, review) : qualityScore(checks) };
   });
   const curGate = gate.find((g) => g.pid === plat) ?? gate[0];
@@ -334,19 +346,24 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
   const fmts = previewFormats(m);
   const pf: PreviewFormat = pvFmt && fmts.includes(pvFmt) ? pvFmt : format === "reel" && fmts.includes("reel") ? "reel" : format === "story" && fmts.includes("story") ? "story" : fmts[0];
-  const slides = p.format === "carousel" ? 3 : 1;
+  // (I1) the owner's photos: one slide per photo of a carousel; nothing is drawn while the image engine is off
+  const photos = media.filter((x) => x.kind !== "video");
+  const slides = p.format === "carousel" ? (engineOn ? 3 : Math.max(photos.length, 1)) : 1;
+  const need = locked ? null : mediaNeedOf({ format, media }, { imageEngine: engineOn, manifests: included.map((pid) => registry.manifest(pid)) });
+  const warnings = engineOn ? [] : photoWarnings(included, format, ownPhotosOf(media), (pid) => registry.manifest(pid));
+  const textPlan = textPostPlan(included, (pid) => registry.manifest(pid));
   // An uploaded or picked photo replaces the AI image (on the first slide of a carousel).
   // (A8 browser test) the post's video plays (its cover is the still); a video is never put in an <img>
   const vid = postVideo({ media, video: p.video });
-  const slideArt = (i: number) => (i === 0 && (media[0]?.kind === "video" ? media[0].thumb : media[0]?.src)) || studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, i, v.ratio);
+  const slideArt = (i: number) => (!engineOn ? (i === 0 && media[0]?.kind === "video" ? media[0].thumb : photos[i]?.src) || "" : (i === 0 && (media[0]?.kind === "video" ? media[0].thumb : media[0]?.src)) || studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, i, v.ratio));
   const badge = aiImage ? imageBadge(aiImage) : null;
   // (A7.5 browser test) the real engine's posts: a post with no image yet shows a neutral state, never a passed badge
   const aiPosts = modeForArea("posts", readApiModeEnv()) === "real";
   // Re-render: an image the engine designed (the mock's drawing stands in for one)
-  const canRerender = !vid && !media[0] && (aiImage ? !!aiImage.design : !aiPosts);
+  const canRerender = engineOn && !vid && !media[0] && (aiImage ? !!aiImage.design : !aiPosts);
   const art = slideArt(slide);
   // (A7 browser test) a story/reel preview shows the 9:16 render, a feed preview the version's own ratio, so no text is cropped
-  const pvArt = pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
+  const pvArt = engineOn && pf !== "feed" && slide === 0 && !media[0]?.src ? studioArt({ ...p, media, imageSeed: seed, image: aiImage }, products, 0, "9:16") : art;
   const acct = accounts.data?.find((a) => a.platform === plat);
   const len = captionLength(cap, v.hashtags);
   const max = m.text.maxCaption;
@@ -547,16 +564,23 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           </div>
           <div className={cn("relative overflow-hidden rounded-md bg-sunken", vid && slide === 0 && "mx-auto w-full max-w-[320px]")} style={{ aspectRatio: v.ratio.replace(":", "/") }}>
             {vid && slide === 0 ? <PostVideo video={vid} label={vid.own ? "Your video" : "The post's reel"} className="absolute inset-0 size-full" />
+              : !art ? (
+                // (I1) no photo yet: ContentBee doesn't make one
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground" data-testid="no-photo">
+                  <ImagePlus className="size-8" aria-hidden />
+                  {format === "text" ? "A text post has no photo." : "Add your own photo: it is posted exactly as you upload it."}
+                </div>
+              )
               : (
                 // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL or an uploaded photo
-                <img src={art} alt={media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
+                <img src={art} alt={!engineOn && photos[slide] ? photos[slide].name || "Your photo" : media[0] && slide === 0 ? media[0].name || "Your photo" : product ? `${product.name} photo` : "Post image"} className="absolute inset-0 size-full object-cover" />
               )}
             {slides > 1 && <Badge className="absolute top-2.5 right-2.5">{slide + 1} / {slides}</Badge>}
           </div>
           {/* (A7 browser test) the badge sits under the image, never over the render's logo or headline */}
           <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="image-badge">
             {vid && slide === 0 ? <Badge tone={vid.failed ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.own ? `Your video · ${FORMAT_LABEL[format]}` : vid.failed ? "Reel video: the product check failed" : "Reel video"}</Badge>
-              : media[0] && slide === 0 ? <Badge><Upload aria-hidden />Your photo</Badge>
+              : media[0] && slide === 0 ? <Badge><Upload aria-hidden />{photos.length > 1 ? `Your photos · ${photos.length}` : "Your photo"}</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
               : product && aiPosts && <Badge tone="neutral"><ImageOff aria-hidden />Image not made yet</Badge>}
           </div>
@@ -565,17 +589,37 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               {Array.from({ length: slides }, (_, i) => (
                 <button key={i} type="button" aria-pressed={i === slide} aria-label={`Slide ${i + 1}`} onClick={() => setSlide(i)} className={cn("size-14 overflow-hidden rounded-sm border-2", i === slide ? "border-ink" : "border-transparent opacity-70 hover:opacity-100")}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                  <img src={slideArt(i)} alt="" className="size-full object-cover" />
+                  {slideArt(i) ? <img src={slideArt(i)} alt="" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center bg-sunken"><ImagePlus className="size-4 text-muted-foreground" aria-hidden /></span>}
                 </button>
               ))}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {!vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked || rerender.isPending}><Sparkles aria-hidden />New image</Button>}
+            {engineOn && !vid && <Button size="sm" variant="ghost" onClick={() => newImage.mutate()} loading={newImage.isPending} disabled={locked || rerender.isPending}><Sparkles aria-hidden />New image</Button>}
             {canRerender && <Button size="sm" variant="ghost" onClick={() => rerender.mutate()} loading={rerender.isPending} disabled={locked || newImage.isPending} aria-describedby="rerender-hint"><RotateCcw aria-hidden />Re-render</Button>}
-            <MediaPicker disabled={locked} videos onPick={(im) => { setMedia([im]); setSlide(0); touch(); }} />
-            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); touch(); }}><Undo2 aria-hidden />{vid ? "Remove the video" : "Use the AI image"}</Button>}
+            {/* (I1) a carousel collects the owner's photos (up to the platforms' maximum); anything else takes one */}
+            <MediaPicker disabled={locked} videos label={!engineOn && p.format === "carousel" && photos.length ? "Add a photo" : undefined} onPick={(im) => {
+              const max = Math.min(...included.map((pid) => registry.manifest(pid).media.carousel?.max ?? 10), 10);
+              if (!engineOn && p.format === "carousel" && im.kind !== "video" && !photos.some((x) => x.id === im.id)) { setMedia([...photos, im].slice(0, max)); setSlide(Math.min(photos.length, max - 1)); }
+              else { setMedia([im]); setSlide(0); }
+              touch();
+            }} />
+            {!engineOn && photos.length > 1 && slide < photos.length && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia(photos.filter((_, i) => i !== slide)); setSlide(0); touch(); }}><Undo2 aria-hidden />Remove this photo</Button>}
+            {media.length > 0 && <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setMedia([]); setSlide(0); touch(); }}><Undo2 aria-hidden />{vid ? "Remove the video" : engineOn ? "Use the AI image" : photos.length > 1 ? "Remove the photos" : "Remove the photo"}</Button>}
           </div>
+          {/* (I1) what the post still needs from the owner, and each platform's photo rules (never an automatic fix) */}
+          {need && need.kind !== "video" && (
+            <Alert tone="warn" icon={<ImagePlus />}>
+              <span data-testid="needs-photo">{needText(need)}</span> Add your own photo: ContentBee posts it exactly as you upload it, never cropped or changed.
+              {textPlan.keep.length > 0 && <> Or approve it without one: {textPostNote(textPlan, (pid) => registry.manifest(pid).name)}</>}
+            </Alert>
+          )}
+          {warnings.length > 0 && (
+            <Alert tone="warn" icon={<AlertTriangle />}>
+              <ul className="flex flex-col gap-1" data-testid="photo-warnings">{[...new Set(warnings.map((w) => w.text))].map((t) => <li key={t}>{t}</li>)}</ul>
+              <p className="mt-1 text-xs">{PHOTO_FIX}</p>
+            </Alert>
+          )}
           {/* (V1) the owner's video goes out as a Reel or a feed video: only the formats these platforms take */}
           {hasOwnVideo && fmtChoices.length > 1 && (
             <Segmented label="Post the video as" size="sm" value={format === "video" ? "video" : "reel"} onChange={(f) => { setVideoFmt(f as "reel" | "video"); touch(); }} className="self-start"

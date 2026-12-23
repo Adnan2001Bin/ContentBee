@@ -7,6 +7,7 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     restoreMocks: true,
     globalSetup: ["./src/__tests__/global-setup.ts"],
+    setupFiles: ["./src/__tests__/engine-on.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

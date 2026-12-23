@@ -7,7 +7,7 @@ An AI marketing team for small businesses. The owner sets up the business once: 
 
 1. **Research**: trends, competitors, the account's own results, and seasonal events.
 2. **Plan**: a weekly content calendar and campaigns (e.g. "Summer Collection", "Mother’s Day Gift Edit").
-3. **Create**: captions per platform and images (from real product photos). **Videos are the owner's own** (owner decision 2026-12-20): the owner uploads a product video; ContentBee writes its caption and hashtags, checks it against each platform's rules (length, shape, size, file type, codec per Reel / feed video) and posts it as uploaded as a Reel or video. ContentBee does not make videos (the A8 video maker is switched off behind `VIDEO_MAKER_ENABLED`, default off).
+3. **Create**: captions per platform; **photos are the owner's own** (owner decision 2026-12-24): product photos from the library or an upload, posted exactly as uploaded (never cropped, resized for looks or written on); ContentBee warns when a photo doesn't fit a platform's shape or size, asks for a photo when a planned post has none, and a post approved without one goes out as a text post where the platform allows it. ContentBee does not make images (the A7/A7.5 image engine is switched off behind `IMAGE_ENGINE_ENABLED`, default off). **Videos are the owner's own** (owner decision 2026-12-20): the owner uploads a product video; ContentBee writes its caption and hashtags, checks it against each platform's rules (length, shape, size, file type, codec per Reel / feed video) and posts it as uploaded as a Reel or video. ContentBee does not make videos (the A8 video maker is switched off behind `VIDEO_MAKER_ENABLED`, default off).
 4. **Quality gate**: checks facts, brand, platform rules and safety.
 5. **Approve**: by Telegram or the dashboard (Approval mode), or automatically (Autopilot, with rules).
 6. **Publish**: through official platform APIs at the best time.
@@ -21,7 +21,7 @@ Small businesses in any country: online sellers (Facebook and Instagram shops), 
 - **One content item → many platform versions**: content is made once and adapted per platform at the end.
 - **Platform plug-ins**: see `../platforms/plugin-contract.md`. The first release covers Facebook Pages and Instagram.
 - **International by design**: language, currency, time zone, holidays and payment methods come from the workspace region and **market packs** (`markets.md`). Global is the default; local packs (e.g. Bangladesh) are added when needed.
-- **Telegram-first approvals**: approve, edit, reject, ask for another image, or send free-text instructions.
+- **Telegram-first approvals**: approve, edit, reject, approve as a text post when a photo is missing, or send free-text instructions.
 - **Honest research labels**: VERIFIED, ESTIMATED or AI SUGGESTION.
 
 ## Demo business (used in mock data and examples)

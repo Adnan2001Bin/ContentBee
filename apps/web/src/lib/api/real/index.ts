@@ -346,6 +346,7 @@ const posts: Posts = {
   counts: () => wcall("posts.counts"),
   qualityChecks: (id) => wcall<QualityCheck[]>("posts.qualityChecks", { params: { id } }),
   approve: async (id, via = "web") => seen(await wcall<ContentItem>("posts.approve", { params: { id }, body: { via } })),
+  approveWithoutMedia: async (id, via = "web") => seen(await wcall<ContentItem>("posts.approveWithoutMedia", { params: { id }, body: { via } })),
   reject: async (id, reason, via = "web") => seen(await wcall<ContentItem>("posts.reject", { params: { id }, body: { reason, via } })),
   approveMany: (ids) => wcall<{ approved: number; skipped: string[] }>("posts.approveMany", { body: { ids } }),
   unapprove: async (id) => seen(await wcall<ContentItem>("posts.unapprove", { params: { id }, body: {} })),

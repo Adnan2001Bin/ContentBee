@@ -7,6 +7,7 @@ import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { studioControls } from "./controls";
 import { demoNewComment, demoRhythmDrop } from "./api/comments";
+import { demoMediaAsk, demoTallPhoto } from "./api/approvals";
 import { demoInsightsCheckpoint, demoNextCheckWindow, demoReadInsights, demoReadTrends, demoTrendCheckpoint, runDemoCheck } from "./api/trends";
 import { publishDuePosts, publishPostNow } from "./publishing";
 import { addAudit, addNotification, commit, getDb, nowWall, resetDb, toInstant } from "./state";
@@ -160,6 +161,21 @@ export function newCommentArrives(): ScenarioResult {
 /** (R4) The posting rhythm dropped: the warning in the app and on Telegram (once a week). */
 export function rhythmDrops(): ScenarioResult {
   const r = demoRhythmDrop();
+  commit();
+  return r;
+}
+
+/** (I1) A post waiting for approval has no photo: ContentBee asks for it (the bell and Telegram), with "Approve as
+ *  text post" where a platform takes text-only posts. */
+export function postNeedsPhoto(): ScenarioResult {
+  const r = demoMediaAsk();
+  commit();
+  return r;
+}
+
+/** (I1) A post's photo is a tall 9:16 one: each platform's photo rule warns (never changed automatically). */
+export function photoWrongShape(): ScenarioResult {
+  const r = demoTallPhoto();
   commit();
   return r;
 }

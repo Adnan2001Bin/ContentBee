@@ -61,6 +61,9 @@ export type Workspace = {
   /** Wall time until which posting is paused; null = not paused. "forever" = until resumed. */
   pausedUntil: WallTime | "forever" | null;
   brand: BrandKit;
+  /** (I1) The server's IMAGE_ENGINE_ENABLED (read only; off by default): only then do "New image", "Re-render", the
+   *  cut-out check and "Smaller image" exist. Off: posts use the owner's own photos exactly as uploaded. */
+  imageEngine?: boolean;
 };
 
 export type Member = {
@@ -263,8 +266,12 @@ export type ContentItem = {
   /** (A5) Why the planner planned this post, and who planned it (the strategy agent or the rule planner). */
   plan?: PostPlan | null;
   /** (A7) The image the engine made: one render per ratio the post's platforms take, how it was made and its check.
-   *  Photos the owner picked (`media`) still replace it. */
+   *  Photos the owner picked (`media`) still replace it. (I1) Not sent while the image engine is off. */
   image?: PostImage | null;
+  /** (I1) What the post still needs from the owner before it can go out (the owner's photo, more photos for a
+   *  carousel, the owner's video), or null/missing: nothing. The app shows "Add a photo"; the owner may also approve
+   *  without it (a text post on the platforms that take one). */
+  mediaNeed?: import("../rules/own-photo").MediaNeed | null;
 };
 
 /** A giveaway the owner set (A3 browser-test fix, DECISIONS 2026-12-16): the prize, how people enter and the last day.
@@ -375,6 +382,8 @@ export type WeeklyReport = { title: string; lines: string[] };
 /* ---------- approvals and Telegram ---------- */
 export type TelegramAction =
   | "approve" | "edit" | "reject" | "new_image" | "new_video" | "change_time" | "undo" | "edit_again" | "reconnect" | "remind_later"
+  /** (I1) Approve a post that needs a photo without one: it goes as a text post where the platforms take one. */
+  | "approve_text"
   | "reason" | "time" | "retry" | "open" | "confirm" | "cancel" | "use_video" | "keep_video"
   /** (R0) A browser post that missed its time because no browser was online: post now, move to the next good time, skip. */
   | "missed_now" | "missed_next" | "missed_skip"
@@ -419,7 +428,8 @@ export type AuditEvent = { id: string; at: WallTime; who: string; via: "web" | "
 /** (R1) `trends_stopped`: trend reading stopped on a platform (a checkpoint, warning, login page or block). */
 /** (R4) `comment_new`: a new comment on an own post waits with a suggested reply (or a flag); `rhythm_drop`: the
  *  posting rhythm dropped (once a week). */
-export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned" | "trends_stopped" | "comment_new" | "rhythm_drop";
+/** (I1) `media_needed`: a planned post needs the owner's photo or video before it can go out. */
+export type NotificationKind = "approval_waiting" | "publishing" | "token_expiring" | "publish_failed" | "published" | "posts_planned" | "trends_stopped" | "comment_new" | "rhythm_drop" | "media_needed";
 export type Notification = { id: string; kind: NotificationKind; text: string; at: WallTime; read: boolean };
 
 /* ---------- video ---------- */

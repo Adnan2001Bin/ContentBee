@@ -2,6 +2,7 @@
    share: idea posts, the best free hour, "generate next week", campaign slot filling, studio starts and the quality
    gate for every platform of a post. No I/O and no fixtures: callers pass the workspace, products and posts. */
 import { ownVideoOf } from "./own-video";
+import { ownPhotosOf } from "./own-photo";
 import type { PostContent } from "./automation";
 import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
@@ -378,7 +379,7 @@ export function postContentOf(p: Pick<ContentItem, "platforms" | "format" | "cap
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
   p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"]; format?: ContentItem["format"]; review?: ContentItem["review"] },
-  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null },
+  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null; /** (I1) the image engine is off: the owner's photos as uploaded (rules/own-photo.ts); the engine's image is never used */ ownImages?: boolean },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
   const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null, p.giveaway ?? null);
@@ -388,14 +389,15 @@ export function gateFor(
   return p.platforms.map((id) => {
     const m = ctx.manifest(id);
     const v = vs[id];
-    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length ? null : (p.image ?? null), video: videoInUse(p), ownVideo: videoInUse(p) ? null : ownVideoOf(p.media), ...(p.format ? { format: p.format } : {}), aiTone: aiToneFor(p.review ?? null, id, captionsNow), ctas: ws.brand.ctas ?? [] });
+    const checks = qualityChecks({ manifest: m, captions: v.captions, hashtags: v.hashtags, ratio: v.ratio, photo: photoOf(p.media), product: ctx.product, region: ws.region, banned: ws.brand.banned, tone: ws.brand.tone, facts, image: p.media?.length || ctx.ownImages ? null : (p.image ?? null), video: videoInUse(p), ownVideo: videoInUse(p) ? null : ownVideoOf(p.media), ...(p.format ? { format: p.format } : {}), ...(ctx.ownImages ? { ownImages: true, photos: ownPhotosOf(p.media) } : {}), aiTone: aiToneFor(p.review ?? null, id, captionsNow), ctas: ws.brand.ctas ?? [] });
     return { platform: id, checks, score: qualityScore(checks) };
   });
 }
 
 /** Why a submit is refused (failed checks or no caption), or null. `names` turns a platform id into its name. */
 export function submitProblem(gate: { platform: PlatformId; checks: GateCheck[] }[], captions: Captions, name: (id: PlatformId) => string): string | null {
-  const fails = gate.flatMap((g) => g.checks.filter((c) => c.status === "fail").map((c) => `${name(g.platform)}: ${c.label}`));
+  // (I1) a missing photo never stops "Send for approval": the approver adds it or approves without it
+  const fails = gate.flatMap((g) => g.checks.filter((c) => c.status === "fail" && c.fix !== "media").map((c) => `${name(g.platform)}: ${c.label}`));
   if (fails.length) return `Fix ${fails.length === 1 ? "1 problem" : `${fails.length} problems`} first: ${fails.join("; ")}.`;
   if (!Object.values(captions).some((c) => c?.trim())) return "Write a caption first.";
   return null;

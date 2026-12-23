@@ -31,7 +31,12 @@ type PlatformManifest = {
   formats: Format[];                 // "text" | "image" | "carousel" | "video" | "reel" | "story"
   text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean };
   media: {
-    image?: { ratios: string[]; maxMB: number; types: string[]; safe?: { top: number; bottom: number; side: number } }; // safe: shares kept free of words on tall images (A7.5)
+    image?: { ratios: string[]; maxMB: number; types: string[]; minWidth?: number; maxEdge?: number; safe?: { top: number; bottom: number; side: number } }; // safe: shares kept free of words on tall images (A7.5)
+    // (I1, 2026-12-24) the owner's photo is posted exactly as uploaded, so these are checked, never fixed: `ratios` (two
+    // values = the allowed range, e.g. Instagram "4:5".."1.91:1"), `maxMB`, `types`, `minWidth` (px; Instagram 320) and
+    // `maxEdge` (px, the longest side). A photo outside them gets a plain warning naming the platform and what it needs
+    // (shared/rules/own-photo.ts); one the platform would refuse fails that platform's publish with the same sentence.
+    // `text.textOnlyPosts` (+ the "text" format) decides where "Approve as text post" can send a post without media.
     carousel?: { min: number; max: number };
     video?: { ratios: string[]; minSec: number; maxSec: number; maxMB: number };
     // (V1, 2026-12-20) the owner's own video per placement: shapes (or a range "1:100".."10:1"), advised shapes (a tip,

@@ -4,7 +4,9 @@
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { GIVEAWAY_MISSING } from "@contentbee/shared/rules/facts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, FlaskConical, Info, Move, PenLine, Sparkles, Trash2, TrendingUp } from "lucide-react";
+import { AlertTriangle, Check, FlaskConical, ImagePlus, Info, Move, PenLine, Sparkles, Trash2, TrendingUp } from "lucide-react";
+import { needOf, textPostOf, warningsOf } from "@/lib/own-photo";
+import { needAction, needText, PHOTO_FIX } from "@contentbee/shared/rules/own-photo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -114,6 +116,15 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
     onSuccess: () => { refresh(); onClose(); toast(`Approved · ${fmt.when(p.scheduledAt)}`, { icon: <Check className="size-4" /> }); },
     onError: (e) => toast.error(e.message),
   });
+  // (I1) what the post still needs from the owner, each platform's photo rules, and the text post when approved without
+  const need = locked ? null : needOf(p, ws.data);
+  const warnings = warningsOf(p, ws.data);
+  const textPost = textPostOf(p);
+  const asText = useMutation({
+    mutationFn: () => api.posts.approveWithoutMedia(p.id),
+    onSuccess: () => { refresh(); onClose(); toast("Approved as a text post", { description: textPost.note, icon: <Check className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
   const remove = useMutation({
     mutationFn: () => api.posts.remove(p.id),
     onSuccess: ({ post, index }) => {
@@ -146,6 +157,17 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         {p.failReason && <Alert tone={p.status === "reconnect" ? "warn" : "danger"} icon={<AlertTriangle />}>{p.failReason}</Alert>}
         {missed.length > 0 && <MissedChoices p={p} onDone={() => { void qc.invalidateQueries({ queryKey: ["posts"] }); void qc.invalidateQueries({ queryKey: ["jobs"] }); }} />}
         {p.note && <Alert tone="info" icon={<Info />}>{p.note}</Alert>}
+        {need && (
+          <Alert tone="warn" icon={<ImagePlus />} data-testid="needs-photo">
+            <b>{needText(need)}</b> {need.kind === "video" ? "Upload your own video in the editor." : <>Add your own photo: ContentBee posts it exactly as you upload it.{p.status === "review" ? <> {textPost.ok ? <>Or approve it without one: {textPost.note}</> : textPost.note}</> : null}</>}
+          </Alert>
+        )}
+        {warnings.length > 0 && (
+          <Alert tone="warn" icon={<AlertTriangle />} data-testid="photo-warnings">
+            {[...new Set(warnings.map((w) => w.text))].map((t) => <span key={t} className="block">{t}</span>)}
+            <span className="mt-1 block text-xs">{PHOTO_FIX}</span>
+          </Alert>
+        )}
         {/* (A5) Why the planner put this post here (the strategy agent, or the simple plan standing in). */}
         {p.plan?.why && p.status === "idea" && (
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>
@@ -202,8 +224,12 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
       </div>
       <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
         {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending} disabled={writing}><Trash2 aria-hidden />Delete</Button>}
-        {p.status === "review" && !p.changesRequested && !p.issues?.length && (
+        {p.status === "review" && !p.changesRequested && !p.issues?.length && !(need && need.kind !== "video") && (
           <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending} disabled={writing}><Check aria-hidden />Approve</Button>
+        )}
+        {need && need.kind !== "video" && !writing && <Button variant="ok" asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></Button>}
+        {need && need.kind !== "video" && p.status === "review" && textPost.ok && (
+          <Button variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} disabled={writing}><Check aria-hidden />Approve as text post</Button>
         )}
         {!locked && canEdit && !caption.trim() && (
           <WriteButton variant="ghost" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>

@@ -17,6 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
+import { imageEngineOn } from "@/lib/own-photo";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
@@ -59,6 +60,7 @@ function ProductForm({
 }) {
   const id = useId();
   const qc = useQueryClient();
+  const engineOn = imageEngineOn(ws);
   const [d, setD] = useState<Draft>(() => (product ? { ...EMPTY, ...product, confirmedTags: product.confirmedTags ?? product.tags.slice(0, 1), names: product.names ?? {} } : EMPTY));
   const [tried, setTried] = useState(false);
   /** (A7 browser test) What the AI really filled in from the photo, so the note claims only that. */
@@ -220,7 +222,8 @@ function ProductForm({
             )}
           </div>
           <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />AI images keep your product recognisably the same: its shape, colours, label and details. We may adjust its light and shine to fit the scene.</p>
-          {photos[0] && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
+          {/* (I1) the cut-out check belongs to the image engine (off by default) */}
+          {photos[0] && engineOn && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
         </div>
 
         <div className="grid grid-cols-2 gap-4">

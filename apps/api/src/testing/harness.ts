@@ -8,7 +8,7 @@ import { FakeClock, type BrowserRouteConfig, type Config } from "@contentbee/con
 import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
 import { membersRepo, seedPlans, withSystem, withWorkspace, type Db } from "@contentbee/db";
 import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@contentbee/db/testing";
-import { MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
+import { createMediaLinks, MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
 import { buildApp, type App, type CoreDeps } from "../app";
 import { MemoryEmailSender } from "../email";
 import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
@@ -30,16 +30,21 @@ export const TG_BOT = "ContentBeeTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 /** `videoMaker` (V1): the A8 video maker's routes and Telegram buttons, off unless a test turns them on (like
- *  VIDEO_MAKER_ENABLED in production). */
+ *  VIDEO_MAKER_ENABLED in production). `imageEngine` (I1): the A7 image engine, ON by default here so the tests
+ *  written before I1 keep its rules; I1's tests pass false (like IMAGE_ENGINE_ENABLED's default in production): no
+ *  image engine in the AI runtime, its routes gone, photos as uploaded, the engine's links byte for byte. */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
   await withSystem(db.db, (s) => seedPlans(s));
   const email = new MemoryEmailSender();
+  const imageEngine = opts.imageEngine ?? true;
   const engine = makeTestEngine(db.db, { now: "2026-04-06T15:00:00Z" });
   const clock = engine.clock;
+  // (I1) the engine sends the stored file itself (as uploaded) when the image engine is off
+  if (!imageEngine) engine.e.media = createMediaLinks({ db: db.db, store, clock, appOrigin: ORIGIN }, { asUploaded: true });
   // Telegram (B9): a fake Bot API that records every message; the bot is also the engine's notifier.
   const tg = new FakeTelegram();
   const bot = opts.telegram ? new Bot({ db: db.db, clock, client: tg, appOrigin: ORIGIN, files: store, videoMaker: !!opts.videoMaker }) : null;
@@ -56,12 +61,12 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   // test to run (`h.tgQueue.runNext()`), like the `telegram` queue's worker.
   const tgQueue = typeof opts.telegram === "object" ? new MemoryTelegramQueue() : null;
   // (A7) The image engine on the fake cut-out and the scene library, with the harness's storage.
-  const ai = aiOpts ? fakeAi({ db: db.db, clock, events: engine.events, notifier: bot, store, ...aiOpts }) : null;
+  const ai = aiOpts ? fakeAi({ db: db.db, clock, events: engine.events, notifier: bot, store, ...(imageEngine ? {} : { images: null }), ...aiOpts }) : null;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, imageEngine, ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
   });
   return {
     app,

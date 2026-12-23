@@ -3,6 +3,7 @@
    the four error classes. Nothing here can post twice: a live job per (post, platform) is unique in the database, the
    adapter gets the job's idempotency key, and after a crash between "publish called" and "result saved" the next run
    asks the platform (`findExisting`) before it publishes again. */
+import { imageEngineOn } from "@contentbee/config";
 import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
 import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
@@ -262,8 +263,14 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
   const v = post.versions.find((x) => x.platform === platform) ?? post.versions[0];
   const lang = h.languages.perPlatform[platform] ?? h.languages.default;
   let files = ((await postsRepo.media(h.s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+  // (I1) the image engine off (the default): only the owner's own files, sent exactly as uploaded ("Smaller image"
+  // doesn't exist); a photo post without a photo sends nothing, so the platform's check stops it ("This post has no
+  // photo yet…") and nothing empty or made-up is posted. A text post (approved without media) sends no file.
+  const own = !imageEngineOn();
+  if (own) smaller = false;
+  if (own && post.format === "text") files = [];
   // (A7) No photo picked by a person: the engine's image, in the render closest to this version's ratio.
-  if (!files.length && post.image && post.format !== "text") {
+  if (!own && !files.length && post.image && post.format !== "text") {
     const m = registry.manifest(platform as PlatformId);
     const render = renderFor(post.image as PostImage, v?.ratio || defaultRatio(m));
     const row = render ? await mediaRepo.get(h.s, render.mediaId) : null;
@@ -278,7 +285,7 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
     platform: platform as PlatformId,
     format: post.format as PlatformPost["format"],
     caption: captionFor((v?.captions ?? {}) as Record<string, string>, v?.hashtags ?? [], lang),
-    media: files.length ? files.map((f) => ({ ...mediaRefOf(f, smaller), mediaId: f.id })) : needsVideo ? [] : standInMedia(post.format as PlatformPost["format"]),
+    media: files.length ? files.map((f) => ({ ...mediaRefOf(f, smaller), mediaId: f.id })) : needsVideo || own ? [] : standInMedia(post.format as PlatformPost["format"]),
   };
 }
 

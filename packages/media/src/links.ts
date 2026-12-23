@@ -60,13 +60,17 @@ export async function platformVariant(d: MediaLinkDeps, workspaceId: string, med
   );
 }
 
-/** The engine's MediaLinks: images go as the platform's copy, videos as they are (B7 checked them on upload). */
-export function createMediaLinks(d: MediaLinkDeps) {
+/** The engine's MediaLinks: videos go as they are (V1). (I1) `asUploaded` (the image engine is off, the default):
+ *  photos go as they are too, the stored file byte for byte (never cropped, resized or re-encoded; "Smaller image"
+ *  doesn't exist); the platform's rules were checked before publishing. Otherwise (A7) images go as the platform's
+ *  copy (cropped to its closest ratio, its type and size). */
+export function createMediaLinks(d: MediaLinkDeps, o: { asUploaded?: boolean } = {}) {
   return {
     async url(workspaceId: string, mediaId: string, platform: string, opts: { smaller: boolean }) {
       const src = await withWorkspace(d.db, workspaceId, (s) => mediaRepo.get(s, mediaId));
       if (!src) throw new MediaGone();
-      const target = src.kind === "video" || !registry.manifest(platform as PlatformId).media.image ? src : await platformVariant(d, workspaceId, mediaId, platform, opts.smaller);
+      if (o.asUploaded && (src.parentId || src.status !== "ready")) throw new MediaGone("This photo isn't ready.");
+      const target = o.asUploaded || src.kind === "video" || !registry.manifest(platform as PlatformId).media.image ? src : await platformVariant(d, workspaceId, mediaId, platform, opts.smaller);
       return (await publicLink(d, workspaceId, target.id, `publish_${platform}`)).url;
     },
   };

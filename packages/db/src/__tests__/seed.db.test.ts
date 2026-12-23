@@ -67,7 +67,16 @@ describe.skipIf(!run)("seeds", () => {
       }
       const cover = (await s.tx.select().from(t.mediaAssets).where(eq(t.mediaAssets.id, DEMO.sampleCoverId)))[0];
       expect(cover).toMatchObject({ parentId: DEMO.sampleVideoId, purpose: "thumb", mime: F.SAMPLE_REEL.cover.mime });
-      expect(demoFiles().map((f) => f.key)).toEqual([expect.stringContaining(DEMO.sampleVideoId), expect.stringContaining(DEMO.sampleCoverId)]);
+      const keys = demoFiles().map((f) => f.key);
+      expect(keys.slice(0, 2)).toEqual([expect.stringContaining(DEMO.sampleVideoId), expect.stringContaining(DEMO.sampleCoverId)]);
+      // (I1) the sample photos: one per product, the detail and the tall one; each product and photo post uses its own
+      expect(keys.slice(2)).toEqual([...F.products.map((p) => p.id), "detail", "tall"].map((k) => expect.stringContaining(DEMO.samplePhotoId(k))));
+      const photo = (await s.tx.select().from(t.mediaAssets).where(eq(t.mediaAssets.id, DEMO.samplePhotoId(F.products[0].id))))[0];
+      expect(photo).toMatchObject({ kind: "image", source: "upload", status: "ready", mime: "image/jpeg", width: 320, height: 400, sha256: F.SAMPLE_PHOTOS[F.products[0].id].sha256 });
+      expect((await s.tx.select().from(t.productMedia)).length).toBe(F.products.length);
+      const photoPosts = F.posts.filter((p) => p.media?.some((m) => m.id.startsWith("sample-photo-")));
+      expect(photoPosts.length).toBeGreaterThan(5);
+      expect((await s.tx.select().from(t.postMedia)).filter((r) => r.mediaId !== DEMO.sampleVideoId).length).toBe(photoPosts.reduce((n, p) => n + p.media!.length, 0));
     });
     // Client workspaces are separate and isolated, owned by the same user.
     for (const id of DEMO.clientWorkspaceIds) {

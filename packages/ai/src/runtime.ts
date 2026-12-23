@@ -5,6 +5,7 @@ import { fakeTrendsAnswer } from "./agents/trends";
 import { fakeTrendCheckAnswer } from "./agents/trend-check";
 import { fakeCommentReplyAnswer } from "./comments-run";
 import type { AiConfig, Clock } from "@contentbee/config";
+import type { ObjectStore } from "@contentbee/media";
 import type { Db } from "@contentbee/db";
 import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
 import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
@@ -47,9 +48,12 @@ export type AiRuntime = Runner & {
   images: ImageEngine | null;
   /** (A8) The video engine (renderers, music library, frame check); null: videos keep the stand-in. */
   videos: VideoEngine | null;
+  /** (I1) Storage to read the owner's own files (frames of their video for the caption writer), also when the image
+   *  engine is off. Missing: the image engine's storage, if any. */
+  files?: ObjectStore | null;
 };
 
-export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null; images?: ImageEngine | null; videos?: VideoEngine | null };
+export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifier | null; events?: AiEvents | null; fetchPage?: PageFetcher; env?: Record<string, string | undefined>; search?: SearchProvider | null; researchMaxSearches?: number; checkPage?: PageFetcher | null; images?: ImageEngine | null; videos?: VideoEngine | null; files?: ObjectStore | null };
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
@@ -93,6 +97,7 @@ export function createAiWith(provider: LlmProvider, caps: Caps, deps: AiDeps): A
     // (A7.5) PRODUCT_ANALYSIS=vision: the product analysis reads material and finish with this runtime's model (metered)
     images: deps.images ? (deps.images.analysisMode === "vision" && !deps.images.analysis ? { ...deps.images, analysis: new VisionAnalysis({ provider, meter }) } : deps.images) : null,
     videos: deps.videos ?? null,
+    files: deps.files ?? deps.images?.store ?? null,
   };
 }
 

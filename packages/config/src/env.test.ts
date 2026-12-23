@@ -13,6 +13,7 @@ const valid = {
 };
 
 const SECRET = "x".repeat(40);
+const validBase = valid;
 
 describe("loadConfig", () => {
   it("reads a valid environment and applies defaults", () => {
@@ -196,7 +197,19 @@ describe("AI config (A1)", () => {
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, VIDEO_RENDERER: "fake" })).toThrow(/VIDEO_RENDERER: fake is refused/);
   });
 
+  it("(I1) the image engine is off by default: no image engine config (no Photoroom, scenes or image analysis) even with a cut-out key; IMAGE_ENGINE_ENABLED turns it back on", () => {
+    const KEY = "sandbox_sk_pr_test_0123456789abcdef";
+    expect(loadConfig(valid).imageEngine).toBe(false);
+    expect(loadConfig(valid).ai.images).toBeUndefined();
+    expect(loadConfig({ ...valid, CUTOUT_API_KEY: KEY, PRODUCT_ANALYSIS: "vision", SCENE_LIBRARY_DIR: "/srv/scenes" }).ai.images).toBeUndefined();
+    for (const on of ["true", "on", "1"]) expect(loadConfig({ ...valid, IMAGE_ENGINE_ENABLED: on }).imageEngine).toBe(true);
+    for (const off of ["false", "off", "0"]) expect(loadConfig({ ...valid, IMAGE_ENGINE_ENABLED: off, CUTOUT_API_KEY: KEY }).ai.images).toBeUndefined();
+    expect(loadConfig({ ...valid, IMAGE_ENGINE_ENABLED: "true", CUTOUT_API_KEY: KEY }).ai.images!.cutout.provider).toBe("photoroom");
+    expect(() => loadConfig({ ...valid, IMAGE_ENGINE_ENABLED: "maybe" })).toThrow(/IMAGE_ENGINE_ENABLED/);
+  });
+
   it("(A7.5 browser test) product analysis: vision by default with a real AI model, code when AI is off or fake; the env overrides", () => {
+    const valid = { ...validBase, IMAGE_ENGINE_ENABLED: "true" };
     const K = "sk-test-value-0123456789abcdef";
     const M = { AI_MODEL_WRITER: "model-writer", AI_MODEL_FAST: "model-fast" };
     expect(loadConfig(valid).ai.images!.analysis).toBe("code");
@@ -207,7 +220,8 @@ describe("AI config (A1)", () => {
     expect(loadConfig({ ...valid, AI_PROVIDER: "fake", PRODUCT_ANALYSIS: "vision" }).ai.images!.analysis).toBe("vision");
   });
 
-  it("(A7) images: the library and no cut-out by default; Photoroom with its key; the fake refused in production; keys never in messages", () => {
+  it("(A7) images (with IMAGE_ENGINE_ENABLED): the library and no cut-out by default; Photoroom with its key; the fake refused in production; keys never in messages", () => {
+    const valid = { ...validBase, IMAGE_ENGINE_ENABLED: "true" };
     expect(loadConfig(valid).ai.images).toMatchObject({ cutout: { provider: "off", priceUsd: 0.02 }, scene: { provider: "library", model: "gpt-image-2", quality: "medium", priceUsd: 0.04 } });
     const KEY = "sandbox_sk_pr_test_0123456789abcdef";
     const c = loadConfig({ ...valid, CUTOUT_API_KEY: KEY, CUTOUT_PRICE_USD: "0.05" }).ai.images!;

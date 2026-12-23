@@ -172,7 +172,7 @@ export async function reviewOptions(
  *  MAX_REGENERATIONS times); what is saved carries its review, score and "needs a person" flag. An Autopilot
  *  pre-write is then scheduled when the gate passes, else sent to a person with the reasons. */
 export async function writePost(
-  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"]; images?: AiRuntime["images"] },
+  rt: Pick<AiRuntime, "db" | "clock" | "provider" | "meter"> & { notifier?: AiRuntime["notifier"]; images?: AiRuntime["images"]; files?: AiRuntime["files"] },
   ref: { workspaceId: string; memberId: string | null; runId: string | null },
   postId: string,
   o: { final: boolean; brief?: string; via?: "ai" | "autopilot"; ahead?: boolean; progress?: (pct: number) => Promise<void> },
@@ -183,7 +183,7 @@ export async function writePost(
   });
   if (!nextStatus(loaded.status, "save")) throw new PostTextError("This post is already out, so it can't be changed.");
   // (V1) the owner's own video: the writer sees its cover frame (context only, never facts)
-  const facts = { ...loaded.facts, brief: o.brief ?? "", ownVideo: await ownVideoFrames(loaded.ownVideo, rt.images?.store) };
+  const facts = { ...loaded.facts, brief: o.brief ?? "", ownVideo: await ownVideoFrames(loaded.ownVideo, rt.files ?? rt.images?.store) };
   if (!facts.platforms.length) throw new PostTextError("The post isn't on any platform yet.");
   // A3 fix: a giveaway post without its details could never pass the offer rule; the owner adds them first.
   if (needsGiveawayDetails({ title: facts.title, campaignName: facts.campaign?.name, giveaway: facts.giveaway })) throw new PostTextError(GIVEAWAY_MISSING);

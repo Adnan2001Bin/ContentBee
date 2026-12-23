@@ -27,77 +27,39 @@ test("quality gate on send: refused, fixed, sent and saved", async ({ page }) =>
   await expect(page.getByText("In review").first()).toBeVisible();
 });
 
-test("a new image and then a save is not a conflict", async ({ page }) => {
+test("(I1) the image engine is off: the post shows the owner's own photo, no New image or Re-render; a save is not a conflict", async ({ page }) => {
   await logIn(page, OWNER);
   const ids = await postIds(page);
   await page.goto(`/app/studio/${ids["Behind the scenes: packing orders"]}`);
   await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Behind the scenes: packing orders");
-  await page.getByRole("button", { name: "New image" }).click();
-  // (A7) a post without a product gets a template card from the image engine
-  await expect(page.getByText(/New (background|card) made/)).toBeVisible({ timeout: 20_000 });
+  const media = page.getByRole("region", { name: /Media$/ });
+  // the demo seed's sample photo, served as stored (the owner's file, exactly as uploaded)
+  const img = media.getByRole("img", { name: /\.jpg$/ });
+  await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(300);
+  await expect(media.getByRole("button", { name: "New image" })).toHaveCount(0);
+  await expect(media.getByRole("button", { name: "Re-render" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Caption" }).fill("Packing orders this morning.");
   await page.getByRole("button", { name: "Save" }).first().click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByText(/Someone else changed this post/)).toHaveCount(0);
 });
 
-test("(A7) New image: the product photo cut out and placed on a scene, its label and check, then the product left as it was", async ({ page }) => {
+test("(I1) a product photo is kept as uploaded: no cut-out check while the image engine is off", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, EDITOR);
   await page.goto("/app/brand?tab=products");
   await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: productPng() });
-  await expect(sheet.getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Main photo/ })).toBeVisible({ timeout: 20_000 });
-  // (A7 browser test) "Is this only your product?": the cut-out is made on request and shown on a checkerboard
-  const check = sheet.getByTestId("cutout-check");
-  await check.getByRole("button", { name: "See the cut-out" }).click();
-  await expect(check.getByText("Is this only your product?")).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => check.getByRole("img", { name: "The cut-out of your main photo" }).evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(100);
-  // (A8: A7 follow-up) plain yes/no answers under the shown cut-out
-  await expect(check.getByRole("radio", { name: "Yes, only my product" })).toBeChecked();
+  await expect(sheet.getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Remove photo/ })).toHaveCount(2, { timeout: 20_000 });
+  await expect(sheet.getByTestId("cutout-check")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Save" }).click();
   await expect(sheet).toBeHidden();
 
-  const ids = await postIds(page);
-  await page.goto(`/app/studio/${ids["New cotton tunic just landed"]}`);
-  await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("New cotton tunic just landed");
-  await page.getByRole("button", { name: "New image" }).click();
-  await expect(page.getByText("New background made")).toBeVisible({ timeout: 30_000 });
-  const media = page.getByRole("region", { name: /Media$/ });
-  // (A7.5 browser test) one truthful label per design kind: a cut-out on a set or a scene says so, and its badge agrees
-  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and (placed on|placed in|laid flat on) /);
-  // the badge sits under the image, not over the render's logo and headline
-  await expect(media.getByTestId("image-badge")).toHaveText(/Same product/);
-  // (A7.5 browser test) Re-render: the same design again with the product's current name and price, through the API
-  await expect(page.getByText("Re-render uses your product's current name and price.")).toBeVisible();
-  const before = await media.getByRole("img", { name: "Breezy Cotton Tunic photo" }).getAttribute("src");
-  await page.getByRole("button", { name: "Re-render" }).click();
-  await expect(page.getByText("Image re-rendered")).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => media.getByRole("img", { name: "Breezy Cotton Tunic photo" }).getAttribute("src"), { timeout: 15_000 }).not.toBe(before);
-  await expect(media.getByTestId("image-label")).toHaveText(/Your product photo, cut out and (placed on|placed in|laid flat on) /);
-  const img = media.getByRole("img", { name: "Breezy Cotton Tunic photo" });
-  await expect(img).toHaveAttribute("src", /\/v1\/media\/[^/]+\/file/);
-  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(500);
-  // the image is kept after a reload
-  await page.reload();
-  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toBeVisible();
-
-  // the owner chooses "framed" for this photo: the next image follows it and says so (not "New background")
-  await page.goto("/app/brand?tab=products");
+  // leave the demo product as it was (the sample photo first, the new one removed)
   await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
-  await page.getByRole("dialog").getByTestId("cutout-check").getByRole("radio", { name: "No, show my whole photo" }).check();
-  await expect(page.getByText("Images show this photo framed")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.goto(`/app/studio/${ids["New cotton tunic just landed"]}`);
-  await page.getByRole("button", { name: "New image" }).click();
-  await expect(page.getByText(/New image made: your (whole photo|photo, framed)/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("region", { name: /Media$/ }).getByTestId("image-label")).toHaveText(/You chose to show this photo (whole|framed)/);
-
-  // leave the demo product as it was
-  await page.goto("/app/brand?tab=products");
-  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: "Edit Breezy Cotton Tunic" }).click();
-  await page.getByRole("dialog").getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Remove photo/ }).first().click();
+  await page.getByRole("dialog").getByRole("group", { name: "Photos" }).getByRole("button", { name: /^Remove photo/ }).last().click();
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 });

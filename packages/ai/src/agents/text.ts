@@ -18,6 +18,7 @@ import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { CallRef } from "../meter";
 import { hookProblem, hookRule, mixHashtags, type TagStats } from "@contentbee/shared/rules/playbook";
 import { briefPart, CAPTION_PLAYBOOK_PROMPT_VERSION, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
+import { textPostCaption } from "@contentbee/shared/rules/own-photo";
 import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
@@ -342,6 +343,8 @@ export function fakeRewriteAnswer(req: LlmRequest<unknown>): RewriteAnswer {
   if (task.startsWith("Add the price")) return { text: price ? `${caption.trim()} ${price}.` : caption };
   if (task.startsWith("Make it calmer")) return { text: caption.replace(/\p{Extended_Pictographic}️?/gu, "").replace(/!+/g, ".").replace(/\s{2,}/g, " ").trim() };
   if (task.startsWith("Add two or three")) return { text: `${caption.trim()} ✨` };
+  // (I1) a text post: the sentences that point at a picture go (as a model would rewrite them)
+  if (task.startsWith("This post now goes out as a text-only post")) return { text: textPostCaption(caption) };
   if (task.startsWith("Translate")) return { text: `${lang.match(/\(([^)]+)\)$/)?.[1] ?? lang}: ${caption.trim()}` };
   // A typed request: "shorter" keeps the first sentence (like a model would shorten); anything else is added in brackets.
   if (/\bshort/i.test(ask)) return { text: first };

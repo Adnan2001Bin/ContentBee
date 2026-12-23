@@ -57,7 +57,10 @@ async function submitForReview(page: Page, title: string, caption: string) {
       const ws = await (await fetch("/v1/workspace", { headers: h })).json();
       const lang = ws.languages.default;
       const v = { captions: { [lang]: caption }, hashtags: [], ratio: "4:5" };
-      const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt };
+      // (I1) a photo post carries the owner's own photo (the demo product's sample photo), so plain Approve is offered
+      const products = await (await fetch("/v1/products", { headers: h })).json();
+      const photo = products.flatMap((p: { images?: { id: string }[] }) => p.images ?? [])[0];
+      const draft = { title, platforms: ["facebook", "instagram"], versions: { facebook: v, instagram: v }, scheduledAt: made.scheduledAt, media: photo ? [photo.id] : [] };
       await fetch(`/v1/posts/${made.id}`, { method: "PUT", headers: h, body: JSON.stringify(draft) });
       const out = await fetch(`/v1/posts/${made.id}/submit`, { method: "POST", headers: h, body: JSON.stringify(draft) });
       if (!out.ok) throw new Error(await out.text());

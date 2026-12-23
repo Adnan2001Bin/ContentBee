@@ -3,14 +3,17 @@
    1. start: the type the browser claims and the size are checked, a `pending` row is made, and a presigned PUT
       (Content-Type in the signature, 10 minutes) is returned. The file never passes through the API.
    2. complete: the bytes are read back. The type comes from the content (magic bytes), the size is checked again,
-      videos are scanned (ClamAV when configured), images are decoded and encoded again with sharp (EXIF gone,
-      upright, bombs refused) and get a thumbnail. Then `ready`, or `rejected` with the reason shown to the owner.
+      videos and photos are scanned (ClamAV when configured). (I1) A photo is kept exactly as uploaded: only its
+      metadata is cut out of the file (EXIF place and camera, XMP, comments; the picture data stays byte for byte,
+      packages/media/src/own-photo.ts), it must decode (bombs refused) and gets a thumbnail for the app. A logo (and,
+      with IMAGE_ENGINE_ENABLED, a photo as before I1) is decoded and encoded again with sharp (EXIF gone, upright).
+      Then `ready`, or `rejected` with the reason shown to the owner. The same file uploaded again is the first one.
    B5 runs step 2 in the request (images take well under a second); B7 moves it to the worker's `media` queue with
    the same functions. */
 import { createHash } from "node:crypto";
 import { uuidv7 } from "@contentbee/config";
 import { mediaRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
-import { MediaGone, MediaRejected, platformVariant, processImage, publicLink, readOwnVideo, type Encoded } from "@contentbee/media";
+import { keepAsUploaded, MediaGone, MediaRejected, platformVariant, processImage, publicLink, readOwnVideo, type Encoded } from "@contentbee/media";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import {
   EXT, MEDIA_RULES, PUBLIC_LINK_MINUTES, READ_URL_SECONDS, UPLOAD_URL_SECONDS, contentError, mediaError, sniffMime, storageKeys, type MediaKind,
@@ -47,7 +50,7 @@ export function toAsset(r: Row): MediaAsset {
 }
 
 /** How a product or a post refers to a photo. */
-export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}), ...(r.kind === "video" ? { kind: "video" as const, ...videoFacts(r) } : {}) });
+export const toImageRef = (r: Row): ProductImage => ({ id: r.id, src: fileUrl(r.workspaceId, r.id), thumb: fileUrl(r.workspaceId, r.id, true), name: r.name, ...(r.width && r.height ? { width: r.width, height: r.height } : {}), ...(r.kind === "video" ? { kind: "video" as const, ...videoFacts(r) } : { bytes: r.bytes, mime: r.mime }) });
 
 /** (V1) What FFmpeg read from an uploaded video (its length, size, type and codec), for the platform checks. */
 function videoFacts(r: Row): { seconds?: number; bytes: number; mime: string; codec?: string } {
@@ -141,7 +144,13 @@ export async function complete(deps: ServiceDeps, ctx: WorkspaceCtx, id: string)
         return mediaRepo.update(s, id, { status: "ready", mime, bytes: body.length, sha256: hash, width: info.width, height: info.height, durationMs: Math.round(info.seconds * 1000), info: { videoCodec: info.videoCodec, audioCodec: info.audioCodec, rotation: info.rotation } });
       });
     } else {
-      const out = await processImage(body, kind);
+      // (I1) photos are scanned like videos (a logo is re-made by sharp below, so nothing of the upload survives)
+      if (kind === "image" && deps.scanner.enabled) {
+        const result = await deps.scanner.scan(body);
+        if (!result.clean) return await reject("This file didn't pass the virus check, so it was deleted.");
+      }
+      // (I1) a photo is kept as uploaded (metadata removed only); a logo is made fit for the brand kit
+      const out = kind === "image" && !deps.imageEngine ? await keepAsUploaded(body) : await processImage(body, kind);
       const key = storageKeys.media(ws, id, EXT[out.main.mime]);
       const thumbId = uuidv7();
       const thumbKey = storageKeys.media(ws, thumbId, EXT[out.thumb.mime]);

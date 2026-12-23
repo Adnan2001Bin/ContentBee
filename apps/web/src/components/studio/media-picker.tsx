@@ -18,11 +18,12 @@ import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 const LIBRARY = ["media", "library"] as const;
 export const toImageRef = (m: MediaAsset): ProductImage => ({
   id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(m.width && m.height ? { width: m.width, height: m.height } : {}),
-  ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.seconds ? { seconds: m.seconds } : {}), ...(m.codec ? { codec: m.codec } : {}) } : {}),
+  // (I1) a photo's size and type too: the editor checks it against each platform before saving
+  ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.seconds ? { seconds: m.seconds } : {}), ...(m.codec ? { codec: m.codec } : {}) } : { bytes: m.bytes, mime: m.mime }),
 });
 
 /** "Upload" and "Library" buttons. `onPick` gets the chosen photo (or, with `videos`, the owner's video). */
-export function MediaPicker({ onPick, disabled, videos = false }: { onPick: (img: ProductImage) => void; disabled?: boolean; videos?: boolean }) {
+export function MediaPicker({ onPick, disabled, videos = false, label }: { onPick: (img: ProductImage) => void; disabled?: boolean; videos?: boolean; label?: string }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +40,8 @@ export function MediaPicker({ onPick, disabled, videos = false }: { onPick: (img
       void qc.invalidateQueries({ queryKey: LIBRARY });
       onPick(toImageRef(m));
       if (kind === "video") toast("Video added", { description: "ContentBee checks it for each platform and posts it as it is.", icon: <Check className="size-4" /> });
-      else toast("Photo added", { description: "It replaces the AI image in this post.", icon: <Check className="size-4" /> });
+      // (I1) the owner's photo goes out exactly as uploaded (only its metadata is removed)
+      else toast("Photo added", { description: "ContentBee posts it exactly as you uploaded it.", icon: <Check className="size-4" /> });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -50,7 +52,7 @@ export function MediaPicker({ onPick, disabled, videos = false }: { onPick: (img
   return (
     <>
       <input ref={input} type="file" accept={[...MEDIA_RULES.image.mimes, ...(videos ? MEDIA_RULES.video.mimes : [])].join(",")} className="sr-only" tabIndex={-1} aria-label={videos ? "Photo or video to upload" : "Photo to upload"} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
-      <Button size="sm" variant="quiet" disabled={disabled} loading={busy} onClick={() => input.current?.click()}><Upload aria-hidden />Upload</Button>
+      <Button size="sm" variant="quiet" disabled={disabled} loading={busy} onClick={() => input.current?.click()}><Upload aria-hidden />{label ?? "Upload"}</Button>
       <Button size="sm" variant="quiet" disabled={disabled} onClick={() => setOpen(true)}><Images aria-hidden />Library</Button>
       <LibraryDialog open={open} onOpenChange={setOpen} videos={videos} onPick={(img) => { onPick(img); setOpen(false); }} />
     </>

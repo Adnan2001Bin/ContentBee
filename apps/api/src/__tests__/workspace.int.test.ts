@@ -42,7 +42,8 @@ describe.skipIf(!run)("workspace and clients", () => {
       const { id: _id, hours: _hours, ...fixture } = F.workspace;
       const { id, hours: _h2, ...real } = ws;
       expect(id).toBe(DEMO.workspaceId);
-      expect(real).toEqual({ ...fixture, pausedUntil: real.pausedUntil });
+      // (I1) imageEngine is the server's IMAGE_ENGINE_ENABLED, not workspace data
+      expect(real).toEqual({ ...fixture, pausedUntil: real.pausedUntil, imageEngine: real.imageEngine });
       const me = SessionSchema.parse((await a.get("/v1/session")).json());
       expect(me.member).toMatchObject({ name: F.members[0].name, role: "owner", email: F.members[0].email });
       expect(me.workspaces.map((w) => w.id)).toEqual(expect.arrayContaining([DEMO.workspaceId, ...DEMO.clientWorkspaceIds]));

@@ -207,6 +207,9 @@ export function inWs<T>(deps: ServiceDeps, workspaceId: string, fn: (p: Place) =
   return withWorkspace(deps.db, workspaceId, async (s) => fn(await place(s, deps.clock)));
 }
 
+/** (I1) An old card's "New image" tapped while the image engine is off. */
+const NO_IMAGE_ENGINE = "ContentBee doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.";
+
 async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, row: telegramRepo.MessageRow, b: TelegramButton): Promise<Acted> {
   const ws = ctx.workspaceId;
   const t = T();
@@ -256,6 +259,13 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.approved(item.title, inSentence(p.fmt.when(item.scheduledAt)), platformNames(item.platforms)) })]);
       return { tone: "ok", done: t.approvedDone, out, after: others };
     }
+    case "approve_text": {
+      // (I1) approved without the photo: a text post on the platforms that take one (the rest are skipped and said so)
+      const item = await posts.approveWithoutMedia(deps, ctx, needPost(), "telegram");
+      const others = await closeOtherPreviews(deps, bot, ws, item.id, row.id, "✅ Approved as a text post");
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: `✅ Approved “${item.title}” as a text post. It goes out ${inSentence(p.fmt.when(item.scheduledAt))} on ${platformNames(item.platforms)} only.` })]);
+      return { tone: "ok", done: "✅ Approved as a text post", out, after: others };
+    }
     case "reject": {
       const id = needPost();
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.rejectWhy, postId: id, buttons: REASON_BUTTONS })]);
@@ -274,6 +284,12 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       return { tone: "info", done: t.editWaiting, toast: t.editToast, out };
     }
     case "new_image": {
+      // (I1) the image engine is off (the default): an old card's "New image" points to the owner's own photo instead
+      if (!deps.imageEngine) {
+        const id = needPost();
+        const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: NO_IMAGE_ENGINE, postId: id, link: { href: `/app/studio/${id}`, label: "Add a photo" } })]);
+        return { tone: "info", done: "📷 Add your photo in the app", out };
+      }
       // (A7) The image engine, the same as the app's "Another image" (role checked fresh by the caller).
       const id = needPost();
       const made = await posts.newImageNow(deps, ctx, id, "telegram");

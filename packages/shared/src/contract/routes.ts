@@ -91,7 +91,7 @@ import {
   MediaListQuerySchema,
   StartUploadInputSchema,
   StartUploadOutSchema,
-  ApproveInputSchema,
+  ApproveInputSchema, ApproveWithoutMediaInputSchema,
   ApproveManyInputSchema,
   ApproveManyOutSchema,
   AutomationPatchSchema,
@@ -306,6 +306,8 @@ export const postRoutes = [
   /** Saves, runs the shared quality gate, then review (or Autopilot schedules it). */
   defineRoute({ id: "posts.submit", area: "posts", method: "POST", path: "/v1/posts/:id/submit", access: "edit", in: PostDraftSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
   defineRoute({ id: "posts.approve", area: "posts", method: "POST", path: "/v1/posts/:id/approve", access: "approve", in: ApproveInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"] }),
+  // (I1) a post that needs a photo, approved without one: a text post on the platforms that take one (the rest skipped)
+  defineRoute({ id: "posts.approveWithoutMedia", area: "posts", method: "POST", path: "/v1/posts/:id/approve-without-media", access: "approve", in: ApproveWithoutMediaInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "invalid", "conflict"], limit: { max: 30, window: "1 minute" } }),
   defineRoute({ id: "posts.reject", area: "posts", method: "POST", path: "/v1/posts/:id/reject", access: "approve", in: RejectInputSchema, out: ContentItemSchema, errors: [...POST_GONE, "conflict"] }),
   /** Approves what can be and skips the rest (by title), never failing the batch. */
   defineRoute({ id: "posts.approveMany", area: "posts", method: "POST", path: "/v1/posts/approve-many", access: "approve", in: ApproveManyInputSchema, out: ApproveManyOutSchema, errors: [...U, "invalid"] }),

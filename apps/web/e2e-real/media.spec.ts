@@ -54,10 +54,11 @@ test("product photos: upload to storage, reorder, keep after a reload; a fake ph
     { name: "back.png", mimeType: "image/png", buffer: png(60, 80, [47, 127, 224]) },
   ]);
   const photos = sheet.getByRole("group", { name: "Photos" });
-  await expect(photos.getByRole("button", { name: /^(Main photo|Make)/ })).toHaveCount(2, { timeout: 20_000 });
+  // (I1) the demo product already has its sample photo: it stays the main one, the two uploads follow it
+  await expect(photos.getByRole("button", { name: /^(Main photo|Make)/ })).toHaveCount(3, { timeout: 20_000 });
   await expectLoaded(photos.getByRole("img").first());
-  // the second photo becomes the main one
-  const second = photos.getByRole("button", { name: /^Make .* the main photo$/ });
+  // the second photo (the first upload) becomes the main one
+  const second = photos.getByRole("button", { name: /^Make .* the main photo$/ }).first();
   const secondName = (await second.getAttribute("aria-label"))!.replace(/^Make (.*) the main photo$/, "$1");
   await second.click();
   await expect(photos.getByRole("button", { name: `Main photo: ${secondName}` })).toBeVisible();
@@ -72,8 +73,10 @@ test("product photos: upload to storage, reorder, keep after a reload; a fake ph
   await expect(kept.getByRole("button", { name: `Main photo: ${secondName}` })).toBeVisible();
   await expectLoaded(kept.getByRole("img").first());
 
-  // leave the demo product as it was
-  for (let i = 0; i < 2; i++) await kept.getByRole("button", { name: /^Remove photo/ }).first().click();
+  // leave the demo product as it was (only its sample photo; it is the main one again)
+  await kept.getByRole("button", { name: "Remove photo 1" }).click();
+  await kept.getByRole("button", { name: "Remove photo 2" }).click();
+  await expect(kept.getByRole("button", { name: /^Main photo: .*\.jpg$/ })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
@@ -137,16 +140,17 @@ test("onboarding: the batch upload goes to storage, and the photos and logo stay
 test("studio media picker: upload a photo, then pick it from the library", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, EDITOR);
-  await page.goto(`/app/studio/${(await postIds(page))["Linen dress, three colours"]}`); // posts are real since B6
+  // posts are real since B6; (I1) a one-photo post, so the upload replaces its photo (a carousel adds a slide)
+  await page.goto(`/app/studio/${(await postIds(page))["Customer favourite: Floral Maxi"]}`);
   const media = page.getByRole("region", { name: /Media/ });
   await expect(media).toBeVisible({ timeout: 20_000 });
   await media.locator('input[aria-label="Photo or video to upload"]').setInputFiles({ name: "studio-shot.png", mimeType: "image/png", buffer: png(80, 100, [14, 124, 107]) });
-  await expect(media.getByText("Your photo")).toBeVisible({ timeout: 20_000 });
+  await expect(media.getByText("Your photo", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expectLoaded(media.getByRole("img", { name: "studio-shot.png" }));
 
-  // back to the AI image, then the same photo from the library
-  await media.getByRole("button", { name: "Use the AI image" }).click();
-  await expect(media.getByText("Your photo")).toHaveCount(0);
+  // (I1) the photo off the post (it needs photos again), then the same photo from the library
+  await media.getByRole("button", { name: "Remove the photo" }).click();
+  await expect(media.getByText("Your photo", { exact: true })).toHaveCount(0);
   await media.getByRole("button", { name: "Library" }).click();
   const dialog = page.getByRole("dialog", { name: "Your photos" });
   await dialog.getByRole("radio", { name: "studio-shot.png" }).first().click();

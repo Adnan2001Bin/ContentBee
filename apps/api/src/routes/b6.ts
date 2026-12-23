@@ -63,6 +63,8 @@ export function b6Handlers(d: ServiceDeps): Handlers {
     "posts.save": (ctx, { params, body }) => posts.save(d, ws(ctx), params.id, body as In<typeof PostDraftSchema>, ifMatch(ctx.req)),
     "posts.submit": (ctx, { params, body }) => posts.submit(d, ws(ctx), params.id, body as In<typeof PostDraftSchema>, ifMatch(ctx.req)),
     "posts.approve": (ctx, { params, body }) => posts.approve(d, ws(ctx), params.id, (body as In<typeof ApproveInputSchema>).via),
+    // (I1) approve without the photo: a text post where the platforms take one
+    "posts.approveWithoutMedia": (ctx, { params, body }) => posts.approveWithoutMedia(d, ws(ctx), params.id, (body as In<typeof ApproveInputSchema>).via),
     "posts.reject": (ctx, { params, body }) => {
       const b = body as In<typeof RejectInputSchema>;
       return posts.reject(d, ws(ctx), params.id, b.reason, b.via);

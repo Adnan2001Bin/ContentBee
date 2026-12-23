@@ -5,7 +5,7 @@
    (R4) A "Comments" view (?tab=comments): new comments on the own posts with suggested replies (comments-inbox.tsx). */
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, TrendingUp, Undo2, Workflow, Wrench, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, ImagePlus, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, TrendingUp, Undo2, Workflow, Wrench, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -39,6 +39,8 @@ import { imageHeadline, imageLabel, imageTip } from "@contentbee/shared/rules/im
 import { FORMAT_LABEL, type PlatformId, type PlatformManifest } from "@contentbee/shared/platforms/types";
 import { CommentsInbox, useOpenComments } from "./comments-inbox";
 import { PlaybookChoices } from "@/components/post/playbook-choices";
+import { imageEngineOn, needOf, textPostOf, warningsOf } from "@/lib/own-photo";
+import { needAction, needBadge, needText, PHOTO_FIX } from "@contentbee/shared/rules/own-photo";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
 const REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
@@ -74,7 +76,7 @@ export function ApprovalsPage() {
   const waiting = all.filter(waitingForApproval).length;
   const changes = all.filter((p) => inFilter(p, "changes")).length;
   const current = list.find((p) => p.id === cur) ?? list[0] ?? null;
-  const selectable = list.filter((p) => waitingForApproval(p) && !p.issues?.length && !approvalTimePassed(p, fmt?.nowWall ?? ""));
+  const selectable = list.filter((p) => waitingForApproval(p) && !p.issues?.length && !approvalTimePassed(p, fmt?.nowWall ?? "") && needOf(p, ws.data)?.kind !== "photo" && needOf(p, ws.data)?.kind !== "photo_or_video");
 
   const bulk = useMutation({
     mutationFn: () => api.posts.approveMany([...sel]),
@@ -156,7 +158,7 @@ export function ApprovalsPage() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{timePassed(p, fmt.nowWall) ? <span className="font-semibold text-danger-ink">Time passed</span> : fmt.when(p.scheduledAt)}</span><span className="flex -space-x-1">{p.platforms.map((x) => <PlatformIcon key={x} id={x} />)}</span></span>
                       <span className="my-0.5 block truncate text-sm font-semibold">{p.title}</span>
-                      <span className="flex items-center justify-between gap-2"><StatusBadge status={p.status} changesRequested={p.changesRequested} />{p.score != null && <span className={cn("text-xs font-bold tabular-nums", p.score >= 90 ? "text-ok-ink" : p.score >= 80 ? "text-warn-ink" : "text-danger-ink")}>Q {p.score}</span>}</span>
+                      <span className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5"><StatusBadge status={p.status} changesRequested={p.changesRequested} />{p.status === "review" && needOf(p, ws.data) && needOf(p, ws.data)!.kind !== "video" && <Badge tone="warn" data-testid="need-badge"><ImagePlus aria-hidden />{needBadge(needOf(p, ws.data)!)}</Badge>}</span>{p.score != null && <span className={cn("text-xs font-bold tabular-nums", p.score >= 90 ? "text-ok-ink" : p.score >= 80 ? "text-warn-ink" : "text-danger-ink")}>Q {p.score}</span>}</span>
                     </span>
                   </button>
                 </li>
@@ -187,13 +189,19 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const [reasons, setReasons] = useState<string[]>([]);
   const [lang, setLang] = useState<LanguageCode>(ws.languages.default);
   const [seed, setSeed] = useState(p.imageSeed ?? 0);
-  const [aiImage, setAiImage] = useState(p.image ?? null);
+  // (I1) engine images only while the server's image engine is on; off, the post shows the owner's own photos
+  const engineOn = imageEngineOn(ws);
+  const [aiImage, setAiImage] = useState(engineOn ? (p.image ?? null) : null);
+  const need = p.status === "review" ? needOf(p, ws) : null;
+  const photoNeed = need && need.kind !== "video" ? need : null;
+  const textPost = textPostOf(p);
+  const warnings = warningsOf(p, ws);
   const approveRef = useRef<HTMLButtonElement>(null);
   const i = list.findIndex((x) => x.id === p.id);
   const camp = campaigns.data?.find((c) => c.id === p.campaignId);
   const product = p.productId ? products.find((x) => x.id === p.productId) : undefined;
   const late = approvalTimePassed(p, fmt.nowWall);
-  const canApprove = p.status === "review" && !p.changesRequested && !p.issues?.length && !late;
+  const canApprove = p.status === "review" && !p.changesRequested && !p.issues?.length && !late && !photoNeed;
   const fixFirst = p.status === "review" && (p.changesRequested || !!p.issues?.length || late);
 
   const approve = useMutation({
@@ -204,6 +212,12 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   const reject = useMutation({
     mutationFn: () => api.posts.reject(p.id, reasons.join(", ")),
     onSuccess: () => { onDone(); toast("Sent back. The AI will make a new version.", { icon: <Undo2 className="size-4" /> }); },
+    onError: (e) => toast.error(e.message),
+  });
+  // (I1) approved without the photo: a text post on the platforms that take one (the note said which before the tap)
+  const asText = useMutation({
+    mutationFn: () => api.posts.approveWithoutMedia(p.id),
+    onSuccess: (item) => { onDone(); toast(`Approved as a text post · ${item.platforms.map((x) => registry.manifest(x).name).join(", ")}`, { description: textPost.note, icon: <Check className="size-4" /> }); if (list[i + 1]) onGo(list[i + 1].id); },
     onError: (e) => toast.error(e.message),
   });
   const undo = useMutation({
@@ -275,6 +289,19 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       ) : null}
       {late && p.status === "review" ? (
         <Alert tone="warn" icon={<Clock />} className="mx-5 mt-4"><b>Its time passed:</b> it was planned for {fmt.when(p.scheduledAt)}. Pick a new time in the editor, then approve it.</Alert>
+      ) : null}
+      {/* (I1) the post waits for the owner's photo: add it, or approve it as a text post where the platforms take one */}
+      {photoNeed ? (
+        <Alert tone="warn" icon={<ImagePlus />} className="mx-5 mt-4" data-testid="needs-photo">
+          <b>{needText(photoNeed)}</b> Add your own photo: ContentBee posts it exactly as you upload it.{" "}
+          {textPost.ok ? <>Or approve it without one: {textPost.note}</> : textPost.note}
+        </Alert>
+      ) : null}
+      {warnings.length ? (
+        <Alert tone="warn" icon={<AlertTriangle />} className="mx-5 mt-4" data-testid="photo-warnings">
+          {[...new Set(warnings.map((w) => w.text))].map((t) => <span key={t} className="block">{t}</span>)}
+          <span className="mt-1 block text-xs">{PHOTO_FIX}</span>
+        </Alert>
       ) : null}
       {/* (R3) the trend check's extra post: which trend, where it was seen, and that it is the approver's call */}
       {p.plan?.trend ? (
@@ -371,13 +398,19 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
         {p.status === "review" ? (
           <>
-            {fixFirst ? (
+            {photoNeed ? (
+              <>
+                <Button asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(photoNeed)}</Link></Button>
+                {textPost.ok && <Button variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} aria-describedby={`text-post-${p.id}`}><Check aria-hidden />Approve as text post</Button>}
+                <span id={`text-post-${p.id}`} className="sr-only">{textPost.note}</span>
+              </>
+            ) : fixFirst ? (
               <Button asChild><Link href={`/app/studio/${p.id}`}>{late && !p.changesRequested && !p.issues?.length ? <><Clock aria-hidden />Pick a new time</> : <><Wrench aria-hidden />Fix in editor</>}</Link></Button>
             ) : (
               <Button ref={approveRef} onClick={() => approve.mutate()} loading={approve.isPending} disabled={!canApprove}><Check aria-hidden />Approve</Button>
             )}
             <Button variant="ghost" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit</Link></Button>
-            {!isReel && p.productId && <Button variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</Button>}
+            {engineOn && !isReel && p.productId && <Button variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</Button>}
             <Button variant="danger-ghost" className="ml-auto" onClick={() => setRejecting(true)} disabled={rejecting}><X aria-hidden />Reject</Button>
           </>
         ) : ["approved", "scheduled"].includes(p.status) ? (

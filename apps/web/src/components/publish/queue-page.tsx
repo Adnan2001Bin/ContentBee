@@ -2,7 +2,7 @@
 /* Publishing queue (wireframe 16): summary tiles, then Upcoming / Publishing / Published / Failed with a platform
    filter. Publishing rows run the six steps per platform; failed posts show what happened, the attempts and Retry. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BarChart3, Bookmark, CalendarClock, CalendarDays, CheckCircle2, ExternalLink, Eye, Heart, Image as ImageIcon, Inbox, Link2, Link2Off, MessageCircle, PenLine, RotateCw, Send, Workflow, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Bookmark, CalendarClock, CalendarDays, CheckCircle2, ExternalLink, Eye, Heart, Image as ImageIcon, ImagePlus, Inbox, Link2, Link2Off, MessageCircle, PenLine, RotateCw, Send, Workflow, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -22,6 +22,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCampaigns, useJobs, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { imageEngineOn, needOf } from "@/lib/own-photo";
+import { needAction } from "@contentbee/shared/rules/own-photo";
 import { failedJobsOf, platformOutcome } from "@contentbee/shared/rules/publishing";
 import { addDays, type RegionFmt, inSentence } from "@contentbee/shared/rules/region";
 import type { ContentItem, Product, PublishJob } from "@contentbee/shared/types";
@@ -138,7 +140,11 @@ export function QueuePage() {
                         {items.map((p) => (
                           <Row key={p.id} p={p} fmt={fmt} products={products.data!} campaign={campaigns.data?.find((c) => c.id === p.campaignId)?.name}
                             badge={tab === "upcoming" ? (p.status === "approved" ? <Badge tone="teal" dot>Approved</Badge> : <Badge tone="info" dot>Scheduled</Badge>) : <StatusBadge status="published" />}
-                            extra={tab === "upcoming" && p.platforms.some((id) => ws.data!.modes[id] === "autopilot") ? <span className="flex items-center gap-1 text-ai-ink"><Workflow className="size-3.5" aria-hidden />Autopilot</span> : null}
+                            extra={tab === "upcoming" ? <>
+                              {p.platforms.some((id) => ws.data!.modes[id] === "autopilot") && <span className="flex items-center gap-1 text-ai-ink"><Workflow className="size-3.5" aria-hidden />Autopilot</span>}
+                              {/* (I1) an upcoming post still missing the owner's photo or video: add it before its time */}
+                              {needOf(p, ws.data) && <Link href={`/app/studio/${p.id}`} className="flex items-center gap-1 font-semibold text-warn-ink hover:underline" data-testid="need-link"><ImagePlus className="size-3.5" aria-hidden />{needAction(needOf(p, ws.data)!)}</Link>}
+                            </> : null}
                             below={tab === "published" ? <Published p={p} jobs={jobs.data!.filter((j) => j.postId === p.id)} fmt={fmt} /> : null}
                             actions={tab === "upcoming" ? (
                               <>
@@ -296,6 +302,8 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
   // Live 2026-12-22: Facebook published, Instagram failed, and the card only said "Failed".
   const outcome = platformOutcome(jobs, (id) => registry.manifest(id as PlatformId).name, (n) => new Intl.ListFormat("en", { type: "conjunction" }).format(n));
   const qc = useQueryClient();
+  // (I1) "Smaller image" makes a smaller copy: only while the image engine is on (the owner's photos go as uploaded)
+  const engineOn = imageEngineOn(useWorkspace().data);
   const retry = useMutation({
     mutationFn: (smallerImage: boolean) => Promise.all(toRetry.map((j) => api.publishing.retry(j.id, { smallerImage }))),
     onSuccess: (all) => {
@@ -350,7 +358,7 @@ function FailCard({ p, jobs, fmt, products, onMove, onDone }: { p: ContentItem; 
             {unsure.map((j) => <Unconfirmed key={j.id} job={j} title={p.title} onDone={onDone} />)}
             {missed.length > 0 && <MissedChoices p={p} onDone={onDone} />}
             {toRetry.length > 0 && !missed.length && <Button size="sm" onClick={() => retry.mutate(false)} loading={retry.isPending && retry.variables === false} disabled={retry.isPending}><RotateCw aria-hidden />Retry now</Button>}
-            {toRetry.length > 0 && !missed.length && p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
+            {engineOn && toRetry.length > 0 && !missed.length && p.format !== "text" && <Button size="sm" variant="ghost" onClick={() => retry.mutate(true)} loading={retry.isPending && retry.variables === true} disabled={retry.isPending}><ImageIcon aria-hidden />Smaller image</Button>}
             <Button size="sm" variant="quiet" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit post</Link></Button>
           </>
         )}

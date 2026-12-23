@@ -26,6 +26,8 @@ export const DEMO = {
   /** (V1 fix round 1) The sample Reel's video and its cover (the files: `demoFiles`). */
   sampleVideoId: seedId(NS, "media:sample-reel"),
   sampleCoverId: seedId(NS, "media:sample-reel:thumb"),
+  /** (I1) A sample product photo (a demo product's key, "detail" or "tall"; the files: `demoFiles`). */
+  samplePhotoId: (k: string) => seedId(NS, `media:sample-photo:${k}`),
   campaignId: (k: string) => seedId(NS, `campaign:${k}`),
   accountId: (platform: string) => seedId(NS, `account:${platform}`),
   jobId: (k: string) => seedId(NS, `job:${k}`),
@@ -198,6 +200,15 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   ]);
   const withSample = F.posts.filter((p) => p.media?.some((m) => m.id === F.SAMPLE_REEL_ID));
   if (withSample.length) await tx.insert(t.postMedia).values(withSample.map((p) => ({ workspaceId: ws, postId: DEMO.postId(p.id), mediaId: DEMO.sampleVideoId })));
+  // (I1) The owner's own photos, like the mock's: each product's sample photo (its library), and the photo posts carry
+  // them as uploaded (the files: `demoFiles`), so the demo never makes an image.
+  const photos = samplePhotos();
+  await tx.insert(t.mediaAssets).values(
+    photos.map((x) => ({ id: DEMO.samplePhotoId(x.key), workspaceId: ws, kind: "image", source: "upload", storageKey: storageKeys.media(ws, DEMO.samplePhotoId(x.key), "jpg"), name: `${x.key}.jpg`, mime: "image/jpeg", bytes: x.photo.bytes, width: x.photo.width, height: x.photo.height, sha256: x.photo.sha256, status: "ready", createdBy: DEMO.memberId(owner.id), createdAt: at("2026-03-30T09:00") })),
+  );
+  await tx.insert(t.productMedia).values(F.products.flatMap((p) => (p.images ?? []).map((im, i) => ({ workspaceId: ws, productId: DEMO.productId(p.id), mediaId: DEMO.samplePhotoId(im.id.replace(/^sample-photo-/, "")), position: i }))));
+  const photoRows = F.posts.flatMap((p) => (p.media ?? []).filter((m) => m.id.startsWith("sample-photo-")).map((m, i) => ({ workspaceId: ws, postId: DEMO.postId(p.id), mediaId: DEMO.samplePhotoId(m.id.replace(/^sample-photo-/, "")), position: i })));
+  if (photoRows.length) await tx.insert(t.postMedia).values(photoRows);
   const quality = F.posts.filter((p) => F.qualityChecks[p.id] || p.issues?.length || p.score !== null);
   if (quality.length) {
     await tx.insert(t.qualityRuns).values(
@@ -505,6 +516,11 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   return { workspaceId: ws, clientWorkspaceIds: DEMO.clientWorkspaceIds, ownerUserId: DEMO.userId(owner.id) };
 }
 
+/** (I1) The demo's sample photos: one per product, the detail and the tall one. */
+function samplePhotos(): { key: string; photo: F.SamplePhoto }[] {
+  return [...Object.entries(F.SAMPLE_PHOTOS).map(([key, photo]) => ({ key, photo })), { key: "detail", photo: F.SAMPLE_DETAIL_PHOTO }, { key: "tall", photo: F.SAMPLE_TALL_PHOTO }];
+}
+
 /** Where the sample Reel's files live in the store. */
 function demoSampleKeys(ws: string) {
   return { video: storageKeys.media(ws, DEMO.sampleVideoId, "mp4"), cover: storageKeys.media(ws, DEMO.sampleCoverId, "webp") };
@@ -517,6 +533,8 @@ export function demoFiles(): { key: string; body: Buffer; mime: string }[] {
   return [
     { key: k.video, body: Buffer.from(F.SAMPLE_REEL.base64, "base64"), mime: F.SAMPLE_REEL.mime },
     { key: k.cover, body: Buffer.from(F.SAMPLE_REEL.cover.base64, "base64"), mime: F.SAMPLE_REEL.cover.mime },
+    // (I1) the sample photos, stored as uploaded
+    ...samplePhotos().map((x) => ({ key: storageKeys.media(DEMO.workspaceId, DEMO.samplePhotoId(x.key), "jpg"), body: Buffer.from(x.photo.base64, "base64"), mime: "image/jpeg" })),
   ];
 }
 

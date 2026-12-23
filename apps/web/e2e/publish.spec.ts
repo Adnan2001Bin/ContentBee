@@ -112,7 +112,9 @@ test.describe("publishing queue", () => {
     await card.getByRole("button", { name: "Retry now" }).click();
     await expect(page.getByText(/^It failed again/)).toBeVisible();
     await expect(card.getByRole("list", { name: "Attempts" })).toContainText("Attempt 4");
-    await card.getByRole("button", { name: "Smaller image" }).click();
+    // (I1) the owner's photo goes as uploaded: no "Smaller image" copy; Retry sends it again
+    await expect(card.getByRole("button", { name: "Smaller image" })).toHaveCount(0);
+    await card.getByRole("button", { name: "Retry now" }).click();
     await expect(page.getByText("“Weekend sale reminder” is live on Instagram")).toBeVisible();
     await expect(card).toHaveCount(0);
     await page.getByRole("tab", { name: /Published/ }).click();

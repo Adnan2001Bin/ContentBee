@@ -1,4 +1,5 @@
 /* The workspace (api.md §2.2, core): read it, change it (autosave), posting mode per platform, pause and resume. */
+import { imageEngineOn } from "@contentbee/config";
 import { mediaRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -26,7 +27,8 @@ export async function view(s: ScopedTx, now: Date): Promise<Workspace> {
     const m = id ? files.find((f) => f.id === id) : undefined;
     return m ? toImageRef(m) : null;
   };
-  return toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) });
+  // (I1) the server's IMAGE_ENGINE_ENABLED, so the app shows the image engine's buttons only when it is on
+  return { ...toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) }), imageEngine: imageEngineOn() };
 }
 
 /** A logo the brand kit may use: a ready logo or image of this workspace. null clears it. */

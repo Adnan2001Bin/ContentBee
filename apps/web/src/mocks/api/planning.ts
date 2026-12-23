@@ -40,10 +40,17 @@ const enabledIds = () => registry.enabled().map((m) => m.id);
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaPost(p: IdeaSpec): ContentItem {
-  return { id: nextId("c"), ...ideaFields(p, getDb().workspace.languages.captions, enabledIds()) };
+  const post: ContentItem = { id: nextId("c"), ...ideaFields(p, getDb().workspace.languages.captions, enabledIds()) };
+  // (I1) the planner attaches the product's own photos (the best fit first), like the server; ContentBee never makes one
+  const photos = p.productId ? (getDb().products.find((x) => x.id === p.productId)?.images ?? []).filter((x) => x.kind !== "video") : [];
+  const facts = photos.filter((x) => x.width && x.height).map((x) => ({ id: x.id, width: x.width!, height: x.height!, bytes: x.bytes ?? 0, mime: x.mime ?? "image/jpeg" }));
+  const picked = pickPhotos(facts, post.format, post.platforms.map((id) => registry.manifest(id)));
+  if (picked.length) post.media = photos.filter((x) => picked.some((y) => y.id === x.id));
+  return post;
 }
 
 export { bestFreeHour };
+import { pickPhotos } from "@contentbee/shared/rules/own-photo";
 
 /** The next free best-time slot from tomorrow, so research ideas land in the coming days. */
 const nextSlot = (offset: number): WallTime => researchSlot(nowWall(), offset, bestGrid());

@@ -194,13 +194,14 @@ test.describe("post editor", () => {
     await expect(page.getByRole("textbox", { name: "Caption" })).toHaveValue(/\$54/);
   });
 
-  test("(A7.5 browser test) Re-render sits next to New image with its hint and re-renders the image", async ({ page }) => {
+  test("(I1) the image engine is off: no New image or Re-render; the post shows the owner's own photo", async ({ page }) => {
     await page.goto("/app/studio/c08");
     const media = page.getByRole("region", { name: /Media$/ });
-    await expect(media.getByRole("button", { name: "New image" })).toBeVisible();
-    await expect(media.getByText("Re-render uses your product's current name and price.")).toBeVisible();
-    await media.getByRole("button", { name: "Re-render" }).click();
-    await expect(page.getByText("Image re-rendered")).toBeVisible();
+    await expect(media.getByRole("img", { name: /\.jpg$/ })).toBeVisible();
+    await expect(media.getByText("Your photos · 2")).toBeVisible();
+    await expect(media.getByRole("button", { name: "New image" })).toHaveCount(0);
+    await expect(media.getByRole("button", { name: "Re-render" })).toHaveCount(0);
+    await expect(media.getByRole("button", { name: "Use the AI image" })).toHaveCount(0);
   });
 
   test("forced error state", async ({ page }) => {

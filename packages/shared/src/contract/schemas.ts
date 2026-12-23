@@ -85,6 +85,8 @@ export const WorkspaceSchema = z.object({
   modes: z.partialRecord(PlatformIdSchema, PublishModeSchema),
   pausedUntil: z.union([WallTimeSchema, z.literal("forever")]).nullable(),
   brand: BrandKitSchema,
+  /** (I1) the server's IMAGE_ENGINE_ENABLED (read only) */
+  imageEngine: z.boolean().optional(),
 });
 
 /** What `workspace.update` may change. `hours` is accepted (the page sends it) but the server derives it from openingHours. */
@@ -297,7 +299,7 @@ export const DeleteWorkspaceOutSchema = z.object({ deleted: z.string(), now: z.s
 
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned", "trends_stopped", "comment_new", "rhythm_drop"]),
+  kind: z.enum(["approval_waiting", "publishing", "token_expiring", "publish_failed", "published", "posts_planned", "trends_stopped", "comment_new", "rhythm_drop", "media_needed"]),
   text: z.string(),
   at: WallTimeSchema,
   read: z.boolean(),
@@ -574,6 +576,8 @@ export const ContentItemSchema = z.object({
   image: PostImageSchema.nullable().optional(),
   video: z.lazy(() => VideoOutputSchema).nullable().optional(),
   newVideo: z.lazy(() => VideoOutputSchema).nullable().optional(),
+  /** (I1) what the post still needs from the owner (a photo, more photos, the owner's video) */
+  mediaNeed: z.object({ kind: z.enum(["photo", "video", "photo_or_video"]), count: z.number().int(), have: z.number().int() }).nullable().optional(),
 });
 
 /** `status` is a comma list ("review,scheduled"). `from`/`to` are wall times; `to` is exclusive. */
@@ -590,6 +594,8 @@ export const PostFilterQuerySchema = z
 export const PostCountsSchema = z.object({ waiting: z.number().int(), failed: z.number().int(), publishing: z.number().int() });
 const Via = z.enum(["web", "telegram"]).default("web");
 export const ApproveInputSchema = z.object({ via: Via }).strict();
+/** (I1) Approve without media: the post becomes a text post on the platforms that take one; the rest are skipped. */
+export const ApproveWithoutMediaInputSchema = z.object({ via: Via }).strict();
 export const RejectInputSchema = z.object({ reason: z.string().max(500).default(""), via: Via }).strict();
 export const ApproveManyInputSchema = z.object({ ids: z.array(z.uuid()).min(1).max(200) }).strict();
 export const ApproveManyOutSchema = z.object({ approved: z.number().int(), skipped: z.array(z.string()) });
@@ -956,7 +962,7 @@ export type _SocialAccountOk = Assignable<SocialAccount, z.infer<typeof SocialAc
 export type _PublishJobOk = Assignable<PublishJob, z.infer<typeof PublishJobSchema>>;
 
 /* ---------- B9 Telegram ---------- */
-const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video", "missed_now", "missed_next", "missed_skip", "comment_approve", "comment_edit", "comment_skip"]);
+const TelegramActionSchema = z.enum(["approve", "edit", "reject", "new_image", "new_video", "change_time", "undo", "edit_again", "reconnect", "remind_later", "reason", "time", "retry", "open", "confirm", "cancel", "use_video", "keep_video", "missed_now", "missed_next", "missed_skip", "comment_approve", "comment_edit", "comment_skip", "approve_text"]);
 export const TelegramButtonSchema = z.object({ label: z.string(), action: TelegramActionSchema, value: z.string().optional() });
 export const TelegramMessageSchema = z.object({
   id: z.string(),

@@ -2,7 +2,13 @@
    daily token health check and the metric windows. Cross-workspace queries run as cb_system and return ids only; the
    work itself runs inside each workspace (cb_app). */
 import { rebuildIn } from "./analytics";
-import { accountsRepo, auditRepo, automationRepo, notificationsRepo, postsRepo, publishingRepo, schema, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, auditRepo, automationRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, schema, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { imageEngineOn } from "@contentbee/config";
+import { askText, MEDIA_ASK_ACTION, MEDIA_ASK_HOURS, MEDIA_ASK_IDEA_HOURS, postMediaNeed, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
+import { mergeNotify } from "@contentbee/shared/rules/notify";
+import { can } from "@contentbee/shared/rules/roles";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
+import type { Role } from "@contentbee/shared/types";
 import { and, eq, sql } from "drizzle-orm";
 import { markets } from "@contentbee/shared/markets/registry";
 import { BROWSER_REMIND_BEFORE_MS, isRemindCode, reminderText, type RemindCode } from "@contentbee/shared/rules/browser-route";
@@ -19,7 +25,7 @@ import { trendTick } from "./trends";
 import { approvedBy, flush, holdQueued, outbox, releaseOnHold, startPost, type StartResult } from "./publish";
 import type { MetricsRef } from "./queue";
 
-export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number; reminded?: number; trendJobs?: number };
+export type TickResult = { due: number; started: number; held: number; missed: number; waiting: number; requeued: number; reminded?: number; trendJobs?: number; asked?: number };
 
 /** Finds due posts and starts them (§3.1), then hands queued jobs to the queue again in case Redis lost them (§1.1). */
 export async function tick(e: Engine): Promise<TickResult> {
@@ -50,6 +56,8 @@ export async function tick(e: Engine): Promise<TickResult> {
   r.requeued = await requeue(e);
   // (R0) about 1 hour before a browser post: is a browser that can post it online? (told once per post and time)
   r.reminded = await browserReminders(e).catch((err: unknown) => (e.log.error({ err }, "tick: browser reminders failed"), 0));
+  // (I1) a planned post that needs the owner's photo or video asks for it in good time (once per post and time)
+  r.asked = await mediaAsks(e).catch((err: unknown) => (e.log.error({ err }, "tick: media asks failed"), 0));
   // (R1) trend reading: the next paced read per workspace (one at a time, spread over hours)
   const trends = await trendTick(e).catch((err: unknown) => (e.log.error({ err }, "tick: trend planner failed"), []));
   r.trendJobs = trends.filter((t) => t.jobId).length;
@@ -120,6 +128,67 @@ export async function browserReminders(e: Engine): Promise<number> {
     }
   }
   return sent;
+}
+
+async function askedFor(s: ScopedTx, postId: string, at: string): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: schema.auditEvents.id })
+    .from(schema.auditEvents)
+    .where(and(eq(schema.auditEvents.workspaceId, s.workspaceId), eq(schema.auditEvents.targetId, postId), eq(schema.auditEvents.action, MEDIA_ASK_ACTION), sql`${schema.auditEvents.detail}->>'at' = ${at}`))
+    .limit(1);
+  return !!row;
+}
+
+/** (I1, owner decision 2026-12-24) Ask for media in good time: a planned post due within MEDIA_ASK_HOURS (an idea post:
+ *  MEDIA_ASK_IDEA_HOURS) that needs the owner's photo, more photos or their video (shared/rules/own-photo.ts) gets ONE
+ *  ask: a notice in the app's bell for the people who approve (their "A post needs a photo or video from me" alert)
+ *  linking to the post, and the same on Telegram (`media_needed`: a link to add it, and "Approve as text post" when it
+ *  waits for approval and a platform takes text). Never twice for the same post and time (an audit row with the time;
+ *  the approval request on Telegram writes the same row when it carries the ask). Returns how many posts asked. */
+export async function mediaAsks(e: Engine): Promise<number> {
+  // the asks belong to own-images mode (the default); with IMAGE_ENGINE_ENABLED the A7/V1 behaviour stays as it was
+  if (imageEngineOn()) return 0;
+  const now = e.clock.now();
+  const soon = await withSystem(e.systemDb, (s) => systemRepo.mediaAskPosts(s, now, new Date(now.getTime() + MEDIA_ASK_HOURS * 3_600_000)));
+  const ideaUntil = now.getTime() + MEDIA_ASK_IDEA_HOURS * 3_600_000;
+  let asked = 0;
+  for (const d of soon) {
+    const out = outbox();
+    try {
+      const did = await withWorkspace(e.db, d.workspaceId, async (s) => {
+        const post = await postsRepo.get(s, d.postId);
+        if (!post?.scheduledAt || (post.status === "idea" && post.scheduledAt.getTime() > ideaUntil)) return false;
+        const media = ((await postsRepo.media(s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+        const platforms = post.versions.map((v) => v.platform as PlatformId).filter((id) => registry.has(id));
+        const need = postMediaNeed({ status: post.status, format: post.format as Format, platforms, media: media.map((m) => ({ kind: m.kind === "video" ? "video" : "image" })), video: post.hasVideo && media.some((m) => m.kind === "video") ? true : null }, imageEngineOn(), (id) => registry.manifest(id));
+        if (!need) return false;
+        const at = post.scheduledAt.toISOString();
+        if (await askedFor(s, post.id, at)) return false;
+        const w = await workspacesRepo.getCurrent(s);
+        if (!w) return false;
+        const region = regionOfStored(w, markets.regions());
+        const fmt = regionFmt(region, instantToWallTime(now, region.timezone));
+        const plan = textPostPlan(platforms, (id) => registry.manifest(id));
+        const textOk = need.kind !== "video" && plan.keep.length > 0;
+        const text = askText({ title: post.title, need, when: fmt.when(instantToWallTime(post.scheduledAt, region.timezone)), note: textOk ? textPostNote(plan, (id) => registry.manifest(id).name) : null });
+        for (const m of await membersRepo.list(s)) {
+          if (m.status !== "active" || !can(m.role as Role, "approve")) continue;
+          const prefs = await prefsRepo.get(s, m.id);
+          if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).media_needed?.inapp) continue;
+          await notificationsRepo.add(s, { kind: "media_needed", memberId: m.id, text, link: `/app/studio/${post.id}`, at: now });
+        }
+        await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${need.kind === "video" ? "a video" : need.count > 1 ? "photos" : "a photo"} for “${post.title}”`, at } });
+        out.events.push({ type: "notification.created" });
+        out.notices.push({ kind: "media_needed", postId: post.id });
+        return true;
+      });
+      await flush(e, d.workspaceId, out);
+      if (did) asked++;
+    } catch (err) {
+      e.log.error({ err, postId: d.postId }, "media ask failed for a post");
+    }
+  }
+  return asked;
 }
 
 /** Every queued job goes to the queue with its current id (a no-op while it is already waiting there). */

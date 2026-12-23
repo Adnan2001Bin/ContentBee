@@ -3,6 +3,7 @@
    "needs a person" flag, and Autopilot's decision on the real score. The same functions run on submit in the app, after
    a Telegram change, after the text engine writes, and when Autopilot hands a pre-written post on. Reads and writes go
    through withWorkspace; the AI call itself runs outside any transaction (a quick call, 20 s). */
+import { imageEngineOn } from "@contentbee/config";
 import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { aiRepo, automationRepo, campaignsRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -177,7 +178,7 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     giveaway: (r.giveaway as ContentItem["giveaway"]) ?? null,
     captions: { ...((r.versions[0]?.captions ?? {}) as Record<string, string>) },
     versions: Object.fromEntries(r.versions.filter((v) => v.ratio).map((v) => [v.platform, { captions: v.captions as Record<string, string>, hashtags: v.hashtags, ratio: v.ratio }])),
-    media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.durationMs != null ? { seconds: m.durationMs / 1000 } : {}), ...((m.info as { videoCodec?: string } | null)?.videoCodec ? { codec: (m.info as { videoCodec: string }).videoCodec } : {}) } : {}) })),
+    media: media.map((m) => ({ id: m.id, src: "", thumb: "", name: m.name ?? "", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.kind === "video" ? { kind: "video" as const, bytes: m.bytes, mime: m.mime, ...(m.durationMs != null ? { seconds: m.durationMs / 1000 } : {}), ...((m.info as { videoCodec?: string } | null)?.videoCodec ? { codec: (m.info as { videoCodec: string }).videoCodec } : {}) } : { bytes: m.bytes, mime: m.mime }) })),
     // (V1) the format: a Reel or video post is checked for the owner's video (each platform's rules), or waits for it
     format: r.format as ContentItem["format"],
     // (A7) the engine's image: its product-pixel check is the "unchanged" line
@@ -190,11 +191,19 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
     brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },
   } as unknown as Pick<Workspace, "region" | "brand">;
-  return gateFor(item, { manifest: (p) => registry.manifest(p), product: product ? asProduct(product) : null, workspace, campaign: campaign ? { name: campaign.name, goal: campaign.goal } : null });
+  // (I1) the image engine off (the default): the owner's photos as uploaded, checked per platform; none asks for one
+  return gateFor(item, { manifest: (p) => registry.manifest(p), product: product ? asProduct(product) : null, workspace, campaign: campaign ? { name: campaign.name, goal: campaign.goal } : null, ownImages: !imageEngineOn() });
 }
 
-/** The hard rules' failures (they refuse a person's submit), as one sentence, or null. */
-export const hardFailures = (rule: RuleGate) => rule.flatMap((g) => g.checks.filter((c) => c.status === "fail").map((c) => `${name(g.platform)}: ${c.label}`));
+/** The hard rules' failures (they refuse a person's submit), as one sentence, or null. (I1) A missing photo comes
+ *  first and is said plainly (it never refuses a submit: the approver adds it or approves a text post). */
+export const hardFailures = (rule: RuleGate) => {
+  const media = rule.some((g) => g.checks.some((c) => c.status === "fail" && c.fix === "media" && /added$/.test(c.label)));
+  const rest = rule.flatMap((g) => g.checks.filter((c) => c.status === "fail" && !(c.fix === "media" && /added$/.test(c.label))).map((c) => `${name(g.platform)}: ${c.label}`));
+  return media ? [NEEDS_MEDIA_REASON, ...rest] : rest;
+};
+/** (I1) The reason a post written ahead goes for approval without its photo. */
+export const NEEDS_MEDIA_REASON = "it needs your photo (add it, or approve it as a text post)";
 
 const plain = (c: QualityCheck): QualityCheck => ({ label: c.label, status: c.status, ...(c.note ? { note: c.note } : {}) });
 

@@ -87,6 +87,9 @@ export type LanguageFacts = {
    *  the light, the photo itself ("soft backdrop", "light surface", "blurred background"). A video's words never use
    *  them (the video puts the product on another scene), and a product description loses the sentence that has one. */
   photoWords?: string[];
+  /** (I1) Words that point at a post's picture or video ("swipe", "see the photo", "in this video", "pictured"): a post
+   *  approved without media goes out as a text post, and its caption loses the sentence that has one. */
+  mediaWords?: string[];
   /** (A8 re-test 3) The tip by a product's photo upload: what photos make the best posts (V1: no videos are made; a plain background, the
    *  product at eye level, good light, only the owner's product). Interface text, read with `photoTipsFor`. */
   photoTips?: { title: string; items: string[] };
@@ -195,6 +198,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["holiday", "holidays", "holiday season", "festive", "festivities", "gift", "gifts", "gifting", "occasion", "occasions", "celebration", "celebrations", "party season", "date night", "wedding", "weddings"],
     editLength: { shorter: ["shorter", "shorten", "trim", "cut it down", "fewer words", "less text", "more concise", "concise", "too long"], longer: ["longer", "lengthen", "expand", "more detail", "more details", "more words", "add more", "too short"] },
     photoWords: ["backdrop", "background", "on a surface", "on the surface", "light surface", "dark surface", "wet surface", "reflective surface", "white surface", "wooden surface", "marble surface", "tabletop", "table top", "plinth", "pedestal", "studio lighting", "studio light", "lit from", "blurred", "bokeh", "in the photo", "in this photo", "the photo", "the picture", "the image", "the shot", "photographed", "pictured", "beside a", "standing on", "sitting on", "placed on", "resting on", "lying on", "set against", "label", "sticker", "price tag", "watermark"],
+    mediaWords: ["swipe", "swipe left", "swipe through", "see the photo", "see the picture", "see the pic", "see the video", "in this video", "in the video", "watch the video", "watch till the end", "tap the photo", "tap to see", "pictured", "pictured here", "shown here", "as shown", "look at this", "check out the photo", "check out this photo", "check out the video", "this photo", "this picture", "this pic", "this shot", "this reel", "this video", "photo dump", "carousel"],
     photoTips: { title: "Photos that make the best posts", items: ["A plain background", "The product at eye level", "Good, even light", "Only your product: no other brands' names or logos"] },
     materialWords: { glossy: ["glossy", "polished", "lacquered", "shiny", "high-gloss"], matte: ["matte", "matt", "brushed", "satin"], transparent: ["glass", "crystal", "clear", "transparent", "acrylic"], metal: ["metal", "steel", "brass", "gold", "silver", "copper", "aluminium", "aluminum", "chrome", "titanium", "iron"], fabric: ["cotton", "linen", "wool", "silk", "knit", "fabric", "denim", "leather", "suede", "cashmere"], wood: ["wood", "wooden", "oak", "walnut", "bamboo", "teak"], organic: ["plant", "leaf", "flower", "natural", "handmade", "soy", "beeswax", "stone", "clay"], food: ["cake", "bread", "chocolate", "honey", "coffee", "tea", "jam", "cheese", "fruit", "baked", "sauce", "spice"], paper: ["paper", "book", "card", "notebook", "print", "poster"], plastic: ["plastic", "silicone", "rubber", "vinyl"], ceramic: ["ceramic", "porcelain", "stoneware", "pottery"] },
     headlineMax: 22,
@@ -263,6 +267,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["navidad", "fiestas", "festivo", "regalo", "regalos", "ocasión", "celebración", "boda"],
     editLength: { shorter: ["más corto", "más corta", "acorta", "acortar", "resume", "menos texto"], longer: ["más largo", "más larga", "alarga", "alargar", "amplía", "más detalles"] },
     photoWords: ["de fondo", "fondo borroso", "sobre un fondo", "telón", "sobre una superficie", "iluminación de estudio", "desenfocado", "en la foto", "la foto", "la imagen", "sobre una mesa", "etiqueta", "pegatina"],
+    mediaWords: ["desliza", "mira la foto", "mira el video", "mira el vídeo", "en este video", "en este vídeo", "en la foto", "esta foto", "esta imagen", "este video", "este vídeo"],
     photoTips: { title: "Fotos que dan las mejores publicaciones", items: ["Un fondo liso", "El producto a la altura de los ojos", "Buena luz, uniforme", "Solo tu producto: sin nombres ni logos de otras marcas"] },
     materialWords: { glossy: ["brillante", "pulido", "lacado"], matte: ["mate", "satinado"], transparent: ["vidrio", "cristal", "transparente"], metal: ["metal", "acero", "latón", "oro", "plata", "cobre", "aluminio"], fabric: ["algodón", "lino", "lana", "seda", "tela", "cuero", "piel"], wood: ["madera", "roble", "nogal", "bambú"], organic: ["planta", "flor", "natural", "artesanal", "piedra", "arcilla"], food: ["pastel", "pan", "chocolate", "miel", "café", "té", "mermelada", "queso", "fruta", "salsa"], paper: ["papel", "libro", "cuaderno", "lámina"], plastic: ["plástico", "silicona", "goma"], ceramic: ["cerámica", "porcelana", "gres"] },
     headlineMax: 22,
@@ -299,6 +304,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["fêtes", "festif", "festive", "cadeau", "cadeaux", "occasion", "célébration", "mariage"],
     editLength: { shorter: ["plus court", "plus courte", "raccourcis", "raccourcir", "abrège", "moins de texte"], longer: ["plus long", "plus longue", "allonge", "allonger", "développe", "plus de détails"] },
     photoWords: ["arrière-plan", "sur fond", "fond flou", "toile de fond", "sur une surface", "éclairage de studio", "flou", "sur la photo", "la photo", "l'image", "posé sur", "étiquette", "autocollant"],
+    mediaWords: ["faites défiler", "swipez", "regardez la photo", "regardez la vidéo", "dans cette vidéo", "sur cette photo", "cette photo", "cette image", "cette vidéo"],
     photoTips: { title: "Les photos qui donnent les meilleures publications", items: ["Un fond uni", "Le produit à hauteur des yeux", "Une bonne lumière, uniforme", "Seulement votre produit : pas de noms ni de logos d'autres marques"] },
     materialWords: { glossy: ["brillant", "poli", "laqué"], matte: ["mat", "satiné", "brossé"], transparent: ["verre", "cristal", "transparent"], metal: ["métal", "acier", "laiton", "or", "argent", "cuivre", "aluminium"], fabric: ["coton", "lin", "laine", "soie", "tissu", "cuir", "daim"], wood: ["bois", "chêne", "noyer", "bambou"], organic: ["plante", "fleur", "naturel", "artisanal", "pierre", "argile"], food: ["gâteau", "pain", "chocolat", "miel", "café", "thé", "confiture", "fromage", "fruit", "sauce"], paper: ["papier", "livre", "carnet", "affiche"], plastic: ["plastique", "silicone", "caoutchouc"], ceramic: ["céramique", "porcelaine", "grès"] },
     headlineMax: 21,
@@ -335,6 +341,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["feiertage", "festtage", "festlich", "geschenk", "geschenke", "anlass", "feier", "hochzeit"],
     editLength: { shorter: ["kürzer", "kürze", "kürzen", "knapper", "weniger text"], longer: ["länger", "verlängere", "verlängern", "ausführlicher", "mehr details"] },
     photoWords: ["hintergrund", "auf einer oberfläche", "unterlage", "studiobeleuchtung", "unscharf", "auf dem foto", "das foto", "das bild", "steht auf", "etikett", "aufkleber"],
+    mediaWords: ["wischen", "swipe", "schau dir das foto an", "schau dir das video an", "in diesem video", "auf diesem foto", "dieses foto", "dieses bild", "dieses video"],
     photoTips: { title: "Fotos für die besten Beiträge", items: ["Ein schlichter Hintergrund", "Das Produkt auf Augenhöhe", "Gutes, gleichmäßiges Licht", "Nur dein Produkt: keine Namen oder Logos anderer Marken"] },
     materialWords: { glossy: ["glänzend", "poliert", "lackiert"], matte: ["matt", "gebürstet", "satiniert"], transparent: ["glas", "kristall", "transparent"], metal: ["metall", "stahl", "messing", "gold", "silber", "kupfer", "aluminium"], fabric: ["baumwolle", "leinen", "wolle", "seide", "stoff", "leder", "wildleder"], wood: ["holz", "eiche", "nussbaum", "bambus"], organic: ["pflanze", "blume", "natürlich", "handgemacht", "stein", "ton"], food: ["kuchen", "brot", "schokolade", "honig", "kaffee", "tee", "marmelade", "käse", "obst", "soße"], paper: ["papier", "buch", "notizbuch", "poster"], plastic: ["kunststoff", "plastik", "silikon", "gummi"], ceramic: ["keramik", "porzellan", "steinzeug"] },
     headlineMax: 20,
@@ -371,6 +378,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["festas", "festivo", "presente", "presentes", "ocasião", "celebração", "casamento"],
     editLength: { shorter: ["mais curto", "mais curta", "encurta", "encurtar", "resume", "menos texto"], longer: ["mais longo", "mais longa", "alonga", "alongar", "amplia", "mais detalhes"] },
     photoWords: ["fundo desfocado", "sobre um fundo", "plano de fundo", "sobre uma superfície", "cenário", "iluminação de estúdio", "desfocado", "na foto", "a foto", "a imagem", "sobre uma mesa", "etiqueta", "adesivo"],
+    mediaWords: ["deslize", "arraste para o lado", "veja a foto", "veja o vídeo", "neste vídeo", "nesta foto", "esta foto", "esta imagem", "este vídeo"],
     photoTips: { title: "Fotos que dão as melhores publicações", items: ["Um fundo liso", "O produto à altura dos olhos", "Boa luz, uniforme", "Só o seu produto: sem nomes nem logótipos de outras marcas"] },
     headlineMax: 22,
   },
@@ -406,6 +414,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["feste", "festivo", "regalo", "regali", "occasione", "celebrazione", "matrimonio"],
     editLength: { shorter: ["più corto", "più corta", "accorcia", "accorciare", "riassumi", "meno testo"], longer: ["più lungo", "più lunga", "allunga", "allungare", "più dettagli"] },
     photoWords: ["sfondo", "su una superficie", "fondale", "illuminazione da studio", "sfocato", "nella foto", "la foto", "l'immagine", "appoggiato su", "etichetta", "adesivo"],
+    mediaWords: ["scorri", "guarda la foto", "guarda il video", "in questo video", "in questa foto", "questa foto", "questa immagine", "questo video"],
     photoTips: { title: "Le foto che rendono meglio nei post", items: ["Uno sfondo semplice", "Il prodotto all'altezza degli occhi", "Una buona luce, uniforme", "Solo il tuo prodotto: niente nomi o loghi di altri marchi"] },
     headlineMax: 22,
   },
@@ -441,6 +450,7 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     occasions: ["feestdagen", "feestelijk", "cadeau", "cadeaus", "gelegenheid", "feest", "bruiloft"],
     editLength: { shorter: ["korter", "inkorten", "beknopter", "minder tekst"], longer: ["langer", "uitbreiden", "meer details", "uitgebreider"] },
     photoWords: ["achtergrond", "op een oppervlak", "ondergrond", "studioverlichting", "wazig", "op de foto", "de foto", "de afbeelding", "staat op", "etiket", "sticker"],
+    mediaWords: ["swipe", "veeg", "bekijk de foto", "bekijk de video", "in deze video", "op deze foto", "deze foto", "deze afbeelding", "deze video"],
     photoTips: { title: "Foto's die de beste posts opleveren", items: ["Een effen achtergrond", "Het product op ooghoogte", "Goed, gelijkmatig licht", "Alleen je product: geen namen of logo's van andere merken"] },
     headlineMax: 20,
   },

@@ -2,6 +2,7 @@
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import type { ContentItem, QualityCheck } from "../types";
 import { sampleReelMedia } from "./sample-video";
+import { samplePhotoMedia } from "./sample-photos";
 
 /** 25 content items in every lifecycle state. */
 export const posts: ContentItem[] = [
@@ -531,6 +532,15 @@ export const posts: ContentItem[] = [
     metrics: null
   }
 ];
+
+// (I1, own images) ContentBee doesn't make images: the demo's photo posts carry the owner's own photos (the sample
+// photo of their product; a carousel adds the square detail photo; a post without a product uses the detail photo),
+// exactly as the planner attaches them. The "A post needs a photo" scenario takes them off one post.
+for (const p of posts) {
+  if (p.media?.length || !["image", "carousel", "story"].includes(p.format)) continue;
+  const main = samplePhotoMedia(p.productId ?? "detail");
+  p.media = p.format === "carousel" ? [main, samplePhotoMedia(p.productId ? "detail" : "tall")] : [main];
+}
 
 /** Quality-gate results for the posts that have been checked in detail. */
 export const qualityChecks: Record<string, QualityCheck[]> = {

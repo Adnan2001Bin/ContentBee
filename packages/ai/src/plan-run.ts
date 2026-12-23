@@ -8,6 +8,8 @@
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
 import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { applyPlaybook, type PlaybookCtx } from "@contentbee/shared/rules/playbook";
+import { imageEngineOn } from "@contentbee/config";
+import { pickPhotos } from "@contentbee/shared/rules/own-photo";
 import { ownVideoChecks } from "@contentbee/shared/rules/own-video";
 type PostRow = postsRepo.PostWithVersions;
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
@@ -133,8 +135,11 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   const mix = ((fresh?.mix as { pillar: string; percent: number }[] | undefined) ?? []).filter((m) => m && typeof m.pillar === "string");
   const pausedUntil = w.pausedForever ? null : w.pausedUntil && w.pausedUntil.getTime() > now.getTime() ? instantToWallTime(w.pausedUntil, tz) : null;
   const season = seasonOn(today, seasons);
+  // (I1) the image engine off: the plan knows the owner's own photos per product and the own videos not used yet
+  const media = imageEngineOn() ? null : await ownMedia(s, pick.map((p) => p.id));
   return {
     facts: {
+      ...(media ? { media } : {}),
       today,
       nowWall,
       uiLanguage: ui,
@@ -172,18 +177,35 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
 }
 
 /** Idea posts from planner specs (the one way planned posts are made: the API's planning and research use it too). */
+/** (I1) The owner's ready photos per product and own videos not on a post yet (the plan prefers what they have). */
+async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Record<string, number>; ownVideos: number }> {
+  const photos = await mediaRepo.productPhotos(s, productIds);
+  const videos = await mediaRepo.listReady(s, { kind: "video", limit: 20 });
+  const unused = await mediaRepo.unused(s, videos.map((v) => v.id));
+  return { photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind !== "video" && x.status === "ready").length])), ownVideos: unused.length };
+}
+
 export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguages: string[] }, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
   const enabled = registry.enabled().map((m) => m.id);
   const out: PostRow[] = [];
+  const own = !imageEngineOn();
+  const photosOf = new Map<string, mediaRepo.MediaRow[]>();
   for (const spec of specs) {
     const f = ideaFields(spec, at.captionLanguages, enabled);
-    out.push(
-      await postsRepo.create(
-        s,
-        { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: wallTimeToInstant(f.scheduledAt, at.tz), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}), ...(f.plan ? { plan: f.plan } : {}) },
-        f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
-      ),
+    const row = await postsRepo.create(
+      s,
+      { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: wallTimeToInstant(f.scheduledAt, at.tz), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}), ...(f.plan ? { plan: f.plan } : {}) },
+      f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
     );
+    // (I1) the image engine off: a photo post about a product gets the owner's own photos from the product library
+    // (the first that fits every platform; a carousel up to the platforms' maximum), exactly as uploaded. Without one
+    // the post asks the owner (shared/rules/own-photo.ts mediaNeedOf); nothing is ever generated.
+    if (own && f.productId && ["image", "carousel", "story"].includes(f.format)) {
+      if (!photosOf.has(f.productId)) photosOf.set(f.productId, ((await mediaRepo.productPhotos(s, [f.productId])).get(f.productId) ?? []).filter((m) => m.status === "ready" && m.kind !== "video" && !m.parentId && m.width && m.height));
+      const picks = pickPhotos((photosOf.get(f.productId) ?? []).map((m) => ({ id: m.id, width: m.width!, height: m.height!, bytes: m.bytes, mime: m.mime })), f.format, f.platforms.filter((p) => registry.has(p)).map((p) => registry.manifest(p)));
+      if (picks.length) await postsRepo.setMedia(s, row.id, picks.map((p) => p.id));
+    }
+    out.push(row);
   }
   return out;
 }

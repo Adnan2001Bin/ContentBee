@@ -54,7 +54,10 @@ export type Notice =
   /** (R4) An approved reply went out (`ok`) or didn't. */
   | { kind: "comment_reply"; commentId: string; ok: boolean }
   /** (R4) The posting rhythm dropped (once a week): the facts and a way out. */
-  | { kind: "rhythm_drop"; text: string };
+  | { kind: "rhythm_drop"; text: string }
+  /** (I1) A planned post needs the owner's photo or video before it can go out: an ask with a link to add it in the app
+   *  (and "Approve as text post" when it waits for approval and a platform takes text). Sent once per post and time. */
+  | { kind: "media_needed"; postId: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

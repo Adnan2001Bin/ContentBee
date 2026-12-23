@@ -4,7 +4,7 @@
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
-import { automationRepo, commentsRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { auditRepo, automationRepo, commentsRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { missedButtons, reminderText } from "@contentbee/shared/rules/browser-route";
 import { stopNoticeText, trendTexts } from "@contentbee/shared/rules/trends";
@@ -14,13 +14,16 @@ import { imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/im
 import type { Clock } from "@contentbee/config";
 import type { Notice, Notifier } from "@contentbee/engine";
 import { markets } from "@contentbee/shared/markets/registry";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { regionFmt, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { can } from "@contentbee/shared/rules/roles";
-import { approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote, videoReplyButtons } from "@contentbee/shared/rules/telegram";
+import { APPROVE_TEXT_BUTTON, approveButtonsFor, NEW_VIDEO_BUTTONS, videoNote, videoReplyButtons } from "@contentbee/shared/rules/telegram";
+import { askText, MEDIA_ASK_ACTION, needAction, needText, ownPhotosOf, photoWarnings, postMediaNeed, textPostNote, textPostPlan, type MediaNeed } from "@contentbee/shared/rules/own-photo";
+import { imageEngineOn } from "@contentbee/config";
 import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { languages } from "@contentbee/shared/markets/languages";
 import { plannedText } from "@contentbee/shared/rules/strategy";
@@ -199,7 +202,8 @@ export class Bot implements Notifier {
       if (f) return f;
     }
     let img = media.find((m) => m.kind !== "video" && m.status === "ready");
-    if (!img) {
+    // (I1) the engine's image only while the image engine is on
+    if (!img && imageEngineOn()) {
       // (A7) The engine's image: the render for the post's first platform version's ratio.
       const post = await postsRepo.get(s, postId);
       const render = post?.image ? renderFor(post.image as PostImage, post.versions[0]?.ratio || "4:5") : null;
@@ -227,12 +231,30 @@ export class Bot implements Notifier {
     const { photo, video, mediaId, tooBig } = await this.photoOf(p.s, postId);
     const big = tooBig ? `\n${TOO_BIG}` : "";
     // (A7.5 browser test) the engine's image sent: its photo tip, one line (never blocking)
-    const img = post.image as PostImage | null;
+    const img = imageEngineOn() ? (post.image as PostImage | null) : null;
     const tip = !video && img && mediaId && img.renders.some((r) => r.mediaId === mediaId) ? imageTip(img) : null;
     const tipLine = tip ? `\n💡 Tip for a better photo: ${tip}` : "";
     // (V1) a video post without the owner's video yet: it waits for the upload (never an empty video post)
     const waitLine = isVideoFormat(post.format) && !video && !tooBig ? `\n🎬 ${WAITING_FOR_VIDEO}` : "";
-    return this.say(p, chat, { kind: "preview", text: text + waitLine + tipLine + big, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || !!tooBig || post.hasVideo, videoMaker: this.d.videoMaker }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${waitLine}${tipLine}${big}`.trim(), ...(tooBig ? { link: { href: `/app/studio/${postId}`, label: "Watch the video" } } : {}), ...(video ? { video } : photo ? { photo } : {}) });
+    // (I1) a photo post without the owner's photo asks for it (or offers the text post); a photo that doesn't fit a
+    // platform says which and what it needs (never changed)
+    const ask = await this.mediaAsk(p.s, post);
+    const needLine = ask.need && ask.need.kind !== "video" ? `\n📷 ${needText(ask.need)}${ask.textOk ? ` ${ask.note}` : ""}` : "";
+    const warnLines = ask.warnings.map((w) => `\n⚠️ ${w}`).join("");
+    const extra = waitLine + needLine + warnLines + tipLine + big;
+    const link = ask.need && ask.need.kind !== "video" ? { href: `/app/studio/${postId}`, label: needAction(ask.need) } : tooBig ? { href: `/app/studio/${postId}`, label: "Watch the video" } : null;
+    return this.say(p, chat, { kind: "preview", text: text + extra, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || !!tooBig || post.hasVideo, videoMaker: this.d.videoMaker, imageEngine: imageEngineOn(), needsMedia: !!ask.need && ask.need.kind !== "video", textOk: ask.textOk }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${extra}`.trim(), ...(link ? { link } : {}), ...(video ? { video } : photo ? { photo } : {}) });
+  }
+
+  /** (I1) What the post needs from the owner (with the image engine off), whether approving it as a text post works
+   *  (and what that does), and its photos' warnings per platform (from the manifests). */
+  async mediaAsk(s: ScopedTx, post: postsRepo.PostWithVersions): Promise<{ need: MediaNeed | null; textOk: boolean; note: string; warnings: string[] }> {
+    const media = ((await postsRepo.media(s, [post.id])).get(post.id) ?? []).filter((m) => m.status === "ready");
+    const platforms = post.versions.map((v) => v.platform as PlatformId).filter((id) => registry.has(id));
+    const need = postMediaNeed({ status: post.status, format: post.format as Format, platforms, media: media.map((m) => ({ kind: m.kind === "video" ? "video" : "image" })), video: post.hasVideo && media.some((m) => m.kind === "video") ? true : null }, imageEngineOn(), (id) => registry.manifest(id));
+    const plan = textPostPlan(platforms, (id) => registry.manifest(id));
+    const warnings = imageEngineOn() ? [] : photoWarnings(platforms, post.format as Format, ownPhotosOf(media.map((m) => ({ kind: m.kind === "video" ? "video" : "image", ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), bytes: m.bytes, mime: m.mime }))), (id) => registry.manifest(id)).map((w) => w.text);
+    return { need, textOk: !!need && need.kind !== "video" && plan.keep.length > 0, note: textPostNote(plan, (id) => registry.manifest(id).name), warnings: [...new Set(warnings)] };
   }
 
   /* ---------- notices (Notifier) ---------- */
@@ -248,6 +270,20 @@ export class Bot implements Notifier {
           const o = await this.preview(p, c, n.postId);
           if (o) res.push(o);
         }
+        // (I1) the approval request carried the ask for the photo: the ask isn't sent again for this post and time
+        const ask = res.length && post.scheduledAt && !imageEngineOn() ? await this.mediaAsk(s, post) : null;
+        if (ask?.need) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "telegram", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${ask.need.kind === "video" ? "a video" : "a photo"} for “${post.title}” with the approval request`, at: post.scheduledAt!.toISOString() } });
+      }
+      if (n.kind === "media_needed") {
+        // (I1) the ask: what the post needs, when it goes out, a link to add it, and (waiting for approval) the text post
+        const post = await postsRepo.get(s, n.postId);
+        if (!post) return [];
+        const ask = await this.mediaAsk(s, post);
+        if (!ask.need) return [];
+        const when = post.scheduledAt ? p.fmt.when(instantToWallTime(post.scheduledAt, p.tz)) : null;
+        const text = `📷 ${askText({ title: post.title, need: ask.need, when, note: ask.textOk ? ask.note : null })}`;
+        const buttons: TelegramButton[] = ask.textOk && post.status === "review" ? [APPROVE_TEXT_BUTTON] : [];
+        for (const c of await this.chatsFor(s, "media_needed", "approve")) res.push(await this.say(p, c, { text, postId: post.id, ...(buttons.length ? { buttons } : {}), link: { href: `/app/studio/${post.id}`, label: needAction(ask.need) } }));
       }
       if (n.kind === "published") {
         const post = await postsRepo.get(s, n.postId);

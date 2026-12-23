@@ -1,5 +1,6 @@
 import type { Format, PlatformManifest, PlatformPost, ValidationIssue, ValidationResult } from "./types";
-import { durationText, placementName, videoRuleFor } from "../rules/own-video";
+import { durationText, placementName, shapeName, videoRuleFor } from "../rules/own-video";
+import { photoPlacement, shapeRange } from "../rules/own-photo";
 
 const ratioValue = (r: string): number => {
   const [a, b] = r.split(":").map(Number);
@@ -40,7 +41,7 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
     add("hashtags_advised", `${tags} hashtags; ${m.text.hashtagsAdvised} or fewer work best on ${m.name}.`, "warning");
 
   if (post.media.length === 0 && (post.format === "reel" || post.format === "video")) add("media_missing", "This video post has no video yet, so nothing was posted. Upload your video in the editor.");
-  else if (post.media.length === 0 && NEEDS_MEDIA.includes(post.format)) add("media_missing", "This format needs a photo or video.");
+  else if (post.media.length === 0 && NEEDS_MEDIA.includes(post.format)) add("media_missing", "This post has no photo yet, so nothing was posted. Add your photo in the editor, or approve it without one as a text post.");
   if (post.format === "text" && !m.text.textOnlyPosts) add("text_only", `${m.name} doesn't allow text-only posts.`);
 
   if (post.format === "carousel" && m.media.carousel) {
@@ -55,16 +56,22 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
       add("media_kind", `${m.name} doesn't take ${item.kind}s here.`);
       continue;
     }
-    if (item.sizeMB > rule.maxMB) add("media_size", `A file is ${item.sizeMB} MB; ${m.name} allows ${rule.maxMB} MB.`);
+    // (I1) a photo is posted exactly as uploaded: the messages say which platform and what it needs
+    const photo = item.kind === "image";
+    const place = photoPlacement(m, post.format);
+    if (item.sizeMB > rule.maxMB) add("media_size", photo ? `${place} can be up to ${rule.maxMB} MB; this one is ${item.sizeMB} MB.` : `A file is ${item.sizeMB} MB; ${m.name} allows ${rule.maxMB} MB.`);
     if (rule.ratios.length && !rule.ratios.includes(item.ratio)) {
       // Ratios inside the range of the listed ones are fine (e.g. anything from 4:5 to 1.91:1).
       const vals = rule.ratios.map(ratioValue).filter((v) => !Number.isNaN(v));
       const v = ratioValue(item.ratio);
+      const [w, h] = item.ratio.split(":").map(Number);
       if (Number.isNaN(v) || v < Math.min(...vals) - 0.01 || v > Math.max(...vals) + 0.01)
-        add("media_ratio", `Ratio ${item.ratio} doesn't fit ${m.name} (${rule.ratios.join(", ")}).`);
+        add("media_ratio", photo && w > 0 && h > 0 ? `${place} must be ${shapeRange(rule.ratios)}; this one is ${shapeName(w, h)}.` : `Ratio ${item.ratio} doesn't fit ${m.name} (${rule.ratios.join(", ")}).`);
     }
-    if (item.kind === "image" && m.media.image && !m.media.image.types.includes(item.type))
-      add("media_type", `${m.name} needs ${m.media.image.types.join(" or ").toUpperCase()} images.`);
+    if (photo && m.media.image && !m.media.image.types.includes(item.type))
+      add("media_type", `${place} must be ${m.media.image.types.map((t) => t.toUpperCase()).join(" or ")}; this one is ${(item.type || "unknown").toUpperCase()}.`);
+    const long = Math.max(item.width ?? 0, item.height ?? 0);
+    if (photo && m.media.image?.maxEdge && long > m.media.image.maxEdge) add("media_size", `${place} can be at most ${m.media.image.maxEdge} pixels on the long side; this one is ${long}.`);
     if (item.kind === "video") {
       const vr = videoRuleFor(m, post.format) ?? m.media.video;
       if (vr && item.durationSec != null && (item.durationSec < vr.minSec || item.durationSec > vr.maxSec))

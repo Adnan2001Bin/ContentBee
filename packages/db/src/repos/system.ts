@@ -164,6 +164,31 @@ export async function autopilotIdeas(s: SystemTx, now: Date, until: Date, limit 
 
 /** (R0) Approved or scheduled posts due in (from, to] in active, unpaused workspaces whose campaign isn't paused and
  *  that have no live publish job: the posts the before-post browser check looks at. Ids only. */
+/** (I1) Posts that will go out between `from` and `to` and may still need the owner's photo or video: not a text post,
+ *  not on their way out, in an active, unpaused workspace and campaign. The caller works out the need per post. */
+export function mediaAskPosts(s: SystemTx, from: Date, to: Date, limit = 500): Promise<DuePost[]> {
+  return s.tx
+    .select({ workspaceId: posts.workspaceId, postId: posts.id })
+    .from(posts)
+    .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
+    .leftJoin(campaigns, and(eq(campaigns.workspaceId, posts.workspaceId), eq(campaigns.id, posts.campaignId)))
+    .where(
+      and(
+        inArray(posts.status, ["idea", "draft", "review", "approved", "scheduled"]),
+        ne(posts.format, "text"),
+        gt(posts.scheduledAt, from),
+        lte(posts.scheduledAt, to),
+        isNull(posts.deletedAt),
+        eq(workspaces.status, "active"),
+        eq(workspaces.pausedForever, false),
+        or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, from)),
+        or(isNull(campaigns.id), eq(campaigns.paused, false)),
+      ),
+    )
+    .orderBy(asc(posts.scheduledAt), asc(posts.id))
+    .limit(limit);
+}
+
 export function soonPosts(s: SystemTx, from: Date, to: Date, limit = 500): Promise<DuePost[]> {
   return s.tx
     .select({ workspaceId: posts.workspaceId, postId: posts.id })

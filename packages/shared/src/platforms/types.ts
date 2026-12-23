@@ -34,7 +34,12 @@ export type PlatformManifest = {
   media: {
     /** (A7.5) `safe`: the shares of a TALL image (height/width ≥ 1.6, a story-like post) the app's own bars cover (top,
      *  bottom, each side); words, logos and the product stay inside. Shorter images have no overlay. */
-    image?: { ratios: string[]; maxMB: number; types: string[]; safe?: { top: number; bottom: number; side: number } };
+    /** (I1, own images) The owner's photo is posted exactly as uploaded, so these are checked, never fixed: `ratios`
+     *  (anything between the narrowest and the widest listed is taken), `maxMB`, `types` ("jpeg", "png", …);
+     *  `minWidth`: narrower photos are scaled up by the platform and may look blurry (a warning); `maxEdge`: the
+     *  platform refuses a photo whose long side is longer (missing = no limit; a platform that scales big photos down
+     *  itself sets none). */
+    image?: { ratios: string[]; maxMB: number; types: string[]; minWidth?: number; maxEdge?: number; safe?: { top: number; bottom: number; side: number } };
     carousel?: { min: number; max: number };
     /** (A8 fix) `safe`: the shares of a tall video the app's own buttons and captions cover (top, bottom, right edge;
      *  (A8 re-test 2) `rightFrom`: how far down, as a share of the height, the right-hand buttons begin);
@@ -103,6 +108,9 @@ export type MediaRef = {
   sizeMB: number;
   type: string;
   durationSec?: number;
+  /** (I1) The stored file's pixels, when known (a stand-in has none): the long-side limit is checked on them. */
+  width?: number;
+  height?: number;
   /** (B8) Server only: the stored file this ref is for. */
   mediaId?: string;
   /** (B8) Server only: a short-lived public link the platform can pull the file from (set by the engine in Prepare). */

@@ -124,7 +124,8 @@ async function loadChat(deps: ServiceDeps, workspaceId: string, who: Who, focusI
       facts: {
         uiLanguage: uiOf(),
         role: roleLabel(who.member.role as Role),
-        tools: toolsFor(who.member.role) as ChatTool[],
+        // (I1) "new image" only while the image engine is on
+        tools: toolsFor(who.member.role).filter((x) => x !== "new_image" || deps.imageEngine) as ChatTool[],
         now: `${p.fmt.when(p.nowWall)} (${p.nowWall.replace("T", " ")})`,
         today,
         nowWall: p.nowWall,
@@ -289,6 +290,8 @@ export async function runAction(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, 
       await beforeActing();
       return editPost(deps, bot, ctx, chat, a.postId, a.change, a.language);
     case "new_image": {
+      // (I1) never offered while the image engine is off; a stray one points to the owner's own photo
+      if (!deps.imageEngine) return say({ text: "ContentBee doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.", postId: a.postId, link: { href: `/app/studio/${a.postId}`, label: "Add a photo" } });
       // (A7) The image engine, through the same service as the app and the button; the preview carries the new image.
       await beforeActing();
       const made = await posts.newImageNow(deps, ctx, a.postId, "telegram");

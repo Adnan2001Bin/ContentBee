@@ -63,6 +63,9 @@ export type StrategyFacts = {
   farHolidays: string[];
   campaigns: { id: string; name: string; start: string; end: string; offer: string | null }[];
   offers: SetOffer[];
+  /** (I1) The image engine is off: ContentBee never makes images, so the plan knows the business's own media (photos
+   *  per product id, the own videos not used yet). Missing: the engine makes images (A7), nothing is said. */
+  media?: { photos: Record<string, number>; ownVideos: number };
   /** (A5 re-test) Set when the times come from the starting guess (no own best-time data yet): the sentence every
    *  planned post's reason gets ("The time is a common good time for clothing shops; we'll learn yours…"). */
   timeNote?: string | null;
@@ -115,6 +118,7 @@ function common(f: StrategyFacts, products: StrategyFacts["products"]): Strategy
     holidays: f.holidays.slice(0, 6).map((h, i) => ({ ref: `H${i + 1}`, name: h.name, when: f.fmtDate(h.date) })),
     campaigns: f.campaigns.slice(0, 4).map((c, i) => ({ ref: `C${i + 1}`, name: c.name, when: c.start > f.today ? `from ${f.fmtDate(c.start)} to ${f.fmtDate(c.end)}` : `until ${f.fmtDate(c.end)}`, offer: c.offer })),
     offers: f.offers.map((o) => o.text),
+    ...(f.media ? { media: { photos: products.slice(0, 16).map((p, i) => ({ ref: `P${i + 1}`, count: f.media!.photos[p.id] ?? 0 })), ownVideos: f.media.ownVideos } } : {}),
   };
 }
 

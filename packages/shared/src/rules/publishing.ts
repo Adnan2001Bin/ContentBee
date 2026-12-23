@@ -162,6 +162,7 @@ export function mediaRefOf(f: { mime: string; bytes: number; width: number | nul
     sizeMB: Math.round((f.bytes * scale * scale) / 10_000) / 100,
     type: sub === "jpg" ? "jpeg" : sub,
     ...(f.durationMs != null ? { durationSec: Math.round(f.durationMs / 1000) } : {}),
+    ...(!video && f.width && f.height && scale === 1 ? { width: f.width, height: f.height } : {}),
   };
 }
 

@@ -85,6 +85,22 @@ export type StrategyCommon = {
   holidays: { ref: string; name: string; when: string }[];
   campaigns: { ref: string; name: string; when: string; offer: string | null }[];
   offers: string[];
+  /** (I1) The business's own media (only with the image engine off; absent, the input is what it was before). */
+  media?: { photos: { ref: string; count: number }[]; ownVideos: number };
+};
+
+/** (I1) What the business has to show: ContentBee never makes images, so a photo post uses the owner's own photo and
+ *  a Reel their own video; a post without one asks the owner. Only when known, so older plans ask what they asked. */
+const mediaLines = (m: NonNullable<StrategyCommon["media"]>) => {
+  const withPhotos = m.photos.filter((p) => p.count > 0);
+  const without = m.photos.filter((p) => p.count === 0).map((p) => p.ref);
+  return [
+    "The business's own photos and videos (nothing is generated: a photo or carousel post uses the owner's own photos of its product, a reel or video their own video; a post without one asks the owner for it):",
+    withPhotos.length ? `- products with photos: ${withPhotos.map((p) => `${p.ref} (${p.count})`).join(", ")}` : "- no product has a photo yet",
+    without.length ? `- products without a photo: ${without.join(", ")}` : "",
+    `- own videos not used yet: ${m.ownVideos}`,
+    "Prefer photo and carousel posts for products with photos (a carousel only with 2 or more), and a reel or video only while an own video is left; a text post needs no media.",
+  ].filter(Boolean);
 };
 
 const commonLines = (p: StrategyCommon) => [
@@ -111,6 +127,7 @@ const commonLines = (p: StrategyCommon) => [
   ...(p.lessons?.length ? ["Lessons from the team's own edits and rejections (follow them; a post that follows one may put its id in basis):", ...p.lessons.map((l) => `- ${l.ref}: ${l.text}`)] : []),
   "Holidays in the coming weeks (the market's calendar):",
   ...(p.holidays.length ? p.holidays.map((h) => `- ${h.ref}: ${h.name} on ${h.when}`) : ["- none"]),
+  ...(p.media ? mediaLines(p.media) : []),
 ];
 
 export type WeekInput = StrategyCommon & {

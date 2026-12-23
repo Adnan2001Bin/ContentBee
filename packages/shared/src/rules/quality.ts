@@ -8,10 +8,13 @@ import { factChecks, pushyIn, type FactContext } from "./facts";
 import { imageGateCheck, type PostImage } from "./images";
 import { videoGateChecks, type VideoOutput } from "./video";
 import { isVideoFormat, NO_VIDEO_CHECK, ownVideoChecks, type OwnVideoFacts } from "./own-video";
+import { carouselMin, ownPhotoChecks, type OwnPhotoFacts } from "./own-photo";
 import type { Format } from "../platforms/types";
 import { captionHasWords, WORDLESS_FORMATS } from "../platforms/validate";
 
-export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size";
+/** `media` (I1): the post needs the owner's photo or video. It never blocks "Send for approval" (the approver adds the
+ *  photo or approves without one), but a post can't be approved, scheduled or published with it. */
+export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size" | "media";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -73,6 +76,12 @@ export type GateInput = {
   ownVideo?: OwnVideoFacts | null;
   /** (V1) The post's format: a Reel or video post without a video fails "Your video is uploaded". */
   format?: Format;
+  /** (I1, own images) The image engine is off: a photo post uses the owner's own photos as uploaded. Their checks per
+   *  platform (shape, file size, file type, width; from the manifest) replace the ratio line, and a photo post with
+   *  none fails "Your photo is added" (fix `media`). Missing: the engine's rules (A7). */
+  ownImages?: boolean;
+  /** (I1) The owner's photos on the post (videos left out), in order. */
+  photos?: OwnPhotoFacts[] | null;
   /** (A9) The AI reviewer's tone verdict for this version while its review is fresh (`aiToneFor`): one tone line,
    *  code deciding (`toneCheck`). */
   aiTone?: { status: CheckStatus; note: string } | null;
@@ -138,6 +147,8 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   if (videoLines) out.push(...videoLines.slice(1));
   else if (own) out.push(...own);
   else if (waiting) out.push(NO_VIDEO_CHECK);
+  // (I1) the owner's own photos: each platform's rules for each photo (never changed), or the ask for one
+  else if (i.ownImages) out.push(...ownPhotoLines(i));
   else if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
     out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
   else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
@@ -165,6 +176,31 @@ export function qualityChecks(i: GateInput): GateCheck[] {
         : n > adv * 2 ? { label: `Hashtags: ${n} (${adv} advised)`, status: "warn", note: "Too many can look like spam" }
           : { label: `Hashtags: ${n} (${adv} advised)`, status: "pass" },
   );
+  return out;
+}
+
+/** (I1) The photo lines of a post that uses the owner's own photos: nothing for a text post; "Your photo is added"
+ *  (fix `media`) when a photo post has none; else every photo's checks for this platform and, for a carousel, the count. */
+function ownPhotoLines(i: GateInput): GateCheck[] {
+  const format = i.format ?? "image";
+  if (format === "text") return [];
+  const photos = i.photos ?? [];
+  const name = i.manifest.name;
+  if (!photos.length) {
+    const what = format === "story" ? "Your photo or video is added" : format === "carousel" ? "Your photos are added" : "Your photo is added";
+    const why = i.manifest.text.textOnlyPosts && i.manifest.formats.includes("text") ? "Add your photo, or approve the post without one: it then goes to " + name + " as a text post." : `${name} needs a photo or video. Add your photo, or take ${name} off this post.`;
+    return [{ label: what, status: "fail", note: why, fix: "media" }];
+  }
+  const out: GateCheck[] = [];
+  // a photo a platform refuses never stops "Send for approval" (fix `media`): the approver sees the warning and replaces
+  // the photo or takes the platform off; it fails that platform's check before publishing
+  photos.forEach((p, n) => out.push(...ownPhotoChecks(i.manifest, format, p, { n: n + 1, of: photos.length }).map((c): GateCheck => (c.status === "fail" ? { ...c, fix: "media" } : c))));
+  if (format === "carousel") {
+    const min = Math.max(carouselMin([i.manifest]), i.manifest.media.carousel?.min ?? 2);
+    const max = i.manifest.media.carousel?.max ?? 10;
+    if (photos.length < min) out.push({ label: `Carousel has ${min} photos or more`, status: "fail", note: `A carousel on ${name} needs ${min}–${max} photos; this one has ${photos.length}. Add more photos, or post it as one photo.`, fix: "media" });
+    else if (photos.length > max) out.push({ label: `Carousel has ${max} photos or fewer`, status: "fail", note: `A carousel on ${name} takes up to ${max} photos; this one has ${photos.length}.` });
+  }
   return out;
 }
 

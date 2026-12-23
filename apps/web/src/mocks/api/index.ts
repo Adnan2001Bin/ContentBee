@@ -15,7 +15,7 @@ import { ApiError, authWrite, instant, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi, withStatus } from "./planning";
 import { studioPostApi, studioVideoApi } from "./studio";
-import { approvalsApi, automationExtraApi, telegramApi } from "./approvals";
+import { approvalsApi, automationExtraApi, needRefusal, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { addSignal, analyticsExtraApi } from "./analytics";
@@ -263,6 +263,9 @@ export const mockApi = {
         const p = findPost(id);
         if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
         if (p.issues?.length) throw new ApiError("Fix the problems the checks found before approving.", "invalid");
+        // (I1) a post that needs the owner's photo or video can't be approved without it (except as a text post)
+        const need = needRefusal(p);
+        if (need) throw new ApiError(need, "invalid");
         p.status = "scheduled";
         p.changesRequested = false;
         addAudit(me().name, via, `Approved “${p.title}”`);
@@ -449,7 +452,7 @@ const NEEDS: Record<string, Action> = {
   "products.create": "edit", "products.update": "edit", "products.remove": "edit", "products.restore": "edit",
   "media.upload": "edit", "media.remove": "edit",
   "campaigns.create": "edit", "campaigns.update": "edit", "campaigns.duplicate": "edit", "campaigns.fillSlots": "edit",
-  "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve",
+  "posts.approve": "approve", "posts.reject": "approve", "posts.approveMany": "approve", "posts.unapprove": "approve", "posts.approveWithoutMedia": "approve",
   "posts.reschedule": "edit", "posts.remove": "edit", "posts.restore": "edit", "posts.generateWeek": "edit", "posts.save": "edit", "posts.submit": "edit", "posts.create": "edit", "posts.rewrite": "edit", "posts.newImage": "edit", "posts.rerenderImage": "edit", "posts.generate": "edit", "posts.useOption": "edit",
   "publishing.publishNow": "publish", "publishing.start": "publish", "publishing.retry": "publish", "publishing.confirm": "publish",
   "research.run": "edit", "research.toggleIdea": "edit", "research.addTopIdeas": "edit",

@@ -78,6 +78,12 @@ const EnvSchema = z.object({
    *  local worker never spends AI money on every seeded workspace unless asked). Run again always works. */
   AI_RESEARCH_AUTORUN: z.enum(["on", "off"]).optional(),
 
+  /** (I1, owner decision 2026-12-24) The image engine (A7/A7.5: Photoroom background removal, built scenes and
+   *  designs, text on images, the `image.analyze` vision call, "New image" / "Re-render" and the image jobs) is switched
+   *  off: posts use the owner's own photos exactly as uploaded. Off by default; on, the engine comes back (kept for
+   *  later, never on for customers now). The CUTOUT_*, SCENE_*, AI_SCENE_* and PRODUCT_ANALYSIS settings below only
+   *  count when it is on. */
+  IMAGE_ENGINE_ENABLED: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
   /** (A7) Background removal: photoroom (CUTOUT_API_KEY; a `sandbox_` key is free and watermarked), fake (tests and
    *  dev, never production) or off (product photos are shown framed). Unset: photoroom when the key is set, else off. */
   CUTOUT_PROVIDER: z.enum(["photoroom", "fake", "off"]).optional(),
@@ -182,6 +188,9 @@ export type Config = {
   ai: AiConfig;
   /** (V1) VIDEO_MAKER_ENABLED: the video maker is on (default off: no video studio, routes, buttons or render jobs). */
   videoMaker: boolean;
+  /** (I1) IMAGE_ENGINE_ENABLED: the image engine is on (default off: no Photoroom, scenes, designs, text on images,
+   *  image analysis, "New image" or image jobs; posts use the owner's photos as uploaded). */
+  imageEngine: boolean;
   /** (X1) The browser route (the ContentBee extension). */
   browser: BrowserRouteConfig;
 };
@@ -208,7 +217,8 @@ export type AiConfig = {
   researchAutorun: boolean;
   /** (R3) TREND_CHECK_FAST: a trend-check window every 15 minutes (dev tests only). */
   trendCheckFast?: boolean;
-  /** (A7) The image engine's services (keys never logged). Missing: the library and no cut-out service. */
+  /** (A7) The image engine's services (keys never logged). (I1) Only with IMAGE_ENGINE_ENABLED; missing: no image
+   *  engine at all (no cut-outs, scenes, designs or image analysis). */
   images?: ImagesConfig;
   /** (A8) The video engine. Missing: no videos (the studio keeps the stand-in). (V1) Only with VIDEO_MAKER_ENABLED. */
   video?: VideoConfig;
@@ -311,6 +321,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     analysis: e.PRODUCT_ANALYSIS ?? (provider === "anthropic" || provider === "openai" ? "vision" : "code"),
   };
   const videoMaker = ["true", "on", "1"].includes(e.VIDEO_MAKER_ENABLED);
+  const imageEngine = ["true", "on", "1"].includes(e.IMAGE_ENGINE_ENABLED);
   const ai: AiConfig = {
     provider,
     ...(provider === "anthropic" ? { apiKey: e.ANTHROPIC_API_KEY } : provider === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}),
@@ -319,7 +330,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",
     trendCheckFast: ["true", "on", "1"].includes(e.TREND_CHECK_FAST),
-    images,
+    ...(imageEngine ? { images } : {}),
     ...(videoMaker ? { video: {
       renderer: e.VIDEO_RENDERER,
       concurrency: e.VIDEO_RENDER_CONCURRENCY,
@@ -355,6 +366,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
     videoMaker,
+    imageEngine,
     browser: {
       defaultRoute: e.PUBLISH_ROUTE_DEFAULT,
       enabled: ["true", "on", "1"].includes(e.BROWSER_ROUTE_ENABLED),

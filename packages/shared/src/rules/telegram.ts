@@ -28,8 +28,17 @@ export const NEW_VIDEO_BUTTONS: TelegramButton[] = [
 export const OWN_VIDEO_BUTTONS: TelegramButton[] = APPROVE_BUTTONS.filter((b) => b.action !== "new_image");
 /** The buttons under a post. A video post gets OWN_VIDEO_BUTTONS; only with the video maker switched on (off by
  *  default, VIDEO_MAKER_ENABLED) does it get "🎬 New video". */
-export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean; videoMaker?: boolean }): TelegramButton[] =>
-  o.format === "reel" || o.format === "video" || o.hasVideo ? (o.videoMaker ? APPROVE_VIDEO_BUTTONS : OWN_VIDEO_BUTTONS) : APPROVE_BUTTONS;
+/** (I1) The button that approves a post that needs a photo without one (it goes as a text post where allowed). */
+export const APPROVE_TEXT_BUTTON: TelegramButton = { label: "✅ Approve as text post", action: "approve_text" };
+/** (I1) `imageEngine: false` (IMAGE_ENGINE_ENABLED off, the default): no "🖼 New image". `needsMedia`: the post needs
+ *  the owner's photo or video, so plain Approve can't work: with `textOk` (a platform of the post takes text-only
+ *  posts) "✅ Approve as text post" takes its place, otherwise there is no approve button (the card links to the app). */
+export const approveButtonsFor = (o: { format?: string | null; hasVideo?: boolean; videoMaker?: boolean; imageEngine?: boolean; needsMedia?: boolean; textOk?: boolean }): TelegramButton[] => {
+  const base = o.format === "reel" || o.format === "video" || o.hasVideo ? (o.videoMaker ? APPROVE_VIDEO_BUTTONS : OWN_VIDEO_BUTTONS) : APPROVE_BUTTONS;
+  const noImage = o.imageEngine === false ? base.filter((b) => b.action !== "new_image") : base;
+  if (!o.needsMedia) return noImage;
+  return noImage.flatMap((b) => (b.action !== "approve" ? [b] : o.textOk ? [APPROVE_TEXT_BUTTON] : []));
+};
 
 /** (A8 re-test 3) Under the bot's replies about a new video ("making it", used, kept, couldn't be made): tapping
  *  🎬 New video used up the preview's buttons, so while the post still waits for approval its reply carries

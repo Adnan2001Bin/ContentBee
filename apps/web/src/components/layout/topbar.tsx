@@ -1,7 +1,7 @@
 "use client";
 import {
   Bell, Check, ChevronDown, CircleCheck, CircleX, Clock, Globe, MapPin, Menu, Moon, Pause, Play, Plus, Search, Send, Settings2, Sparkles, Sun,
-  TriangleExclamationPoint, Workflow, MessageCircle, TrendingDown,
+  TriangleExclamationPoint, Workflow, MessageCircle, TrendingDown, ImagePlus,
 } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
@@ -160,6 +160,8 @@ const N_META: Record<Notification["kind"], { icon: React.ReactNode; tone: string
   trends_stopped: { icon: <TriangleExclamationPoint />, tone: "bg-warn-tint text-warn-ink" },
   comment_new: { icon: <MessageCircle />, tone: "bg-brand-tint-2 text-brand-text" },
   rhythm_drop: { icon: <TrendingDown />, tone: "bg-warn-tint text-warn-ink" },
+  // (I1) a post needs the owner's photo or video
+  media_needed: { icon: <ImagePlus />, tone: "bg-warn-tint text-warn-ink" },
 };
 
 function NotificationsButton() {

@@ -2,7 +2,8 @@
    queue (jobs, publish now, retry). The engine does the work; this maps it to the routes, writes the audit and sends
    the live events and queue hand-offs once the transaction has committed. */
 import { accountsRepo, analyticsRepo, auditRepo, learningRepo, publishingRepo, postsRepo, schema, withWorkspace } from "@contentbee/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notInArray } from "drizzle-orm";
+import { MEDIA_ASK_ACTION } from "@contentbee/shared/rules/own-photo";
 import { avoidHours } from "@contentbee/shared/rules/learning";
 import { browserTexts, fill } from "@contentbee/shared/rules/browser-texts";
 import { nextGoodTime, nextStatus } from "@contentbee/shared/rules/posts";
@@ -23,6 +24,7 @@ import {
   startPost,
   toPublishJob,
   toSocialAccount,
+  REMINDER_ACTION,
   type Engine,
   type Outbox,
 } from "@contentbee/engine";
@@ -174,12 +176,13 @@ export function retry(d: ServiceDeps, ctx: WorkspaceCtx, jobId: string, smallerI
 export type MissedChoice = "post_now" | "next_time" | "skip";
 const MISSED_ACTION = "post.missed_choice";
 
-/** The newest audit row about a post (the repeat check of a missed choice). */
+/** The newest audit row about a post (the repeat check of a missed choice). (I1) A message about the post (the ask for
+ *  its photo, the reminder to open the browser) is not a change to it, so it doesn't count. */
 async function lastAudit(s: Parameters<Parameters<typeof withWorkspace>[2]>[0], postId: string) {
   const [row] = await s.tx
     .select({ action: schema.auditEvents.action, detail: schema.auditEvents.detail })
     .from(schema.auditEvents)
-    .where(and(eq(schema.auditEvents.workspaceId, s.workspaceId), eq(schema.auditEvents.targetId, postId)))
+    .where(and(eq(schema.auditEvents.workspaceId, s.workspaceId), eq(schema.auditEvents.targetId, postId), notInArray(schema.auditEvents.action, [MEDIA_ASK_ACTION, REMINDER_ACTION])))
     .orderBy(desc(schema.auditEvents.at), desc(schema.auditEvents.id))
     .limit(1);
   return row ?? null;

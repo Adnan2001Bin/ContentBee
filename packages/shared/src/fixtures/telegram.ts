@@ -42,10 +42,6 @@ export const telegram: TelegramMessage[] = [
         action: "reject"
       },
       {
-        label: "🖼 New image",
-        action: "new_image"
-      },
-      {
         label: "🕒 Change time",
         action: "change_time"
       }

@@ -5,10 +5,12 @@ import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
-import { AFTER_CHANGE_BUTTONS, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
+import { AFTER_CHANGE_BUTTONS, APPROVE_TEXT_BUTTON, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
 import { registry } from "@contentbee/shared/platforms/registry";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { askText, MEDIA_ASK_HOURS, needAction, needText, ownPhotosOf, photoWarnings, postMediaNeed, textPostCaption, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
 import { publishPostNow } from "../publishing";
-import { addAudit, getDb, nextId, nowWall, me } from "../state";
+import { addAudit, addNotification, getDb, nextId, nowWall, me } from "../state";
 import * as F from "@contentbee/shared/fixtures";
 import type { ContentItem, TelegramButton, TelegramMessage, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
@@ -22,10 +24,50 @@ const findPost = (id: string): ContentItem => {
 };
 const names = (p: ContentItem) => p.platforms.map((x) => registry.manifest(x).name).join(" and ");
 
+/** (I1) What the demo's post still needs from the owner: the demo runs with the image engine off, like production. */
+export const mockNeed = (p: ContentItem) => postMediaNeed(p, false, (id) => registry.manifest(id));
+const plainNames = (id: PlatformId) => registry.manifest(id).name;
+
+/** (I1) A post that needs a photo can't be approved as it is: what to add, or approve it as a text post. */
+export function needRefusal(p: ContentItem): string | null {
+  const need = mockNeed(p);
+  // a video post may be approved before its video arrives: it waits for it (V1)
+  if (!need || need.kind === "video") return null;
+  const plan = textPostPlan(p.platforms, (id) => registry.manifest(id));
+  return !plan.keep.length ? `${needText(need)} Add it first.` : `${needText(need)} Add it, or use “Approve as text post”: ${textPostNote(plan, plainNames)}`;
+}
+
 function approveOne(p: ContentItem, via: "web" | "telegram") {
   if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
   if (p.issues?.length || p.changesRequested) throw new ApiError("Fix the problems first, then approve.", "invalid");
+  const need = needRefusal(p);
+  if (need) throw new ApiError(need, "invalid");
   p.status = "scheduled";
+  addAudit(me().name, via, `Approved “${p.title}”`);
+}
+
+/** (I1) "Approve as text post": the same rules as the real API (shared/rules/own-photo.ts): a text post with its caption
+ *  made for text, only on the platforms that take one; the others are taken off and the audit says so. */
+function approveAsText(p: ContentItem, via: "web" | "telegram") {
+  if (p.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
+  const need = mockNeed(p);
+  if (!need) throw new ApiError("This post has its photo or video. Approve it as it is.", "invalid");
+  if (need.kind === "video") throw new ApiError(`${needText(need)} A video post can't go out as text.`, "invalid");
+  const plan = textPostPlan(p.platforms, (id) => registry.manifest(id));
+  const note = textPostNote(plan, plainNames);
+  if (!plan.keep.length) throw new ApiError(note, "conflict");
+  const text = (t: string) => (t.trim() ? textPostCaption(t) : t);
+  p.versions = Object.fromEntries(plan.keep.map((id) => {
+    const v = p.versions?.[id] ?? { captions: { ...p.captions }, hashtags: [], ratio: "" };
+    return [id, { ...v, ratio: "", captions: Object.fromEntries(Object.entries(v.captions).map(([l, t]) => [l, text(t ?? "")])) }];
+  }));
+  p.platforms = plan.keep;
+  p.captions = { ...p.versions[plan.keep[0]]!.captions };
+  p.format = "text";
+  p.media = undefined;
+  p.status = "scheduled";
+  p.changesRequested = false;
+  addAudit(me().name, via, `Approved “${p.title}” without a photo: ${note}`);
   addAudit(me().name, via, `Approved “${p.title}”`);
 }
 
@@ -40,6 +82,13 @@ export const approvalsApi = {
         try { approveOne(p, "web"); approved++; } catch { skipped.push(p.title); }
       }
       return { approved, skipped };
+    }),
+  /** (I1) Approve a post that needs a photo without one: a text post on the platforms that take one (the rest skipped). */
+  approveWithoutMedia: (id: string, via: "web" | "telegram" = "web") =>
+    write(() => {
+      const p = findPost(id);
+      approveAsText(p, via);
+      return p;
     }),
   /** Undo an approval: back to review, as long as it hasn't started publishing. */
   unapprove: (id: string) =>
@@ -65,7 +114,7 @@ const markDone = (m: TelegramMessage, tone: "ok" | "no" | "info", text: string) 
 
 /** Preview messages show the post's state: approved or sent back in the app shows here too. */
 function withState(m: TelegramMessage): TelegramMessage {
-  if (m.done || !m.postId || !m.buttons?.some((b) => b.action === "approve")) return m;
+  if (m.done || !m.postId || !m.buttons?.some((b) => b.action === "approve" || b.action === "approve_text")) return m;
   const p = getDb().posts.find((x) => x.id === m.postId);
   if (!p) return m;
   if (["scheduled", "approved", "publishing", "published"].includes(p.status)) return { ...m, done: { tone: "ok", text: "✅ Approved", at: m.at } };
@@ -75,7 +124,13 @@ function withState(m: TelegramMessage): TelegramMessage {
 
 function preview(p: ContentItem, text?: string, imageSeed?: number) {
   getDb().telegramActive = p.id;
-  return say({ kind: "preview", postId: p.id, text: text ?? `New post for ${names(p)} · ${fmt().when(p.scheduledAt)} · Quality ${p.score ?? "–"}/100`, buttons: approveButtonsFor({ format: p.format, hasVideo: p.media?.some((x) => x.kind === "video") }), imageSeed });
+  // (I1) the image engine is off: no New image; a post that needs a photo says so and offers the text post
+  const need = mockNeed(p);
+  const plan = textPostPlan(p.platforms, (id) => registry.manifest(id));
+  const textOk = !!need && need.kind !== "video" && plan.keep.length > 0;
+  const warnings = photoWarnings(p.platforms, p.format, ownPhotosOf(p.media), (id) => registry.manifest(id)).map((w) => `\n⚠️ ${w.text}`).join("");
+  const needLine = need && need.kind !== "video" ? `\n📷 ${needText(need)}${textOk ? ` ${textPostNote(plan, plainNames)}` : ""}` : "";
+  return say({ kind: "preview", postId: p.id, text: (text ?? `New post for ${names(p)} · ${fmt().when(p.scheduledAt)} · Quality ${p.score ?? "–"}/100`) + needLine + warnings, buttons: approveButtonsFor({ format: p.format, hasVideo: p.media?.some((x) => x.kind === "video"), imageEngine: false, needsMedia: !!need && need.kind !== "video", textOk }), imageSeed, ...(need && need.kind !== "video" ? { link: { href: `/app/studio/${p.id}`, label: needAction(need) } } : {}) });
 }
 
 function setCaption(p: ContentItem, text: string, lang = getDb().workspace.languages.default) {
@@ -126,6 +181,13 @@ export const telegramApi = {
           say({ kind: "bot", text: `👍 Done. “${p!.title}” will publish ${inSentence(fmt().when(p!.scheduledAt))} on ${names(p!)}.` });
           break;
         }
+        case "approve_text": {
+          // (I1) approved without the photo: a text post where the platforms take one
+          approveAsText(p!, "telegram");
+          db.telegram.filter((x) => x.postId === p!.id && !x.done && x.buttons?.some((y) => y.action === "approve" || y.action === "approve_text")).forEach((x) => markDone(x, "ok", "✅ Approved as a text post"));
+          say({ kind: "bot", text: `✅ Approved “${p!.title}” as a text post. It goes out ${inSentence(fmt().when(p!.scheduledAt))} on ${names(p!)} only.` });
+          break;
+        }
         case "reject":
           markDone(m, "info", "❌ Rejecting… tell me why");
           say({ kind: "bot", postId: p!.id, text: "What was wrong? Your answer teaches the AI for next time.", buttons: REASON_BUTTONS });
@@ -146,10 +208,9 @@ export const telegramApi = {
           say({ kind: "bot", text: `Tell me what to change in “${p!.title}”. For example “make it shorter” or “add the price”.` });
           break;
         case "new_image": {
-          markDone(m, "info", "🖼 Making a new image…");
-          p!.imageSeed = ((p!.imageSeed ?? 0) + 1) % 5;
-          addAudit("ContentBee AI", "ai", `Made a new image for “${p!.title}” (same product)`);
-          preview(p!, `New image · same product, new background · Quality ${p!.score ?? "–"}/100`, p!.imageSeed);
+          // (I1) the image engine is off: an old message's button points to the owner's own photo
+          markDone(m, "info", "📷 Add your photo in the app");
+          say({ kind: "bot", text: "ContentBee doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.", link: { href: `/app/studio/${p!.id}`, label: "Add a photo" } });
           break;
         }
         case "new_video":
@@ -296,3 +357,51 @@ export const automationExtraApi = {
       return getDb().automation;
     }),
 };
+
+/* ---------- (I1) asking the owner for a photo ---------- */
+
+/** The demo's ask: a post waiting for approval loses its photo (the owner deleted it, or the plan had none), and
+ *  ContentBee asks for it the way the server does (shared/rules/own-photo.ts askText): the bell, and Telegram with a
+ *  link to the app ("Add a photo") and "✅ Approve as text post" where a platform of the post takes one. */
+export function demoMediaAsk(): { ok: boolean; message: string } {
+  const db = getDb();
+  const photoPost = (p: ContentItem) => ["image", "carousel", "story"].includes(p.format) && !p.issues?.length && !p.changesRequested && !!p.media?.length;
+  const textOk = (p: ContentItem) => textPostPlan(p.platforms, (id) => registry.manifest(id)).keep.length > 0;
+  const rank = (p: ContentItem) => (textOk(p) ? 0 : 2) + (p.format === "image" ? 0 : 1);
+  // a post waiting for approval; else the next approved one (its photo gone, the approval no longer holds)
+  const waiting = db.posts.filter((p) => p.status === "review" && photoPost(p)).sort((a, b) => rank(a) - rank(b))[0];
+  const next = db.posts.filter((p) => ["scheduled", "approved"].includes(p.status) && p.scheduledAt > nowWall() && photoPost(p)).sort((a, b) => rank(a) - rank(b) || a.scheduledAt.localeCompare(b.scheduledAt))[0];
+  const p = waiting && (rank(waiting) === 0 || !next || rank(next) > 0) ? waiting : next;
+  if (!p) return { ok: false, message: "No upcoming post has a photo to take away." };
+  p.media = undefined;
+  if (p.status !== "review") {
+    p.status = "review";
+    addAudit("ContentBee AI", "ai", `“${p.title}” has no photo any more: it waits for approval again`);
+  }
+  return askFor(p) ?? { ok: false, message: "That post doesn't need a photo." };
+}
+
+/** Asks once for a post that needs a photo or video (the same words in the bell and on Telegram). */
+export function askFor(p: ContentItem): { ok: boolean; message: string } | null {
+  const need = mockNeed(p);
+  if (!need) return null;
+  const plan = textPostPlan(p.platforms, (id) => registry.manifest(id));
+  const ok = need.kind !== "video" && plan.keep.length > 0;
+  const text = askText({ title: p.title, need, when: inSentence(fmt().when(p.scheduledAt)), note: ok ? textPostNote(plan, plainNames) : null });
+  addNotification("media_needed", text);
+  addAudit("ContentBee AI", "ai", `Asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}” (${MEDIA_ASK_HOURS} hours ahead)`);
+  if (me().telegramLinked) say({ kind: "bot", postId: p.id, text: `📷 ${text}`, buttons: ok && p.status === "review" ? [APPROVE_TEXT_BUTTON] : [], link: { href: `/app/studio/${p.id}`, label: needAction(need) } });
+  return { ok: true, message: `ContentBee asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}”.` };
+}
+
+/** The demo's wrong-shape photo: a post's photo becomes a tall 9:16 one, so each platform's photo rule warns. */
+export function demoTallPhoto(): { ok: boolean; message: string } {
+  const db = getDb();
+  const tall = F.samplePhotoMedia("tall");
+  const warn = (p: ContentItem) => photoWarnings(p.platforms, p.format, ownPhotosOf([tall]), (id) => registry.manifest(id));
+  const p = db.posts.find((x) => ["review", "draft", "scheduled", "approved"].includes(x.status) && x.format === "image" && warn(x).length > 0);
+  if (!p) return { ok: false, message: "No photo post to change." };
+  p.media = [tall];
+  addAudit(me().name, "web", `Changed the photo of “${p.title}”`);
+  return { ok: true, message: warn(p)[0].text };
+}

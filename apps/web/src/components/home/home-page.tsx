@@ -2,7 +2,7 @@
 /* Home dashboard (pages.md #5, wireframe 05): Needs you, Publishing now + Next up, This week, Last 30 days. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarPlus, Check, ChevronRight, CloudOff, PenLine, Play, Pause, RotateCw, Sparkles, Wrench,
+  ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarPlus, Check, ChevronRight, CloudOff, ImagePlus, PenLine, Play, Pause, RotateCw, Sparkles, Wrench,
 } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -21,7 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useAccounts, useClock, useJobs, useMembers, usePause, usePosts, useProducts, useResume, useWorkspace } from "@/lib/api/hooks";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
-import { postArt } from "@/lib/product-art";
+import { studioArt } from "@/components/studio/post-editor";
+import { needOf } from "@/lib/own-photo";
+import { needAction, needText } from "@contentbee/shared/rules/own-photo";
 import { greeting, pauseOptions, pauseUntil, regionFmt, weekDates, type PauseKind, type RegionFmt } from "@contentbee/shared/rules/region";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL } from "@contentbee/shared/platforms/types";
@@ -82,7 +84,7 @@ export function HomePage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-12" aria-busy={loading || undefined}>
           <Tile i={0} className="lg:col-span-7">
-            <NeedsYou loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} lang={ws.data?.languages.default} />
+            <NeedsYou loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} lang={ws.data?.languages.default} ws={ws.data} />
           </Tile>
           <Tile i={1} className="lg:col-span-5">
             <PublishingNow loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} />
@@ -187,7 +189,7 @@ function PauseControl({ ws, fmt }: { ws: Workspace; fmt: RegionFmt }) {
 }
 
 /* ---------- needs you ---------- */
-function NeedsYou({ loading, posts, products, fmt, lang }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null; lang?: string }) {
+function NeedsYou({ loading, posts, products, fmt, lang, ws }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null; lang?: string; ws?: Workspace }) {
   const qc = useQueryClient();
   const [gone, setGone] = useState<string[]>([]);
   const list = posts.filter((p) => p.status === "review");
@@ -220,6 +222,9 @@ function NeedsYou({ loading, posts, products, fmt, lang }: { loading: boolean; p
           {list.map((p) => {
             const out = gone.includes(p.id);
             const issues = p.issues?.length ?? 0;
+            // (I1) a post that waits for the owner's photo or video: add it (or approve it as text in Approvals)
+            const anyNeed = needOf(p, ws);
+            const need = anyNeed && anyNeed.kind !== "video" ? anyNeed : null;
             return (
               <li
                 key={p.id}
@@ -231,7 +236,7 @@ function NeedsYou({ loading, posts, products, fmt, lang }: { loading: boolean; p
               >
                 <Link href={`/app/studio/${p.id}`} className="block h-[150px] shrink-0 overflow-hidden rounded-[12px] md:size-[76px]" tabIndex={-1} aria-hidden>
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                  <img src={postArt(p, products)} alt="" className="size-full object-cover" />
+                  <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-full object-cover" />
                 </Link>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -240,13 +245,15 @@ function NeedsYou({ loading, posts, products, fmt, lang }: { loading: boolean; p
                   </div>
                   <div className="type-card-title mt-1 truncate">{p.title}</div>
                   <p className="line-clamp-2 text-sm text-muted-foreground">
-                    {issues ? <span className="text-danger-ink">{issues} {issues === 1 ? "problem" : "problems"} found: {p.issues!.join(", ").toLowerCase()}.</span> : (lang && p.captions[lang]) || Object.values(p.captions)[0]}
+                    {need ? <span className="text-warn-ink">{needText(need)}</span> : issues ? <span className="text-danger-ink">{issues} {issues === 1 ? "problem" : "problems"} found: {p.issues!.join(", ").toLowerCase()}.</span> : (lang && p.captions[lang]) || Object.values(p.captions)[0]}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 md:flex-col md:items-end">
                   {p.score != null && <ScoreRing score={p.score} size="sm" />}
                   <div className="flex flex-1 justify-end gap-1.5">
-                    {issues ? (
+                    {need ? (
+                      <Button asChild size="sm" variant="ok"><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></Button>
+                    ) : issues ? (
                       <Button asChild size="sm" variant="ghost"><Link href={`/app/studio/${p.id}`}><Wrench aria-hidden />Fix</Link></Button>
                     ) : (
                       <Button size="sm" variant="ok" onClick={() => approve.mutate(p.id)} loading={approve.isPending && approve.variables === p.id} aria-label={`Approve “${p.title}”`}>
@@ -294,7 +301,7 @@ function PublishingNow({ loading, posts, products, fmt }: { loading: boolean; po
         <>
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-            <img src={postArt(live, products)} alt="" className="size-11 rounded-[10px] object-cover" />
+            <img src={studioArt(live, products, 0, undefined, true)} alt="" className="size-11 rounded-[10px] object-cover" />
             <div className="min-w-0 flex-1">
               <div className="type-card-title truncate">{live.title}</div>
               <div className="flex items-center gap-1.5 text-sm text-muted-foreground"><PlatformStack ids={live.platforms} />{FORMAT_LABEL[live.format]} · {names.join(" + ")}</div>
@@ -318,7 +325,7 @@ function PublishingNow({ loading, posts, products, fmt }: { loading: boolean; po
             <li key={p.id}>
               <Link href={`/app/studio/${p.id}`} className="flex items-center gap-3 rounded-md border border-line p-2.5 transition-colors hover:border-line-strong hover:bg-sunken">
                 {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                <img src={postArt(p, products)} alt="" className="size-10 rounded-[8px] object-cover" />
+                <img src={studioArt(p, products, 0, undefined, true)} alt="" className="size-10 rounded-[8px] object-cover" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{p.title}</span>
                   <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><PlatformStack ids={p.platforms} />{fmt?.when(p.scheduledAt)}</span>

@@ -13,7 +13,9 @@ export const RewriteAnswerSchema = z.object({
 });
 export type RewriteAnswer = z.infer<typeof RewriteAnswerSchema>;
 
-export type EditKind = "shorter" | "price" | "pro" | "emoji" | "translate" | "instruction";
+/** (I1) `text_post`: a post approved without its photo or video goes out as a text post; its caption is re-made for
+ *  that (the other kinds' prompts are unchanged, so REWRITE_PROMPT_VERSION stays). */
+export type EditKind = "shorter" | "price" | "pro" | "emoji" | "translate" | "instruction" | "text_post";
 
 export function rewriteSystem(): string {
   return [
@@ -34,6 +36,7 @@ const TASK: Record<Exclude<EditKind, "translate" | "instruction">, string> = {
   price: "Add the price in a natural place.",
   pro: "Make it calmer and more professional: no emoji, no exclamation marks.",
   emoji: "Add two or three fitting emoji; keep the words.",
+  text_post: "This post now goes out as a text-only post, with no photo or video. Rewrite it for text: remove every word that points at a picture or video (see the photo, swipe, in this video, pictured, look at this) and open with a first line that catches the eye without a picture. Keep every fact, the tone and the call to action.",
 };
 
 export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null; country?: string }): string {

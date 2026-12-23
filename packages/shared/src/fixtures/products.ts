@@ -1,6 +1,7 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import type { Product } from "../types";
+import { samplePhotoMedia } from "./sample-photos";
 
 /** 12 products, 2 out of stock; prices in the workspace currency. */
 export const products: Product[] = [
@@ -137,6 +138,9 @@ export const products: Product[] = [
     tags: ["olive", "midi"]
   }
 ];
+
+// (I1) each demo product has its own sample photo (the same bytes the demo seed stores)
+for (const p of products) p.images = [samplePhotoMedia(p.id)];
 
 /** What the mock AI "reads" from a new product photo, in turn. Prices are never part of it. */
 export const photoSuggestions: Omit<Product, "id" | "price" | "stock">[] = [

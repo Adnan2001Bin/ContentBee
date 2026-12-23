@@ -20,6 +20,8 @@ import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
 import { candidateVideo, usedVideo, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
 import { formatForMedia } from "@contentbee/shared/rules/own-video";
+import { imageEngineOn } from "@contentbee/config";
+import { needText, postMediaNeed, textPostCaption, textPostNote, textPostPlan, mediaWordIn } from "@contentbee/shared/rules/own-photo";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -118,9 +120,12 @@ function toItem(h: Here, r: PostRow, media: mediaRepo.MediaRow[], q: postsRepo.Q
     ...(q?.review ? { review: q.review as PostReview } : {}),
     ...(r.giveaway ? { giveaway: r.giveaway as Giveaway } : {}),
     ...(r.plan ? { plan: r.plan as PostPlan } : {}),
-    ...(r.image ? { image: withSrc(r.workspaceId, r.image as PostImage) } : {}),
+    // (I1) the engine's image only while the image engine is on (kept in the row, so turning it back on restores it)
+    ...(r.image && imageEngineOn() ? { image: withSrc(r.workspaceId, r.image as PostImage) } : {}),
     ...(video ? { video } : {}),
     ...(video && newVideo ? { newVideo } : {}),
+    // (I1) what the post still needs from the owner (a photo, more photos, their video)
+    mediaNeed: postMediaNeed({ status: r.status, format: r.format as Format, platforms, media: media.map((x) => ({ kind: x.kind === "video" ? "video" : "image" })), video }, imageEngineOn(), (p) => registry.manifest(p)),
   };
 }
 
@@ -391,7 +396,8 @@ async function submitPost(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, d: D
     const r = await found(s, id);
     const { score } = await storeGate(s, id, h.now, await ruleGate(s, id), review);
     const input = await autopilotInput(s, id, review, score);
-    const auto = input ? (await autopilotCheck(s, input.post, input)).auto : false;
+    // (I1) a post that needs the owner's photo or video always waits for a person
+    const auto = input && !(await needOf(h, r)) ? (await autopilotCheck(s, input.post, input)).auto : false;
     const status = move(r, auto ? "autoApprove" : "submit");
     await postsRepo.update(s, id, { status, score, changesRequested: false });
     await audit(s, ctx, "post.submitted", `Sent “${r.title}” for approval`, { type: "post", id });
@@ -583,8 +589,27 @@ export async function newImageNow(deps: ServiceDeps, ctx: WorkspaceCtx, id: stri
 
 type Via = "web" | "telegram";
 
+/** (I1) What the post still needs from the owner before it can be approved (none with the image engine on, except
+ *  the owner's video for a Reel). */
+async function needOf(h: Here, r: PostRow) {
+  const media = (await postsRepo.media(h.s, [r.id])).get(r.id) ?? [];
+  const video = r.hasVideo && media.some((m) => m.kind === "video");
+  return postMediaNeed({ status: r.status, format: r.format as Format, platforms: r.versions.map((v) => v.platform as PlatformId), media: media.map((x) => ({ kind: x.kind === "video" ? "video" : "image" })), video: video || null }, imageEngineOn(), (p) => registry.manifest(p));
+}
+
+/** (I1) Why a post that needs media can't be approved as it is: what to add, or approve it without (a text post). */
+function needRefusal(r: PostRow, need: NonNullable<Awaited<ReturnType<typeof needOf>>>): string {
+  const plan = textPostPlan(r.versions.map((v) => v.platform as PlatformId), (p) => registry.manifest(p));
+  if (!plan.keep.length) return `${needText(need)} Add it first.`;
+  return `${needText(need)} Add it, or use “Approve as text post”: ${textPostNote(plan, (p) => registry.manifest(p).name)}`;
+}
+
 async function approveRow(h: Here, ctx: WorkspaceCtx, r: PostRow, via: Via, strict: boolean) {
   const status = move(r, "approve");
+  // (I1) a post that needs the owner's photo can't be approved without it (except as a text post). A video post may be
+  // approved before its video arrives: it waits for it (V1), and ContentBee asks for it.
+  const need = await needOf(h, r);
+  if (need && need.kind !== "video") throw new HttpError("invalid", needRefusal(r, need), { media: need.kind });
   const q = (await postsRepo.latestQuality(h.s, [r.id])).get(r.id);
   const issues = q?.blocking && (q.checks as QualityCheck[]).some((c) => c.status === "fail");
   if (issues) throw new HttpError("invalid", "Fix the problems the checks found before approving.");
@@ -632,7 +657,7 @@ export function approveMany(deps: ServiceDeps, ctx: WorkspaceCtx, ids: string[])
       if (!r) continue;
       const q = (await postsRepo.latestQuality(s, [id])).get(id);
       const issues = q?.blocking && (q.checks as QualityCheck[]).some((c) => c.status === "fail");
-      if (r.status !== "review" || issues || r.changesRequested) {
+      if (r.status !== "review" || issues || r.changesRequested || ((await needOf(h, r))?.kind ?? "video") !== "video") {
         skipped.push(r.title);
         continue;
       }
@@ -640,6 +665,57 @@ export function approveMany(deps: ServiceDeps, ctx: WorkspaceCtx, ids: string[])
       approved++;
     }
     return { approved, skipped };
+  });
+}
+
+/** (I1) "Approve as text post": a post that needs a photo is approved without one. It becomes a text post with its
+ *  caption re-made for text (the text engine's "text_post" edit with the AI on, Haiku; code's version otherwise or when
+ *  that fails; either way no word pointing at a picture survives), only on the platforms whose manifest takes text-only
+ *  posts; the others are taken off the post and said so (shown before approving, in the answer and in the audit). */
+export async function approveWithoutMedia(deps: ServiceDeps, ctx: WorkspaceCtx, id: string, via: Via): Promise<ContentItem> {
+  const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const r = await found(s, id);
+    move(r, "approve");
+    const need = await needOf(h, r);
+    if (!need) throw new HttpError("invalid", "This post has its photo or video. Approve it as it is.");
+    if (need.kind === "video") throw new HttpError("invalid", `${needText(need)} A video post can't go out as text.`, { media: "video" });
+    const plan = textPostPlan(r.versions.map((v) => v.platform as PlatformId), (p) => registry.manifest(p));
+    if (!plan.keep.length) throw new HttpError("conflict", textPostNote(plan, (p) => registry.manifest(p).name), { media: need.kind });
+    return { r, plan, lang: h.ws.languages.default };
+  });
+  const { r, plan } = prep;
+  // The captions for text, outside any transaction (the AI call waits 20 s at most).
+  const kept = r.versions.filter((v) => plan.keep.includes(v.platform as PlatformId));
+  const versions: postsRepo.VersionInput[] = [];
+  let byAi = false;
+  for (const v of kept) {
+    const captions: Record<string, string> = {};
+    for (const [lang, text] of Object.entries((v.captions ?? {}) as Record<string, string>)) {
+      if (!text.trim()) {
+        captions[lang] = text;
+        continue;
+      }
+      const ai = await textEditResult(deps, ctx, { kind: "text_post", text, lang, productId: r.productId, platforms: [v.platform as PlatformId], hashtags: v.hashtags });
+      byAi ||= ai.text != null;
+      const out = ai.text ?? text;
+      captions[lang] = mediaWordIn(out) ? textPostCaption(out) : out;
+    }
+    versions.push({ platform: v.platform, captions, hashtags: v.hashtags, ratio: "" });
+  }
+  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    const h = await here(s, deps);
+    const now = await found(s, id);
+    if (now.version !== r.version) throw new HttpError("conflict", STALE);
+    const status = move(now, "approve");
+    const note = textPostNote(plan, (p) => registry.manifest(p).name);
+    await postsRepo.setVersions(s, id, versions);
+    await postsRepo.setMedia(s, id, []);
+    await postsRepo.update(s, id, { format: "text", status, changesRequested: false });
+    await postsRepo.addApproval(s, { postId: id, memberId: ctx.member.id, action: "approve", via, at: h.now });
+    await audit(s, ctx, "post.text_only", `Approved “${r.title}” without a photo: ${note}`, { type: "post", id }, via, { kept: plan.keep, skipped: plan.skip, caption: byAi ? "ai" : "code" });
+    await audit(s, ctx, "post.approved", `Approved “${r.title}”`, { type: "post", id }, via);
+    return one(h, await found(s, id));
   });
 }
 

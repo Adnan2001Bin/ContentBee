@@ -31,6 +31,8 @@ export type ServiceDeps = {
   aiCaps?: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
   /** (V1) VIDEO_MAKER_ENABLED (default off): the video studio, "New video" and render jobs exist only when on. */
   videoMaker?: boolean;
+  /** (I1) IMAGE_ENGINE_ENABLED (default off): off, photos are kept as uploaded, no engine image, no "New image". */
+  imageEngine?: boolean;
   /** (X1) The browser route's socket gateway (present when the engine has the browser route). */
   browserGateway?: BrowserGateway | null;
   /** (R3) TREND_CHECK_FAST (dev tests only): a trend-check window every 15 minutes, so "Check now" can run again. */
@@ -41,7 +43,7 @@ export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";
 
 /** Appends one audit row (security.md §3). `what` is the sentence the audit page shows. Without a member (AI, Autopilot)
  *  the row is written as "ContentBee". */
-export function audit(s: ScopedTx, ctx: Partial<Pick<WorkspaceCtx, "member">>, action: string, what: string, target?: { type: string; id: string }, via: AuditVia = "web") {
+export function audit(s: ScopedTx, ctx: Partial<Pick<WorkspaceCtx, "member">>, action: string, what: string, target?: { type: string; id: string }, via: AuditVia = "web", extra: Record<string, unknown> = {}) {
   return auditRepo.append(s, {
     actorMemberId: ctx.member?.id ?? null,
     actorLabel: ctx.member?.label ?? "ContentBee",
@@ -49,7 +51,7 @@ export function audit(s: ScopedTx, ctx: Partial<Pick<WorkspaceCtx, "member">>, a
     action,
     targetType: target?.type ?? null,
     targetId: target?.id ?? null,
-    detail: { what },
+    detail: { ...extra, what },
   });
 }
 

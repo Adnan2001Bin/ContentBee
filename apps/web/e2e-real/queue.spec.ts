@@ -4,7 +4,7 @@ import { OWNER, logIn, resetTestKnobs } from "./helpers";
 test.afterEach(async ({ request }) => resetTestKnobs(request));
 
 /* B7 on the real API: the worker publishes through the mock platform plug-in and the queue page follows it live (event
-   stream + refresh while publishing). Publish now; a failure → Retry → fails again → Smaller image → live; a post on
+   stream + refresh while publishing). Publish now; a failure → Retry → fails again → Retry → live (I1: no smaller copy); a post on
    hold → reconnect on the accounts page → back on schedule. The e2e API runs the worker in its own process with short
    retry waits (apps/api/src/testing/e2e-server.ts). */
 
@@ -33,7 +33,7 @@ test("publish now: the worker runs the steps and the post goes live", async ({ p
   await expect(page.getByRole("tabpanel").getByText(title).first()).toBeVisible();
 });
 
-test("a failed publish: retry fails again, then a smaller image goes live", async ({ page }) => {
+test("a failed publish: retry fails again, then a retry goes live", async ({ page }) => {
   await logIn(page, OWNER);
   await page.goto("/app/queue?tab=failed");
   const card = page.getByRole("article", { name: "Weekend sale reminder" });
@@ -44,7 +44,9 @@ test("a failed publish: retry fails again, then a smaller image goes live", asyn
   await expect(page.getByText(/^It failed again/)).toBeVisible({ timeout: 30_000 });
   await expect(card.getByRole("list", { name: "Attempts" })).toContainText("Attempt 4");
 
-  await card.getByRole("button", { name: "Smaller image" }).click();
+  // (I1) the owner's photo goes as uploaded: no "Smaller image" copy; Retry sends it again
+  await expect(card.getByRole("button", { name: "Smaller image" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Retry now" }).click();
   await expect(page.getByText(/“Weekend sale reminder” is live on/)).toBeVisible({ timeout: 30_000 });
   await expect(card).toHaveCount(0);
   await page.getByRole("tab", { name: /Published/ }).click();

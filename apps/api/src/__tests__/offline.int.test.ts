@@ -190,6 +190,9 @@ describe.skipIf(!run)("offline safety (R0)", () => {
       const at = new Date(`${out.post.scheduledAt}:00Z`).getTime();
       expect(at - h.clock.now().getTime()).toBeGreaterThanOrEqual(60 * 60_000);
       expect(out.post.scheduledAt).toMatch(/T\d\d:00$/);
+      // (I1) an ask for the post's photo in between (a message, not a change) keeps the repeat answering
+      await withWorkspace(h.db.db, t.ws.id, (s) => auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "post.media_asked", targetType: "post", targetId: post.id, detail: { what: "Asked for a photo", at: out.post.scheduledAt } }));
+      expect((await t.as("owner").post(`/v1/posts/${post.id}/missed`, { choice: "next_time" })).statusCode).toBe(200);
     }, 90_000);
 
     it("Skip on Telegram: the post leaves the schedule as a draft, audited via Telegram; a post that isn't missed is refused", async () => {
