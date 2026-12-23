@@ -110,6 +110,10 @@ export function AnalyticsPage() {
           </div>
           <Button className="mt-6" asChild><Link href="/app/calendar"><CalendarDays aria-hidden />See this week&apos;s plan</Link></Button>
         </Card>
+        {/* (R2) the business's own insights don't need a week of posts: show them from the first read */}
+        {(base.data.audience ?? []).some((a) => shown.some((m) => m.id === a.platform)) && (
+          <AudienceCard rows={(base.data.audience ?? []).filter((a) => shown.some((m) => m.id === a.platform))} fmt={fmt} lang={ws.data.languages?.default} />
+        )}
       </div>
     );
   }
