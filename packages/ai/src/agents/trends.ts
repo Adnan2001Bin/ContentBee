@@ -14,7 +14,7 @@ export async function suggestTrends(rt: Runner, ref: CallRef, f: TrendSuggestFac
   const res = await callLlm(rt, ref, {
     task: "trends.suggest",
     promptVersion: TRENDS_PROMPT_VERSION,
-    model: "fast",
+    model: "research",
     effort: "low",
     system: trendsSystem(),
     brain,

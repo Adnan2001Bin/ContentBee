@@ -163,6 +163,12 @@ describe("AI config (A1)", () => {
     const c = loadConfig({ ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef", AI_MODEL_WRITER: "claude-haiku-5-5", AI_MODEL_FAST: "claude-haiku-5-5", AI_MONTHLY_CAP_USD: "5", AI_DAILY_CAP_USD: "1" });
     expect(c.ai).toMatchObject({ provider: "anthropic", models: { writer: "claude-haiku-5-5", fast: "claude-haiku-5-5" }, caps: { monthlyUsd: 5, dailyUsd: 1 } });
   });
+  it("(2026-12-24) the research model comes from AI_MODEL_RESEARCH, else the writer's", () => {
+    const base = { ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef", AI_MODEL_WRITER: "claude-haiku-5-5", AI_MODEL_FAST: "claude-haiku-5-5" };
+    expect(loadConfig({ ...base, AI_MODEL_RESEARCH: "claude-sonnet-5-6" }).ai.models.research).toBe("claude-sonnet-5-6");
+    expect(loadConfig(base).ai.models.research).toBe("claude-haiku-5-5");
+    expect(() => loadConfig({ ...base, AI_MODEL_RESEARCH: "bad id!" })).toThrow(ConfigError);
+  });
   it("refuses a provider without its key or model ids, and the fake in production; the key is never in the message", () => {
     expect(() => loadConfig({ ...valid, ANTHROPIC_API_KEY: "sk-test-value-0123456789abcdef" })).toThrow(/AI_MODEL_WRITER and AI_MODEL_FAST/);
     expect(() => loadConfig({ ...valid, AI_PROVIDER: "openai", AI_MODEL_WRITER: "m-1", AI_MODEL_FAST: "m-1" })).toThrow(ConfigError);

@@ -12,7 +12,7 @@ import { addUsage, AiError, NO_USAGE, type Citation, type LlmProvider, type LlmR
 
 export type AnthropicOptions = {
   apiKey: string;
-  models: { writer: string; fast: string; fallback?: string };
+  models: { writer: string; fast: string; research?: string; fallback?: string };
   /** Tests replay recorded HTTP answers through this (no network). */
   fetch?: typeof fetch;
   baseURL?: string;
@@ -35,7 +35,7 @@ export class AnthropicLlm implements LlmProvider {
   }
 
   modelFor(role: ModelRole): string {
-    return this.o.models[role];
+    return role === "research" ? (this.o.models.research ?? this.o.models.writer) : this.o.models[role];
   }
 
   async generate<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {

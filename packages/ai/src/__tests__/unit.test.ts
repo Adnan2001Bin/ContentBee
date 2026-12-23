@@ -215,3 +215,21 @@ describe("safe page reader (SSRF rules)", () => {
     expect(toPage("u", `<p>${"a".repeat(20_000)}</p>`).text.length).toBeLessThanOrEqual(12_000);
   });
 });
+
+describe("model roles (owner 2026-12-24: Sonnet for research-based work, Haiku for the rest)", () => {
+  it("research uses its own model, else the writer's", async () => {
+    const { AnthropicLlm } = await import("../providers/anthropic");
+    const { FakeLlm } = await import("../providers/fake");
+    const both = new AnthropicLlm({ apiKey: "k", models: { writer: "claude-haiku-5-5", fast: "claude-haiku-5-5", research: "claude-sonnet-5-6" } });
+    expect(both.modelFor("research")).toBe("claude-sonnet-5-6");
+    expect(both.modelFor("writer")).toBe("claude-haiku-5-5");
+    expect(both.modelFor("fast")).toBe("claude-haiku-5-5");
+    const noResearch = new AnthropicLlm({ apiKey: "k", models: { writer: "claude-haiku-5-5", fast: "claude-haiku-5-5" } });
+    expect(noResearch.modelFor("research")).toBe("claude-haiku-5-5");
+    expect(new FakeLlm({}, { writer: "w", fast: "f" }).modelFor("research")).toBe("w");
+  });
+  it("the research model is priced", async () => {
+    const { isPriced } = await import("../prices");
+    expect(isPriced("claude-sonnet-5-6")).toBe(true);
+  });
+});

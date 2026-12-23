@@ -371,7 +371,7 @@ export async function planWeekAi(rt: Runner, ref: CallRef, f: WeekFacts, brain: 
   const res = await callLlm(rt, ref, {
     task: "plan.week",
     promptVersion: STRATEGY_PROMPT_VERSION,
-    model: "writer",
+    model: "research",
     effort: "low",
     system: strategySystem(),
     brain,
@@ -399,7 +399,7 @@ export async function planCampaignAi(rt: Runner, ref: CallRef, f: CampaignFacts,
   const res = await callLlm(rt, ref, {
     task: "plan.campaign",
     promptVersion: STRATEGY_PROMPT_VERSION,
-    model: "writer",
+    model: "research",
     effort: "low",
     system: strategySystem(),
     brain,

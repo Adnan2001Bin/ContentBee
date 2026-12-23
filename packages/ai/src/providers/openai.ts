@@ -11,7 +11,7 @@ import { AiError, type LlmProvider, type LlmRequest, type LlmResult, type ModelR
 
 export type OpenAiOptions = {
   apiKey: string;
-  models: { writer: string; fast: string; fallback?: string };
+  models: { writer: string; fast: string; research?: string; fallback?: string };
   fetch?: typeof fetch;
   baseURL?: string;
   timeoutMs?: number;
@@ -31,7 +31,7 @@ export class OpenAiLlm implements LlmProvider {
   constructor(private readonly o: OpenAiOptions) {}
 
   modelFor(role: ModelRole): string {
-    return this.o.models[role];
+    return role === "research" ? (this.o.models.research ?? this.o.models.writer) : this.o.models[role];
   }
 
   async generate<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {

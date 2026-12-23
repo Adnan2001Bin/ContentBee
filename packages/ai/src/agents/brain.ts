@@ -56,7 +56,7 @@ export async function readWebsite(rt: Runner, ref: CallRef, input: { page: Page;
   const res = await callLlm(rt, ref, {
     task: "website.read",
     promptVersion: WEBSITE_PROMPT_VERSION,
-    model: "fast",
+    model: "research",
     effort: "low",
     system: websiteSystem(),
     ...(input.brain ? { brain: input.brain } : {}),

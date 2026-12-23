@@ -88,7 +88,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
   const res = await callLlm(rt, ref, {
     task: "research.run",
     promptVersion: researchPromptVersion(trend),
-    model: "writer",
+    model: "research",
     effort: "medium",
     system: researchSystem(trend),
     brain,

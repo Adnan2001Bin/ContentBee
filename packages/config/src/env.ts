@@ -64,6 +64,8 @@ const EnvSchema = z.object({
   /** Model ids per role (specs/ai/providers.md §0: claude-haiku-5-5 for both while testing). Required with a real provider. */
   AI_MODEL_WRITER: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
   AI_MODEL_FAST: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
+  /** (2026-12-24) The model for research-based work; unset → the writer model. */
+  AI_MODEL_RESEARCH: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
   /** Optional second model the adapter tries when the first one declines a request (refusal). */
   AI_MODEL_FALLBACK: z.string().regex(/^[\w.:-]{3,80}$/, "must be a model id").optional(),
   /** Cost caps in US dollars (providers.md §7): per workspace a month and a day, and every workspace together a month. */
@@ -199,7 +201,7 @@ export type AiConfig = {
   provider: "anthropic" | "openai" | "fake" | "off";
   /** The chosen provider's key (never logged). */
   apiKey?: string;
-  models: { writer: string; fast: string; fallback?: string };
+  models: { writer: string; fast: string; research?: string; fallback?: string };
   caps: { monthlyUsd: number; dailyUsd: number; globalMonthlyUsd: number };
   researchMaxSearches: number;
   /** (A4 fix) Whether the worker runs the weekly research by itself (AI_RESEARCH_AUTORUN). */
@@ -312,7 +314,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   const ai: AiConfig = {
     provider,
     ...(provider === "anthropic" ? { apiKey: e.ANTHROPIC_API_KEY } : provider === "openai" ? { apiKey: e.OPENAI_API_KEY } : {}),
-    models: { writer: e.AI_MODEL_WRITER ?? "fake-writer", fast: e.AI_MODEL_FAST ?? "fake-fast", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) },
+    models: { writer: e.AI_MODEL_WRITER ?? "fake-writer", fast: e.AI_MODEL_FAST ?? "fake-fast", research: e.AI_MODEL_RESEARCH ?? e.AI_MODEL_WRITER ?? "fake-writer", ...(e.AI_MODEL_FALLBACK ? { fallback: e.AI_MODEL_FALLBACK } : {}) },
     caps: { monthlyUsd: e.AI_MONTHLY_CAP_USD, dailyUsd: e.AI_DAILY_CAP_USD, globalMonthlyUsd: e.AI_GLOBAL_MONTHLY_CAP_USD },
     researchMaxSearches: e.AI_RESEARCH_MAX_SEARCHES,
     researchAutorun: e.AI_RESEARCH_AUTORUN ? e.AI_RESEARCH_AUTORUN === "on" : e.NODE_ENV === "production",

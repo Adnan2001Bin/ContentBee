@@ -15,12 +15,15 @@ export type ModelPrice = {
 export const PRICES: Record<string, ModelPrice> = {
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, long: { threshold: 100_000, input: 0.5, output: 2.5 } },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  // (2026-12-24, read from the pricing page) the research model: no long-context tier (1M context at standard prices)
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   // OpenAI (production, A10): the cheapest model on its pricing page; cached input assumed at 0.1x until A10 measures it.
   "gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.1 },
   // Fakes and recordings cost what the testing model costs, so the meter is exercised with real-looking numbers.
   "fake-writer": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   "fake-fast": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "fake-research": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
 
 /** A model missing from the table is priced high on purpose: the caps still protect the business until it is added. */

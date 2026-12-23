@@ -40,7 +40,7 @@ export async function trendCheckAi(rt: Runner, ref: CallRef, f: TrendCheckFacts,
   const res = await callLlm(rt, ref, {
     task: "trend.check",
     promptVersion: TREND_CHECK_PROMPT_VERSION,
-    model: "fast",
+    model: "research",
     effort: "low",
     system: trendCheckSystem(),
     brain,

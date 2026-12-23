@@ -31,8 +31,10 @@ export type AiTask =
   /** (R4) A suggested reply to one new comment on the business's own post (a person approves, edits or skips it). */
   | "comment.reply";
 
-/** Which model: the writer (quality) or the fast one (volume). The ids come from env (AI_MODEL_WRITER / AI_MODEL_FAST). */
-export type ModelRole = "writer" | "fast";
+/** Which model: the writer (quality), the fast one (volume) or (owner 2026-12-24) the research one for research-based
+ *  work (research, the trend check, trend suggestions, website reading, the week's and campaigns' plans). The ids come
+ *  from env (AI_MODEL_WRITER / AI_MODEL_FAST / AI_MODEL_RESEARCH; research falls back to the writer when unset). */
+export type ModelRole = "writer" | "fast" | "research";
 export type Effort = "low" | "medium" | "high";
 
 export type ImageInput = { mime: "image/jpeg" | "image/png" | "image/webp"; data: Buffer };

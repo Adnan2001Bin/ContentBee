@@ -26,7 +26,9 @@ export type Recording = {
 export function requestKey(req: LlmRequest<unknown>): string {
   const h = createHash("sha256");
   const parts = req.input.map((p) => ("image" in p ? { image: createHash("sha256").update(p.image.data).digest("hex"), mime: p.image.mime } : p));
-  h.update(JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], ...(req.functions?.length ? { functions: req.functions.map((f) => ({ name: f.name, description: f.description, parameters: z.toJSONSchema(f.parameters, { unrepresentable: "any" }) })) } : {}), schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) }));
+  // (2026-12-24) "research" keys like "writer": the research-based tasks were "writer" when recorded, and the role only
+  // picks the model id, which a recording keeps itself
+  h.update(JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model === "research" ? "writer" : req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], ...(req.functions?.length ? { functions: req.functions.map((f) => ({ name: f.name, description: f.description, parameters: z.toJSONSchema(f.parameters, { unrepresentable: "any" }) })) } : {}), schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) }));
   return `${req.task}@${req.promptVersion ?? "0"}:${h.digest("hex").slice(0, 24)}`;
 }
 
@@ -54,13 +56,13 @@ export class RecordedLlm implements LlmProvider {
   /** `record`: a real provider whose answers are saved to `dir` (record mode); without it, replay only. */
   constructor(
     recordings: Recording[],
-    private readonly opts: { models?: { writer: string; fast: string }; record?: { provider: LlmProvider; dir: string } } = {},
+    private readonly opts: { models?: { writer: string; fast: string; research?: string }; record?: { provider: LlmProvider; dir: string } } = {},
   ) {
     this.byKey = new Map(recordings.map((r) => [r.key, r]));
   }
 
   modelFor(role: ModelRole): string {
-    return this.opts.record?.provider.modelFor(role) ?? this.opts.models?.[role] ?? "claude-haiku-5-5";
+    return this.opts.record?.provider.modelFor(role) ?? (role === "research" ? (this.opts.models?.research ?? this.opts.models?.writer) : this.opts.models?.[role]) ?? "claude-haiku-5-5";
   }
 
   async generate<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {

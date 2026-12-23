@@ -108,11 +108,11 @@ describe("(R3) golden: the trend check's small AI call", () => {
   const candidates = trendCandidates(groups, { now: NOW, formats: { instagram: ["image", "carousel", "reel", "story"] }, name: () => "Instagram", findings: [], insights: [] });
   const facts = { uiLanguage: "en", today: "2026-12-14", business: "Fashion boutique. Cotton clothes.", products: [{ id: "p1", name: "Cotton Tunic" }, { id: "p2", name: "Wool Scarf" }], offer: null, candidates, planned: [{ title: "Wool scarf gift guide carousel" }], name: () => "Instagram", fmtDate: (d: string) => d };
 
-  it("is one fast call on the trend-check prompt; other people's opening lines and sounds are only untrusted data", async () => {
+  it("is one research-model call on the trend-check prompt; other people's opening lines and sounds are only untrusted data", async () => {
     const llm = new FakeLlm(fakeHandlers());
     const r = await trendCheckAi({ provider: llm, meter: memMeter() }, ref, facts, "BRAIN");
     const call = llm.calls.find((c) => c.task === "trend.check")!;
-    expect(call.model).toBe("fake-fast");
+    expect(call.model).toBe("fake-research"); // (2026-12-24) research-based: the research model
     expect(call.req.promptVersion).toBe(TREND_CHECK_PROMPT_VERSION);
     const own = call.req.input.filter((p): p is { text: string } => "text" in p).map((p) => p.text).join("\n");
     expect(own).toContain("- T1: Reels lead the top posts on #linen on Instagram, Instagram Explore (Instagram, format Reel)");

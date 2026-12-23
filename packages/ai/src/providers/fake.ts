@@ -24,11 +24,11 @@ export class FakeLlm implements LlmProvider {
 
   constructor(
     private readonly handlers: Partial<Record<AiTask, FakeHandler>> = {},
-    private readonly models: { writer: string; fast: string } = { writer: "fake-writer", fast: "fake-fast" },
+    private readonly models: { writer: string; fast: string; research?: string } = { writer: "fake-writer", fast: "fake-fast", research: "fake-research" },
   ) {}
 
   modelFor(role: ModelRole): string {
-    return this.models[role];
+    return role === "research" ? (this.models.research ?? this.models.writer) : this.models[role];
   }
 
   /** The next calls fail like this, in order. */
