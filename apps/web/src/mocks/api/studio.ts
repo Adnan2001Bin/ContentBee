@@ -9,7 +9,7 @@ import { allWords, scheduledChangeNeedsApproval, type Decision, type PostContent
 import { nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
-import { captionsHash, copyItem, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
+import { captionsHash, copyItem, gateRunChecks, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -102,7 +102,18 @@ export function gateFor(p: ContentItem) {
   const db = getDb();
   const product = p.productId ? db.products.find((x) => x.id === p.productId) ?? null : null;
   const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
-  return sharedGate(p, { manifest: (id) => registry.manifest(id), product, workspace: db.workspace, campaign: camp ? { name: camp.name, goal: camp.goal ?? "" } : null });
+  // (I1 fix round 1) the demo runs with the image engine off, like the server's default: the owner's photos are checked
+  return sharedGate(p, { manifest: (id) => registry.manifest(id), product, workspace: db.workspace, campaign: camp ? { name: camp.name, goal: camp.goal ?? "" } : null, ownImages: db.workspace.imageEngine !== true });
+}
+
+/** Approvals' Details: the latest stored run; (I1 fix round 1) with the image engine off its rule rows are made again
+ *  on the post as it is now (no engine rows from an older run) and its review rows follow, like the real API. */
+export function shownChecks(id: string) {
+  const db = getDb();
+  const stored = db.qualityChecks[id];
+  const p = db.posts.find((x) => x.id === id);
+  if (!stored || !p || db.workspace.imageEngine === true) return stored ?? [];
+  return gateRunChecks(gateFor(p), p.review ?? null).checks;
 }
 
 /** (A3) The demo's stand-in for the AI reviewer: code's checks (the caption's script against its language, near copies

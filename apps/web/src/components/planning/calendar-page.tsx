@@ -25,7 +25,7 @@ import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { planGrid } from "@contentbee/shared/rules/posts";
 import { studioArt } from "@/components/studio/post-editor";
 import { addDays, weekDates, type RegionFmt } from "@contentbee/shared/rules/region";
-import { planFallbackText } from "@contentbee/shared/rules/strategy";
+import { planNote } from "@contentbee/shared/rules/strategy";
 import { useMediaQuery } from "@/lib/use-media";
 import { holidaysBetween, type Holiday } from "@contentbee/shared/markets/holidays";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -430,7 +430,9 @@ function GenerateDialog({ date, fmt, onClose }: { date: string | null; fmt: Regi
       void qc.invalidateQueries({ queryKey: ["notifications"] });
       const n = r.posts.length;
       // (A5) Say who planned it: the AI, or the simple plan standing in (and why); a paused workspace plans nothing.
-      const how = r.by === "rules" && r.fallback ? ` ${planFallbackText(r.fallback)}` : "";
+      // (I1 fix round 1) "Simple plan" only when the AI planned none; a count when the rules filled some
+      const note = planNote(r.posts.map((p) => p.plan ?? { by: r.by, fallback: r.fallback }));
+      const how = note ? ` ${note}` : "";
       toast(n ? `The week is planned: ${n} post ideas for you to review.${how}` : r.paused ? "Posting is paused, so no posts were planned for that week." : "That week already has posts planned", { icon: <Sparkles className="size-4" /> });
       onClose(true);
     },

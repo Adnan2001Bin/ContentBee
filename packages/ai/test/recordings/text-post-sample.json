@@ -1,0 +1,22 @@
+{
+  "key": "post.rewrite@rewrite-4:105e4e2e7955fef4d6d25776",
+  "task": "post.rewrite",
+  "promptVersion": "rewrite-4",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "answer": {
+    "text": "Your weekend just got a little easier. Start it in something light.\n\nThe Breezy Cotton Tunic is a light cotton tunic with a relaxed fit, in white. Sizes S, M and L. $54.\n\nShop now"
+  },
+  "usage": {
+    "inputTokens": 319,
+    "cachedTokens": 843,
+    "cacheWriteTokens": 0,
+    "outputTokens": 87,
+    "searches": 0,
+    "images": 0,
+    "renders": 0,
+    "costMicros": 84
+  },
+  "citations": [],
+  "recordedAt": "2026-12-23T21:56:42.631Z"
+}

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { langLabel } from "./caption";
 
-export const REWRITE_PROMPT_VERSION = "rewrite-3";
+export const REWRITE_PROMPT_VERSION = "rewrite-4";
 
 export const RewriteAnswerSchema = z.object({
   text: z.string().describe("the whole new caption, without hashtags and without quotes around it"),
@@ -14,7 +14,9 @@ export const RewriteAnswerSchema = z.object({
 export type RewriteAnswer = z.infer<typeof RewriteAnswerSchema>;
 
 /** (I1) `text_post`: a post approved without its photo or video goes out as a text post; its caption is re-made for
- *  that (the other kinds' prompts are unchanged, so REWRITE_PROMPT_VERSION stays). */
+ *  that. (I1 fix round 1, rewrite-4) It must read as if it was always a text post: never a word about photos, images,
+ *  pictures or videos, nor that there are none (the live test wrote "…needs no photo to win you over?"); code checks
+ *  the answer too (shared/rules/own-photo.ts textPostFits). */
 export type EditKind = "shorter" | "price" | "pro" | "emoji" | "translate" | "instruction" | "text_post";
 
 export function rewriteSystem(): string {
@@ -36,7 +38,7 @@ const TASK: Record<Exclude<EditKind, "translate" | "instruction">, string> = {
   price: "Add the price in a natural place.",
   pro: "Make it calmer and more professional: no emoji, no exclamation marks.",
   emoji: "Add two or three fitting emoji; keep the words.",
-  text_post: "This post now goes out as a text-only post, with no photo or video. Rewrite it for text: remove every word that points at a picture or video (see the photo, swipe, in this video, pictured, look at this) and open with a first line that catches the eye without a picture. Keep every fact, the tone and the call to action.",
+  text_post: "This post now goes out as a text-only post, with no photo or video. Rewrite it so it reads as if it was always a text post: remove every word that points at a picture or video (see the photo, swipe, in this video, pictured, look at this), and never mention photos, images, pictures or videos, nor that the post has none (never write anything like \"no photo needed\"). Open with a first line that catches the eye on its own words. Keep every fact, the tone and the call to action.",
 };
 
 export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null; country?: string }): string {

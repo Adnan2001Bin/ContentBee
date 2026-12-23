@@ -25,7 +25,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
 import type { SequenceStep } from "@contentbee/shared/types";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
-import { planFallbackText } from "@contentbee/shared/rules/strategy";
+import { planNote } from "@contentbee/shared/rules/strategy";
 
 export const TYPE_ICON = { Sale: Tag, "New arrivals": Sparkles, Holiday: CalendarHeart, Giveaway: Gift, Restock: PackageCheck, "Something else": PenLine } as const;
 export const STEP_TONE: Record<SequenceStep, string> = {
@@ -244,7 +244,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
             </div>
           ) : (
             <>
-              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Each step keeps its date. Swap posts of the same step, or remove posts. Nothing goes out until you approve it.{plan.some((p) => p.by === "rules" && p.fallback) && <> {planFallbackText(plan.find((p) => p.fallback)!.fallback!)}</>}</Alert>
+              <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Here&apos;s the plan.</b> Each step keeps its date. Swap posts of the same step, or remove posts. Nothing goes out until you approve it.{planNote(plan) && <> <span data-testid="plan-note">{planNote(plan)}</span></>}</Alert>
               <ol className="flex flex-col gap-2" aria-label="Proposed posts">
                 {plan.map((p, i) => {
                   const prod = pickable.find((x) => x.id === p.productId);

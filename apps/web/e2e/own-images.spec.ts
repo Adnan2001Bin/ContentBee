@@ -32,6 +32,8 @@ test.describe("own images", () => {
     await expect(detail.getByRole("link", { name: "Add a photo" })).toHaveAttribute("href", /\/app\/studio\//);
     await expect(detail.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Another image" })).toHaveCount(0);
+    // (I1 fix round 1) no image-engine rows in the quality check (a template card, an image ratio)
+    await expect(detail.getByText(/Image ratio fits|No product photo used|template card/)).toHaveCount(0);
     await detail.getByRole("button", { name: "Approve as text post" }).click();
     await expect(page.getByText("Approved as a text post · Facebook")).toBeVisible();
     await page.getByRole("radio", { name: "Approved" }).click();

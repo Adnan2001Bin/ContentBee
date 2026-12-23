@@ -188,7 +188,6 @@ async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Re
 export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguages: string[] }, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
   const enabled = registry.enabled().map((m) => m.id);
   const out: PostRow[] = [];
-  const own = !imageEngineOn();
   const photosOf = new Map<string, mediaRepo.MediaRow[]>();
   for (const spec of specs) {
     const f = ideaFields(spec, at.captionLanguages, enabled);
@@ -197,17 +196,24 @@ export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguage
       { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: wallTimeToInstant(f.scheduledAt, at.tz), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}), ...(f.plan ? { plan: f.plan } : {}) },
       f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
     );
-    // (I1) the image engine off: a photo post about a product gets the owner's own photos from the product library
-    // (the first that fits every platform; a carousel up to the platforms' maximum), exactly as uploaded. Without one
-    // the post asks the owner (shared/rules/own-photo.ts mediaNeedOf); nothing is ever generated.
-    if (own && f.productId && ["image", "carousel", "story"].includes(f.format)) {
-      if (!photosOf.has(f.productId)) photosOf.set(f.productId, ((await mediaRepo.productPhotos(s, [f.productId])).get(f.productId) ?? []).filter((m) => m.status === "ready" && m.kind !== "video" && !m.parentId && m.width && m.height));
-      const picks = pickPhotos((photosOf.get(f.productId) ?? []).map((m) => ({ id: m.id, width: m.width!, height: m.height!, bytes: m.bytes, mime: m.mime })), f.format, f.platforms.filter((p) => registry.has(p)).map((p) => registry.manifest(p)));
-      if (picks.length) await postsRepo.setMedia(s, row.id, picks.map((p) => p.id));
-    }
+    await attachOwnPhotos(s, { id: row.id, productId: f.productId, format: f.format, platforms: f.platforms }, photosOf);
     out.push(row);
   }
   return out;
+}
+
+/** (I1) The image engine off: a photo post about a product gets the owner's own photos from the product library (the
+ *  first that fits every platform; a carousel up to the platforms' maximum), exactly as uploaded. Without one the post
+ *  asks the owner (shared/rules/own-photo.ts mediaNeedOf); nothing is ever generated. The one way a new post about a
+ *  product gets its photos: planning, campaigns, research ideas and (I1 fix round 1) the studio's "Start from a
+ *  product". `cache` keeps one product's photos across a batch. Returns the attached media ids. */
+export async function attachOwnPhotos(s: ScopedTx, post: { id: string; productId: string | null; format: Format; platforms: readonly string[] }, cache: Map<string, mediaRepo.MediaRow[]> = new Map()): Promise<string[]> {
+  if (imageEngineOn() || !post.productId || !["image", "carousel", "story"].includes(post.format)) return [];
+  const pid = post.productId;
+  if (!cache.has(pid)) cache.set(pid, ((await mediaRepo.productPhotos(s, [pid])).get(pid) ?? []).filter((m) => m.status === "ready" && m.kind !== "video" && !m.parentId && m.width && m.height));
+  const picks = pickPhotos((cache.get(pid) ?? []).map((m) => ({ id: m.id, width: m.width!, height: m.height!, bytes: m.bytes, mime: m.mime })), post.format, post.platforms.filter((p) => registry.has(p)).map((p) => registry.manifest(p as PlatformId)));
+  if (picks.length) await postsRepo.setMedia(s, post.id, picks.map((p) => p.id));
+  return picks.map((p) => p.id);
 }
 
 /** The "new posts planned" notice in the app, for active members who may edit and keep that alert on in the app. */

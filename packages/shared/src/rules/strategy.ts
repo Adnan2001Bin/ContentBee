@@ -30,6 +30,21 @@ const WHY_OF: Record<PlanFallback, string> = { off: "the AI is off", cap: "the A
 /** The notice after a plan the rule planner made in the AI's place. */
 export const planFallbackText = (f: PlanFallback) => `Simple plan: ${WHY_OF[f]}, so these posts follow your usual mix and best times.`;
 
+/** (I1 fix round 1) The one note under a plan (the week, a campaign's proposal, the first week): the "Simple plan" text
+ *  (and why) only when the AI planned none of the posts; when it planned some and the rule planner filled the rest
+ *  (a step it left out), a neutral count ("The AI planned 5 of 6 posts; 1 follows your usual mix."); nothing when the
+ *  AI planned every post, or the rule planner planned them without standing in for the AI (the demo). */
+export function planNote(items: readonly { by?: PlanBy | null; fallback?: PlanFallback | null }[]): string | null {
+  const ai = items.filter((i) => i.by === "ai").length;
+  const rest = items.length - ai;
+  if (!rest) return null;
+  if (!ai) {
+    const f = items.find((i) => i.fallback)?.fallback;
+    return f ? planFallbackText(f) : null;
+  }
+  return `The AI planned ${ai} of ${items.length} posts; ${rest} ${rest === 1 ? "follows" : "follow"} your usual mix.`;
+}
+
 /** The rule planner's "why" for a post of the week. (A6 fix) "(in stock)" only when the owner set a stock above 0:
  *  stock that was never set is unknown, and ContentBee never claims what it doesn't know. */
 export function weekWhy(pillar: string, product: string | null, stock?: number | null): string {

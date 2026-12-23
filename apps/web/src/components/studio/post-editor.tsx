@@ -582,7 +582,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             {vid && slide === 0 ? <Badge tone={vid.failed ? "danger" : "ok"}><Clapperboard aria-hidden />{vid.own ? `Your video · ${FORMAT_LABEL[format]}` : vid.failed ? "Reel video: the product check failed" : "Reel video"}</Badge>
               : media[0] && slide === 0 ? <Badge><Upload aria-hidden />{photos.length > 1 ? `Your photos · ${photos.length}` : "Your photo"}</Badge>
               : aiImage && slide === 0 ? (badge && <Badge tone={aiImage.check.status === "fail" ? "danger" : aiImage.kind === "card" ? "neutral" : "ok"}>{aiImage.check.status === "fail" ? <ShieldAlert aria-hidden /> : <ShieldCheck aria-hidden />}{badge}</Badge>)
-              : product && aiPosts && <Badge tone="neutral"><ImageOff aria-hidden />Image not made yet</Badge>}
+              : engineOn && product && aiPosts && <Badge tone="neutral"><ImageOff aria-hidden />Image not made yet</Badge>}
           </div>
           {slides > 1 && (
             <div className="flex gap-2" role="group" aria-label="Slides">

@@ -13,7 +13,7 @@ import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/f
 import { gateFor, nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
-import { captionsHash, gateScore, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
+import { captionsHash, gateRunChecks, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
 import type { AutomationRules, ContentItem, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
 import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
@@ -182,7 +182,7 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
     // (V1) the format: a Reel or video post is checked for the owner's video (each platform's rules), or waits for it
     format: r.format as ContentItem["format"],
     // (A7) the engine's image: its product-pixel check is the "unchanged" line
-    image: (r.image as ContentItem["image"]) ?? null,
+    image: imageEngineOn() ? ((r.image as ContentItem["image"]) ?? null) : null,
     // (A8) the engine's video when it is the post's media: its frame check and each platform's limits
     // (A8 re-test) the render in use (a newer, unused render doesn't change what the gate checks)
     video: r.hasVideo ? usedVideo(((await automationRepo.video(s, postId))?.info ?? null) as VideoUse | null, media.map((m) => m.id)) : null,
@@ -205,14 +205,9 @@ export const hardFailures = (rule: RuleGate) => {
 /** (I1) The reason a post written ahead goes for approval without its photo. */
 export const NEEDS_MEDIA_REASON = "it needs your photo (add it, or approve it as a text post)";
 
-const plain = (c: QualityCheck): QualityCheck => ({ label: c.label, status: c.status, ...(c.note ? { note: c.note } : {}) });
-
 /** Stores one gate run (checks of the worst platform plus the review's) and the post's score. */
 export async function storeGate(s: ScopedTx, postId: string, now: Date, rule: RuleGate, review: PostReview | null, o: { blocking?: boolean } = {}): Promise<{ score: number; checks: QualityCheck[] }> {
-  const scored = rule.map((g) => ({ ...g, total: gateScore(g.checks, review) }));
-  const worst = scored.reduce<(typeof scored)[number] | null>((w, g) => (!w || g.total < w.total ? g : w), null);
-  const score = worst ? worst.total : gateScore([], review);
-  const checks = [...(worst?.checks ?? []).map(plain), ...(review?.checks ?? []).map(plain)];
+  const { score, checks } = gateRunChecks(rule, review);
   await postsRepo.addQuality(s, { postId, ranAt: now, score, checks, blocking: !!o.blocking, needsPerson: !!review?.needsPerson, review });
   await postsRepo.setScore(s, postId, score);
   return { score, checks };

@@ -27,6 +27,9 @@ export const POST_FACTS: PostFacts = {
   platforms: ["facebook", "instagram"],
 };
 
+/** (I1 fix round 1) A caption written for a photo post, re-made for a text post (approve without media). */
+export const TEXT_POST_SOURCE = "Got weekend plans? Start them in something light.\n\nThe Breezy Cotton Tunic is a light cotton tunic with a relaxed fit, in white. Swipe to see it from every side! Sizes S, M and L. $54.\n\nShop now";
+
 /** The brain's customers (context for the writer, never caption text). */
 export const SCARF_AUDIENCE = "Women 25–40 who like simple, comfortable style";
 

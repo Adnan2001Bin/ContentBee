@@ -104,6 +104,17 @@ export function gateScore(ruleChecks: QualityCheck[], review: Pick<PostReview, "
   return qualityScore([...ruleChecks, ...(review?.checks ?? [])]);
 }
 
+/** The rows one gate run shows (stored as the run's checks): the worst platform's rule checks, then the review's.
+ *  (I1 fix round 1) With the image engine off, Approvals' Details show a stored run with its rule rows made again on
+ *  the post as it is now (so an older run's engine rows, a template card or a ratio, never show on a post that uses
+ *  the owner's photos) and its stored review rows. */
+export function gateRunChecks(rule: { checks: QualityCheck[] }[], review: Pick<PostReview, "checks"> | null): { score: number; checks: QualityCheck[] } {
+  const scored = rule.map((g) => ({ ...g, total: gateScore(g.checks, review) }));
+  const worst = scored.reduce<(typeof scored)[number] | null>((w, g) => (!w || g.total < w.total ? g : w), null);
+  const plain = (c: QualityCheck): QualityCheck => ({ label: c.label, status: c.status, ...(c.note ? { note: c.note } : {}) });
+  return { score: worst ? worst.total : gateScore([], review), checks: [...(worst?.checks ?? []).map(plain), ...(review?.checks ?? []).map(plain)] };
+}
+
 /** (A9) The AI reviewer's tone verdict for one platform version, for the gate's one tone line: its worst tone item
  *  and that item's note, only while the review still matches the captions (`versions`: every version's captions). */
 export function aiToneFor(review: Pick<PostReview, "textHash" | "items"> | null | undefined, platform: string, versions: Partial<Record<string, Record<string, string>>>): { status: CheckStatus; note: string } | null {

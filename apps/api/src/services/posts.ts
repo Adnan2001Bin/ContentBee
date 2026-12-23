@@ -14,14 +14,14 @@ import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
-import { autopilotCheck, autopilotInput, dbReviewMemo, learningDue, postContent, recheckSchedule, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, startLearning, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
-import { reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
+import { attachOwnPhotos, autopilotCheck, autopilotInput, dbReviewMemo, learningDue, postContent, recheckSchedule, finishedJob, ImageError, insertIdeas, loadGate, makePostImage, PostTextError, reviewLoaded, ruleGate, startJob, startLearning, storeGate, writePostSimple, type GateLoad, type JobView } from "@contentbee/ai";
+import { gateRunChecks, reviewFresh, type PostReview } from "@contentbee/shared/rules/review";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import type { PostImage } from "@contentbee/shared/rules/images";
 import { candidateVideo, usedVideo, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
 import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import { imageEngineOn } from "@contentbee/config";
-import { needText, postMediaNeed, textPostCaption, textPostNote, textPostPlan, mediaWordIn } from "@contentbee/shared/rules/own-photo";
+import { needText, postMediaNeed, textPostNote, textPostPlan, textPostText } from "@contentbee/shared/rules/own-photo";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -191,11 +191,14 @@ async function productOf(s: ScopedTx, id: string | null): Promise<Product | null
   return p ? toProduct(p) : null;
 }
 
-/** The latest stored run; a post never checked gets the live gate of its first platform (nothing stored). */
+/** The latest stored run; a post never checked gets the live gate of its first platform (nothing stored). (I1 fix
+ *  round 1) With the image engine off the run's rule rows are made again on the post as it is now (an older run may
+ *  hold the engine's rows: a template card, an image ratio), and its stored review rows follow. */
 export function qualityChecks(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<QualityCheck[]> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     await found(s, id);
     const run = (await postsRepo.latestQuality(s, [id])).get(id);
+    if (run && !imageEngineOn()) return gateRunChecks(await ruleGate(s, id), (run.review as PostReview | null) ?? null).checks;
     if (run) return (run.checks as QualityCheck[]).map(({ label, status, note }) => ({ label, status, ...(note ? { note } : {}) }));
     const [first] = await ruleGate(s, id);
     if (!first) return [];
@@ -263,8 +266,10 @@ export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart,
       { title: start.title, productId: start.productId, format: "image", status: "draft", scheduledAt: toInstant(h, start.at), pillar: start.pillar, createdBy: ctx.member.id, idempotencyKey: key ?? null },
       enabledIds().map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
     );
+    // (I1 fix round 1) "Start from a product" with the engine off: the product's own photo, as planning attaches it
+    const attached = await attachOwnPhotos(s, { id: row.id, productId: start.productId, format: "image", platforms: enabledIds() });
     await audit(s, ctx, "post.created", via === "telegram" ? `Added “${row.title}” from Telegram` : `Started “${row.title}” in the studio`, { type: "post", id: row.id }, via);
-    return one(h, row);
+    return one(h, attached.length ? await found(s, row.id) : row);
   });
 }
 
@@ -697,9 +702,11 @@ export async function approveWithoutMedia(deps: ServiceDeps, ctx: WorkspaceCtx, 
         continue;
       }
       const ai = await textEditResult(deps, ctx, { kind: "text_post", text, lang, productId: r.productId, platforms: [v.platform as PlatformId], hashtags: v.hashtags });
-      byAi ||= ai.text != null;
-      const out = ai.text ?? text;
-      captions[lang] = mediaWordIn(out) ? textPostCaption(out) : out;
+      // (I1 fix round 1) the AI's caption only when it reads as if it was always a text post (no picture words it
+      // brought in, nothing pointing at a picture); else code's version of the original
+      const made = textPostText(text, ai.text);
+      byAi ||= made.by === "ai";
+      captions[lang] = made.text;
     }
     versions.push({ platform: v.platform, captions, hashtags: v.hashtags, ratio: "" });
   }

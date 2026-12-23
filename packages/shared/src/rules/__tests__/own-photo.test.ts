@@ -7,7 +7,7 @@ import { validateAgainstManifest } from "../../platforms/validate";
 import type { PlatformManifest } from "../../platforms/types";
 import { MB } from "../media";
 import {
-  askText, carouselMin, mediaNeedOf, mediaWordIn, needAction, needText, ownPhotoChecks, photoWarnings, pickPhotos, postMediaNeed, shapeInRange, shapeRange, textPostCaption, textPostNote, textPostPlan,
+  askText, carouselMin, mediaNeedOf, mediaWordIn, needAction, needText, ownPhotoChecks, photoWarnings, pickPhotos, pictureWordsIn, postMediaNeed, shapeInRange, shapeRange, textPostFits, textPostText, textPostCaption, textPostNote, textPostPlan,
 } from "../own-photo";
 import { qualityChecks } from "../quality";
 import { submitProblem } from "../posts";
@@ -110,6 +110,26 @@ describe("approving without media: a text post where the platforms take one", ()
     expect(textPostCaption("See the photo!")).toBe("See the photo!");
     expect(mediaWordIn("Pictured: the blue one")).not.toBeNull();
     expect(mediaWordIn("A label on every bottle")).toBeNull();
+  });
+  it("(fix round 1) a text post never mentions photos or their absence: the AI's version that brings a picture word in falls back to code's", () => {
+    const original = "Our linen dress is back. Swipe to see every colour! Message us to order.";
+    // the live run's opening line (Claude Haiku, 2026-12-24)
+    const live = "Ready for a wardrobe upgrade that needs no photo to win you over? Our linen dress is back. Message us to order.";
+    expect(pictureWordsIn(live)).toEqual(["photo"]);
+    expect(textPostFits(original, live)).toBe(false);
+    expect(textPostText(original, live)).toEqual({ text: "Our linen dress is back. Message us to order.", by: "code" });
+    for (const bad of ["No pictures needed: our linen dress is back.", "Our linen dress is back, image or not.", "Even without a pic, you'll love it.", "Sin foto, pero con estilo.", "ছবি ছাড়াই আমাদের লিনেন পোশাক ফিরে এসেছে।", "Pictured: our linen dress."]) {
+      expect(textPostFits(original, bad), bad).toBe(false);
+      expect(textPostText(original, bad).by).toBe("code");
+    }
+    const good = "Our linen dress is back, light and breezy for warm days. Message us to order.";
+    expect(textPostText(original, good)).toEqual({ text: good, by: "ai" });
+    // a picture word the business itself writes about may stay; one from a sentence pointing at the picture may not
+    expect(textPostFits("Book your family photo session. Swipe to see more.", "Book your family photo session today.")).toBe(true);
+    expect(textPostFits("Linen dress. See the photo!", "No photo, just a great linen dress.")).toBe(false);
+    // no AI (off, failed): code's version, which only removes sentences
+    expect(textPostText(original, null)).toEqual({ text: "Our linen dress is back. Message us to order.", by: "code" });
+    expect(pictureWordsIn(textPostCaption(original))).toEqual([]);
   });
 });
 

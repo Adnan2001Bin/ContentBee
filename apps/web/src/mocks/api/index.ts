@@ -14,7 +14,7 @@ import type {
 import { ApiError, authWrite, instant, read, write } from "./core";
 import { oauthAdapter, onboardingApi, type OAuthAccount } from "./onboarding";
 import { campaignPlanApi, postPlanApi, researchApi, withStatus } from "./planning";
-import { studioPostApi, studioVideoApi } from "./studio";
+import { shownChecks, studioPostApi, studioVideoApi } from "./studio";
 import { approvalsApi, automationExtraApi, needRefusal, telegramApi } from "./approvals";
 import { accountsExtraApi, publishExtraApi, restoreOnHold } from "./publish";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -257,7 +257,7 @@ export const mockApi = {
           publishing: ps.filter((p) => p.status === "publishing").length,
         };
       }, () => ({ waiting: 0, failed: 0, publishing: 0 })),
-    qualityChecks: (id: string) => read("page", () => getDb().qualityChecks[id] ?? [], () => []),
+    qualityChecks: (id: string) => read("page", () => shownChecks(id), () => []),
     approve: (id: string, via: "web" | "telegram" = "web") =>
       write(() => {
         const p = findPost(id);

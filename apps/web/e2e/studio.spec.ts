@@ -192,6 +192,11 @@ test.describe("post editor", () => {
     await expect(page).toHaveURL(/\/app\/studio\/c\d+$/, { timeout: 10_000 });
     await expect(page.getByRole("textbox", { name: "Post name" })).toHaveValue("Breezy Cotton Tunic");
     await expect(page.getByRole("textbox", { name: "Caption" })).toHaveValue(/\$54/);
+    // (I1 fix round 1) the product's own photo is on the post: no ask, no "Image not made yet"
+    const media = page.getByRole("region", { name: /Media$/ });
+    await expect(media.getByText("Your photo", { exact: true })).toBeVisible();
+    await expect(media.getByTestId("needs-photo")).toHaveCount(0);
+    await expect(media.getByText("Image not made yet")).toHaveCount(0);
   });
 
   test("(I1) the image engine is off: no New image or Re-render; the post shows the owner's own photo", async ({ page }) => {

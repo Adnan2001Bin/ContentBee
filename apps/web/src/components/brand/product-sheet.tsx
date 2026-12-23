@@ -221,7 +221,10 @@ function ProductForm({
               </button>
             )}
           </div>
-          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden />AI images keep your product recognisably the same: its shape, colours, label and details. We may adjust its light and shine to fit the scene.</p>
+          {/* (I1 fix round 1) the engine's promise only while the engine is on; off, the photos are posted as uploaded */}
+          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground" data-testid="photo-promise"><ShieldCheck className="size-4" aria-hidden />{engineOn
+            ? "AI images keep your product recognisably the same: its shape, colours, label and details. We may adjust its light and shine to fit the scene."
+            : "Your photos are posted exactly as you upload them: never cropped, retouched or changed."}</p>
           {/* (I1) the cut-out check belongs to the image engine (off by default) */}
           {photos[0] && engineOn && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
         </div>

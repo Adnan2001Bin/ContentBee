@@ -217,6 +217,35 @@ export function textPostCaption(text: string): string {
   return out && /[\p{L}\p{N}]/u.test(out.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, "")) ? out : text;
 }
 
+/** (I1 fix round 1) The words of a text that name a picture or a video ("photo", "images", "pic", "video"), from every
+ *  registry language (`formats.image`, `formats.video` and `pictureWords`), as the registry writes them. */
+export function pictureWordsIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const f of allLanguageFacts()) {
+    for (const w of [...(f.formats.image ?? []), ...(f.formats.video ?? []), ...(f.pictureWords ?? [])]) if (wordHit(text, [w])) out.add(w.toLowerCase());
+  }
+  return [...out];
+}
+
+/** (I1 fix round 1) Whether a caption re-made for a text post reads as if it was always one: no words that point at a
+ *  picture or video (`mediaWordIn`) and no picture word the original caption didn't have (the AI once opened with
+ *  "Ready for a wardrobe upgrade that needs no photo to win you over?"). A picture word the original has is the
+ *  business's own subject ("Book your family photo session") and may stay. */
+export function textPostFits(original: string, candidate: string): boolean {
+  if (mediaWordIn(candidate)) return false;
+  // only the original's sentences a text post keeps count ("See the photo!" doesn't make "photo" the subject)
+  const had = pictureWordsIn(textPostCaption(original));
+  const same = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+  return pictureWordsIn(candidate).every((w) => had.some((h) => same(w, h)));
+}
+
+/** (I1 fix round 1) The caption of a post approved without media: the AI's version when it fits a text post, else
+ *  code's (`textPostCaption`, which only removes sentences, so it never brings a picture word in). */
+export function textPostText(original: string, ai: string | null): { text: string; by: "ai" | "code" } {
+  if (ai != null && ai.trim() && textPostFits(original, ai)) return { text: ai, by: "ai" };
+  return { text: textPostCaption(original), by: "code" };
+}
+
 /* ---------- planning with the owner's photos ---------- */
 
 /** The photos a planned post gets from its product's library (I1): the first photo that fits every platform of the

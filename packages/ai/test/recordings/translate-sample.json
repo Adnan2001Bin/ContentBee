@@ -1,22 +1,22 @@
 {
-  "key": "post.rewrite@rewrite-3:84d702c51e56f981946db0dc",
+  "key": "post.rewrite@rewrite-4:ff3d25186369454178009529",
   "task": "post.rewrite",
-  "promptVersion": "rewrite-3",
+  "promptVersion": "rewrite-4",
   "model": "claude-haiku-5-5",
   "provider": "anthropic",
   "answer": {
-    "text": "আপনার সপ্তাহান্তকে অনায়াসে সুন্দর করে তুলুন।\n\nহালকা কটনের ব্রিজি টিউনিক আর রিল্যাক্সড ফিট আপনাকে ব্রাঞ্চ থেকে সন্ধ্যা পর্যন্ত আরামে রাখে। S, M ও L সাইজে পাওয়া যাচ্ছে, মূল্য $54।\n\nএখনই কিনুন"
+    "text": "আপনার সপ্তাহান্তকে সহজ ও আরামদায়ক করে তুলুন।\n\nহালকা সুতির কাপড় আর আরামদায়ক ফিট আপনাকে ব্রাঞ্চ থেকে সন্ধ্যা পর্যন্ত স্বস্তিতে রাখে। S, M ও L সাইজে পাওয়া যাচ্ছে, দাম $54।\n\nএখনই কিনুন"
   },
   "usage": {
     "inputTokens": 182,
     "cachedTokens": 0,
     "cacheWriteTokens": 843,
-    "outputTokens": 181,
+    "outputTokens": 175,
     "searches": 0,
     "images": 0,
     "renders": 0,
-    "costMicros": 215
+    "costMicros": 212
   },
   "citations": [],
-  "recordedAt": "2026-12-21T12:43:59.912Z"
+  "recordedAt": "2026-12-23T21:56:41.323Z"
 }

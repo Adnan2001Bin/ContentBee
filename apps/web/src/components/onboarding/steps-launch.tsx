@@ -16,7 +16,7 @@ import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/hooks";
 import { addDays } from "@contentbee/shared/rules/region";
-import { planFallbackText } from "@contentbee/shared/rules/strategy";
+import { planNote } from "@contentbee/shared/rules/strategy";
 import { graphicArt, productArt } from "@/lib/product-art";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -399,7 +399,7 @@ export function StepPlan({ onDone }: { onDone: () => void }) {
           {/* (A5 re-test) Only say Telegram when it was linked. */}
           {status === "review" ? (d.telegram ? "Each one comes to you on Telegram a day before it goes out." : "Each one waits for your approval in ContentBee before it goes out.") : "Posts that pass the quality check will go out by themselves."}
         </p>
-        {list.some((p) => p.fallback) && <p className="mt-1 text-xs text-muted-foreground">{planFallbackText(list.find((p) => p.fallback)!.fallback!)}</p>}
+        {planNote(list) && <p className="mt-1 text-xs text-muted-foreground" data-testid="plan-note">{planNote(list)}</p>}
         <div className="mt-4.5 flex flex-wrap justify-center gap-2.5">
           {[[list.length, "posts planned"], [platforms.size, platforms.size === 1 ? "platform" : "platforms"], [d.captions.length, d.captions.length === 1 ? "language" : "languages"], [list.filter((p) => p.format === "reel").length, "reels"]].map(([n, l]) => (
             <div key={String(l)} className="min-w-0 flex-[1_1_40%] rounded-md bg-sunken px-4 py-2.5 text-left md:min-w-[120px] md:flex-none">

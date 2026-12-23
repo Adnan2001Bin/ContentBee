@@ -4,7 +4,7 @@ import { proposeSequence } from "../campaign-plan";
 import { audienceWord, explicitOffer } from "../facts";
 import { fillSlotIdeas, planWeek } from "../posts";
 import { campaignOffer, campaignOffers, offerForIdea, offSeasonProduct, offSeasonTag, offSeasonWords, webBasis, webCheck, type EvidenceContext } from "../research";
-import { alignCampaignDates, PLAN_MAX_PER_DAY, planFallbackText, stepFitsDate } from "../strategy";
+import { alignCampaignDates, PLAN_MAX_PER_DAY, planFallbackText, planNote, stepFitsDate } from "../strategy";
 
 describe("campaign dates line up with the campaign (A5 fix: a launch on Dec 20 for a sale from Dec 18)", () => {
   const steps = ["Teaser", "Launch", "Showcase", "Reminder", "Last chance"] as const;
@@ -53,6 +53,21 @@ describe("the week planner's limits and reasons", () => {
   it("says why the simple plan stood in", () => {
     expect(planFallbackText("off")).toMatch(/^Simple plan:/);
     expect(planFallbackText("cap")).not.toBe(planFallbackText("failed"));
+  });
+  it("(I1 fix round 1) the plan's note: 'Simple plan' only when the AI planned none; a count when the rules filled some", () => {
+    const ai = { by: "ai" as const, fallback: null };
+    const filled = { by: "rules" as const, fallback: "failed" as const };
+    // the live campaign: Sonnet planned 5 of 6 steps, the Reminder was filled by rules
+    expect(planNote([ai, ai, ai, ai, ai, filled])).toBe("The AI planned 5 of 6 posts; 1 follows your usual mix.");
+    expect(planNote([ai, filled, filled])).toBe("The AI planned 1 of 3 posts; 2 follow your usual mix.");
+    expect(planNote([ai, ai])).toBeNull();
+    expect(planNote([filled, filled])).toBe(planFallbackText("failed"));
+    expect(planNote([{ by: "rules", fallback: "off" }])).toMatch(/^Simple plan: the AI is off/);
+    expect(planNote([{ by: "rules", fallback: "cap" }, { by: "rules", fallback: null }])).toBe(planFallbackText("cap"));
+    // the demo's rule planner doesn't stand in for anything: no note; an empty plan: none
+    expect(planNote([{ by: "rules", fallback: null }])).toBeNull();
+    expect(planNote([{ fallback: "failed" }])).toBe(planFallbackText("failed"));
+    expect(planNote([])).toBeNull();
   });
 });
 

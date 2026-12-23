@@ -356,4 +356,38 @@ describe.skipIf(!run)("I1: the owner's own photos through the API (image engine 
     expect(media.get(rows[2].id) ?? []).toEqual([]);
     expect(ContentItemSchema.parse((await a.get(`/v1/posts/${rows[2].id}`)).json()).mediaNeed).toEqual({ kind: "photo", count: 1, have: 0 });
   });
+  it("(fix round 1) \"Start from a product\" attaches the product's own photo; a product without photos still asks", async () => {
+    const t = await team();
+    const a = t.as("editor");
+    const photo = await upload(a, await makeTestPhoto(800, 1000, { color: "#559933" }));
+    const product = ProductSchema.parse((await a.post("/v1/products", { name: "Silk shirt", category: "Shirts", price: 39, sizes: "", stock: 4, color: "#ffffff", shape: "shirt", tags: [], images: [photo.id] })).json());
+    const bare = ProductSchema.parse((await a.post("/v1/products", { name: "Cotton cap", category: "Caps", price: 12, sizes: "", stock: 4, color: "#ffffff", shape: "cap", tags: [] })).json());
+    const made = await a.post("/v1/posts", { start: "product", productId: product.id });
+    expect(made.statusCode, made.body).toBe(200);
+    const post = ContentItemSchema.parse(made.json());
+    expect((post.media ?? []).map((m) => m.id)).toEqual([photo.id]);
+    expect(post.mediaNeed ?? null).toBeNull();
+    const reread = ContentItemSchema.parse((await a.get(`/v1/posts/${post.id}`)).json());
+    expect((reread.media ?? []).map((m) => m.id)).toEqual([photo.id]);
+    const without = ContentItemSchema.parse((await a.post("/v1/posts", { start: "product", productId: bare.id })).json());
+    expect(without.media ?? []).toEqual([]);
+    expect(without.mediaNeed).toEqual({ kind: "photo", count: 1, have: 0 });
+  });
+  it("(fix round 1) a stored quality run with the engine's rows (a template card, an image ratio) shows the owner's photo checks instead", async () => {
+    const t = await team();
+    const a = t.as("editor");
+    const p = await post(a);
+    const review = { checks: [{ label: "Reads naturally", status: "pass" }] };
+    await withWorkspace(h.db.db, t.ws.id, (s) =>
+      postsRepo.addQuality(s, { postId: p.id, ranAt: new Date(), score: 90, blocking: false, review, checks: [
+        { label: "No product photo used", status: "pass", note: "A template card with your brand colours" },
+        { label: "Image ratio fits Instagram (4:5)", status: "pass" },
+        { label: "Reads naturally", status: "pass" },
+      ] }),
+    );
+    const shown = (await quality(a, p.id)) as { label: string; status: string; note?: string }[];
+    expect(shown.filter((c) => /Image ratio|No product photo used|template card/.test(`${c.label} ${c.note ?? ""}`))).toEqual([]);
+    expect(shown.find((c) => c.label === "Your photo is added")).toMatchObject({ status: "fail" });
+    expect(shown.at(-1)).toMatchObject({ label: "Reads naturally", status: "pass" });
+  });
 });

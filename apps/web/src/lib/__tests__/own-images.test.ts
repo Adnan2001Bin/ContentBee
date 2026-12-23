@@ -83,6 +83,34 @@ describe("own images in the demo", () => {
     for (const p of made) expect(p.media?.[0]?.id).toBe(getDb().products.find((x) => x.id === p.productId)!.images![0].id);
   });
 
+  it("(fix round 1) “Start from a product” attaches the product's own photo, also after the AI writes it; without a photo it asks", async () => {
+    const product = getDb().products.find((x) => x.images?.length && x.stock !== 0)!;
+    const made = await api.posts.create({ start: "product", productId: product.id });
+    expect(made.media?.[0]?.id).toBe(product.images![0].id);
+    const written = await api.posts.generate(made.id);
+    expect(written.media?.[0]?.id).toBe(product.images![0].id);
+    expect(needOf(post(made.id), ws())).toBeNull();
+    product.images = [];
+    const bare = await api.posts.create({ start: "product", productId: product.id });
+    expect(bare.media ?? []).toEqual([]);
+    expect(needOf(post(bare.id), ws())).toMatchObject({ kind: "photo" });
+  });
+
+  it("(fix round 1) Approvals' Details: a stored run's engine rows (image ratio, template card) are made again for the owner's photos", async () => {
+    const stored = getDb().qualityChecks.c08.map((c) => c.label);
+    expect(stored).toContain("Image ratio fits Instagram (4:5)");
+    getDb().qualityChecks.c08 = [...getDb().qualityChecks.c08, { label: "No product photo used", status: "pass", note: "A template card with your brand colours" }];
+    const shown = (await api.posts.qualityChecks("c08")).map((c) => c.label);
+    expect(shown.filter((l) => /Image ratio fits|No product photo used/.test(l))).toEqual([]);
+    expect(shown.some((l) => /fits Instagram/.test(l))).toBe(true);
+    // a post without a photo: only the ask, never an engine row
+    const p = post("c08");
+    p.media = [];
+    const bare = await api.posts.qualityChecks("c08");
+    expect(bare.find((c) => /^Your photos? (is|are) added$/.test(c.label))).toMatchObject({ status: "fail" });
+    expect(bare.filter((c) => /Image ratio|template card|No product photo/.test(`${c.label} ${c.note ?? ""}`))).toEqual([]);
+  });
+
   it("an engine-era Telegram New image button points to the app instead of making an image", async () => {
     const m = getDb().telegram.find((x) => x.kind === "preview" && x.postId === "c08")!;
     m.buttons = [...(m.buttons ?? []), { label: "🖼 New image", action: "new_image" }];

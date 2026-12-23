@@ -116,6 +116,9 @@ test.describe("business brain", () => {
     await sheet.locator('input[aria-label="Product photo files"]').setInputFiles({ name: "tunic.png", mimeType: "image/png", buffer: png });
     await expect(sheet.getByAltText(/Photo of Breezy Cotton Tunic/).first()).toBeVisible();
     await expect(sheet.getByTestId("cutout-check")).toHaveCount(0);
+    // (I1 fix round 1) the engine's promise ("AI images keep your product…") only while the engine is on
+    await expect(sheet.getByTestId("photo-promise")).toHaveText("Your photos are posted exactly as you upload them: never cropped, retouched or changed.");
+    await expect(sheet.getByText(/AI images keep your product/)).toHaveCount(0);
   });
 
   test("products: filters, out-of-stock note and table view", async ({ page }) => {

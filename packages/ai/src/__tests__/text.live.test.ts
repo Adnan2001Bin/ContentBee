@@ -9,7 +9,8 @@ import { captionLength } from "@contentbee/shared/rules/quality";
 import { editCaption, writeCaptions } from "../agents/text";
 import type { LlmProvider } from "../types";
 import { dollars, LIVE, liveProvider, meter, spentSoFar } from "./live-env";
-import { BRAIN, POST_FACTS } from "./text-fixtures";
+import { BRAIN, POST_FACTS, TEXT_POST_SOURCE } from "./text-fixtures";
+import { textPostFits } from "@contentbee/shared/rules/own-photo";
 
 describe.skipIf(!LIVE)("@live A2: the text engine on the real provider", () => {
   let provider: LlmProvider;
@@ -57,6 +58,12 @@ describe.skipIf(!LIVE)("@live A2: the text engine on the real provider", () => {
     const r = await editCaption({ provider, meter }, ref, { kind: "translate", text: "", source: bnSource, lang: "bn", max: registry.manifest("instagram").text.maxCaption, facts: POST_FACTS }, BRAIN);
     expect(r.text).toMatch(/\p{Script=Bengali}/u);
     for (const x of r.text.matchAll(/\$\s?(\d+(?:\.\d+)?)/g)) expect(Number(x[1])).toBe(54);
+  });
+
+  it("(I1 fix round 1) re-makes a photo post's caption for a text post, never mentioning pictures", async () => {
+    const r = await editCaption({ provider, meter }, ref, { kind: "text_post", text: TEXT_POST_SOURCE, lang: "en", max: registry.manifest("facebook").text.maxCaption, facts: POST_FACTS }, BRAIN);
+    expect(textPostFits(TEXT_POST_SOURCE, r.text)).toBe(true);
+    console.log(`@live I1 text post: ${r.text.slice(0, 200)}`);
   });
 
   afterAll(() => {

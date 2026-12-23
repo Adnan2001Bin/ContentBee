@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { readProductPhoto } from "../agents/brain";
 import { editCaption, writeCaptions } from "../agents/text";
-import { CHAT_CASES, CHAT_FACTS, RESEARCH_BRAIN, RESEARCH_FACTS, STRATEGY_CAMPAIGN, STRATEGY_WEEK } from "./text-fixtures";
+import { CHAT_CASES, CHAT_FACTS, RESEARCH_BRAIN, RESEARCH_FACTS, STRATEGY_CAMPAIGN, STRATEGY_WEEK, TEXT_POST_SOURCE } from "./text-fixtures";
+import { textPostFits } from "@contentbee/shared/rules/own-photo";
 import { chatTurn } from "../agents/chat";
 import { planCampaignAi, planWeekAi } from "../agents/strategy";
 import { offSeason } from "@contentbee/shared/rules/research";
@@ -38,7 +39,7 @@ describe("photo agent on a recorded answer", () => {
 });
 
 /* A2: the text agent replays a real answer recorded with `AI_RECORD=1` from the @live suite (claude-haiku-5-5,
-   2026-12-16; caption-5 / rewrite-3 re-recorded with A4's regional variants, dates and reasons; caption-7 and the translation
+   2026-12-16; caption-5 / rewrite-3 re-recorded (rewrite-4: 2026-12-24, I1 fix round 1) with A4's regional variants, dates and reasons; caption-7 and the translation
    after it re-recorded in A9), for the same post
    facts and brain block. */
 describe("text agent on recorded answers", () => {
@@ -68,6 +69,15 @@ describe("text agent on recorded answers", () => {
     const en = r.versions.facebook!.captions.en;
     const t = await editCaption({ provider, meter }, ref, { kind: "translate", text: "", source: en.options[en.best].text, lang: "bn", max: registry.manifest("instagram").text.maxCaption, facts: POST_FACTS }, BRAIN);
     expect(t.text).toMatch(/\p{Script=Bengali}/u);
+  });
+  // (I1 fix round 1, rewrite-4, claude-haiku-5-5, 2026-12-24; the translation above re-recorded with it) a text post
+  // reads as if it was always one: nothing pointing at a picture, never a word about photos or their absence
+  it("re-makes a photo post's caption for a text post without mentioning pictures", async () => {
+    const r = await editCaption({ provider, meter }, ref, { kind: "text_post", text: TEXT_POST_SOURCE, lang: "en", max: registry.manifest("facebook").text.maxCaption, facts: POST_FACTS }, BRAIN);
+    expect(r.text).not.toMatch(/swipe|photo|picture|image|\bpic/i);
+    expect(textPostFits(TEXT_POST_SOURCE, r.text)).toBe(true);
+    expect(r.text).toContain("$54");
+    expect(r.text).toContain("Shop now");
   });
 });
 
