@@ -158,7 +158,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.18");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.20");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -169,7 +169,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.18", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.20", browser: "chrome" } });
   await popup.close();
 });
 
@@ -462,7 +462,10 @@ test("(R1) Instagram: Explore and a competitor's profile; Facebook: a competitor
   expect(fb.items).toEqual([
     { url: "https://www.facebook.com/rivalpage/posts/pfbid0AAA111", format: "image", likes: 1200, comments: 34, snippet: expect.stringMatching(/^Our new croissant is here 🥐 Thanks @… Person for the idea! #croissant #bakery$/), hashtags: ["croissant", "bakery"] },
     { url: "https://www.facebook.com/rivalpage/videos/123456789/", format: "video", likes: 310, comments: 8, views: 12000, snippet: "Watch how we fold the dough. Weekend special!", hashtags: [] },
+    // new-style Page (live R1 test): a feed unit marked only by aria-posinset, a photo link, no reactions yet
+    { url: "https://www.facebook.com/photo/?fbid=777", format: "image", snippet: "New-style Page post: a feed unit without role=article #newlook", hashtags: ["newlook"] },
   ]);
+  expect(JSON.stringify(fb)).not.toContain("OWNER NAME");
   const sent = JSON.stringify([explore, rival, fb]);
   for (const p of PEOPLE) expect(sent).not.toContain(p);
 });

@@ -7,7 +7,7 @@ import { DriverError, uiLang, waitFor, type DriverCtx, type StepResult } from ".
 import { checkStop, keepItem, MAX_ITEMS, postLink, scrollSome, type TrendFormat } from "../trend-common";
 import { FACEBOOK, type FacebookSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "facebook.trends@1";
+export const DRIVER_VERSION = "facebook.trends@3";
 
 function trendPage(): FacebookSelectors {
   const sel = FACEBOOK[uiLang()];
@@ -31,9 +31,13 @@ function ownPart(article: HTMLElement): HTMLElement {
   return copy;
 }
 
+/** A feed post: an article, or (new-style Pages, live R1 test) a feed unit marked only by `aria-posinset`. */
+const feedUnit = (sel: FacebookSelectors) => `${sel.article}, [aria-posinset]`;
+
 export async function page(_body: unknown, ctx: DriverCtx): Promise<StepResult> {
   const sel = trendPage();
-  const top = () => [...document.querySelectorAll<HTMLElement>(sel.article)].filter((a) => !a.parentElement?.closest(sel.article));
+  const unit = feedUnit(sel);
+  const top = () => [...document.querySelectorAll<HTMLElement>(unit)].filter((a) => !a.parentElement?.closest(unit));
   await waitFor(() => (top().length ? top() : null) || (checkStop("Facebook"), null), "the Page's posts", 20_000, ctx);
   await ctx.pace();
   await scrollSome(3, () => ctx.pace());
@@ -47,13 +51,15 @@ export async function page(_body: unknown, ctx: DriverCtx): Promise<StepResult> 
     const url = link ? postLink(link.href || link.getAttribute("href") || "", ["fbid", "story_fbid", "id", "v"]) : null;
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    const caption = (own.querySelector(MESSAGE)?.textContent ?? "").trim();
+    // a long post's text ends with Facebook's own "See more" button (live R1 test): not part of the post
+    const caption = (own.querySelector(MESSAGE)?.textContent ?? "").trim().replace(/(?:…|\.\.\.)?\s*See more$/i, "").trim();
     const text = (own.textContent ?? "").replace(/\s+/g, " ");
     const reactEl = own.querySelector<HTMLElement>('[aria-label^="All reactions"], [aria-label^="Like:"], [aria-label^="See who reacted"]');
     const likes = reactEl ? (parseCount(reactEl.getAttribute("aria-label")) ?? parseCount(reactEl.textContent)) : null;
     const comments = COMMENTS.exec(text);
     const views = VIEWS.exec(text);
-    const imgs = own.querySelectorAll('img[src*="fbcdn"], a[href*="/photo"] img').length;
+    // the post's own media only: images inside its photo/media links (never the Page's profile picture, live R1 test)
+    const imgs = own.querySelectorAll('a[href*="/photo"] img, a[href*="fbid="] img, img[data-visualcompletion="media-vc-image"]').length;
     const format: TrendFormat = /\/reel\//.test(url) ? "reel" : own.querySelector("video") || /\/videos\//.test(url) ? "video" : imgs > 1 ? "carousel" : imgs === 1 ? "image" : "text";
     items.push(keepItem({ url, format, likes, comments: comments ? parseCount(comments[1]) : null, views: views ? parseCount(views[1]) : null, caption }));
   }

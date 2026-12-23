@@ -1,6 +1,6 @@
 {
   "name": "@contentbee/extension",
-  "version": "1.0.18",
+  "version": "1.0.20",
   "private": true,
   "type": "module",
   "description": "The ContentBee browser extension (Manifest V3): publishes approved posts from the customer's own browser and reads their public results (X1).",

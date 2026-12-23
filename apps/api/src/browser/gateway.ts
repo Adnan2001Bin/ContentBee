@@ -35,7 +35,7 @@ type Conn = {
   busy: string | null;
   busyUntil: number;
   seenWrittenAt: number;
-  /** The extension's version (R1: trend reads go only to 1.0.18+). */
+  /** The extension's version (R1: trend reads go only to TRENDS_MIN_VERSION+). */
   ext: string;
   /** (R1) The kind of the job it holds, and whether we already asked it to stop a trend read for a post. */
   busyKind: string | null;

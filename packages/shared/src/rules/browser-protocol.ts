@@ -112,7 +112,7 @@ export type TrendKind = (typeof TREND_KINDS)[number];
 /** The extension's own ceilings for trend reads: whatever the server sends is clamped to these. */
 export const TREND_HARD = { dailyPages: 60, pagesPerJob: 6, pauseMinMs: 2_000, pauseMaxMs: 120_000, snippet: 150, hashtags: 15, sound: 80, items: 30 } as const;
 /** The first extension version that knows `readTrends` (older ones are never sent one). */
-export const TRENDS_MIN_VERSION = "1.0.18";
+export const TRENDS_MIN_VERSION = "1.0.20";
 /** A hashtag (no "#") or a handle / page name: letters, digits, "_", "." and "-" only. */
 export const TrendTargetValue = z.string().min(1).max(100).regex(/^[\p{L}\p{M}\p{N}_.-]+$/u);
 export const ReadTrendsJob = z.strictObject({

@@ -283,7 +283,7 @@ browsers: the supervisor's R0 browser test closes the window and checks the exte
 8. Any `ui_changed`: note the step, fix `selectors.ts`, rebuild, Reload. Delete the test post afterwards.
 
 ## 9. R1 · Trend reading (built 2026-12-23; owner decisions 2026-12-21/22)
-Read only, in the customer's own logged-in browser, at a human pace. Needs extension **1.0.18** (`TRENDS_MIN_VERSION`); an older extension simply gets no trend jobs.
+Read only, in the customer's own logged-in browser, at a human pace. Needs extension **1.0.20** (1.0.19–1.0.20: live fixes for new-style Facebook Pages) (`TRENDS_MIN_VERSION`); an older extension simply gets no trend jobs.
 
 - **What is read** (per platform from the manifest's `browser.trends`; Instagram `hashtag`, `explore`, `competitor`; Facebook `competitor`): a niche hashtag's top posts, Explore/Reels (format, opening line, sound name), a chosen competitor's recent posts; each with likes / comments / views when the page shows them.
 - **What is kept** (`TrendItem`, strict zod both ways): post URL, format, counts, a public snippet ≤ 150 characters with @mentions masked as "@…", hashtags (≤ 15), sound name ≤ 80, post time. Never commenter or liker names, comment text, other people's profile data, cookies, passwords or messages; an answer with any other field is refused.
@@ -294,7 +294,7 @@ Read only, in the customer's own logged-in browser, at a human pace. Needs exten
 - **Drivers**: `instagram.trends@1` (grid → post pages: counts from the page's meta description or the likes section), `facebook.trends@1` (the competitor's page feed: top-level articles only, comment/view counts by strict patterns). Tests: local fixtures `test/fixtures/trends/*` in `test/drivers.spec.ts`; `src/lib/__tests__/trend-queue.test.ts`.
 
 ### Browser test (owner's TEST accounts, read only)
-1. API with `TREND_FAST=true` (and e.g. `TREND_DAILY_PAGES=10`); extension 1.0.18 (`pnpm --filter @contentbee/extension build:dev`), loaded and paired in the TEST workspace.
+1. API with `TREND_FAST=true` (and e.g. `TREND_DAILY_PAGES=10`); extension 1.0.20 (`pnpm --filter @contentbee/extension build:dev`), loaded and paired in the TEST workspace.
 2. Settings → Trend reading: 5 hashtags, 2 competitors (e.g. Instagram @abtech2001 and Facebook "Test Account"), Save picks, turn on.
 3. A read starts on the browser's next hello or tick: Settings shows pages today, last read, recent reads; the Research page shows "Platform signals · From your browser".
 4. Check nothing was clicked or written, the window never took focus, and the stored rows hold only counts and short public text.

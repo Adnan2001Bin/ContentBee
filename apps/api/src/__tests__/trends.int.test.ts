@@ -69,7 +69,7 @@ describe.skipIf(!run)("platform trend signals (R1)", () => {
     await webhook({ update_id: updateId++, message: { message_id: updateId, chat: { id: t.chat, type: "private" }, from: { id: t.chat, first_name: "O" }, text: `/start ${c.code}` } });
   }
   /** A browser with the extension at `version`, paired to the workspace and online. */
-  async function browser(t: Team, version = "1.0.18") {
+  async function browser(t: Team, version = "1.0.20") {
     const owner = t.as("owner");
     expect((await owner.post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(200);
     const code = PairCodeOutSchema.parse((await owner.post("/v1/browser/pair-code")).json()).code;
@@ -114,7 +114,7 @@ describe.skipIf(!run)("platform trend signals (R1)", () => {
     expect(TrendStatusSchema.parse((await owner.put("/v1/trends", { on: false })).json()).wait).toBe("off");
   });
 
-  it("an extension older than 1.0.18 never gets a trend job", async () => {
+  it("an extension older than 1.0.20 never gets a trend job", async () => {
     const t = await team();
     await t.as("owner").put("/v1/trends", { on: true, picks: PICKS });
     const x = await browser(t, "1.0.17");
