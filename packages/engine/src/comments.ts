@@ -7,13 +7,13 @@
      finds nothing allows one more try (at most REPLY_MAX_POSTS); `ui_changed` before the button stops with the error.
      Never an automatic reply, never on Autopilot's say-so: the only way to `approved` is a person's Approve.
    Every reply step is audited (rules/comments.ts COMMENT_AUDIT). */
-import { accountsRepo, auditRepo, browserRepo, commentsRepo, notificationsRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, auditRepo, browserRepo, commentsRepo, notificationsRepo, systemRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { parseResult, type BrowserPlatform, type JobBody } from "@contentbee/shared/rules/browser-protocol";
-import { cleanComment, COMMENT_AUDIT, COMMENT_DEFAULTS, commentKey, commentsPlatforms, commentsRefreshMs, commentTexts, fillText, isOwn, planNextComments, replyOutcome, type CommentsPlan, type CommentsTarget } from "@contentbee/shared/rules/comments";
+import { cleanComment, COMMENT_AUDIT, COMMENT_DEFAULTS, commentKey, commentsPlatforms, postUrlKey, commentsRefreshMs, commentTexts, fillText, isOwn, planNextComments, replyOutcome, type CommentsPlan, type CommentsTarget } from "@contentbee/shared/rules/comments";
 import type { TrendPace } from "@contentbee/shared/rules/trends";
-import { BROWSER_TIMEOUT_MS } from "./browser";
+import { BROWSER_TIMEOUT_MS, scannedAssetId } from "./browser";
 import type { Engine } from "./deps";
 import { flush, outbox } from "./publish";
 
@@ -64,10 +64,13 @@ export async function commentsState(
   return { on: base.on, plan, targets, open: await commentsRepo.countOpen(s) };
 }
 
-async function accountRef(s: ScopedTx, platform: string): Promise<{ id: string; name: string; handle: string } | null> {
+async function accountRef(s: ScopedTx, platform: string, withAsset = false): Promise<{ id: string; name: string; handle: string; assetId?: string } | null> {
   const a = await accountsRepo.forPlatform(s, platform);
   if (!a || !/^[\w.:-]+$/.test(a.externalId) || a.externalId.length > 100) return null;
-  return { id: a.externalId, name: a.name.slice(0, 200), handle: (a.handle ?? "").slice(0, 100) };
+  // (R4 fix 1) a reply needs the account's second id where its tools use one (Facebook: the Page's Business Suite asset
+  // id, from a browser's last account scan): Business Suite replies as the Page
+  const assetId = withAsset ? await scannedAssetId(s, platform, a.externalId, null) : undefined;
+  return { id: a.externalId, name: a.name.slice(0, 200), handle: (a.handle ?? "").slice(0, 100), ...(assetId && /^[\w.:-]+$/.test(assetId) ? { assetId } : {}) };
 }
 
 /** The read job's body for one platform's own posts. */
@@ -94,14 +97,16 @@ export async function storeComments(s: ScopedTx, job: browserRepo.JobRow, now: D
   const data = parseResult("readComments", job.result);
   await commentsRepo.prune(s, new Date(now.getTime() - COMMENT_DEFAULTS.keepDays * 864e5));
   if (!data) return [];
-  const byUrl = new Map(body.posts.map((p) => [p.url.replace(/[?#].*$/, "").replace(/\/$/, ""), p.postId]));
+  const byUrl = new Map(body.posts.map((p) => [postUrlKey(p.url), p]));
   const own = body.account;
   const rows: commentsRepo.NewComment[] = [];
   for (const post of data.posts) {
-    const base = post.url.replace(/[?#].*$/, "").replace(/\/$/, "");
-    // only the posts the job asked for (our own): anything else the page showed is dropped
-    const postId = byUrl.get(base);
-    if (!postId) continue;
+    // only the posts the job asked for (our own): anything else the page showed is dropped; the link kept is the
+    // job's own (the post's stored link), never the page's
+    const asked = byUrl.get(postUrlKey(post.url));
+    if (!asked) continue;
+    const postId = asked.postId;
+    const base = asked.url;
     for (const raw of post.comments) {
       const c = cleanComment(raw);
       if (c.replied || !c.text || isOwn(c.author, own)) continue;
@@ -120,16 +125,25 @@ export async function storeComments(s: ScopedTx, job: browserRepo.JobRow, now: D
  *  comment goes to `posting`. A browser that knows `postReply` (COMMENTS_MIN_VERSION+) takes it; until then it waits. */
 export async function queueReply(e: Engine, s: ScopedTx, row: commentsRepo.CommentRow, _now: Date): Promise<{ jobId: string | null; error?: string }> {
   if (row.status !== "approved" || !row.reply) return { jobId: null, error: "not_approved" };
-  const account = await accountRef(s, row.platform);
+  const account = await accountRef(s, row.platform, true);
   if (!account) {
     await commentsRepo.update(s, row.id, { status: "failed", error: `No ${pname(row.platform)} account is connected.` }, ["approved"]);
     return { jobId: null, error: "no_account" };
   }
   const check = !!row.error?.startsWith(REPLY_NEEDS_CHECK);
   const n = row.attempts + (check ? 0 : 1);
-  const key = `reply:${row.id}:${check ? `c${row.attempts}` : `p${n}`}`;
+  const base = `reply:${row.id}:${check ? `c${row.attempts}` : `p${n}`}`;
   const body: JobBody = { kind: "postReply", platform: row.platform as BrowserPlatform, account, url: row.postUrl, comment: { id: row.externalId, author: row.author.slice(0, 60) || "-", start: row.text.slice(0, 120) }, reply: row.reply, mode: check ? "check" : "post" };
-  const { row: job } = await browserRepo.createJob(s, { kind: "postReply", key, platform: row.platform, socialAccountId: null, deviceId: null, body, expiresAt: new Date(e.leaseClock.now().getTime() + REPLY_PICKUP_MS) });
+  // (R4 fix 1) a key whose job already ended (a person set the comment back to approved, or approved it again) gets a
+  // fresh suffix, so the approval always makes a live job; a live job under the key is reused (never two at once)
+  let key = base;
+  let job: browserRepo.JobRow | null = null;
+  for (let k = 0; k < 6 && !job; k++) {
+    key = k ? `${base}:r${k}` : base;
+    const made = await browserRepo.createJob(s, { kind: "postReply", key, platform: row.platform, socialAccountId: null, deviceId: null, body, expiresAt: new Date(e.leaseClock.now().getTime() + REPLY_PICKUP_MS) });
+    if (made.fresh || made.row.state === "pending" || made.row.state === "sent") job = made.row;
+  }
+  if (!job) return { jobId: null, error: "no_key" };
   await commentsRepo.update(s, row.id, { status: "posting", jobKey: key, attempts: n }, ["approved"]);
   return { jobId: job.id };
 }
@@ -217,6 +231,9 @@ export async function commentsHousekeeping(e: Engine): Promise<{ expired: number
     timeouts: await browserRepo.timeoutReplies(s, new Date(now.getTime() - BROWSER_TIMEOUT_MS.postReply - 60_000), now),
   }));
   for (const j of timeouts) await replyAnswer(e, j).catch((err) => e.log.error({ err, jobId: j.id }, "reply timeout not handled"));
+  // (R4 fix 1) approved replies with no live job (set back to approved by hand, or a crash between steps) get one now
+  const waiting = await withSystem(e.systemDb, (s) => systemRepo.workspacesWithApprovedComments(s));
+  for (const ws of waiting) await dispatchReplies(e, ws).catch((err) => e.log.error({ err, workspaceId: ws }, "approved replies not queued"));
   for (const j of expired)
     await withWorkspace(e.db, j.workspaceId, async (s) => {
       const row = await commentsRepo.byJobKey(s, j.key);

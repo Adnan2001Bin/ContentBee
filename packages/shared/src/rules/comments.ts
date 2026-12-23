@@ -10,7 +10,7 @@
 import { languageFacts } from "../markets/language-facts";
 import { registry } from "../platforms/registry";
 import type { PlatformId } from "../platforms/types";
-import { COMMENTS_HARD, type CommentItem } from "./browser-protocol";
+import { COMMENTS_HARD, postUrlKey, type CommentItem } from "./browser-protocol";
 import { bannedHit, findPrices } from "./quality";
 import { isOfferText } from "./facts";
 import { inReadingHours, type TrendPace } from "./trends";
@@ -107,8 +107,11 @@ export function cleanComment(c: CommentItem): CommentItem {
   return { ...c, author: oneLine(c.author).replace(/^@+/, "").slice(0, COMMENTS_HARD.author), text: oneLine(c.text).slice(0, COMMENTS_HARD.text) };
 }
 
+/** (R4 fix 1) A post link reduced to what identifies the post (in the protocol module: the extension uses it too). */
+export { postUrlKey };
+
 /** The dedupe key of a comment: the platform, the post and the comment's id (a re-read never makes it twice). */
-export const commentKey = (platform: string, postUrl: string, id: string) => `${platform}:${postUrl.replace(/[?#].*$/, "").replace(/\/$/, "")}:${id}`.slice(0, 400);
+export const commentKey = (platform: string, postUrl: string, id: string) => `${platform}:${postUrlKey(postUrl)}:${id}`.slice(0, 400);
 
 /** A comment the owner's own account wrote (its handle or name): never suggested a reply. */
 export const isOwn = (author: string, own: { name: string; handle: string }) => {
@@ -237,7 +240,7 @@ const en = {
     open_job: "Your browser is reading now.",
     hours: "Waiting for the reading hours.",
     publish_soon: "A post goes out soon: reading waits until it's out.",
-    offline: "Waiting for your browser with the ContentBee extension (version 1.0.23 or later) to be open.",
+    offline: "Waiting for your browser with the ContentBee extension (version 1.0.23 or later; 1.0.24 or later to send approved replies) to be open.",
     gap: "Next look soon (a pause between reads, like a person).",
     limit: "Today's page limit is used up: reading goes on tomorrow.",
     stopped: "Stopped after a checkpoint: resume it above.",

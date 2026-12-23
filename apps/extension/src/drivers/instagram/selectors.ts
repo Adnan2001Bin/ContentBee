@@ -50,6 +50,8 @@ export type InstagramSelectors = {
   /** The post's comment box (a reply goes in it after "Reply", with "@handle " already there). */
   replyBox: string;
   replySubmit: Matcher;
+  /** (R4 fix 1) Who Instagram would comment as (group 1), when the page says it. */
+  identity: RegExp;
   /** A post that was deleted or isn't visible ("Sorry, this page isn't available."). */
   goneText: RegExp;
 };
@@ -89,6 +91,7 @@ export const INSTAGRAM: Record<string, InstagramSelectors> = {
     replyButton: { selector: '[role="button"], button', text: /^reply$/i },
     replyBox: 'textarea[aria-label^="Add a comment"], [contenteditable="true"][aria-label^="Add a comment"]',
     replySubmit: { selector: '[role="button"], button', text: /^post$/i },
+    identity: /^(?:you['’]re |you are )?(?:comment(?:ing)?|reply(?:ing)?|post(?:ing)?)\s+as\s+@?(.+?)\s*(?:[.…:]|$)/i,
     goneText: /(sorry, this page isn['’]t available|the link you followed may be broken|post isn['’]t available)/i,
   },
 };

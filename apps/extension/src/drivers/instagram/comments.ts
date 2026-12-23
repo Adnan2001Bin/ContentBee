@@ -5,11 +5,11 @@
    Reply: "Reply" on that comment (Instagram puts "@handle " in the comment box), the approved text typed after it,
    "Post", then the reply must show. Selectors: selectors.ts (UNVERIFIED until the live test). */
 import { click, DriverError, uiLang, find, isEnabled, pageText, prefixOf, waitFor, type DriverCtx, type StepResult } from "../common";
-import { keepComment, nextOrDone, replyShows, sameComment, sameName, sendReply, squash, typeReply, type CommentOut, type CommentsData, type PostReplyBody, type ReadCommentsBody } from "../comments-common";
+import { guardIdentity, identityOf, keepComment, nextOrDone, replyShows, sameComment, sameName, sendReply, squash, typeReply, type CommentOut, type CommentsData, type PostReplyBody, type ReadCommentsBody } from "../comments-common";
 import { checkStop } from "../trend-common";
 import { INSTAGRAM, type InstagramSelectors } from "./selectors";
 
-export const DRIVER_VERSION = "instagram.comments@1";
+export const DRIVER_VERSION = "instagram.comments@2";
 
 /** On a post page the caption is the h1: it never counts as a stop sign. */
 const CAPTION_SKIP = "main h1, [role=dialog] h1";
@@ -117,6 +117,8 @@ export async function reply(body: PostReplyBody, ctx: DriverCtx): Promise<StepRe
   ctx.progress("comment_found");
   if (ours()) return { done: { found: true, ...(body.mode === "post" ? { repeated: true } : {}) } };
   if (body.mode === "check") return { done: { found: false } };
+  // (R4 fix 1) never as anyone but the account: a page that says it would comment as someone else stops here
+  guardIdentity(identityOf(sel.identity, body.account, sel.comment), "Instagram", body.account);
   const button = find(sel.replyButton, target.el);
   if (!button) throw new DriverError("ui_changed", "The comment has no Reply button, so nothing was typed.");
   click(button);

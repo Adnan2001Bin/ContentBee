@@ -219,7 +219,9 @@ async function openTab(mode: "window" | "tab", ctx: Pick<ExecuteCtx, "note" | "p
     }
     if (tabId < 0) mode = "tab";
   }
-  if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
+  // (R4 fix 1) a background tab without debugger mode may never finish loading (Chrome throttles hidden tabs; seen as
+  // "The page didn't open" in the driver tests under load): then the tab is opened in front, like the window is
+  if (mode === "tab") tabId = (await chrome.tabs.create({ url: "about:blank", active: !useDebugger && mayFocus })).id!;
   let attached = useDebugger ? await keepActive(tabId) : false;
   if (!attached) {
     ctx.note?.(mayFocus ? "debugger mode unavailable: window brought to the front" : "debugger mode unavailable: window kept behind");
@@ -294,9 +296,25 @@ function navigate(tabId: number, url: string, timeoutMs = 60_000): Promise<void>
       if (info.status === "complete" && started) done();
     };
     const gone = (id: number) => id === tabId && done(new Error("tab closed"));
+    // (R4 fix 1) a missed "complete" event (a busy browser) must not fail the job: look at the tab now and then
+    let target = "";
+    try {
+      target = new URL(url).origin;
+    } catch {
+      target = "";
+    }
+    const poll = setInterval(() => {
+      chrome.tabs
+        .get(tabId)
+        .then((t) => {
+          if (started && t.status === "complete" && !!target && (t.url ?? "").startsWith(target)) done();
+        })
+        .catch(() => {});
+    }, 2_000);
     function done(err?: Error) {
       clearTimeout(timer);
       clearTimeout(again);
+      clearInterval(poll);
       chrome.tabs.onUpdated.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
       if (err) reject(err);

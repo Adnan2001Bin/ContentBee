@@ -9,7 +9,7 @@
    (by its job key AND by the comment: a comment this browser already answered is never answered again), never
    retried here.
    The service worker gives it `execute` (open a tab, run a driver); unit tests give it fakes. */
-import { COMMENTS_HARD, DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
+import { COMMENTS_HARD, DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, postUrlKey, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { refuseJob } from "./guards";
 import { K, type KV, type LogEntry } from "./store";
 
@@ -39,7 +39,7 @@ export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAc
 /** (R2) The jobs that read pages at a human pace. */
 const isRead = (j: Job) => j.body.kind === "readTrends" || j.body.kind === "readInsights" || j.body.kind === "readComments";
 /** (R4) The comment a reply answers, as remembered in `done` (one answer per comment from this browser). */
-export const replyKey = (b: { platform: string; url: string; comment: { id: string } }) => `reply:${b.platform}:${b.url.replace(/[?#].*$/, "").replace(/\/$/, "")}:${b.comment.id}`;
+export const replyKey = (b: { platform: string; url: string; comment: { id: string } }) => `reply:${b.platform}:${postUrlKey(b.url)}:${b.comment.id}`;
 /** (R1) The error codes that stop trend reading on a platform (same list as the server's). */
 export const TREND_STOP_CODES: readonly ErrorCode[] = ["checkpoint", "blocked_by_platform", "not_logged_in"];
 const DONE_KEEP = 500;

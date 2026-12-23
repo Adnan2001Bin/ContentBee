@@ -83,6 +83,20 @@ export type FacebookSelectors = {
   replyBox: Matcher;
   /** The reply box's own send button (when Facebook shows one; else Enter sends it). */
   replySubmit: Matcher;
+  /** (R4 fix 1) Who Facebook would comment or reply as: group 1 = the name ("Comment as …", "Reply as …", "You're
+   *  commenting as …"). Read from the boxes' labels and the page's own short notices, never from comments. */
+  identity: RegExp;
+  /* (R4 fix 1) Business Suite's Facebook comments inbox (replies go out as the Page, no profile switching) */
+  /** The inbox's Facebook comments view (anything else, e.g. Messenger, is never read). */
+  inboxPath: RegExp;
+  /** A clickable row of the comment list. */
+  inboxItem: string;
+  /** The reply composer of the open comment. */
+  inboxBox: string;
+  /** Its words (label or placeholder) that say it is a reply/comment box. */
+  inboxBoxLabel: RegExp;
+  /** The composer's own send button. */
+  inboxSend: Matcher;
   /* the Pages list */
   main: string;
   pageIdHref: RegExp[];
@@ -138,14 +152,21 @@ export const FACEBOOK: Record<string, FacebookSelectors> = {
     feedUnit: "[aria-posinset]",
     goneText: /(this content isn['’]t available(?: right now)?|this (?:post|page) isn['’]t available|the link you followed may be broken|content not found)/i,
     comment: '[role="article"][aria-label^="Comment by"], [role="article"][aria-label^="Reply by"]',
-    commentLabel: /^comment by (.+?)(?:\s+(?:\d+\s*(?:s|m|h|d|w|y|min|mins|hr|hrs)\b.*|(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
-    replyLabel: /^reply by (.+?)(?:\s+to\s+.+?)?(?:\s+(?:\d+\s*(?:s|m|h|d|w|y)\b.*|(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
+    commentLabel: /^comment by (.+?)(?:\s+(?:\d+\s*(?:s|m|h|d|w|y|min|mins|hr|hrs)\b.*|(?:a few|a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
+    replyLabel: /^reply by (.+?)(?:\s+to\s+.+?)?(?:\s+(?:\d+\s*(?:s|m|h|d|w|y)\b.*|(?:a few|a|an|\d+) (?:second|minute|hour|day|week|month|year)s? ago.*|just now.*))?$/i,
     commentText: 'div[dir="auto"], span[dir="auto"]',
     commentLink: 'a[href*="comment_id="]',
     commentIdHref: /[?&]comment_id=([\w.:-]+)/,
     replyButton: { selector: BTN, text: /^reply$/i, aria: /^reply$/i },
     replyBox: { selector: '[contenteditable="true"][role="textbox"], [contenteditable="true"]', aria: /^(?:reply to .+|write a reply.*|reply as .+)$/i },
     replySubmit: { selector: BTN, aria: /^(?:reply|comment|post|send|press enter to post\.?)$/i },
+    identity: /^(?:you['’]re |you are )?(?:comment(?:ing)?|reply(?:ing)?|respond(?:ing)?|post(?:ing)?|answer(?:ing)?)\s+as\s+(.+?)\s*(?:[.…:]|$)/i,
+    // UNVERIFIED (live re-test): Business Suite → Inbox → Facebook comments
+    inboxPath: /^\/latest\/inbox\/facebook\b/,
+    inboxItem: '[role="row"], [role="listitem"], [role="option"], [role="gridcell"], [role="button"], [role="link"], a[href], [tabindex="0"]',
+    inboxBox: '[contenteditable="true"][role="textbox"], textarea, [contenteditable="true"]',
+    inboxBoxLabel: /(reply|comment|write|respond|answer)/i,
+    inboxSend: { selector: BTN, aria: /^(?:send|reply|post|comment|press enter to send\.?)$/i, text: /^(?:send|reply|post)$/i },
     main: '[role="main"]',
     pageIdHref: [/facebook\.com\/profile\.php\?id=(\d+)/, /facebook\.com\/(\d{5,})\/?(?:[?#]|$)/],
     assetIdHref: /[?&](?:asset_id|page_id)=(\d+)/,

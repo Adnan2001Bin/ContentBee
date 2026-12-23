@@ -18,7 +18,9 @@ const ASSET_ID = "999";
 
 type BizCfg = { list: "listbox" | "unknown"; upload: "detached" | "menu" | "direct"; storyOn: boolean; after: "toast" | "navigate" | "morePosts"; changed: boolean; login: boolean };
 const BIZ: BizCfg = { list: "listbox", upload: "detached", storyOn: false, after: "toast", changed: false, login: false };
-const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false, commentsChanged: false };
+const scenario = { biz: { ...BIZ }, igHome: "home", igHandle: "beebakery", fbPhotoOnly: false, trendStop: false, commentsChanged: false, inboxAs: "Bee Bakery", inboxSend: "ok" as "ok" | "stuck", igAs: "" };
+/** (R4 fix 1) Business Suite inbox pages the reply jobs opened (asset id). */
+const inboxHits: string[] = [];
 /** (R4) Own post pages the comment jobs opened (path and time). */
 const commentHits: { path: string; at: number }[] = [];
 /** (R1) Trend pages the fake platforms served (path and time): pacing and limits are checked on these. */
@@ -64,6 +66,11 @@ async function fixture(route: Route) {
       composerHits.push(url.searchParams.get("asset_id") ?? "");
       file = scenario.biz.login ? "facebook/login.html" : "facebook/composer.html";
     } else if (url.pathname === "/latest/posts/published_posts") file = "facebook/published.html";
+    // (R4 fix 1) Business Suite → Inbox → Facebook comments (replies go out as the Page)
+    else if (url.pathname === "/latest/inbox/facebook") {
+      inboxHits.push(url.searchParams.get("asset_id") ?? "");
+      file = "facebook/inbox.html";
+    }
   } else if (host === "www.facebook.com") {
     if (url.pathname === "/rivalpage" || url.pathname === "/rivalpage/") file = "trends/fb-page.html";
     else if (url.pathname === "/profile.php" && url.searchParams.get("id") === OWN_PAGE_ID) file = "insights/fb-page.html";
@@ -111,6 +118,11 @@ async function fixture(route: Route) {
     .replaceAll("{{OWN}}", url.pathname === "/beeown/" ? `<a href="/accounts/edit/" role="link">Edit profile</a> <a href="/accounts/insights/?timeframe=30&amp;utm=x" role="link">Professional dashboard</a>` : "")
     .replaceAll("{{HANDLE}}", scenario.igHandle)
     .replaceAll("{{COMMENTS_CHANGED}}", JSON.stringify(scenario.commentsChanged))
+    .replaceAll("{{POST_AS}}", "Adnan Personal")
+    .replaceAll("{{INBOX_PAGE}}", "Bee Bakery")
+    .replaceAll("{{INBOX_AS}}", scenario.inboxAs)
+    .replaceAll("{{INBOX_SEND}}", scenario.inboxSend)
+    .replaceAll("{{IG_AS}}", scenario.igAs ? `<span>Commenting as ${scenario.igAs}</span>` : "")
     .replaceAll("{{CFG}}", JSON.stringify(cfg))
     .replaceAll("{{PHOTO_ONLY}}", JSON.stringify(scenario.fbPhotoOnly))
     .replaceAll("{{POSTS}}", JSON.stringify(fbPosts.map((p) => ({ id: p.id, text: p.text }))));
@@ -191,7 +203,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.23");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.24");
   await popup.fill("#code", "CB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
@@ -202,7 +214,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.23", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.24", browser: "chrome" } });
   await popup.close();
 });
 
@@ -695,23 +707,68 @@ test("(R4) Instagram: comment rows of an own post; the caption and the account's
   expect(JSON.stringify(data)).not.toContain("Fresh almond loaf");
 });
 
-test("(R4) Facebook: an approved reply goes into THAT comment's reply box (trusted typing), is sent with Enter and seen; never twice", async () => {
+const bsReplies = async (id: string) => {
+  const page = await context.newPage();
+  await page.goto(`https://business.facebook.com/latest/inbox/facebook?asset_id=${ASSET_ID}`);
+  const v = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "[]"), `bsReplies:${id}`);
+  await page.close();
+  return v as { text: string; trusted?: boolean }[];
+};
+
+test("(R4 fix 1) Facebook: checked on the post page (which acts as the person), typed in Business Suite's inbox AS THE PAGE (trusted typing, Send), seen with the Page's name; never twice", async () => {
   const url = fbPostUrl("pfbidC3");
   const comment = { id: "1111", author: "Jane Commenter", start: "Do you deliver to the old town" };
-  // check before anything: not there yet, nothing typed
+  // check before anything: not there yet, nothing typed, no Business Suite page
+  const hits0 = inboxHits.length;
   expect(result(await server.run(replyJob("r-fb-0", "facebook", url, comment, "Yes, every Sunday morning!", "check")))).toEqual({ found: false });
+  expect(inboxHits.length).toBe(hits0);
   const job = replyJob("reply:c1:p1", "facebook", url, comment, "Yes, every Sunday morning!");
   expect(result(await server.run(job))).toEqual({ found: true });
-  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["comment_found", "reply_trusted", "reply_sent", "reply_seen"]));
-  expect(await savedReplies(url, "fbReplies")).toEqual([{ to: "1111", text: "Yes, every Sunday morning!", trusted: true }]);
+  expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["comment_found", "inbox_comment", "reply_trusted", "reply_sent", "reply_seen"]));
+  expect(inboxHits.slice(hits0)).toEqual([ASSET_ID]);
+  // typed in Business Suite (as the Page), never on the post page (which acts as the person's profile)
+  expect(await bsReplies("1111")).toEqual([{ text: "Yes, every Sunday morning!", trusted: true }]);
+  expect(await savedReplies(url, "fbReplies")).toEqual([]);
   // the same job key again: the stored answer, no page; the same comment under a new key: never typed again
   const before = commentHits.length;
   expect(result(await server.run(replyJob("reply:c1:p1", "facebook", url, comment, "Yes, every Sunday morning!")))).toEqual({ found: true, repeated: true });
   expect(result(await server.run(replyJob("reply:c1:p2", "facebook", url, comment, "Yes, every Sunday morning!")))).toEqual({ found: true, repeated: true });
   expect(commentHits.length).toBe(before);
-  // check mode sees it on the page
-  expect(result(await server.run(replyJob("reply:c1:c1", "facebook", url, comment, "Yes, every Sunday morning!", "check")))).toEqual({ found: true });
-  expect(await savedReplies(url, "fbReplies")).toHaveLength(1);
+  // a fresh extension memory (another browser): Business Suite already shows the Page's reply, so nothing is typed
+  await sw.evaluate(() => chrome.storage.local.remove("cb.done"));
+  expect(result(await server.run(replyJob("reply:c1:p3", "facebook", url, comment, "Yes, every Sunday morning!")))).toEqual({ found: true, repeated: true });
+  expect(await bsReplies("1111")).toHaveLength(1);
+});
+
+test("(R4 fix 1) Facebook: a reply box that would reply as someone else stops with wrong_account before typing; without the Page's Business Suite id the post page (acting as the person) says so; a send Facebook didn't take is ui_changed after the button", async () => {
+  const url = fbPostUrl("pfbidC7");
+  const comment = { id: "2222", author: "Bob Buyer", start: "Looks delicious" };
+  scenario.inboxAs = "Adnan Personal";
+  try {
+    const e = error(await server.run(replyJob("reply:c5:p1", "facebook", url, comment, "Thank you so much, Bob!")));
+    expect(e).toMatchObject({ code: "wrong_account", stage: "before_submit" });
+    expect(e.message).toContain("would reply as Adnan Personal instead of your Page Bee Bakery");
+  } finally {
+    scenario.inboxAs = "Bee Bakery";
+  }
+  // no asset id: the post page says it would comment as the person → wrong_account; nothing typed anywhere
+  const noAsset = { ...replyJob("reply:c6:p1", "facebook", url, comment, "Thank you so much, Bob!"), };
+  noAsset.body.account = { id: PAGE_ID, name: "Bee Bakery", handle: "" } as typeof fbAccount;
+  const e2 = error(await server.run(noAsset));
+  expect(e2).toMatchObject({ code: "wrong_account", stage: "before_submit" });
+  expect(e2.message).toContain("would reply as Adnan Personal");
+  expect(await bsReplies("2222")).toEqual([]);
+  expect(await savedReplies(url, "fbReplies")).toEqual([]);
+  // Send pressed but the text stays in the box: after_submit (the server checks before any second try)
+  scenario.inboxSend = "stuck";
+  try {
+    const e3 = error(await server.run(replyJob("reply:c7:p1", "facebook", url, comment, "Thank you so much, Bob!")));
+    expect(e3).toMatchObject({ code: "ui_changed", stage: "after_submit" });
+    expect(e3.message).toContain("stayed in the reply box");
+  } finally {
+    scenario.inboxSend = "ok";
+  }
+  expect(await bsReplies("2222")).toEqual([]);
 });
 
 test("(R4) Instagram: Reply → “@handle ” in the comment box → the approved text → Post, then seen", async () => {
@@ -720,6 +777,19 @@ test("(R4) Instagram: Reply → “@handle ” in the comment box → the approv
   expect(result(await server.run(job))).toEqual({ found: true });
   expect(server.progressOf(job.jobId)).toEqual(expect.arrayContaining(["comment_found", "reply_sent", "reply_seen"]));
   expect(await savedReplies(url, "igReplies")).toEqual([{ to: "17890001", text: "@jane.c Not yet, but we are working on one." }]);
+});
+
+test("(R4 fix 1) Instagram: a page that says it would comment as another account stops with wrong_account before typing", async () => {
+  const url = "https://www.instagram.com/p/CMT3/";
+  scenario.igAs = "someoneelse";
+  try {
+    const e = error(await server.run(replyJob("reply:c8:p1", "instagram", url, { id: "17890001", author: "jane.c", start: "Is the almond loaf gluten free?" }, "Not yet!")));
+    expect(e).toMatchObject({ code: "wrong_account", stage: "before_submit" });
+    expect(e.message).toContain("would reply as someoneelse");
+  } finally {
+    scenario.igAs = "";
+  }
+  expect(await savedReplies(url, "igReplies")).toEqual([]);
 });
 
 test("(R4) a changed comment layout stops with ui_changed before anything is typed; a deleted post says post_gone", async () => {

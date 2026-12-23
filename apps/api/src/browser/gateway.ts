@@ -1,4 +1,4 @@
-/* (R4: also comment reads and approved replies, from 1.0.23.)
+/* (R4: also comment reads and approved replies, from 1.0.23; replies only from 1.0.24, fix round 1.)
    (X1) The browser route's socket gateway: the ContentBee extensions connect here (WSS in production), say hello with
    their device token, and get browser jobs one at a time. Postgres holds every job (browser_jobs); this gateway only
    hands pending ones to an online browser that may take them and writes back the answers. A job is woken at once by
@@ -16,7 +16,7 @@ import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@con
 import { BROWSER_TIMEOUT_MS, browserHousekeeping, commentsHousekeeping, dispatchReplies, replyAnswer, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { CLOSE, COMMENTS_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, COMMENTS_MIN_VERSION, REPLY_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
 import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -195,7 +195,7 @@ export class BrowserGateway {
     // Posts waiting for a browser go now.
     for (const w of workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
     // (R4) approved replies that waited for a browser that knows them
-    if (versionAtLeast(m.ext.version, COMMENTS_MIN_VERSION)) for (const w of workspaces) await dispatchReplies(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: replies not queued"));
+    if (versionAtLeast(m.ext.version, REPLY_MIN_VERSION)) for (const w of workspaces) await dispatchReplies(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: replies not queued"));
     // (R1 catch-up) trend reads missed while no browser was online: the planner may start the next one now (still paced)
     if (versionAtLeast(m.ext.version, TRENDS_MIN_VERSION)) await trendTick(this.d.engine, workspaces.map((w) => w.workspaceId)).catch((err) => this.d.log.warn({ err }, "browser gateway: trend planner failed"));
     void this.dispatch();
@@ -345,8 +345,8 @@ export class BrowserGateway {
     const always = (kind: string) => kind === "listAccounts" || kind === "ping";
     // (R1) trend reads only to extensions that know them
     // (R2) insights reads only to 1.0.21+
-    // (R4) comment reads and approved replies only to 1.0.23+
-    const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : kind === "readComments" || kind === "postReply" ? versionAtLeast(conn.ext, COMMENTS_MIN_VERSION) : true);
+    // (R4) comment reads only to 1.0.23+, approved replies only to 1.0.24+ (fix round 1: replies as the Page)
+    const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : kind === "readComments" ? versionAtLeast(conn.ext, COMMENTS_MIN_VERSION) : kind === "postReply" ? versionAtLeast(conn.ext, REPLY_MIN_VERSION) : true);
     // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
     const next = pending.find((j) => knows(j.kind) && (always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId))));
     if (!next) return;

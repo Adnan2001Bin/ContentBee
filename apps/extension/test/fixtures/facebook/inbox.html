@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (R4 fix round 1): Meta Business Suite → Inbox → Facebook comments for ONE Page (asset id in the
+     address). The header shows the Page ({{INBOX_PAGE}}); the list has a row per comment on the Page's posts; clicking a
+     row opens it with the Page's earlier replies and a reply composer labelled "Reply as {{INBOX_AS}}" with a Send
+     button (send mode {{INBOX_SEND}}: "ok" posts it, "stuck" leaves the text in the box). Replies are kept in
+     localStorage ("bsReplies:<comment id>"). Never the real site. -->
+<html lang="en"><head><meta charset="utf-8"><title>Inbox | Meta Business Suite</title></head>
+<body>
+<div role="banner"><div role="button" aria-label="Choose an asset"><span>{{INBOX_PAGE}}</span></div></div>
+<div role="main">
+  <div role="list" aria-label="Facebook comments" id="list"></div>
+  <div id="pane"></div>
+</div>
+<script>
+  const AS = "{{INBOX_AS}}";
+  const PAGE = "{{INBOX_PAGE}}";
+  const SEND = "{{INBOX_SEND}}";
+  const comments = [
+    { id: "1111", author: "Jane Commenter", text: "Do you deliver to the old town on Sundays?", post: "Our almond loaf is back on the shelf today." },
+    { id: "2222", author: "Bob Buyer", text: "Looks delicious, saving this one", post: "Our almond loaf is back on the shelf today." },
+  ];
+  const KEY = (id) => "bsReplies:" + id;
+  const saved = (id) => JSON.parse(localStorage.getItem(KEY(id)) || "[]");
+  document.getElementById("list").innerHTML = comments.map((c) =>
+    '<div role="listitem" tabindex="0" data-id="' + c.id + '"><span>' + c.author + '</span> <span>commented: ' + c.text + '</span> <span>On: ' + c.post + '</span></div>'
+  ).join("");
+  let open = null;
+  function renderPane() {
+    const c = comments.find((x) => x.id === open);
+    const rs = saved(c.id).map((r) => '<div class="reply"><span>' + PAGE + '</span> <div dir="auto">' + r.text + '</div></div>').join("");
+    document.getElementById("pane").innerHTML =
+      '<div class="post">' + c.post + '</div><div class="comment"><span>' + c.author + '</span> <div dir="auto">' + c.text + '</div></div>' +
+      '<div class="replies">' + rs + '</div>' +
+      '<form aria-label="Reply"><div contenteditable="true" role="textbox" aria-label="Reply as ' + AS + '"></div><div role="button" aria-label="Send" tabindex="0">Send</div></form>';
+  }
+  document.addEventListener("click", (e) => {
+    const row = e.target.closest('[role="listitem"]');
+    if (row) {
+      open = row.dataset.id;
+      setTimeout(renderPane, 200);
+      return;
+    }
+    const send = e.target.closest('[aria-label="Send"]');
+    if (!send || !open) return;
+    if (SEND === "stuck") return;
+    const box = document.querySelector('#pane [role="textbox"]');
+    const text = box.innerText.trim();
+    if (!text) return;
+    localStorage.setItem(KEY(open), JSON.stringify([...saved(open), { text, trusted: e.isTrusted }]));
+    box.innerHTML = "";
+    setTimeout(renderPane, 300);
+  });
+</script>
+</body></html>

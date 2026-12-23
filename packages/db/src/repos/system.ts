@@ -389,6 +389,12 @@ export async function pruneComments(s: SystemTx, now: Date): Promise<number> {
   return rows.length;
 }
 
+/** (R4 fix 1) Workspaces with approved replies that have no job yet (the gateway's housekeeping queues them). */
+export async function workspacesWithApprovedComments(s: SystemTx, limit = 50): Promise<string[]> {
+  const rows = await s.tx.selectDistinct({ ws: postComments.workspaceId }).from(postComments).where(eq(postComments.status, "approved")).limit(limit);
+  return rows.map((r) => r.ws);
+}
+
 /** Webhook idempotency: true the first time an update id is seen. */
 export async function recordTelegramUpdate(s: SystemTx, updateId: number): Promise<boolean> {
   const rows = await s.tx.insert(telegramUpdates).values({ updateId }).onConflictDoNothing().returning({ id: telegramUpdates.updateId });

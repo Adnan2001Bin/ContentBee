@@ -14,7 +14,7 @@ import { BrowserStatusSchema, CommentDecisionSchema, CommentListSchema, ContentI
 import type { InlineButton } from "@contentbee/telegram";
 import type { Job } from "@contentbee/shared/rules/browser-protocol";
 import { and, eq } from "drizzle-orm";
-import { rhythmFor, trendTick } from "@contentbee/engine";
+import { commentsHousekeeping, rhythmFor, trendTick } from "@contentbee/engine";
 import { FakeExtension } from "../testing/fake-extension";
 import { Agent, makeHarness, signUp, teamWorkspace, TG_SECRET, type Harness, type Role } from "../testing/harness";
 
@@ -82,7 +82,7 @@ describe.skipIf(!run)("the comment helper (R4)", () => {
     return m;
   }
   /** A paired, online browser at `version` showing the Page (linked through the browser). */
-  async function browser(t: Team, version = "1.0.23") {
+  async function browser(t: Team, version = "1.0.24") {
     const owner = t.as("owner");
     expect((await owner.post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(200);
     const code = PairCodeOutSchema.parse((await owner.post("/v1/browser/pair-code")).json()).code;
@@ -195,6 +195,8 @@ describe.skipIf(!run)("the comment helper (R4)", () => {
     expect(ok.statusCode, ok.body).toBe(200);
     await until(async () => replyJobs(x).length === 1 || null);
     const rj = replyJobs(x)[0];
+    // (R4 fix 1) with the Page's Business Suite asset id from the scan: the extension replies there, as the Page
+    expect(rj.body.account).toMatchObject({ id: PAGE.id, name: PAGE.name, assetId: PAGE.assetId });
     expect(rj.body).toMatchObject({ kind: "postReply", platform: "facebook", url: POST_URL, comment: { id: "c-praise", author: "Jane Doe", start: "Love this cake, it looks amazing!" }, reply: by["Jane Doe"].suggestion, mode: "post" });
     expect(rj.key).toBe(`reply:${by["Jane Doe"].id}:p1`);
     const done = await until(async () => (await list(t)).comments.find((c) => c.id === by["Jane Doe"].id && c.status === "replied") ?? null);
@@ -260,6 +262,47 @@ describe.skipIf(!run)("the comment helper (R4)", () => {
     // a reply with a link or on several lines is refused before any job
     const bad = await t.as("owner").post(`/v1/comments/${sam.id}/approve`, { text: "See www.example.com for more" });
     expect(bad.statusCode).toBe(422);
+    x.close();
+  }, 60_000);
+
+  it("(R4 fix 1) a 1.0.23 extension reads comments but is never sent a reply (it would type on the post page as the person)", async () => {
+    const t = await team();
+    await t.as("owner").put("/v1/trends", { commentsOn: true });
+    await publishedPost(t, `https://www.facebook.com/${PAGE.id}/posts/pfbid0OWN5`);
+    const x = await browser(t, "1.0.23");
+    const l = await readOnce(t, x);
+    const jane = l.comments.find((c) => c.author === "Jane Doe")!;
+    expect((await t.as("owner").post(`/v1/comments/${jane.id}/approve`, {})).statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 800));
+    expect(replyJobs(x)).toHaveLength(0);
+    const pending = await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.browserJobs).where(eq(schema.browserJobs.kind, "postReply")));
+    expect(pending.map((j) => j.state)).toEqual(["pending"]);
+    x.close();
+  }, 60_000);
+
+  it("(R4 fix 1) an approved reply with no live job (set back to approved by hand) gets one from the housekeeping, under a fresh key when its key's job already ended", async () => {
+    const t = await team();
+    await t.as("owner").put("/v1/trends", { commentsOn: true });
+    const url = `https://www.facebook.com/photo/?fbid=122114530269573362&set=a.1`;
+    await publishedPost(t, url);
+    const x = await browser(t);
+    x.handlers.postReply = () => ({ error: { code: "ui_changed", message: "The comment has no Reply button, so nothing was typed.", stage: "before_submit" } });
+    const l = await readOnce(t, x);
+    const jane = l.comments.find((c) => c.author === "Jane Doe")!;
+    // the photo post's own link is kept (never cut to /photo)
+    expect(jane.postUrl).toBe(url);
+    expect((await t.as("owner").post(`/v1/comments/${jane.id}/approve`, {})).statusCode).toBe(200);
+    await until(async () => (await list(t)).comments.find((c) => c.id === jane.id && c.status === "failed") ?? null);
+    // by hand: approved again with attempts 0, so the next key (p1) is the one whose job already failed
+    await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.update(schema.postComments).set({ status: "approved", attempts: 0, error: null }).where(eq(schema.postComments.id, jane.id)));
+    const seen: string[] = [];
+    x.handlers.postReply = (j) => {
+      seen.push(j.key);
+      return { data: { found: true } };
+    };
+    await commentsHousekeeping(h.engine.e);
+    await until(async () => (await list(t)).comments.find((c) => c.id === jane.id && c.status === "replied") ?? null);
+    expect(seen).toEqual([`reply:${jane.id}:p1:r1`]);
     x.close();
   }, 60_000);
 

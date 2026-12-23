@@ -1,8 +1,9 @@
 /* (R4) The comment helper's pure rules: the jobs' strict shapes, the human-pace planner, what is kept, classify,
    dedupe keys, the reply checks and the reply guards (never twice blindly). */
 import { describe, expect, it } from "vitest";
-import { COMMENTS_MIN_VERSION, CommentsData, JOB_KINDS, PostReplyJob, ReadCommentsJob, RESULT_SCHEMA, versionAtLeast } from "../browser-protocol";
+import { COMMENTS_MIN_VERSION, REPLY_MIN_VERSION, CommentsData, JOB_KINDS, PostReplyJob, ReadCommentsJob, RESULT_SCHEMA, versionAtLeast } from "../browser-protocol";
 import {
+  postUrlKey,
   classifyComment,
   cleanComment,
   codeFlag,
@@ -28,6 +29,9 @@ describe("protocol", () => {
     expect(JOB_KINDS).toContain("postReply");
     expect(versionAtLeast("1.0.22", COMMENTS_MIN_VERSION)).toBe(false);
     expect(versionAtLeast("1.0.23", COMMENTS_MIN_VERSION)).toBe(true);
+    // (R4 fix 1) replies only from 1.0.24 (replies as the Page through Business Suite, identity guard)
+    expect(versionAtLeast("1.0.23", REPLY_MIN_VERSION)).toBe(false);
+    expect(versionAtLeast("1.0.24", REPLY_MIN_VERSION)).toBe(true);
   });
   it("a read job is strict: own posts only by link, at most 3", () => {
     const ok = { kind: "readComments", platform: "instagram", account, posts: [{ postId: "p1", url: "https://www.instagram.com/p/abc/" }], maxPages: 1, pauseMs: { min: 0, max: 0 }, dailyPages: 30 };
@@ -175,5 +179,17 @@ describe("reply guards", () => {
   });
   it("texts fill their names", () => {
     expect(fillText(commentTexts().replied, { author: "ann", platform: "Instagram" })).toBe("✅ Replied to ann on Instagram.");
+  });
+});
+
+describe("post links (R4 live fix)", () => {
+  it("keeps the identity parameters of a photo post and drops the rest", () => {
+    expect(postUrlKey("https://www.facebook.com/photo/?fbid=122114530269573362&set=a.122108887347573362")).toBe("https://www.facebook.com/photo?fbid=122114530269573362");
+    expect(postUrlKey("https://www.facebook.com/photo?fbid=1&__cft__[0]=AZ#x")).toBe("https://www.facebook.com/photo?fbid=1");
+    expect(postUrlKey("https://www.facebook.com/permalink.php?story_fbid=5&id=9&comment_id=7")).toBe("https://www.facebook.com/permalink.php?story_fbid=5&id=9");
+    expect(postUrlKey("https://www.instagram.com/abtech2001/p/DhQC_BACPX5/?img_index=1")).toBe("https://www.instagram.com/abtech2001/p/DhQC_BACPX5");
+  });
+  it("two photo posts never share a comment key", () => {
+    expect(commentKey("facebook", "https://www.facebook.com/photo/?fbid=1", "c")).not.toBe(commentKey("facebook", "https://www.facebook.com/photo/?fbid=2", "c"));
   });
 });

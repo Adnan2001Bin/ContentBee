@@ -12,7 +12,7 @@ import { click, clickTrusted, DriverError, focusEnd, prefixOf, sleep, waitFor, t
 export type CommentOut = { id: string; author: string; text: string; at?: string; replied: boolean };
 export type PostComments = { url: string; comments: CommentOut[] };
 export type ReadCommentsBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string }; posts: { postId: string; url: string }[]; maxPages: number };
-export type PostReplyBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string }; url: string; comment: { id: string; author: string; start: string }; reply: string; mode: "post" | "check" };
+export type PostReplyBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string; assetId?: string }; url: string; comment: { id: string; author: string; start: string }; reply: string; mode: "post" | "check" };
 /** What one read step hands the next (kept by the service worker between pages). */
 export type CommentsData = { i?: number; out?: PostComments[] };
 
@@ -104,4 +104,43 @@ export async function replyShows(found: () => boolean, ctx: DriverCtx): Promise<
   await waitFor(() => found(), "the reply after sending it", 15_000, ctx);
   ctx.progress("reply_seen");
   return { done: { found: true } };
+}
+
+/* ---------- (R4 fix 1) who the reply would go out as ---------- */
+
+export type Identity = { names: string[]; match: boolean; other: string | null };
+
+/** Who the page says a comment or reply would go out as ("Comment as …", "Reply as …", "You're commenting as …"):
+ *  from the reply boxes' labels and placeholders and from the page's own short notices that START with those words,
+ *  never from inside other people's comments (`skip`). `match`: one of them is the account (its name, handle or id);
+ *  `other`: a name that isn't. */
+export function identityOf(pattern: RegExp, account: { id: string; name: string; handle: string }, skip?: string): Identity {
+  const names = new Set<string>();
+  const take = (t: string | null | undefined) => {
+    const m = pattern.exec(squash(t));
+    const n = squash(m?.[1]).replace(/^@/, "");
+    if (n && n.length <= 80) names.add(n);
+  };
+  for (const el of document.querySelectorAll<HTMLElement>("[aria-label], [placeholder], [aria-placeholder]")) {
+    if (skip && el.closest(skip)) continue;
+    take(el.getAttribute("aria-label"));
+    take(el.getAttribute("placeholder"));
+    take(el.getAttribute("aria-placeholder"));
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("span, div, p, label")) {
+    if (el.children.length > 3 || (skip && el.closest(skip))) continue;
+    const t = squash(el.textContent);
+    if (t.length > 0 && t.length <= 120) take(t);
+  }
+  const mine = (n: string) => [account.name, account.handle, account.id].some((a) => sameName(n, a));
+  const list = [...names];
+  return { names: list, match: list.some(mine), other: list.find((n) => !mine(n)) ?? null };
+}
+
+/** Stops BEFORE typing when the page says the reply would go out as someone else (the person's own profile, another
+ *  Page or account). */
+export function guardIdentity(who: Identity, platform: string, account: { name: string; handle: string }): void {
+  if (!who.other) return;
+  const own = account.name || account.handle;
+  throw new DriverError("wrong_account", `${platform} would reply as ${who.other.slice(0, 60)} instead of your ${platform === "Facebook" ? "Page" : "account"} ${own.slice(0, 60)}, so nothing was typed.`);
 }

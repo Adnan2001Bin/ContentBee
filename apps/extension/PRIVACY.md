@@ -25,7 +25,9 @@ public results of those posts. This page says what it reads, what it sends, and 
   same background window, it opens a few of your own recent posts and reads their new comments: each comment's text
   and the commenter's display name only. When you approve a reply in ContentBee (never by itself), it opens that post,
   types exactly the reply you approved into that one comment's reply box, presses its reply button and checks that
-  the reply shows.
+  the reply shows. On Facebook (version 1.0.24 and later) the reply goes out as your Page through Meta Business Suite's
+  inbox, in its Facebook comments view only (Messenger and other messages are never opened or read); it first checks
+  the page would reply as your Page or account, and types nothing if it would reply as anyone else.
 
 ## What it sends to ContentBee
 Only:

@@ -9,7 +9,7 @@ It never reads or sends cookies or passwords, never sends screenshots or whole p
 link and id, numbers (likes, comments, shares, views, reach where shown), the names/ids/pictures of the accounts the
 person can post to, and an error code with a short message; with the owner's switches on (R1–R4) also short public
 text of the trend and insights reads and the text and display name of comments on the business's own posts. The only
-write besides publishing is an approved comment reply (`postReply`, 1.0.23+). See [PRIVACY.md](PRIVACY.md).
+write besides publishing is an approved comment reply (`postReply`, 1.0.24+: Facebook as the Page through Business Suite's Facebook comments, never Messenger; an identity check first). See [PRIVACY.md](PRIVACY.md).
 
 ## For pilot testers: install the extension by hand
 

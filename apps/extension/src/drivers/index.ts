@@ -2,7 +2,7 @@
 import type { DriverCtx, StepResult } from "./common";
 import { accounts as fbAccounts, DRIVER_VERSION as FB_ACCOUNTS } from "./facebook/accounts";
 import { metrics as fbMetrics, DRIVER_VERSION as FB_METRICS } from "./facebook/metrics";
-import { comments as fbComments, reply as fbReply, DRIVER_VERSION as FB_COMMENTS } from "./facebook/comments";
+import { comments as fbComments, reply as fbReply, replyInbox as fbReplyInbox, DRIVER_VERSION as FB_COMMENTS } from "./facebook/comments";
 import { comments as igComments, reply as igReply, DRIVER_VERSION as IG_COMMENTS } from "./instagram/comments";
 import { page as fbTrendsPage, DRIVER_VERSION as FB_TRENDS } from "./facebook/trends";
 import { audience as fbInsightsAudience, feed as fbInsightsFeed, results as fbInsightsResults, DRIVER_VERSION as FB_INSIGHTS } from "./facebook/insights";
@@ -17,7 +17,7 @@ import { latest as igLatest, publish as igPublish, verify as igVerify, DRIVER_VE
 type Action = (body: any, ctx: DriverCtx, data: any) => Promise<StepResult>;
 
 export const ACTIONS: Record<string, Record<string, Action>> = {
-  facebook: { publish: fbPublish, locate: fbLocate, photo: fbPhoto, metrics: fbMetrics, accounts: fbAccounts, trendsPage: fbTrendsPage, insightsResults: fbInsightsResults, insightsAudience: fbInsightsAudience, insightsFeed: fbInsightsFeed, comments: fbComments, reply: fbReply },
+  facebook: { publish: fbPublish, locate: fbLocate, photo: fbPhoto, metrics: fbMetrics, accounts: fbAccounts, trendsPage: fbTrendsPage, insightsResults: fbInsightsResults, insightsAudience: fbInsightsAudience, insightsFeed: fbInsightsFeed, comments: fbComments, reply: fbReply, replyInbox: fbReplyInbox },
   instagram: { publish: igPublish, latest: igLatest, verify: igVerify, metrics: igMetrics, accounts: igAccounts, trendsGrid: igTrendsGrid, trendsPost: igTrendsPost, insightsProfile: igInsightsProfile, insightsAccount: igInsightsAccount, insightsPost: igInsightsPost, comments: igComments, reply: igReply },
 };
 

@@ -168,6 +168,9 @@ export const ReadInsightsJob = z.strictObject({
    context) come back; never profile data, pictures, private messages, cookies or passwords. */
 /** The first extension version that knows `readComments` and `postReply` (older ones are never sent one). */
 export const COMMENTS_MIN_VERSION = "1.0.23";
+/** (R4 fix 1) The first extension version whose Facebook replies go out as the Page (Business Suite's inbox) with the
+ *  identity guard; an older one is never sent a `postReply` (1.0.23 typed on the post page, which acts as the person). */
+export const REPLY_MIN_VERSION = "1.0.24";
 /** The extension's own ceilings for comment reads and replies. */
 export const COMMENTS_HARD = { postsPerJob: 3, commentsPerPost: 20, text: 500, author: 60, reply: 600, commentStart: 120 } as const;
 /** A comment's id: the platform's own (Facebook's `comment_id`) or one the extension makes from the comment itself. */
@@ -491,3 +494,20 @@ export const PairOutput = z.strictObject({
 export const PACE = { actionMinMs: 400, actionMaxMs: 1400, betweenJobsMs: 20_000 } as const;
 /** Default daily cap of browser posts per account (the server's BROWSER_DAILY_CAP overrides it). */
 export const DEFAULT_DAILY_CAP = 3;
+
+/** Query parameters that ARE a post's identity on some platforms (a photo page `/photo/?fbid=…`, a story
+ *  `permalink.php?story_fbid=…&id=…`, a watch page `?v=…`); every other parameter (tracking, `set`, `comment_id`) and
+ *  the hash are dropped. */
+const POST_ID_PARAMS = ["fbid", "story_fbid", "id", "v"] as const;
+
+/** A post link reduced to what identifies the post: origin + path without a trailing slash + its identity parameters
+ *  (R4 live fix: cutting at "?" made every `/photo/?fbid=…` post the same "/photo"). */
+export function postUrlKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const keep = POST_ID_PARAMS.filter((k) => u.searchParams.has(k)).map((k) => `${k}=${u.searchParams.get(k)}`);
+    return `${u.origin}${u.pathname.replace(/\/$/, "")}${keep.length ? `?${keep.join("&")}` : ""}`;
+  } catch {
+    return url.replace(/#.*$/, "").replace(/\/$/, "");
+  }
+}

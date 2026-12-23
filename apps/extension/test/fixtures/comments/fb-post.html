@@ -10,13 +10,15 @@
     <div role="button" aria-label="Like">Like</div><div role="button" aria-label="Leave a comment">Comment</div>
   </div>
   <div id="list"></div>
+  <!-- (R4 fix 1) live 2026-12-23: on the post page Facebook acts as the PERSON's own profile -->
+  <div class="composer"><span>You're commenting as {{POST_AS}}</span><div role="button" aria-label="Switch to a different profile or Page"></div><div contenteditable="true" role="textbox" aria-label="Comment as {{POST_AS}}"></div></div>
 </div>
 <script>
   const changed = {{COMMENTS_CHANGED}};
   const KEY = "fbReplies:" + location.pathname;
   const post = location.pathname;
   const comments = [
-    { id: "1111", author: "Jane Commenter", text: "Do you deliver to the old town on Sundays?" },
+    { id: "1111", author: "Jane Commenter", text: "Do you deliver to the old town on Sundays?", ago: "a few seconds ago" },
     { id: "2222", author: "Bob Buyer", text: "Looks delicious, saving this one" },
     { id: "3333", author: "Bee Bakery", text: "Thanks for all the love this week!" },
     { id: "4444", author: "Promo Bot", text: "Earn 5000 a week from home, click my profile" },
@@ -26,7 +28,7 @@
   function render() {
     const replies = [...preset, ...saved()];
     document.getElementById("list").innerHTML = comments.map((c) => {
-      const label = changed ? "" : ' role="article" aria-label="Comment by ' + c.author + ' 2 hours ago"';
+      const label = changed ? "" : ' role="article" aria-label="Comment by ' + c.author + ' ' + (c.ago || '2 hours ago') + '"';
       const rs = replies.filter((r) => r.to === c.id).map((r) => '<div role="article" aria-label="Reply by Bee Bakery to ' + c.author + '\'s comment 1 minute ago"><a href="/beebakery">Bee Bakery</a><div dir="auto">' + r.text + "</div></div>").join("");
       return '<div class="thread" data-id="' + c.id + '"><div' + label + '><a href="/u' + c.id + '"><span dir="auto">' + c.author + '</span></a><div dir="auto">' + c.text + '</div><a href="https://www.facebook.com' + post + "?comment_id=" + c.id + '&amp;__cft__[0]=AZ">2h</a><div role="button" class="reply">Reply</div></div><div class="replies">' + rs + "</div></div>";
     }).join("");

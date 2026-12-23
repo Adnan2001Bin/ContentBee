@@ -17,3 +17,8 @@ export const PAGES_LIST = "https://www.facebook.com/pages/?category=your_pages";
  *  `business_id` by itself. */
 export const insightsUrl = (assetId: string, view: "results" | "people") =>
   view === "results" ? `https://business.facebook.com/latest/insights/results?asset_id=${encodeURIComponent(assetId)}` : `https://business.facebook.com/latest/insights/people?asset_id=${encodeURIComponent(assetId)}&audience_tab=demographics`;
+
+/** (R4 fix 1) Meta Business Suite's inbox, Facebook comments view, for one Page (its asset id): a reply typed there goes
+ *  out as the Page with no profile switching (the post page itself acts as the person's own profile). UNVERIFIED path
+ *  until the live re-test; the driver stops before typing when the view or the Page can't be confirmed. */
+export const commentsInboxUrl = (assetId: string) => `https://business.facebook.com/latest/inbox/facebook?asset_id=${encodeURIComponent(assetId)}`;

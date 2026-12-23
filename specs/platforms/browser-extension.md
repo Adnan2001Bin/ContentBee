@@ -327,7 +327,7 @@ Read only, in the customer's own logged-in browser, at trend reading's human pac
 5. Settings shows each account's last and next read; Analytics shows "Your audience · From your browser" (online hours, followers, reach, top posts, read date) and "What the AI learned" an ESTIMATED "Your … followers are online most around …"; the Best time grid changes; the audit log has "read the insights of your … account".
 6. If a page shows a check: red stop in Settings, a bell notice and Telegram "🛑 Reading your insights stopped on …"; trend reading on that platform is stopped too until Resume.
 
-## 11. R4 · Comment helper (built 2026-12-23; browser test pending)
+## 11. R4 · Comment helper (built 2026-12-23; fix round 1 2026-12-23, re-test pending)
 Owner decision 2026-12-22 (Research 2): reads extend to **comments on the workspace's own posts**; the only new write
 is a **reply a person approved**. Needs extension **1.0.23** (`COMMENTS_MIN_VERSION`); an older extension gets neither
 job. Own switch: Settings → Trend reading → "Comment helper" (`trend_settings.comments_on`, default off, managers,
@@ -347,6 +347,11 @@ audited `comments.on/off`). Which platforms: those whose manifest has `browser.c
   the comment's `comment_id=` link (else a hash of author + text), a Page reply under a comment marks it `replied`.
   Instagram: the post's comment list, id from the comment's `/c/<id>/` link (else a hash). The account's own comments
   are left out on the server too. A removed post gives an empty list (Facebook) or `post_gone`.
+- **Fix round 1 (extension 1.0.24, `REPLY_MIN_VERSION`; `facebook.comments@2`, `instagram.comments@2`)** — live 2026-12-23: on the post page Facebook acts as the PERSON's profile ("Comment as <person>", "You're commenting as <person>", "Switch to a different profile or Page"), and the Enter-sent reply never appeared. Now:
+  - **Facebook replies only through Meta Business Suite as the Page**: step 1 on the post page is read only (the comment is still there; the Page's reply with this text isn't there yet; `check` ends here); step 2 opens `business.facebook.com/latest/inbox/facebook?asset_id=<assetId>` (the inbox's Facebook comments view, UNVERIFIED until the re-test; Messenger and other views are never opened or read), requires the address's asset id to be the Page's and the Page's name to show, finds the comment's row by the commenter and the start of its words, opens it, finds the reply composer, runs the identity guard, looks for the Page's reply first (never twice), types with trusted typing, presses the composer's own Send button (else a trusted Enter), and is done only when the box is empty and the reply shows with the Page's name. Text left in the box → `ui_changed` after the button (the server checks first). No asset id → `account_not_found` ("look for your Pages again"), after the identity guard on the post page (a person's profile → `wrong_account`). The job body's `account.assetId` comes from the last account scan.
+  - **Identity guard (Facebook and Instagram)**: before typing, the boxes' labels/placeholders and the page's own short notices starting with "Comment as / Reply as / You're commenting as …" (never inside comments) are read; another name → `wrong_account`, nothing typed.
+  - Post links keep their identity parameters (`postUrlKey`), so `/photo/?fbid=…` posts stay apart (live bug: all were "/photo").
+  - The driver tests' background tab opens in front when there is no debugger mode (a throttled hidden tab could fail "The page didn't open"), and a page load also counts when the tab shows "complete" on a later look.
 - **Reply job** (only after Approve, never Autopilot): `postReply { platform, account, url, comment: {id, author, start}, reply (one line), mode: post | check }`.
   The driver finds that comment (id, else author + start of text); `check` only looks whether our reply is under it
   (never types); `post` clicks that comment's Reply, prefers the reply box named after the author (Facebook "Reply to
@@ -362,8 +367,8 @@ audited `comments.on/off`). Which platforms: those whose manifest has `browser.c
   that knows `postReply`.
 
 ### Browser test (owner's TEST accounts; the supervisor asks the owner before a reply is posted)
-1. API with `TREND_FAST=true` (comment reads about every 10 min), extension 1.0.23 (`pnpm --filter @contentbee/extension build:dev`) loaded and paired in the TEST workspace; `EXTENSION_MIN_VERSION` ≤ 1.0.23.
+1. API with `TREND_FAST=true` (comment reads about every 10 min), extension 1.0.24 (`pnpm --filter @contentbee/extension build:dev`) loaded and paired in the TEST workspace; `EXTENSION_MIN_VERSION` ≤ 1.0.24; Accounts → look for Pages again so the scan carries the Page's asset id.
 2. A post published by ContentBee in the last 7 days on the TEST Facebook Page and/or Instagram @abtech2001 (its link stored), with a comment written by another account (or the owner's personal profile).
 3. Settings → Trend reading → "Comment helper": turn on "Read comments and suggest replies". On the next scheduler tick the background window opens the post and reads its comments (nothing clicked or typed).
 4. Approvals → Comments shows the comment with a suggested reply (or a flag: spam / abuse / needs you); Telegram gets "💬 New comment … Suggested reply: …" with ✅ Approve / ✏️ Edit / Skip; the bell has a "New comment" notice.
-5. Approve (app or Telegram) → a `postReply` job types the reply under that comment in the background window and checks it shows; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".
+5. Approve (app or Telegram) → a `postReply` job checks the post page, then opens Business Suite → Inbox → Facebook comments for the Page (Instagram: the post page), types the reply in that comment's composer as the Page and checks it shows with the Page's name; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".
