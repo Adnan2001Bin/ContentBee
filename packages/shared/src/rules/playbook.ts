@@ -331,7 +331,7 @@ export function withChoice(p: PostPlaybook | null | undefined, c: PlaybookChoice
 export function playbookSummary(p: PostPlaybook | null | undefined): string | null {
   if (!p?.choices.length) return null;
   const name: Record<PlaybookKind, string> = { format: "format by evidence", hook: "a strong first line", carousel: "a carousel for saves", hashtags: "a niche + medium + local hashtag mix", time: "your audience's hours", experiment: "this week's experiment" };
-  return `Reach playbook: ${[...new Set(p.choices.map((c) => (c.kind === "format" && c.what === "reel" ? "a Reel from your own video" : name[c.kind])))].join(" · ")}`;
+  return `Reach playbook: ${[...new Set(p.choices.map((c) => (c.kind === "format" && c.what === "reel" ? "a Reel from your own video" : c.kind === "time" && c.label === "default" ? "a common good time" : name[c.kind])))].join(" · ")}`;
 }
 
 /* ---------- the posting rhythm ---------- */

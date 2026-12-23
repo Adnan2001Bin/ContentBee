@@ -209,6 +209,8 @@ describe("applyPlaybook (golden cases)", () => {
     expect(p.choices).toHaveLength(1);
     expect(playbookSummary({ choices: [{ kind: "format", what: "reel", why: "", label: "default" }, ...p.choices] })).toBe("Reach playbook: a Reel from your own video · a niche + medium + local hashtag mix");
     expect(playbookSummary(null)).toBeNull();
+    expect(playbookSummary({ choices: [{ kind: "time", what: "19:00", why: "", label: "default" }] })).toBe("Reach playbook: a common good time");
+    expect(playbookSummary({ choices: [{ kind: "time", what: "19:00", why: "", label: "estimated" }] })).toBe("Reach playbook: your audience's hours");
   });
 });
 
