@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useCan, useRegionFmt, useResearch } from "@/lib/api/hooks";
-import { useWriteGuard } from "@/components/billing/write-guard";
+import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
 import { useKind } from "@/lib/kind";
 import { useMediaQuery } from "@/lib/use-media";
 import { howSure, ORIGIN_TEXT, originsOf, researchFallbackText, researchRunToast } from "@contentbee/shared/rules/research";
@@ -112,15 +112,18 @@ export function ResearchPage() {
     onError: (e) => toast.error(e.message),
   });
 
-  // (B11a fix 2) read-only: Run again says why at once (no steps for a run that can't start)
-  const { guard } = useWriteGuard();
-  const start = guard(() => {
+  // (B11a fix 2) read-only: Run again and everything that changes the plan look off and say why
+  const { block, guard } = useWriteGuard();
+  const start = () => {
     setRunning(true);
     run.mutate();
-  });
+  };
+  const pickIdea = guard((idea: string) => toggleIdea.mutate(idea));
   const inPlan = (key: string) => !!r?.inPlan?.[key];
   const event = r?.events.find((e) => e.campaignId) ?? r?.events[0];
   const eventCampaign = event?.campaignId ? campaigns.data?.find((c) => c.id === event.campaignId) : undefined;
+  // opening the campaign only looks; creating one is a change
+  const CampaignButton = eventCampaign ? Button : GuardedButton;
   const mult = r?.top.title.match(/([\d.]+)×/)?.[1];
   // (A6 fix) A fresh workspace has no report yet: no week number and no "Updated" time.
   const hasReport = !!r && (r.week > 0 || r.findings.length > 0);
@@ -136,10 +139,10 @@ export function ResearchPage() {
           <h1 className={cn("type-page-title mt-1", !kind.known && "invisible")}>{kind.words.research.title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{r && fmt ? (hasReport ? `Updated ${ago(r.updatedAt, fmt.nowWall)} · ${every}` : `No report yet · ${every}`) : " "}</p>
         </div>
-        <Button variant="ink" onClick={start} disabled={running || research.isPending} loading={running}>
+        <GuardedButton variant="ink" onClick={start} disabled={running || research.isPending} loading={running}>
           {!running && <RefreshCw aria-hidden />}
           {running ? "Running…" : "Run again"}
-        </Button>
+        </GuardedButton>
       </div>
 
       {running && (
@@ -173,7 +176,7 @@ export function ResearchPage() {
           <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><circle cx="46" cy="29" r="8" fill="none" stroke="var(--ink-2)" strokeWidth="2" /><path d="M52 35l6 6" stroke="var(--ink-2)" strokeWidth="2.4" strokeLinecap="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">Your first research runs tonight</h2>
           <p className="text-sm text-muted-foreground">{kind.words.research.empty}</p>
-          <Button className="mt-2" onClick={start} disabled={running}><Telescope aria-hidden />Run it now</Button>
+          <GuardedButton className="mt-2" onClick={start} disabled={running}><Telescope aria-hidden />Run it now</GuardedButton>
         </section>
       ) : (
         <div className={cn("transition-opacity duration-300", running && "opacity-45")}>
@@ -201,8 +204,10 @@ export function ResearchPage() {
                       <button
                         type="button"
                         aria-pressed={on}
-                        onClick={() => toggleIdea.mutate(idea)}
-                        className={cn("inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors duration-(--d-fast)", on ? "border-transparent bg-ok-tint text-ok-ink" : "border-line-strong bg-surface hover:border-ink-2")}
+                        aria-disabled={block ? true : undefined}
+                        title={block ?? undefined}
+                        onClick={() => pickIdea(idea)}
+                        className={cn("inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors duration-(--d-fast)", block && "cursor-not-allowed opacity-45", on ? "border-transparent bg-ok-tint text-ok-ink" : "border-line-strong bg-surface hover:border-ink-2")}
                       >
                         {idea}
                         {on ? <Check className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
@@ -212,7 +217,7 @@ export function ResearchPage() {
                 })}
               </ul>
               <div className="mt-6 flex flex-wrap gap-2.5">
-                <Button size="lg" onClick={() => addTop.mutate()} loading={addTop.isPending}><CalendarPlus aria-hidden />Add {r.top.ideas.length} posts to the plan</Button>
+                <GuardedButton size="lg" onClick={() => addTop.mutate()} loading={addTop.isPending}><CalendarPlus aria-hidden />Add {r.top.ideas.length} posts to the plan</GuardedButton>
                 <Button size="lg" variant="ghost" onClick={() => setWhy("top")}><CircleHelp aria-hidden />Why?</Button>
               </div>
             </div>
@@ -235,12 +240,12 @@ export function ResearchPage() {
                     {r.top.trend && <Trend values={r.top.trend} />}
                   </div>
                 )}
-                <Button variant="ghost" size="sm" className="self-start" asChild>
+                <CampaignButton variant="ghost" size="sm" className="self-start" asChild>
                   <Link href={eventCampaign ? `/app/campaigns/${eventCampaign.id}` : `/app/campaigns?new=Holiday&name=${encodeURIComponent(event.name)}`}>
                     <Megaphone aria-hidden />
                     {eventCampaign ? `Open the ${eventCampaign.name} campaign${eventCampaign.status === "draft" ? " (draft)" : ""}` : "Create a campaign for it"}
                   </Link>
-                </Button>
+                </CampaignButton>
               </div>
             )}
           </section>
@@ -271,9 +276,9 @@ export function ResearchPage() {
                     </span>
                     <span className="flex gap-1.5 max-md:w-full max-md:justify-end">
                       <Button variant="quiet" size="sm" onClick={() => setWhy(f.id)} aria-label={`Why? ${f.title}`}><CircleHelp aria-hidden /><span className="max-md:sr-only">Why?</span></Button>
-                      <Button variant={on ? "ok-ghost" : "ghost"} size="sm" aria-pressed={on} onClick={() => toggleFinding.mutate(f.id)} aria-label={`${on ? "In plan" : "Use in plan"}: ${f.title}`}>
+                      <GuardedButton variant={on ? "ok-ghost" : "ghost"} size="sm" aria-pressed={on} onClick={() => toggleFinding.mutate(f.id)} aria-label={`${on ? "In plan" : "Use in plan"}: ${f.title}`}>
                         {on ? <><Check aria-hidden />In plan</> : <><CalendarPlus aria-hidden />Use in plan</>}
-                      </Button>
+                      </GuardedButton>
                     </span>
                   </li>
                 );
@@ -329,7 +334,7 @@ function TrendCheckCard({ report, fmt }: { report: ResearchReport; fmt: ReturnTy
     <section className="mt-6 rounded-xl border border-line bg-surface p-5 shadow-sm md:p-6" aria-labelledby="trend-check-h" data-testid="trend-check">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h2 id="trend-check-h" className="type-section-title">{t.title}</h2>
-        {c.on && canEdit && <Button size="sm" variant="ghost" onClick={() => check.mutate()} loading={check.isPending}><TrendingUp aria-hidden />{t.checkNow}</Button>}
+        {c.on && canEdit && <GuardedButton size="sm" variant="ghost" onClick={() => check.mutate()} loading={check.isPending}><TrendingUp aria-hidden />{t.checkNow}</GuardedButton>}
       </div>
       <p className="mb-3 text-sm text-muted-foreground">{t.sub}</p>
       {!c.on ? (
@@ -467,9 +472,9 @@ function WhySheet({ id, report, mult, fmtDate, eventCampaignName, onClose, onUse
         <SheetFooter className="flex-row justify-end gap-2 border-t border-line px-5 py-3.5">
           <Button variant="ghost" onClick={onClose}>Close</Button>
           {f && (
-            <Button onClick={() => { onUse(f.id); onClose(); }}>
+            <GuardedButton onClick={() => { onUse(f.id); onClose(); }}>
               {used ? <><Check aria-hidden />Remove from plan</> : <><CalendarPlus aria-hidden />Use in plan</>}
-            </Button>
+            </GuardedButton>
           )}
         </SheetFooter>
       </SheetContent>

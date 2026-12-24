@@ -1,10 +1,12 @@
 "use client";
 /* Business brain (pages.md #6, wireframe 06): Profile, Brand kit, Products. Profile and kit save as you type. The summary
-   card "What the AI knows about you" sits beside the tabs (above them on smaller screens). */
+   card "What the AI knows about you" sits beside the tabs (above them on smaller screens). Read-only: you can look, every
+   field and button is off. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CloudOff, LoaderCircle, Palette, RotateCw, Store, TriangleAlert } from "lucide-react";
+import { CheckCircle2, CloudOff, LoaderCircle, Lock, Palette, RotateCw, Store, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GuardedFields, useWriteGuard } from "@/components/billing/write-guard";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { qk, useProducts, useWorkspace } from "@/lib/api/hooks";
 import { KIND_ICON, kindOf } from "@/lib/kind";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { Workspace } from "@contentbee/shared/types";
 import { KitTab } from "./kit-tab";
 import { ProductsTab } from "./products-tab";
@@ -67,6 +70,7 @@ export function BrandPage() {
   // starters give the business types (same list as onboarding)
   const types = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
   const { save, state, retry } = useWorkspaceSaver();
+  const { block } = useWriteGuard();
   const [tab, setTabState] = useState<Tab>("profile");
   // the tab lives in the URL (?tab=kit) so links can open it
   useEffect(() => {
@@ -96,9 +100,11 @@ export function BrandPage() {
     <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
       <div className="type-eyebrow mb-1">Business brain</div>
       <PageHeader
-        title={ws.data ? `Everything ContentBee knows about ${ws.data.name}` : "Business brain"}
+        title={ws.data ? `Everything ContentBee knows about ${workspaceLabel(ws.data.name, { fallback: "your business" })}` : "Business brain"}
         sub="The AI reads this before writing any post."
-        actions={<SaveStatus state={state} onRetry={() => void retry()} />}
+        actions={block
+          ? <span className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status" title={block}><Lock className="size-4" aria-hidden />Changes are off</span>
+          : <SaveStatus state={state} onRetry={() => void retry()} />}
       />
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <WorkspaceBrain openTab={openTab} className="xl:order-last xl:w-[320px] xl:shrink-0" />
@@ -120,9 +126,9 @@ export function BrandPage() {
               ) : !ws.data ? (
                 <div className="grid gap-4 @4xl:grid-cols-12" aria-busy="true"><Skeleton className="h-80 @4xl:col-span-7" /><Skeleton className="h-80 @4xl:col-span-5" /></div>
               ) : t === "profile" ? (
-                <ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} />
+                <GuardedFields><ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} /></GuardedFields>
               ) : t === "kit" ? (
-                <KitTab key={ws.data.id} ws={ws.data} save={save} />
+                <GuardedFields><KitTab key={ws.data.id} ws={ws.data} save={save} /></GuardedFields>
               ) : (
                 <ProductsTab ws={ws.data} />
               )}

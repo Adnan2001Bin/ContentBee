@@ -14,7 +14,7 @@ const CITY: Record<string, string> = { "United States": "Austin", "United Kingdo
 const TEAMMATE: Record<string, Pick<Member, "name" | "role">> = { ws2: { name: "Priya Shah", role: "approver" }, ws3: { name: "Chloé Martin", role: "editor" }, ws4: { name: "Jack Wilson", role: "viewer" } };
 const KIND: Record<string, string> = { ws2: "food", ws3: "beauty", ws4: "fitness" };
 
-import { initialsOf } from "@contentbee/shared/rules/initials";
+import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 export { initialsOf };
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "") || "client";
 
@@ -141,6 +141,6 @@ export function liveClients(): ClientWorkspace[] {
     const reconnect = data.accounts.some((a) => a.health === "needs_reconnect");
     const health = reconnect ? "danger" : failed || data.accounts.some((a) => a.health === "expiring") ? "warn" : "ok";
     const r = data.workspace.region;
-    return { ...c, name: data.workspace.name, initials: data.workspace.initials, color: data.workspace.color, waiting, failed, nextPostAt: data.workspace.pausedUntil ? null : next, paused: !!data.workspace.pausedUntil, health, country: r.country, currency: r.currency };
+    return { ...c, name: data.workspace.name, initials: data.workspace.initials || initialsOf(workspaceLabel(data.workspace.name)), color: data.workspace.color, waiting, failed, nextPostAt: data.workspace.pausedUntil ? null : next, paused: !!data.workspace.pausedUntil, health, country: r.country, currency: r.currency };
   });
 }

@@ -23,6 +23,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCan, useMembers, useWorkspace } from "@/lib/api/hooks";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import type { Workspace } from "@contentbee/shared/types";
 import { AuditTab, NotificationsTab, RegionTab } from "./settings-prefs";
@@ -204,6 +205,8 @@ function DangerTab({ ws }: { ws: Workspace }) {
   const [dialog, setDialog] = useState<null | "transfer" | "disconnect" | "delete">(null);
   const [to, setTo] = useState("");
   const [typed, setTyped] = useState("");
+  // a workspace without a name: its label is what to type (the server checks the name itself, which is empty)
+  const name = workspaceLabel(ws.name);
   const all = () => qc.invalidateQueries();
   const exportAll = useMutation({
     mutationFn: api.settings.exportAll,
@@ -219,7 +222,7 @@ function DangerTab({ ws }: { ws: Workspace }) {
   });
   const transfer = useMutation({ mutationFn: () => api.members.transferOwnership(to), onSuccess: (m) => { setDialog(null); void all(); toast(`${m.name} is now the owner`); }, onError: (e) => toast.error(e.message) });
   const disconnect = useMutation({ mutationFn: api.settings.disconnectAll, onSuccess: (r) => { setDialog(null); void all(); toast(`Disconnected ${r.accounts} accounts`, { description: r.held ? `${r.held} upcoming posts wait until you connect again.` : undefined }); }, onError: (e) => toast.error(e.message) });
-  const del = useMutation({ mutationFn: () => api.settings.deleteWorkspace(typed), onSuccess: async (r) => { setDialog(null); await qc.resetQueries(); toast(`${r.deleted} was deleted`, { description: `You're now in ${r.now}.` }); router.push("/app/clients"); }, onError: (e) => toast.error(e.message) });
+  const del = useMutation({ mutationFn: () => api.settings.deleteWorkspace(ws.name), onSuccess: async (r) => { setDialog(null); await qc.resetQueries(); toast(`${workspaceLabel(r.deleted)} was deleted`, { description: `You're now in ${workspaceLabel(r.now, { fallback: "your other workspace" })}.` }); router.push("/app/clients"); }, onError: (e) => toast.error(e.message) });
   const others = (members.data ?? []).filter((m) => m.role !== "owner" && !m.invited);
   const posts = useQuery({ queryKey: ["posts", {}], queryFn: () => api.posts.list({}) });
 
@@ -256,10 +259,10 @@ function DangerTab({ ws }: { ws: Workspace }) {
       </Dialog>
       <Dialog open={dialog === "delete"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent className="sm:max-w-[440px]">
-          <DialogHeader><DialogTitle>Delete {ws.name}?</DialogTitle><DialogDescription>This deletes the plan, {posts.data?.length ?? 0} posts, results and the audit log for all {members.data?.length ?? 0} members. Connected accounts are disconnected. It can&apos;t be undone.</DialogDescription></DialogHeader>
-          <Label htmlFor="del-in">Type {ws.name} to confirm</Label>
+          <DialogHeader><DialogTitle>Delete {name}?</DialogTitle><DialogDescription>This deletes the plan, {posts.data?.length ?? 0} posts, results and the audit log for all {members.data?.length ?? 0} members. Connected accounts are disconnected. It can&apos;t be undone.</DialogDescription></DialogHeader>
+          <Label htmlFor="del-in">Type {name} to confirm</Label>
           <Input id="del-in" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-          <DialogFooter><Button variant="ghost" onClick={() => setDialog(null)}>Keep workspace</Button><Button variant="danger" disabled={typed.trim() !== ws.name} loading={del.isPending} onClick={() => del.mutate()}>Delete forever</Button></DialogFooter>
+          <DialogFooter><Button variant="ghost" onClick={() => setDialog(null)}>Keep workspace</Button><Button variant="danger" disabled={typed.trim() !== name} loading={del.isPending} onClick={() => del.mutate()}>Delete forever</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </Section>

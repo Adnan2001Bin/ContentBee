@@ -94,6 +94,7 @@ type Written = { versions: PostAi["versions"]; fixes: string[]; model: string; p
 /** What a fact rule's failure says in the review. */
 function factNote(p: FactProblem): string {
   if (p.kind === "shop") return `“${p.text}” is a shop's word, and you sell software.`;
+  if (p.kind === "cta") return `“${p.text}”: this post's link doesn't open a free trial.`;
   if (p.kind === "offer") return p.giveaway ? `“${p.text}”: no giveaway is set on this post.` : p.trial ? `“${p.text}”: you haven't set this free trial.` : `“${p.text}” isn't an offer you set.`;
   return `Size ${p.text} isn't one of the product's sizes.`;
 }

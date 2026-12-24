@@ -55,7 +55,7 @@ export function Chip({
       aria-pressed={selected}
       disabled={soon || props.disabled}
       className={cn(
-        "inline-flex h-[30px] items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-[13px] font-medium whitespace-nowrap text-ink-2 transition-colors duration-(--d-fast) ease-standard hover:border-ink-2 hover:text-ink [&_svg]:size-4",
+        "inline-flex h-[30px] items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-[13px] font-medium whitespace-nowrap text-ink-2 transition-colors duration-(--d-fast) ease-standard hover:border-ink-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-55 [&_svg]:size-4",
         selected && "border-ink bg-ink text-paper hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_86%,var(--paper))] hover:text-paper",
         tone === "ai" && "border-transparent bg-ai-tint text-ai-ink hover:border-ai hover:text-ai-ink",
         soon && "border-dashed opacity-55",

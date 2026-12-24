@@ -3,7 +3,7 @@
 import { ArrowRight, Check } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { GuardedButton } from "@/components/billing/write-guard";
 import { Meter } from "@/components/ui/misc";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import type { Product, SocialAccount, Workspace } from "@contentbee/shared/types";
@@ -20,7 +20,8 @@ export function setupSteps(ws: Workspace | undefined, products: Product[], accou
   ];
 }
 
-export function SetupChecklist({ workspace, products, accounts, telegram }: { workspace: Workspace | undefined; products: Product[]; accounts: SocialAccount[]; telegram: boolean }) {
+/** `note` replaces "About 6 minutes" while setup can't go on (the plan ended). */
+export function SetupChecklist({ workspace, products, accounts, telegram, note }: { workspace: Workspace | undefined; products: Product[]; accounts: SocialAccount[]; telegram: boolean; note?: string | null }) {
   const steps = setupSteps(workspace, products, accounts, telegram);
   const done = steps.filter((s) => s.done).length;
   const next = steps.findIndex((s) => !s.done);
@@ -30,7 +31,7 @@ export function SetupChecklist({ workspace, products, accounts, telegram }: { wo
       <div className="relative">
         <span className="type-eyebrow">Welcome to ContentBee</span>
         <h2 className="type-h3 mt-1.5">Finish setting up to get your first week of posts</h2>
-        <p className="mt-1 text-sm text-muted-foreground">About 6 minutes. You can stop and come back any time.</p>
+        <p className="mt-1 text-sm text-muted-foreground">{note ?? "About 6 minutes. You can stop and come back any time."}</p>
         <div className="mt-4 flex items-center gap-3">
           <Meter value={(done / steps.length) * 100} label="Setup progress" className="h-1.5 flex-1" />
           <span className="text-sm font-semibold tabular-nums">{done} of {steps.length} done</span>
@@ -43,9 +44,9 @@ export function SetupChecklist({ workspace, products, accounts, telegram }: { wo
               </span>
               <span className={cn("flex-1", s.done && "line-through decoration-line-strong", i === next && "font-semibold text-ink")}>{s.label}</span>
               {i === next && (
-                <Button asChild size="sm">
+                <GuardedButton asChild size="sm">
                   <Link href={`/onboarding?step=${i + 1}`}>Continue<ArrowRight aria-hidden /></Link>
-                </Button>
+                </GuardedButton>
               )}
             </li>
           ))}

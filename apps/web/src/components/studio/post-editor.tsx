@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { NewVideoReady, PostVideo, postVideo } from "@/components/post/post-video";
@@ -33,6 +34,7 @@ import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, use
 import { bestHour } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { REWRITES, defaultRatio, rewrite, versionFor, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { photoOf, postContentOf, submitOutcome, videoInUse } from "@contentbee/shared/rules/posts";
@@ -50,7 +52,7 @@ import { imageEngineOn } from "@/lib/own-photo";
 import { mediaNeedOf, needText, ownPhotosOf, PHOTO_FIX, photoWarnings, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
 import { imageBadge, imageHeadline, imageLabel, imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
-import { editWords, fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
+import { editWords, fallbackText, fitCta, simpleEditText } from "@contentbee/shared/rules/captions";
 import { captionPrice, planMoney } from "@contentbee/shared/rules/business-kind";
 import { kindOf } from "@/lib/kind";
 import { businessWords, factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
@@ -124,7 +126,10 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const soon = registry.list().filter((m) => m.status !== "enabled");
   const product = p.productId ? products.find((x) => x.id === p.productId) ?? null : null;
   const camp = campaigns.data?.find((c) => c.id === p.campaignId);
-  const locked = p.status === "published" || p.status === "publishing";
+  const isOut = p.status === "published" || p.status === "publishing";
+  // read-only, suspended or viewed as the customer: the same look as a post that is out; Save and Send say why
+  const { block } = useWriteGuard();
+  const locked = isOut || !!block;
   const defLang = ws.languages.default;
 
   const [title, setTitle] = useState(p.title);
@@ -337,6 +342,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     }
     if (f === "trim") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, editWords(t ?? "", ws.category, (b) => rewrite(b, "shorter", { price: moneyIn(l), region: ws.region }))])) as PostVersion["captions"] }));
     if (f === "ratio") setV(pid, (x) => ({ ...x, ratio: defaultRatio(registry.manifest(pid)) }));
+    // (BT1 fix) a trial the plan's link doesn't open: the call to action becomes the one it does
+    if (f === "cta") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, fitCta(t ?? "", l, facts)])) as PostVersion["captions"] }));
     if (f === "offer" || f === "size" || f === "shop") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, removeFactSentences(t ?? "", l, facts, f)])) as PostVersion["captions"] }));
     toast("Fixed", { icon: <Check className="size-4" /> });
   };
@@ -405,15 +412,15 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           <span className="text-xs leading-tight max-sm:hidden"><b className="text-sm">Quality</b><br /><span className={head.tone === "ok" ? "text-muted-foreground" : head.tone === "warn" ? "text-warn-ink" : "text-danger-ink"}>{head.short}</span></span>
         </div>
         <div className="flex gap-2 self-center max-md:hidden">
-          <Button variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
-          <Button onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.label}</Button>
+          <GuardedButton variant="ghost" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</GuardedButton>
+          <GuardedButton onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.label}</GuardedButton>
         </div>
       </div>
 
-      {locked && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
+      {isOut && <Alert tone="info" icon={<Lock />}>This post is already out, so it can&apos;t be changed. Duplicate it from the calendar to post it again.</Alert>}
       {!locked && sendBtn.scheduled && <Alert tone="ok" icon={<CalendarCheck />}>Scheduled: it goes out {inSentence(fmt.when(p.scheduledAt))}. Change it and send it for approval again if needed.</Alert>}
       {!locked && offSchedule && <Alert tone="warn" icon={<ShieldAlert />}>{offScheduleText(offSchedule.reason, "before")}</Alert>}
-      {p.changesRequested && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
+      {p.changesRequested && !block && <Alert tone="warn" icon={<PenLine />}>Changes were asked for. Edit it, then send it for approval again.</Alert>}
       {!locked && giveOn && savedGiveProblem && (
         <Alert tone="warn" icon={<Gift />} action={<Button size="sm" variant="ghost" onClick={() => { giveRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); giveRef.current?.querySelector("input")?.focus(); }}>Add giveaway details</Button>}>
           This is a giveaway post. Add the prize, how to enter and the last day below and save, then the AI can write it. It writes only what you set.
@@ -628,7 +635,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           )}
           {/* (V1) the owner's video goes out as a Reel or a feed video: only the formats these platforms take */}
           {hasOwnVideo && fmtChoices.length > 1 && (
-            <Segmented label="Post the video as" size="sm" value={format === "video" ? "video" : "reel"} onChange={(f) => { setVideoFmt(f as "reel" | "video"); touch(); }} className="self-start"
+            <Segmented label="Post the video as" size="sm" disabled={locked} value={format === "video" ? "video" : "reel"} onChange={(f) => { setVideoFmt(f as "reel" | "video"); touch(); }} className="self-start"
               options={fmtChoices.map((f) => ({ value: f, label: f === "reel" ? "Reel" : "Feed video" }))} />
           )}
           {/* (V1) a video post without the owner's video waits for it: ContentBee doesn't make videos */}
@@ -655,7 +662,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           </div>
           {fmts.length > 1 && <Segmented label="Preview format" size="sm" value={pf} onChange={setPvFmt} className="w-full" options={fmts.map((f) => ({ value: f, label: PREVIEW_LABEL[f] }))} />}
           <PhonePreview m={m} format={pf} image={p.format === "text" ? null : pvArt} video={slide === 0 ? vid : null} ratio={v.ratio} caption={cap} hashtags={v.hashtags} lang={lang}
-            account={acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name} logo={ws} time={fmt.time(at)} dark={pvDark} />
+            account={acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : workspaceLabel(ws.name)} logo={ws} time={fmt.time(at)} dark={pvDark} />
         </Card>
       </div>
 
@@ -720,8 +727,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
       {/* phone action bar (in a portal: the page container animates, which would pin it to the page) */}
       <BodyPortal><div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:hidden">
-        <Button variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</Button>
-        <Button className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.short}</Button>
+        <GuardedButton variant="ghost" className="flex-1" onClick={() => save.mutate()} loading={save.isPending} disabled={locked || busy}><Save aria-hidden />Save</GuardedButton>
+        <GuardedButton className="flex-[1.4]" onClick={() => send.mutate()} loading={send.isPending} disabled={locked || busy || sendBtn.disabled}>{sendBtn.scheduled ? <CalendarCheck aria-hidden /> : <Send aria-hidden />}{sendBtn.short}</GuardedButton>
       </div></BodyPortal>
     </div>
   );

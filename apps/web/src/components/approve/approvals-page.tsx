@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GuardedButton, useHalt, useWriteGuard } from "@/components/billing/write-guard";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { studioArt } from "@/components/studio/post-editor";
@@ -27,6 +28,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { inInbox, timePassed } from "@/lib/approvals";
 import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { approvalTimePassed, waitingForApproval } from "@contentbee/shared/rules/posts";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -70,6 +72,7 @@ export function ApprovalsPage() {
   const cur = picked ?? asked;
   const [sel, setSel] = useState<Set<string>>(new Set());
   const refresh = () => qc.invalidateQueries({ queryKey: ["posts"] });
+  const halt = useHalt();
 
   // A3 fixes: a post that still needs a person (waiting, or changes asked) stays in its tab even when its time has
   // passed, marked "Time passed"; it asks for a new time instead of an approval. Other past posts are history.
@@ -98,7 +101,7 @@ export function ApprovalsPage() {
         <div>
           <div className="text-xs font-semibold tracking-[.08em] text-brand-text uppercase">Approve</div>
           <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Approvals</h1>
-          <p className="mt-1 text-muted-foreground" aria-live="polite">{posts.data ? (waiting ? `${waiting} post${waiting === 1 ? " is" : "s are"} waiting. Approve here or on Telegram.` : "Nothing is waiting.") : " "}</p>
+          <p className="mt-1 text-muted-foreground" aria-live="polite">{posts.data ? (waiting ? `${waiting} post${waiting === 1 ? " is" : "s are"} waiting. ${halt ?? "Approve here or on Telegram."}` : "Nothing is waiting.") : " "}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" asChild><Link href="/app/telegram"><Send aria-hidden />Telegram preview</Link></Button>
@@ -144,7 +147,7 @@ export function ApprovalsPage() {
                   ref={(el) => { if (el) el.indeterminate = sel.size > 0 && sel.size < selectable.length; }}
                   onChange={() => setSel(sel.size === selectable.length ? new Set() : new Set(selectable.map((p) => p.id)))} />
                 <span className="flex-1 text-sm text-muted-foreground">{sel.size ? `${sel.size} selected` : "Select all"}</span>
-                <Button size="sm" disabled={!sel.size} loading={bulk.isPending} onClick={() => bulk.mutate()}><CheckCheck aria-hidden />Approve selected</Button>
+                <GuardedButton size="sm" disabled={!sel.size} loading={bulk.isPending} onClick={() => bulk.mutate()}><CheckCheck aria-hidden />Approve selected</GuardedButton>
               </div>
             )}
             <ul className="max-h-[640px] overflow-y-auto max-lg:max-h-none" aria-label="Posts">
@@ -229,6 +232,9 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   });
   // A2: swap the caption for another of the AI's options with one tap (the same save as the editor's).
   const canEdit = useCan("edit");
+  // read-only, suspended or viewed as the customer: every decision here is off and says why
+  const { block, tell } = useWriteGuard();
+  const halt = useHalt();
   const kind = kindOf(ws.category);
   const [optPf, setOptPf] = useState<PlatformId>(p.platforms[0]);
   const use = useMutation({
@@ -248,13 +254,14 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [role=dialog]") || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "a" && canApprove && !approve.isPending) { e.preventDefault(); approve.mutate(); }
+      if (block && p.status === "review" && (e.key === "a" || e.key === "r")) { e.preventDefault(); tell(); }
+      else if (e.key === "a" && canApprove && !approve.isPending) { e.preventDefault(); approve.mutate(); }
       else if (e.key === "r" && p.status === "review") { e.preventDefault(); setRejecting(true); }
       else if ((e.key === "j" || e.key === "k") && list.length) { e.preventDefault(); const n = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "j" ? 1 : -1)))]; onGo(n.id); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canApprove, approve, p.status, list, i, onGo]);
+  }, [block, tell, canApprove, approve, p.status, list, i, onGo]);
 
   // (A8 browser test) a reel shows its video, never the old still. (V1, owner decision 2026-12-20) ContentBee doesn't
   // make videos: the owner's own video plays here; no "New video". A newer render (only with the video maker switched
@@ -338,7 +345,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
                 <figure key={pid} className="overflow-hidden rounded-lg border border-line bg-surface" aria-label={`${m.name} preview`}>
                   <div className="flex items-center gap-2 px-3 py-2">
                     <WorkspaceLogo initials={ws.initials} color={ws.color} size="sm" className="rounded-full" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : workspaceLabel(ws.name)}</span>
                     <PlatformIcon id={pid} />
                   </div>
                   {p.format !== "text" && (vid ? <PostVideo video={vid} label={`${m.name} ${vid.own ? "video" : "reel"}`} className="w-full" style={{ aspectRatio: shape(m).replace(":", "/") }} /> : (
@@ -354,7 +361,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
             : aiImage && p.format !== "text" && !isReel && <p className="mt-2 text-xs text-muted-foreground" data-testid="image-label">{imageLabel(aiImage)}</p>}
           {/* (A7.5 browser test) the photo tip (the workspace language's words; never blocking) */}
           {!vid && aiImage && p.format !== "text" && !isReel && imageTip(aiImage) && <p className="mt-1 text-xs text-muted-foreground" data-testid="image-tip"><b className="font-medium text-ink">Tip for a better photo:</b> {imageTip(aiImage)}</p>}
-          {vid && candidate?.src && <NewVideoReady postId={p.id} video={candidate} canEdit={canEdit} onDone={onDone} />}
+          {vid && candidate?.src && <NewVideoReady postId={p.id} video={candidate} canEdit={canEdit && !block} onDone={onDone} />}
           {isReel && !vid && p.format !== "text" && <p className="mt-2 text-xs text-muted-foreground" data-testid="needs-video"><Clapperboard className="mr-1 inline size-3.5" aria-hidden />{WAITING_FOR_VIDEO}</p>}
           {optSet && optSet.options.length > 1 && canEdit && ["review", "draft", "approved", "scheduled"].includes(p.status) && (
             <details className="mt-3 rounded-md bg-sunken p-3.5">
@@ -362,7 +369,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
               {p.platforms.length > 1 && (
                 <Segmented label="Options for" size="sm" className="mt-2" value={optPf} onChange={setOptPf} options={p.platforms.map((pid) => ({ value: pid, label: <><PlatformIcon id={pid} size="sm" />{registry.manifest(pid).name}</> }))} />
               )}
-              <div className="mt-2"><CaptionOptions set={optSet} current={optCurrent} lang={lang} disabled={use.isPending} onUse={(i) => use.mutate(i)} /></div>
+              <div className="mt-2"><CaptionOptions set={optSet} current={optCurrent} lang={lang} disabled={use.isPending || !!block} onUse={(i) => use.mutate(i)} /></div>
             </details>
           )}
         </div>
@@ -392,7 +399,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => { setRejecting(false); setReasons([]); }}>Cancel</Button>
-              <Button size="sm" variant="danger" loading={reject.isPending} onClick={() => reject.mutate()}>Reject and send back</Button>
+              <GuardedButton size="sm" variant="danger" loading={reject.isPending} onClick={() => reject.mutate()}>Reject and send back</GuardedButton>
             </div>
           </fieldset>
         </div>
@@ -403,24 +410,24 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
           <>
             {photoNeed ? (
               <>
-                <Button asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(photoNeed)}</Link></Button>
-                {textPost.ok && <Button variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} aria-describedby={`text-post-${p.id}`}><Check aria-hidden />Approve as text post</Button>}
+                <GuardedButton asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(photoNeed)}</Link></GuardedButton>
+                {textPost.ok && <GuardedButton variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} aria-describedby={`text-post-${p.id}`}><Check aria-hidden />Approve as text post</GuardedButton>}
                 <span id={`text-post-${p.id}`} className="sr-only">{textPost.note}</span>
               </>
             ) : fixFirst ? (
-              <Button asChild><Link href={`/app/studio/${p.id}`}>{late && !p.changesRequested && !p.issues?.length ? <><Clock aria-hidden />Pick a new time</> : <><Wrench aria-hidden />Fix in editor</>}</Link></Button>
+              <GuardedButton asChild><Link href={`/app/studio/${p.id}`}>{late && !p.changesRequested && !p.issues?.length ? <><Clock aria-hidden />Pick a new time</> : <><Wrench aria-hidden />Fix in editor</>}</Link></GuardedButton>
             ) : (
-              <Button ref={approveRef} onClick={() => approve.mutate()} loading={approve.isPending} disabled={!canApprove}><Check aria-hidden />Approve</Button>
+              <GuardedButton ref={approveRef} onClick={() => approve.mutate()} loading={approve.isPending} disabled={!canApprove}><Check aria-hidden />Approve</GuardedButton>
             )}
             <Button variant="ghost" asChild><Link href={`/app/studio/${p.id}`}><PenLine aria-hidden />Edit</Link></Button>
-            {engineOn && !isReel && p.productId && <Button variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</Button>}
-            <Button variant="danger-ghost" className="ml-auto" onClick={() => setRejecting(true)} disabled={rejecting}><X aria-hidden />Reject</Button>
+            {engineOn && !isReel && p.productId && <GuardedButton variant="quiet" onClick={() => newImage.mutate()} loading={newImage.isPending}><Sparkles aria-hidden />Another image</GuardedButton>}
+            <GuardedButton variant="danger-ghost" className="ml-auto" onClick={() => setRejecting(true)} disabled={rejecting}><X aria-hidden />Reject</GuardedButton>
           </>
         ) : ["approved", "scheduled"].includes(p.status) ? (
           <>
             <Badge tone="teal" dot>Approved</Badge>
-            <span className="flex-1 text-sm text-muted-foreground">Publishes {inSentence(fmt.when(p.scheduledAt))}.</span>
-            <Button size="sm" variant="ghost" onClick={() => undo.mutate()} loading={undo.isPending}><Undo2 aria-hidden />Undo approval</Button>
+            <span className="flex-1 text-sm text-muted-foreground">{halt ?? `Publishes ${inSentence(fmt.when(p.scheduledAt))}.`}</span>
+            <GuardedButton size="sm" variant="ghost" onClick={() => undo.mutate()} loading={undo.isPending}><Undo2 aria-hidden />Undo approval</GuardedButton>
           </>
         ) : (
           <>

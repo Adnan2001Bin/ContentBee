@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useClients, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 
 /* Workspace switcher (design-system §7): search, All clients row, clients with waiting / failed counts and a health dot. */
 export function WorkspaceSwitcher() {
@@ -28,7 +29,8 @@ export function WorkspaceSwitcher() {
   const pathname = usePathname();
 
   if (!ws.data) return <Skeleton className="h-[52px] w-full rounded-md" />;
-  const list = (clients.data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
+  const name = workspaceLabel(ws.data.name);
+  const list = (clients.data ?? []).filter((c) => workspaceLabel(c.name).toLowerCase().includes(q.toLowerCase()));
   const totals = (clients.data ?? []).reduce((t, c) => ({ waiting: t.waiting + c.waiting, failed: t.failed + c.failed }), { waiting: 0, failed: 0 });
   const planName = ws.data.plan.charAt(0).toUpperCase() + ws.data.plan.slice(1);
 
@@ -39,15 +41,13 @@ export function WorkspaceSwitcher() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Workspace: ${ws.data.name}. Switch workspace`}
+          aria-label={`Workspace: ${name}. Switch workspace`}
           className="flex w-full items-center gap-2.5 rounded-md border border-line bg-surface p-2 text-left shadow-xs transition-colors hover:border-line-strong max-lg:justify-center max-lg:border-transparent max-lg:bg-transparent max-lg:shadow-none"
         >
           <WorkspaceLogo initials={ws.data.initials} color={ws.data.color} />
           <span className="min-w-0 flex-1 max-lg:hidden">
-            <span className="block truncate type-card-title">{ws.data.name}</span>
-            <span className="block truncate type-micro text-muted-foreground">
-              {planName} · {ws.data.city}
-            </span>
+            <span className="block truncate type-card-title">{name}</span>
+            <span className="block truncate type-micro text-muted-foreground">{[planName, ws.data.city].filter(Boolean).join(" · ")}</span>
           </span>
           <ChevronsUpDown className="size-4 text-muted-foreground max-lg:hidden" aria-hidden />
         </button>
@@ -86,7 +86,7 @@ export function WorkspaceSwitcher() {
                     if (current) return;
                     switcher.mutate(c.id, {
                       onSuccess: (w) => {
-                        toast.success(`Now working in ${w.name}`);
+                        toast.success(`Now working in ${workspaceLabel(w.name, { fallback: "your workspace" })}`);
                         if (/^\/app\/(studio|campaigns)\/[^/]+/.test(pathname)) router.push("/app");
                       },
                       onError: (e) => toast.error(e.message),
@@ -95,7 +95,7 @@ export function WorkspaceSwitcher() {
                   className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-sunken hover:text-ink"
                 >
                   <WorkspaceLogo initials={c.initials} color={c.color} size="sm" />
-                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{workspaceLabel(c.name)}</span>
                   {c.waiting > 0 && <Count title="Waiting for approval">{c.waiting}</Count>}
                   {c.failed > 0 && (
                     <Count danger title="Failed">

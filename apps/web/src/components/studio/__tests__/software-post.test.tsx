@@ -1,5 +1,6 @@
 /* BT1: the studio for a software business. A post starts from a plan or feature (its price with the period, its link),
-   the quality check finds shop-only words and one tap removes the sentence, and code edits keep the link line. */
+   the quality check finds shop-only words and one tap removes the sentence, a trial the plan's link doesn't open gives
+   way to the call to action it does, and code edits keep the link line. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { getDb, resetDb } from "@/mocks/state";
 import { shopWording, softwareWorkspace, TEAM_LINK } from "@/test/software";
-import { SHOP_WORDS_LABEL } from "@contentbee/shared/rules/facts";
+import { CTA_LABEL, SHOP_WORDS_LABEL } from "@contentbee/shared/rules/facts";
 import type { ProductImage } from "@contentbee/shared/types";
 import { MediaPicker } from "../media-picker";
 import { NewPost } from "../new-post";
@@ -24,9 +25,9 @@ const show = (ui: React.ReactNode) =>
       <Toaster />
     </QueryClientProvider>,
   );
-/** Opens a post of the Team plan (the first platform takes clickable links) with this caption. */
-async function edit(caption: string) {
-  const { id } = await api.posts.create({ start: "product", productId: "p-team" });
+/** Opens a post of a plan (the first platform takes clickable links) with this caption. */
+async function edit(caption: string, productId = "p-team") {
+  const { id } = await api.posts.create({ start: "product", productId });
   const p = getDb().posts.find((x) => x.id === id)!;
   p.captions = { en: caption };
   delete p.versions;
@@ -87,6 +88,22 @@ describe("the post editor", () => {
     expect(checks().getAllByRole("listitem").filter((r) => within(r).queryByText("Failed")).map((r) => r.textContent).filter((t) => !/photo|picture/i.test(t!))).toEqual([]);
   });
 
+  it("a trial to start over a plan whose link opens the sign-up page fails; one tap asks people to sign up", async () => {
+    const link = "https://plainboard.example/signup";
+    const box = await edit(`Tasks and reminders for one person. Start your free trial.\n\n${link}`, "p-free");
+    const row = check(CTA_LABEL);
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+    expect(row).toHaveTextContent("this post's link opens the sign-up page, not a free trial. Use “Sign up to get started.”");
+    await userEvent.click(within(row).getByRole("button", { name: "Change it" }));
+    expect(box).toHaveValue(`Tasks and reminders for one person. Sign up to get started.\n\n${link}`);
+    expect(within(check(CTA_LABEL)).getByText("Passed")).toBeInTheDocument();
+  });
+
+  it("over a plan whose link opens the trial the same words pass", async () => {
+    await edit(`Plan the week with your team. Start your free trial.\n\n${TEAM_LINK}`);
+    expect(within(check(CTA_LABEL)).getByText("Passed")).toBeInTheDocument();
+  });
+
   it("“Add price” writes the price with its period in front of the link, never after it", async () => {
     const rewrite = vi.spyOn(api.posts, "rewrite");
     const box = await edit(`Plan the week with your team.\n\n${TEAM_LINK}`);
@@ -112,6 +129,7 @@ describe("the post editor", () => {
     show(<PostEditor postId={id} />);
     await screen.findByRole("textbox", { name: "Caption" });
     expect(checks().queryByText(SHOP_WORDS_LABEL)).not.toBeInTheDocument();
+    expect(checks().queryByText(CTA_LABEL)).not.toBeInTheDocument();
     expect(checks().getByRole("button", { name: "Add price" })).toBeInTheDocument();
   });
 });

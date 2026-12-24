@@ -27,5 +27,6 @@
 | F12 settings / billing / agency | roles restrict actions; the workspace switch changes data |
 | F13 QA | the full journey e2e (sign up → onboarding → plan → approve → publish → analytics) |
 | BT1 software | both kinds of business: `e2e/software.spec.ts` (a software setup from step 1 to the first plan, screenshots and a video, its campaign types) next to the unchanged shop flow in `e2e/onboarding-home.spec.ts`; `components/layout/__tests__/software-pages.test.tsx` reads every main page as a software business and finds no shop wording (`test/software.ts` `shopWording`) |
+| Changes are off (fix round 2026-12-25) | read-only, no card yet and staff viewing as the customer: `components/billing/__tests__/read-only.test.tsx` (Home's words, the main buttons for a change off with the reason, a workspace without a name) and `e2e/read-only.spec.ts` (the same in a browser on desktop and phone: a press changes nothing, axe). A new button for a change uses `GuardedButton` (or sits in `GuardedFields`) and gets a line there |
 
 **F13 QA suites:** `e2e/journey.spec.ts` (the whole journey), `e2e/qa.spec.ts` (22 pages at 1440/768/390: axe, no horizontal overflow, screenshots in `test-results/responsive`). To run e2e while your own dev server uses the `.next` lock, point Playwright at it with a config that sets `baseURL` to your server and `webServer: undefined`.

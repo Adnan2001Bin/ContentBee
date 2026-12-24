@@ -1,12 +1,14 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
-import { CHECKOUT_TEXT, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
+import type { Gate } from "@contentbee/shared/rules/billing";
 import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
+import { STOPPED_TEXT, stoppedOf, type Stopped } from "@contentbee/shared/rules/workspace-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { can, type Action } from "@contentbee/shared/rules/roles";
+import { viewAs } from "@/lib/view-as";
 import { api, type PostFilter } from ".";
 
 export const qk = {
@@ -35,15 +37,19 @@ export const useGate = (gate: Gate) => {
   const access = useWorkspace().data?.access;
   return !access || access.gates.includes(gate);
 };
-/** (B11a fix 2) Why changes are refused here now, in the server's own words: read-only (the plan ended) or no card yet.
- *  Null when they aren't, and while loading (the server still checks every write). */
+/** Why nothing goes out of this workspace now: its plan ended, no card yet, or suspended by ContentBee staff (AD1).
+ *  Null when it works as usual, and while loading. */
+export const useStopped = (): Stopped | null => stoppedOf(useWorkspace().data);
+/** (AD1) Is ContentBee staff looking at this screen as the customer? */
+export const useViewingAs = (): boolean => useSyncExternalStore(viewAs.subscribe, viewAs.get, () => null) !== null;
+/** (B11a fix 2) The one signal for "changes are off here": why they are refused now, in words for the screen (read-only,
+ *  no card yet, suspended, or staff viewing as the customer). Null when they aren't, and while loading (the server still
+ *  checks every write). Buttons use it through components/billing/write-guard.tsx. */
 export const useWriteBlock = (): string | null => {
-  const ws = useWorkspace().data;
-  // (AD1) suspended by ContentBee staff: nothing changes until they restore it
-  if (ws?.suspended) return ADMIN_TEXT.suspendedWorkspace;
-  const access = ws?.access;
-  if (!access?.readOnly) return null;
-  return access.state === "checkout" ? CHECKOUT_TEXT : READ_ONLY_TEXT;
+  const stopped = useStopped();
+  const viewing = useViewingAs();
+  if (viewing) return ADMIN_TEXT.viewAsOff;
+  return stopped && STOPPED_TEXT[stopped];
 };
 export const useClients = () => useQuery({ queryKey: qk.clients, queryFn: api.clients.list });
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: api.session.me });

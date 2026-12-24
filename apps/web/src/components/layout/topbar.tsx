@@ -8,15 +8,18 @@ import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "cn";
+import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd, WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useWorkspace } from "@/lib/api/hooks";
+import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useStopped, useWorkspace } from "@/lib/api/hooks";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { formatTime, formatTimeZoneName, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { pauseOptions, pauseUntil, type PauseKind } from "@contentbee/shared/rules/region";
+import { STOPPED_LABEL } from "@contentbee/shared/rules/workspace-state";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { Notification } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -50,7 +53,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
           className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-sunken pr-2.5 pl-1 text-xs font-semibold"
         >
           <WorkspaceLogo initials={ws.data.initials} color={ws.data.color} size="xs" />
-          <span className="truncate md:max-lg:hidden">{ws.data.name}</span>
+          <span className="truncate md:max-lg:hidden">{workspaceLabel(ws.data.name)}</span>
         </span>
       )}
       <button
@@ -64,12 +67,12 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
       </button>
       <span className="flex-1" />
       <ModeChip />
-      <Button asChild size="sm" className="max-md:hidden">
+      <GuardedButton asChild size="sm" className="max-md:hidden">
         <Link href="/app/studio/new">
           <Plus aria-hidden />
           Create
         </Link>
-      </Button>
+      </GuardedButton>
       <NotificationsButton />
       <RegionButton />
       <ThemeButton />
@@ -83,12 +86,16 @@ function ModeChip() {
   const clock = useClock();
   const pause = usePause();
   const resume = useResume();
+  const stopped = useStopped();
+  const { block, fix } = useWriteGuard();
   const [open, setOpen] = useState(false);
   if (!ws.data) return null;
   const enabled = registry.enabled({ switches: ws.data.features });
   const modes = [...new Set(enabled.map((p) => ws.data.modes[p.id] ?? "approval"))];
   const label = modes.map((m) => (m === "autopilot" ? "Autopilot" : "Approval")).join(" · ");
   const paused = ws.data.pausedUntil != null;
+  // nothing goes out (the plan ended, no card yet, suspended): the chip says that, not "Approval" or "Active"
+  const off = stopped && STOPPED_LABEL[stopped];
 
   const pauseFor = (kind: PauseKind) => {
     setOpen(false);
@@ -101,12 +108,12 @@ function ModeChip() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={paused ? "Posting is paused. Change mode" : `Mode: ${label}. Change mode`}
+          aria-label={off ? `${off}: nothing goes out. See why` : paused ? "Posting is paused. Change mode" : `Mode: ${label}. Change mode`}
           className="inline-flex h-[34px] items-center gap-2 rounded-full whitespace-nowrap border border-line bg-surface px-3 text-[13px] font-semibold transition-colors hover:border-line-strong"
         >
-          <span className={cn("size-2 rounded-full", paused ? "bg-warn shadow-[0_0_0_3px_var(--warn-t)]" : "bg-ok shadow-[0_0_0_3px_var(--ok-t)]")} />
-          <span className="max-lg:hidden">{paused ? "Paused" : label}</span>
-          <span className="lg:hidden">{paused ? "Paused" : "Active"}</span>
+          <span className={cn("size-2 rounded-full", off ? "bg-faint" : paused ? "bg-warn shadow-[0_0_0_3px_var(--warn-t)]" : "bg-ok shadow-[0_0_0_3px_var(--ok-t)]")} />
+          <span className="max-lg:hidden">{off ?? (paused ? "Paused" : label)}</span>
+          <span className="lg:hidden">{off ?? (paused ? "Paused" : "Active")}</span>
           <ChevronDown className="size-4" aria-hidden />
         </button>
       </PopoverTrigger>
@@ -123,7 +130,12 @@ function ModeChip() {
           );
         })}
         <hr className="my-1.5 border-line" />
-        {paused ? (
+        {block ? (
+          <div className="flex flex-col items-start gap-2 px-2.5 py-1.5 text-sm text-ink-2">
+            {block}
+            {fix && <Button asChild size="sm"><Link href={fix.href} onClick={() => setOpen(false)}>{fix.label}</Link></Button>}
+          </div>
+        ) : paused ? (
           <MenuButton icon={<Play />} onClick={() => resume.mutate(undefined, { onSuccess: () => toast("Posting resumed.") })}>
             Resume posting
           </MenuButton>

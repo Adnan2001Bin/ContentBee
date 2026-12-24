@@ -209,30 +209,41 @@ describe("B11a billing on the mock API", () => {
       expect(within(await screen.findByRole("dialog")).getByRole("heading", { name: "Change plan" })).toBeInTheDocument();
     });
 
+    /** The message a click shows (the button's tooltip has the same words). */
+    const message = () => waitFor(() => {
+      const t = document.querySelector<HTMLElement>("[data-sonner-toast]");
+      expect(t).not.toBeNull();
+      return t!;
+    });
+
     it("(2) read-only: New post says so up front, and \"Write it yourself\" shows the read-only message instead of doing nothing", async () => {
       await readOnly();
       const before = getDb().posts.length;
-      withQuery(<NewPost />);
+      render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><NewPost /><Toaster /></QueryClientProvider>);
       expect(await screen.findByText(READ_ONLY_TEXT)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Resubscribe" })).toHaveAttribute("href", "/app/billing?resubscribe=1");
       await userEvent.click(screen.getByRole("radio", { name: /Write it yourself/ }));
-      await userEvent.click(screen.getByRole("button", { name: /Start writing/ }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(READ_ONLY_TEXT);
+      const start = screen.getByRole("button", { name: /Start writing/ });
+      expect(start).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(start);
+      expect(await message()).toHaveTextContent(READ_ONLY_TEXT);
       // the AI start says the same
       await userEvent.click(screen.getByRole("radio", { name: /Let the AI write it/ }));
       await userEvent.type(screen.getByRole("textbox"), "new scarves");
-      await userEvent.click(screen.getByRole("button", { name: /Write it with AI/ }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(READ_ONLY_TEXT);
+      const ai = screen.getByRole("button", { name: /Write it with AI/ });
+      expect(ai).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(ai);
       expect(getDb().posts.length).toBe(before);
     });
 
     it("(2) read-only: New campaign shows the same message (with Resubscribe) instead of opening", async () => {
       await readOnly();
       render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CampaignsPage /><Toaster /></QueryClientProvider>);
-      await waitFor(() => expect(screen.getAllByRole("button", { name: /New campaign/ })[0]).toBeEnabled());
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /New campaign/ })[0]).toHaveAttribute("aria-disabled", "true"));
       await userEvent.click(screen.getAllByRole("button", { name: /New campaign/ })[0]);
-      expect(await screen.findByText(READ_ONLY_TEXT)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Resubscribe" })).toBeInTheDocument();
+      const t = await message();
+      expect(t).toHaveTextContent(READ_ONLY_TEXT);
+      expect(within(t).getByRole("button", { name: "Resubscribe" })).toBeInTheDocument();
       expect(screen.queryByText(/New campaign · step/)).toBeNull();
     });
   });

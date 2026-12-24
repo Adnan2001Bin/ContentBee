@@ -3,17 +3,18 @@
    only; the services save them with the member's role. Code decides: every answer is parsed with Zod, then checked and
    fixed by shared/rules/captions.ts (prices only from the product, no invented offers or sizes, banned words, the
    platform's limit and hashtag count from its manifest). (BT1) A software business's posts are written with the software
-   rules (their own prompt versions); code takes out shop-only words and adds the plan's own link under each caption. */
+   rules (their own prompt versions); code takes out shop-only words, makes the call to action ask for what the plan's
+   link opens, and adds that link under each caption. */
 import { languages } from "@contentbee/shared/markets/languages";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, takeLink, withLink, type CaptionFacts, type CaptionSet, type PostAi, type StandInSoftware } from "@contentbee/shared/rules/captions";
+import { aiCta, captionText, checkCaption, CTA_FIX, ctasFor, ctasForLink, editProblem, fitCta, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, takeLink, withLink, type CaptionFacts, type CaptionSet, type PostAi, type StandInSoftware } from "@contentbee/shared/rules/captions";
 import { planMoney } from "@contentbee/shared/rules/business-kind";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
-import { factContext, offerBacked, softwareFacts, withoutPhotoWords, type BusinessWords, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { factContext, offerBacked, softwareFacts, withoutPhotoWords, type BusinessWords, type FactContext, type SoftwareFacts } from "@contentbee/shared/rules/facts";
 import type { BillingPeriod, Giveaway, LinkKind } from "@contentbee/shared/types";
 import { offSeasonTag } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
@@ -108,6 +109,12 @@ export function standInSoftware(f: Pick<PostFacts, "product" | "business" | "lin
   const facts = softwareOf(f);
   return facts && { facts, url: f.link ?? "", linkKind: f.product?.linkKind ?? null, billingPeriod: f.product?.billingPeriod ?? null, description: f.product?.description ?? "" };
 }
+/** (BT1 fix) What a software post's link opens (null: nobody said) and what its business's words back, for the call to
+ *  action; empty for a business that sells goods. */
+export const linkContext = (f: Pick<PostFacts, "product" | "business"> & Partial<Pick<PostFacts, "campaign">>): Pick<FactContext, "opens" | "software"> => {
+  const software = softwareOf(f);
+  return software ? { software, opens: f.product?.linkKind ?? null } : {};
+};
 /** The facts code's rules check a post's words against (its offers, sizes, giveaway, and (BT1) its software). */
 export const postFactContext = (f: Pick<PostFacts, "product" | "campaign" | "business"> & Partial<Pick<PostFacts, "giveaway">>) => factContext(f.product, f.campaign, f.campaign?.step ?? null, f.giveaway ?? null, f.business ?? null);
 
@@ -171,6 +178,11 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   const money = moneyOf(f);
   const sw = softwareOf(f);
   const manifests = f.platforms.map((id) => registry.manifest(id));
+  // (BT1 fix) the brand's calls to action that fit the platform and, for software, what the post's link opens
+  const ctas = (m: PlatformManifest) => {
+    const fit = ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m, sw);
+    return sw ? ctasForLink(fit, f.product?.linkKind) : fit;
+  };
   const res = await callLlm(rt, ref, {
     task: "post.generate",
     promptVersion: captionPromptVersion({ playbook: !!f.playbook, software: !!sw }),
@@ -190,7 +202,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           product: f.product ? { name: f.product.name, names: f.product.names, facts: productFacts(f.product, !!sw), price: money } : null,
           giveaway: f.giveaway ?? null,
           offerSet: offerBacked(postFactContext({ ...f, giveaway: null })),
-          platforms: manifests.map((m) => ({ manifest: m, ctas: ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m, sw), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
+          platforms: manifests.map((m) => ({ manifest: m, ctas: ctas(m), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
           languages: f.languages,
           uiLanguage: uiLanguage(),
           country: countryCode(f.region),
@@ -224,9 +236,10 @@ export const feedbackText = (reasons: string[]) => reasons.slice(0, 8).map((r) =
 export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi["versions"]; fixes: string[] } {
   const money = moneyOf(f);
   const facts = captionFacts(f, [f.title, f.brief, f.campaign?.name ?? "", f.campaign?.goal ?? ""].join("\n"));
+  const link = linkContext(f);
   const fixes = new Set<string>();
   const ui = uiLanguage();
-    const versions: PostAi["versions"] = {};
+  const versions: PostAi["versions"] = {};
   const norm = (x: string) => x.trim().toLowerCase();
   for (const id of f.platforms) {
     const m = registry.manifest(id);
@@ -240,7 +253,11 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       const al = av?.languages.find((l) => norm(l.language) === lang);
       const kept: { text: string; reason: string; from: number; long?: boolean }[] = [];
       (al?.options ?? []).slice(0, 3).forEach((o, i) => {
-        const c = checkCaption(captionText(o), facts, { max: m.text.maxCaption, hashtags, money });
+        const raw = captionText(o);
+        // (BT1 fix) the call to action asks for what the post's link opens, whatever the model wrote
+        const words = link.software ? fitCta(captionText({ ...o, cta: aiCta(o.cta, lang, link.opens ?? null) }), lang, link) : raw;
+        if (words !== raw) fixes.add(CTA_FIX);
+        const c = checkCaption(words, facts, { max: m.text.maxCaption, hashtags, money });
         c.fixes.forEach((x) => fixes.add(x));
         // (R4) the playbook's hook check by code: clickbait, a promise or shouting in the first line drops the option
         const hook = f.playbook && c.text ? hookProblem(c.text, { lang, max: f.playbook.hookChars }) : null;
@@ -305,7 +322,7 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const { text: caption, line: link } = takeLink(e.kind === "translate" ? (e.source ?? "") : e.text, e.facts.link);
   if (!caption.trim()) throw new AiError("invalid", "There is no caption to change yet.", { retryable: false });
   const input: LlmRequest<RewriteAnswer>["input"] = [
-    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region), ...(software ? { billing: e.facts.product?.billingPeriod ?? null } : {}) }) },
+    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region), ...(software ? { billing: e.facts.product?.billingPeriod ?? null, opens: e.facts.product?.linkKind ?? null } : {}) }) },
     { untrusted: caption.slice(0, 5000), source: e.kind === "translate" ? "the caption to translate" : "the current caption" },
     ...(e.kind === "instruction" && e.instruction ? [{ untrusted: e.instruction.slice(0, 1000), source: "the person's request" }] : []),
   ];
@@ -324,7 +341,9 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   });
   // A3 fix: "More professional" drops emoji and exclamation marks by code (the model sometimes keeps them).
   const raw0 = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
-  const raw = e.kind === "pro" || e.calmer ? calmer(raw0) : raw0;
+  const said = e.kind === "pro" || e.calmer ? calmer(raw0) : raw0;
+  // (BT1 fix) an edit keeps (or brings back) the call to action the caption's link opens
+  const raw = fitCta(said, e.lang, linkContext(e.facts));
   // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
   const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts, [e.text, e.source ?? "", e.instruction ?? ""].join("\n")), { max: link ? e.max - link.length - 2 : e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
@@ -332,7 +351,7 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const wrong = editProblem(e.kind, caption, c.text, e.instruction ?? "");
   if (wrong) throw new AiError("invalid", wrong, { retryable: false });
   if (e.kind === "price" && money && !findPrices(c.text, e.facts.region).length) throw new AiError("invalid", "The AI left the price out.", { retryable: false });
-  return { text: link ? `${c.text}\n\n${link}` : c.text, fixes: c.fixes, model: res.model, provider: res.provider };
+  return { text: link ? `${c.text}\n\n${link}` : c.text, fixes: raw === said ? c.fixes : [CTA_FIX, ...c.fixes], model: res.model, provider: res.provider };
 }
 
 /* ---------- fake answers (FakeLlm handlers, specs/ai/testing.md §2) ---------- */
@@ -353,7 +372,7 @@ function fakeCaptionList(req: LlmRequest<unknown>): CaptionAnswer {
   const platforms = [...t.matchAll(/^- id "([^"]+)"/gm)].map((m) => m[1]);
   const langs = [...t.matchAll(/^- "([^"]+)": /gm)].map((m) => m[1]);
   const software = line(t, "What the post's link opens") !== null;
-  const cta = software ? (t.match(/calls to action that fit: "([^"]+)"/)?.[1] ?? "Sign up to get started") : "→";
+  const cta = software ? (t.match(/calls to action that fit: "([^"]+)"/)?.[1] ?? t.match(/^The call to action asks people .*?, like "([^"]+)"/m)?.[1] ?? "Sign up to get started") : "→";
   return {
     versions: platforms.map((platform) => ({
       platform,

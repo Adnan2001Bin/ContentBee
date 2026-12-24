@@ -365,7 +365,7 @@ describe.skipIf(!run)("BT1: a software business through the API", () => {
       const job = await finishJob(h, a, await a.post(`/v1/posts/${t.idea.id}/generate`, {}));
       expect(job.status, JSON.stringify(job)).toBe("done");
       const calls = h.ai!.fake.calls.slice(before);
-      expect(calls.find((c) => c.task === "post.generate")!.req.promptVersion).toBe("caption-9");
+      expect(calls.find((c) => c.task === "post.generate")!.req.promptVersion).toBe("caption-11");
       expect(calls.find((c) => c.task === "post.review")!.req.promptVersion).toBe("review-4");
       const p = ContentItemSchema.parse((await a.get(`/v1/posts/${t.idea.id}`)).json());
       const texts = Object.values(p.versions!).flatMap((v) => Object.values(v.captions));
@@ -408,6 +408,34 @@ describe.skipIf(!run)("BT1: a software business through the API", () => {
       await withSystem(off.db.db, (s) => s.tx.insert(schema.brandKits).values({ workspaceId: t.ws.id, ctas: ["Sign up today"] }).onConflictDoUpdate({ target: schema.brandKits.workspaceId, set: { ctas: ["Sign up today"] } }));
       expect((await a.patch(`/v1/products/${t.product.id}`, { linkKind: "signup" })).statusCode).toBe(200);
       expect((await a.post(`/v1/posts/${t.idea.id}/submit`, mine("Plan the week with your team. Start your free trial."))).statusCode).toBe(422);
+    });
+
+    it("the call to action follows what the plan's link opens: over a sign-up page a trial to start is refused, and the AI asks people to sign up", async () => {
+      // the business has a trial (its own call to action says so); this plan's link opens the sign-up page
+      const t = await withPlan(off);
+      const a = t.as("editor");
+      expect((await a.patch(`/v1/products/${t.product.id}`, { linkKind: "signup" })).statusCode).toBe(200);
+      const no = await a.post(`/v1/posts/${t.idea.id}/submit`, mine("Plan the week with your team. Start your free trial."));
+      expect(no.statusCode).toBe(422);
+      expect(no.json().error.message).toMatch(/Call to action fits the link/);
+      const checks = await quality(a, t.idea.id);
+      expect(checks).toContainEqual(expect.objectContaining({ label: "Call to action fits the link", status: "fail", note: expect.stringContaining("Use “Sign up to get started.”") }));
+      expect(checks.find((c) => c.label === "Only offers you set")?.status).toBe("pass");
+      const fine = await a.post(`/v1/posts/${t.idea.id}/submit`, mine("Plan the week with your team. Every plan has a free trial. Sign up today."));
+      expect(fine.statusCode, fine.body).toBe(200);
+      expect(await quality(a, t.idea.id)).toContainEqual(expect.objectContaining({ label: "Call to action fits the link", status: "pass" }));
+
+      const w = await withPlan(h);
+      expect((await w.as("editor").patch(`/v1/products/${w.product.id}`, { linkKind: "signup" })).statusCode).toBe(200);
+      const job = await finishJob(h, w.as("editor"), await w.as("editor").post(`/v1/posts/${w.idea.id}/generate`, {}));
+      expect(job.status, JSON.stringify(job)).toBe("done");
+      const p = ContentItemSchema.parse((await w.as("editor").get(`/v1/posts/${w.idea.id}`)).json());
+      const texts = Object.values(p.versions!).flatMap((v) => Object.values(v.captions));
+      expect(texts.length).toBeGreaterThan(1);
+      for (const x of texts) {
+        expect(x).toContain("Sign up to get started.");
+        expect(x).not.toMatch(/free trial/i);
+      }
     });
 
     it("“Add price” writes the price with its period; a free plan adds none", async () => {

@@ -13,7 +13,7 @@ import { ErrorState } from "@/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCampaigns, useGate, usePosts, useProducts, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { PlanLock } from "@/components/billing/plan-lock";
-import { useWriteGuard } from "@/components/billing/write-guard";
+import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
 import { CAMPAIGN_TYPES, daysBetween, TEMPLATE_SUMMARY, type CampaignType } from "@contentbee/shared/rules/campaign-plan";
 import { useKind, type Kind } from "@/lib/kind";
 import { productArt, type ArtProduct } from "@/lib/product-art";
@@ -45,8 +45,8 @@ export function CampaignsPage() {
   const fmt = useRegionFmt();
   const [tab, setTab] = useState<CampaignStatus>("active");
   const [drawer, setDrawer] = useState<{ type?: CampaignType; name?: string } | null>(null);
-  // (B11a fix 2) read-only: a new campaign says why instead of opening
-  const { guard } = useWriteGuard();
+  // (B11a fix 2) read-only: a new campaign says why instead of opening (also from a ?new= link)
+  const { block, guard } = useWriteGuard();
   const newCampaign = guard((d: { type?: CampaignType; name?: string }) => setDrawer(d));
 
   // ?new=Holiday&name=… opens the drawer (from Research and the calendar)
@@ -71,7 +71,7 @@ export function CampaignsPage() {
           <h1 className="type-page-title mt-1">Campaigns</h1>
           <p className="mt-1 text-sm text-muted-foreground">A short series of posts with one goal.</p>
         </div>
-        <Button onClick={() => newCampaign({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</Button>
+        <GuardedButton onClick={() => newCampaign({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</GuardedButton>
       </div>
       {!campaignsGate && <PlanLock gate="campaigns" className="mb-5" body="Campaigns plan a short series of posts with one goal. Upgrade to create them; your week plans keep working." />}
 
@@ -89,7 +89,7 @@ export function CampaignsPage() {
           <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" strokeWidth="1.8" strokeLinejoin="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">No campaigns yet</h2>
           <p className="text-sm text-muted-foreground">Pick an idea below. You approve every post.</p>
-          <Button className="mt-2" onClick={() => newCampaign({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</Button>
+          <GuardedButton className="mt-2" onClick={() => newCampaign({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</GuardedButton>
         </section>
       ) : (
         <>
@@ -133,7 +133,7 @@ export function CampaignsPage() {
             {kind.campaigns.types.slice(0, IDEA_COUNT).map((t) => {
               const Icon = TYPE_ICON[t];
               return (
-                <button key={t} type="button" onClick={() => newCampaign({ type: t })} className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3.5 text-left shadow-xs transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md">
+                <button key={t} type="button" aria-disabled={block ? true : undefined} title={block ?? undefined} onClick={() => newCampaign({ type: t })} className={cn("flex items-center gap-3 rounded-lg border border-line bg-surface p-3.5 text-left shadow-xs", block ? "cursor-not-allowed opacity-50" : "transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md")}>
                   <span className={cn("grid size-10 shrink-0 place-items-center rounded-md bg-sunken", IDEA_COLOR[t])}><Icon className="size-5" aria-hidden /></span>
                   <span className="min-w-0"><b className="block text-sm">{t}</b><span className="block text-xs text-muted-foreground">{TEMPLATE_SUMMARY[t]}</span></span>
                 </button>
@@ -143,7 +143,7 @@ export function CampaignsPage() {
         </section>
       )}
 
-      <NewCampaignSheet open={!!drawer} type={drawer?.type} name={drawer?.name} onClose={() => setDrawer(null)} />
+      <NewCampaignSheet open={!!drawer && !block} type={drawer?.type} name={drawer?.name} onClose={() => setDrawer(null)} />
     </div>
   );
 }

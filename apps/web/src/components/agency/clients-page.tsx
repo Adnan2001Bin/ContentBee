@@ -17,6 +17,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCan, useGate, useRegionFmt, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
 import { PlanLock } from "@/components/billing/plan-lock";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { inSentence } from "@contentbee/shared/rules/region";
 import type { ClientWorkspace } from "@contentbee/shared/types";
 import { NewClientDialog } from "./new-client-dialog";
@@ -39,7 +40,7 @@ export function ClientsPage() {
   const open = (c: ClientWorkspace) => {
     if (c.id === ws.data?.id) return router.push("/app");
     switcher.mutate(c.id, {
-      onSuccess: (w) => { toast.success(`Now working in ${w.name}`); router.push("/app"); },
+      onSuccess: (w) => { toast.success(`Now working in ${workspaceLabel(w.name, { fallback: "your workspace" })}`); router.push("/app"); },
       onError: (e) => toast.error(e.message),
     });
   };
@@ -75,7 +76,7 @@ export function ClientsPage() {
         {current && (
           <div className="flex flex-wrap items-center gap-3 overflow-hidden rounded-lg border border-line bg-surface p-3.5" style={{ boxShadow: `inset 4px 0 0 ${current.color}` }}>
             <WorkspaceLogo initials={current.initials} color={current.color} />
-            <span className="min-w-[12rem] flex-1 text-sm text-muted-foreground">You&apos;re working in <b className="text-ink">{current.name}</b></span>
+            <span className="min-w-[12rem] flex-1 text-sm text-muted-foreground">You&apos;re working in <b className="text-ink">{workspaceLabel(current.name, { fallback: "your workspace" })}</b></span>
             <Badge tone="brand">Agency plan · {clients.length} of {limit} workspaces</Badge>
           </div>
         )}
@@ -83,7 +84,7 @@ export function ClientsPage() {
           <Tile icon={<Users />} label="Clients" value={String(clients.length)} />
           <Tile icon={<Inbox />} label="Waiting for approval" value={String(waiting)} />
           <Tile icon={<AlertTriangle />} label="Failed posts" value={String(failed)} danger={failed > 0} />
-          <Tile icon={<Clock />} label="Next post" value={next ? fmt.when(next.nextPostAt!) : "None"} sub={next ? next.name : "Nothing scheduled"} />
+          <Tile icon={<Clock />} label="Next post" value={next ? fmt.when(next.nextPostAt!) : "None"} sub={next ? workspaceLabel(next.name) : "Nothing scheduled"} />
         </div>
         <Card pad="none" className="relative overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
@@ -99,21 +100,22 @@ export function ClientsPage() {
               <tbody>
                 {rows.map((c) => {
                   const h = HEALTH[c.health];
+                  const name = workspaceLabel(c.name);
                   const isCurrent = c.id === ws.data.id;
                   return (
                     <tr key={c.id} className={cn("border-b border-line last:border-0 hover:bg-sunken/60 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4", isCurrent && "bg-brand-tint/40")}>
                       <th scope="row" className="px-4 py-3 text-left font-normal max-md:col-start-1 max-md:row-start-1 max-md:p-0">
-                        <button type="button" onClick={() => open(c)} className="flex items-center gap-3 rounded-sm text-left outline-none focus-visible:shadow-glow" aria-label={`Open ${c.name}`}>
+                        <button type="button" onClick={() => open(c)} className="flex items-center gap-3 rounded-sm text-left outline-none focus-visible:shadow-glow" aria-label={`Open ${name}`}>
                           <WorkspaceLogo initials={c.initials} color={c.color} size="sm" />
-                          <span className="min-w-0"><b className="block truncate">{c.name}{isCurrent && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(current)</span>}</b><span className="text-xs text-muted-foreground">{c.country} · {c.currency}</span></span>
+                          <span className="min-w-0"><b className="block truncate">{name}{isCurrent && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(current)</span>}</b><span className="text-xs text-muted-foreground">{c.country} · {c.currency}</span></span>
                         </button>
                       </th>
                       <td className="px-3 py-3 max-md:col-start-2 max-md:row-start-1 max-md:p-0 max-md:text-right">{c.waiting ? <Count title="Waiting for approval">{c.waiting}</Count> : <span className="text-muted-foreground max-md:hidden">0</span>}<span className="sr-only md:hidden"> waiting</span></td>
                       <td className="px-3 py-3 text-ink-2 max-md:col-span-2 max-md:p-0 max-md:text-xs">{c.paused ? <Badge tone="warn">Paused</Badge> : c.nextPostAt ? <><span className="md:hidden">Next post </span>{inSentence(fmt.when(c.nextPostAt))}</> : <span className="text-muted-foreground">None</span>}</td>
                       <td className="px-3 py-3 max-md:hidden">{c.failed ? <Count danger title="Failed">{c.failed}</Count> : <span className="text-muted-foreground">0</span>}</td>
                       <td className="px-3 py-3 max-md:p-0"><Badge tone={h.tone} dot>{h.label}</Badge>{c.failed > 0 && <span className="ml-2 text-xs text-danger-ink md:hidden">{c.failed} failed</span>}</td>
-                      <td className="px-3 py-3 max-md:col-span-2 max-md:p-0"><div className="flex items-center gap-2"><Meter value={c.usagePercent} tone={c.usagePercent >= 70 ? "warn" : "brand"} label={`${c.name} plan usage`} className="flex-1" /><span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{c.usagePercent}%</span></div></td>
-                      <td className="pr-3 max-md:hidden"><Button size="icon-sm" variant="quiet" aria-label={`Open ${c.name}`} onClick={() => open(c)} tabIndex={-1}><ArrowRight aria-hidden /></Button></td>
+                      <td className="px-3 py-3 max-md:col-span-2 max-md:p-0"><div className="flex items-center gap-2"><Meter value={c.usagePercent} tone={c.usagePercent >= 70 ? "warn" : "brand"} label={`${name} plan usage`} className="flex-1" /><span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{c.usagePercent}%</span></div></td>
+                      <td className="pr-3 max-md:hidden"><Button size="icon-sm" variant="quiet" aria-label={`Open ${name}`} onClick={() => open(c)} tabIndex={-1}><ArrowRight aria-hidden /></Button></td>
                     </tr>
                   );
                 })}

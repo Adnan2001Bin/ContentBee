@@ -1,6 +1,7 @@
 /* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
 import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PermissionDeniedError } from "@contentbee/shared/platforms/mock/adapter";
@@ -50,6 +51,12 @@ const findPost = (id: string): ContentItem => {
   return p;
 };
 
+/** As the API answers it: with its access, and with letters for its badge also before it has a name. */
+const workspaceView = (): Workspace => {
+  const ws = getDb().workspace;
+  return { ...ws, initials: ws.initials || initialsOf(workspaceLabel(ws.name)), access: accessView() };
+};
+
 export type PostFilter = { status?: PostStatus[]; platform?: PlatformId; campaignId?: string; from?: WallTime; to?: WallTime };
 export type { CampaignInput } from "./planning";
 export type { Period, PeriodResults } from "./analytics";
@@ -63,7 +70,7 @@ export const mockApi = {
   },
 
   workspace: {
-    get: () => read("shell", (): Workspace => ({ ...getDb().workspace, access: accessView() }), (): Workspace => ({ ...getDb().workspace, access: accessView() })),
+    get: () => read("shell", workspaceView, workspaceView),
     update: (patch: Partial<Omit<Workspace, "id">>) =>
       write(() => {
         Object.assign(getDb().workspace, patch);

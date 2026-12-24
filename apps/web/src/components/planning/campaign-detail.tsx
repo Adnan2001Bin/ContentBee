@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { GuardedButton, useHalt } from "@/components/billing/write-guard";
 import { Field } from "@/components/brand/fields";
 import { PlatformStack } from "@/components/platform/platform-icon";
 import { PostCard } from "@/components/post/post-card";
@@ -42,6 +43,7 @@ export function CampaignDetail({ id }: { id: string }) {
   const router = useRouter();
   const [view, setView] = useState<"seq" | "list">("seq");
   const [editing, setEditing] = useState(false);
+  const halt = useHalt();
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: qk.campaigns });
@@ -131,17 +133,17 @@ export function CampaignDetail({ id }: { id: string }) {
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {c.status === "draft" ? (
-              <Button onClick={() => fill.mutate()} loading={fill.isPending} disabled={!emptySlots}><Sparkles aria-hidden />{emptySlots ? `Fill ${emptySlots} empty ${emptySlots === 1 ? "slot" : "slots"} with AI` : "Every slot has a post"}</Button>
+              <GuardedButton onClick={() => fill.mutate()} loading={fill.isPending} disabled={!emptySlots}><Sparkles aria-hidden />{emptySlots ? `Fill ${emptySlots} empty ${emptySlots === 1 ? "slot" : "slots"} with AI` : "Every slot has a post"}</GuardedButton>
             ) : c.status === "active" ? (
               <Button asChild><Link href="/app/approvals"><Inbox aria-hidden />{waiting ? `${waiting} ${waiting === 1 ? "post needs" : "posts need"} you` : "Approvals"}</Link></Button>
             ) : (
               <Button asChild><Link href="/app/analytics"><BarChart3 aria-hidden />See results</Link></Button>
             )}
-            <Button variant="ghost" onClick={() => setEditing(true)}><Pencil aria-hidden />Edit</Button>
+            <GuardedButton variant="ghost" onClick={() => setEditing(true)}><Pencil aria-hidden />Edit</GuardedButton>
             {c.status === "active" && (
-              <Button variant="ghost" onClick={() => pause.mutate(!c.paused)} loading={pause.isPending}>{c.paused ? <><Play aria-hidden />Resume</> : <><Pause aria-hidden />Pause</>}</Button>
+              <GuardedButton variant="ghost" onClick={() => pause.mutate(!c.paused)} loading={pause.isPending}>{c.paused ? <><Play aria-hidden />Resume</> : <><Pause aria-hidden />Pause</>}</GuardedButton>
             )}
-            <Button variant="quiet" onClick={() => duplicate.mutate()} loading={duplicate.isPending}><Copy aria-hidden />Duplicate</Button>
+            <GuardedButton variant="quiet" onClick={() => duplicate.mutate()} loading={duplicate.isPending}><Copy aria-hidden />Duplicate</GuardedButton>
           </div>
         </div>
       </section>
@@ -197,7 +199,7 @@ export function CampaignDetail({ id }: { id: string }) {
                     <div key={`done-${k}`} className="flex items-center gap-2 rounded-md bg-sunken p-2.5 text-sm"><CheckCircle2 className="size-4 text-ok" aria-hidden /><b>{g.step}</b><span className="text-muted-foreground">Published</span></div>
                   ) : (
                     <div key={`empty-${k}`} className="rounded-md border border-dashed border-line-strong p-3 text-xs text-muted-foreground">
-                      <b className="flex items-center gap-1 text-sm text-ink-2"><Sparkles className="size-4" aria-hidden />Not written yet</b>The AI drafts it 2 days before.
+                      <b className="flex items-center gap-1 text-sm text-ink-2"><Sparkles className="size-4" aria-hidden />Not written yet</b>{halt ?? "The AI drafts it 2 days before."}
                     </div>
                   ))}
                 </li>

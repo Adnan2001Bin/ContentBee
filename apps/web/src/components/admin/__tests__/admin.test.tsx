@@ -1,9 +1,10 @@
 /* (AD1) The admin area on the mock API (the same function names as the real API): the staff gate in the server's order
    (not staff → 404, two-step login set up → passed → the call's one permission), reasons and admin audit rows, the role
    rules (nobody grants what they don't have, the last Super admin stays, later permissions can't be given), view as
-   customer read-only, the nav per role, the reason dialog, the role editor, two-step setup and the login's code step. */
+   customer read-only (its write buttons off), the name shown for a workspace that has none, the nav per role, the reason
+   dialog, the role editor, two-step setup and the login's code step. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Toaster } from "sonner";
@@ -11,10 +12,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminShell, pagesFor } from "@/components/admin/admin-shell";
 import { ReasonDialog } from "@/components/admin/reason-dialog";
 import { AdminStaffPage } from "@/components/admin/staff-page";
+import { AdminUserPage } from "@/components/admin/users-page";
+import { AdminViewAs } from "@/components/admin/view-as";
+import { AdminWorkspacePage, AdminWorkspacesPage } from "@/components/admin/workspaces-page";
 import { AuthPage } from "@/components/marketing/auth-page";
 import { api } from "@/lib/api";
 import { viewAs } from "@/lib/view-as";
 import { adminDb, MOCK_STAFF_EMAIL } from "@/mocks/admin";
+import { getDb } from "@/mocks/state";
 import { ADMIN_TEXT, LAST_SUPER_ADMIN_TEXT, rolePermissions } from "@contentbee/shared/rules/admin-permissions";
 
 const push = vi.fn();
@@ -189,6 +194,71 @@ describe("changes: reasons, audit rows, suspension, view as", () => {
     actAs("u-mina");
     await expect(api.admin.startViewAs("ws1", "just looking")).rejects.toMatchObject({ fields: { permission: "workspaces.view_as" } });
   });
+});
+
+describe("a workspace that never finished setup (no name)", () => {
+  /** The demo's first new owner with a workspace of their own; its name is taken away. */
+  const unnamed = () => {
+    const w = adminDb().workspaces.find((x) => x.id !== "ws1" && x.ownerId)!;
+    w.name = "";
+    const owner = adminDb().users.find((u) => u.id === w.ownerId)!;
+    return { w, owner, label: `${owner.name.split(" ")[0]}'s workspace` };
+  };
+
+  it("the lists and its page call it after its owner, and so does the log", async () => {
+    passGate();
+    const { w, owner, label } = unnamed();
+    withQuery(<AdminWorkspacesPage />);
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Search workspaces" }), `${owner.email}{Enter}`);
+    expect(await screen.findByRole("link", { name: label })).toHaveAttribute("href", `/admin/workspaces/${encodeURIComponent(w.id)}`);
+    cleanup();
+
+    withQuery(<AdminWorkspacePage id={w.id} />);
+    expect(await screen.findByRole("heading", { level: 1, name: label })).toBeInTheDocument();
+    cleanup();
+
+    withQuery(<AdminUserPage id={owner.id} />);
+    expect(await screen.findByRole("link", { name: label })).toBeInTheDocument();
+    cleanup();
+
+    // suspending, restoring and viewing it work and are logged under that name
+    await api.admin.suspendWorkspace(w.id, "Chargeback investigation");
+    await api.admin.restoreWorkspace(w.id, "Resolved with the customer");
+    expect(await api.admin.startViewAs(w.id, "Ticket 81: stuck in setup")).toMatchObject({ workspaceId: w.id, name: label });
+    expect((await api.admin.me()).viewAs).toMatchObject({ name: label });
+    expect((await api.admin.audit({ target: w.id })).items.map((r) => r.targetLabel)).toEqual([label, label, label]);
+  });
+
+  it("nobody owns it either: \"Unnamed workspace\"", async () => {
+    passGate();
+    const { w } = unnamed();
+    w.ownerId = null;
+    withQuery(<AdminWorkspacePage id={w.id} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Unnamed workspace" })).toBeInTheDocument();
+  });
+});
+
+it("view as customer: the customer's Pause, Generate, Approve and Reject are off and say why", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  passGate();
+  await api.admin.startViewAs("ws1", "Ticket 77: the calendar looks empty");
+  const paused = getDb().workspace.pausedUntil;
+  const posts = JSON.stringify(getDb().posts);
+  withQuery(<AdminViewAs id="ws1" />);
+  await screen.findAllByRole("button", { name: /^Approve “/ }); // Home is loaded
+  for (const b of [screen.getByRole("button", { name: /^Pause$/ }), ...screen.getAllByRole("button", { name: /^Approve “/ })]) expect(b).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(screen.getByRole("button", { name: /^Pause$/ }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await screen.findAllByText(ADMIN_TEXT.viewAsOff)).not.toHaveLength(0);
+
+  await userEvent.click(screen.getByRole("radio", { name: "Calendar" }));
+  expect(await screen.findByRole("button", { name: /^Generate next week$/ })).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(screen.getByRole("radio", { name: "Approvals" }));
+  const detail = within(await screen.findByRole("region", { name: "Post details" }));
+  for (const name of [/^Approve$/, /^Reject$/]) expect(await detail.findByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+
+  expect(getDb().workspace.pausedUntil).toBe(paused);
+  expect(JSON.stringify(getDb().posts)).toBe(posts);
 });
 
 describe("staff and role rules", () => {

@@ -14,9 +14,10 @@ export const CAPTION_PROMPT_VERSION = "caption-7";
  *  runs of other posts keep caption-7, byte for byte). */
 export const CAPTION_PLAYBOOK_PROMPT_VERSION = "caption-8";
 /** (BT1) The two prompts with the software rules, for a business that sells software (a shop's requests keep caption-7
- *  and caption-8, byte for byte). */
-export const CAPTION_SOFTWARE_PROMPT_VERSION = "caption-9";
-export const CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION = "caption-10";
+ *  and caption-8, byte for byte). (BT1 fix) The call to action follows what the post's link opens; caption-9 and -10
+ *  offered every one of the brand's, so a post over a sign-up page ended with "Start your free trial". */
+export const CAPTION_SOFTWARE_PROMPT_VERSION = "caption-11";
+export const CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION = "caption-12";
 /** The version a post's captions are written with. */
 export const captionPromptVersion = (o: { playbook: boolean; software: boolean }) =>
   o.software ? (o.playbook ? CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION : CAPTION_SOFTWARE_PROMPT_VERSION) : o.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION;
@@ -131,7 +132,7 @@ export function captionSystem(software = false): string {
       ? "- The audience in the business brain is who you write for, not text for the caption: talk to them as \"you\"; never describe, quote or paraphrase that text in a caption."
       : "- The audience in the business brain is who you write for, not text for the caption: never describe, quote or paraphrase the audience in a caption (no \"for everyone who shops with us from their phone in the evening\").",
     software
-      ? "- People start online: the call to action asks them to sign up, to start the free trial or to book a demo, whichever the post facts say the link opens (a free trial only when the facts give one). Never invite people to a shop, to order or to send a message to buy. Never write a web address: the system adds the business's own link under the caption."
+      ? "- People start online: the call to action asks them to sign up, to start the free trial or to book a demo: always the one the post facts give for this post's link, because that is what people get when they follow it. A free trial or a demo this post's link doesn't open is never the call to action, even when the business has one or the business brain lists a call to action for it. Never invite people to a shop, to order or to send a message to buy. Never write a web address: the system adds the business's own link under the caption."
       : "- Where and how to buy comes only from the business brain (\"How customers buy\", the website, the calls to action). Never invite people to visit a shop, try something on in person, or pick something up unless the business brain says the business offers it; if it doesn't say, make no claim about a physical shop.",
     "- Write each language directly, as a native speaker of that language would write it (not a word-for-word translation). Every language keeps the same facts.",
     software
@@ -159,7 +160,8 @@ export type CaptionPostInput = {
   giveaway?: { prize: string; howToEnter: string; endsOn: string } | null;
   /** (A3 fix) The campaign or the product sets an offer (code's `offerBacked`). */
   offerSet?: boolean;
-  /** `ctas`: the brand's calls to action that fit the platform (code's `ctasFor`). */
+  /** `ctas`: the brand's calls to action that fit the platform (code's `ctasFor`) and, for software, what the post's
+   *  link opens (`ctasForLink`). */
   platforms: { manifest: PlatformManifest; hashtags: number; ctas?: string[] }[];
   /** Caption language codes, the default first. */
   languages: string[];
@@ -175,7 +177,7 @@ export type CaptionPostInput = {
   experiment?: string | null;
   /** (R4) The reach playbook's first-line rule (caption-8 only). */
   hook?: string | null;
-  /** (BT1) Set for a business that sells software (caption-9 and caption-10 only). */
+  /** (BT1) Set for a business that sells software (caption-11 and caption-12 only). */
   software?: SoftwarePost | null;
 };
 

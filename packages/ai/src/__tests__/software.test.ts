@@ -5,15 +5,16 @@
    them byte for byte). */
 import { describe, expect, it } from "vitest";
 import { registry } from "@contentbee/shared/platforms/registry";
-import { shopWordIn, softwareFacts, type BusinessWords } from "@contentbee/shared/rules/facts";
-import { checkCaption } from "@contentbee/shared/rules/captions";
+import { factProblems, linkCta, shopWordIn, softwareFacts, type BusinessWords } from "@contentbee/shared/rules/facts";
+import { checkCaption, CTA_FIX } from "@contentbee/shared/rules/captions";
 import { proposeSequence } from "@contentbee/shared/rules/campaign-plan";
 import type { Meter } from "../meter";
 import { toScreenSuggestion, readProductPhoto } from "../agents/brain";
 import { fakeResearchAnswer, runResearch, toDraft, type ResearchFacts } from "../agents/research";
 import { reviewTexts } from "../agents/reviewer";
+import { videoCtas } from "../agents/storyboard";
 import { planCampaignAi, planWeekAi, toWeekPlan, type CampaignFacts, type StrategyFacts, type WeekFacts } from "../agents/strategy";
-import { captionFacts, checkAnswer, editCaption, moneyOf, writeCaptions, type PostFacts } from "../agents/text";
+import { captionFacts, checkAnswer, editCaption, moneyOf, postFactContext, writeCaptions, type PostFacts } from "../agents/text";
 import { trendCheckAi, type TrendCheckFacts } from "../agents/trend-check";
 import { renderBrain, type BrainData } from "../brain";
 import { commentReplyAi } from "../comments-run";
@@ -56,7 +57,7 @@ describe("prompt versions", () => {
       "caption-7", "caption-8", "rewrite-4", "review-3", "strategy-2", "research-4", "research-6", "trend-check-1", "photo-1",
     ]);
     expect([captionPromptVersion({ playbook: false, software: true }), captionPromptVersion({ playbook: true, software: true }), rewritePromptVersion(true), reviewPromptVersion(true), strategyPromptVersion(true), researchPromptVersion(false, true), researchPromptVersion(true, true), trendCheckPromptVersion(true), photoPromptVersion(true)]).toEqual([
-      "caption-9", "caption-10", "rewrite-5", "review-4", "strategy-3", "research-7", "research-8", "trend-check-2", "photo-2",
+      "caption-11", "caption-12", "rewrite-6", "review-4", "strategy-3", "research-7", "research-8", "trend-check-2", "photo-2",
     ]);
   });
 
@@ -81,7 +82,7 @@ describe("the captions of a software post", () => {
     const llm = fake();
     await writeCaptions({ provider: llm, meter }, ref, POST, BRAIN);
     const { req } = llm.calls[0];
-    expect(req.promptVersion).toBe("caption-9");
+    expect(req.promptVersion).toBe("caption-11");
     expect(req.system).toBe(captionSystem(true));
     const t = textOf(req);
     expect(t).toMatch(/^Price to use, exactly as written: \$39$/m);
@@ -89,7 +90,8 @@ describe("the captions of a software post", () => {
     expect(t).toMatch(/^What the post's link opens: a free trial\.$/m);
     expect(t).toMatch(/^The business has a free trial: a fact, not an offer/m);
     expect(t).toMatch(/^- what it does: Shared calendar and roles for up to ten people\.$/m);
-    expect(t).toMatch(/calls to action that fit: "Start your free trial"/);
+    expect(t).toMatch(/calls to action that fit: "Start your free trial"$/m);
+    expect(t).toMatch(/^The call to action asks people to start the free trial, like "Start your free trial\." in English, ".+" in Bangla; never to book a demo\.$/m);
     expect(t).not.toMatch(/sizes|stock|colour:/i);
     expect(t).not.toContain("plainboard.example/trial");
   });
@@ -143,11 +145,93 @@ describe("the captions of a software post", () => {
     const facts = { product: POST.product, region: POST.region, banned: [], languages: ["en"], business: BUSINESS, link: POST.link };
     const r = await editCaption({ provider: llm, meter }, ref, { kind: "shorter", text, lang: "en", max: 2000, facts }, BRAIN);
     expect(r.text).toBe("Your week, on one board.\n\nhttps://plainboard.example/trial");
-    expect(llm.calls[0].req.promptVersion).toBe("rewrite-5");
+    expect(llm.calls[0].req.promptVersion).toBe("rewrite-6");
     expect(textOf(llm.calls[0].req)).not.toContain("https://plainboard.example");
     // a shop's word the edit brings in is taken out again
     const typed = await editCaption({ provider: fake().on("post.rewrite", () => ({ text: "Your week, on one board. Order now for free delivery." })), meter }, ref, { kind: "instruction", instruction: "say it better", text, lang: "en", max: 2000, facts }, BRAIN);
     expect(typed.text).toBe("Your week, on one board.\n\nhttps://plainboard.example/trial");
+  });
+
+  describe("the call to action follows what the plan's link opens (BT1 fix)", () => {
+    /** The same business (it has a trial, and says so in its own calls to action), the plan's link opens something else. */
+    const over = (linkKind: "signup" | "trial" | "demo" | null, more: Partial<PostFacts> = {}): PostFacts => ({ ...POST, product: { ...POST.product!, linkKind }, link: "https://plainboard.example/start", ...more });
+    const inputOf = async (f: PostFacts) => {
+      const llm = fake();
+      const r = await writeCaptions({ provider: llm, meter }, ref, f, BRAIN);
+      return { t: textOf(llm.calls[0].req), r };
+    };
+    const problems = (r: { versions: ReturnType<typeof checkAnswer>["versions"] }, f: PostFacts) =>
+      Object.values(r.versions).flatMap((v) => Object.entries(v!.captions).flatMap(([lang, set]) => set.options.flatMap((o) => factProblems(o.text, lang, postFactContext(f)))));
+
+    it("a sign-up page: the writer is offered no trial, told what to ask for in each language, and why not the trial", async () => {
+      const { t, r } = await inputOf(over("signup"));
+      expect(t).toMatch(/^What the post's link opens: the sign-up page\.$/m);
+      expect(t).toMatch(/calls to action that fit: "Sign up today"$/m);
+      expect(t).toMatch(/^The call to action asks people to sign up, like "Sign up to get started\." in English, ".+" in Bangla; never to start a free trial or to book a demo\.$/m);
+      expect(t).toMatch(/^The business has a free trial, but this post's link doesn't open it: never ask people to start or try one/m);
+      expect(t).not.toContain("Start your free trial");
+      expect(r.versions.facebook!.captions.en.options[0].text).toMatch(/Sign up today\n\nhttps:\/\/plainboard\.example\/start$/);
+    });
+    it("a demo, and a post without a plan: their own wording; a brand with nothing that fits falls back to the language's", async () => {
+      const demo = await inputOf(over("demo"));
+      expect(demo.t).toMatch(/^The call to action asks people to book a demo, like "Book a demo\." in English/m);
+      expect(demo.t).toMatch(/no brand call to action fits: invite people to book a demo$/m);
+      expect(demo.r.versions.facebook!.captions.en.options[0].text).toContain("Book a demo.");
+      const general = await inputOf({ ...over(null), product: null });
+      expect(general.t).toMatch(/^The call to action asks people to sign up, like "Sign up to get started\." in English/m);
+      expect(general.t).toMatch(/calls to action that fit: "Sign up today"$/m);
+      expect(general.t).not.toContain("Start your free trial");
+    });
+    it("code changes what the model asks for anyway: in the call to action, in the hook, in every language", () => {
+      const f = over("signup", { platforms: ["facebook"] });
+      const option = (hook: string, body: string, cta: string) => ({ hook, body, cta, reason: "" });
+      const written = (f: PostFacts, en: ReturnType<typeof option>[], bn: ReturnType<typeof option>[]) =>
+        checkAnswer({ versions: [{ platform: "facebook", hashtags: [], languages: [{ language: "en", options: en, best: 0 }, { language: "bn", options: bn, best: 0 }] }] }, f);
+      const en = [option("The whole week on one board.", "Team plan, $39 per month.", "Start your free trial."), option("Try it free!", "Everyone sees the same plan.", "Get your 14-day free trial."), option("Your team, one calendar.", "Every plan has a free trial.", "Sign up in two minutes.")];
+      const bn = [option("পুরো সপ্তাহ এক বোর্ডে।", "সবার জন্য এক ক্যালেন্ডার।", "ফ্রি ট্রায়াল শুরু করুন।")];
+      const r = written(f, en, bn);
+      expect(r.versions.facebook!.captions.en.options.map((o) => o.text)).toEqual([
+        "The whole week on one board.\n\nTeam plan, $39 per month.\n\nSign up to get started.\n\nhttps://plainboard.example/start",
+        "Everyone sees the same plan.\n\nSign up to get started.\n\nhttps://plainboard.example/start",
+        // its own words ask for the right thing, and the trial is only told
+        "Your team, one calendar.\n\nEvery plan has a free trial.\n\nSign up in two minutes.\n\nhttps://plainboard.example/start",
+      ]);
+      expect(r.versions.facebook!.captions.bn.options[0].text).toBe(`পুরো সপ্তাহ এক বোর্ডে।\n\nসবার জন্য এক ক্যালেন্ডার।\n\n${linkCta("signup", "bn")}\n\nhttps://plainboard.example/start`);
+      expect(r.fixes).toContain(CTA_FIX);
+      expect(problems(r, f)).toEqual([]);
+      // over a link that opens the trial the model's words stay
+      const same = written(over("trial", { platforms: ["facebook"] }), en.slice(0, 1), bn);
+      expect(same.versions.facebook!.captions.en.options[0].text).toContain("\n\nStart your free trial.\n\n");
+      expect(same.versions.facebook!.captions.bn.options[0].text).toContain("ফ্রি ট্রায়াল শুরু করুন।");
+      expect(same.fixes).not.toContain(CTA_FIX);
+    });
+    it("the simple version and an edit keep to it too", async () => {
+      const f = over("signup", { platforms: ["facebook"], languages: ["en"] });
+      const simple = checkAnswer({ versions: [] }, f);
+      expect(simple.versions.facebook!.captions.en.options[0].text).toContain("Sign up today");
+      expect(problems(simple, f)).toEqual([]);
+
+      const llm = fake().on("post.rewrite", () => ({ text: "One board for the week. Start your free trial." }));
+      const facts = { product: f.product, region: f.region, banned: [], languages: ["en"], business: BUSINESS, link: f.link };
+      const r = await editCaption({ provider: llm, meter }, ref, { kind: "shorter", text: "Your week, on one board. Everyone sees the same plan. Sign up today.\n\nhttps://plainboard.example/start", lang: "en", max: 2000, facts }, BRAIN);
+      expect(r.text).toBe("One board for the week. Sign up to get started.\n\nhttps://plainboard.example/start");
+      expect(r.fixes).toContain(CTA_FIX);
+      expect(textOf(llm.calls[0].req)).toMatch(/^A call to action asks people to sign up, like "Sign up to get started\." in English; never to start a free trial or to book a demo\.$/m);
+    });
+    it("a video closes with the same one; a shop's video keeps the owner's own", () => {
+      const own = ["Start your free trial", "Sign up today"];
+      expect(videoCtas({ category: "software", ctas: own }, "signup", "en")).toEqual(["Sign up today"]);
+      expect(videoCtas({ category: "software", ctas: own }, "demo", "en")).toEqual(["Book a demo."]);
+      expect(videoCtas({ category: "software", ctas: own }, null, "en")).toEqual(["Sign up today"]);
+      expect(videoCtas({ category: "fashion", ctas: own }, null, "en")).toBe(own);
+    });
+    it("a shop's requests and captions have none of it", async () => {
+      const llm = fake();
+      await writeCaptions({ provider: llm, meter }, ref, POST_FACTS, BRAIN);
+      expect(textOf(llm.calls[0].req)).not.toMatch(/The call to action asks people|link opens/);
+      await editCaption({ provider: llm, meter }, ref, { kind: "shorter", text: "Light cotton. $54.", lang: "en", max: 2000, facts: { product: POST_FACTS.product, region: POST_FACTS.region, banned: [], languages: ["en"] } }, BRAIN);
+      expect(textOf(llm.calls[1].req)).not.toMatch(/call to action asks/);
+    });
   });
 
   it("a delivery app may talk about deliveries: its own words back them", () => {

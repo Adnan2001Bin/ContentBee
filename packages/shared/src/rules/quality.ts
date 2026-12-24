@@ -15,8 +15,9 @@ import { captionHasWords, WORDLESS_FORMATS } from "../platforms/validate";
 
 /** `media` (I1): the post needs the owner's photo or video. It never blocks "Send for approval" (the approver adds the
  *  photo or approves without one), but a post can't be approved, scheduled or published with it. `shop` (BT1): a
- *  sentence with a shop-only word in a software business's post goes. */
-export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size" | "shop" | "media";
+ *  sentence with a shop-only word in a software business's post goes. `cta` (BT1 fix): its call to action becomes the
+ *  one that fits what the post's link opens (`fitCta`). */
+export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size" | "shop" | "cta" | "media";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

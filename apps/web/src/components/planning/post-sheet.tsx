@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { GuardedButton, useHalt, useWriteGuard } from "@/components/billing/write-guard";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { PlaybookChoices } from "@/components/post/playbook-choices";
@@ -28,6 +29,7 @@ import { type ArtProduct } from "@/lib/product-art";
 import { studioArt } from "@/components/studio/post-editor";
 import { PostVideo, postVideo } from "@/components/post/post-video";
 import { videoRatio } from "@contentbee/shared/rules/studio";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import { useMediaQuery } from "@/lib/use-media";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -88,6 +90,8 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
   const router = useRouter();
   const canEdit = useCan("edit");
   const canPublish = useCan("publish");
+  const { block } = useWriteGuard();
+  const halt = useHalt();
   // (R0) a browser post that missed its time offers Post now / next good time / Skip here too
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.publishing.jobs, enabled: p.status === "failed" });
   const missed = canPublish && jobs.data ? missedOf(p, jobs.data) : [];
@@ -189,7 +193,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
           <div className="flex items-center gap-2.5 px-3 py-2.5">
             {ws.data && <WorkspaceLogo initials={ws.data.initials} color={ws.data.color} size="sm" className="rounded-full" />}
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.data?.name}</div>
+              <div className="truncate text-sm font-semibold">{acct ? (acct.handle.startsWith("@") ? acct.handle.slice(1) : acct.name) : ws.data && workspaceLabel(ws.data.name)}</div>
               <div className="text-xs text-muted-foreground">{registry.manifest(pf).name} preview</div>
             </div>
             <PlatformIcon id={pf} />
@@ -199,7 +203,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
             <img src={studioArt(p, products, 0, shape)} alt="" className="w-full object-cover" style={{ aspectRatio: shape.replace(":", " / ") }} />
           ))}
           {vid && <p className="px-3 pt-2 text-xs text-muted-foreground" data-testid="video-label">{vid.label}</p>}
-          <figcaption className="px-3 py-2.5 text-sm whitespace-pre-line">{caption || <span className="text-muted-foreground">The AI writes the caption 2 days before. You approve it first.</span>}</figcaption>
+          <figcaption className="px-3 py-2.5 text-sm whitespace-pre-line">{caption || <span className="text-muted-foreground">{halt ? "No caption yet." : "The AI writes the caption 2 days before. You approve it first."}</span>}</figcaption>
         </figure>
         <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Quality check</span><b>{p.score != null ? `${p.score} / 100` : "Not checked yet"}</b></div>
 
@@ -209,30 +213,31 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
             <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Move className="size-4" aria-hidden />Move</div>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">Day
-                <Input type="date" value={date} min={fmt.today} onChange={(e) => setDate(e.target.value)} className="h-9 w-[160px]" />
+                <Input type="date" value={date} min={fmt.today} disabled={!!block} onChange={(e) => setDate(e.target.value)} className="h-9 w-[160px]" />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">Time
-                <NativeSelect value={String(hour)} onChange={(e) => setHour(Number(e.target.value))} className="h-9 w-[120px]">
+                <NativeSelect value={String(hour)} disabled={!!block} onChange={(e) => setHour(Number(e.target.value))} className="h-9 w-[120px]">
                   {HOURS.map((h) => <option key={h} value={h}>{fmt.time(`${date}T${pad(h)}:00`)}{date && h === bestOf(date, p.platforms) ? " · best" : ""}</option>)}
                 </NativeSelect>
               </label>
-              <Button size="sm" variant="ghost" className="h-9" disabled={writing || !date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</Button>
+              <GuardedButton size="sm" variant="ghost" className="h-9" disabled={writing || !date || `${date}T${pad(hour)}` === p.scheduledAt.slice(0, 13)} onClick={() => { onMove(p.id, date, hour); onClose(); }}>Move</GuardedButton>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Or drag the card to a new time in the week view.</p>
+            {!block && <p className="mt-2 text-xs text-muted-foreground">Or drag the card to a new time in the week view.</p>}
           </fieldset>
         )}
       </div>
       <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
-        {!locked && <Button variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending} disabled={writing}><Trash2 aria-hidden />Delete</Button>}
+        {!locked && <GuardedButton variant="danger-ghost" className="mr-auto" onClick={() => remove.mutate()} loading={remove.isPending} disabled={writing}><Trash2 aria-hidden />Delete</GuardedButton>}
         {p.status === "review" && !p.changesRequested && !p.issues?.length && !(need && need.kind !== "video") && (
-          <Button variant="ok" onClick={() => approve.mutate()} loading={approve.isPending} disabled={writing}><Check aria-hidden />Approve</Button>
+          <GuardedButton variant="ok" onClick={() => approve.mutate()} loading={approve.isPending} disabled={writing}><Check aria-hidden />Approve</GuardedButton>
         )}
-        {need && need.kind !== "video" && !writing && <Button variant="ok" asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></Button>}
+        {need && need.kind !== "video" && !writing && <GuardedButton variant="ok" asChild><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></GuardedButton>}
         {need && need.kind !== "video" && p.status === "review" && textPost.ok && (
-          <Button variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} disabled={writing}><Check aria-hidden />Approve as text post</Button>
+          <GuardedButton variant="ghost" onClick={() => asText.mutate()} loading={asText.isPending} disabled={writing}><Check aria-hidden />Approve as text post</GuardedButton>
         )}
         {!locked && canEdit && !caption.trim() && (
-          <WriteButton variant="ghost" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>
+          block ? <GuardedButton variant="ghost"><Sparkles aria-hidden />Write it</GuardedButton>
+            : <WriteButton variant="ghost" writing={writing} pct={progress.pct} onClick={() => write.mutate()}>Write it</WriteButton>
         )}
         {writing ? (
           <Button variant="ink" disabled><PenLine aria-hidden />Edit in studio</Button>

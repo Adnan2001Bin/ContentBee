@@ -1,14 +1,15 @@
 "use client";
 /* The compact business brain card on Home (owner 2026-12-24): only while something is missing (tone, products, a connected
-   account or Telegram) and this person can add it. It can be hidden for a week, and goes away by itself once everything is
-   filled. A workspace without posts shows the setup checklist instead, which lists the same things. */
+   account or Telegram) and this person can add it (nobody can while the workspace is read-only). It can be hidden for a
+   week, and goes away by itself once everything is filled. A workspace without posts shows the setup checklist instead,
+   which lists the same things. */
 import { Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { BrainMark } from "@/components/brand/brain-card";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/ui/misc";
-import { useAccounts, useMe, useMembers, useProducts, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useMe, useMembers, useProducts, useWorkspace, useWriteBlock } from "@/lib/api/hooks";
 import { workspaceBrain, type BrainRow } from "@/lib/brain";
 import { can } from "@contentbee/shared/rules/roles";
 
@@ -32,8 +33,9 @@ export function BrainNudge() {
   const accounts = useAccounts().data;
   const members = useMembers().data;
   const role = useMe().data?.role;
+  const blocked = !!useWriteBlock();
   // all of it, or nothing: a list that didn't load isn't an empty one
-  if (!ws || !products || !accounts || !members) return null;
+  if (blocked || !ws || !products || !accounts || !members) return null;
   const { pct, missing } = workspaceBrain(ws, products, accounts, members);
   const mine = missing.filter((r) => can(role, r.needs)).slice(0, MAX_LINKS);
   if (!mine.length) return null;

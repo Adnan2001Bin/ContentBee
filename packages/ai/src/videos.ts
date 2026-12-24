@@ -34,7 +34,7 @@ import {
   HEADLINE_TARGET, matchedMove, productTransition, videoDesigns, backMove, cameraMove, isMotion, MAX_GROW, checkMoment, clockText, curveOf, headlineNear, headlineRule, TRANSITION_LABEL, lengthLimits, moodsFor, pickTrack, shortHeadline, VIDEO_LENGTH, PLATE_SCALE, plateProduct, REST, safeArea, subtitleOf, templateOf, timeline, toPlate, toVtt, tracksToAvoid, VIDEO_FPS, videoChecks, videoLabel, videoRatios, videoZones, windowAt,
   type CamWindow, type StoryboardInfo, type VideoCheck, type VideoFallback, type VideoOutput, type VideoRenderer as RendererName,
 } from "@contentbee/shared/rules/video";
-import type { MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
+import type { LinkKind, MusicTrack, PostStatus, VideoScene, VideoTextStyle } from "@contentbee/shared/types";
 import {
   checkVideo, coverImage, FakeRenderer, FfmpegRenderer, fitHeadline, latinOnly, lookHeadlineFont, loadMusicLibrary, prepareMusic, probe, RemotionRenderer, RenderError, trackSeconds,
   type FrameProbe, type Ink, type RenderInput, type RenderLook, type RenderScene, type Track, type VideoRenderer,
@@ -45,7 +45,7 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { analyseStill, scoreScenes, type StillAnalysis } from "./stills";
 import { videoPlate, type VideoPlate } from "./video-design";
-import { simpleMood, writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
+import { simpleMood, videoCtas, writeStoryboard, type Storyboard, type StoryInput, type StoryItem } from "./agents/storyboard";
 import { loadBrain } from "./brain";
 import { ensurePhotoCutout, styleFor, type ImageEngine } from "./images";
 import type { Runner } from "./run";
@@ -952,7 +952,7 @@ export async function planVideo(rt: VideoRuntime & { llm: Runner | null }, ref: 
     const brain = await loadBrain(s);
     const backing: StoryBacking = {
       channels: orderChannels({ website: brain.data.website, ordersByInbox: brain.data.ordersByInbox, hours: brain.data.hours, delivery: brain.data.delivery }),
-      ownCtas: brain.data.ctas,
+      ownCtas: videoCtas(brain.data, (products[0]?.linkKind ?? null) as LinkKind | null, lang),
       facts: [...products.map((x) => [x.name, ...Object.values((x.names ?? {}) as Record<string, string>), x.description ?? "", ...(x.tags ?? []), x.category ?? ""].join(" ")), camp ? `${camp.name} ${(camp as { goal?: string }).goal ?? ""}` : ""].join("\n"),
     };
     const caps = (r.versions[0]?.captions ?? {}) as Record<string, string>;

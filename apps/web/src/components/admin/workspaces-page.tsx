@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import type { AdminWorkspaceDetail } from "@/lib/api/admin-types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { roleLabel } from "@contentbee/shared/rules/roles";
-import { VIEW_AS_MINUTES } from "@contentbee/shared/rules/admin-permissions";
+import { adminWorkspaceName, VIEW_AS_MINUTES } from "@contentbee/shared/rules/admin-permissions";
 import { Allowed } from "./admin-shell";
 import { ReasonDialog } from "./reason-dialog";
 import { AdminHeader, DataTable, Facts, fmtDate, fmtDateTime, fmtMoney, fmtNumber, Pager, SearchBox, Section, SkeletonRows, StateBadge, SuspendedBadge, word } from "./ui";
@@ -51,7 +51,7 @@ function WorkspacesList() {
               <tr key={w.id}>
                 <td>
                   <Link href={`/admin/workspaces/${encodeURIComponent(w.id)}`} className="font-semibold hover:underline">
-                    {w.name}
+                    {adminWorkspaceName(w)}
                   </Link>
                   {w.status !== "active" && <div className="text-xs text-muted-foreground">{word(w.status)}</div>}
                 </td>
@@ -112,11 +112,12 @@ function WorkspaceDetail({ id }: { id: string }) {
   if (ws.isPending) return <SkeletonRows rows={8} />;
   if (ws.isError) return (<>{back}<ErrorState body={ws.error.message} onRetry={() => ws.refetch()} /></>);
   const w: AdminWorkspaceDetail = ws.data;
+  const name = adminWorkspaceName(w);
   return (
     <>
       <AdminHeader
         back={back}
-        title={w.name}
+        title={name}
         sub={
           <span className="flex flex-wrap items-center gap-2">
             {w.plan.name}
@@ -230,9 +231,9 @@ function WorkspaceDetail({ id }: { id: string }) {
           </ul>
         </Section>
       </div>
-      <ReasonDialog open={dialog === "suspend"} onOpenChange={(o) => !o && close()} title={`Suspend ${w.name}?`} body="Nothing publishes (posts already queued fail with a plain note), members can look but can't change anything, and they see that the workspace is suspended." action="Suspend workspace" danger busy={suspend.isPending} error={suspend.error} onSubmit={(r) => suspend.mutate(r)} />
-      <ReasonDialog open={dialog === "restore"} onOpenChange={(o) => !o && close()} title={`Restore ${w.name}?`} body="Publishing and changes are back on. Posts that failed while it was suspended stay failed; the team can publish them again." action="Restore workspace" busy={restore.isPending} error={restore.error} onSubmit={(r) => restore.mutate(r)} />
-      <ReasonDialog open={dialog === "view"} onOpenChange={(o) => !o && close()} title={`View ${w.name} as the customer?`} body={`You see their home, calendar and approvals read-only for ${VIEW_AS_MINUTES} minutes. Nothing can be changed. The view is logged with your reason.`} action="View as customer" busy={view.isPending} error={view.error} onSubmit={(r) => view.mutate(r)} />
+      <ReasonDialog open={dialog === "suspend"} onOpenChange={(o) => !o && close()} title={`Suspend ${name}?`} body="Nothing publishes (posts already queued fail with a plain note), members can look but can't change anything, and they see that the workspace is suspended." action="Suspend workspace" danger busy={suspend.isPending} error={suspend.error} onSubmit={(r) => suspend.mutate(r)} />
+      <ReasonDialog open={dialog === "restore"} onOpenChange={(o) => !o && close()} title={`Restore ${name}?`} body="Publishing and changes are back on. Posts that failed while it was suspended stay failed; the team can publish them again." action="Restore workspace" busy={restore.isPending} error={restore.error} onSubmit={(r) => restore.mutate(r)} />
+      <ReasonDialog open={dialog === "view"} onOpenChange={(o) => !o && close()} title={`View ${name} as the customer?`} body={`You see their home, calendar and approvals read-only for ${VIEW_AS_MINUTES} minutes. Nothing can be changed. The view is logged with your reason.`} action="View as customer" busy={view.isPending} error={view.error} onSubmit={(r) => view.mutate(r)} />
     </>
   );
 }

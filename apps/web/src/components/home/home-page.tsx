@@ -1,5 +1,6 @@
 "use client";
-/* Home dashboard (pages.md #5, wireframe 05): Needs you, Publishing now + Next up, This week, Last 30 days. */
+/* Home dashboard (pages.md #5, wireframe 05): Needs you, Publishing now + Next up, This week, Last 30 days. While nothing
+   goes out (the plan ended, no card yet, suspended) it says so instead of "everything is on track" and promises no times. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, CalendarPlus, Check, ChevronRight, CloudOff, ImagePlus, PenLine, Play, Pause, RotateCw, Sparkles, Wrench,
@@ -8,6 +9,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
+import { GuardedButton, useHalt, useWriteGuard } from "@/components/billing/write-guard";
 import { PageHeader } from "@/components/layout/app-shell";
 import { PlatformStack } from "@/components/platform/platform-icon";
 import { POST_STATUS_META } from "@/components/post/status-badge";
@@ -19,12 +21,14 @@ import { PublishTracker, ScoreRing } from "@/components/ui/score-ring";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { useAccounts, useClock, useJobs, useMembers, usePause, usePosts, useProducts, useResume, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useClock, useJobs, useMe, useMembers, usePause, usePosts, useProducts, useResume, useStopped, useWorkspace } from "@/lib/api/hooks";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { studioArt } from "@/components/studio/post-editor";
 import { needOf } from "@/lib/own-photo";
 import { needAction, needText } from "@contentbee/shared/rules/own-photo";
 import { greeting, pauseOptions, pauseUntil, regionFmt, weekDates, type PauseKind, type RegionFmt } from "@contentbee/shared/rules/region";
+import { can } from "@contentbee/shared/rules/roles";
+import { stoppedHomeText } from "@contentbee/shared/rules/workspace-state";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL } from "@contentbee/shared/platforms/types";
 import type { ContentItem, Kpi, Product, Workspace } from "@contentbee/shared/types";
@@ -47,13 +51,21 @@ export function HomePage() {
   const loading = !fmt || posts.isPending || analytics.isPending;
   const empty = !loading && !failed && posts.data?.length === 0;
 
-  const sub = loading || failed
-    ? "Here is what's happening today."
-    : empty
-      ? "Let's get your first week of posts ready."
-      : waiting.length
-        ? `${waiting.length} ${waiting.length === 1 ? "post needs" : "posts need"} you today. Everything else is on track.`
-        : "Nothing needs you right now. Everything is on track.";
+  // why nothing goes out (null: it does), said to the person who can fix it or to the others
+  const stopped = useStopped();
+  const role = useMe().data?.role;
+  const halt = useHalt();
+  const { fix } = useWriteGuard();
+
+  const sub = stopped && role
+    ? stoppedHomeText(stopped, can(role, "manage"))
+    : stopped || loading || failed
+      ? "Here is what's happening today."
+      : empty
+        ? "Let's get your first week of posts ready."
+        : waiting.length
+          ? `${waiting.length} ${waiting.length === 1 ? "post needs" : "posts need"} you today. Everything else is on track.`
+          : "Nothing needs you right now. Everything is on track.";
 
   return (
     <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
@@ -61,13 +73,15 @@ export function HomePage() {
       <PageHeader
         title={fmt ? `${greeting(fmt.hour())}${me ? `, ${me.name.split(" ")[0]}` : ""}` : "Home"}
         sub={sub}
-        actions={ws.data && fmt ? <PauseControl ws={ws.data} fmt={fmt} /> : <Button variant="ghost" disabled><Pause aria-hidden />Pause</Button>}
+        actions={!ws.data || !fmt ? <Button variant="ghost" disabled><Pause aria-hidden />Pause</Button>
+          : stopped && fix ? <Button asChild><Link href={fix.href}>{fix.label}<ArrowRight aria-hidden /></Link></Button>
+            : <PauseControl ws={ws.data} fmt={fmt} />}
       />
       {ob.data?.draft && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tint-2 bg-brand-tint px-4 py-3 text-sm">
           <Sparkles className="size-4 text-brand-text" aria-hidden />
           <span className="flex-1"><b>Finish setting up.</b> You stopped at step {ob.data.draft.step} of 7.</span>
-          <Button asChild size="sm"><Link href={`/onboarding?step=${ob.data.draft.step}`}>Continue setup<ArrowRight aria-hidden /></Link></Button>
+          <GuardedButton asChild size="sm"><Link href={`/onboarding?step=${ob.data.draft.step}`}>Continue setup<ArrowRight aria-hidden /></Link></GuardedButton>
         </div>
       )}
       {!loading && !failed && !empty && <BrainNudge />}
@@ -75,21 +89,21 @@ export function HomePage() {
         <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center" role="alert">
           <span className="grid size-12 place-items-center rounded-[14px] bg-sunken text-muted-foreground"><CloudOff aria-hidden /></span>
           <h2 className="type-section-title">We couldn&apos;t load your dashboard</h2>
-          <p className="max-w-[420px] text-sm text-muted-foreground">Your posts are safe and still publishing on time. This only affects this page.</p>
+          <p className="max-w-[420px] text-sm text-muted-foreground">Your posts are safe{halt ? "" : " and still publishing on time"}. This only affects this page.</p>
           <Button variant="ink" className="mt-2" onClick={() => { void posts.refetch(); void analytics.refetch(); }}>
             <RotateCw aria-hidden />
             Try again
           </Button>
         </Card>
       ) : empty && fmt ? (
-        <EmptyHome />
+        <EmptyHome halt={halt} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-12" aria-busy={loading || undefined}>
           <Tile i={0} className="lg:col-span-7">
-            <NeedsYou loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} lang={ws.data?.languages.default} ws={ws.data} />
+            <NeedsYou loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} lang={ws.data?.languages.default} ws={ws.data} halt={halt} />
           </Tile>
           <Tile i={1} className="lg:col-span-5">
-            <PublishingNow loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} />
+            <PublishingNow loading={loading} posts={posts.data ?? []} products={products.data ?? []} fmt={fmt} halt={halt} />
           </Tile>
           <Tile i={2} className="lg:col-span-12">
             <ThisWeek loading={loading} posts={posts.data ?? []} fmt={fmt} />
@@ -141,18 +155,18 @@ function PauseControl({ ws, fmt }: { ws: Workspace; fmt: RegionFmt }) {
   const resume = useResume();
   if (ws.pausedUntil)
     return (
-      <Button variant="ok" onClick={() => resume.mutate(undefined, { onSuccess: () => toast("Posting resumed", { icon: <Play className="size-4" /> }) })} loading={resume.isPending}>
+      <GuardedButton variant="ok" onClick={() => resume.mutate(undefined, { onSuccess: () => toast("Posting resumed", { icon: <Play className="size-4" /> }) })} loading={resume.isPending}>
         <Play aria-hidden />
         Resume posting
-      </Button>
+      </GuardedButton>
     );
   const label = options.find((o) => o.kind === kind)?.label ?? "";
   return (
     <>
-      <Button variant="ghost" onClick={() => setOpen(true)}>
+      <GuardedButton variant="ghost" onClick={() => setOpen(true)}>
         <Pause aria-hidden />
         Pause
-      </Button>
+      </GuardedButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
@@ -191,7 +205,8 @@ function PauseControl({ ws, fmt }: { ws: Workspace; fmt: RegionFmt }) {
 }
 
 /* ---------- needs you ---------- */
-function NeedsYou({ loading, posts, products, fmt, lang, ws }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null; lang?: string; ws?: Workspace }) {
+/** `halt`: why nothing goes out now ("Nothing goes out until you resubscribe."), or null. */
+function NeedsYou({ loading, posts, products, fmt, lang, ws, halt }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null; lang?: string; ws?: Workspace; halt: string | null }) {
   const qc = useQueryClient();
   const [gone, setGone] = useState<string[]>([]);
   const list = posts.filter((p) => p.status === "review");
@@ -215,9 +230,18 @@ function NeedsYou({ loading, posts, products, fmt, lang, ws }: { loading: boolea
         <div className="flex flex-col gap-2.5">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-[102px]" />)}</div>
       ) : !visible.length ? (
         <div className="flex flex-col items-center gap-1.5 py-8 text-center">
-          <svg viewBox="0 0 96 80" className="mb-2 h-20 w-24" aria-hidden><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--ok-tint)" stroke="var(--ok)" strokeWidth="2" /><path d="M38 36l7 7 13-14" fill="none" stroke="var(--ok)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          <h3 className="type-card-title">All caught up 🎉</h3>
-          {next && fmt && <p className="text-sm text-muted-foreground">Next up: “{next.title}” goes out {fmt.when(next.scheduledAt).toLowerCase()}.</p>}
+          {halt ? (
+            <>
+              <h3 className="type-card-title">No posts are waiting</h3>
+              <p className="text-sm text-muted-foreground">{halt}</p>
+            </>
+          ) : (
+            <>
+              <svg viewBox="0 0 96 80" className="mb-2 h-20 w-24" aria-hidden><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--ok-tint)" stroke="var(--ok)" strokeWidth="2" /><path d="M38 36l7 7 13-14" fill="none" stroke="var(--ok)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <h3 className="type-card-title">All caught up 🎉</h3>
+              {next && fmt && <p className="text-sm text-muted-foreground">Next up: “{next.title}” goes out {fmt.when(next.scheduledAt).toLowerCase()}.</p>}
+            </>
+          )}
         </div>
       ) : (
         <ul className="-mx-5 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-5 pb-1.5 [scrollbar-width:none] md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pb-0" aria-label="Posts waiting for you">
@@ -254,14 +278,14 @@ function NeedsYou({ loading, posts, products, fmt, lang, ws }: { loading: boolea
                   {p.score != null && <ScoreRing score={p.score} size="sm" />}
                   <div className="flex flex-1 justify-end gap-1.5">
                     {need ? (
-                      <Button asChild size="sm" variant="ok"><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></Button>
+                      <GuardedButton asChild size="sm" variant="ok"><Link href={`/app/studio/${p.id}`}><ImagePlus aria-hidden />{needAction(need)}</Link></GuardedButton>
                     ) : issues ? (
-                      <Button asChild size="sm" variant="ghost"><Link href={`/app/studio/${p.id}`}><Wrench aria-hidden />Fix</Link></Button>
+                      <GuardedButton asChild size="sm" variant="ghost"><Link href={`/app/studio/${p.id}`}><Wrench aria-hidden />Fix</Link></GuardedButton>
                     ) : (
-                      <Button size="sm" variant="ok" onClick={() => approve.mutate(p.id)} loading={approve.isPending && approve.variables === p.id} aria-label={`Approve “${p.title}”`}>
+                      <GuardedButton size="sm" variant="ok" onClick={() => approve.mutate(p.id)} loading={approve.isPending && approve.variables === p.id} aria-label={`Approve “${p.title}”`}>
                         <Check aria-hidden />
                         Approve
-                      </Button>
+                      </GuardedButton>
                     )}
                     <Button asChild size="sm" variant="quiet"><Link href={`/app/studio/${p.id}`} aria-label={`Edit “${p.title}”`}><PenLine aria-hidden />Edit</Link></Button>
                   </div>
@@ -278,7 +302,7 @@ function NeedsYou({ loading, posts, products, fmt, lang, ws }: { loading: boolea
 /* ---------- publishing now ---------- */
 const DONE_STEP = 6;
 
-function PublishingNow({ loading, posts, products, fmt }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null }) {
+function PublishingNow({ loading, posts, products, fmt, halt }: { loading: boolean; posts: ContentItem[]; products: Product[]; fmt: RegionFmt | null; halt: string | null }) {
   const jobs = useJobs();
   const live = posts.find((p) => p.status === "publishing");
   const job = jobs.data?.find((j) => live && j.postId === live.id);
@@ -318,7 +342,8 @@ function PublishingNow({ loading, posts, products, fmt }: { loading: boolean; po
         <p className="py-3 text-sm text-muted-foreground">Nothing is publishing right now.</p>
       )}
       <hr className="my-4 border-line" />
-      <div className="mb-2 text-sm font-semibold text-muted-foreground">Next up</div>
+      <div className="mb-2 text-sm font-semibold text-muted-foreground">{halt ? "Planned, on hold" : "Next up"}</div>
+      {halt && !loading && upcoming.length > 0 && <p className="mb-2 text-sm text-muted-foreground">{halt}</p>}
       {loading ? (
         <Skeleton className="h-24" />
       ) : upcoming.length ? (
@@ -492,7 +517,7 @@ function Spark({ values, up }: { values: number[]; up: boolean }) {
 }
 
 /* ---------- empty (new workspace) ---------- */
-function EmptyHome() {
+function EmptyHome({ halt }: { halt: string | null }) {
   const ws = useWorkspace();
   const products = useProducts();
   const accounts = useAccounts();
@@ -500,12 +525,12 @@ function EmptyHome() {
   return (
     <div className="grid gap-4 lg:grid-cols-12">
       <Tile i={0} className="relative overflow-hidden lg:col-span-7">
-        <SetupChecklist workspace={ws.data} products={products.data ?? []} accounts={accounts.data ?? []} telegram={!!members.data?.some((m) => m.telegramLinked)} />
+        <SetupChecklist workspace={ws.data} products={products.data ?? []} accounts={accounts.data ?? []} telegram={!!members.data?.some((m) => m.telegramLinked)} note={halt} />
       </Tile>
       <Tile i={1} className="flex flex-col items-center justify-center gap-2 text-center lg:col-span-5">
         <svg viewBox="0 0 96 80" className="h-20 w-24" aria-hidden><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--brand-tint)" stroke="var(--brand)" strokeWidth="2" /><path d="M40 35h16M40 42h10" stroke="var(--brand)" strokeWidth="3" strokeLinecap="round" /></svg>
         <h2 className="type-section-title">No posts yet</h2>
-        <p className="max-w-[320px] text-sm text-muted-foreground">When your accounts are connected, your weekly plan, approvals and results show up here.</p>
+        <p className="max-w-[320px] text-sm text-muted-foreground">{halt ?? "When your accounts are connected, your weekly plan, approvals and results show up here."}</p>
       </Tile>
     </div>
   );

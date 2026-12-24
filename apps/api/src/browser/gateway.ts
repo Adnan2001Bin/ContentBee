@@ -17,6 +17,7 @@ import { BROWSER_TIMEOUT_MS, browserHousekeeping, commentsHousekeeping, dispatch
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { CLOSE, COMMENTS_MIN_VERSION, REPLY_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -183,7 +184,7 @@ export class BrowserGateway {
       t: "welcome",
       v: PROTOCOL_VERSION,
       deviceId: device.id,
-      workspaces: workspaces.map((w) => ({ id: w.workspaceId, name: w.name, paused: w.paused })),
+      workspaces: workspaces.map((w) => ({ id: w.workspaceId, name: workspaceLabel(w.name), paused: w.paused })),
       heartbeatMs: HEARTBEAT_MS,
       dailyCap: cfg.dailyCap,
       paused: !cfg.enabled,

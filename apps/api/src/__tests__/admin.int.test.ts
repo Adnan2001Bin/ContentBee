@@ -265,6 +265,28 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
     expect((await billing.agent.post(`/v1/admin/workspaces/${t.ws.id}/view-as`, { reason: "Just looking around" })).statusCode).toBe(403);
   });
 
+  it("a workspace that never finished setup has no name: staff can suspend, restore and view it, under its owner's name", async () => {
+    const boss = await readyStaff("super_admin");
+    const c = await signUp(h.app, { name: "Sam Reed" });
+    const ws = (await c.agent.get("/v1/workspace")).json();
+    // the owner's own screens get letters for its badge (the label is "Your workspace")
+    expect(ws).toMatchObject({ name: "", initials: "YW" });
+    expect((await c.agent.get("/v1/clients")).json()[0]).toMatchObject({ name: "", initials: "YW" });
+    for (const [path, reason] of [["suspend", "Chargeback investigation"], ["restore", "Resolved with the customer"]]) {
+      const res = await boss.agent.post(`/v1/admin/workspaces/${ws.id}/${path}`, { reason });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const start = await boss.agent.post(`/v1/admin/workspaces/${ws.id}/view-as`, { reason: "Ticket 81: stuck in setup" });
+    expect(start.statusCode, start.body).toBe(200);
+    expect(start.json()).toMatchObject({ workspaceId: ws.id, name: "Sam's workspace" });
+    expect(AdminMeSchema.parse((await boss.agent.get("/v1/admin/me")).json()).viewAs).toMatchObject({ workspaceId: ws.id, name: "Sam's workspace" });
+    expect((await auditFor(boss.agent, ws.id)).map((a) => [a.action, a.targetLabel])).toEqual([
+      ["workspace.viewed_as", "Sam's workspace"], ["workspace.restored", "Sam's workspace"], ["workspace.suspended", "Sam's workspace"],
+    ]);
+    // one that doesn't exist is still "not found"
+    expect((await boss.agent.post(`/v1/admin/workspaces/${UUID}/suspend`, { reason: "Chargeback investigation" })).statusCode).toBe(404);
+  });
+
   it("roles: the last Super admin stays; nobody grants what they don't have; built-in and used roles stay", async () => {
     // a database of its own would be cleaner; here the other tests' Super admins exist too, so make the rule bite with
     // the staff list as it is: disable every other Super admin first

@@ -380,9 +380,10 @@ export async function setWorkspaceSuspended(s: SystemTx, workspaceId: string, at
   await s.tx.update(workspaces).set({ suspendedAt: at, updatedAt: now }).where(eq(workspaces.id, workspaceId));
 }
 
-export async function workspaceName(s: SystemTx, id: string): Promise<string | null> {
-  const [r] = await s.tx.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, id));
-  return r?.name ?? null;
+/** Its name and its owner's (a workspace that never finished setup has an empty name, but it does exist). */
+export async function workspaceName(s: SystemTx, id: string): Promise<{ name: string; owner: { name: string; email: string } | null } | null> {
+  const [r] = await s.tx.select({ name: workspaces.name, owner: ownerJson }).from(workspaces).where(eq(workspaces.id, id));
+  return r ?? null;
 }
 
 /* ---------- overview ---------- */

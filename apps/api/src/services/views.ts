@@ -5,7 +5,7 @@ import { markets } from "@contentbee/shared/markets/registry";
 import { hoursText } from "@contentbee/shared/rules/brand-kit";
 import type { BrandColor } from "@contentbee/shared/rules/brand-colors";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
-import { initialsOf } from "@contentbee/shared/rules/initials";
+import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage, regionOfStored } from "@contentbee/shared/rules/region-guess";
 import type { Member, OpeningHours, PlanId, ProductImage, Role, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
@@ -58,7 +58,7 @@ export function toWorkspace(w: WorkspaceRow, modes: Record<string, string>, kit:
     id: w.id,
     name: w.name,
     category: w.category,
-    initials: w.initials || initialsOf(w.name),
+    initials: w.initials || initialsOf(workspaceLabel(w.name)),
     color: w.color,
     city: w.city,
     plan: w.planId as PlanId,

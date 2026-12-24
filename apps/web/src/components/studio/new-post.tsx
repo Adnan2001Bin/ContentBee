@@ -7,10 +7,9 @@ import { cn } from "cn";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { WriteBlockNote, useWriteGuard } from "@/components/billing/write-guard";
+import { GuardedButton, WriteBlockNote } from "@/components/billing/write-guard";
 import { AiSteps, useSteps } from "@/components/ui/ai-steps";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/misc";
 import { api } from "@/lib/api";
@@ -35,8 +34,6 @@ export function NewPost() {
   const [productId, setProductId] = useState<string | null>(null);
   const [date, setDate] = useState<string | undefined>();
   const [error, setError] = useState("");
-  // (B11a fix 2) read-only or no card yet: every start says so at once (the server refuses it anyway)
-  const { block } = useWriteGuard();
   useEffect(() => {
     const d = new URLSearchParams(window.location.search).get("date");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read the URL once after mount (no hydration mismatch)
@@ -56,7 +53,6 @@ export function NewPost() {
   const step = useSteps(AI_STEPS.length, 450, create.isPending && start !== "blank");
   const go = (s: Start) => {
     setError("");
-    if (block) return setError(block);
     if (s === "ai" && !brief.trim()) return setError("Say in a few words what the post is about.");
     if (s === "product" && !productId) return setError(`Pick a ${w.one}.`);
     create.mutate(s);
@@ -123,9 +119,9 @@ export function NewPost() {
               {start === "blank" && <p className="text-sm text-muted-foreground">You get an empty post with your brand hashtags. The quality check still runs before it can be sent.</p>}
               {error && <Alert tone="danger">{error}</Alert>}
               <div className="flex justify-end">
-                <Button onClick={() => go(start)} loading={create.isPending}>
+                <GuardedButton onClick={() => go(start)} loading={create.isPending}>
                   {start === "blank" ? <><PencilLine aria-hidden />Start writing</> : <><Sparkles aria-hidden />Write it with AI</>}
-                </Button>
+                </GuardedButton>
               </div>
             </>
           )}

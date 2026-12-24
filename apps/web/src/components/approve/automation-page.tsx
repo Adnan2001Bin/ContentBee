@@ -2,6 +2,7 @@
 /* Automation (wireframe 14): Approval or Autopilot per platform (from the registry), the Autopilot rules (formats,
    minimum quality, max posts a day, topics that always come to you), a live "this week" projection, and Pause all. */
 import { PlanLock } from "@/components/billing/plan-lock";
+import { GuardedButton, GuardedFields, useWriteGuard } from "@/components/billing/write-guard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, ChevronDown, Gauge, Hand, Hash, LayoutGrid, Link2, Pause, Play, RotateCcw, ShieldAlert, Sparkles, Workflow, X } from "lucide-react";
 import { cn } from "cn";
@@ -37,6 +38,7 @@ export function AutomationPage() {
   const pause = usePause();
   const resume = useResume();
   const [topic, setTopic] = useState("");
+  const { block } = useWriteGuard();
   const enabled = registry.enabled();
   const soon = registry.list().filter((m) => m.status !== "enabled");
 
@@ -72,7 +74,7 @@ export function AutomationPage() {
   const planOn = r.planNextWeek ?? true;
   const addTopic = () => { const t = topic.trim(); if (t && !r.alwaysAsk.some((x) => x.toLowerCase() === t.toLowerCase())) save.mutate({ alwaysAsk: [...r.alwaysAsk, t] }); setTopic(""); };
 
-  const pauseMenu = (
+  const pauseMenu = block ? <GuardedButton variant="ghost"><Pause aria-hidden />Pause all</GuardedButton> : (
     <DropdownMenu>
       <DropdownMenuTrigger asChild><Button variant="ghost"><Pause aria-hidden />Pause all<ChevronDown aria-hidden /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
@@ -85,16 +87,17 @@ export function AutomationPage() {
   );
 
   return (
-    <Shell actions={paused ? <Button variant="ink" onClick={() => resume.mutate(undefined, { onSuccess: () => toast("Posting resumed. Scheduled posts go out on time.", { icon: <Play className="size-4" /> }) })}><Play aria-hidden />Resume posting</Button> : pauseMenu}>
+    <Shell actions={paused ? <GuardedButton variant="ink" onClick={() => resume.mutate(undefined, { onSuccess: () => toast("Posting resumed. Scheduled posts go out on time.", { icon: <Play className="size-4" /> }) })}><Play aria-hidden />Resume posting</GuardedButton> : pauseMenu}>
       {paused && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-warn/40 bg-warn-tint p-4" role="status">
           <span className="grid size-10 place-items-center rounded-full bg-warn text-white"><Pause aria-hidden /></span>
           <div className="min-w-0 flex-1"><b>All posting is paused {paused === "forever" ? "until you resume" : `until ${inSentence(fmt.when(paused))}`}.</b><div className="text-sm text-muted-foreground">Scheduled posts wait in the queue.</div></div>
-          <Button variant="ink" onClick={() => resume.mutate()} loading={resume.isPending}><Play aria-hidden />Resume now</Button>
+          <GuardedButton variant="ink" onClick={() => resume.mutate()} loading={resume.isPending}><Play aria-hidden />Resume now</GuardedButton>
         </div>
       )}
 
       {!autopilotOn && <PlanLock gate="autopilot" body="Approval mode works on every plan: every post waits for your tap. Upgrade to let posts that pass your rules publish by themselves." />}
+      <GuardedFields>
       <div className={cn("flex flex-col gap-5", paused && "opacity-60")}>
         <div className="grid gap-4 md:grid-cols-2" role="radiogroup" aria-label="Mode for every platform">
           {([["approval", "Approval", "Every post waits for your tap.", Hand, "Safest", "brand"], ["autopilot", "Autopilot", "Posts that pass your rules publish by themselves.", Workflow, "With your rules", "ai"]] as const).map(([m, title, body, I, tag, tone]) => {
@@ -196,6 +199,7 @@ export function AutomationPage() {
           </Rule>
         </div>
       </div>
+      </GuardedFields>
     </Shell>
   );
 }

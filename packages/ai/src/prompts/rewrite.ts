@@ -4,13 +4,14 @@
    generated caption (shared/rules/captions.ts). */
 import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
-import type { BillingPeriod } from "@contentbee/shared/types";
+import type { BillingPeriod, LinkKind } from "@contentbee/shared/types";
 import { langLabel } from "./caption";
-import { periodWords } from "./software";
+import { ctaLine, periodWords } from "./software";
 
 export const REWRITE_PROMPT_VERSION = "rewrite-4";
-/** (BT1) The same prompt with the software rules, for a business that sells software. */
-export const REWRITE_SOFTWARE_PROMPT_VERSION = "rewrite-5";
+/** (BT1) The same prompt with the software rules, for a business that sells software. (BT1 fix) rewrite-6: the caption's
+ *  call to action keeps to what its link opens. */
+export const REWRITE_SOFTWARE_PROMPT_VERSION = "rewrite-6";
 export const rewritePromptVersion = (software: boolean) => (software ? REWRITE_SOFTWARE_PROMPT_VERSION : REWRITE_PROMPT_VERSION);
 
 export const RewriteAnswerSchema = z.object({
@@ -52,7 +53,7 @@ const TASK: Record<Exclude<EditKind, "translate" | "instruction">, string> = {
   text_post: "This post now goes out as a text-only post, with no photo or video. Rewrite it so it reads as if it was always a text post: remove every word that points at a picture or video (see the photo, swipe, in this video, pictured, look at this), and never mention photos, images, pictures or videos, nor that the post has none (never write anything like \"no photo needed\"). Open with a first line that catches the eye on its own words. Keep every fact, the tone and the call to action.",
 };
 
-export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null; country?: string; /** (BT1) how a plan's price is billed */ billing?: BillingPeriod | null }): string {
+export function rewriteInput(o: { kind: EditKind; lang: string; max: number; price: string | null; product: string | null; country?: string; /** (BT1) how a plan's price is billed */ billing?: BillingPeriod | null; /** (BT1 fix) software only: what the caption's link opens (null: nobody said) */ opens?: LinkKind | null }): string {
   // A4 fix: the regional variant of the result's language for the workspace's country (registry data).
   const variant = languages.has(o.lang) ? languages.variantFor(o.lang, o.country) : null;
   const task = o.kind === "translate" ? `Translate the caption into ${langLabel(o.lang)}. Keep every fact and the call to action.` : o.kind === "instruction" ? "Change the caption as the person asks in their request below." : TASK[o.kind];
@@ -63,6 +64,7 @@ export function rewriteInput(o: { kind: EditKind; lang: string; max: number; pri
     o.product ? `Product: ${o.product}` : "No product.",
     o.price ? `Price, exactly as written: ${o.price}` : "No price: never mention a price.",
     o.price && o.billing ? `Its billing period, said right after the price: ${periodWords(o.billing, o.lang)}` : "",
+    o.opens !== undefined ? `A call to action ${ctaLine({ linkKind: o.opens }, [o.lang])}` : "",
     `At most ${o.max} characters.`,
   ]
     .filter(Boolean)

@@ -26,6 +26,7 @@ import { api } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { productArt } from "@/lib/product-art";
 import { studioEditing } from "@/lib/video";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { ContentItem, Product, VideoProject, VideoTextStyle, Workspace } from "@contentbee/shared/types";
 import type { VideoOutput } from "@contentbee/shared/rules/video";
@@ -373,7 +374,7 @@ function Editor({ v, post, products, ws }: { v: VideoProject; post: ContentItem;
             <div className="absolute inset-x-2 top-2 flex gap-1" aria-hidden>
               {scenes.map((s) => <i key={s.n} className="h-[3px] overflow-hidden rounded-full bg-white/40" style={{ flex: s.to - s.from }}><b className="block h-full bg-white" style={{ width: `${Math.max(0, Math.min(1, (t - s.from) / (s.to - s.from))) * 100}%` }} /></i>)}
             </div>
-            <div className="absolute top-5 left-3 flex items-center gap-1.5 text-xs font-semibold text-white drop-shadow"><WorkspaceLogo initials={ws.initials} color={ws.color} size="xs" />{ws.name}</div>
+            <div className="absolute top-5 left-3 flex items-center gap-1.5 text-xs font-semibold text-white drop-shadow"><WorkspaceLogo initials={ws.initials} color={ws.color} size="xs" />{workspaceLabel(ws.name)}</div>
             <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center text-center"><span className={TEXT_STYLE[style]}>{cur.text}</span></div>
             {subtitles && <div className="absolute inset-x-4 bottom-4 text-center text-xs font-medium text-white [text-shadow:0_1px_4px_rgb(0_0_0/.8)]">{cur.text}</div>}
             {!playing && !busy && !failed && <span className="absolute inset-x-0 bottom-12 flex justify-center"><span className="grid size-12 place-items-center rounded-full bg-white/85 text-ink"><Play aria-hidden /></span></span>}

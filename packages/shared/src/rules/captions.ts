@@ -7,7 +7,8 @@
    - the brand's banned words are removed; the caption plus hashtags fits the platform's limit (manifest);
    - hashtags: the brand's own first, then the AI's, as many as the manifest advises;
    - (BT1) a software business: a sentence with a shop-only word (stock, delivery, a shop visit) is removed, and the
-     plan's own sign-up, trial or demo link is added under the caption by code (never written by the AI).
+     plan's own sign-up, trial or demo link is added under the caption by code (never written by the AI). The call to
+     action asks for what that link opens (`fitCta`): never a free trial over a sign-up page.
    Also the rule-based stand-ins used when the AI is off, over budget or down (the mock and the fallback).
    Pure functions, shared by the API, the worker and the web (mock). No platform, language or currency is named here:
    they come from the manifests, the language registry and the workspace region. */
@@ -16,7 +17,7 @@ import type { BillingPeriod, LinkKind } from "../types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { calmer, rewrite } from "./studio";
-import { allowedSizes, announcesOffer, asciiDigits, PERCENT, photoWordIn, saysTrial, shopWordIn, sizesIn, visualDetailIn, withoutAddresses, wordHit, type SoftwareFacts } from "./facts";
+import { allowedSizes, announcesOffer, asciiDigits, ctaAsks, linkCta, PERCENT, photoWordIn, shopWordIn, sizesIn, trialAskIn, visualDetailIn, withoutAddresses, wordHit, type FactContext, type SoftwareFacts } from "./facts";
 import { allLanguageFacts } from "../markets/language-facts";
 import { isSoftware } from "./business-kind";
 import type { CapScope } from "./ai";
@@ -89,6 +90,8 @@ export const PHOTO_FIX = "A sentence about the photo (its background or surface)
 export const VISUAL_FIX = "A sentence about a detail of the product that its facts don't give was removed.";
 /** (BT1) The fix line when a software business's caption used a shop's words. */
 export const SHOP_FIX = "A sentence with a shop's words (stock, delivery, a shop visit) was removed: you sell software.";
+/** (BT1 fix) The fix line when a caption's call to action asked for something its link doesn't open. */
+export const CTA_FIX = "The call to action was changed to fit what the post's link opens.";
 
 type SentenceVerdict = { keep: false; fix: string } | { keep: true; text: string; fix?: string };
 
@@ -230,11 +233,49 @@ export function ctasFor(ctas: string[], m: Pick<PlatformManifest, "text"> | null
   return ctas.map((c) => c.trim()).filter((c) => c && !announcesOffer(c, software) && !(software && shopWordIn(c, software.own)) && (!m || !m.text.linksClickable || !wordHit(c, bio)));
 }
 
-/** (BT1) The call to action of a software business's post: what the plan's link opens decides (the registry's text in
- *  the caption's language); the brand's own when it says the same (a trial) or when no plan says what its link opens. */
-export function softwareCta(brand: readonly string[], linkKind: LinkKind | null | undefined, lang: string): string {
-  const own = linkKind === "trial" ? brand.find(saysTrial) : linkKind ? undefined : brand[0];
-  return own ?? languages.facts(lang)?.software?.cta[linkKind ?? "signup"] ?? "";
+/** (BT1 fix) The brand's calls to action that fit what a software post's link opens: the ones that ask for just that
+ *  (a sign-up, a trial, a demo). When nobody said what it opens (no plan, or the website's link): every one that
+ *  doesn't promise a trial or a demo. */
+export const ctasForLink = (ctas: readonly string[], opens: LinkKind | null | undefined): string[] =>
+  ctas.filter((c) => {
+    const asks = ctaAsks(c);
+    return opens ? asks === opens : asks === null || asks === "signup";
+  });
+
+/** (BT1) The call to action of a software business's post: what the plan's link opens decides. The brand's own when one
+ *  asks for just that, else the registry's in the caption's language; without a plan's link a neutral one. */
+export const softwareCta = (brand: readonly string[], linkKind: LinkKind | null | undefined, lang: string): string => ctasForLink(brand, linkKind)[0] ?? linkCta(linkKind, lang);
+
+/** A call to action is a short sentence: "Sign up in two minutes", not a sentence about how teams sign up. */
+const CTA_WORDS = 8;
+
+/** (BT1 fix) A software business's caption with a call to action its link opens: a sentence that asks people to start a
+ *  trial the link doesn't open gives way to the registry's call to action in the caption's language, or just goes when
+ *  another sentence already asks for the right thing. Any other caption stays as it is. */
+export function fitCta(text: string, lang: string, ctx: Pick<FactContext, "opens" | "software">): string {
+  const { opens, software } = ctx;
+  if (!software || opens === undefined || opens === "trial") return text;
+  // the link under the caption is an address, not words ("…/signup" asks for nothing)
+  const asksTrial = (s: string) => !!trialAskIn(withoutAddresses(s), software);
+  const lines = text.split("\n").map((line) => ({ line, sentences: line.split(SENTENCE_END) }));
+  const all = lines.flatMap((l) => l.sentences);
+  let left = all.filter(asksTrial).length;
+  if (!left) return text;
+  const fits = (s: string) => s.trim().split(/\s+/).length <= CTA_WORDS && !asksTrial(s) && ctaAsks(withoutAddresses(s)) === (opens ?? "signup");
+  // the last one becomes the call to action that fits; any other goes
+  const last = all.some(fits) ? "" : linkCta(opens, lang);
+  return lines
+    .map(({ line, sentences }) => (sentences.some(asksTrial) ? sentences.map((s) => (asksTrial(s) ? (--left ? "" : last) : s)).filter(Boolean).join(" ") : line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** (BT1 fix) The call to action the AI wrote for a software post: its own words when they ask for what the link opens or
+ *  for none of the three ("See how it works"), else the registry's in the caption's language. */
+export function aiCta(cta: string, lang: string, opens: LinkKind | null): string {
+  const asks = ctaAsks(cta);
+  return asks && asks !== (opens ?? "signup") ? linkCta(opens, lang) : cta;
 }
 
 /** (BT1) The calls to action a software workspace starts with, in its caption language, from what its plans' links open

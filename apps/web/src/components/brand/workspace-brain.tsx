@@ -1,7 +1,8 @@
 "use client";
 /* "What the AI knows about you" on the Business brain page (owner 2026-12-24): the card from onboarding, filled from the
    saved workspace. Each row links to where it is changed; a missing one says "Not added yet · Add". Beside the tabs on
-   large screens; above them on smaller ones, where it starts as one line so the tabs stay in reach. */
+   large screens; above them on smaller ones, where it starts as one line so the tabs stay in reach. While changes are off
+   (read-only) the rows have no links. */
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, RotateCw } from "lucide-react";
 import { cn } from "cn";
@@ -10,7 +11,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { useAccounts, useMe, useMembers, useProducts, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useMe, useMembers, useProducts, useWorkspace, useWriteBlock } from "@/lib/api/hooks";
 import { workspaceBrain, type BrainRow } from "@/lib/brain";
 import { productArt } from "@/lib/product-art";
 import { can } from "@contentbee/shared/rules/roles";
@@ -36,6 +37,7 @@ export function WorkspaceBrain({ openTab, className }: { openTab: (tab: NonNulla
   const accounts = useAccounts();
   const members = useMembers();
   const role = useMe().data?.role;
+  const block = useWriteBlock();
   // the business types' names (the same list as onboarding)
   const types = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
   const { tones } = useWorkspaceToneSamples(ws.data);
@@ -91,7 +93,7 @@ export function WorkspaceBrain({ openTab, className }: { openTab: (tab: NonNulla
       {text}
     </Link>
   );
-  const allowed = (r: BrainRow) => can(role, r.needs);
+  const allowed = (r: BrainRow) => !block && can(role, r.needs);
 
   return (
     <BrainCard

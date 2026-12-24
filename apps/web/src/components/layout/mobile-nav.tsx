@@ -3,6 +3,7 @@ import { CalendarDays, Ellipsis, House, Inbox, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "cn";
+import { useWriteGuard } from "@/components/billing/write-guard";
 import { Count } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePostCounts } from "@/lib/api/hooks";
@@ -13,6 +14,12 @@ export function BottomNav({ onMore }: { onMore: () => void }) {
   const pathname = usePathname();
   const counts = usePostCounts();
   const waiting = counts.data?.waiting ?? 0;
+  const { block, tell } = useWriteGuard();
+  const plus = (
+    <span className={cn("-mt-[22px] grid size-[52px] place-items-center rounded-2xl bg-brand text-brand-on shadow-[var(--sh-md),0_0_0_4px_var(--paper)]", block && "opacity-50")}>
+      <Plus className="size-6" aria-hidden />
+    </span>
+  );
   const tab = (href: string, label: string, Icon: typeof House, badge?: number) => {
     const active = href === "/app" ? pathname === "/app" : pathname.startsWith(href);
     return (
@@ -34,11 +41,11 @@ export function BottomNav({ onMore }: { onMore: () => void }) {
     >
       {tab("/app", "Home", House)}
       {tab("/app/calendar", "Calendar", CalendarDays)}
-      <Link href="/app/studio/new" aria-label="Create" className="flex flex-1 items-center justify-center">
-        <span className="-mt-[22px] grid size-[52px] place-items-center rounded-2xl bg-brand text-brand-on shadow-[var(--sh-md),0_0_0_4px_var(--paper)]">
-          <Plus className="size-6" aria-hidden />
-        </span>
-      </Link>
+      {block ? (
+        <button type="button" aria-label="Create" aria-disabled="true" onClick={tell} className="flex flex-1 cursor-not-allowed items-center justify-center">{plus}</button>
+      ) : (
+        <Link href="/app/studio/new" aria-label="Create" className="flex flex-1 items-center justify-center">{plus}</Link>
+      )}
       {tab("/app/approvals", "Approvals", Inbox, waiting)}
       <button type="button" onClick={onMore} className="flex flex-1 flex-col items-center justify-center gap-[3px] text-[11px] font-semibold text-muted-foreground">
         <Ellipsis className="size-[22px]" strokeWidth={1.75} aria-hidden />

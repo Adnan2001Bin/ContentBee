@@ -9,13 +9,14 @@
    - colours: a colour word the product's colour, name, tags or description don't back (a tip: a word list can't
      tell "a blue sky" from "the blue dress", so it warns and the AI reviewer looks at the claim);
    - (BT1) a software business (rules/business-kind.ts): shop-only words ("in stock", "delivery", "visit our shop") its
-     own facts don't use, and a free trial it doesn't have. Its trial is a fact, not an offer somebody must set.
+     own facts don't use, and a free trial it doesn't have. Its trial is a fact, not an offer somebody must set; but a
+     call to action to start one ("Start your free trial") stands only over a link that opens a trial.
    Words come from the language registry (markets/language-facts.ts); nothing here names a language. Pure, shared by the
    editor, the mock, the API and the AI layer. */
-import { allLanguageFacts, COLOR_KEYS, type ColorKey, type OrderChannel } from "../markets/language-facts";
+import { allLanguageFacts, COLOR_KEYS, type ColorKey, type CtaAsks, type LanguageFacts, type OrderChannel } from "../markets/language-facts";
 import { languages } from "../markets/languages";
 import type { Giveaway, LinkKind, Workspace } from "../types";
-import { isSoftware } from "./business-kind";
+import { isSoftware, LINK_LABEL } from "./business-kind";
 import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "./injection";
 
 /* ---------- digits ---------- */
@@ -56,16 +57,21 @@ export function asciiDigits(text: string, langs: string[] = []): string {
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Short endings a listed word may take (plurals, gender and case endings) and still count as that word. */
 const ENDING = "(?:s|es|e|en|er|em|a|as|o|os|n|ne|nes)?";
+/** Nothing of a word before or after (so "sale" doesn't hit "wholesale"; after a hyphen it is part of a compound such as
+ *  "cruelty-free", which is not an offer). */
+const BEFORE = "(?<![\\p{L}\\p{M}\\p{N}-])";
+const AFTER = "(?![\\p{L}\\p{M}\\p{N}])";
+/** (BT1 fix) "{w}" in a phrase: up to four words in between. */
+const GAP = "(?:\\S+\\s+){0,4}";
+/** A listed phrase as a pattern. (BT1) "{n}" is any number, "{w}" up to four words. */
+const phraseSrc = (w: string) => w.trim().split(/\s+/).map(esc).join("\\s+").replaceAll("\\{n\\}", "\\p{Nd}{1,3}").replaceAll("\\{w\\}\\s+", GAP);
+/** The same with where it may start: at a word, or (BT1 fix, "^") only at the start of the text. */
+const phraseAt = (w: string) => (w.startsWith("^") ? `(?<=^[^\\p{L}\\p{N}]*)${phraseSrc(w.slice(1))}` : `${BEFORE}${phraseSrc(w)}`);
 const wordRes = new Map<string, RegExp>();
-/** A word or phrase as a whole word (letters and marks around it don't count, so "sale" doesn't hit "wholesale"; after a
- *  hyphen it is part of a compound such as "cruelty-free", which is not an offer). (BT1) "{n}" is any number. */
+/** A word or phrase as a whole word (letters and marks around it don't count). */
 function wordRe(w: string): RegExp {
   let re = wordRes.get(w);
-  if (!re) {
-    const body = w.trim().split(/\s+/).map(esc).join("\\s+").replaceAll("\\{n\\}", "\\p{Nd}{1,3}");
-    re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}-])${body}${ENDING}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
-    wordRes.set(w, re);
-  }
+  if (!re) wordRes.set(w, (re = new RegExp(`${phraseAt(w)}${ENDING}${AFTER}`, "iu")));
   return re;
 }
 /** The first listed word in the text, as written there. */
@@ -120,6 +126,9 @@ export type FactContext = {
   giveaway?: Giveaway | null;
   /** (BT1) Set for a software business: what its own words back. */
   software?: SoftwareFacts | null;
+  /** (BT1 fix) A software business's post: what its link opens (its plan's `linkKind`); null when nobody said (no plan,
+   *  or the link is only the website). The call to action follows it. */
+  opens?: LinkKind | null;
 };
 
 /** (BT1) The business a post is for: its type (what it sells), its own words and its website (the link of a post whose
@@ -159,7 +168,7 @@ export function factContext(
 ): FactContext {
   const software = softwareFacts(business, product ? [product] : [], campaign);
   // Its trial, "free" and "sales team" back no other offer ("20% off" stays unbacked).
-  if (software) return { offers: plainSoftwareText([campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "), { trial: true, free: true }), product: null, giveaway: giveawaySet(giveaway) ? giveaway : null, software };
+  if (software) return { offers: plainSoftwareText([campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "), { trial: true, free: true }), product: null, giveaway: giveawaySet(giveaway) ? giveaway : null, software, opens: product?.linkKind ?? null };
   const colorText = product ? [product.colorName, product.color && !product.color.startsWith("#") ? product.color : "", product.name, ...Object.values(product.names ?? {}), ...(product.tags ?? []), product.description].filter(Boolean).join(" · ") : "";
   return {
     offers: [campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "),
@@ -217,6 +226,56 @@ export function trialProblemIn(text: string, sw: SoftwareFacts): string | null {
     if (n && !new RegExp(`(?<!\\d)${n}(?!\\d)`).test(sw.said)) return hit;
   }
   return null;
+}
+
+/* ---------- (BT1 fix) the call to action follows the link ---------- */
+
+/** The registry's call to action for what a post's link opens, in a caption's language; without a plan's link the
+ *  neutral one, to sign up ("" = the language has no words for it). */
+export const linkCta = (opens: LinkKind | null | undefined, lang: string): string => languages.facts(lang)?.software?.cta[opens ?? "signup"] ?? "";
+
+const askLists = new Map<keyof CtaAsks, string[]>();
+/** Every language's phrases that ask for something (registry `software.asks`). */
+function askWords(k: Exclude<keyof CtaAsks, "start">): string[] {
+  let list = askLists.get(k);
+  if (!list) askLists.set(k, (list = [...new Set(allLanguageFacts().flatMap((f) => f.software?.asks[k] ?? []))].sort((a, b) => b.length - a.length)));
+  return list;
+}
+
+const trialStarts = new Map<LanguageFacts, RegExp | null>();
+/** One language's "start … free trial": a `start` verb up to four words before one of its trial phrases (after a short
+ *  article too: "l'essai gratuit"). */
+function trialStart(f: LanguageFacts): RegExp | null {
+  let re = trialStarts.get(f);
+  if (re === undefined) {
+    const { asks, trial } = f.software ?? { asks: null, trial: [] };
+    // "start for free" doesn't name a trial: `free` holds it
+    const free = asks?.free.filter((w) => !w.startsWith("^")) ?? [];
+    const named = trial.filter((w) => !wordHit(w, free)).sort((a, b) => b.length - a.length);
+    re = asks?.start.length && named.length ? new RegExp(`(?:${asks.start.map(phraseAt).join("|")})\\s+${GAP}(?:\\p{L}{1,4}['’])?(?:${named.map(phraseSrc).join("|")})${ENDING}${AFTER}`, "iu") : null;
+    trialStarts.set(f, re);
+  }
+  return re;
+}
+
+/** What a text asks people to do about a free trial ("Start your 14-day free trial", "Try it free"), as written, or null
+ *  (registry `software.asks`, every language). Saying that there is one ("Every plan has a free trial") asks nothing.
+ *  `free`: something of the business costs nothing, so "start for free" need not mean a trial. */
+export function trialAskIn(text: string, sw: Pick<SoftwareFacts, "free"> = { free: false }): string | null {
+  for (const sentence of text.split(/\n+/).flatMap((line) => line.split(SENTENCE_END))) {
+    const t = without(sentence, softwareWords("fine"));
+    let hit = wordHit(t, askWords("trial")) ?? (sw.free ? null : wordHit(t, askWords("free")));
+    for (const f of allLanguageFacts()) hit ??= trialStart(f)?.exec(t)?.[0] ?? null;
+    if (hit) return hit.replace(/\s+/g, " ");
+  }
+  return null;
+}
+
+/** What a call to action is for: a trial (any trial words), a demo or a sign-up; null when it asks for none of them
+ *  ("See how it works"). */
+export function ctaAsks(cta: string): LinkKind | null {
+  if (saysTrial(cta) || trialAskIn(cta)) return "trial";
+  return wordHit(cta, askWords("demo")) ? "demo" : wordHit(cta, askWords("signup")) ? "signup" : null;
 }
 
 /** What a software business's text says once its own facts are out of it: the trial it has, "free" when something is
@@ -380,8 +439,9 @@ export function foreignColorWord(text: string, productWords: string): string | n
   return null;
 }
 
-/** `shop` (BT1): a shop-only word in a software business's post; `trial`: the unbacked offer is a free trial. */
-export type FactProblem = { kind: "offer" | "size" | "color" | "shop"; text: string; giveaway?: boolean; trial?: boolean };
+/** `shop` (BT1): a shop-only word in a software business's post; `trial`: the unbacked offer is a free trial; `cta` (BT1
+ *  fix): the post asks people to start a trial and its link doesn't open one. */
+export type FactProblem = { kind: "offer" | "size" | "color" | "shop" | "cta"; text: string; giveaway?: boolean; trial?: boolean };
 
 /** What one caption (in `lang`) says that the context doesn't back. */
 export function factProblems(caption: string, lang: string, ctx: FactContext): FactProblem[] {
@@ -412,6 +472,9 @@ export function factProblems(caption: string, lang: string, ctx: FactContext): F
   }
   const shop = sw ? shopWordIn(text, sw.own) : null;
   if (shop) out.push({ kind: "shop", text: shop });
+  // (BT1 fix) A trial to start only over a link that opens one, whether the business has a trial or not.
+  const ask = sw && ctx.opens !== undefined && ctx.opens !== "trial" ? trialAskIn(text, sw) : null;
+  if (ask) out.push({ kind: "cta", text: ask });
   if (ctx.product) {
     const allowed = allowedSizes(ctx.product.sizes);
     const bad = sizesIn(text).find((z) => !allowed.has(z));
@@ -448,11 +511,16 @@ export function removeFactSentences(text: string, lang: string, ctx: FactContext
     .join("\n\n");
 }
 
-export type FactCheck = { label: string; status: "pass" | "warn" | "fail"; note?: string; fix?: "offer" | "size" | "shop"; fixLabel?: string };
+export type FactCheck = { label: string; status: "pass" | "warn" | "fail"; note?: string; fix?: "offer" | "size" | "shop" | "cta"; fixLabel?: string };
 
 /** (BT1) The gate's line for shop-only words in a software business's post, and its note. */
 export const SHOP_WORDS_LABEL = "No shop words";
 export const shopWordNote = (hit: string) => `“${hit}” is a shop's word, and you sell software. Remove it, or use the word in the plan's description if that is what your software does.`;
+/** (BT1 fix) The gate's line for a call to action that promises a trial the post's link doesn't open, and its note
+ *  (`opens`: what the link opens, null when nobody said; `use`: the call to action that fits, `linkCta`). */
+export const CTA_LABEL = "Call to action fits the link";
+export const ctaNote = (hit: string, opens: LinkKind | null, use = "") =>
+  `“${hit}”: this post's link ${opens ? `opens the ${LINK_LABEL[opens].toLowerCase()}, not a free trial` : "isn't set to open a free trial"}. Use ${use ? `“${use}”` : "another call to action"}, or set the plan's link to open a free trial.`;
 
 /** The gate's fact checks for one platform version (captions per language). Offers and sizes fail (with a one-tap fix
  *  that removes the sentence); a colour the product doesn't back is a warning. */
@@ -476,6 +544,8 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
   if (ctx.software) {
     const shop = found.find((p) => p.kind === "shop");
     out.push(shop ? { label: SHOP_WORDS_LABEL, status: "fail", note: shopWordNote(shop.text), fix: "shop", fixLabel: "Remove it" } : { label: SHOP_WORDS_LABEL, status: "pass" });
+    const cta = found.find((p) => p.kind === "cta");
+    if (ctx.opens !== undefined) out.push(cta ? { label: CTA_LABEL, status: "fail", note: ctaNote(cta.text, ctx.opens, linkCta(ctx.opens, cta.lang)), fix: "cta", fixLabel: "Change it" } : { label: CTA_LABEL, status: "pass" });
   }
   if (ctx.product) {
     const size = found.find((p) => p.kind === "size");

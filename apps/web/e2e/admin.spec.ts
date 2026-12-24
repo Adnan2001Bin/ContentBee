@@ -117,6 +117,12 @@ test.describe("admin area (mock)", () => {
     await expect(page.getByText(/^Viewing .+ as the customer\./)).toBeVisible();
     await expect(page.getByText(/Read-only: nothing can be changed/)).toBeVisible();
     await expect(page.getByTestId("view-as-screen")).toBeVisible();
+    // the customer's own buttons are off here, with the reason
+    const pause = page.getByTestId("view-as-screen").getByRole("button", { name: "Pause", exact: true });
+    await expect(pause).toHaveAttribute("aria-disabled", "true");
+    await pause.click({ force: true }); // a real click: Playwright waits for an `aria-disabled` button otherwise
+    await expect(page.locator("[data-sonner-toast]").filter({ hasText: "You're viewing as the customer: nothing can be changed here." })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("radio", { name: "Approvals" }).click();
     await expect(page.getByTestId("view-as-screen").getByRole("list", { name: "Posts" })).toBeVisible();
     await page.getByRole("radio", { name: "Calendar" }).click();

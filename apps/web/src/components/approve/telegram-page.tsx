@@ -20,6 +20,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { languages } from "@contentbee/shared/markets/languages";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { AuditEvent, TelegramMessage } from "@contentbee/shared/types";
 
 const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "ContentBee" } };
@@ -115,7 +116,7 @@ function TelegramReal() {
             <span className="notch" aria-hidden />
             <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-6 pb-2.5">
               <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on" aria-hidden><Sparkle className="size-4" /></span>
-              <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">@{bot}</div><div className="truncate text-[11px] text-muted-foreground">bot · {ws.data?.name ?? ""}</div></div>
+              <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">@{bot}</div><div className="truncate text-[11px] text-muted-foreground">bot · {ws.data ? workspaceLabel(ws.data.name) : ""}</div></div>
             </div>
             <div ref={scroll} className="chat-bg min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Messages">
               {!msgs.data ? (
@@ -233,7 +234,7 @@ function TelegramSimulator() {
               <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-1.5 pb-2.5">
                 <ChevronLeft className="size-[18px]" aria-hidden />
                 <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on" aria-hidden><Sparkle className="size-4" /></span>
-                <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">ContentBee</div><div className={cn("truncate text-[11px]", typing ? "text-brand-text" : "text-muted-foreground")} aria-live="polite">{typing ? "typing…" : `bot · ${ws.data?.name ?? ""}`}</div></div>
+                <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">ContentBee</div><div className={cn("truncate text-[11px]", typing ? "text-brand-text" : "text-muted-foreground")} aria-live="polite">{typing ? "typing…" : `bot · ${ws.data ? workspaceLabel(ws.data.name) : ""}`}</div></div>
               </div>
               <div ref={scroll} className="chat-bg min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Messages">
                 {!msgs.data ? (

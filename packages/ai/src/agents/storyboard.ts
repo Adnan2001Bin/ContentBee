@@ -4,12 +4,13 @@
    the simple line of a scene when the AI's line can't be used. The AI off, its budget used up or failing → the whole
    simple storyboard, labelled honestly. */
 import { LOOK_STYLES } from "@contentbee/shared/rules/looks";
-import { checkCaption } from "@contentbee/shared/rules/captions";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
+import { checkCaption, softwareCta } from "@contentbee/shared/rules/captions";
 import { channelsIn, photoWordIn, storyProblemText, unbackedStoryClaim, withoutPhotoWords, type StoryBacking } from "@contentbee/shared/rules/facts";
 import type { OrderChannel } from "@contentbee/shared/markets/language-facts";
 import { hashSeed } from "@contentbee/shared/rules/images";
 import { headlineRule, motionFor, planScenes, shortHeadline, SCENE_SEC, sceneSlots, sceneTimes, templateOf, TRANSITION_LABEL, VIDEO_LENGTH, MOTIONS, MUSIC_MOODS, isMood, type MusicMood, type SceneSlot, type StoryboardInfo } from "@contentbee/shared/rules/video";
-import type { VideoScene } from "@contentbee/shared/types";
+import type { LinkKind, VideoScene } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
 import { capScopeOf, fallbackFor } from "../post-facts";
 import { STORYBOARD_PROMPT_VERSION, StoryboardAnswerSchema, storyboardInput, storyboardSystem, type StoryboardAnswer, type StoryboardFacts } from "../prompts/storyboard";
@@ -42,6 +43,11 @@ export type StoryInput = {
 
 const NO_BACKING: StoryBacking = { channels: new Set(), ownCtas: [], facts: "" };
 const backingOf = (input: StoryInput): StoryBacking => input.backing ?? { ...NO_BACKING, facts: input.items.map((i) => [i.name, i.description, ...i.tags].join(" ")).join("\n") };
+
+/** The calls to action a video may close with: the owner's own; (BT1 fix) for a software business the one that fits
+ *  what its plan's link opens, like the caption's. */
+export const videoCtas = (d: { category: string; ctas: readonly string[] }, opens: LinkKind | null | undefined, lang: string): readonly string[] =>
+  isSoftware(d.category) ? [softwareCta(d.ctas, opens, lang)].filter(Boolean) : d.ctas;
 
 export type Storyboard = { scenes: VideoScene[]; info: StoryboardInfo; fixes: string[] };
 

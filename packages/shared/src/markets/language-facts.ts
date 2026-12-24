@@ -124,16 +124,17 @@ export type LanguageFacts = {
    *    nobody set.
    *  - `free`: words for "costs nothing": a fact only of a plan whose price is 0.
    *  - `cta`: the simple version's call to action, by what the plan's link opens (never "message us" or "visit us").
+   *  - `asks`: what a call to action asks people to do (`CtaAsks`): it follows what the post's link opens.
    *  - `per`: how a price's billing period is written after the price ("per month").
    *  - `shop`: words only a shop uses for stock, delivery, pickup and orders ("in stock", "free delivery"): never in a
    *    software business's posts, unless its own facts use the word (a delivery app). A word with an everyday meaning
    *    in the language ("agotado", "consegna") is listed only inside a shop phrase. `visit`: invitations to a physical
    *    shop ("visit our shop"), fine only when its own facts hold the same phrase.
-   *  - `fine`: phrases that hold a shop or an offer word and mean something else ("what's in store for you", "free up
-   *    your week", "your sales team").
+   *  - `fine`: phrases that hold a shop, an offer or a trial word and mean something else ("what's in store for you",
+   *    "free up your week", "your sales team", "trial and error").
    *  - `tips`: the tip by a plan's or feature's upload (interface text, like `photoTips`): what screens make the best
    *    posts. */
-  software?: { trial: string[]; free: string[]; cta: Record<LinkKind, string>; per: Record<BillingPeriod, string>; shop: string[]; visit: string[]; fine: string[]; tips: { title: string; items: string[] } };
+  software?: { trial: string[]; free: string[]; cta: Record<LinkKind, string>; asks: CtaAsks; per: Record<BillingPeriod, string>; shop: string[]; visit: string[]; fine: string[]; tips: { title: string; items: string[] } };
   /** (A7.5) The photo suitability tip for images (interface text): `good` when nothing is off; otherwise
    *  `visibleBut` ("{issues}" = the problems joined by `and`) or `lead` when the product is hard to see, then one
    *  piece of advice per problem. Keys: rules/still-design.ts TipKey. */
@@ -151,6 +152,13 @@ export type LanguageFacts = {
 
 /** How customers can order (A8 fix): what a call to action may point to. */
 export type OrderChannel = "link" | "website" | "message" | "store";
+
+/** (BT1 fix) What a call to action asks people to do, so it can follow what the post's link opens. `signup`, `demo`:
+ *  phrases that ask for those two. For a free trial: the `start` verbs, which ask for one up to four words before one
+ *  of the language's `trial` phrases ("Start your 14-day free trial"); `trial` phrases that ask by themselves; and
+ *  `free` ones ("try it free"), which a plan that costs nothing may say too. In a phrase "{w}" is up to four words, and
+ *  "^" counts only at the start of a sentence (a verb that is also a noun: "Prova gratis", "una prova gratuita"). */
+export type CtaAsks = { signup: string[]; demo: string[]; start: string[]; trial: string[]; free: string[] };
 
 export type Season = "winter" | "spring" | "summer" | "autumn";
 
@@ -228,10 +236,17 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["free {n}-day trial", "free {n} day trial", "free {n}-week trial", "free {n}-month trial", "{n}-day free trial", "{n} day free trial", "{n}-week free trial", "{n}-month free trial", "free trial for {n} days", "free trial of {n} days", "{n}-day trial", "{n} day trial", "{n}-week trial", "{n}-month trial", "try it free for {n} days", "try it for free", "try it free", "try us for free", "try us free", "try for free", "try free", "start for free", "start free", "free for {n} days", "free for {n} weeks", "{n} days for free", "{n} days free", "{n} weeks free", "free trial", "trial period", "start your trial", "start a trial", "your trial"],
       free: ["free"],
       cta: { signup: "Sign up to get started.", trial: "Start your free trial.", demo: "Book a demo." },
+      asks: {
+        signup: ["sign up", "signup", "sign-up", "create {w} account", "get started"],
+        demo: ["book {w} demo", "schedule {w} demo", "request {w} demo", "arrange {w} demo", "get {w} demo"],
+        start: ["start", "begin", "get", "claim", "grab", "activate", "take", "enjoy", "try", "join", "sign up for"],
+        trial: ["start {w} trial", "begin {w} trial"],
+        free: ["try it free", "try us free", "try free", "try {w} for free", "start free", "start {w} for free", "get started free", "get started for free"],
+      },
       per: { month: "per month", year: "per year" },
       shop: ["in stock", "out of stock", "back in stock", "low stock", "limited stock", "while stocks last", "restock", "restocked", "delivery", "deliveries", "delivered to you", "delivered to your door", "to your door", "to your doorstep", "free shipping", "fast shipping", "worldwide shipping", "international shipping", "shipping included", "ships nationwide", "ships worldwide", "ships today", "pickup", "pick-up", "pick up in store", "pick up your order", "pick it up from", "collect your order", "click and collect", "in all sizes", "in every size", "add to cart", "add to basket", "us to order", "order now", "order today", "order here", "order online", "order yours", "order on our website", "place your order"],
       visit: ["visit our shop", "visit our store", "visit our showroom", "come by the shop", "come by our", "drop by our", "stop by our", "pop in to our", "our shop", "our store", "our showroom", "in the shop", "in store", "in-store", "shop now", "shop the link", "shop the look", "shop the collection", "new arrivals"],
-      fine: ["in store for", "what's in store", "what’s in store", "app store", "free up", "frees up", "freeing up", "free your", "frees your", "free time", "free slot", "free slots", "free hour", "free hours", "free day", "free days", "free evening", "free afternoon", "free weekend", "ad-free", "sales", "deal with", "big deal", "close deals", "close more deals", "close the deal"],
+      fine: ["trial and error", "in store for", "what's in store", "what’s in store", "app store", "free up", "frees up", "freeing up", "free your", "frees your", "free time", "free slot", "free slots", "free hour", "free hours", "free day", "free days", "free evening", "free afternoon", "free weekend", "ad-free", "sales", "deal with", "big deal", "close deals", "close more deals", "close the deal"],
       tips: { title: "Screens that make the best posts", items: ["One screen, one message", "Text big enough to read on a phone", "Example data, never a customer's", "No open tabs or notifications"] },
     },
   },
@@ -308,6 +323,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["prueba gratis de {n} días", "prueba gratuita de {n} días", "prueba gratis durante {n} días", "{n} días de prueba gratis", "{n} días de prueba", "pruébalo gratis durante {n} días", "{n} días gratis", "gratis durante {n} días", "gratis por {n} días", "prueba gratis", "prueba gratuita", "pruébalo gratis", "pruébala gratis", "pruébanos gratis", "empieza gratis", "período de prueba", "periodo de prueba", "versión de prueba"],
       free: ["gratis", "gratuito", "gratuita"],
       cta: { signup: "Regístrate para empezar.", trial: "Empieza tu prueba gratis.", demo: "Reserva una demo." },
+      asks: {
+        signup: ["regístrate", "regístrese", "crea {w} cuenta", "cree {w} cuenta", "date de alta", "apúntate"],
+        demo: ["reserva {w} demo", "reserve {w} demo", "agenda {w} demo", "agende {w} demo", "solicita {w} demo", "solicite {w} demo", "pide {w} demo", "reserva {w} demostración", "solicita {w} demostración"],
+        start: ["empieza", "empiece", "empezar", "comienza", "comience", "comenzar", "inicia", "inicie", "iniciar", "activa", "active", "aprovecha", "disfruta", "consigue", "solicita", "solicite", "regístrate", "^prueba", "pruebe"],
+        trial: ["empieza tu prueba", "comienza tu prueba", "inicia tu prueba", "activa tu prueba"],
+        free: ["pruébalo gratis", "pruébala gratis", "pruébanos gratis", "pruébelo gratis", "^prueba {w} gratis", "empieza gratis", "comienza gratis"],
+      },
       per: { month: "al mes", year: "al año" },
       shop: ["en stock", "sin stock", "en existencias", "reposición de stock", "envío gratis", "envíos gratis", "envío a domicilio", "envíos a domicilio", "envíos a todo el país", "hacemos envíos", "envío rápido", "entrega a domicilio", "entregas a domicilio", "entrega gratis", "reparto a domicilio", "a domicilio", "recogida en tienda", "recoge tu pedido", "haz tu pedido", "pide ya", "en todas las tallas", "todas las tallas", "añade al carrito", "añádelo al carrito"],
       visit: ["visita nuestra tienda", "visítanos en la tienda", "nuestra tienda", "en la tienda", "en tienda", "ven a la tienda", "pasa por la tienda", "pásate por la tienda", "pruébatelo", "pruébatela", "novedades en tienda"],
@@ -356,6 +378,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["essai gratuit de {n} jours", "essai gratuit pendant {n} jours", "essai de {n} jours", "{n} jours d'essai", "{n} jours d’essai", "{n} jours gratuits", "{n} jours offerts", "gratuit pendant {n} jours", "gratuitement pendant {n} jours", "essai gratuit", "essais gratuits", "essayez gratuitement", "essayez-le gratuitement", "essayez-la gratuitement", "essaie gratuitement", "testez gratuitement", "testez-le gratuitement", "commencez gratuitement", "période d'essai", "période d’essai", "votre essai"],
       free: ["gratuit", "gratuite", "gratuitement"],
       cta: { signup: "Inscrivez-vous pour commencer.", trial: "Commencez votre essai gratuit.", demo: "Réservez une démo." },
+      asks: {
+        signup: ["inscrivez-vous", "inscris-toi", "créez {w} compte", "crée {w} compte"],
+        demo: ["réservez {w} démo", "réserve {w} démo", "demandez {w} démo", "demande {w} démo", "planifiez {w} démo", "réservez {w} démonstration", "demandez {w} démonstration"],
+        start: ["commencez", "commence", "commencer", "démarrez", "démarre", "démarrer", "lancez", "activez", "active", "profitez", "profite", "obtenez", "demandez", "essayez", "essaie", "essaye", "testez", "teste", "inscrivez-vous"],
+        trial: [],
+        free: ["essayez {w} gratuitement", "essayez-le gratuitement", "essayez-la gratuitement", "essaie {w} gratuitement", "testez {w} gratuitement", "testez-le gratuitement", "testez-la gratuitement", "teste {w} gratuitement", "commencez {w} gratuitement", "démarrez {w} gratuitement"],
+      },
       per: { month: "par mois", year: "par an" },
       shop: ["en stock", "rupture de stock", "de retour en stock", "réassort", "livraison", "livraisons", "livré chez vous", "livrée chez vous", "livrés chez vous", "frais de port", "retrait en magasin", "retrait en boutique", "récupérez votre commande", "click and collect", "click & collect", "passez commande", "commandez maintenant", "commandez en ligne", "disponible dans toutes les tailles", "en toutes tailles", "ajoutez au panier"],
       visit: ["visitez notre boutique", "visitez notre magasin", "notre boutique", "notre magasin", "en boutique", "en magasin", "dans notre showroom", "passez nous voir", "venez nous voir"],
@@ -404,6 +433,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["{n} tage kostenlos testen", "{n} tage kostenlos", "{n} tage gratis", "kostenlos für {n} tage", "{n}-tägige testphase", "{n} tage testen", "kostenlose testphase", "kostenlosen testphase", "kostenlos testen", "gratis testen", "kostenloser test", "kostenlosen test", "kostenlose testversion", "kostenloser testzeitraum", "teste kostenlos", "kostenlos starten", "gratis starten", "testphase", "testversion", "testzeitraum"],
       free: ["kostenlos", "gratis", "kostenfrei"],
       cta: { signup: "Registriere dich und leg los.", trial: "Starte deine kostenlose Testphase.", demo: "Buche eine Demo." },
+      asks: {
+        signup: ["registriere dich", "registrieren sie sich", "jetzt registrieren", "melde dich an", "melden sie sich an", "erstelle {w} konto", "erstellen sie {w} konto", "konto erstellen"],
+        demo: ["buche {w} demo", "buchen sie {w} demo", "demo buchen", "vereinbare {w} demo", "vereinbaren sie {w} demo", "demo vereinbaren", "fordere {w} demo"],
+        start: ["starte", "starten", "beginne", "beginnen", "aktiviere", "aktivieren", "sichere", "sichern", "hol", "hole", "holen", "nutze", "teste", "testen", "probiere", "probieren"],
+        trial: ["testphase starten", "testphase beginnen", "testphase sichern", "testversion starten", "testversion holen", "{n} tage kostenlos testen", "{n} tage gratis testen", "{n} tage kostenlos ausprobieren"],
+        free: ["kostenlos testen", "gratis testen", "teste {w} kostenlos", "teste {w} gratis", "kostenlos starten", "gratis starten", "starte {w} kostenlos", "kostenlos ausprobieren", "gratis ausprobieren"],
+      },
       per: { month: "pro Monat", year: "pro Jahr" },
       shop: ["auf lager", "wieder auf lager", "nicht vorrätig", "vorrätig", "lieferung", "lieferungen", "kostenloser versand", "gratis versand", "schneller versand", "versandkostenfrei", "versandkosten", "versandfertig", "abholung", "selbstabholung", "abholbereit", "hol deine bestellung ab", "jetzt bestellen", "online bestellen", "in den warenkorb", "in allen größen"],
       visit: ["besuche unseren laden", "besuchen sie unseren laden", "besuche unser geschäft", "besuchen sie unser geschäft", "unser laden", "unserem laden", "im laden", "im ladengeschäft", "unser ladengeschäft", "unserem ladengeschäft", "in unserem showroom", "komm in den laden", "anprobieren"],
@@ -451,6 +487,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["teste gratuito de {n} dias", "teste grátis de {n} dias", "teste grátis por {n} dias", "{n} dias de teste", "{n} dias grátis", "{n} dias gratuitos", "grátis durante {n} dias", "grátis por {n} dias", "teste grátis", "teste gratis", "teste gratuito", "teste gratuitamente", "experimente grátis", "experimente gratuitamente", "experimenta grátis", "avaliação gratuita", "período de teste", "versão de teste", "comece grátis"],
       free: ["grátis", "gratis", "gratuito", "gratuita", "gratuitamente"],
       cta: { signup: "Registe-se para começar.", trial: "Comece o seu teste gratuito.", demo: "Marque uma demonstração." },
+      asks: {
+        signup: ["registe-se", "regista-te", "cadastre-se", "inscreva-se", "inscreve-te", "crie {w} conta", "cria {w} conta"],
+        demo: ["marque {w} demonstração", "marca {w} demonstração", "agende {w} demonstração", "agenda {w} demonstração", "peça {w} demonstração", "solicite {w} demonstração", "marque {w} demo", "agende {w} demo"],
+        start: ["comece", "começa", "começar", "inicie", "inicia", "iniciar", "ative", "ativa", "aproveite", "aproveita", "peça", "solicite", "experimente", "experimenta", "^teste"],
+        trial: [],
+        free: ["experimente {w} grátis", "experimente {w} gratuitamente", "experimenta {w} grátis", "experimenta {w} gratuitamente", "^teste {w} grátis", "^teste {w} gratuitamente", "comece {w} grátis", "começa {w} grátis"],
+      },
       per: { month: "por mês", year: "por ano" },
       shop: ["em stock", "em estoque", "sem stock", "sem estoque", "reposição de stock", "entrega ao domicílio", "entregas ao domicílio", "entrega em casa", "entrega grátis", "entrega rápida", "portes grátis", "portes de envio", "frete", "frete grátis", "levantamento em loja", "recolha em loja", "retirada na loja", "retire na loja", "faça a sua encomenda", "encomende já", "faça seu pedido", "em todos os tamanhos", "adicione ao carrinho"],
       visit: ["visite a nossa loja", "visite nossa loja", "visite-nos na loja", "a nossa loja", "nossa loja", "na loja", "em loja", "passe pela loja", "passe na loja"],
@@ -498,6 +541,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["prova gratuita di {n} giorni", "prova gratis per {n} giorni", "{n} giorni di prova", "{n} giorni gratis", "{n} giorni gratuiti", "gratis per {n} giorni", "prova gratuita", "prova gratis", "provalo gratis", "provala gratis", "provaci gratis", "provalo gratuitamente", "periodo di prova", "versione di prova", "inizia gratis", "inizia gratuitamente"],
       free: ["gratis", "gratuito", "gratuita", "gratuitamente"],
       cta: { signup: "Registrati per iniziare.", trial: "Inizia la prova gratuita.", demo: "Prenota una demo." },
+      asks: {
+        signup: ["registrati", "si registri", "iscriviti", "si iscriva", "crea {w} account"],
+        demo: ["prenota {w} demo", "prenoti {w} demo", "richiedi {w} demo", "richieda {w} demo", "fissa {w} demo"],
+        start: ["inizia", "inizi", "iniziare", "comincia", "attiva", "attivi", "ottieni", "richiedi", "approfitta", "^prova", "provi"],
+        trial: ["inizia la prova", "inizia la tua prova"],
+        free: ["provalo gratis", "provala gratis", "provaci gratis", "provalo gratuitamente", "provala gratuitamente", "inizia {w} gratis", "inizia {w} gratuitamente", "^prova {w} gratis", "^prova {w} gratuitamente"],
+      },
       per: { month: "al mese", year: "all'anno" },
       shop: ["disponibile in magazzino", "in magazzino", "consegna a domicilio", "consegna gratuita", "consegna rapida", "spedizione", "spedizioni", "ritiro in negozio", "ritira in negozio", "ritira il tuo ordine", "ordina ora", "ordina subito", "ordina online", "in tutte le taglie", "aggiungi al carrello"],
       visit: ["visita il nostro negozio", "vieni in negozio", "nel nostro negozio", "nostro negozio", "in negozio", "nel nostro showroom", "passa a trovarci", "vieni a trovarci"],
@@ -545,6 +595,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["gratis proefperiode van {n} dagen", "{n} dagen gratis proberen", "{n} dagen gratis", "proefperiode van {n} dagen", "gratis proefperiode", "gratis proefversie", "gratis proberen", "probeer het gratis", "probeer gratis", "gratis uitproberen", "start gratis", "gratis starten", "proefperiode", "proefversie"],
       free: ["gratis"],
       cta: { signup: "Meld je aan om te beginnen.", trial: "Start je gratis proefperiode.", demo: "Boek een demo." },
+      asks: {
+        signup: ["meld je {w} aan", "meld u {w} aan", "aanmelden", "schrijf je in", "registreer", "maak {w} account"],
+        demo: ["boek {w} demo", "plan {w} demo", "vraag {w} demo", "demo aanvragen", "demo boeken"],
+        start: ["start", "begin", "activeer", "probeer", "vraag", "claim", "pak", "neem"],
+        trial: ["proefperiode starten", "proefversie starten", "{n} dagen gratis proberen", "{n} dagen gratis uitproberen"],
+        free: ["probeer het gratis", "probeer {w} gratis", "gratis proberen", "gratis uitproberen", "start {w} gratis", "begin {w} gratis", "gratis starten"],
+      },
       per: { month: "per maand", year: "per jaar" },
       shop: ["weer op voorraad", "niet op voorraad", "op voorraad", "bezorging", "thuisbezorgd", "gratis verzending", "snelle verzending", "verzendkosten", "levering", "leveringen", "afhalen", "ophalen in de winkel", "haal je bestelling op", "bestel nu", "bestel online", "in alle maten", "in je winkelmandje", "in winkelwagen"],
       visit: ["bezoek onze winkel", "onze winkel", "in de winkel", "kom naar de winkel", "in onze showroom", "kom passen"],
@@ -603,6 +660,13 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
       trial: ["{n} দিনের ফ্রি ট্রায়াল", "{n} দিনের ট্রায়াল", "{n} দিন ফ্রি", "{n} দিন বিনামূল্যে", "ফ্রি ট্রায়াল", "ফ্রী ট্রায়াল", "বিনামূল্যে ট্রায়াল", "বিনামূল্যে ব্যবহার করে দেখুন", "ফ্রিতে ব্যবহার করে দেখুন", "ফ্রি ব্যবহার করে দেখুন", "ফ্রিতে শুরু করুন", "বিনামূল্যে শুরু করুন", "ট্রায়াল"],
       free: ["ফ্রি", "ফ্রিতে", "বিনামূল্যে"],
       cta: { signup: "শুরু করতে সাইন আপ করুন।", trial: "ফ্রি ট্রায়াল শুরু করুন।", demo: "ডেমো বুক করুন।" },
+      asks: {
+        signup: ["সাইন আপ", "রেজিস্টার", "অ্যাকাউন্ট খুলুন", "অ্যাকাউন্ট তৈরি করুন"],
+        demo: ["ডেমো {w} বুক", "ডেমো নিন"],
+        start: [],
+        trial: ["ট্রায়াল {w} শুরু করুন", "ট্রায়াল {w} শুরু করো", "ট্রায়াল নিন", "ট্রায়াল নাও"],
+        free: ["বিনামূল্যে ব্যবহার করে দেখুন", "ফ্রিতে ব্যবহার করে দেখুন", "ফ্রি ব্যবহার করে দেখুন", "ফ্রিতে শুরু করুন", "বিনামূল্যে শুরু করুন"],
+      },
       per: { month: "প্রতি মাসে", year: "প্রতি বছরে" },
       shop: ["স্টকে আছে", "স্টকে", "স্টক শেষ", "স্টক সীমিত", "ডেলিভারি", "হোম ডেলিভারি", "ক্যাশ অন ডেলিভারি", "পিকআপ", "দোকান থেকে নিন", "এখনই অর্ডার করুন", "অর্ডার করতে", "সব সাইজে"],
       visit: ["আমাদের দোকান", "আমাদের দোকানে", "দোকানে আসুন", "আমাদের শোরুম", "আমাদের শোরুমে", "শোরুমে আসুন"],

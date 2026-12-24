@@ -10,7 +10,7 @@ import type {
   AdminAuditPageSchema, AdminMeSchema, AdminOverviewSchema, AdminStaffListSchema, AdminUserDetailSchema, AdminUserRowSchema, AdminWorkspaceDetailSchema, AdminWorkspaceRowSchema,
 } from "@contentbee/shared/contract";
 import {
-  ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, outranksProblem, roleDeleteProblem, roleEditProblem, rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES,
+  adminWorkspaceName, ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, outranksProblem, roleDeleteProblem, roleEditProblem, rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES,
 } from "@contentbee/shared/rules/admin-permissions";
 import { AI_COST_CURRENCY } from "@contentbee/shared/rules/ai";
 import type { Role } from "@contentbee/shared/types";
@@ -89,13 +89,13 @@ const isBackupCode = (code: string) => /^[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}$/.test(c
 
 async function meOf(d: AdminDeps, c: StaffCtx, over: Partial<Pick<StaffCtx, "twoFactor" | "viewAs">> = {}): Promise<Me> {
   const viewAs = over.viewAs !== undefined ? over.viewAs : c.viewAs;
-  const name = viewAs ? await withSystem(d.db, (s) => adminRepo.workspaceName(s, viewAs.workspaceId)) : null;
+  const ws = viewAs ? await withSystem(d.db, (s) => adminRepo.workspaceName(s, viewAs.workspaceId)) : null;
   return {
     user: c.user,
     role: { id: c.roleId, name: c.roleName },
     permissions: c.perms,
     twoFactor: over.twoFactor ?? c.twoFactor,
-    viewAs: viewAs && name ? { workspaceId: viewAs.workspaceId, name, until: viewAs.until.toISOString() } : null,
+    viewAs: viewAs && ws ? { workspaceId: viewAs.workspaceId, name: adminWorkspaceName(ws), until: viewAs.until.toISOString() } : null,
   };
 }
 
@@ -340,10 +340,11 @@ export async function workspace(d: AdminDeps, id: string): Promise<WorkspaceDeta
   };
 }
 
-async function workspaceOr404(d: AdminDeps, id: string) {
-  const name = await withSystem(d.db, (s) => adminRepo.workspaceName(s, id));
-  if (!name) throw new HttpError("not_found", "That workspace no longer exists.");
-  return name;
+/** Its name for the log and the "viewing as" bar (never empty). */
+async function workspaceOr404(d: AdminDeps, id: string): Promise<string> {
+  const ws = await withSystem(d.db, (s) => adminRepo.workspaceName(s, id));
+  if (!ws) throw new HttpError("not_found", "That workspace no longer exists.");
+  return adminWorkspaceName(ws);
 }
 
 export async function suspendWorkspace(d: AdminDeps, c: StaffCtx, id: string, reason: string): Promise<WorkspaceDetail> {

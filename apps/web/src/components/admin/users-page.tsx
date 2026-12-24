@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminUserDetail } from "@/lib/api/admin-types";
+import { adminWorkspaceName } from "@contentbee/shared/rules/admin-permissions";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { Allowed } from "./admin-shell";
 import { ReasonDialog } from "./reason-dialog";
@@ -183,19 +184,22 @@ function UserDetail({ id }: { id: string }) {
             <p className="p-4 text-sm text-muted-foreground">Not a member of any workspace.</p>
           ) : (
             <ul className="divide-y divide-line">
-              {d.memberships.map((m) => (
-                <li key={m.workspaceId} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
-                  <span className="min-w-0">
-                    {allowed(me, "workspaces.view") ? (
-                      <Link href={`/admin/workspaces/${encodeURIComponent(m.workspaceId)}`} className="font-semibold hover:underline">{m.name}</Link>
-                    ) : (
-                      <b>{m.name}</b>
-                    )}
-                    <span className="ml-2 text-muted-foreground">{roleLabel(m.role)}</span>
-                  </span>
-                  <StateBadge code={m.status} />
-                </li>
-              ))}
+              {d.memberships.map((m) => {
+                const name = adminWorkspaceName({ name: m.name, owner: m.role === "owner" ? d : null });
+                return (
+                  <li key={m.workspaceId} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+                    <span className="min-w-0">
+                      {allowed(me, "workspaces.view") ? (
+                        <Link href={`/admin/workspaces/${encodeURIComponent(m.workspaceId)}`} className="font-semibold hover:underline">{name}</Link>
+                      ) : (
+                        <b>{name}</b>
+                      )}
+                      <span className="ml-2 text-muted-foreground">{roleLabel(m.role)}</span>
+                    </span>
+                    <StateBadge code={m.status} />
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Section>

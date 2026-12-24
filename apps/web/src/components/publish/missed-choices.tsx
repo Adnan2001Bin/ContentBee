@@ -6,7 +6,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { CalendarClock, Play, SkipForward } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { GuardedButton } from "@/components/billing/write-guard";
 import { api } from "@/lib/api";
 import { useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { browserTexts, fill } from "@contentbee/shared/rules/browser-texts";
@@ -40,9 +40,9 @@ export function MissedChoices({ p, onDone }: { p: ContentItem; onDone: () => voi
       <p className="text-sm font-semibold">{t.title}</p>
       <p className="text-sm text-muted-foreground">{t.help}</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => choose.mutate("post_now")} loading={busy("post_now")} disabled={choose.isPending}><Play aria-hidden />{t.postNow}</Button>
-        <Button size="sm" variant="ghost" onClick={() => choose.mutate("next_time")} loading={busy("next_time")} disabled={choose.isPending}><CalendarClock aria-hidden />{t.nextTime}</Button>
-        <Button size="sm" variant="quiet" onClick={() => choose.mutate("skip")} loading={busy("skip")} disabled={choose.isPending}><SkipForward aria-hidden />{t.skip}</Button>
+        <GuardedButton size="sm" onClick={() => choose.mutate("post_now")} loading={busy("post_now")} disabled={choose.isPending}><Play aria-hidden />{t.postNow}</GuardedButton>
+        <GuardedButton size="sm" variant="ghost" onClick={() => choose.mutate("next_time")} loading={busy("next_time")} disabled={choose.isPending}><CalendarClock aria-hidden />{t.nextTime}</GuardedButton>
+        <GuardedButton size="sm" variant="quiet" onClick={() => choose.mutate("skip")} loading={busy("skip")} disabled={choose.isPending}><SkipForward aria-hidden />{t.skip}</GuardedButton>
       </div>
     </div>
   );

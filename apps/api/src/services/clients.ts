@@ -4,7 +4,7 @@ import { billingRepo, membersRepo, systemRepo, withSystem, withWorkspace, worksp
 import { uuidv7 } from "@contentbee/config";
 import { markets } from "@contentbee/shared/markets/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
-import { initialsOf } from "@contentbee/shared/rules/initials";
+import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage } from "@contentbee/shared/rules/region-guess";
 import type { ClientWorkspace, Workspace } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -30,7 +30,7 @@ export async function list(deps: ServiceDeps, ctx: Ctx): Promise<ClientWorkspace
         return {
           id: w.id,
           name: w.name,
-          initials: w.initials || initialsOf(w.name),
+          initials: w.initials || initialsOf(workspaceLabel(w.name)),
           color: w.color,
           waiting: counts.waiting,
           failed: counts.failed,

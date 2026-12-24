@@ -11,9 +11,9 @@ import type { DraftProduct, OnboardingDraft, Product } from "../../types";
 import { productError } from "../brand-kit";
 import { businessKind, campaignTypeProblem, campaignTypesFor, captionPrice, isSoftware, kindFields, linkProblem, normalizeLink, pillarTitle, planMoney, priceText, productFields, productKindOf, productSaveProblem, shownPrice } from "../business-kind";
 import { CAMPAIGN_TYPES, proposeSequence, stepsFor, type CampaignType } from "../campaign-plan";
-import { checkCaption, ctasFor, editWords, linkText, SHOP_FIX, simplePostAi, softwareCtas, takeLink, withLink } from "../captions";
+import { aiCta, checkCaption, ctasFor, ctasForLink, editWords, fitCta, linkText, SHOP_FIX, simplePostAi, softwareCta, softwareCtas, takeLink, withLink } from "../captions";
 import { replyProblem } from "../comments";
-import { factChecks, factContext, factProblems, ideaOfferProblem, plannable, removeFactSentences, saysTrial, shopWordIn, SHOP_WORDS_LABEL, softwareFacts, trialProblemIn, withoutAddresses, type BusinessWords } from "../facts";
+import { CTA_LABEL, ctaAsks, factChecks, factContext, factProblems, ideaOfferProblem, linkCta, plannable, removeFactSentences, saysTrial, shopWordIn, SHOP_WORDS_LABEL, softwareFacts, trialAskIn, trialProblemIn, withoutAddresses, type BusinessWords } from "../facts";
 import { parseRejectReason, ruleLessons, type LearnSignal } from "../learning";
 import { finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor } from "../onboarding-content";
 import { campaignProblem, fillSlotIdeas, gateFor, planWeek, softwareStandIn, studioStart, type CampaignInput } from "../posts";
@@ -308,7 +308,7 @@ describe("shop-only words in a software business's posts", () => {
   it("leave a shop's gate as it was: no such line, and its sizes and colours still count", () => {
     const labels = factChecks({ en: "The tunic is back in stock. Free pickup." }, factContext(F.products[0], null, null, null, { category: "fashion", name: "Sample", about: "", ctas: [] })).map((c) => c.label);
     expect(labels).toEqual(["Only offers you set", "Sizes match the product"]);
-    expect(factChecks({ en: "Plan it." }, ctx).map((c) => c.label)).toEqual(["Only offers you set", SHOP_WORDS_LABEL]);
+    expect(factChecks({ en: "Plan it." }, ctx).map((c) => c.label)).toEqual(["Only offers you set", SHOP_WORDS_LABEL, CTA_LABEL]);
   });
   it("are taken out of an AI caption by code, sentence by sentence", () => {
     const facts = { price: 39, region, banned: [], sizes: "", languages: ["en"], software: softwareFacts(BUSINESS, [plan()]) };
@@ -337,10 +337,13 @@ describe("a free trial is a fact of the plan, not an offer", () => {
     for (const t of ["Start your free trial.", "Try it free for 14 days.", "14-day free trial, no card."]) expect(kinds(t), t).toEqual([]);
     expect(kinds("Empieza tu prueba gratis.", with14, "es")).toEqual([]);
     expect(kinds("ফ্রি ট্রায়াল শুরু করুন।", with14, "bn")).toEqual([]);
-    expect(factProblems("Start your free trial.", "en", factContext(plan({ linkKind: "signup" }), null, null, null, BUSINESS))).toEqual([]);
+    // said by the business (its own calls to action here), it is a fact of every plan
+    expect(factProblems("Every plan has a free trial.", "en", factContext(plan({ linkKind: "signup" }), null, null, null, BUSINESS))).toEqual([]);
   });
   it("fails when it has none, or for a length nobody gave (digits of any script)", () => {
-    expect(factProblems("Start your free trial.", "en", none)).toEqual([{ kind: "offer", text: "free trial", trial: true }]);
+    expect(factProblems("With a free trial.", "en", none)).toEqual([{ kind: "offer", text: "free trial", trial: true }]);
+    // asking people to start it is wrong twice: there is none, and the link doesn't open one
+    expect(factProblems("Start your free trial.", "en", none)).toEqual([{ kind: "offer", text: "free trial", trial: true }, { kind: "cta", text: "Start your free trial" }]);
     expect(kinds("Start your 30-day free trial.")).toEqual(["offer"]);
     expect(kinds("৩০ দিনের ফ্রি ট্রায়াল।", with14, "bn")).toEqual(["offer"]);
     expect(kinds("১৪ দিনের ফ্রি ট্রায়াল।", with14, "bn")).toEqual([]);
@@ -354,7 +357,7 @@ describe("a free trial is a fact of the plan, not an offer", () => {
     const sale = factContext(plan({ linkKind: "signup" }), { name: "Spring discount: 20% off", goal: "Get more sign-ups" }, null, null, { ...BUSINESS, ctas: [] });
     expect(factProblems("20% off this week.", "en", sale)).toEqual([]);
     // …and that campaign doesn't back a trial the business doesn't have
-    expect(factProblems("Start your free trial.", "en", sale).map((p) => p.trial)).toEqual([true]);
+    expect(factProblems("With a free trial.", "en", sale).map((p) => p.trial)).toEqual([true]);
   });
   it("words that only look like an offer are fine; a free plan may say free", () => {
     for (const t of ["Free up your week.", "Your sales team will love it.", "Find a free slot."]) expect(kinds(t, none), t).toEqual([]);
@@ -372,6 +375,109 @@ describe("a free trial is a fact of the plan, not an offer", () => {
     expect(trialProblemIn("Plan your week.", sw!)).toBeNull();
     expect(cleanIdeas(["How the free trial works", "Restock day", "Three planning habits"], 4, null, [], sw)).toEqual(["How the free trial works", "Three planning habits"]);
     expect(cleanIdeas(["How the free trial works", "Restock day"])).toEqual(["Restock day"]);
+  });
+});
+
+/* Asking people to start a trial, and only saying that there is one, in every caption language. */
+const TRIAL_ASKS: Record<string, string[]> = {
+  en: ["Start your free trial.", "Start your 14-day free trial today!", "Sign up and start a free trial.", "Try Plainboard free for 14 days.", "Try it free.", "Start planning for free.", "👉 Get your free trial", "Ready? Start your trial now."],
+  es: ["Empieza tu prueba gratis.", "Comienza hoy tu prueba gratuita de 14 días.", "Prueba Plainboard gratis durante 14 días.", "Pruébalo gratis.", "✨ Prueba gratis hoy"],
+  fr: ["Commencez votre essai gratuit.", "Profitez d'un essai gratuit de 14 jours.", "Commencez l’essai gratuit.", "Essayez Plainboard gratuitement pendant 14 jours.", "Testez-le gratuitement."],
+  de: ["Starte deine kostenlose Testphase.", "Starten Sie Ihre kostenlose Testphase.", "Jetzt kostenlos testen.", "Jetzt 14 Tage kostenlos testen!", "Teste Plainboard 14 Tage kostenlos."],
+  pt: ["Comece o seu teste gratuito.", "Experimente grátis.", "Experimente o Plainboard grátis durante 14 dias.", "Teste grátis hoje."],
+  it: ["Inizia la prova gratuita.", "Inizia oggi la tua prova gratuita di 14 giorni.", "Provalo gratis.", "Prova Plainboard gratis per 14 giorni."],
+  nl: ["Start je gratis proefperiode.", "Probeer het gratis.", "Probeer Plainboard 14 dagen gratis.", "Nu 14 dagen gratis proberen."],
+  bn: ["ফ্রি ট্রায়াল শুরু করুন।", "ফ্রি ট্রায়াল আজই শুরু করুন।", "ফ্রিতে ব্যবহার করে দেখুন।"],
+};
+const NO_TRIAL_ASKS: Record<string, string[]> = {
+  en: ["Every plan comes with a 14-day free trial.", "There is a free trial on the Team plan.", "Every plan starts with a free trial.", "Plan your week without trial and error.", "Start your week with a clear plan.", "Start your Friday free of meetings.", "Get your evenings back.", "Try it on your phone.", "Sign up to get started."],
+  es: ["Todos los planes incluyen una prueba gratis de 14 días.", "Empieza la semana con un plan claro.", "Empieza hoy y prueba otra forma de planificar.", "Regístrate para empezar."],
+  fr: ["Un essai gratuit de 14 jours est inclus.", "Commencez la semaine avec un plan clair.", "Essayez-le sur votre téléphone.", "Inscrivez-vous pour commencer."],
+  de: ["Jeder Plan hat eine kostenlose Testphase.", "Starte klar in die Woche.", "Registriere dich und leg los."],
+  pt: ["Todos os planos têm um teste gratuito de 14 dias.", "Comece a semana com um plano claro.", "Registe-se para começar."],
+  it: ["Ogni piano ha una prova gratuita di 14 giorni.", "Inizia oggi e prova la vista settimanale.", "Inizia la settimana con un piano chiaro.", "Registrati per iniziare."],
+  nl: ["Elk abonnement heeft een gratis proefperiode van 14 dagen.", "Begin de week met een helder plan.", "Meld je aan om te beginnen."],
+  bn: ["সব প্ল্যানে ১৪ দিনের ফ্রি ট্রায়াল আছে।", "পুরো সপ্তাহ এক বোর্ডে শুরু করুন।", "শুরু করতে সাইন আপ করুন।"],
+};
+
+describe("the call to action follows what the plan's link opens (BT1 fix)", () => {
+  const withWords = languages.list().filter((l) => languages.facts(l.code)?.software).map((l) => l.code);
+  /** The business has a trial (its calls to action say so), and the post's plan has this link. */
+  const over = (linkKind: Product["linkKind"], price = 39) => factContext(plan({ linkKind, price }), null, null, null, { ...BUSINESS, ctas: ["Start your free trial", "Sign up today"] });
+  const line = (t: string, c: ReturnType<typeof over>, lang = "en") => factChecks({ [lang]: t }, c).find((x) => x.label === CTA_LABEL)!;
+
+  it("finds the ask for a trial in every caption language, and leaves a sentence that only says there is one", () => {
+    expect(Object.keys(TRIAL_ASKS).sort()).toEqual([...withWords].sort());
+    for (const [lang, asks] of Object.entries(TRIAL_ASKS)) for (const t of asks) expect(trialAskIn(t), `${lang}: ${t}`).not.toBeNull();
+    for (const [lang, says] of Object.entries(NO_TRIAL_ASKS)) for (const t of says) expect(trialAskIn(t), `${lang}: ${t}`).toBeNull();
+    expect(trialAskIn("Ready? Start your 14-day free trial today.")).toBe("Start your 14-day free trial");
+    // one sentence never lends its verb to the next
+    expect(trialAskIn("Start now. Every plan has a free trial.")).toBeNull();
+  });
+  it("reads the registry's own calls to action as what they are, in every language", () => {
+    for (const lang of withWords) for (const kind of ["signup", "trial", "demo"] as const) expect(ctaAsks(linkCta(kind, lang)), `${lang}: ${linkCta(kind, lang)}`).toBe(kind);
+    expect(ctaAsks("See how it works")).toBeNull();
+    expect(linkCta(null, "en")).toBe("Sign up to get started.");
+    expect(linkCta("demo", "a language nobody speaks")).toBe("");
+  });
+
+  it("the gate fails a trial over a sign-up page, a demo or a link nobody described; over a trial it passes", () => {
+    for (const kind of ["signup", "demo", null] as const) expect(line("Plan your week. Start your free trial.", over(kind)), String(kind)).toMatchObject({ status: "fail", fix: "cta", fixLabel: "Change it" });
+    expect(line("Plan your week. Start your free trial.", over("trial"))).toEqual({ label: CTA_LABEL, status: "pass" });
+    expect(line("Plan your week. Sign up today.", over("signup"))).toEqual({ label: CTA_LABEL, status: "pass" });
+    // a fact of the business may still be said
+    expect(line("Every plan has a free trial. Sign up today.", over("signup")).status).toBe("pass");
+    // the note says what the link opens, what to write instead in the caption's language, and where to change it
+    expect(line("Start your free trial.", over("signup")).note).toBe("“Start your free trial”: this post's link opens the sign-up page, not a free trial. Use “Sign up to get started.”, or set the plan's link to open a free trial.");
+    expect(line("Empieza tu prueba gratis.", over("demo"), "es").note).toContain("opens the demo booking, not a free trial. Use “Reserva una demo.”");
+    expect(line("Start your free trial.", over(null)).note).toContain("isn't set to open a free trial. Use “Sign up to get started.”");
+  });
+  it("a post without a plan follows the same rule; with a plan that costs nothing “start for free” isn't a trial to start", () => {
+    expect(line("Start your free trial.", factContext(null, null, null, null, BUSINESS)).status).toBe("fail");
+    expect(line("Start for free.", over("signup", 0)).status).toBe("pass");
+    expect(line("Start for free.", over("signup")).status).toBe("fail");
+    expect(line("Start your free trial.", over("signup", 0)).status).toBe("fail");
+  });
+  it("the plan's own link is not read as words, and a shop's gate has no such line", () => {
+    expect(line("Plan your week.\n\nhttps://plainboard.example/start-free-trial", over("signup")).status).toBe("pass");
+    expect(factChecks({ en: "Start your free trial." }, factContext(F.products[0], null, null, null, { category: "fashion", name: "Sample", about: "", ctas: [] })).map((c) => c.label)).not.toContain(CTA_LABEL);
+    expect(factProblems("Start your free trial.", "en", factContext(F.products[0], null)).map((p) => p.kind)).toEqual(["offer"]);
+  });
+  it("one tap changes the call to action to the one the link opens, in the caption's language", () => {
+    const fix = (t: string, kind: Product["linkKind"] = "signup", lang = "en") => fitCta(t, lang, over(kind));
+    expect(fix("Plan the week in one place. $39 per month. Start your free trial.\n\nhttps://plainboard.example/start")).toBe("Plan the week in one place. $39 per month. Sign up to get started.\n\nhttps://plainboard.example/start");
+    expect(fix("Planifica la semana.\n\nEmpieza tu prueba gratis.", "signup", "es")).toBe("Planifica la semana.\n\nRegístrate para empezar.");
+    expect(fix("Plan the week. Start your free trial.", "demo")).toBe("Plan the week. Book a demo.");
+    expect(fix("Plan the week. Start your free trial.", null)).toBe("Plan the week. Sign up to get started.");
+    // what the link itself spells is no call to action
+    expect(fix("Plan the week. Start your free trial.\n\nplainboard.example/signup")).toBe("Plan the week. Sign up to get started.\n\nplainboard.example/signup");
+    // the right call to action is already there: the other one just goes; asked twice, it is said once
+    expect(fix("Start your free trial.\n\nPlan the week.\n\nSign up today.")).toBe("Plan the week.\n\nSign up today.");
+    expect(fix("Try it free! Plan the week. Start your free trial.")).toBe("Plan the week. Sign up to get started.");
+    // every other caption stays exactly as it is
+    for (const t of ["Plan the week.  Sign up today.", "Every plan has a free trial.", ""]) expect(fix(t)).toBe(t);
+    expect(fix("Start your free trial.", "trial")).toBe("Start your free trial.");
+    for (const [lang, asks] of Object.entries(TRIAL_ASKS)) for (const t of asks) expect(factProblems(fix(t, "signup", lang), lang, over("signup")), `${lang}: ${t}`).toEqual([]);
+  });
+
+  it("the brand's calls to action that fit: the ones that ask for what the link opens, neutral ones without a plan's link", () => {
+    const brand = ["Start your free trial", "Sign up today", "Book a demo", "See how it works"];
+    expect(ctasForLink(brand, "trial")).toEqual(["Start your free trial"]);
+    expect(ctasForLink(brand, "signup")).toEqual(["Sign up today"]);
+    expect(ctasForLink(brand, "demo")).toEqual(["Book a demo"]);
+    expect(ctasForLink(brand, null)).toEqual(["Sign up today", "See how it works"]);
+    expect(softwareCta(["Start your free trial"], "signup", "en")).toBe("Sign up to get started.");
+    expect(softwareCta(["Start your free trial"], null, "en")).toBe("Sign up to get started.");
+    expect(softwareCta(["Start your free trial"], "trial", "en")).toBe("Start your free trial");
+    expect(softwareCta(["Start your free trial"], "demo", "es")).toBe("Reserva una demo.");
+  });
+  it("the AI's own call to action is changed only when it asks for something else than what the link opens", () => {
+    expect(aiCta("Your free trial is waiting.", "en", "signup")).toBe("Sign up to get started.");
+    expect(aiCta("Book a demo today", "en", "trial")).toBe("Start your free trial.");
+    expect(aiCta("Sign up today", "en", "trial")).toBe("Start your free trial.");
+    expect(aiCta("Sign up today", "en", "demo")).toBe("Book a demo.");
+    expect(aiCta("Reserva tu demo", "es", null)).toBe("Regístrate para empezar.");
+    for (const [cta, kind] of [["Sign up in two minutes", "signup"], ["Sign up today", null], ["Sign up and start your free trial", "trial"], ["Start your free trial today", "trial"], ["Schedule your demo", "demo"], ["Save your seat", "trial"], ["See how it works", null]] as const) expect(aiCta(cta, "en", kind)).toBe(cta);
   });
 });
 
@@ -428,6 +534,9 @@ describe("the simple captions (the AI off or over budget)", () => {
   it("the call to action follows what the link opens, never a message, an order or a visit", () => {
     expect(first(ai({ linkKind: "demo" }, { ctas: [] }), "facebook", "en")).toContain("Book a demo.");
     expect(first(ai({ linkKind: "signup" }, { ctas: [] }), "facebook", "en")).toContain("Sign up to get started.");
+    // (BT1 fix) the brand's trial call to action stays out of a post whose link opens a sign-up page, or nothing known
+    for (const linkKind of ["signup", null] as const) expect(first(ai({ linkKind }), "facebook", "en"), String(linkKind)).toMatch(/Sign up to get started\.\n\nhttps:/);
+    expect(first(ai({ linkKind: "signup" }, { ctas: ["Start your free trial", "Sign up today"] }), "facebook", "en")).toContain("$39 per month. Sign up today\n\n");
     expect(first(ai({ linkKind: null }, { ctas: ["Visit our shop", "DM us to order", "See how it works"] }), "facebook", "en")).toContain("See how it works");
     for (const p of ["facebook", "instagram"] as const) for (const l of ["en", "es", "bn"]) for (const o of ai({ linkKind: null }, { ctas: [] }).versions[p]!.captions[l].options) {
       expect(shopWordIn(o.text), o.text).toBeNull();
@@ -466,7 +575,7 @@ describe("the simple captions (the AI off or over budget)", () => {
   it("what the plan's own link spells is not read as words", () => {
     const ctx = factContext(plan({ linkKind: "signup" }), null, null, null, { ...BUSINESS, ctas: [] });
     for (const link of ["https://plainboard.example/free-trial", "plainboard.example/shop", "https://plainboard.example/pickup?sale=free"]) expect(factProblems(`Plan the week.\n\n${link}`, "en", ctx), link).toEqual([]);
-    expect(factProblems("Start your free trial today.\n\nhttps://plainboard.example", "en", ctx)).toMatchObject([{ kind: "offer", trial: true }]);
+    expect(factProblems("Start your free trial today.\n\nhttps://plainboard.example", "en", ctx)).toMatchObject([{ kind: "offer", trial: true }, { kind: "cta" }]);
     expect(removeFactSentences("Visit our shop today. Plan the week.\n\nplainboard.example/shop", "en", ctx, "shop")).toBe("Plan the week.\n\nplainboard.example/shop");
     expect(withoutAddresses("Try plainboard.example/trial today, e.g. now.").replace(/\s+/g, " ")).toBe("Try today, e.g. now.");
     // a long address doesn't make a caption another language's

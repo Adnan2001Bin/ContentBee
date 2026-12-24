@@ -20,6 +20,7 @@ import { imageEngineOn } from "@/lib/own-photo";
 import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { kindOf } from "@/lib/kind";
 import { shownPrice } from "@contentbee/shared/rules/business-kind";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { can } from "@contentbee/shared/rules/roles";
 import { productArt } from "@/lib/product-art";
@@ -89,7 +90,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   };
   const logoMark = (dark: boolean) => {
     const l = dark ? (brand.logoDark ?? brand.logo) : brand.logo;
-    const label = `${ws.name} logo on a ${dark ? "dark" : "light"} background`;
+    const label = `${workspaceLabel(ws.name)} logo on a ${dark ? "dark" : "light"} background`;
     // eslint-disable-next-line @next/next/no-img-element -- the uploaded logo (signed address)
     if (l?.src) return <img src={l.src} alt={label} className="max-h-16 max-w-[70%] object-contain" />;
     return <span className={cn("grid size-16 place-items-center rounded-[18px] font-display text-2xl font-bold text-white", dark && "shadow-[0_0_0_2px_rgb(255_255_255/.15)]")} style={{ background: c[0] }} aria-label={label} role="img">{ws.initials}</span>;

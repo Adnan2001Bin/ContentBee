@@ -2,11 +2,13 @@
    language from the language registry (never written in the component). */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { photoTipsFor } from "@contentbee/shared/rules/photo-tips";
 import { getDb } from "@/mocks/state";
 import { PhotoTips } from "../photo-tips";
 import { ProductSheet } from "../product-sheet";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
 
 const en = photoTipsFor("en");
 

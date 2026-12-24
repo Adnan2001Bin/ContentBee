@@ -3,6 +3,7 @@
    catalog; the API checks exactly one permission per admin route and the web shows only the pages a role allows.
    Extension point: an AD2 permission moves from COMING_PERMISSIONS to ADMIN_PERMISSIONS in the chunk that builds its
    page; Super admin gets it at once (its permissions are "all", computed here, never stored). */
+import { workspaceLabel } from "./initials";
 
 export type PermissionGroupId = "overview" | "users" | "workspaces" | "staff" | "audit" | "privacy" | "billing" | "plans" | "ai_costs" | "jobs" | "settings";
 
@@ -105,12 +106,16 @@ export const ADMIN_TEXT = {
   twoFactorSetup: "Set up two-step login before you use the admin area.",
   twoFactorVerify: "Enter the code from your authenticator app to continue.",
   viewAsReadOnly: "View as customer is read-only. Nothing was changed.",
+  viewAsOff: "You're viewing as the customer: nothing can be changed here.",
   viewAsEnded: "View as customer has ended. Start it again from the admin area.",
   viewAsNotShown: "This isn't part of view as customer (home, calendar and approvals only).",
   suspendedUser: "This account is suspended. Contact ContentBee support.",
   suspendedWorkspace: "This workspace is suspended: nothing is published and changes are off. Contact ContentBee support.",
   reason: "Say why (at least 3 characters). It goes in the admin audit log.",
 } as const;
+
+/** What the admin area and its log call a workspace: one that never finished setup has no name, so its owner's says whose it is. */
+export const adminWorkspaceName = (w: { name: string; owner?: { name: string } | null }) => workspaceLabel(w.name, { owner: w.owner?.name, fallback: "Unnamed workspace" });
 
 export const missingPermissionText = (k: string) => `Your staff role doesn't include "${permissionLabel(k)}". Ask a Super admin.`;
 

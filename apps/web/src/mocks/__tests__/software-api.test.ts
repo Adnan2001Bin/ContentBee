@@ -113,9 +113,9 @@ describe("campaigns and the week", () => {
 });
 
 describe("captions, replies and Telegram", () => {
-  const post = async (caption: string) => {
+  const post = async (caption: string, productId = "p-team") => {
     softwareWorkspace();
-    const p = await api.posts.create({ start: "product", productId: "p-team" });
+    const p = await api.posts.create({ start: "product", productId });
     const mine = getDb().posts.find((x) => x.id === p.id)!;
     mine.captions = { en: caption };
     mine.status = "review";
@@ -133,6 +133,17 @@ describe("captions, replies and Telegram", () => {
     const draft = (en: string) => ({ title: p.title, platforms: p.platforms, versions: Object.fromEntries(p.platforms.map((id) => [id, { captions: { en }, hashtags: ["#Plainboard"], ratio: "4:5" }])), scheduledAt: p.scheduledAt });
     await expect(api.posts.submit(p.id, draft("Visit our shop today. Plan the week with your team."))).rejects.toThrow(/No shop words/);
     expect((await api.posts.submit(p.id, draft("Plan the week with your team. Start your free trial today."))).status).toBe("review");
+  });
+
+  it("a plan whose link opens the sign-up page: “Write it” asks people to sign up, and a trial to start can't be sent", async () => {
+    const p = await post("", "p-free");
+    for (const v of Object.values((await api.posts.generate(p.id)).versions!)) {
+      expect(v!.captions.en).toMatch(/Sign up to get started\.[\s\S]*plainboard\.example\/signup$/);
+      expect(v!.captions.en).not.toMatch(/trial/i);
+    }
+    const draft = (en: string) => ({ title: p.title, platforms: p.platforms, versions: Object.fromEntries(p.platforms.map((id) => [id, { captions: { en }, hashtags: ["#Plainboard"], ratio: "4:5" }])), scheduledAt: p.scheduledAt });
+    await expect(api.posts.submit(p.id, draft("Tasks and reminders for one person. Start your free trial."))).rejects.toThrow(/Call to action fits the link/);
+    expect((await api.posts.submit(p.id, draft("Tasks and reminders for one person. Sign up today."))).status).toBe("review");
   });
 
   it("a reply asking for something shorter, or more, leaves the link where it is", async () => {

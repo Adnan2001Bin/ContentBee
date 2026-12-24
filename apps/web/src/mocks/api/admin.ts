@@ -4,7 +4,7 @@
    every change and every sensitive read. Two-step codes: any 6 digits except 000000, or one of the backup codes. */
 import * as F from "@contentbee/shared/fixtures";
 import {
-  ADMIN_TEXT, ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, missingPermissionText, outranksProblem, roleDeleteProblem, roleEditProblem,
+  ADMIN_TEXT, adminWorkspaceName, ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, missingPermissionText, outranksProblem, roleDeleteProblem, roleEditProblem,
   rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES, type AdminPermission,
 } from "@contentbee/shared/rules/admin-permissions";
 import { AI_COST_CURRENCY } from "@contentbee/shared/rules/ai";
@@ -67,7 +67,7 @@ function meView(): AdminMe {
     role: { id: role.id, name: role.name },
     permissions: perms,
     twoFactor: { enabled: a.twoFactor.enabled, verified: a.twoFactor.enabled && a.twoFactor.verified, needsPassword: user.methods.includes("password") },
-    viewAs: va && ws ? { workspaceId: ws.id, name: ws.name, until: new Date(va.until).toISOString() } : null,
+    viewAs: va && ws ? { workspaceId: ws.id, name: nameOf(ws), until: new Date(va.until).toISOString() } : null,
   };
 }
 
@@ -86,6 +86,9 @@ const workspaceOf = (id: string) => {
   return w;
 };
 const roleName = (id: string) => adminDb().roles.find((r) => r.id === id)?.name ?? id;
+const ownerOf = (w: MockAdminWorkspace) => (w.ownerId && adminDb().users.find((u) => u.id === w.ownerId)) || null;
+/** For the log and the "viewing as" bar (never empty). */
+const nameOf = (w: MockAdminWorkspace) => adminWorkspaceName({ name: w.name, owner: ownerOf(w) });
 
 function userRow(u: MockAdminUser): AdminUserRow {
   const a = adminDb();
@@ -114,7 +117,7 @@ function userDetail(u: MockAdminUser): AdminUserDetail {
 const planName = (id: string) => F.plans.find((p) => p.id === id)?.name ?? id;
 
 function workspaceRow(w: MockAdminWorkspace): AdminWorkspaceRow {
-  const owner = w.ownerId ? adminDb().users.find((u) => u.id === w.ownerId) : null;
+  const owner = ownerOf(w);
   return {
     id: w.id, name: w.name, owner: owner ? { name: owner.name, email: owner.email } : null, plan: { id: w.planId, name: planName(w.planId) }, subscription: w.subscription,
     status: w.status, suspendedAt: iso(w.suspendedAt), createdAt: iso(w.createdAt)!, region: { country: w.country, timezone: w.timezone }, postsThisPeriod: w.postsThisPeriod,
@@ -357,7 +360,7 @@ export const adminApi = {
       const w = workspaceOf(id);
       if (!w.suspendedAt) {
         w.suspendedAt = now();
-        audit("workspaces.suspend", "workspace.suspended", "workspace", w.id, w.name, why);
+        audit("workspaces.suspend", "workspace.suspended", "workspace", w.id, nameOf(w), why);
       }
       // the demo's own workspace shows it to its team (the banner, changes refused)
       if (w.id === DEMO_WORKSPACE) getDb().workspace.suspended = true;
@@ -370,7 +373,7 @@ export const adminApi = {
       const w = workspaceOf(id);
       if (w.suspendedAt) {
         w.suspendedAt = null;
-        audit("workspaces.suspend", "workspace.restored", "workspace", w.id, w.name, why);
+        audit("workspaces.suspend", "workspace.restored", "workspace", w.id, nameOf(w), why);
       }
       if (w.id === DEMO_WORKSPACE) delete getDb().workspace.suspended;
       return workspaceDetail(w);
@@ -382,8 +385,9 @@ export const adminApi = {
       const w = workspaceOf(id);
       const until = now() + VIEW_AS_MINUTES * 60_000;
       a.viewAs = { workspaceId: w.id, until };
-      audit("workspaces.view_as", "workspace.viewed_as", "workspace", w.id, w.name, why, { minutes: VIEW_AS_MINUTES });
-      return { workspaceId: w.id, name: w.name, until: new Date(until).toISOString() };
+      const name = nameOf(w);
+      audit("workspaces.view_as", "workspace.viewed_as", "workspace", w.id, name, why, { minutes: VIEW_AS_MINUTES });
+      return { workspaceId: w.id, name, until: new Date(until).toISOString() };
     }),
   endViewAs: () =>
     adminWrite(() => {

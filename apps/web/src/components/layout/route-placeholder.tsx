@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useWorkspace } from "@/lib/api/hooks";
 import { formatMoney, formatNumber, formatWhen, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { useClock } from "@/lib/api/hooks";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -153,7 +154,7 @@ const PREVIEWS: Record<string, Preview> = {
   clients: {
     title: "Client workspaces",
     empty: { title: "No clients yet", body: "Add a workspace for each business you manage." },
-    rows: () => q(["clients"], api.clients.list, (cs) => cs.map((c) => ({ key: c.id, lead: <Swatch color={c.color} />, title: c.name, meta: `${c.waiting} waiting · ${c.failed} failed` }))),
+    rows: () => q(["clients"], api.clients.list, (cs) => cs.map((c) => ({ key: c.id, lead: <Swatch color={c.color} />, title: workspaceLabel(c.name), meta: `${c.waiting} waiting · ${c.failed} failed` }))),
   },
 };
 
@@ -169,7 +170,7 @@ export function RoutePlaceholder({ preview, title }: { preview: PreviewKey; titl
 
   return (
     <>
-      <PageHeader title={title ?? nav?.label ?? "ContentBee"} sub={ws.data && preview === "home" ? `Welcome back to ${ws.data.name}.` : undefined} />
+      <PageHeader title={title ?? nav?.label ?? "ContentBee"} sub={ws.data && preview === "home" ? `Welcome back to ${workspaceLabel(ws.data.name, { fallback: "your workspace" })}.` : undefined} />
       <Alert tone="brand" icon={<Hammer />} className="mb-6">
         This page is a placeholder. The full page is built in roadmap chunk <b>{nav?.chunk ?? "later"}</b>. The data below comes from the mock API, so the scenario panel&apos;s
         loading, empty and error states already work here.

@@ -9,6 +9,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GuardedButton, GuardedFields } from "@/components/billing/write-guard";
 import { PlatformStack } from "@/components/platform/platform-icon";
 import { StatusBadge } from "@/components/post/status-badge";
 import { Button } from "@/components/ui/button";
@@ -180,7 +181,7 @@ function ProductForm({
         <SheetTitle>{d.name || (read.isPending ? w.item.readingTitle : w.item.new)}</SheetTitle>
         <SheetDescription className="sr-only">{product ? `Change the details of ${product.name}` : `Add a ${w.one} to your business brain`}</SheetDescription>
       </SheetHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5"><GuardedFields>
         {!product && !read.isPending && d.shape && <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>{filledNote(aiFilled, w.item.ai)}</Alert>}
         {!product && !read.isPending && !d.shape && readCapped && <Alert tone="warn" icon={<Sparkles />}><b>{w.item.ai.capped}</b> {readCapped} {w.item.ai.yourself}</Alert>}
         {!product && realPhotos && !read.isPending && !d.shape && (
@@ -390,15 +391,15 @@ function ProductForm({
             </ul>
           </div>
         )}
-      </div>
+      </GuardedFields></div>
       <SheetFooter className="flex-row items-center gap-2 border-t border-line px-5 py-3.5">
         {product && (
-          <Button variant="danger-ghost" className="mr-auto" onClick={() => onDelete(product)} loading={deleting}>
+          <GuardedButton variant="danger-ghost" className="mr-auto" onClick={() => onDelete(product)} loading={deleting}>
             <Trash2 aria-hidden />Delete
-          </Button>
+          </GuardedButton>
         )}
         <Button variant="ghost" className={cn(!product && "ml-auto")} onClick={cancel}>Cancel</Button>
-        <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : w.item.add}</Button>
+        <GuardedButton onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : w.item.add}</GuardedButton>
       </SheetFooter>
     </>
   );

@@ -126,7 +126,7 @@ export function HashtagInput({ tags, onChange, advised, platform, disabled }: { 
         {tags.map((t, i) => (
           <span key={t} className="inline-flex h-7 items-center gap-1 rounded-full bg-sunken pr-1 pl-2.5 text-[13px] font-medium">
             {t}
-            <button type="button" disabled={disabled} className="grid size-5 place-items-center rounded-full hover:bg-line" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((_, j) => j !== i))}><X className="size-3" aria-hidden /></button>
+            <button type="button" disabled={disabled} className="grid size-5 place-items-center rounded-full enabled:hover:bg-line disabled:cursor-not-allowed disabled:opacity-45" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((_, j) => j !== i))}><X className="size-3" aria-hidden /></button>
           </span>
         ))}
         <input
