@@ -51,7 +51,7 @@ test.describe("marketing site", () => {
     await expect(pricing.getByTestId("plan-growth")).toContainText("/ month");
     await pricing.getByRole("radio", { name: "Yearly" }).click();
     await expect(pricing.getByTestId("plan-growth")).toContainText("/ year");
-    await pricing.getByRole("link", { name: "Start free trial on Growth" }).click();
+    await pricing.getByRole("link", { name: "Start 14-day free trial on Growth" }).click();
     await expect(page).toHaveURL(/\/signup\?plan=growth$/);
     await expect(page.getByText("Start your 14-day free trial on Growth.")).toBeVisible();
   });

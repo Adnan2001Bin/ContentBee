@@ -59,7 +59,7 @@ export function testCard(): string {
 /** (B11a) After sign-up: the plan page → the fake provider's test checkout → onboarding, with the 14-day trial. */
 export async function startTrial(page: Page, plan = "Growth", card = testCard()) {
   await expect(page).toHaveURL(/\/start/, { timeout: 30_000 });
-  await page.getByRole("button", { name: `Start free trial on ${plan}` }).click();
+  await page.getByRole("button", { name: `Start 14-day free trial on ${plan}` }).click();
   await expect(page).toHaveURL(/\/checkout\/fake\?session=/, { timeout: 30_000 });
   await page.getByLabel("Card number").fill(card);
   await page.getByRole("button", { name: /Start free trial/ }).click();

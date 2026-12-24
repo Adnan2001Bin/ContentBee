@@ -25,7 +25,7 @@ test("the full journey from sign-up to results", async ({ page, isMobile }) => {
   await page.getByRole("button", { name: "Create account" }).click();
   // (B11a) pick a plan and add a test card: the 14-day free trial starts, then onboarding
   await expect(page).toHaveURL(/\/start/);
-  await page.getByRole("button", { name: "Start free trial on Growth" }).click();
+  await page.getByRole("button", { name: "Start 14-day free trial on Growth" }).click();
   await page.getByLabel("Card number").fill("4242 4242 4242 4242");
   await page.getByRole("button", { name: /Start free trial/ }).click();
   await expect(page).toHaveURL(/\/onboarding/);

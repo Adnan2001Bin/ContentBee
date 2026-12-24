@@ -15,7 +15,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Plan } from "@contentbee/shared/types";
 import { FaqList } from "./landing-sections";
-import { planMoney, usePlans, type Period, type PlanPricing } from "./plans";
+import { planMoney, TRIAL_CTA, TrialBanner, TrialNotes, usePlans, type Period, type PlanPricing } from "./plans";
 import { SIGNUP_HREF, SectionHead } from "./site-shell";
 
 const BILLING_FAQ = [
@@ -76,11 +76,13 @@ export function PricingPage() {
           >
             {(d) => (
               <>
-                <div className="mx-auto mt-8 grid max-w-[560px] items-stretch gap-4 text-left md:mt-12 xl:max-w-none xl:grid-cols-3">
+                <TrialBanner className="mx-auto mt-8 max-w-[560px] md:mt-12 xl:max-w-[880px]" />
+                <div className="mx-auto mt-6 grid max-w-[560px] items-stretch gap-4 text-left md:mt-12 xl:max-w-none xl:grid-cols-3">
                   {d.plans.map((p, i) => (
                     <PricingCard key={p.id} plan={p} billing={d.billing} period={period} delay={i * 40} />
                   ))}
                 </div>
+                <TrialNotes className="mt-8" />
                 <p className="mt-6 text-center text-sm text-muted-foreground">
                   Prices in {d.billing.currency} · Tax where it applies · Cancel any time. {d.billing.localNote}
                 </p>
@@ -190,7 +192,7 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Pl
         </div>
       </div>
       <Button asChild size="lg" variant={plan.popular ? "primary" : "ink"} className="relative">
-        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`}>Start free trial on {plan.name}</Link>
+        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`${TRIAL_CTA} on ${plan.name}`}>{TRIAL_CTA}</Link>
       </Button>
       <dl className="relative grid grid-cols-3 gap-2">
         {[

@@ -27,7 +27,7 @@ test("sign-up → plan page → test checkout (declined, then a test card) → t
   await page.goto("/onboarding");
   await expect(page).toHaveURL(/\/start/, { timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Start free trial on Growth" }).click();
+  await page.getByRole("button", { name: "Start 14-day free trial on Growth" }).click();
   await expect(page).toHaveURL(/\/checkout\/fake\?session=/);
   await expect(page.getByText("Test checkout.")).toBeVisible();
   await page.getByLabel("Card number").fill("4000 0000 0000 0002");

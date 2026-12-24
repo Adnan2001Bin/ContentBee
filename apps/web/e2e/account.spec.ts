@@ -173,7 +173,7 @@ test.describe("billing", () => {
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(/\/start/);
     await expect(page.getByRole("heading", { level: 1, name: "Start your 14-day free trial" })).toBeVisible();
-    await page.getByRole("button", { name: "Start free trial on Growth" }).click();
+    await page.getByRole("button", { name: "Start 14-day free trial on Growth" }).click();
     await expect(page).toHaveURL(/\/checkout\/fake\?session=/);
     await page.getByLabel("Card number").fill("4000 0000 0000 0002");
     await page.getByRole("button", { name: /Start free trial/ }).click();
