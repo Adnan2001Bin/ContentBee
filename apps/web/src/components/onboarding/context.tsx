@@ -2,11 +2,11 @@
 /* Onboarding state: one draft of everything the owner tells us, shared by the steps and the live preview. */
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Starter } from "@/lib/api";
-import { assignRoles } from "@contentbee/shared/rules/brand-colors";
+import { assignRoles, primaryOf } from "@contentbee/shared/rules/brand-colors";
 import { colorName, describe, materialGuess, productType } from "@contentbee/shared/rules/product-ai";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
-import type { DraftLogo, DraftProduct, Member, OnboardingData, OnboardingDraft, Workspace } from "@contentbee/shared/types";
+import type { DraftProduct, Member, OnboardingData, OnboardingDraft, Workspace } from "@contentbee/shared/types";
 
 export type ObData = Omit<OnboardingData, "starters"> & { starters: Starter[]; draft: OnboardingDraft | null };
 
@@ -68,7 +68,7 @@ export function newDraft(data: ObData, ws: Workspace): OnboardingDraft {
     ...defaultPicks(k, data),
     palette: [],
     suggested: [],
-    logoAuto: true,
+    logoAuto: ws.logoOnPosts !== "never", // not asked here: finishing keeps the workspace's own setting
     tone: "",
     products: [],
     accounts: {},
@@ -77,18 +77,20 @@ export function newDraft(data: ObData, ws: Workspace): OnboardingDraft {
   };
 }
 
-/** What earlier steps would have filled when someone opens a later step directly (a link with ?step=). */
-export function fillUpTo(d: OnboardingDraft, step: number, k: Starter): OnboardingDraft {
+/** What earlier steps would have filled when someone opens a later step directly (a link with ?step=).
+ *  Setup doesn't ask for colours (owner 2026-12-24), so it only gives a workspace without any its business type's (the
+ *  initials tile needs one). Colours it already has, such as the one an agency picked for a client, are never replaced. */
+export function fillUpTo(d: OnboardingDraft, step: number, k: Starter, ws: Pick<Workspace, "brand">): OnboardingDraft {
   const out = { ...d };
-  if (step >= 2 && !out.palette.length) Object.assign(out, { palette: assignRoles(k.colors), tone: out.tone || "Friendly" });
-  if (step >= 2 && out.logo === undefined) out.logo = demoLogo(out.name);
+  if (step >= 2 && !out.tone) out.tone = "Friendly";
+  if (step >= 2 && !out.palette.length && !ws.brand.colors.length) out.palette = assignRoles(k.colors);
   if (step >= 4 && !out.products.length) out.products = productsFrom(k, true);
   return out;
 }
 
-/** The example logo of the demo business: drawn from the initials in the primary colour. */
-export function demoLogo(name: string): DraftLogo {
-  return { name: `${name.toLowerCase().replace(/[^a-z0-9]+/g, "") || "shop"}-logo.png`, type: "PNG", width: 512, height: 512, bytes: 48 * 1024, src: null, transparent: false };
+/** The colour of the initials tile, as finishing setup leaves it. */
+export function tileColor(d: OnboardingDraft, k: Starter, ws: Pick<Workspace, "brand" | "color">): string {
+  return primaryOf(d.palette)?.hex ?? ((ws.brand.colors.length && ws.color) || k.colors[0]);
 }
 
 /** Drafts saved before brand colours had roles. */

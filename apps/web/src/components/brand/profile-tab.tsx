@@ -42,8 +42,8 @@ export function ProfileTab({ ws, types, save }: { ws: Workspace; types: { id: st
   const typeList = types.some((t) => t.id === f.category) ? types : [{ id: f.category, label: f.category }, ...types];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-12">
-      <TileCard title="About the business" className="lg:col-span-7" action={complete ? <Badge tone="ok" dot>Complete</Badge> : <Badge tone="warn" dot>Missing info</Badge>}>
+    <div className="grid gap-4 @4xl:grid-cols-12">
+      <TileCard title="About the business" className="@4xl:col-span-7" action={complete ? <Badge tone="ok" dot>Complete</Badge> : <Badge tone="warn" dot>Missing info</Badge>}>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Business name" htmlFor={`${id}-name`} error={nameError}>
             <Input id={`${id}-name`} value={f.name} aria-invalid={!!nameError || undefined} onChange={(e) => change("name", e.target.value)} />
@@ -62,7 +62,7 @@ export function ProfileTab({ ws, types, save }: { ws: Workspace; types: { id: st
         </div>
       </TileCard>
 
-      <TileCard title="Where to find you" className="lg:col-span-5">
+      <TileCard title="Where to find you" className="@4xl:col-span-5">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="City" htmlFor={`${id}-city`}>
             <Input id={`${id}-city`} value={f.city} onChange={(e) => change("city", e.target.value)} autoComplete="address-level2" />

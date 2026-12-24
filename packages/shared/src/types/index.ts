@@ -583,13 +583,14 @@ export type OnboardingDraft = {
   who: string;
   ages: string[];
   buyers: string[];
-  /** Brand colours with their roles (one primary). */
+  /** Brand colours with their roles (one primary). Not asked in setup (owner 2026-12-24): a workspace without colours gets
+   *  its business type's; empty = the workspace keeps the colours it has. */
   palette: BrandColor[];
   /** Colours found in the logo that the owner hasn't accepted or rejected yet. */
   suggested: string[];
-  /** undefined = not set yet (the demo logo is filled in), null = removed. */
+  /** Only in drafts saved while setup still asked for a logo; finishing still saves it to the brand kit. */
   logo?: DraftLogo | null;
-  /** Put the logo on generated images and videos. */
+  /** Put the logo on generated images and videos (setup keeps the workspace's own setting). */
   logoAuto: boolean;
   tone: string;
   products: DraftProduct[];
@@ -602,7 +603,7 @@ export type OnboardingDraft = {
   /** (A1) A short description the owner kept from the website reading. */
   about?: string;
 };
-/** An uploaded logo. src is the stored file's address (the demo: a data URL); null means the demo logo (drawn from the initials).
+/** An uploaded logo. src is the stored file's address (the demo: a data URL); null means no file (the initials are used).
  *  mediaId / darkMediaId: the uploaded files (real API), saved to the brand kit when onboarding finishes. */
 export type DraftLogo = { name: string; type: string; width: number; height: number; bytes: number; src: string | null; transparent: boolean; darkSrc?: string | null; mediaId?: string; darkMediaId?: string };
 /** One photo of a product or a post. id is the media id (the demo: a local id); src the file's address (the demo: a small

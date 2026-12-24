@@ -58,8 +58,11 @@ describe("onboarding text", () => {
 
 describe("setup checklist", () => {
   it("ticks the steps the workspace already has", () => {
-    const ws = { name: "A", about: "x", brand: { colors: ["#000"], tone: "Friendly" }, modes: { facebook: "approval" } } as never;
-    const steps = setupSteps(ws, [], [], false);
+    const ws = (tone: string) => ({ name: "A", about: "x", brand: { colors: [], tone }, modes: { facebook: "approval" } }) as never;
+    const steps = setupSteps(ws("Friendly"), [], [], false);
     expect(steps.map((s) => s.done)).toEqual([true, true, false, false, false, false, false]);
+    // step 2 is the tone alone: brand colours aren't asked in setup
+    expect(steps[1].label).toBe("Pick your tone of voice");
+    expect(setupSteps(ws(""), [], [], false)[1].done).toBe(false);
   });
 });

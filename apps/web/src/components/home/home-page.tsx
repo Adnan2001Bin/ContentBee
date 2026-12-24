@@ -28,6 +28,7 @@ import { greeting, pauseOptions, pauseUntil, regionFmt, weekDates, type PauseKin
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL } from "@contentbee/shared/platforms/types";
 import type { ContentItem, Kpi, Product, Workspace } from "@contentbee/shared/types";
+import { BrainNudge } from "./brain-nudge";
 import { SetupChecklist } from "./setup-checklist";
 
 export function HomePage() {
@@ -69,6 +70,7 @@ export function HomePage() {
           <Button asChild size="sm"><Link href={`/onboarding?step=${ob.data.draft.step}`}>Continue setup<ArrowRight aria-hidden /></Link></Button>
         </div>
       )}
+      {!loading && !failed && !empty && <BrainNudge />}
       {failed ? (
         <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center" role="alert">
           <span className="grid size-12 place-items-center rounded-[14px] bg-sunken text-muted-foreground"><CloudOff aria-hidden /></span>

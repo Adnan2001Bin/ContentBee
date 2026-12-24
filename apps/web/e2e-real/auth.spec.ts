@@ -32,7 +32,7 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
   await page.getByLabel("Business name").fill("Park Plants");
   await next(page).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
   await main(page).getByRole("button", { name: "Use example photos" }).click();

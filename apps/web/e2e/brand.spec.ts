@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-/* F6 (testing.md): product CRUD; brand kit validation. Plus autosave, filters and axe. */
+/* F6 (testing.md): product CRUD; brand kit validation. Plus autosave, filters, the summary card and axe. */
 
 async function seriousAxe(page: Page) {
   // fade-in animations lower contrast while they run; check once every animation has finished
@@ -28,6 +28,58 @@ test.describe("business brain", () => {
     await tab(page, "Brand kit").click();
     await tab(page, "Profile").click();
     await expect(page.getByLabel("City")).toHaveValue("Round Rock");
+  });
+
+  test("what the AI knows about you: every part, with a link to change it", async ({ page, isMobile }) => {
+    await page.goto("/app/brand");
+    const card = page.getByRole("region", { name: "What the AI knows about you" });
+    await expect(card.getByText("Brain 100% ready").filter({ visible: true })).toHaveCount(1);
+    if (isMobile) {
+      // one line above the tabs until it is opened
+      await expect(card.getByText("Friendly")).toBeHidden();
+      await card.getByRole("button", { name: "Show" }).click();
+    }
+    await expect(card.getByText("Friendly")).toBeVisible();
+    await expect(card.getByText("Telegram linked · Nadia and 1 more")).toBeVisible();
+    await expect(card.getByText(/Waiting for step|Not added yet/)).toHaveCount(0);
+    await expect(card.getByRole("link", { name: "Edit accounts" })).toHaveAttribute("href", "/app/accounts");
+
+    // the page's own tabs open in place, in sight
+    await card.getByRole("link", { name: "Edit products" }).click();
+    await expect(tab(page, "Products")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(page, "Products")).toBeInViewport();
+    await expect(page).toHaveURL(/\?tab=products$/);
+    await card.getByRole("link", { name: "Edit tone and voice" }).click();
+    await expect(page.getByRole("radiogroup", { name: "Tone of voice" })).toBeVisible();
+
+    // the card follows what is saved
+    await page.getByRole("radio", { name: /Playful/ }).click();
+    await expect(card.getByText("Playful")).toBeVisible();
+
+    await card.getByRole("link", { name: "Edit approvals" }).click();
+    await expect(page).toHaveURL(/\/app\/settings\?tab=telegram$/);
+
+    // nobody linked: back on the page (no reload), the row offers to add it
+    const unlink = page.getByRole("button", { name: "Unlink", exact: true });
+    await expect(unlink).toHaveCount(2);
+    await unlink.first().click();
+    await expect(unlink).toHaveCount(1);
+    await unlink.first().click();
+    await expect(unlink).toHaveCount(0);
+    await page.goBack();
+    await expect(card.getByText("Brain 80% ready").filter({ visible: true })).toHaveCount(1);
+    if (isMobile) await card.getByRole("button", { name: "Show" }).click();
+    await expect(card.getByText("Not added yet")).toBeVisible();
+    await expect(card.getByRole("link", { name: "Add Telegram" })).toHaveAttribute("href", "/app/settings?tab=telegram");
+  });
+
+  test("brand kit: no logo or colours while the image engine is off", async ({ page }) => {
+    await page.goto("/app/brand?tab=kit");
+    await expect(page.getByRole("radiogroup", { name: "Tone of voice" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Caption languages" })).toBeVisible();
+    const panel = page.getByRole("tabpanel");
+    await expect(panel.locator('input[type="file"], input[type="color"]')).toHaveCount(0);
+    await expect(panel.getByText(/logo|colou?r/i)).toHaveCount(0);
   });
 
   test("brand kit: tone sample, words and hashtags are checked", async ({ page }) => {

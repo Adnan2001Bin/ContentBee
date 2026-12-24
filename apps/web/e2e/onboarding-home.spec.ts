@@ -33,6 +33,20 @@ async function seriousAxe(page: Page) {
 const main = (page: Page) => page.getByRole("main");
 const next = (page: Page) => main(page).getByRole("button", { name: /^(Continue|Make my first plan)/ });
 
+/** Makes something missing: nobody's Telegram is linked any more, and page loads keep it (scenario panel). */
+async function unlinkTelegram(page: Page) {
+  await page.goto("/app/settings?tab=telegram");
+  const unlink = page.getByRole("button", { name: "Unlink", exact: true });
+  await expect(unlink).toHaveCount(2);
+  await page.getByRole("button", { name: "Open the scenario panel" }).click();
+  await page.getByRole("switch", { name: "Keep changes after reload" }).click();
+  await page.keyboard.press("Escape");
+  await unlink.first().click();
+  await expect(unlink).toHaveCount(1);
+  await unlink.first().click();
+  await expect(unlink).toHaveCount(0);
+}
+
 test.describe("onboarding", () => {
   test("the whole setup leads to a ready workspace and the home page", async ({ page, isMobile }) => {
     test.setTimeout(60_000);
@@ -49,8 +63,8 @@ test.describe("onboarding", () => {
     await page.getByRole("button", { name: "Easy returns" }).click();
     await next(page).click();
 
-    // 2 · Brand
-    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    // 2 · Voice
+    await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
     await page.getByRole("radio", { name: /Playful/ }).click();
     await expect(page.getByRole("radio", { name: /Playful/ })).toHaveAttribute("aria-checked", "true");
     await next(page).click();
@@ -113,12 +127,12 @@ test.describe("onboarding", () => {
 
   test("save and finish later keeps the answers and home offers to continue", async ({ page }) => {
     await page.goto("/onboarding?step=2");
-    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
     await page.getByRole("button", { name: "Save and finish later" }).click();
     await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 }); // the mock save waits up to 1.2 s, then /app may compile
     await expect(page.getByText("You stopped at step 2 of 7.")).toBeVisible();
     await page.getByRole("link", { name: "Continue setup" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
   });
 
   test("Bangla captions, product tags and a new category", async ({ page }) => {
@@ -132,7 +146,7 @@ test.describe("onboarding", () => {
     await expect(langs.getByRole("button", { name: /বাংলা/ })).toHaveAttribute("aria-pressed", "true");
     await next(page).click();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
     // no products yet: the Bangla tone example names no product of the example business, only a neutral one
     await expect(main(page).locator('[lang="bn"]').first()).toContainText("আমাদের নতুন পণ্য");
     await expect(main(page).locator('[lang="bn"]').first()).not.toContainText("টিউনিক");
@@ -159,50 +173,33 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("option", { name: "Accessories" })).toBeVisible();
   });
 
-  test("brand editor: logo upload, colour roles and live preview survive a refresh", async ({ page }) => {
+  test("step 2 asks for the tone of voice only, and keeps it after a refresh", async ({ page, isMobile }) => {
     await page.goto("/onboarding?step=2");
-    await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
-    const palette = main(page).getByRole("list", { name: "Your colour palette" });
-    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
+    await expect(main(page).getByText("ContentBee writes every caption in this voice. You can change it later in Business brain.")).toBeVisible();
+    if (!isMobile) await expect(page.getByRole("button", { name: "Step 2: Voice" })).toHaveAttribute("aria-current", "step");
+    // no logo and no brand colours (owner 2026-12-24)
+    await expect(main(page).locator('input[type="file"], input[type="color"]')).toHaveCount(0);
+    await expect(main(page).getByRole("switch")).toHaveCount(0);
+    await expect(main(page).getByText(/logo|colou?r/i)).toHaveCount(0);
 
-    // a duplicate is refused, a new colour can become the one primary
-    await palette.getByRole("button", { name: /^Edit Background colour/ }).click();
-    const editor = page.getByRole("dialog", { name: "Edit brand colour" });
-    const hex = editor.getByRole("textbox", { name: "HEX value" });
-    const primaryHex = (await palette.getByRole("button", { name: /^Edit Primary colour/ }).getAttribute("aria-label"))!.slice(-7);
-    await hex.fill(primaryHex);
-    await editor.getByRole("button", { name: "Save colour" }).click();
-    await expect(editor.getByRole("alert")).toHaveText("That colour is already in your palette.");
-    await hex.fill("#0E7C6B");
-    await editor.getByRole("combobox").selectOption("primary");
-    await editor.getByRole("button", { name: "Save colour" }).click();
-    await expect(editor).toBeHidden();
-    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveAccessibleName("Edit Primary colour, #0E7C6B");
-    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveCount(1);
-    await expect(main(page).getByRole("figure", { name: "Example post in your brand colours" }).getByText("Learn more")).toHaveCSS("background-color", "rgb(14, 124, 107)");
-
-    // upload a logo: its colours come back as suggestions
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="60" height="60" fill="#F25C05"/><rect x="60" width="60" height="60" fill="#1D3557"/></svg>';
-    await page.locator('input[aria-label="Logo file"]').setInputFiles({ name: "sunrise.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
-    await expect(main(page).getByText("sunrise.svg")).toBeVisible();
-    await expect(main(page).getByText("Suggested from your logo")).toBeVisible();
-    await main(page).getByRole("button", { name: "Add #F25C05" }).click();
-    await expect(palette.getByRole("button", { name: /#F25C05$/ })).toBeVisible();
-    await main(page).getByRole("button", { name: "Dismiss #1D3557" }).click();
-    await expect(main(page).getByText("Suggested from your logo")).toBeHidden();
-
-    // logo toggle, then a refresh keeps everything
-    await main(page).getByRole("switch").click();
-    await expect(main(page).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    // the sample caption follows the tone
+    const sample = main(page).locator("[aria-live] [lang]").first();
+    const friendly = await sample.textContent();
+    await page.getByRole("radio", { name: /Playful/ }).click();
+    await expect(sample).not.toHaveText(friendly!);
+    const playful = await sample.textContent();
     await page.waitForTimeout(600); // autosave
     await page.reload();
-    await expect(main(page).getByText("sunrise.svg")).toBeVisible();
-    await expect(palette.getByRole("button", { name: /^Edit Primary colour/ })).toHaveAccessibleName("Edit Primary colour, #0E7C6B");
-    await expect(main(page).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByRole("radio", { name: /Playful/ })).toHaveAttribute("aria-checked", "true");
+    await expect(sample).toHaveText(playful!);
 
-    // remove the logo: the upload area comes back
-    await main(page).getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(main(page).getByText("Drop your logo here or")).toBeVisible();
+    // so does the live preview (a sheet on small screens)
+    if (isMobile) await page.getByRole("button", { name: /Business brain preview/ }).click();
+    const brain = page.getByRole("region", { name: /Your business brain/ });
+    await expect(brain.getByText("Tone and voice")).toBeVisible();
+    await expect(brain.getByText("Playful")).toBeVisible();
+    await expect(brain.getByText(/logo|colou?r/i)).toHaveCount(0);
   });
 
   test("products: upload, one product from several photos, region currency, duplicate, delete, refresh", async ({ page }) => {
@@ -277,6 +274,10 @@ test.describe("onboarding", () => {
     await page.goto("/onboarding");
     await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
     expect(await seriousAxe(page)).toEqual([]);
+    await page.goto("/onboarding?step=2");
+    await expect(main(page).locator("[aria-live] [lang]").first()).toBeVisible();
+    await page.waitForTimeout(400); // the sample caption fades in
+    expect(await seriousAxe(page)).toEqual([]);
     await page.goto("/onboarding?step=3");
     await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();
     expect(await seriousAxe(page)).toEqual([]);
@@ -331,6 +332,46 @@ test.describe("home", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByText("No posts yet")).toBeVisible();
     await expect(page.getByText(/of 7 done/)).toBeVisible();
+  });
+
+  test("the business brain card shows only while something is missing", async ({ page }) => {
+    const card = page.getByRole("region", { name: /^Your business brain is/ });
+    await page.goto("/app");
+    await expect(page.getByText("Summer Collection is live")).toBeVisible();
+    await expect(card).toHaveCount(0); // the demo workspace has everything
+
+    await unlinkTelegram(page);
+    await page.goto("/app");
+    await expect(card.getByRole("heading", { level: 2, name: "Your business brain is 80% ready" })).toBeVisible();
+    await expect(card.getByRole("link")).toHaveCount(1);
+    await page.waitForTimeout(400); // let entry animations finish
+    expect(await seriousAxe(page)).toEqual([]);
+
+    // the link leads to where it is added; once it is, the card is gone
+    await card.getByRole("link", { name: "Add Telegram" }).click();
+    await expect(page).toHaveURL(/\/app\/settings\?tab=telegram$/);
+    await page.getByRole("button", { name: "Simulate linking" }).first().click();
+    await expect(page.getByRole("button", { name: "Unlink", exact: true })).toHaveCount(1);
+    await page.goto("/app");
+    await expect(page.getByText("Summer Collection is live")).toBeVisible();
+    await expect(card).toHaveCount(0);
+  });
+
+  test("the business brain card can be hidden for a week", async ({ page }) => {
+    const card = page.getByRole("region", { name: /^Your business brain is/ });
+    await unlinkTelegram(page);
+    await page.goto("/app");
+    await card.getByRole("button", { name: "Hide for 7 days" }).click();
+    await expect(card).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("Summer Collection is live")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    // eight days later it asks again
+    await page.evaluate((week) => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("cb:brain-hidden:")) localStorage.setItem(k, String(Number(localStorage.getItem(k)) - week));
+    }, 8 * 86_400_000);
+    await page.reload();
+    await expect(card).toBeVisible();
   });
 
   test("home passes axe", async ({ page }) => {

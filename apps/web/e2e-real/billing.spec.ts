@@ -88,6 +88,17 @@ test("sign-up → plan page → test checkout (declined, then a test card) → t
   await page.getByRole("button", { name: "Generate next week" }).click();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /This workspace is read-only/ })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // (owner 2026-12-24) setup says it above the step and sends no draft: the refused autosave used to be an unhandled error
+  const errors: string[] = [];
+  const drafts: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => { if (r.url().endsWith("/v1/onboarding/draft")) drafts.push(r.method()); });
+  await page.goto("/onboarding?step=2");
+  await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#main").getByText(/This workspace is read-only/)).toBeVisible();
+  await page.getByRole("radio", { name: /^Playful/ }).click();
+  await page.waitForTimeout(1_500); // well past the autosave's delay
+  expect({ errors, drafts }).toEqual({ errors: [], drafts: [] });
   await page.goto("/app/billing");
   await expect(page.getByText(/Your plan has ended\. This workspace is read-only/)).toBeVisible({ timeout: 15_000 });
 

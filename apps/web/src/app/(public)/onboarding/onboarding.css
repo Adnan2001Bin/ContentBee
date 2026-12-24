@@ -16,7 +16,6 @@
 .ob-link { position: relative; width: 22px; height: 2px; border-radius: 2px; background: var(--line-strong); overflow: hidden; flex-shrink: 0; }
 .ob-link::after { content: ""; position: absolute; inset: 0; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform var(--d-slow) var(--ease-enter); }
 .ob-link[data-done="true"]::after { transform: none; }
-.shop-band { position: absolute; inset: 0 0 auto 0; height: 64px; transition: background var(--d-slow); }
 @media (prefers-reduced-motion: reduce) {
   .ob-pane, .ob-fill, .ob-col, .ob-pop { animation: none; }
   .live-dot::after { animation: none; }

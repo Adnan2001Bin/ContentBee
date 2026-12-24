@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { newDraft, productsFrom, type ObData } from "@/components/onboarding/context";
+import { fillUpTo, newDraft, productsFrom, tileColor, type ObData } from "@/components/onboarding/context";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { mockApi as api } from "../api";
 import { regionOptions } from "@contentbee/shared/fixtures";
@@ -125,6 +125,32 @@ describe("onboarding API", () => {
     expect(getDb().members.find((m) => m.role === "owner")!.telegramLinked).toBe(true);
     expect(getDb().products.some((p) => p.name === products[0].name)).toBe(true);
     expect((await api.onboarding.get()).draft).toBeNull();
+  });
+
+  it("setup asks for no logo or colours: finishing leaves the ones a workspace has alone", async () => {
+    const data = (await api.onboarding.get()) as ObData;
+    for (const logoOnPosts of ["never", "corner", "big"] as const) {
+      const ws = getDb().workspace;
+      Object.assign(ws, { logoOnPosts, color: "#0F9B8E", brand: { ...ws.brand, colors: ["#0F9B8E", "#FFFFFF"] } });
+      const d = fillUpTo(newDraft(data, ws), 7, data.starters[0], ws);
+      expect(tileColor(d, data.starters[0], ws)).toBe("#0F9B8E"); // the preview shows what finishing keeps
+      await api.onboarding.finish(d);
+      expect(await api.workspace.get()).toMatchObject({ logoOnPosts, color: "#0F9B8E", brand: { colors: ["#0F9B8E", "#FFFFFF"], tone: "Friendly" } });
+    }
+  });
+
+  it("a workspace without colours gets its business type's when setup finishes", async () => {
+    const data = (await api.onboarding.get()) as ObData;
+    const k = data.starters[1];
+    const ws = getDb().workspace;
+    Object.assign(ws, { color: "", brand: { ...ws.brand, colors: [], tone: "" } }); // as a new sign-up
+    const d = fillUpTo({ ...newDraft(data, ws), starterId: k.id }, 7, k, ws);
+    expect(d.tone).toBe("Friendly");
+    await api.onboarding.finish(d);
+    const after = await api.workspace.get();
+    expect(after.brand.colors.length).toBeGreaterThan(0);
+    expect(after.color).toBe(after.brand.colors[0]);
+    expect(tileColor(d, k, ws)).toBe(after.color);
   });
 
   it("lists the workspace region first among the countries", async () => {

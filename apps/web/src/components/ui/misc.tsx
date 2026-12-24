@@ -23,7 +23,7 @@ export function Avatar({ name, initials, color, size = "md", className }: { name
   );
 }
 
-/** Workspace logo tile (initials on the workspace colour). */
+/** Workspace logo tile (initials on the workspace colour; a neutral tile until setup gives a new workspace its colour). */
 export function WorkspaceLogo({ initials, color, size = "md", className }: { initials: string; color: string; size?: "xs" | "sm" | "md"; className?: string }) {
   return (
     <span
@@ -35,7 +35,7 @@ export function WorkspaceLogo({ initials, color, size = "md", className }: { ini
         size === "md" && "size-8 rounded-[9px] text-[13px]",
         className
       )}
-      style={{ background: `color-mix(in oklab, ${color} 82%, black)` }}
+      style={{ background: `color-mix(in oklab, ${color || "var(--muted-foreground)"} 82%, black)` }}
     >
       {initials}
     </span>

@@ -3,7 +3,7 @@
 import type { OnboardingData } from "../types";
 
 export const onboarding: OnboardingData = {
-  steps: ["Business", "Brand", "Products", "Accounts", "Telegram", "Mode", "First plan"],
+  steps: ["Business", "Voice", "Products", "Accounts", "Telegram", "Mode", "First plan"],
   tones: [
     {
       key: "Friendly",

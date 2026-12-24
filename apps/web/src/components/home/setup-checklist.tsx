@@ -10,7 +10,7 @@ import type { Product, SocialAccount, Workspace } from "@contentbee/shared/types
 export function setupSteps(ws: Workspace | undefined, products: Product[], accounts: SocialAccount[], telegram: boolean) {
   return [
     { label: "Tell us about your business", done: !!ws?.name && !!ws.about },
-    { label: "Pick your brand colours and tone", done: !!ws?.brand.colors.length && !!ws.brand.tone },
+    { label: "Pick your tone of voice", done: !!ws?.brand.tone },
     { label: "Add 3 products", done: products.length >= 3 },
     { label: "Connect your social accounts", done: accounts.length > 0 },
     { label: "Link Telegram for approvals", done: telegram },

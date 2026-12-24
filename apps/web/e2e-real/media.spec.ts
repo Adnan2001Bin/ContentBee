@@ -81,7 +81,7 @@ test("product photos: upload to storage, reorder, keep after a reload; a fake ph
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
-test("onboarding: the batch upload goes to storage, and the photos and logo stay after finishing", async ({ page }) => {
+test("onboarding: the batch upload goes to storage, and the photos stay after finishing", async ({ page }) => {
   test.setTimeout(180_000);
   const password = "a long enough passphrase";
   await page.goto("/signup");
@@ -94,11 +94,8 @@ test("onboarding: the batch upload goes to storage, and the photos and logo stay
   await page.getByLabel("Business name").fill("Berg Knitwear");
   await main(page).getByRole("button", { name: /^Continue/ }).click();
 
-  // step 2: the logo uploads as media (an SVG is turned into a PNG on the server)
-  await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="60" height="60" fill="#F25C05"/><rect x="60" width="60" height="60" fill="#1D3557"/></svg>';
-  await page.locator('input[aria-label="Logo file"]').setInputFiles({ name: "berg.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
-  await expect(main(page).getByText("berg.svg")).toBeVisible({ timeout: 15_000 });
+  // step 2: the tone of voice (no logo is asked: a draft's logo is covered by apps/api media.int.test.ts)
+  await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
   await main(page).getByRole("button", { name: /^Continue/ }).click();
 
   // step 3: two photos of one product and a file that isn't a photo
@@ -125,16 +122,17 @@ test("onboarding: the batch upload goes to storage, and the photos and logo stay
     .poll(async () => (await (await page.request.get("/v1/onboarding", { headers: { "x-workspace": ws } })).json()).draft?.products?.[0]?.images?.length ?? 0, { timeout: 15_000 })
     .toBe(2);
   const draft = (await (await page.request.get("/v1/onboarding", { headers: { "x-workspace": ws } })).json()).draft;
-  expect(draft.logo.mediaId).toMatch(/^[0-9a-f-]{36}$/);
   expect(JSON.stringify(draft)).not.toContain("data:image");
 
-  // finish (the onboarding API is real): photos and the logo are saved with the workspace
+  // finish (the onboarding API is real): the photos are saved with the workspace, and it has colours nobody was asked for
   const finish = await page.request.post("/v1/onboarding/finish", { headers: { "x-workspace": ws, "x-cb-csrf": "1", "content-type": "application/json", origin: new URL(page.url()).origin }, data: { ...draft, products: draft.products.map((p: { name: string }) => ({ ...p, name: p.name || "Knit jumper", price: 40 })) } });
   expect(finish.ok(), await finish.text()).toBe(true);
   const products = await (await page.request.get("/v1/products", { headers: { "x-workspace": ws } })).json();
   expect(products.find((p: { images: unknown[] }) => p.images.length === 2)).toBeTruthy();
   const workspace = await (await page.request.get("/v1/workspace", { headers: { "x-workspace": ws } })).json();
-  expect(workspace.brand.logo.id).toBe(draft.logo.mediaId);
+  expect(workspace.brand).toMatchObject({ tone: "Friendly" });
+  expect(workspace.brand.colors.length).toBeGreaterThan(0);
+  expect(workspace.color).toBe(workspace.brand.colors[0]);
 });
 
 test("studio media picker: upload a photo, then pick it from the library", async ({ page }) => {

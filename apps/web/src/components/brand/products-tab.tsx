@@ -65,7 +65,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
   if (products.isError) return <LoadError onRetry={() => void products.refetch()} />;
   if (products.isPending)
     return (
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4" aria-busy="true" aria-label="Loading products">
+      <div className="grid grid-cols-2 gap-4 @lg:grid-cols-3 @4xl:grid-cols-4" aria-busy="true" aria-label="Loading products">
         {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-[4/5]" />)}
       </div>
     );
@@ -134,7 +134,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
               <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>
             </div>
           ) : view === "grid" ? (
-            <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-4" aria-label="Products">
+            <ul className="grid grid-cols-2 gap-3 @lg:grid-cols-3 @lg:gap-4 @4xl:grid-cols-4" aria-label="Products">
               {list.map((p) => {
                 const lvl = stockLevel(p);
                 const n = used(p.id).length;

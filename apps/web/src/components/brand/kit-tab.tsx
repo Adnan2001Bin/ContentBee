@@ -1,5 +1,7 @@
 "use client";
-/* Business brain · Brand kit: logo, shop colours (with a live post preview), tone with a sample caption, caption languages, banned words, hashtags. */
+/* Business brain · Brand kit: tone with a sample caption, caption languages, banned words, hashtags. The logo and the shop
+   colours (with a live post preview) only show while the server's image engine is on: nothing else uses them (owner
+   2026-12-24). They stay saved either way. */
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Settings2, Sparkles, Upload, X } from "lucide-react";
 import { cn } from "cn";
@@ -13,8 +15,9 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TONE_DESC, TONE_ICONS } from "@/components/onboarding/tones";
 import { api } from "@/lib/api";
-import { useMe, useProducts } from "@/lib/api/hooks";
-import { COLOR_ROLES, MAX_COLORS, colorsError, isOutOfStock, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
+import { useMe } from "@/lib/api/hooks";
+import { imageEngineOn } from "@/lib/own-photo";
+import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { can } from "@contentbee/shared/rules/roles";
@@ -24,6 +27,7 @@ import { markets } from "@contentbee/shared/markets/registry";
 import type { LogoOnPosts, Workspace } from "@contentbee/shared/types";
 import type { SaveFn } from "./brand-page";
 import { TileCard } from "./fields";
+import { useWorkspaceToneSamples } from "./use-tone-samples";
 
 const LOGO_OPTIONS: { value: LogoOnPosts; label: string }[] = [
   { value: "never", label: "Never" },
@@ -37,16 +41,8 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   const [logoOn, setLogoOn] = useState(ws.logoOnPosts);
   const [sampleLang, setSampleLang] = useState(ws.languages.default);
   const [colorErr, setColorErr] = useState<string | null>(null);
-  const products = useProducts();
   const toneList = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
-  const sample = products.data?.find((p) => !isOutOfStock(p)) ?? products.data?.[0];
-  // The fixed tone sample talks about this workspace's own product (its price only when the owner typed one).
-  const sampleFor = sample ? { name: sample.name, price: sample.priceKnown === false ? null : sample.price } : null;
-  const tones = useQuery({
-    queryKey: ["onboarding", "tones", ws.category, ws.region.country, sampleFor?.name ?? "", sampleFor?.price ?? null],
-    queryFn: () => api.onboarding.toneSamples(ws.category, ws.region.country, sampleFor),
-    enabled: !products.isPending,
-  });
+  const { sample, tones } = useWorkspaceToneSamples(ws);
   const c = brand.colors;
   const tone = tones.data?.find((t) => t.key.toLowerCase() === brand.tone.toLowerCase()) ?? tones.data?.[0];
 
@@ -96,85 +92,89 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-12">
-      <TileCard
-        title="Logo"
-        className="lg:col-span-4"
-        action={<Button variant="quiet" size="sm" loading={logoBusy} disabled={!canManage} title={canManage ? undefined : "Only the owner can change the logo."} onClick={() => logoInput.current?.click()}><Upload aria-hidden />Replace</Button>}
-      >
-        <input ref={logoInput} type="file" accept={MEDIA_RULES.logo.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="New logo file" onChange={(e) => { void replaceLogo(e.target.files?.[0]); e.target.value = ""; }} />
-        <div className="grid gap-2.5">
-          <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#FBF9F4]">{logoMark(false)}</div>
-          <div className="grid aspect-[16/7] place-items-center rounded-md" style={{ background: c[2] ?? "#2B2A33" }}>{logoMark(true)}</div>
-        </div>
-        <div className="mt-4 flex flex-col gap-1.5">
-          <span className="text-sm font-semibold" id="logo-on-posts">Logo on post images</span>
-          <Segmented label="Logo on post images" size="sm" value={logoOn} onChange={(v) => { setLogoOn(v); save({ logoOnPosts: v }); }} options={LOGO_OPTIONS} />
-        </div>
-      </TileCard>
+    <div className="grid gap-4 @4xl:grid-cols-12">
+      {imageEngineOn(ws) && (
+        <>
+          <TileCard
+            title="Logo"
+            className="@4xl:col-span-4"
+            action={<Button variant="quiet" size="sm" loading={logoBusy} disabled={!canManage} title={canManage ? undefined : "Only the owner can change the logo."} onClick={() => logoInput.current?.click()}><Upload aria-hidden />Replace</Button>}
+          >
+            <input ref={logoInput} type="file" accept={MEDIA_RULES.logo.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="New logo file" onChange={(e) => { void replaceLogo(e.target.files?.[0]); e.target.value = ""; }} />
+            <div className="grid gap-2.5">
+              <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#FBF9F4]">{logoMark(false)}</div>
+              <div className="grid aspect-[16/7] place-items-center rounded-md" style={{ background: c[2] ?? "#2B2A33" }}>{logoMark(true)}</div>
+            </div>
+            <div className="mt-4 flex flex-col gap-1.5">
+              <span className="text-sm font-semibold" id="logo-on-posts">Logo on post images</span>
+              <Segmented label="Logo on post images" size="sm" value={logoOn} onChange={(v) => { setLogoOn(v); save({ logoOnPosts: v }); }} options={LOGO_OPTIONS} />
+            </div>
+          </TileCard>
 
-      <TileCard
-        title="Shop colours"
-        sub="Tap a colour to change it."
-        className="lg:col-span-8"
-        action={<span className="inline-flex items-center gap-1 rounded-xs bg-ai-tint px-2 py-1 text-[11px] font-bold tracking-[.04em] text-ai-ink uppercase"><Sparkles className="size-3.5" aria-hidden />From your logo</span>}
-      >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(110px,1fr))]">
-          {c.map((col, i) => (
-            <div key={i} className="group relative overflow-hidden rounded-md border border-line bg-surface transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md focus-within:shadow-glow">
-              <label className="block cursor-pointer">
-                <span className="block h-[84px]" style={{ background: col }} />
-                <input
-                  type="color"
-                  value={col.toLowerCase()}
-                  aria-label={`${COLOR_ROLES[i] ?? "Extra"} colour, ${col.toUpperCase()}`}
-                  className="absolute inset-0 h-[84px] w-full cursor-pointer opacity-0"
-                  onChange={(e) => setBrandPart({ colors: c.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)) })}
-                />
-                <span className="block px-2.5 py-2">
-                  <span className="block text-sm font-semibold">{COLOR_ROLES[i] ?? "Extra"}</span>
-                  <span className="type-micro text-muted-foreground tabular-nums">{col.toUpperCase()}</span>
-                </span>
-              </label>
-              {i >= COLOR_ROLES.length && (
-                <button type="button" onClick={() => setBrandPart({ colors: c.filter((_, j) => j !== i) })} aria-label={`Remove ${col.toUpperCase()}`} className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-surface/90 text-ink-2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100">
-                  <X className="size-3.5" aria-hidden />
-                </button>
+          <TileCard
+            title="Shop colours"
+            sub="Tap a colour to change it."
+            className="@4xl:col-span-8"
+            action={<span className="inline-flex items-center gap-1 rounded-xs bg-ai-tint px-2 py-1 text-[11px] font-bold tracking-[.04em] text-ai-ink uppercase"><Sparkles className="size-3.5" aria-hidden />From your logo</span>}
+          >
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(110px,1fr))]">
+              {c.map((col, i) => (
+                <div key={i} className="group relative overflow-hidden rounded-md border border-line bg-surface transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md focus-within:shadow-glow">
+                  <label className="block cursor-pointer">
+                    <span className="block h-[84px]" style={{ background: col }} />
+                    <input
+                      type="color"
+                      value={col.toLowerCase()}
+                      aria-label={`${COLOR_ROLES[i] ?? "Extra"} colour, ${col.toUpperCase()}`}
+                      className="absolute inset-0 h-[84px] w-full cursor-pointer opacity-0"
+                      onChange={(e) => setBrandPart({ colors: c.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)) })}
+                    />
+                    <span className="block px-2.5 py-2">
+                      <span className="block text-sm font-semibold">{COLOR_ROLES[i] ?? "Extra"}</span>
+                      <span className="type-micro text-muted-foreground tabular-nums">{col.toUpperCase()}</span>
+                    </span>
+                  </label>
+                  {i >= COLOR_ROLES.length && (
+                    <button type="button" onClick={() => setBrandPart({ colors: c.filter((_, j) => j !== i) })} aria-label={`Remove ${col.toUpperCase()}`} className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-surface/90 text-ink-2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100">
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {c.length < MAX_COLORS && (
+                <label className="relative grid min-h-[130px] cursor-pointer place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink focus-within:shadow-glow">
+                  <Plus aria-hidden />
+                  <input type="color" aria-label="Add a colour" defaultValue="#3FA7A0" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => setBrandPart({ colors: [...c, e.target.value.toUpperCase()] })} />
+                </label>
               )}
             </div>
-          ))}
-          {c.length < MAX_COLORS && (
-            <label className="relative grid min-h-[130px] cursor-pointer place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink focus-within:shadow-glow">
-              <Plus aria-hidden />
-              <input type="color" aria-label="Add a colour" defaultValue="#3FA7A0" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => setBrandPart({ colors: [...c, e.target.value.toUpperCase()] })} />
-            </label>
-          )}
-        </div>
-        {colorErr && <p className="mt-2 text-sm text-danger-ink" role="alert">{colorErr}</p>}
-        <div className="mt-4.5 grid items-center gap-4 rounded-md bg-sunken p-3.5 sm:grid-cols-[150px_minmax(0,1fr)]">
-          {sample ? (
-            <div className="relative aspect-[4/5] overflow-hidden rounded-[10px] transition-colors duration-(--d-base)" style={{ background: c[1] ?? c[0] }}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-              <img src={productArt(sample, { bg: c[1] ?? c[0] })} alt={`Sample post with ${sample.name}`} className="size-full object-cover" />
-              <span className="absolute bottom-2 left-2 rounded-[7px] px-2 py-1 text-xs font-bold text-white transition-colors duration-(--d-base)" style={{ background: c[0] }}>{formatMoney(sample.price, ws.region)}</span>
-              {logoOn !== "never" && (
-                <span className={cn("absolute top-2 right-2 grid place-items-center rounded-[6px] font-display font-bold text-white transition-all", logoOn === "big" ? "size-9 text-xs" : "size-[22px] text-[9px]")} style={{ background: c[0] }}>{ws.initials}</span>
+            {colorErr && <p className="mt-2 text-sm text-danger-ink" role="alert">{colorErr}</p>}
+            <div className="mt-4.5 grid items-center gap-4 rounded-md bg-sunken p-3.5 sm:grid-cols-[150px_minmax(0,1fr)]">
+              {sample ? (
+                <div className="relative aspect-[4/5] overflow-hidden rounded-[10px] transition-colors duration-(--d-base)" style={{ background: c[1] ?? c[0] }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
+                  <img src={productArt(sample, { bg: c[1] ?? c[0] })} alt={`Sample post with ${sample.name}`} className="size-full object-cover" />
+                  <span className="absolute bottom-2 left-2 rounded-[7px] px-2 py-1 text-xs font-bold text-white transition-colors duration-(--d-base)" style={{ background: c[0] }}>{formatMoney(sample.price, ws.region)}</span>
+                  {logoOn !== "never" && (
+                    <span className={cn("absolute top-2 right-2 grid place-items-center rounded-[6px] font-display font-bold text-white transition-all", logoOn === "big" ? "size-9 text-xs" : "size-[22px] text-[9px]")} style={{ background: c[0] }}>{ws.initials}</span>
+                  )}
+                </div>
+              ) : (
+                <Skeleton className="aspect-[4/5]" />
               )}
+              <div>
+                <div className="text-sm font-semibold">How your colours look on a post</div>
+                <p className="mt-1 text-sm text-muted-foreground">Your product is never recoloured.</p>
+                <div className="mt-3 flex gap-1.5" aria-hidden>{c.map((x, i) => <span key={i} className="size-[18px] rounded-[5px] shadow-[inset_0_0_0_1px_rgb(0_0_0/.1)]" style={{ background: x }} />)}</div>
+              </div>
             </div>
-          ) : (
-            <Skeleton className="aspect-[4/5]" />
-          )}
-          <div>
-            <div className="text-sm font-semibold">How your colours look on a post</div>
-            <p className="mt-1 text-sm text-muted-foreground">Your product is never recoloured.</p>
-            <div className="mt-3 flex gap-1.5" aria-hidden>{c.map((x, i) => <span key={i} className="size-[18px] rounded-[5px] shadow-[inset_0_0_0_1px_rgb(0_0_0/.1)]" style={{ background: x }} />)}</div>
-          </div>
-        </div>
-      </TileCard>
+          </TileCard>
+        </>
+      )}
 
       <TileCard
         title="Tone of voice"
-        className="lg:col-span-7"
+        className="@4xl:col-span-7"
         action={langs.captions.length > 1 ? (
           <Segmented label="Sample caption language" size="sm" value={sampleLang} onChange={setSampleLang} options={langs.captions.map((l) => ({ value: l, label: languages.has(l) ? languages.get(l).native : l }))} />
         ) : undefined}
@@ -212,7 +212,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
         </div>
       </TileCard>
 
-      <TileCard title="Words" className="lg:col-span-5">
+      <TileCard title="Words" className="@4xl:col-span-5">
         <div className="mb-2 text-sm font-semibold">Caption languages</div>
         <div className="mb-5 flex flex-wrap gap-1.5" role="group" aria-label="Caption languages">
           {langs.captions.map((code) => {

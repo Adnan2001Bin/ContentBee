@@ -12,8 +12,9 @@ import { Logo } from "@/components/ui/misc";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
+import { WriteBlockNote } from "@/components/billing/write-guard";
 import { api } from "@/lib/api";
-import { useClock, useMembers, useWorkspace } from "@/lib/api/hooks";
+import { useClock, useMembers, useWorkspace, useWriteBlock } from "@/lib/api/hooks";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { BrainPreview, brainProgress } from "./brain-preview";
 import { OnboardingProvider, STEP_COUNT, fillUpTo, newDraft, upgradeDraft, useOb, type ObData } from "./context";
@@ -24,7 +25,7 @@ import { StepConnect, StepMode, StepPlan, StepTelegram } from "./steps-launch";
 
 const FOOT_NOTE: Record<number, string> = {
   1: "About 6 minutes in total",
-  2: "You can change all of this later",
+  2: "You can change the voice any time",
   3: "Products are optional. Add more later",
   4: "Official login only",
   5: "Optional, but makes approving easy",
@@ -55,7 +56,7 @@ export function OnboardingFlow() {
     const step = fromUrl >= 1 && fromUrl <= STEP_COUNT ? fromUrl : base.step;
     const k = ob.data.starters.find((s) => s.id === base.starterId) ?? ob.data.starters[0];
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft is built once, after the data arrives
-    setInitial({ ...fillUpTo(base, step, k), step });
+    setInitial({ ...fillUpTo(base, step, k, ws.data), step });
   }, [ready, initial, ob.data, ws.data]);
 
   if (ob.isError || regions.isError || ws.isError)
@@ -98,7 +99,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 function Wizard() {
-  const { data, draft: d, set, starter } = useOb();
+  const { data, draft: d, set, starter, workspace } = useOb();
   const router = useRouter();
   const qc = useQueryClient();
   const [dir, setDir] = useState<"fwd" | "back">("fwd");
@@ -118,11 +119,16 @@ function Wizard() {
     onError: (e) => toast.error(e.message),
   });
 
-  // Every change is kept as a draft, so leaving or refreshing the page loses nothing.
+  // Every change is kept as a draft, so leaving or refreshing the page loses nothing. A workspace that refuses changes
+  // (its plan ended) sends nothing: the note above the step says why. Any other failure is told, never dropped silently.
+  const block = useWriteBlock();
   useEffect(() => {
-    const t = window.setTimeout(() => void api.onboarding.autosave(d), 400);
+    if (block) return;
+    const t = window.setTimeout(() => {
+      api.onboarding.autosave(d).catch((e: Error) => toast.error("Your last change isn't saved", { id: "ob-autosave", description: e.message }));
+    }, 400);
     return () => window.clearTimeout(t);
-  }, [d]);
+  }, [d, block]);
 
   useEffect(() => {
     const u = new URL(window.location.href);
@@ -144,7 +150,7 @@ function Wizard() {
     }
     setDir(n < step ? "back" : "fwd");
     set((cur) => {
-      const next = fillUpTo({ ...cur, step: n }, n, starter);
+      const next = fillUpTo({ ...cur, step: n }, n, starter, workspace);
       return next;
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -203,6 +209,7 @@ function Wizard() {
 
       <div className={cn("relative z-[1] mx-auto grid max-w-[1200px] items-start gap-6 px-3 pt-4 pb-6 md:px-6 md:pt-7 md:pb-16 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8 xl:px-8 xl:pt-9", final && "max-w-[1120px] lg:grid-cols-1 xl:grid-cols-1")}>
         <main id="main" className={cn("rounded-lg border border-line bg-surface px-[18px] pt-[22px] shadow-md md:rounded-xl md:px-8 md:pt-8", final && "overflow-hidden pb-8")}>
+          {block && <div className="mb-6"><WriteBlockNote /></div>}
           <div ref={top} tabIndex={-1} className="outline-none" key={step} >
             <div className="ob-pane" data-dir={dir}>
               {step === 1 && <StepBusiness nameError={!!tried[1] && !d.name.trim()} />}

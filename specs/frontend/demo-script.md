@@ -20,7 +20,7 @@ Everything runs on mock data in the browser: no real accounts, posts, AI or paym
 ## 2 · Sign up and onboarding (3 min)
 1. On **Create your account** enter a name, any email and a password of 8+ characters, then **Create account**.
 2. **Step 1 · Business**: type a business name, pick a business type and country (currency and time zone follow), pick up to 4 "special" chips and who buys. The brain preview on the right fills in as you go.
-3. **Step 2 · Brand**: pick a voice (e.g. Playful) and colours.
+3. **Step 2 · Voice**: pick a tone (e.g. Playful); the sample caption and the brain preview change with it.
 4. **Step 3 · Products**: the AI "reads" the sample photos. Remove one, then **Undo**.
 5. **Step 4 · Accounts**: **Connect** Facebook → **Allow** → choose the Page → **Connect this one** → **Done**. (Try **Cancel** at Allow to show "Nothing was connected".)
 6. **Step 5 · Telegram**: **I've sent the code** → "Telegram linked ✓".

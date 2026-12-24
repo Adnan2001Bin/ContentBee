@@ -1,5 +1,6 @@
 "use client";
-/* Business brain (pages.md #6, wireframe 06): Profile, Brand kit, Products. Profile and kit save as you type. */
+/* Business brain (pages.md #6, wireframe 06): Profile, Brand kit, Products. Profile and kit save as you type. The summary
+   card "What the AI knows about you" sits beside the tabs (above them on smaller screens). */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CloudOff, LoaderCircle, Palette, RotateCw, Shirt, Store, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import type { Workspace } from "@contentbee/shared/types";
 import { KitTab } from "./kit-tab";
 import { ProductsTab } from "./products-tab";
 import { ProfileTab } from "./profile-tab";
+import { WorkspaceBrain } from "./workspace-brain";
 
 const TABS = ["profile", "kit", "products"] as const;
 type Tab = (typeof TABS)[number];
@@ -76,6 +78,16 @@ export function BrandPage() {
     else u.searchParams.set("tab", t);
     window.history.replaceState(null, "", u);
   };
+  // from the summary card: the tab opens, gets the focus, and is scrolled to when it is out of sight
+  const tabs = useRef<HTMLDivElement>(null);
+  const openTab = (t: Tab) => {
+    setTab(t);
+    const root = tabs.current;
+    if (!root) return;
+    root.querySelector<HTMLElement>(`[data-tab="${t}"]`)?.focus({ preventScroll: true });
+    const top = root.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight / 2) root.scrollIntoView({ block: "start" });
+  };
 
   return (
     <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
@@ -85,32 +97,36 @@ export function BrandPage() {
         sub="The AI reads this before writing any post."
         actions={<SaveStatus state={state} onRetry={() => void retry()} />}
       />
-      <Tabs value={tab} onValueChange={setTab} className="gap-6">
-        <TabsList className="sticky top-(--topbar-h) z-20 bg-[color-mix(in_srgb,var(--paper)_90%,transparent)] backdrop-blur-[12px]">
-          <TabsTrigger value="profile"><Store aria-hidden />Profile</TabsTrigger>
-          <TabsTrigger value="kit"><Palette aria-hidden />Brand kit</TabsTrigger>
-          <TabsTrigger value="products">
-            <Shirt aria-hidden />
-            Products
-            {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
-          </TabsTrigger>
-        </TabsList>
-        {(["profile", "kit", "products"] as const).map((t) => (
-          <TabsContent key={t} value={t} className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
-            {ws.isError ? (
-              <LoadError onRetry={() => void ws.refetch()} />
-            ) : !ws.data ? (
-              <div className="grid gap-4 lg:grid-cols-12" aria-busy="true"><Skeleton className="h-80 lg:col-span-7" /><Skeleton className="h-80 lg:col-span-5" /></div>
-            ) : t === "profile" ? (
-              <ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} />
-            ) : t === "kit" ? (
-              <KitTab key={ws.data.id} ws={ws.data} save={save} />
-            ) : (
-              <ProductsTab ws={ws.data} />
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
+      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+        <WorkspaceBrain openTab={openTab} className="xl:order-last xl:w-[320px] xl:shrink-0" />
+        <Tabs ref={tabs} value={tab} onValueChange={setTab} className="min-w-0 scroll-mt-(--topbar-h) gap-6 xl:flex-1">
+          <TabsList className="sticky top-(--topbar-h) z-20 bg-[color-mix(in_srgb,var(--paper)_90%,transparent)] backdrop-blur-[12px]">
+            <TabsTrigger value="profile" data-tab="profile"><Store aria-hidden />Profile</TabsTrigger>
+            <TabsTrigger value="kit" data-tab="kit"><Palette aria-hidden />Brand kit</TabsTrigger>
+            <TabsTrigger value="products" data-tab="products">
+              <Shirt aria-hidden />
+              Products
+              {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
+            </TabsTrigger>
+          </TabsList>
+          {/* the tabs lay themselves out by their own width (@4xl), not the screen's: the card takes part of it */}
+          {TABS.map((t) => (
+            <TabsContent key={t} value={t} className="@container animate-[page-in_var(--d-base)_var(--ease-enter)]">
+              {ws.isError ? (
+                <LoadError onRetry={() => void ws.refetch()} />
+              ) : !ws.data ? (
+                <div className="grid gap-4 @4xl:grid-cols-12" aria-busy="true"><Skeleton className="h-80 @4xl:col-span-7" /><Skeleton className="h-80 @4xl:col-span-5" /></div>
+              ) : t === "profile" ? (
+                <ProfileTab key={ws.data.id} ws={ws.data} types={types.data?.starters.map((s) => ({ id: s.id, label: s.label })) ?? []} save={save} />
+              ) : t === "kit" ? (
+                <KitTab key={ws.data.id} ws={ws.data} save={save} />
+              ) : (
+                <ProductsTab ws={ws.data} />
+              )}
+            </TabsContent>
+          ))}
+        </Tabs>
+      </div>
     </div>
   );
 }

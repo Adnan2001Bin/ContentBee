@@ -30,11 +30,11 @@ test("the full journey from sign-up to results", async ({ page, isMobile }) => {
   await page.getByRole("button", { name: /Start free trial/ }).click();
   await expect(page).toHaveURL(/\/onboarding/);
 
-  // Onboarding: business, brand, products, official login, Telegram, mode, first plan
+  // Onboarding: business, voice, products, official login, Telegram, mode, first plan
   await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
   await page.getByLabel("Business name").fill("Bee Boutique");
   await next(page).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
   await page.getByRole("radio", { name: /Playful/ }).click();
   await next(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Let's get to know your products" })).toBeVisible();

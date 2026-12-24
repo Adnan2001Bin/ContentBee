@@ -70,8 +70,8 @@ test("onboarding: the tone sample is a fixed example without a made-up product; 
   await page.getByLabel("Business name").fill("Lind Ceramics");
   await main.getByRole("button", { name: /^Continue/ }).click();
 
-  // Brand step: no products yet, so the sample names none and shows no price; it isn't labelled as written by the AI.
-  await expect(page.getByRole("heading", { level: 1, name: "Your look and your voice" })).toBeVisible();
+  // Voice step: no products yet, so the sample names none and shows no price; it isn't labelled as written by the AI.
+  await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
   await expect(main.getByText("Example of the tone")).toBeVisible();
   await expect(main.getByText("Written by AI")).toHaveCount(0);
   await expect(main.getByText(/our newest product/i).first()).toBeVisible();
