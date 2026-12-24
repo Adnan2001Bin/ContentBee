@@ -190,6 +190,15 @@ test.describe("billing", () => {
     await expect(page.getByRole("button", { name: "Keep Growth" })).toBeVisible();
   });
 
+  test("(B11a fix round 1) a paid plan shows its next charge; ?upgrade=1 opens Change plan", async ({ page }) => {
+    await page.goto("/app/billing?upgrade=1");
+    await expect(page.getByRole("dialog", { name: "Change plan" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/app\/billing$/);
+    const renews = await page.locator("dt", { hasText: "Renews on" }).locator("xpath=following-sibling::dd").innerText();
+    await expect(page.locator("dt", { hasText: "Next charge" }).locator("xpath=following-sibling::dd")).toHaveText(new RegExp(`^\\$[\\d.,]+ on ${renews}$`));
+  });
+
   test("empty and error states for billing, clients and settings", async ({ page }) => {
     await page.goto("/app/billing");
     await expect(page.getByRole("region", { name: "Current plan" })).toBeVisible();

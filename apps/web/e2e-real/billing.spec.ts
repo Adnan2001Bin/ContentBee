@@ -19,6 +19,10 @@ test("sign-up → plan page → test checkout (declined, then a test card) → t
   test.setTimeout(180_000);
   await signUp(page);
   await expect(page.getByRole("heading", { level: 1, name: "Start your 14-day free trial" })).toBeVisible();
+  // (fix 1) the approved plan cards from the plan data
+  await expect(page.getByText("Posted from your own browser").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Comment replies you approve").first()).toBeVisible();
+  await expect(page.getByText("Client approval links")).toHaveCount(0);
   // without a card the app sends the owner back to the plan page
   await page.goto("/onboarding");
   await expect(page).toHaveURL(/\/start/, { timeout: 15_000 });
@@ -55,6 +59,37 @@ test("sign-up → plan page → test checkout (declined, then a test card) → t
   await page.getByRole("button", { name: "+14 days" }).click();
   await expect(page.getByText(/Your plan has ended\. This workspace is read-only/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/^Read-only\./)).toBeVisible();
+  // (fix 4) read-only until = ended on + 30 days, also after another week passes
+  const thirty = async () => {
+    const ended = await page.locator("dt", { hasText: "Ended on" }).locator("xpath=following-sibling::dd").innerText();
+    const until = /read-only until (.+?)\./.exec(await page.getByText(/Your plan has ended\. This workspace is read-only until/).innerText())![1];
+    expect(Math.round((Date.parse(until) - Date.parse(ended)) / 864e5)).toBe(30);
+  };
+  await thirty();
+  const endedOn = page.locator("dt", { hasText: "Ended on" }).locator("xpath=following-sibling::dd");
+  const before = await endedOn.innerText();
+  await page.getByRole("button", { name: "+7 days" }).click();
+  await expect(endedOn).not.toHaveText(before, { timeout: 15_000 });
+  await thirty();
+  await expect(page.locator("dt", { hasText: "Next charge" }).locator("xpath=following-sibling::dd")).toHaveText("None");
+  // (fix 5) the banner's Resubscribe opens the dialog, also here on Billing
+  await page.getByRole("alert").filter({ hasText: /^Read-only\./ }).getByRole("link", { name: "Resubscribe" }).click();
+  await expect(page.getByRole("dialog", { name: "Resubscribe" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // (fix 2) every create entry says it is read-only: New post (note + "Write it yourself"), Generate next week
+  await page.goto("/app/studio/new");
+  await expect(page.getByText(/This workspace is read-only/).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("radio", { name: /Write it yourself/ }).click();
+  await page.getByRole("button", { name: /Start writing/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /This workspace is read-only/, hasNotText: /^Read-only\./ })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/studio\/new/);
+  await page.goto("/app/calendar");
+  await page.getByRole("button", { name: "Generate next week" }).click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: /This workspace is read-only/ })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto("/app/billing");
+  await expect(page.getByText(/Your plan has ended\. This workspace is read-only/)).toBeVisible({ timeout: 15_000 });
 
   // resubscribe: no second trial, the saved test card pays today
   await page.getByRole("button", { name: "Resubscribe" }).first().click();
@@ -82,6 +117,9 @@ test("the demo workspace (paid): Billing shows the plan, invoices and the change
   await page.goto("/app/billing");
   await expect(page.getByText("Active · paid")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("table", { name: "Invoices" })).toBeVisible();
+  // (fix 3) a paid plan that renews shows its next charge (amount and date), on the renewal day
+  const renews = await page.locator("dt", { hasText: "Renews on" }).locator("xpath=following-sibling::dd").innerText();
+  await expect(page.locator("dt", { hasText: "Next charge" }).locator("xpath=following-sibling::dd")).toHaveText(new RegExp(`^\\$[\\d.,]+ on ${renews}$`));
   await page.getByRole("button", { name: "Change plan" }).click();
   await expect(page.getByRole("dialog", { name: "Change plan" })).toBeVisible();
   await page.keyboard.press("Escape");

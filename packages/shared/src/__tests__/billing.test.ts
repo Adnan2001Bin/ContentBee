@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { plans, topups } from "../fixtures/billing";
 import {
-  billingDay, daysLeft, effectiveGates, effectiveLimits, fakeCardBehavior, GATES, isUpgrade, lowestPlanWith, postAllowance, prorate, topupsUsed, TRIAL, trialRefusedText, usageLevel,
+  accessEnd, addMonths, billingDay, daysLeft, effectiveGates, effectiveLimits, fakeCardBehavior, GATES, isUpgrade, lowestPlanWith, nextRenewal, postAllowance, prorate, READ_ONLY_DAYS, readOnlyEnd, topupsUsed, TRIAL, trialRefusedText, usageLevel,
 } from "../rules/billing";
 
 describe("billing rules", () => {
@@ -82,5 +82,31 @@ describe("billing rules", () => {
   it("the second-trial refusal names no platform", () => {
     expect(trialRefusedText("card")).toMatch(/This card already had a free trial/);
     expect(trialRefusedText("page")).not.toMatch(/Facebook|Instagram/);
+  });
+
+  it("(fix 3) an active plan always has a next renewal: the period's end, rolled on by whole cycles once it has passed", () => {
+    const now = new Date("2026-12-24T10:00:00Z");
+    expect(nextRenewal(new Date("2027-01-22T05:00:00Z"), "month", now).toISOString()).toBe("2027-01-22T05:00:00.000Z");
+    // an old period end (a row from before B11a, or a renewal not reported yet) rolls on, same day of the month
+    expect(nextRenewal(new Date("2026-05-06T05:00:00Z"), "month", now).toISOString()).toBe("2027-01-06T05:00:00.000Z");
+    expect(nextRenewal(new Date("2025-05-06T05:00:00Z"), "year", now).toISOString()).toBe("2027-05-06T05:00:00.000Z");
+    expect(nextRenewal(null, "month", now).toISOString()).toBe("2027-01-24T10:00:00.000Z");
+    // a short month keeps the plan's day where it can
+    expect(addMonths(new Date("2027-01-31T00:00:00Z"), 1).toISOString()).toBe("2027-02-28T00:00:00.000Z");
+    expect(addMonths(new Date("2027-01-31T00:00:00Z"), 2).toISOString()).toBe("2027-03-31T00:00:00.000Z");
+  });
+
+  it("(fix 4) read-only lasts 30 days from the end of access, not from when it was noticed", () => {
+    const now = new Date("2027-01-15T12:00:00Z");
+    const ended = new Date("2026-12-20T06:00:00Z");
+    expect(accessEnd({ status: "trialing", cancelAt: ended, graceUntil: null }, now)).toEqual(ended);
+    expect(readOnlyEnd(accessEnd({ status: "trialing", cancelAt: ended, graceUntil: null }, now)).toISOString()).toBe("2027-01-19T06:00:00.000Z");
+    expect(READ_ONLY_DAYS).toBe(30);
+    // unpaid: the grace's end
+    const grace = new Date("2027-01-10T00:00:00Z");
+    expect(accessEnd({ status: "past_due", cancelAt: null, graceUntil: grace }, now)).toEqual(grace);
+    // a planned end still ahead (or none): now
+    expect(accessEnd({ status: "active", cancelAt: new Date("2027-02-01T00:00:00Z"), graceUntil: null }, now)).toEqual(now);
+    expect(accessEnd({ status: "canceled", cancelAt: null, graceUntil: null }, now)).toEqual(now);
   });
 });

@@ -38,6 +38,17 @@ export const TRIAL = {
 export const GRACE_DAYS = 7;
 /** A cancelled or unpaid workspace stays readable (and exportable) this long. */
 export const READ_ONLY_DAYS = 30;
+/** (B11a fix 4) The day a read-only workspace's 30 days end: always counted from the end of access (the trial's or
+ *  period's end for a cancel, the grace's end for an unpaid plan), never from when the sweep noticed it. */
+export function readOnlyEnd(endedAt: Date): Date {
+  return new Date(endedAt.getTime() + READ_ONLY_DAYS * 864e5);
+}
+/** When access ended: the planned end (`cancelAt`, or the grace's end for an unpaid plan) when it has passed, else now. */
+export function accessEnd(o: { status: string; cancelAt: Date | null; graceUntil: Date | null }, now: Date): Date {
+  const planned = o.status === "past_due" ? (o.graceUntil ?? o.cancelAt) : (o.cancelAt ?? o.graceUntil);
+  return planned && planned.getTime() < now.getTime() ? planned : now;
+}
+
 /** Usage notices for plan limits (posts), once per period and level. */
 export const USAGE_LEVELS = [80, 100] as const;
 export type UsageLevel = (typeof USAGE_LEVELS)[number];
@@ -125,6 +136,24 @@ export function prorate(oldPrice: number, newPrice: number, periodStart: Date, p
 export type Cycle = "month" | "year";
 export const priceOf = (p: { month: number; year: number }, cycle: Cycle) => (cycle === "year" ? p.year : p.month);
 /** Is moving from one plan/cycle to another an upgrade (starts now, pro-rata) or a downgrade (starts at the period end)? */
+/** A date `months` later on the same day of the month (the month's last day when it is shorter), same time of day (UTC). */
+export function addMonths(d: Date, months: number): Date {
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + months;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+}
+
+/** (B11a fix 3) When an active plan renews next: the period's end, or, when that has passed (the provider's renewal
+ *  not seen yet, an older row), rolled on by whole billing cycles from it; with no period, one cycle from now. */
+export function nextRenewal(periodEnd: Date | null, cycle: Cycle, now: Date): Date {
+  const step = cycle === "year" ? 12 : 1;
+  if (!periodEnd) return addMonths(now, step);
+  let end = periodEnd;
+  for (let i = 1; end.getTime() <= now.getTime() && i < 1200; i++) end = addMonths(periodEnd, step * i);
+  return end;
+}
+
 export function isUpgrade(from: { month: number; year: number }, fromCycle: Cycle, to: { month: number; year: number }, toCycle: Cycle): boolean {
   // a bigger plan starts now; the same plan moves to yearly now (the unused month is credited); anything else waits
   if (to.month !== from.month) return to.month > from.month;

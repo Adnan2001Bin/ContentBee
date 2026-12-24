@@ -26,7 +26,7 @@ async function main(argv: string[]) {
     const url = need("DATABASE_MIGRATOR_URL", "DATABASE_URL");
     if (!sub || sub === "up") {
       await migrateUp(url, { passwords: passwords() });
-      console.log("Migrations applied.");
+      console.log("Migrations applied; plans synced with the shared plan data.");
     } else if (sub === "down") {
       if (process.env.NODE_ENV === "production") throw new Error("migrate down is refused in production");
       const done = await migrateDown(url, arg === "all" ? Infinity : Number(arg ?? 1));

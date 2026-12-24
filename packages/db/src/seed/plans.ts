@@ -1,22 +1,34 @@
-/* The plan catalogue (global). Prices per billing currency; the demo fixtures are in the fixture billing currency. */
+/* The plan catalogue (global). The shared plan data (`@contentbee/shared/fixtures` plans) is its only source: names,
+   taglines, prices, limits, gates and features. (B11a fix 1) `syncPlans` writes it on every `migrate` (development,
+   tests and production alike) and every seed, so a database made before a plan change never keeps old cards or gates.
+   Prices per billing currency; the catalogue is in the fixture billing currency. Rows no longer in the data are kept
+   (a subscription may still point at one). */
 import { sql } from "drizzle-orm";
 import { billing, plans as planFixtures } from "@contentbee/shared/fixtures";
+import type { DbTx } from "../client";
 import { plans } from "../schema";
 import type { SystemTx } from "../scope";
 
-export async function seedPlans(s: SystemTx): Promise<void> {
-  const rows = planFixtures.map((p, i) => ({
+/** The rows the shared plan data asks for, in display order. */
+export function planRows() {
+  return planFixtures.map((p, i) => ({
     id: p.id,
     name: p.name,
     tagline: p.for,
     prices: { [billing.currency]: { month: p.month, year: p.year } },
     limits: { posts: p.posts, workspaces: p.workspaces, seats: p.seats },
-    gates: p.gates,
-    features: p.features,
+    gates: [...p.gates],
+    features: [...p.features],
     popular: p.popular ?? false,
     position: i,
   }));
-  await s.tx
+}
+
+/** Inserts or updates every plan row from the shared plan data (idempotent). Runs as the migrator in `migrateUp` and
+ *  as cb_system in the seeds (the app role can't change plans). */
+export async function syncPlans(tx: DbTx): Promise<number> {
+  const rows = planRows();
+  await tx
     .insert(plans)
     .values(rows)
     .onConflictDoUpdate({
@@ -32,4 +44,9 @@ export async function seedPlans(s: SystemTx): Promise<void> {
         position: sql`excluded.position`,
       },
     });
+  return rows.length;
+}
+
+export async function seedPlans(s: SystemTx): Promise<void> {
+  await syncPlans(s.tx);
 }

@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { qk, usePosts, useProducts } from "@/lib/api/hooks";
+import { useWriteGuard } from "@/components/billing/write-guard";
 import { isOutOfStock, stockLevel } from "@contentbee/shared/rules/brand-kit";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { productArt } from "@/lib/product-art";
@@ -32,6 +33,9 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
   const [stock, setStock] = useState<StockFilter>("all");
   const [view, setView] = useState<"grid" | "table">("grid");
   const [open, setOpen] = useState<Product | "new" | null>(null);
+  // (B11a fix 2) read-only: adding a product says why instead of opening
+  const { guard } = useWriteGuard();
+  const addProduct = guard(() => setOpen("new"));
   const all = useMemo(() => products.data ?? [], [products.data]);
   const cats = useMemo(() => [...new Set(all.map((p) => p.category))], [all]);
   const used = (id: string) => posts.data?.filter((p) => p.productId === id) ?? [];
@@ -73,7 +77,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
           <svg className="mx-auto mb-3 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><path d="M41 26 q7 5 14 0 l6 4 -3 5 -3 -1 v14 h-14 v-14 l-3 1 -3 -5z" fill="var(--surface)" stroke="var(--ink-2)" strokeWidth="1.6" strokeLinejoin="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">Add your first products</h2>
           <p className="mt-1 text-sm text-muted-foreground">Drop a few photos. The AI fills in the details.</p>
-          <button type="button" onClick={() => setOpen("new")} className="mx-auto mt-4 flex w-[min(460px,100%)] flex-col items-center gap-1 rounded-lg border-[1.5px] border-dashed border-line-strong bg-sunken px-5 py-6 text-sm text-muted-foreground transition-colors hover:border-brand">
+          <button type="button" onClick={addProduct} className="mx-auto mt-4 flex w-[min(460px,100%)] flex-col items-center gap-1 rounded-lg border-[1.5px] border-dashed border-line-strong bg-sunken px-5 py-6 text-sm text-muted-foreground transition-colors hover:border-brand">
             <ImagePlus className="mb-1 size-7 text-ink-2" aria-hidden />
             <b className="text-ink">Drop product photos here</b>
             or browse · JPG or PNG · up to 20 at once
@@ -114,7 +118,7 @@ export function ProductsTab({ ws }: { ws: Workspace }) {
             <Button variant="ghost" size="icon" className="max-md:hidden" aria-label="Bulk upload photos" title="Bulk upload photos" onClick={() => toast("Demo: choose up to 20 photos", { icon: <Images className="size-4" /> })}>
               <Images aria-hidden />
             </Button>
-            <Button onClick={() => setOpen("new")}><Plus aria-hidden />Add product</Button>
+            <Button onClick={addProduct}><Plus aria-hidden />Add product</Button>
           </div>
 
           {out.length > 0 && stock !== "out" && (

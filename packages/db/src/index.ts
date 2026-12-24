@@ -6,5 +6,5 @@ export * as schema from "./schema";
 export { GLOBAL_TABLES } from "./schema";
 export { migrateUp, migrateDown, appliedMigrations, journal, MIGRATIONS_DIR } from "./migrate";
 export { bootstrapRoles, missingRoles, isSuperuser, type RolePasswords } from "./sql/bootstrap-roles";
-export { runSeed, SEEDS, DEMO, demoFiles, EMPTY, MINIMAL, SEED_SIGN_IN, seedId, seedPlans, type SeedName } from "./seed";
+export { runSeed, SEEDS, DEMO, demoFiles, EMPTY, MINIMAL, SEED_SIGN_IN, seedId, planRows, seedPlans, syncPlans, type SeedName } from "./seed";
 export * from "./reports/ai-cost";

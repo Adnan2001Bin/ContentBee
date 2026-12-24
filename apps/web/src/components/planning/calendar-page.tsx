@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useWriteGuard } from "@/components/billing/write-guard";
 import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { planGrid } from "@contentbee/shared/rules/posts";
 import { studioArt } from "@/components/studio/post-editor";
@@ -61,6 +62,9 @@ export function CalendarPage() {
   const [over, setOver] = useState<string | null>(null);
   const [hint, setHint] = useState<{ id: string; date: string; hour: number; best: number; less: number } | null>(null);
   const [gen, setGen] = useState<string | null>(null);
+  // (B11a fix 2) read-only: Generate says why instead of opening
+  const { guard } = useWriteGuard();
+  const generate = guard((week: string) => setGen(week));
   const [moved, setMoved] = useState<string | null>(null);
 
   // ?date=YYYY-MM-DD opens that week (links from Home); phones start in the list view
@@ -159,7 +163,7 @@ export function CalendarPage() {
               </ul>
             </PopoverContent>
           </Popover>
-          <Button onClick={() => setGen(addDays(at, 7))}><Sparkles aria-hidden />Generate next week</Button>
+          <Button onClick={() => generate(addDays(at, 7))}><Sparkles aria-hidden />Generate next week</Button>
         </div>
       </div>
 
@@ -209,7 +213,7 @@ export function CalendarPage() {
             <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><rect x="14" y="14" width="68" height="56" rx="10" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M14 30h68" stroke="var(--line-strong)" strokeWidth="2" /><path d="M48 38l9 5.2v10.4L48 59l-9-5.4V43.2z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /></svg>
             <h2 className="type-section-title">No posts planned for this week</h2>
             <p className="text-sm text-muted-foreground">Let the AI plan it. You approve every post.</p>
-            <Button className="mt-2" onClick={() => setGen(at)}><Sparkles aria-hidden />Generate this week</Button>
+            <Button className="mt-2" onClick={() => generate(at)}><Sparkles aria-hidden />Generate this week</Button>
           </div>
         </section>
       ) : view === "week" ? (

@@ -10,7 +10,7 @@ import {
 import type { Notifier } from "@contentbee/engine";
 import * as F from "@contentbee/shared/fixtures";
 import {
-  billingDay, daysLeft, effectiveLimits, GRACE_DAYS, isUpgrade, paymentFailedText, priceOf, READ_ONLY_DAYS, READ_ONLY_TEXT, readOnlyNoticeText, reminderText, topupsUsed, TRIAL, trialRefusedText, type Cycle,
+  accessEnd, billingDay, daysLeft, effectiveLimits, GRACE_DAYS, isUpgrade, nextRenewal, paymentFailedText, priceOf, READ_ONLY_TEXT, readOnlyEnd, readOnlyNoticeText, reminderText, topupsUsed, TRIAL, trialRefusedText, type Cycle,
 } from "@contentbee/shared/rules/billing";
 import { dayKey, formatMoney } from "@contentbee/shared/rules/format";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
@@ -260,17 +260,21 @@ async function updated(
 
 async function canceled(s: ScopedTx, x: SubSnapshot, cur: billingRepo.SubscriptionRow | null, w: workspacesRepo.WorkspaceRow, day: (x: Date | string) => string, now: Date, after: After) {
   if (!cur || cur.providerSubscriptionId !== x.id) return; // a refused trial's subscription, or an old one
-  await markReadOnly(s, w, cur, now);
-  const until = new Date(now.getTime() + READ_ONLY_DAYS * 864e5);
+  // access ended at the planned end (the trial's or period's), even when the event arrives later
+  const until = await markReadOnly(s, w, cur, accessEnd({ status: cur.status, cancelAt: x.cancelAt ? new Date(x.cancelAt) : cur.cancelAt, graceUntil: cur.graceUntil }, now));
   after.tell.push({ text: readOnlyNoticeText(day(until)), subject: "Your ContentBee plan has ended", email: true, label: "Resubscribe" });
 }
 
-/** The plan ended (cancelled, or unpaid past the grace period): read-only for 30 days, nothing planned, written or
- *  published. A workspace still in setup keeps its status (the subscription state blocks it). */
-async function markReadOnly(s: ScopedTx, w: workspacesRepo.WorkspaceRow, cur: billingRepo.SubscriptionRow, now: Date) {
-  await billingRepo.update(s, { status: "canceled", readOnlyAt: cur.readOnlyAt ?? now, readOnlyUntil: cur.readOnlyUntil ?? new Date(now.getTime() + READ_ONLY_DAYS * 864e5), pendingPlanId: null, pendingCycle: null });
+/** The plan ended (cancelled, or unpaid past the grace period): read-only for 30 days from the end of access
+ *  (`endedAt`, never later than now), nothing planned, written or published. A workspace still in setup keeps its
+ *  status (the subscription state blocks it). Returns the read-only end (kept when it was already set). */
+async function markReadOnly(s: ScopedTx, w: workspacesRepo.WorkspaceRow, cur: billingRepo.SubscriptionRow, endedAt: Date): Promise<Date> {
+  const readOnlyAt = cur.readOnlyAt ?? endedAt;
+  const readOnlyUntil = cur.readOnlyUntil ?? readOnlyEnd(readOnlyAt);
+  await billingRepo.update(s, { status: "canceled", readOnlyAt, readOnlyUntil, pendingPlanId: null, pendingCycle: null });
   if (w.status === "active") await workspacesRepo.update(s, { status: "read_only" });
   await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.read_only", detail: { what: READ_ONLY_TEXT } });
+  return readOnlyUntil;
 }
 
 async function payment(s: ScopedTx, tx: TxSnapshot, tz: string, now: Date) {
@@ -293,20 +297,26 @@ async function payment(s: ScopedTx, tx: TxSnapshot, tz: string, now: Date) {
 
 /* ---------- telling the owners: the app (bell), Telegram and email ---------- */
 
+/** (fix 5) Where a notice's button goes: "Resubscribe" opens the Resubscribe dialog, "See plans" the plan picker. */
+export function billingLink(label?: string): string {
+  return label === "Resubscribe" ? "/app/billing?resubscribe=1" : label === "See plans" ? "/app/billing?upgrade=1" : "/app/billing";
+}
+
 async function tell(d: BillingDeps, workspaceId: string, t: { text: string; subject: string; email: boolean; label?: string }) {
   const now = d.clock.now();
+  const link = billingLink(t.label);
   const emails = await withWorkspace(d.db, workspaceId, async (s) => {
     const owners = (await membersRepo.list(s)).filter((m) => m.role === "owner" && m.status === "active");
     for (const o of owners) {
       const prefs = mergeNotify((await prefsRepo.get(s, o.id))?.notify as Parameters<typeof mergeNotify>[0]);
-      if (prefs.billing?.inapp !== false) await notificationsRepo.add(s, { kind: "billing", text: t.text, link: "/app/billing", memberId: o.id, at: now });
+      if (prefs.billing?.inapp !== false) await notificationsRepo.add(s, { kind: "billing", text: t.text, link, memberId: o.id, at: now });
     }
     const sub = await billingRepo.subscription(s);
     return sub?.billingEmail ? [sub.billingEmail] : owners.map((o) => o.email).filter(Boolean);
   });
   await d.events?.emit(workspaceId, { type: "notification.created" }).catch(() => {});
-  await d.notifier?.notify(workspaceId, { kind: "billing", text: t.text, link: "/app/billing", ...(t.label ? { label: t.label } : {}) }).catch(() => {});
-  if (t.email && d.mailer) for (const to of [...new Set(emails)]) await d.mailer.send({ to, subject: t.subject, text: `${t.text}\n\n${d.appOrigin}/app/billing`, link: `${d.appOrigin}/app/billing`, kind: "billing" }).catch(() => {});
+  await d.notifier?.notify(workspaceId, { kind: "billing", text: t.text, link, ...(t.label ? { label: t.label } : {}) }).catch(() => {});
+  if (t.email && d.mailer) for (const to of [...new Set(emails)]) await d.mailer.send({ to, subject: t.subject, text: `${t.text}\n\n${d.appOrigin}${link}`, link: `${d.appOrigin}${link}`, kind: "billing" }).catch(() => {});
 }
 
 /* ---------- the hourly sweep (the worker; the Billing page's test tools) ---------- */
@@ -329,14 +339,14 @@ export async function sweep(d: BillingDeps, only?: string): Promise<SweepResult>
       const w = (await workspacesRepo.getCurrent(s))!;
       const cur = await billingRepo.subscription(s);
       if (!cur) return null;
-      await markReadOnly(s, w, cur, now);
-      return { subId: cur.providerSubscriptionId, region: { locale: w.locale || F.billing.locale, timezone: w.timezone || "UTC" } };
+      const until = await markReadOnly(s, w, cur, accessEnd(cur, now));
+      return { subId: cur.providerSubscriptionId, until, region: { locale: w.locale || F.billing.locale, timezone: w.timezone || "UTC" } };
     });
     if (!ended) continue;
     readOnly++;
     // unpaid past the grace period: the provider stops trying too
     if (ended.subId) await d.provider.cancelNow(ended.subId).catch(() => {});
-    await tell(d, workspaceId, { text: readOnlyNoticeText(billingDay(new Date(now.getTime() + READ_ONLY_DAYS * 864e5), ended.region, now)), subject: "Your ContentBee plan has ended", email: true, label: "Resubscribe" });
+    await tell(d, workspaceId, { text: readOnlyNoticeText(billingDay(ended.until, ended.region, now)), subject: "Your ContentBee plan has ended", email: true, label: "Resubscribe" });
   }
   return { provider, reminders, readOnly };
 }
@@ -411,16 +421,15 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
     const invoices = (await billingRepo.listInvoices(s)).map((i): Invoice => ({ id: i.number, date: i.date, amount: Number(i.amount), status: i.status as Invoice["status"], kind: i.kind as Invoice["kind"], ...(i.description ? { description: i.description } : {}) }));
     const trialing = st.trialing && !!sub?.trialEndsAt;
     const pending = sub?.pendingPlanId ? plans.find((p) => p.id === sub.pendingPlanId) : null;
-    const periodEnd = st.period?.end ?? null;
-    const renewsOn = periodEnd ? date(periodEnd) : date(new Date(now.getTime() + 30 * 864e5));
-    const nextCharge =
-      !sub || sub.cancelAt || st.state === "read_only" || st.state === "checkout"
-        ? null
-        : trialing
-          ? { on: date(sub.trialEndsAt!), amount: price }
-          : periodEnd
-            ? { on: date(periodEnd), amount: pending ? priceOf(pending, (sub.pendingCycle as Cycle) ?? cycle) : price }
-            : null;
+    // (fix 3) one date for "Renews on" and the next charge: the trial's end, else the paid period's end rolled on by
+    // whole cycles when it has passed (an older row, or a renewal the provider hasn't reported yet)
+    const renewal = trialing ? sub!.trialEndsAt! : nextRenewal(st.period?.end ?? sub?.currentPeriodEnd ?? null, cycle, now);
+    const renewsOn = date(renewal);
+    // a plan that renews charges then; only a cancelled (ending), ended or not-yet-started plan has no next charge
+    const charges = !!sub && !sub.cancelAt && (st.state === "active" || st.state === "past_due" || st.state === "trialing");
+    const nextCharge = charges ? { on: renewsOn, amount: !trialing && pending ? priceOf(pending, (sub!.pendingCycle as Cycle) ?? cycle) : price } : null;
+    // read-only: the day access ended (the planned end; it may have been passed by a later sweep)
+    const endedOn = st.state === "read_only" ? (sub?.readOnlyAt ?? sub?.cancelAt ?? null) : null;
     const runs = async (task: "research.run" | "plan.week") => (trialing ? await billingRepo.runsSince(s, task, sub!.trialStartedAt ?? sub!.trialEndsAt!) : 0);
     const usage = [
       { key: "Posts", used: a.posts.used, of: a.posts.plan + a.posts.topup },
@@ -438,7 +447,7 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
         cycle,
         email: sub?.billingEmail ?? owner?.email ?? "",
         renewsOn,
-        cancelAt: sub?.cancelAt ? date(sub.cancelAt) : null,
+        cancelAt: endedOn ? date(endedOn) : sub?.cancelAt ? date(sub.cancelAt) : null,
       },
       plans,
       usage,

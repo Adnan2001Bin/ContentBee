@@ -7,7 +7,7 @@ import type { BillingViewSchema, FakeSessionSchema } from "@contentbee/shared/co
 import * as F from "@contentbee/shared/fixtures";
 import { addDays } from "@contentbee/shared/rules/region";
 import {
-  cardBrand, effectiveGates, effectiveLimits, fakeCardBehavior, isUpgrade, postAllowance, priceOf, TRIAL, trialRefusedText, type AccessState, type Cycle, type Gate,
+  cardBrand, effectiveGates, effectiveLimits, fakeCardBehavior, isUpgrade, postAllowance, priceOf, READ_ONLY_DAYS, TRIAL, trialRefusedText, type AccessState, type Cycle, type Gate,
 } from "@contentbee/shared/rules/billing";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 import type { Plan, PlanId, WorkspaceAccess } from "@contentbee/shared/types";
@@ -92,7 +92,8 @@ function view(): View {
     nextCharge: s.state === "checkout" || s.state === "read_only" || db.billing.cancelAt ? null : trialing && s.trialEndsOn ? { on: s.trialEndsOn, amount: price } : { on: renews, amount: s.pending ? priceOf(plans.find((p) => p.id === s.pending!.plan)!, s.pending.cycle) : price },
     pendingPlan: s.pending ? { ...s.pending, on: renews } : null,
     graceUntil: s.state === "past_due" ? addDays(today(), 7) : null,
-    readOnlyUntil: s.state === "read_only" ? addDays(today(), 30) : null,
+    // read-only for READ_ONLY_DAYS from the end of access (the cancel's end), like the real API
+    readOnlyUntil: s.state === "read_only" ? addDays(db.billing.cancelAt ?? today(), READ_ONLY_DAYS) : null,
     trialAvailable: !s.trialUsed,
     topups: F.topups.map((t) => ({ ...t })),
   };
@@ -225,9 +226,11 @@ export const billingMockApi = {
   devAdvance: (days: number) =>
     write(() => {
       const s = mockSub();
+      const db = getDb();
       if (s.trialEndsOn) s.trialEndsOn = addDays(s.trialEndsOn, -Math.round(days));
+      if (db.billing.cancelAt) db.billing.cancelAt = addDays(db.billing.cancelAt, -Math.round(days));
       if (s.state === "trialing" && s.trialEndsOn && s.trialEndsOn <= today()) {
-        s.state = getDb().billing.cancelAt ? "read_only" : "active";
+        s.state = db.billing.cancelAt ? "read_only" : "active";
         if (s.state === "active") invoice(priceOf(plansView().find((p) => p.id === planId())!, getDb().billing.cycle ?? "month"), "subscription", "Plan");
       }
       return view();

@@ -5,14 +5,16 @@
    trial's), signed and idempotent webhooks, and the dev test tools. No real payment, social or Telegram call. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { billingRepo, schema, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { billingRepo, schema, syncPlans, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { makeAccount, makeMember, makePost, makeWorkspace } from "@contentbee/db/testing";
-import { ApiErrorBodySchema, BillingViewSchema, FakeSessionSchema, SessionSchema, WorkspaceSchema } from "@contentbee/shared/contract";
+import { ApiErrorBodySchema, BillingViewSchema, FakeSessionSchema, PlansOutSchema, SessionSchema, WorkspaceSchema } from "@contentbee/shared/contract";
+import { plans as planData } from "@contentbee/shared/fixtures";
+import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { TRIAL } from "@contentbee/shared/rules/billing";
 import { sweep, type BillingDeps } from "@contentbee/billing";
 import { Meter } from "@contentbee/ai";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Agent, BILLING_SECRET, makeHarness, ORIGIN, signUp, type Harness } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
@@ -506,6 +508,75 @@ describe.skipIf(!run)("billing (fake provider)", () => {
       const g = h.billing!.signed(ghost as never);
       expect((await post(g.raw, g.headers)).statusCode).toBe(200);
       void BILLING_SECRET;
+    });
+  });
+
+  describe("fix round 1 (after the browser test)", () => {
+    const dayMs = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+
+    it("(1) plan rows made before a plan change follow the shared plan data after the sync (/v1/public/plans and /start's list)", async () => {
+      await h.db.db.execute(sql`update plans set features = '["{enabledPlatforms}", "Weekly research", "Best-time scheduling", "Client approval links"]'::jsonb, gates = '[]'::jsonb`);
+      const stale = PlansOutSchema.parse((await new Agent(h.app).get("/v1/public/plans")).json());
+      expect(stale.plans[0].features).toContain("Client approval links"); // the API reads the table
+      await h.db.db.transaction((tx) => syncPlans(tx));
+      const pub = PlansOutSchema.parse((await new Agent(h.app).get("/v1/public/plans")).json());
+      expect(pub.plans.map((p) => p.id)).toEqual(planData.map((p) => p.id));
+      for (const p of planData) {
+        const got = pub.plans.find((x) => x.id === p.id)!;
+        expect(got).toMatchObject({ name: p.name, month: p.month, year: p.year, posts: p.posts, workspaces: p.workspaces, seats: p.seats, gates: [...p.gates] });
+        expect(got.features).toEqual(p.features.map(fillRegistryText));
+      }
+      expect(JSON.stringify(pub.plans)).not.toMatch(/Client approval links|Best-time scheduling/);
+      // the plan page after sign-up (/start) lists the same plans
+      const me = await signUp(h.app);
+      const v = await view(me.agent);
+      expect(v.plans.map((p) => p.features)).toEqual(pub.plans.map((p) => p.features));
+    });
+
+    it("(3) an active paid plan shows its next charge on the renewal day, also for an older row; a cancelled one shows none", async () => {
+      const me = await signUp(h.app);
+      expect((await subscribe(me.agent, { plan: "starter", trial: false, card: card() })).pay!.statusCode).toBe(200);
+      await me.agent.post("/v1/onboarding/finish", onboarding());
+      let v = await view(me.agent);
+      const starter = v.plans.find((p) => p.id === "starter")!;
+      expect(v.state).toBe("active");
+      expect(v.nextCharge).toEqual({ on: v.billing.renewsOn, amount: starter.month });
+      // a row from before B11a: no period start, a period end long past
+      await withWorkspace(h.db.db, me.ownWorkspace, (s) => billingRepo.update(s, { currentPeriodStart: null, currentPeriodEnd: new Date(h.clock.now().getTime() - days(230)) }));
+      v = await view(me.agent);
+      expect(v.state).toBe("active");
+      expect(v.nextCharge).not.toBeNull();
+      expect(v.nextCharge!.on).toBe(v.billing.renewsOn);
+      expect(v.nextCharge!.amount).toBe(starter.month);
+      expect(dayMs(h.clock.now().toISOString().slice(0, 10), v.billing.renewsOn)).toBeGreaterThanOrEqual(0);
+      expect(dayMs(h.clock.now().toISOString().slice(0, 10), v.billing.renewsOn)).toBeLessThanOrEqual(32);
+      // cancelled: it ends, nothing more is charged
+      v = BillingViewSchema.parse((await me.agent.post("/v1/billing/cancel")).json());
+      expect(v.billing.cancelAt).toBeTruthy();
+      expect(v.nextCharge).toBeNull();
+    });
+
+    it("(4) read-only lasts 30 days from the end of access, also when the test tools jump past it; (5) its notice opens Resubscribe", async () => {
+      const me = await trialOwner({ card: card() });
+      await me.agent.post("/v1/onboarding/finish", onboarding());
+      await me.agent.post("/v1/billing/cancel");
+      // 20 days on: the trial ended 6 days ago
+      let v = BillingViewSchema.parse((await me.agent.post("/v1/billing/dev/advance", { days: 20 })).json());
+      expect(v.state).toBe("read_only");
+      expect(v.nextCharge).toBeNull();
+      expect(v.billing.cancelAt).toBeTruthy();
+      expect(dayMs(v.billing.cancelAt!, v.readOnlyUntil!)).toBe(30);
+      const s1 = (await sub(me.ownWorkspace))!;
+      expect(s1.readOnlyUntil!.getTime() - s1.readOnlyAt!.getTime()).toBe(days(30));
+      expect(Math.abs(s1.readOnlyAt!.getTime() - (h.clock.now().getTime() - days(6)))).toBeLessThan(days(1));
+      // another week: both move together
+      v = BillingViewSchema.parse((await me.agent.post("/v1/billing/dev/advance", { days: 7 })).json());
+      expect(dayMs(v.billing.cancelAt!, v.readOnlyUntil!)).toBe(30);
+      // the notice says the same day and its button opens the Resubscribe dialog
+      const notes = await withWorkspace(h.db.db, me.ownWorkspace, (s) => s.tx.select().from(schema.notifications).where(eq(schema.notifications.workspaceId, me.ownWorkspace)));
+      const ended = notes.filter((n) => n.kind === "billing" && /read-only until/.test(n.text));
+      expect(ended).toHaveLength(1);
+      expect(ended[0].link).toBe("/app/billing?resubscribe=1");
     });
   });
 

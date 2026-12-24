@@ -4,6 +4,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appliedMigrations, journal, migrateDown, migrateUp, MIGRATIONS_DIR } from "../migrate";
+import { planRows } from "../seed/plans";
 import { bootstrapRoles } from "../sql/bootstrap-roles";
 import { createEmptyDatabase } from "../testing";
 
@@ -116,6 +117,16 @@ describe.skipIf(!run)("migrations against Postgres", () => {
   it("running up again changes nothing", async () => {
     await migrateUp(db.url);
     expect(await appliedMigrations(c)).toHaveLength(journal().length);
+  });
+
+  it("(B11a fix 1) up brings stale plan rows in line with the shared plan data (cards, prices, limits, gates)", async () => {
+    // a database made before the 2026-12-24 plan cards: old features, no gates, an old price and limit
+    await c.query(`update plans set features = '["Weekly research", "Best-time scheduling", "Client approval links"]'::jsonb, gates = '[]'::jsonb, name = 'Old', limits = '{"posts": 1, "workspaces": 1, "seats": 1, "images": 9}'::jsonb, prices = '{"USD": {"month": 1, "year": 10}}'::jsonb`);
+    await migrateUp(db.url);
+    const rows = (await c.query("select id, name, tagline, prices, limits, gates, features, popular, position from plans order by position")).rows;
+    expect(rows).toEqual(planRows());
+    expect(JSON.stringify(rows)).not.toMatch(/Client approval links|Best-time scheduling|images/);
+    expect(rows.find((r) => r.id === "growth").gates).toEqual(expect.arrayContaining(["autopilot", "campaigns"]));
   });
 
   it("run as the non-superuser cb_migrator in production: it owns the tables and is itself filtered by forced RLS", async () => {

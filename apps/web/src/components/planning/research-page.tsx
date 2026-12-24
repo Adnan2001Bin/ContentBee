@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useCan, useRegionFmt, useResearch } from "@/lib/api/hooks";
+import { useWriteGuard } from "@/components/billing/write-guard";
 import { useMediaQuery } from "@/lib/use-media";
 import { howSure, ORIGIN_TEXT, originsOf, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
 import { trendCheckTexts } from "@contentbee/shared/rules/trend-check";
@@ -109,10 +110,12 @@ export function ResearchPage() {
     onError: (e) => toast.error(e.message),
   });
 
-  const start = () => {
+  // (B11a fix 2) read-only: Run again says why at once (no steps for a run that can't start)
+  const { guard } = useWriteGuard();
+  const start = guard(() => {
     setRunning(true);
     run.mutate();
-  };
+  });
   const inPlan = (key: string) => !!r?.inPlan?.[key];
   const event = r?.events.find((e) => e.campaignId) ?? r?.events[0];
   const eventCampaign = event?.campaignId ? campaigns.data?.find((c) => c.id === event.campaignId) : undefined;

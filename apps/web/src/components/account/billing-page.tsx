@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, CreditCard, Download, FileText, FlaskConical, Globe, Lock, Pencil, PlusCircle, Receipt, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -49,8 +49,9 @@ export function BillingPage() {
   const params = useSearchParams();
   const canManage = useCan("manage");
   const q = useQuery({ queryKey: ["billing"], queryFn: api.billing.get });
-  // ?upgrade=1 (a locked feature's "See plans") opens the change plan dialog
-  const [changing, setChanging] = useState(() => params.get("upgrade") === "1");
+  const router = useRouter();
+  const pathname = usePathname();
+  const [changing, setChanging] = useState(false);
   const [resubscribe, setResubscribe] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [editEmail, setEditEmail] = useState<string | null>(null);
@@ -66,6 +67,22 @@ export function BillingPage() {
     if (params.get("checkout") === "done") toast.success("Thank you. Your plan is set up.");
     if (params.get("card") === "updated") toast.success("Card updated");
   }, [params]);
+  // (fix 5) ?resubscribe=1 (the read-only banner and notices) opens Resubscribe; ?upgrade=1 (a locked feature's "See
+  // plans") opens Change plan. Read on every change of the URL, so the banner's link works on this page too; the flag
+  // is then taken off the URL so the next click opens it again.
+  const state = q.data?.state;
+  useEffect(() => {
+    const wantsResub = params.get("resubscribe") === "1";
+    const wantsPlans = params.get("upgrade") === "1";
+    if ((!wantsResub && !wantsPlans) || !state) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a dialog opened by a link's URL flag (then removed)
+    if (state === "read_only") setResubscribe(true);
+    else if (state !== "checkout") setChanging(true);
+    const rest = new URLSearchParams(params.toString());
+    rest.delete("resubscribe");
+    rest.delete("upgrade");
+    router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
+  }, [params, state, pathname, router]);
 
   const head = <PageHeader title="Billing" sub="Your plan, usage and invoices." />;
   if (q.isError) return <>{head}<Card pad="lg"><ErrorState title="We couldn't load billing" body="Your plan is still active." onRetry={() => q.refetch()} /></Card></>;
@@ -132,7 +149,7 @@ export function BillingPage() {
             </div>
           )}
           <dl className="grid grid-cols-2 gap-3 rounded-md bg-sunken p-3.5 text-sm">
-            <div><dt className="text-xs text-muted-foreground">{d.billing.cancelAt ? "Ends on" : trial ? "Trial ends" : "Renews on"}</dt><dd className="font-semibold">{day(d.billing.cancelAt ?? trial?.endsOn ?? d.billing.renewsOn)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">{d.state === "read_only" ? "Ended on" : d.billing.cancelAt ? "Ends on" : trial ? "Trial ends" : "Renews on"}</dt><dd className="font-semibold">{day(d.billing.cancelAt ?? trial?.endsOn ?? d.billing.renewsOn)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Next charge</dt><dd className="font-semibold tabular-nums">{d.nextCharge ? `${money(d.nextCharge.amount)} on ${day(d.nextCharge.on)}` : "None"}</dd></div>
             {d.pendingPlan && <div className="col-span-2"><dt className="text-xs text-muted-foreground">Changes to</dt><dd className="font-semibold">{d.plans.find((p) => p.id === d.pendingPlan!.plan)?.name} on {day(d.pendingPlan.on)}</dd></div>}
           </dl>

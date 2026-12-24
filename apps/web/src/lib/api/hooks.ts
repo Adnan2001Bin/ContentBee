@@ -1,6 +1,6 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
-import type { Gate } from "@contentbee/shared/rules/billing";
+import { CHECKOUT_TEXT, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -33,6 +33,13 @@ export const useWorkspace = () => useQuery({ queryKey: qk.workspace, queryFn: ap
 export const useGate = (gate: Gate) => {
   const access = useWorkspace().data?.access;
   return !access || access.gates.includes(gate);
+};
+/** (B11a fix 2) Why changes are refused here now, in the server's own words: read-only (the plan ended) or no card yet.
+ *  Null when they aren't, and while loading (the server still checks every write). */
+export const useWriteBlock = (): string | null => {
+  const access = useWorkspace().data?.access;
+  if (!access?.readOnly) return null;
+  return access.state === "checkout" ? CHECKOUT_TEXT : READ_ONLY_TEXT;
 };
 export const useClients = () => useQuery({ queryKey: qk.clients, queryFn: api.clients.list });
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: api.session.me });

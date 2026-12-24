@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { createDb } from "./client";
+import { syncPlans } from "./seed/plans";
 import { bootstrapRoles, isSuperuser, missingRoles, type RolePasswords } from "./sql/bootstrap-roles";
 
 /** The SQL files. DB_MIGRATIONS_DIR overrides it for the bundled migrate image (infra/docker/migrate.Dockerfile). */
@@ -32,11 +33,14 @@ async function ensureRoles(url: string, passwords?: RolePasswords) {
   }
 }
 
+/** Applies the migrations, then (B11a fix 1) brings the plan catalogue in line with the shared plan data, so an
+ *  existing database never keeps old plan cards, limits or gates (`syncPlans`, idempotent). */
 export async function migrateUp(url: string, opts: { passwords?: RolePasswords } = {}): Promise<void> {
   await ensureRoles(url, opts.passwords);
   const h = createDb(url, { max: 1, applicationName: "contentbee-migrate" });
   try {
     await migrate(h.db, { migrationsFolder: MIGRATIONS_DIR });
+    await h.db.transaction((tx) => syncPlans(tx));
   } finally {
     await h.close();
   }

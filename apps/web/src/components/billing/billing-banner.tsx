@@ -38,7 +38,7 @@ export function BillingBanner() {
       <div role="alert" className="mb-4 flex flex-wrap items-center gap-2.5 rounded-md border border-line-strong bg-sunken px-3.5 py-2.5 text-sm">
         <Lock className="size-4 shrink-0" aria-hidden />
         <span className="flex-1"><b>Read-only.</b> <span className="text-muted-foreground">{READ_ONLY_TEXT}</span></span>
-        {owner ? <Link href="/app/billing" className="font-semibold underline underline-offset-2">Resubscribe</Link> : null}
+        {owner ? <Link href="/app/billing?resubscribe=1" className="font-semibold underline underline-offset-2">Resubscribe</Link> : null}
       </div>
     );
   return null;

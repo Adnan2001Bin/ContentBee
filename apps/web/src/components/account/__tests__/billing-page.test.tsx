@@ -8,11 +8,16 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BillingPage } from "@/components/account/billing-page";
 import { ClientsPage } from "@/components/agency/clients-page";
+import { BillingBanner } from "@/components/billing/billing-banner";
 import { FakeCheckoutPage } from "@/components/billing/fake-checkout-page";
+import { CampaignsPage } from "@/components/planning/campaigns-page";
+import { NewPost } from "@/components/studio/new-post";
 import { mockApi as api } from "@/mocks/api";
 import { resetDemo } from "@/mocks/scenario";
 import { getDb } from "@/mocks/state";
-import { TRIAL } from "@contentbee/shared/rules/billing";
+import { READ_ONLY_DAYS, READ_ONLY_TEXT, TRIAL } from "@contentbee/shared/rules/billing";
+import { addDays } from "@contentbee/shared/rules/region";
+import { Toaster } from "sonner";
 
 let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({ usePathname: () => "/app/billing", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), useSearchParams: () => search }));
@@ -150,5 +155,85 @@ describe("B11a billing on the mock API", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel plan" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Keep / }));
     await waitFor(() => expect(screen.getByText("Active · paid")).toBeInTheDocument());
+  });
+
+  describe("fix round 1", () => {
+    /** A trial owner who cancelled; `after` days past the trial's end. */
+    async function readOnly(after = 6) {
+      const id = await startTrial();
+      await api.billing.fakePay(id, { card: "4242424242424242", exp: "12/30", cvc: "123" });
+      await api.billing.cancel();
+      await api.billing.devAdvance(TRIAL.days + after);
+      expect((await api.workspace.get()).access).toMatchObject({ state: "read_only", readOnly: true });
+    }
+    const nextCharge = async () => (await screen.findByText("Next charge")).nextElementSibling!;
+
+    it("(3) a paid plan that renews shows its next charge (amount and date); a cancelled one shows None", async () => {
+      withQuery(<BillingPage />);
+      expect(await screen.findByText("Active · paid")).toBeInTheDocument();
+      const v = await api.billing.get();
+      expect(v.nextCharge).toMatchObject({ on: v.billing.renewsOn });
+      expect((await nextCharge()).textContent).toMatch(/^\$\d+(\.\d{2})? on \w+ \d+, \d{4}$/);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel plan" }));
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel plan" }));
+      await waitFor(async () => expect((await nextCharge()).textContent).toBe("None"));
+    });
+
+    it("(4) read-only ends 30 days after the plan ended, also after the test tools jump past it", async () => {
+      await readOnly(6);
+      let v = await api.billing.get();
+      expect(v.billing.cancelAt).toBeTruthy();
+      expect(v.readOnlyUntil).toBe(addDays(v.billing.cancelAt!, READ_ONLY_DAYS));
+      await api.billing.devAdvance(7);
+      v = await api.billing.get();
+      expect(v.readOnlyUntil).toBe(addDays(v.billing.cancelAt!, READ_ONLY_DAYS));
+      withQuery(<BillingPage />);
+      expect(await screen.findByText("Ended on")).toBeInTheDocument();
+    });
+
+    it("(5) the banner's Resubscribe opens the Resubscribe dialog (?resubscribe=1), also on the Billing page itself", async () => {
+      await readOnly();
+      withQuery(<BillingBanner />);
+      expect(await screen.findByRole("link", { name: "Resubscribe" })).toHaveAttribute("href", "/app/billing?resubscribe=1");
+      document.body.innerHTML = "";
+      search = new URLSearchParams({ resubscribe: "1" });
+      withQuery(<BillingPage />);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("heading", { name: "Resubscribe" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Continue to payment" })).toBeInTheDocument();
+    });
+
+    it("(5) ?upgrade=1 opens Change plan on an active plan", async () => {
+      search = new URLSearchParams({ upgrade: "1" });
+      withQuery(<BillingPage />);
+      expect(within(await screen.findByRole("dialog")).getByRole("heading", { name: "Change plan" })).toBeInTheDocument();
+    });
+
+    it("(2) read-only: New post says so up front, and \"Write it yourself\" shows the read-only message instead of doing nothing", async () => {
+      await readOnly();
+      const before = getDb().posts.length;
+      withQuery(<NewPost />);
+      expect(await screen.findByText(READ_ONLY_TEXT)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Resubscribe" })).toHaveAttribute("href", "/app/billing?resubscribe=1");
+      await userEvent.click(screen.getByRole("radio", { name: /Write it yourself/ }));
+      await userEvent.click(screen.getByRole("button", { name: /Start writing/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(READ_ONLY_TEXT);
+      // the AI start says the same
+      await userEvent.click(screen.getByRole("radio", { name: /Let the AI write it/ }));
+      await userEvent.type(screen.getByRole("textbox"), "new scarves");
+      await userEvent.click(screen.getByRole("button", { name: /Write it with AI/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(READ_ONLY_TEXT);
+      expect(getDb().posts.length).toBe(before);
+    });
+
+    it("(2) read-only: New campaign shows the same message (with Resubscribe) instead of opening", async () => {
+      await readOnly();
+      render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CampaignsPage /><Toaster /></QueryClientProvider>);
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /New campaign/ })[0]).toBeEnabled());
+      await userEvent.click(screen.getAllByRole("button", { name: /New campaign/ })[0]);
+      expect(await screen.findByText(READ_ONLY_TEXT)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Resubscribe" })).toBeInTheDocument();
+      expect(screen.queryByText(/New campaign · step/)).toBeNull();
+    });
   });
 });

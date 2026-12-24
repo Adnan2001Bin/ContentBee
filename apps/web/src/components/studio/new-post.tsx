@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { WriteBlockNote, useWriteGuard } from "@/components/billing/write-guard";
 import { AiSteps, useSteps } from "@/components/ui/ai-steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,8 @@ export function NewPost() {
   const [productId, setProductId] = useState<string | null>(null);
   const [date, setDate] = useState<string | undefined>();
   const [error, setError] = useState("");
+  // (B11a fix 2) read-only or no card yet: every start says so at once (the server refuses it anyway)
+  const { block } = useWriteGuard();
   useEffect(() => {
     const d = new URLSearchParams(window.location.search).get("date");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read the URL once after mount (no hydration mismatch)
@@ -48,6 +51,7 @@ export function NewPost() {
   const step = useSteps(AI_STEPS.length, 450, create.isPending && start !== "blank");
   const go = (s: Start) => {
     setError("");
+    if (block) return setError(block);
     if (s === "ai" && !brief.trim()) return setError("Say in a few words what the post is about.");
     if (s === "product" && !productId) return setError("Pick a product.");
     create.mutate(s);
@@ -67,6 +71,7 @@ export function NewPost() {
         <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">What do you want to post?</h1>
         <p className="mt-1 text-muted-foreground">Pick a starting point.{date && fmt ? ` It goes on ${fmt.date(date, { weekday: "long", day: "numeric", month: "long" })}.` : ""}</p>
       </div>
+      <WriteBlockNote />
       <div role="radiogroup" aria-label="Starting point" className="grid gap-3 md:grid-cols-3">
         {CARDS.map((c) => (
           <button key={c.key} type="button" role="radio" aria-checked={start === c.key} onClick={() => { setStart(c.key); setError(""); }}
