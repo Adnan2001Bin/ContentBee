@@ -46,10 +46,14 @@ export function noticeText(scope: CapScope, level: NoticeLevel): string {
   return `You've used 80% of ${what} AI budget. AI features keep working until the budget is used up.`;
 }
 
+/** The currency AI usage is recorded in: the providers bill in US dollars (ai_usage keeps micro-dollars). Not a market
+ *  currency: it is the unit of the records, shown as such (the admin overview, the usage page). */
+export const AI_COST_CURRENCY = "USD";
+
 /** "$0.42" style; costs are in US dollars (the providers bill in USD), shown with the workspace's locale. */
 export function formatAiCost(micros: number, locale: string): string {
   const dollars = micros / 1_000_000;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: dollars > 0 && dollars < 0.01 ? 4 : 2 }).format(dollars);
+  return new Intl.NumberFormat(locale, { style: "currency", currency: AI_COST_CURRENCY, minimumFractionDigits: 2, maximumFractionDigits: dollars > 0 && dollars < 0.01 ? 4 : 2 }).format(dollars);
 }
 
 /* ---------- product photo reading: code decides ---------- */

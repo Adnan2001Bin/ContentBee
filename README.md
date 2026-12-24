@@ -29,5 +29,13 @@ pnpm e2e                      # browser tests (mock API)
 ```
 The web app alone (mock data, no Docker needed): `pnpm dev:web`. API health: http://localhost:4000/health and /ready.
 
+Admin area (`/admin`, staff only): the person signs up as usual, then the first Super admin is granted from the command line
+(the only way; later staff are added in the admin area):
+```
+pnpm --filter @contentbee/db admin:grant -- --email you@example.com --role super_admin
+pnpm --filter @contentbee/db admin:totp -- --email you@example.com   # development only: the current two-step code
+```
+At the first visit to `/admin` they set up two-step login (an authenticator app); see `specs/backend/security.md` (AD1).
+
 ## Editing the blueprint
 Edit the sources in `docs/_src/`, then run `python build.py` inside `docs/`.

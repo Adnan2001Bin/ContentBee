@@ -29,7 +29,7 @@ export async function view(s: ScopedTx, now: Date): Promise<Workspace> {
     return m ? toImageRef(m) : null;
   };
   // (I1) the server's IMAGE_ENGINE_ENABLED, so the app shows the image engine's buttons only when it is on
-  return { ...toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) }), imageEngine: imageEngineOn(), access: await accessOf(s, now) };
+  return { ...toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) }), imageEngine: imageEngineOn(), access: await accessOf(s, now), ...(w.suspendedAt ? { suspended: true } : {}) };
 }
 
 /** A logo the brand kit may use: a ready logo or image of this workspace. null clears it. */

@@ -34,7 +34,9 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const router = useRouter();
   const params = useSearchParams();
   const [mode, setModeState] = useState<AuthMode>(initialMode);
-  const [view, setView] = useState<"form" | "sent">("form");
+  // (AD1) "code": two-step login is on for this account (staff): the authenticator's code comes after the password
+  const [view, setView] = useState<"form" | "sent" | "code">("form");
+  const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState("");
   const invite = params.get("invite") ?? undefined;
   const [name, setName] = useState("");
@@ -79,12 +81,24 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
     // (B11a) a plan picked on the pricing page carries over to the plan page
     const plan = params.get("plan");
     const next = r.next === "/start" && plan && /^[a-z]+$/.test(plan) ? `/start?plan=${plan}` : r.next;
-    router.push(kind === "login" && back && /^\/app(\/|$)/.test(back) ? back : next);
+    // (AD1) the admin area sends staff here too
+    router.push(kind === "login" && back && /^\/(app|admin)(\/|$)/.test(back) ? back : next);
   };
   const submit = useMutation({
-    mutationFn: (): Promise<{ name: string; next: string }> =>
+    mutationFn: (): Promise<{ name: string; next: string; twoFactor?: boolean }> =>
       mode === "signup" ? api.auth.signUp({ name, email: email.trim(), password: pw, invite }) : api.auth.logIn({ email: email.trim(), password: pw, invite }),
-    onSuccess: (r) => done(r, mode),
+    onSuccess: (r) => {
+      if (r.twoFactor) {
+        setCode("");
+        setView("code");
+        return;
+      }
+      done(r, mode);
+    },
+  });
+  const twoStep = useMutation({
+    mutationFn: () => api.auth.verifyTwoFactor({ code: code.trim(), invite }),
+    onSuccess: (r) => done(r, "login"),
   });
   const google = useMutation({
     mutationFn: () => {
@@ -167,7 +181,46 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
 
         <main id="main" className="flex flex-1 items-start justify-center py-7 md:items-center md:py-10">
           <div className="w-full max-w-[400px]">
-            {view === "sent" ? (
+            {view === "code" ? (
+              <form
+                className="animate-page-in"
+                data-testid="two-step"
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (code.replace(/\s/g, "").length >= 6) twoStep.mutate();
+                }}
+              >
+                <ShieldCheck className="mb-3 size-9 text-brand-600" aria-hidden />
+                <h1 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">Two-step login</h1>
+                <p className="mt-2.5 text-[15px] leading-[22px] text-muted-foreground">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+                {twoStep.error && (
+                  <div role="alert" className="mt-4 flex items-start gap-3 rounded-md bg-danger-tint px-3.5 py-3 text-sm text-ink" data-testid="two-step-error">
+                    <CircleAlert className="mt-0.5 size-[18px] shrink-0 text-danger-ink" aria-hidden />
+                    <b>{twoStep.error instanceof Error ? twoStep.error.message : "Something went wrong. Please try again."}</b>
+                  </div>
+                )}
+                <div className="mt-5">
+                  <Field id={`${ids}-code`} label="Code">
+                    <Input id={`${ids}-code`} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="text" maxLength={24} autoFocus disabled={twoStep.isPending} className="h-[46px] font-mono text-lg tracking-[0.2em]" />
+                  </Field>
+                </div>
+                <Button type="submit" size="lg" className="mt-5 w-full" loading={twoStep.isPending} disabled={code.replace(/\s/g, "").length < 6}>
+                  Continue
+                </Button>
+                <button
+                  type="button"
+                  className="mt-4 text-sm font-semibold text-brand-text underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setView("form");
+                    twoStep.reset();
+                    submit.reset();
+                  }}
+                >
+                  Back to log in
+                </button>
+              </form>
+            ) : view === "sent" ? (
               <div className="animate-page-in text-center" data-testid="link-sent">
                 <MailArt />
                 <h1 className="mt-2 font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">Check your email</h1>

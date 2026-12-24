@@ -14,9 +14,11 @@ const TOAST_ID = "write-block";
 
 /** Where the owner fixes it: the Resubscribe dialog after the plan ended, the plan page before the first card. */
 function useFix(): { label: string; href: string } | null {
-  const state = useWorkspace().data?.access?.state;
+  const ws = useWorkspace().data;
+  const state = ws?.access?.state;
   const owner = useCan("manage");
-  if (!owner) return null;
+  // (AD1) a suspended workspace has no fix here: ContentBee support restores it
+  if (!owner || ws?.suspended) return null;
   return state === "checkout" ? { label: "Choose a plan", href: "/start" } : { label: "Resubscribe", href: "/app/billing?resubscribe=1" };
 }
 

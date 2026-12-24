@@ -66,6 +66,8 @@ export type Workspace = {
   imageEngine?: boolean;
   /** (B11a) Plan gates, the trial and read-only (absent in old data = everything on). */
   access?: WorkspaceAccess;
+  /** (AD1) Suspended by ContentBee staff: nothing publishes and changes are refused (present only when true). */
+  suspended?: boolean;
 };
 
 export type Member = {

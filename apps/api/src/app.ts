@@ -18,6 +18,8 @@ import type { Checks } from "./checks";
 import type { EmailSender } from "./email";
 import { errorHandler, HttpError, notFoundHandler } from "./errors";
 import { registerContract, type Handlers } from "./plugins/contract";
+import { registerAdmin } from "./admin/plugin";
+import { adminRepo, withSystem } from "@contentbee/db";
 import { csrfGuard } from "./plugins/csrf";
 import { b3Handlers } from "./routes/b3";
 import { b4Handlers } from "./routes/b4";
@@ -173,10 +175,24 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
     onUserCreated: (user, hints) => onUserCreated(services, user, hints),
     inviteEmail: (token) => inviteEmail(services, token),
     onInviteSignIn: (userId, token) => acceptInviteOnSignIn(services, userId, token),
+    // (AD1) a person suspended by staff gets no session, whatever the way in
+    isSuspended: (userId) => withSystem(core.db, (s) => adminRepo.isSuspended(s, userId)),
   });
   app.auth = auth;
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
-  await authRoutes(app, { auth, appOrigin, google: !!google, inviteWorkspace: (token) => inviteWorkspace(services, token), ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
+  await authRoutes(app, {
+    auth, appOrigin, google: !!google, inviteWorkspace: (token) => inviteWorkspace(services, token), ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}),
+    // (AD1) a staff member's session that passed the two-step code at sign-in counts as verified for the admin area
+    onTwoFactorVerified: async (token, userId) => {
+      await withSystem(core.db, async (s) => {
+        const st = await adminRepo.staffFor(s, userId);
+        const sessionId = st && !st.disabledAt ? await adminRepo.sessionIdByToken(s, token) : null;
+        if (sessionId) await adminRepo.markVerified(s, sessionId, userId, deps.clock.now());
+      });
+    },
+  });
+  // (AD1) the admin dashboard's API: staff only (a session, staff, two-step login, one permission per route)
+  await registerAdmin(app, { db: core.db, auth, clock: deps.clock, services });
 
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...b11Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video

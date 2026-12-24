@@ -50,3 +50,22 @@ describe("API errors", () => {
     expect(() => ApiErrorBodySchema.parse({ error: { code: "boom", message: "x" } })).toThrow();
   });
 });
+
+describe("(AD1) admin route table", () => {
+  it("is valid on its own and together with the customer table (no shared ids or paths)", async () => {
+    const { adminRoutes, checkAdminRoutes } = await import("./index");
+    expect(checkAdminRoutes(adminRoutes)).toEqual([]);
+    expect(checkRoutes([...routes, ...adminRoutes])).toEqual([]);
+    expect(routes.some((r) => r.path.startsWith("/v1/admin"))).toBe(false);
+  });
+
+  it("every admin route has exactly one permission; a route without one fails the check", async () => {
+    const { adminRoutes, checkAdminRoutes, ADMIN_SELF_ROUTES } = await import("./index");
+    for (const r of adminRoutes) expect(typeof r.permission, r.id).toBe("string");
+    expect(adminRoutes.filter((r) => r.permission === "self").map((r) => r.id)).toEqual([...ADMIN_SELF_ROUTES]);
+    const bare = { ...defineRoute({ id: "admin.oops", area: "admin", method: "GET", path: "/v1/admin/oops", access: "member", scope: "account", out: z.null(), errors: ["not_found"] }) };
+    expect(checkAdminRoutes([bare as never])).toEqual(["admin.oops: no permission"]);
+    expect(checkAdminRoutes([{ ...bare, permission: "billing.view" } as never])[0]).toMatch(/not a grantable permission/);
+    expect(checkAdminRoutes([{ ...bare, permission: "self" } as never])[0]).toMatch(/only for the staff member's own/);
+  });
+});

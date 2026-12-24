@@ -34,6 +34,9 @@ import { accessView, billingMockApi, startCheckout } from "./billing";
 import { CHECKOUT_TEXT, gateText, lowestPlanWith, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
 import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
+import { adminApi } from "./admin";
+import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
+import { adminDb, MOCK_STAFF_EMAIL } from "../admin";
 
 export { ApiError };
 
@@ -358,12 +361,31 @@ export const mockApi = {
 
   /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */
   auth: {
-    /** `invite` (from an invite link) joins that workspace after logging in (real API; the mock ignores it). */
+    /** `invite` (from an invite link) joins that workspace after logging in (real API; the mock ignores it).
+     *  (AD1) `twoFactor`: the person has two-step login on (staff): the code comes next (`verifyTwoFactor`); nobody
+     *  is signed in until then. In the demo: the admin area's staff member after setting it up there. */
     logIn: (input: { email: string; password: string; invite?: string }) =>
-      authWrite(() => {
+      authWrite((): { name: string; next: "/app"; twoFactor?: true } => {
         if (input.password.toLowerCase() === "wrong") throw new ApiError("That email and password don't match.", "invalid");
+        if (input.email.trim().toLowerCase() === MOCK_STAFF_EMAIL && adminDb().twoFactor.enabled) {
+          adminDb().twoFactor.verified = false;
+          return { name: "", next: "/app", twoFactor: true };
+        }
         const m = getDb().members.find((x) => x.email.toLowerCase() === input.email.toLowerCase()) ?? me();
         return { name: m.name, next: "/app" as const };
+      }),
+    /** (AD1) The two-step code after `logIn` answered `twoFactor`: 6 digits from the authenticator app, or a backup code
+     *  (mock: any 6 digits except 000000, or one of the backup codes shown at setup). */
+    verifyTwoFactor: (input: { code: string; invite?: string }) =>
+      authWrite((): { name: string; next: "/app" } => {
+        const code = input.code.replace(/\s/g, "").toUpperCase();
+        const a = adminDb();
+        const backup = a.twoFactor.backupCodes.indexOf(code.includes("-") ? code : `${code.slice(0, 5)}-${code.slice(5)}`);
+        if (backup >= 0) a.twoFactor.backupCodes.splice(backup, 1);
+        else if (!/^\d{6}$/.test(code) || code === "000000") throw new ApiError("That code didn't work. Check the time on your phone and try the newest code.", "invalid", { code: "wrong" });
+        a.twoFactor.verified = true;
+        const u = a.users.find((x) => x.id === a.meId);
+        return { name: u?.name ?? me().name, next: "/app" };
       }),
     signUp: (input: { name: string; email: string; password: string; invite?: string }) =>
       authWrite((): { name: string; next: "/start" | "/onboarding" | "/app" } => {
@@ -408,6 +430,9 @@ export const mockApi = {
         return { email: me().email, password: true, google: false, googleOn: true };
       }),
   },
+
+  /** (AD1) The admin dashboard (staff only; mocks/api/admin.ts). */
+  admin: adminApi,
 
   /** The public pricing page: plans and the billing currency (no sign-in). */
   plans: {
@@ -474,6 +499,8 @@ for (const [key, action] of Object.entries(NEEDS)) {
   group[name] = (...args: unknown[]) => {
     const role = me().role;
     if (!can(role, action)) return Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
+    // (AD1) like the real API: a workspace suspended by staff changes nothing (billing and the export stay open)
+    if (getDb().workspace.suspended && ns !== "billing" && key !== "settings.exportAll") return Promise.reject(new ApiError(ADMIN_TEXT.suspendedWorkspace, "permission_denied", { suspended: "true" }));
     // (B11a) like the real API: read-only (or no plan yet) allows only billing, export, delete and team removals; a
     // plan's feature needs its gate
     const access = accessView();

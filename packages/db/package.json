@@ -20,6 +20,8 @@
     "roles": "tsx --env-file-if-exists=../../.env src/cli.ts roles",
     "seed": "tsx --env-file-if-exists=../../.env src/cli.ts seed",
     "cost-report": "tsx --env-file-if-exists=../../.env src/cli.ts cost-report",
+    "admin:grant": "tsx --env-file-if-exists=../../.env src/cli.ts admin:grant",
+    "admin:totp": "tsx --env-file-if-exists=../../.env src/cli.ts admin:totp",
     "build": "tsup"
   },
   "dependencies": {

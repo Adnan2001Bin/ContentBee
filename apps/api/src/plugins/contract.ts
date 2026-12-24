@@ -5,7 +5,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
-import { billingRepo, membersRepo, withWorkspace, type Db } from "@contentbee/db";
+import { adminRepo, billingRepo, membersRepo, withSystem, withWorkspace, workspacesRepo, type Db } from "@contentbee/db";
+import { ADMIN_TEXT, rolePermissions, STAFF_2FA_MAX_AGE_MS } from "@contentbee/shared/rules/admin-permissions";
 import { CHECKOUT_TEXT, READ_ONLY_TEXT } from "@contentbee/shared/rules/billing";
 import type { Clock } from "@contentbee/config";
 import { routes as allRoutes, type RouteDef } from "@contentbee/shared/contract";
@@ -24,6 +25,8 @@ export type Ctx = {
   workspaceId?: string;
   member?: ActiveMember;
   req: FastifyRequest;
+  /** (AD1) ContentBee staff viewing this workspace as the customer: read-only, the allow-listed screens only. */
+  viewAs?: { until: Date };
 };
 export type WorkspaceCtx = Ctx & { workspaceId: string; member: ActiveMember };
 
@@ -40,14 +43,49 @@ export type ContractDeps = { db: Db; auth: Auth; clock: Clock; routes?: readonly
 const OPEN_AREAS = new Set(["billing", "notifications", "telegram"]);
 const OPEN_ROUTES = new Set(["settings.exportAll", "settings.deleteWorkspace", "settings.setNotify", "settings.setQuietHours", "members.remove", "members.setRole", "members.transferOwnership", "members.setTelegram"]);
 
+/** (AD1) While a workspace is suspended by staff, changes are refused except billing (a customer can still cancel) and
+ *  the data export. */
+const SUSPENDED_OPEN_ROUTES = new Set(["settings.exportAll"]);
+
+/** (AD1) "View as customer": the reads behind the home, calendar and approvals screens (side-effect free GETs). Every
+ *  other route, and every change, is refused for a view-as session, whatever the page asks. */
+export const VIEW_AS_ROUTES = new Set([
+  "session.me", "workspace.get", "clock.now", "members.list", "products.list", "products.get", "onboarding.get", "media.get", "media.file",
+  "posts.list", "posts.counts", "posts.get", "posts.qualityChecks", "campaigns.list", "campaigns.get", "research.get", "automation.get",
+  "accounts.list", "publishing.jobs", "analytics.get", "audit.list", "comments.list", "video.get",
+]);
+/** (AD1) The member a view-as session acts as: no real member (nobody's "mine"), the Viewer role (no write buttons). */
+export const VIEW_AS_MEMBER: ActiveMember = { id: "00000000-0000-0000-0000-000000000000", role: "viewer", label: "ContentBee support" };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | undefined): v is string => !!v && UUID.test(v);
 
 /** The signed-in user, or null. Sessions say who you are, never what you may do (security.md §3). */
 export async function sessionUser(auth: Auth, req: FastifyRequest): Promise<SessionUser | null> {
+  return (await sessionOf(auth, req))?.user ?? null;
+}
+
+/** The signed-in user and their session's id (the admin area and view-as key off the session). */
+export async function sessionOf(auth: Auth, req: FastifyRequest): Promise<{ user: SessionUser; sessionId: string } | null> {
   const s = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!s) return null;
-  return { id: s.user.id, name: s.user.name, email: s.user.email, emailVerified: s.user.emailVerified };
+  return { user: { id: s.user.id, name: s.user.name, email: s.user.email, emailVerified: s.user.emailVerified }, sessionId: s.session.id };
+}
+
+/** (AD1) This session's live view-as grant for the workspace, checked in full on every request: the grant is still before
+ *  its end, the person is still enabled staff with "View as customer", two-step login on, the session's code fresh. */
+export async function viewAsAccess(db: Db, clock: Clock, sessionId: string, userId: string, workspaceId: string | undefined): Promise<{ until: Date } | null> {
+  if (!isUuid(workspaceId)) return null;
+  const now = clock.now();
+  return withSystem(db, async (t) => {
+    const g = await adminRepo.viewAsGrant(t, sessionId, workspaceId, now);
+    if (!g || g.userId !== userId) return null;
+    const st = await adminRepo.staffFor(t, userId);
+    if (!st || st.disabledAt || !st.twoFactorEnabled) return null;
+    if (!rolePermissions({ id: st.roleId, permissions: st.permissions }).includes("workspaces.view_as")) return null;
+    if (now.getTime() - g.verifiedAt.getTime() >= STAFF_2FA_MAX_AGE_MS) return null;
+    return { until: g.until };
+  });
 }
 
 /** The caller's active membership in a workspace, read from the database on every request (a removed member loses access at once). */
@@ -116,12 +154,24 @@ export async function registerContract(app: FastifyInstance, deps: ContractDeps,
 
 async function authorize(deps: ContractDeps, route: RouteDef, req: FastifyRequest): Promise<Ctx | undefined> {
   if (route.access === "public") return undefined;
-  const user = await sessionUser(deps.auth, req);
-  if (!user) throw new HttpError("unauthenticated", "Please log in again.");
+  const session = await sessionOf(deps.auth, req);
+  if (!session) throw new HttpError("unauthenticated", "Please log in again.");
+  const user = session.user;
 
   const header = req.headers["x-workspace"];
   const fromQuery = route.workspaceFrom === "query" ? (req.query as { w?: unknown } | undefined)?.w : undefined;
   const workspaceId = typeof header === "string" ? header : typeof fromQuery === "string" ? fromQuery : undefined;
+
+  // (AD1) View as customer: the admin area's frame sends X-View-As on every call. Read-only on the server: any change is
+  // refused, and so is anything outside the main screens' reads.
+  const viewAs = async (): Promise<Ctx> => {
+    const va = await viewAsAccess(deps.db, deps.clock, session.sessionId, user.id, workspaceId);
+    if (!va) throw new HttpError("permission_denied", ADMIN_TEXT.viewAsEnded, { viewAs: "ended" });
+    if (route.method !== "GET") throw new HttpError("permission_denied", ADMIN_TEXT.viewAsReadOnly, { viewAs: "read_only" });
+    if (!VIEW_AS_ROUTES.has(route.id)) throw new HttpError("permission_denied", ADMIN_TEXT.viewAsNotShown, { viewAs: "not_shown" });
+    return { user, req, workspaceId: workspaceId!, member: VIEW_AS_MEMBER, viewAs: va };
+  };
+  if (req.headers["x-view-as"] === "1") return viewAs();
 
   if (route.scope === "account") {
     // Account routes may name a workspace (the session uses it to pick the active one); a wrong one is just ignored.
@@ -131,10 +181,19 @@ async function authorize(deps: ContractDeps, route: RouteDef, req: FastifyReques
 
   if (!workspaceId) throw new HttpError("permission_denied", "Choose a workspace first.");
   const found = await membership(deps.db, workspaceId, user.id);
-  if (!found) throw new HttpError("permission_denied", "You're not a member of this workspace.");
+  if (!found) {
+    // (AD1) an image or file the view-as screens load (<img> sends no headers): the same grant, the same read-only rule
+    if (route.method === "GET" && VIEW_AS_ROUTES.has(route.id) && (await viewAsAccess(deps.db, deps.clock, session.sessionId, user.id, workspaceId))) return viewAs();
+    throw new HttpError("permission_denied", "You're not a member of this workspace.");
+  }
   // The audit names people by their own (account) name, like the team list does.
   const member = { ...found, label: user.name || found.label };
   if (route.access !== "member" && !can(member.role, route.access)) throw new HttpError("permission_denied", forbiddenText(member.role, route.access));
+  // (AD1) a workspace suspended by staff: nothing changes (billing and the export stay open)
+  if (route.method !== "GET" && route.area !== "billing" && !SUSPENDED_OPEN_ROUTES.has(route.id)) {
+    const w = await withWorkspace(deps.db, workspaceId, (s) => workspacesRepo.getCurrent(s));
+    if (w?.suspendedAt) throw new HttpError("permission_denied", ADMIN_TEXT.suspendedWorkspace, { suspended: "true" });
+  }
   if (deps.billing && route.method !== "GET" && !OPEN_AREAS.has(route.area) && !OPEN_ROUTES.has(route.id)) {
     const blocked = await withWorkspace(deps.db, workspaceId, (s) => billingRepo.writeBlock(s));
     if (blocked) throw new HttpError("plan_limit", blocked === "read_only" ? READ_ONLY_TEXT : CHECKOUT_TEXT, { billing: blocked });

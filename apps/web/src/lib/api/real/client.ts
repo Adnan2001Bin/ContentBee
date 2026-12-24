@@ -24,6 +24,8 @@ export type HttpClientOptions = {
   /** Called on a 401 so the app can go to the log-in page. */
   onUnauthenticated?: () => void;
   routes?: (id: string) => RouteDef | undefined;
+  /** Headers added to every call, read on each one ((AD1) `X-View-As` while staff view a workspace as the customer). */
+  headers?: () => Record<string, string>;
 };
 
 export function buildUrl(baseUrl: string, route: Pick<RouteDef, "path">, args: CallArgs = {}): string {
@@ -50,7 +52,7 @@ export function createHttpClient(opts: HttpClientOptions) {
       const route = find(id);
       if (!route) throw new Error(`Unknown route "${id}". Add it to shared/contract before calling it.`);
 
-      const headers: Record<string, string> = { ...(args.headers ?? {}), accept: route.file ? "*/*" : "application/json" };
+      const headers: Record<string, string> = { ...(opts.headers?.() ?? {}), ...(args.headers ?? {}), accept: route.file ? "*/*" : "application/json" };
       const ws = args.workspace ?? opts.workspaceId();
       if (ws) headers["x-workspace"] = ws;
       // Every change carries the CSRF header (security.md §4); the browser adds the Origin.

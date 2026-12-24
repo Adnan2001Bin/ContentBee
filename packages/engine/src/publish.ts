@@ -5,7 +5,7 @@
    asks the platform (`findExisting`) before it publishes again. */
 import { imageEngineOn } from "@contentbee/config";
 import { isVideoFormat } from "@contentbee/shared/rules/own-video";
-import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -289,6 +289,9 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
   };
 }
 
+/** (AD1) The note of a job that met a suspended workspace. */
+export const SUSPENDED_NOTE = "Not published: ContentBee support suspended this workspace.";
+
 /** Runs one publish job to its end (published, failed, on hold) or to its next retry. Called by the BullMQ worker. */
 export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResult> {
   const leaseUntil = () => new Date(e.leaseClock.now().getTime() + e.o.leaseMs);
@@ -305,6 +308,13 @@ export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResu
       const post = await postsRepo.get(s, job.postId);
       if (!post) {
         await publishingRepo.update(s, job.id, { state: "failed", note: "The post was deleted, so it wasn't published.", finishedAt: h.now }, ["queued"]);
+        return "skip" as const;
+      }
+      // (AD1) a workspace suspended by ContentBee staff publishes nothing (a job queued before the suspension fails, plainly)
+      if ((await workspacesRepo.getCurrent(s))?.suspendedAt) {
+        await publishingRepo.update(s, job.id, { state: "failed", note: SUSPENDED_NOTE, finishedAt: h.now }, ["queued"]);
+        await settlePost(e, h, post.id, out);
+        out.events.push({ type: "job.updated", jobId: job.id, postId: job.postId, state: "failed", step: 0 });
         return "skip" as const;
       }
       const account = await accountsRepo.forPlatform(s, job.platform);

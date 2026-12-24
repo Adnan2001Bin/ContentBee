@@ -1,5 +1,7 @@
 /* Shared mock API helpers: errors, delays, forced scenario states. */
 import { ApiError } from "@contentbee/shared/contract";
+import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
+import { viewAs } from "@/lib/view-as";
 import { useScenario } from "../scenario";
 import { commit } from "../state";
 
@@ -41,8 +43,14 @@ export async function read<T>(scope: Scope, get: () => T, empty: () => T): Promi
   return clone(forced === "empty" ? empty() : get());
 }
 
-/** Write: delay, then the change, then commit. */
-export async function write<T>(change: () => T | Promise<T>): Promise<T> {
+/** (AD1) Like the server: while staff view the workspace as the customer, every change is refused. */
+function refuseWhileViewing() {
+  if (viewAs.get()) throw new ApiError(ADMIN_TEXT.viewAsReadOnly, "permission_denied", { viewAs: "read_only" });
+}
+
+/** Write: delay, then the change, then commit. `admin`: an admin-area write (view as customer doesn't refuse it). */
+export async function write<T>(change: () => T | Promise<T>, opts: { admin?: boolean } = {}): Promise<T> {
+  if (!opts.admin) refuseWhileViewing();
   await wait();
   const out = await change();
   commit();
@@ -51,6 +59,7 @@ export async function write<T>(change: () => T | Promise<T>): Promise<T> {
 
 /** Writes the scenario panel can force (sign-in, AI actions): forced "loading" never answers and forced "error" fails like a network problem. */
 export async function authWrite<T>(change: () => T | Promise<T>, errorMessage = "We couldn't reach ContentBee right now. Please try again in a moment."): Promise<T> {
+  refuseWhileViewing();
   const forced = useScenario.getState().forced;
   if (forced === "loading") return NEVER();
   await wait();

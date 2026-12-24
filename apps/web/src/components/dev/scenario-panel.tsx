@@ -4,6 +4,7 @@
 import { useQueryClient, type Query } from "@tanstack/react-query";
 import { FastForward, FlaskConical, Hourglass, RotateCcw, TriangleExclamationPoint, Unplug } from "lucide-react";
 import { useTheme } from "next-themes";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -20,6 +21,8 @@ import { BRAND_PRESETS } from "@/lib/brand";
 import { formatLongDate, formatTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { advanceToNextPublish, expireToken, failNextPublish, failNextRender, resetDemo, unconfirmFailed, missFailedForBrowser, remindBrowserOffline, readTrendPage, stopTrendsCheckpoint, readInsightsNow, stopInsightsCheckpoint, runTrendCheckNow, newCommentArrives, rhythmDrops, postNeedsPhoto, photoWrongShape, useScenario, type ForcedState, type ScenarioResult } from "@/mocks/scenario";
 import { isPersistOn, setPersist } from "@/mocks/state";
+import { adminDb } from "@/mocks/admin";
+import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { useBrand } from "@/stores/brand";
 
@@ -54,6 +57,8 @@ function Panel() {
   const me = useMe();
   const members = useMembers();
   const [persist, setPersistState] = useState(false);
+  // (AD1) in the admin area on the mock API: which staff member the demo is signed in as
+  const adminDemo = usePathname()?.startsWith("/admin") && modeForArea("admin", readApiModeEnv()) === "mock";
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
   useEffect(() => setPersistState(isPersistOn()), []);
 
@@ -230,6 +235,8 @@ function Panel() {
             </Row>
           </Section>
 
+          {adminDemo && <AdminStaffSwitch onSwitched={() => qc.invalidateQueries({ queryKey: ["admin"] })} />}
+
           <Section title="Signed in as">
             <NativeSelect
               aria-label="Signed in as"
@@ -282,6 +289,42 @@ function Panel() {
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+/** (AD1) The demo's admin area: sign in as another staff member to see what their role allows (mock only). */
+function AdminStaffSwitch({ onSwitched }: { onSwitched: () => void }) {
+  const a = adminDb();
+  const [meId, setMeId] = useState(a.meId);
+  const roleName = (id: string) => a.roles.find((r) => r.id === id)?.name ?? id;
+  return (
+    <Section title="Admin area: staff member">
+      <NativeSelect
+        aria-label="Staff member"
+        value={meId}
+        onChange={async (e) => {
+          try {
+            const m = await api.admin.devActAs(e.target.value);
+            setMeId(m.user.id);
+            onSwitched();
+            toast.success(`Signed in as ${m.user.name} (${m.role.name}).`);
+          } catch (err) {
+            toast.error((err as Error).message);
+          }
+        }}
+      >
+        {a.staff.map((st) => {
+          const u = a.users.find((x) => x.id === st.userId);
+          return (
+            <option key={st.userId} value={st.userId}>
+              {u?.name ?? st.userId} · {roleName(st.roleId)}
+              {st.disabled ? " (off)" : ""}
+            </option>
+          );
+        })}
+      </NativeSelect>
+      <p className="mt-1.5 text-xs text-muted-foreground">See the admin area as another staff member. Each role sees only its pages; the API refuses the rest.</p>
+    </Section>
   );
 }
 

@@ -11,6 +11,7 @@ import {
   BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
   TrendStatusSchema, TrendSuggestionSchema, TrendCheckViewSchema,
   AnalyticsSchema,
+  adminRouteById, adminRoutes,
 } from "@contentbee/shared/contract";
 import { readInsightsNow, readTrendPage, runTrendCheckNow, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
@@ -291,5 +292,59 @@ describe("mock ↔ contract parity (A1: ai)", () => {
     WebsiteSuggestionSchema.parse(job.result);
     expect(AiJobSchema.parse(await mockApi.ai.job(job.id)).id).toBe(job.id);
     await expect(mockApi.onboarding.readWebsite("not a site")).rejects.toMatchObject({ code: "invalid" });
+  });
+});
+
+describe("mock ↔ contract parity (AD1: admin)", () => {
+  beforeEach(() => {
+    resetDb();
+    sessionStorage.clear();
+  });
+  const out = (id: string, v: unknown) => adminRouteById(`admin.${id}`)!.out.parse(v);
+
+  it("every admin route has a mock function with its name and back (devActAs is the demo's only extra)", () => {
+    const fns = Object.keys(mockApi.admin).filter((k) => k !== "devActAs").map((k) => `admin.${k}`);
+    expect(fns.sort()).toEqual(adminRoutes.map((r) => r.id).sort());
+  });
+
+  it("every admin function answers in its route's shape", async () => {
+    const a = mockApi.admin;
+    out("me", await a.me());
+    out("twoFactorSetup", await a.twoFactorSetup({ password: "my own password" }));
+    out("twoFactorConfirm", await a.twoFactorConfirm("123456"));
+    out("twoFactorVerify", await a.twoFactorVerify("654321"));
+    out("overview", await a.overview());
+    const users = out("users", await a.users({ q: "" })) as { items: { id: string; email: string }[] };
+    const target = users.items.find((u) => u.id.startsWith("u-g"))!;
+    out("user", await a.user(target.id));
+    out("suspendUser", await a.suspendUser(target.id, "Spam reports"));
+    out("restoreUser", await a.restoreUser(target.id, "Cleared"));
+    const file = await a.exportUser(target.id, "Privacy request 12");
+    const text = await new Promise<string>((done) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result));
+      r.readAsText(file.blob);
+    });
+    expect(file.filename).toMatch(/\.json$/);
+    expect(JSON.parse(text)).toMatchObject({ user: { id: target.id } });
+    out("workspaces", await a.workspaces({ page: 1 }));
+    out("workspace", await a.workspace("ws1"));
+    out("suspendWorkspace", await a.suspendWorkspace("ws-g2", "Spam reports"));
+    out("restoreWorkspace", await a.restoreWorkspace("ws-g2", "Cleared"));
+    out("startViewAs", await a.startViewAs("ws1", "Ticket 9"));
+    out("endViewAs", await a.endViewAs());
+    out("staff", await a.staff());
+    out("addStaff", await a.addStaff({ email: target.email, roleId: "read_only", reason: "Helps with support" }));
+    out("setStaffRole", await a.setStaffRole(target.id, { roleId: "support", reason: "Moved to support" }));
+    out("disableStaff", await a.disableStaff(target.id, "Left"));
+    out("enableStaff", await a.enableStaff(target.id, "Back"));
+    out("resetStaffTwoFactor", await a.resetStaffTwoFactor(target.id, "Lost phone"));
+    const roles = out("createRole", await a.createRole({ name: "Night shift", description: "", permissions: ["overview.view"], reason: "Weekend cover" })) as { roles: { id: string; name: string }[] };
+    const night = roles.roles.find((r) => r.name === "Night shift")!;
+    out("updateRole", await a.updateRole(night.id, { description: "Weekends", reason: "Clearer" }));
+    out("deleteRole", await a.deleteRole(night.id, "Not needed"));
+    await a.disableStaff(target.id, "Left again");
+    out("deleteUser", await a.deleteUser(target.id, { reason: "Privacy request 13", confirmEmail: target.email }));
+    out("audit", await a.audit({ action: "privacy.deleted" }));
   });
 });

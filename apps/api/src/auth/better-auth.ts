@@ -1,10 +1,15 @@
 /* Better Auth: identity only (users, sessions, passwords, email verification, password reset, (G1) Google sign-in).
    Workspaces, members and roles are ours (specs/backend/architecture.md §4). Mounted under /v1/auth by auth/routes.ts,
    same origin as the web app. Options checked against the Better Auth 1.7 docs (2026-12-12) and, for G1, against the
-   1.7.30 sources (social sign-in, OAuth state, account linking, validateUserInfo; 2026-12-24). */
+   1.7.30 sources (social sign-in, OAuth state, account linking, validateUserInfo; 2026-12-24). (AD1) The two-factor
+   plugin (TOTP + backup codes, for staff) checked against the 1.7.30 sources and docs (2026-12-24): its sign-in hook
+   answers {twoFactorRedirect} for email sign-ins of people with it on; enabling, the setup link and backup codes are
+   reached only through the admin routes (auth/routes.ts refuses them from the browser). */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
-import { addOAuthServerContext, createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { addOAuthServerContext, APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins/two-factor";
+import { ADMIN_TEXT, TOTP_ISSUER } from "@contentbee/shared/rules/admin-permissions";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { schema, type Db } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
@@ -54,7 +59,12 @@ export type AuthOptions = {
   inviteEmail?: (token: string) => Promise<string | null>;
   /** (G1) An existing user signed in with Google from an invite link: join that workspace (errors are ignored). */
   onInviteSignIn?: (userId: string, token: string) => Promise<void>;
+  /** (AD1) Is this person suspended by staff? A suspended person gets no session, whatever the way in. */
+  isSuspended?: (userId: string) => Promise<boolean>;
 };
+
+/** (AD1) The error code a suspended person's sign-in answers (auth/routes.ts maps it to a plain message). */
+export const ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED";
 
 const DAY = 24 * 60 * 60;
 
@@ -69,8 +79,12 @@ export function createAuth(o: AuthOptions) {
     database: drizzleAdapter(o.db, {
       provider: "pg",
       // Our table names (data-model.md §3.1): the keys are Better Auth's model names.
-      schema: { user: schema.users, session: schema.sessions, account: schema.authAccounts, verification: schema.verifications },
+      schema: { user: schema.users, session: schema.sessions, account: schema.authAccounts, verification: schema.verifications, twoFactor: schema.twoFactors },
     }),
+    // (AD1) Two-step login (staff): TOTP from an authenticator app, ten one-time backup codes. A password is asked when
+    // enabling only if the person has one (Google-only staff have none). No "trust this device": every new staff
+    // session passes a code. Codes are tried 5 times per sign-in challenge; 10 failures lock it for 15 minutes.
+    plugins: [twoFactor({ issuer: TOTP_ISSUER, allowPasswordless: true, twoFactorCookieMaxAge: 600, backupCodeOptions: { amount: 10, length: 10 } })],
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN,
@@ -178,6 +192,10 @@ export function createAuth(o: AuthOptions) {
       },
       session: {
         create: {
+          // (AD1) a suspended person never gets a session: password, two-step code, Google, verification link
+          before: async (session) => {
+            if (o.isSuspended && (await o.isSuspended(session.userId))) throw new APIError("FORBIDDEN", { message: ADMIN_TEXT.suspendedUser, code: ACCOUNT_SUSPENDED });
+          },
           after: async (session) => {
             // (G1) an existing user who came through an invite link with Google joins that workspace (a new user
             // already joined in onUserCreated; the used invite then answers not_found, which is fine)

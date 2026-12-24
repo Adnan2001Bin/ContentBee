@@ -64,6 +64,8 @@ export type MockDb = {
   media?: MediaAsset[];
   /** (A9) What the team did that teaches the learning loop (edits of the AI's captions, rejections). */
   signals?: LearnSignal[];
+  /** (AD1) The admin back office (mocks/admin.ts): made on first use. */
+  admin?: import("./admin").MockAdmin;
 };
 
 export type { NotifyChannel, NotifyPrefs } from "@contentbee/shared/rules/notify";

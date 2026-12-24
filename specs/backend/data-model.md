@@ -38,10 +38,11 @@ Maps every type in `packages/shared/src/types/index.ts` to tables. **Built in B2
 ### 3.1 Identity (owned by Better Auth; names mapped via config; generated with its CLI)
 | Table | Notes |
 |---|---|
-| `users` | `id, email (unique, lowercased), name, email_verified, image, created_at`. Global (no workspace). |
+| `users` | `id, email (unique, lowercased), name, email_verified, image, created_at`; (AD1) `two_factor_enabled`, `suspended_at`. Global (no workspace). |
 | `sessions` | token hash, expiry, ip, user agent. Global. |
 | `auth_accounts` | credential (password hash, argon2/scrypt per Better Auth) and social (Google) links. Global. |
 | `verifications` | email verification and password-reset tokens (hashed, expiring). Global. |
+| `two_factors` | (AD1, Better Auth's two-factor plugin) `user_id` (unique), TOTP `secret` and `backup_codes` (both encrypted with `AUTH_SECRET`), `verified`, failed-try count, `locked_until`. Global. |
 
 ### 3.2 Workspace and team
 | Table | Columns (key ones) | Mock type |
@@ -147,7 +148,7 @@ Seasonal events are **not stored**: they come from the market pack's holiday rul
 All three tables have forced RLS, the workspace policy and workspace-leading indexes; members are composite foreign keys.
 
 ### 3.11 Global (no workspace_id)
-`users`, `sessions`, `auth_accounts`, `verifications`, `plans` (B11a: `gates jsonb`, the plan's features), `billing_events` (matched to a workspace in the handler), `trial_claims` and `fake_billing` (B11a), `telegram_updates`, `platform_data_requests` (B8: a platform's data-deletion / deauthorize request: `id, platform, kind ('deletion'|'deauthorize'), platform_user_hash, confirmation_code unique, status ('received'|'done'), accounts, received_at, completed_at`; one request can touch several workspaces). The isolation test keeps this list explicit.
+`users`, `sessions`, `auth_accounts`, `verifications`, `two_factors` (AD1), the staff tables (AD1: `admin_roles`, `staff`, `staff_sessions`, `admin_audit`, no `cb_app` privilege), `plans` (B11a: `gates jsonb`, the plan's features), `billing_events` (matched to a workspace in the handler), `trial_claims` and `fake_billing` (B11a), `telegram_updates`, `platform_data_requests` (B8: a platform's data-deletion / deauthorize request: `id, platform, kind ('deletion'|'deauthorize'), platform_user_hash, confirmation_code unique, status ('received'|'done'), accounts, received_at, completed_at`; one request can touch several workspaces). The isolation test keeps this list explicit.
 
 - `ai_spend_global` (A1): the AI spend of all workspaces per UTC month (`period` "YYYY-MM", micro-dollars) for the global cap; the app role can't delete rows.
 
@@ -190,3 +191,11 @@ At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are
 ## I1 · Own images (2026-12-24, no migration)
 - No new table or column. The ask marker is an audit row (`action = 'post.media_asked'`, `detail.at` = the post's scheduled time); approving without media writes `post.text_only` (`detail`: kept, skipped, caption). `media_assets` of a photo uploaded with the engine off holds the stored file with only its metadata removed (`sha256` is the upload's, for dedupe); its `thumb` child is the WebP thumbnail. Engine images (`post_images`, cut-outs) stay in their tables untouched and unused while the flag is off.
 - Seed (demo): one sample photo per product plus a square detail photo and a 9:16 photo (`media_assets` kind image, source upload, files from `demoFiles()`), linked in `product_media` and, for the demo's photo posts, `post_media` (carousels: the product photo + the detail photo).
+
+## AD1 · Admin dashboard (migration 0028, 2026-12-24)
+- `admin_roles` (global): `id` (text: `super_admin`, `support`, `billing`, `read_only` or `role-…` for custom), `name` (unique), `description`, `permissions text[]` (catalog keys; Super admin's stays empty and means "all"), `built_in`, times. The built-in rows are synced from `BUILT_IN_ROLES` at every migrate.
+- `staff` (global): `user_id` (unique, → users, cascade), `role_id` (→ admin_roles), `added_by` (user id, null = the CLI), `disabled_at`, times.
+- `staff_sessions` (global): `session_id` (→ sessions, cascade), `user_id`, `verified_at` (this session passed two-step login, by the server clock), `view_as_workspace_id`, `view_as_until` (the view-as grant).
+- `admin_audit` (global, append-only for every app role): `at`, `staff_user_id` (null = command line), `staff_label` ("Name (email)"), `permission`, `action` (`user.suspended`, `role.created`, `workspace.viewed_as`, `privacy.exported`…), `target_type`, `target_id`, `target_label` (a deleted account keeps "deleted account" and a hash of the email in `detail`), `reason`, `detail jsonb`, `ip`. Indexes: time, staff + time, target.
+- `workspaces.suspended_at`: set by staff (`workspaces.suspend`); the schedulers' due-work queries skip suspended workspaces (`liveWorkspace()`).
+- **Privileges**: `admin_roles`, `staff`, `staff_sessions`, `admin_audit` are revoked from `cb_app` (no workspace route or job can read them or make staff); only the admin services reach them through `cb_system`; `cb_system` can't update or delete `admin_audit`. Down migration `down/0028_admin.sql`.

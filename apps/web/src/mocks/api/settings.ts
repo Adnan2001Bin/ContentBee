@@ -9,6 +9,7 @@ import { addAudit, getDb, me, nextId, nowWall, type NotifyChannel, type NotifyPr
 import type { ClientWorkspace, Member, Role, Workspace } from "@contentbee/shared/types";
 import { dropWorkspace, initialsOf, liveClients, seedClient, switchWorkspace } from "../workspaces";
 import { ApiError, read, write } from "./core";
+import { viewAs } from "@/lib/view-as";
 
 export { NOTIFY_EVENTS, NOTIFY_CHANNELS as CHANNELS } from "@contentbee/shared/rules/notify";
 
@@ -31,9 +32,13 @@ const seats = () => {
 
 export type WorkspacePatch = Partial<Pick<Workspace, "name" | "color" | "category" | "city" | "website" | "phone" | "hours" | "region" | "languages">>;
 
+/** (AD1) Who "view as customer" shows as: ContentBee support, a Viewer (nothing it does can change the workspace). */
+const viewAsMember = (): Member => ({ ...me(), id: "view-as", name: "ContentBee support", initials: "CB", role: "viewer", telegramLinked: false, invited: false });
+
 export const sessionApi = {
-  /** The signed-in member and their role. */
-  me: () => read("shell", () => me(), () => me()),
+  /** The signed-in member and their role. (AD1) While staff view the workspace as the customer: ContentBee support, as
+   *  a Viewer (like the server's view-as session). */
+  me: () => read("shell", () => (viewAs.get() ? viewAsMember() : me()), () => (viewAs.get() ? viewAsMember() : me())),
   /** Demo only (scenario panel): sign in as another member of this workspace. */
   signInAs: (memberId: string) =>
     write(() => {

@@ -144,12 +144,24 @@ const EMAIL_LIMIT = { max: 5, window: "1 hour" } as const;
 
 /* ---------- auth: served by Better Auth under /v1/auth (the API wraps it with rate limits, password rules and our error shape) ---------- */
 const AuthUser = z.object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }).loose() }).loose();
+/** (AD1) A person with two-step login on (staff) gets this instead of a session: the code step comes next. */
+export const TwoFactorChallengeSchema = z.object({ twoFactorRedirect: z.literal(true), twoFactorMethods: z.array(z.string()) }).loose();
 const Ok = z.object({ status: z.boolean() }).loose();
 
 export const authRoutes = [
   defineRoute({
     id: "auth.logIn", area: "auth", method: "POST", path: "/v1/auth/sign-in/email", access: "public", external: "better-auth",
-    in: z.object({ email: z.string(), password: z.string() }), out: AuthUser, errors: ["invalid", "rate_limited"],
+    in: z.object({ email: z.string(), password: z.string() }), out: z.union([TwoFactorChallengeSchema, AuthUser]), errors: ["invalid", "permission_denied", "rate_limited"],
+  }),
+  /* (AD1) The sign-in code step for people with two-step login on (staff): a 6-digit code from the authenticator app,
+     or one of the backup codes. Our wrapper forwards to Better Auth's two-factor plugin (never "trust this device"). */
+  defineRoute({
+    id: "auth.verifyTwoFactor", area: "auth", method: "POST", path: "/v1/auth/two-factor/verify-totp", access: "public", external: "better-auth",
+    in: z.object({ code: z.string() }), out: AuthUser, errors: ["invalid", "unauthenticated", "permission_denied", "rate_limited"],
+  }),
+  defineRoute({
+    id: "auth.verifyBackupCode", area: "auth", method: "POST", path: "/v1/auth/two-factor/verify-backup-code", access: "public", external: "better-auth",
+    in: z.object({ code: z.string() }), out: AuthUser, errors: ["invalid", "unauthenticated", "permission_denied", "rate_limited"],
   }),
   defineRoute({
     id: "auth.signUp", area: "auth", method: "POST", path: "/v1/auth/sign-up/email", access: "public", external: "better-auth",

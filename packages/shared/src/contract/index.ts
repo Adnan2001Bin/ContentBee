@@ -15,6 +15,7 @@ export * from "./define";
 export * from "./schemas";
 export * from "./routes";
 export * from "./events";
+export * from "./admin";
 
 /** Every endpoint. */
 export const routes: readonly RouteDef[] = [...b3Routes, ...b4Routes, ...b5Routes, ...b6Routes, ...b7Routes, ...b9Routes, ...b10Routes, ...a1Routes, ...b11Routes];

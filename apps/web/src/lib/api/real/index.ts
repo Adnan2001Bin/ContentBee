@@ -2,6 +2,7 @@
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
    B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics. X1: browser. R1: trends. R4: comments. B11a: billing.
+   AD1: admin (real/admin.ts), and the two-step code at log-in (auth.verifyTwoFactor).
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -25,6 +26,8 @@ import type { Starter, ToneSample } from "@contentbee/shared/rules/onboarding-co
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { createHttpClient, type CallArgs } from "./client";
 import { activeWorkspace } from "./workspace-store";
+import { viewAs } from "@/lib/view-as";
+import { admin } from "./admin";
 
 export type MockApi = typeof mockApi;
 export type RealApi = Partial<MockApi>;
@@ -34,6 +37,8 @@ type Session = z.infer<typeof SessionSchema>;
 const http = createHttpClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "",
   workspaceId: () => activeWorkspace.get(),
+  // (AD1) view as customer: every call says so; the server allows only the main screens' reads
+  headers: (): Record<string, string> => (viewAs.get() ? { "x-view-as": "1" } : {}),
   onUnauthenticated: () => {
     activeWorkspace.clear();
     if (typeof window !== "undefined" && window.location.pathname.startsWith("/app")) window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
@@ -42,13 +47,29 @@ const http = createHttpClient({
 
 let sessionLoad: Promise<Session> | null = null;
 
+// (AD1) view as customer starts or ends: the session read before belongs to the other side
+viewAs.subscribe(() => {
+  sessionLoad = null;
+});
+
+/** After the password (and the two-step code, if on): join the invited workspace, then load the session. */
+async function afterLogIn(invite?: string) {
+  if (invite) {
+    const joined = await http.call<{ workspaceId: string }>("invites.accept", { body: { token: invite } });
+    activeWorkspace.set(joined.workspaceId);
+  }
+  const s = await loadSession(true);
+  return { name: s.user.name, next: "/app" as const };
+}
+
 /** Loads the session once (or again after a change) and makes its workspace the active one. */
 function loadSession(force = false): Promise<Session> {
   if (!sessionLoad || force) {
     sessionLoad = http.call<Session>("session.me").then(
       (s) => {
         activeWorkspace.set(s.workspace.id);
-        bridgeMockIdentity(s.member.email);
+        // (AD1) the staff member viewing as the customer isn't a member of the demo's mock workspace
+        if (!viewAs.get()) bridgeMockIdentity(s.member.email);
         return s;
       },
       (e) => {
@@ -92,13 +113,17 @@ function regionHint() {
 const auth: MockApi["auth"] = {
   logIn: async (input) => {
     resetSession();
-    await http.call("auth.logIn", { body: { email: input.email, password: input.password } });
-    if (input.invite) {
-      const joined = await http.call<{ workspaceId: string }>("invites.accept", { body: { token: input.invite } });
-      activeWorkspace.set(joined.workspaceId);
-    }
-    const s = await loadSession(true);
-    return { name: s.user.name, next: "/app" as const };
+    const r = await http.call<{ twoFactorRedirect?: boolean }>("auth.logIn", { body: { email: input.email, password: input.password } });
+    // (AD1) two-step login is on (staff): nobody is signed in until the code is checked (verifyTwoFactor)
+    if (r && "twoFactorRedirect" in r && r.twoFactorRedirect) return { name: "", next: "/app" as const, twoFactor: true as const };
+    return afterLogIn(input.invite);
+  },
+  verifyTwoFactor: async (input) => {
+    const code = input.code.replace(/\s/g, "");
+    // a backup code looks like XXXXX-XXXXX; the authenticator's code is 6 digits
+    await http.call(/^\d{6}$/.test(code) ? "auth.verifyTwoFactor" : "auth.verifyBackupCode", { body: { code } });
+    const done = await afterLogIn(input.invite);
+    return { name: done.name, next: done.next };
   },
   signUp: async (input) => {
     resetSession();
@@ -655,5 +680,5 @@ const isUuid = (v: string) => UUID.test(v);
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments, billing,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments, billing, admin,
 };

@@ -6,6 +6,10 @@ import { aiRuns, brainSignals, postComments, campaigns, insights, platformDataRe
 import type { SystemTx } from "../scope";
 import { COMMENT_DEFAULTS } from "@contentbee/shared/rules/comments";
 
+
+/** (AD1) A workspace the schedules work for: active and not suspended by staff. */
+const liveWorkspace = () => and(eq(workspaces.status, "active"), isNull(workspaces.suspendedAt))!;
+
 export type Membership = { workspaceId: string; name: string; status: string; role: string; memberId: string; managedBy: string | null };
 
 /** The workspaces a user is an active member of (the session and the agency switcher), oldest membership first. */
@@ -110,7 +114,7 @@ export function duePosts(s: SystemTx, now: Date, limit = 500): Promise<DuePost[]
         inArray(posts.status, ["approved", "scheduled"]),
         lte(posts.scheduledAt, now),
         isNull(posts.deletedAt),
-        eq(workspaces.status, "active"),
+        liveWorkspace(),
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
         or(isNull(campaigns.id), eq(campaigns.paused, false)),
@@ -143,7 +147,7 @@ export function prewriteIdeas(s: SystemTx, now: Date, until: Date, limit = 200):
         isNull(posts.ai),
         gt(posts.scheduledAt, now),
         lte(posts.scheduledAt, until),
-        eq(workspaces.status, "active"),
+        liveWorkspace(),
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now)),
         sql`exists (select 1 from ${postVersions} v where v.workspace_id = "posts"."workspace_id" and v.post_id = "posts"."id")`,
@@ -179,7 +183,7 @@ export function mediaAskPosts(s: SystemTx, from: Date, to: Date, limit = 500): P
         gt(posts.scheduledAt, from),
         lte(posts.scheduledAt, to),
         isNull(posts.deletedAt),
-        eq(workspaces.status, "active"),
+        liveWorkspace(),
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, from)),
         or(isNull(campaigns.id), eq(campaigns.paused, false)),
@@ -201,7 +205,7 @@ export function soonPosts(s: SystemTx, from: Date, to: Date, limit = 500): Promi
         gt(posts.scheduledAt, from),
         lte(posts.scheduledAt, to),
         isNull(posts.deletedAt),
-        eq(workspaces.status, "active"),
+        liveWorkspace(),
         eq(workspaces.pausedForever, false),
         or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, from)),
         or(isNull(campaigns.id), eq(campaigns.paused, false)),
@@ -231,7 +235,7 @@ export function researchCandidates(s: SystemTx, now: Date, limit = 500): Promise
       active: sql<boolean>`(${workspaces.createdAt} >= ${since.toISOString()}::timestamptz or exists (select 1 from ${members} m where m.workspace_id = "workspaces"."id" and m.status = 'active' and m.last_active_at >= ${since.toISOString()}::timestamptz))`,
     })
     .from(workspaces)
-    .where(and(eq(workspaces.status, "active"), eq(workspaces.pausedForever, false), or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now))))
+    .where(and(liveWorkspace(), eq(workspaces.pausedForever, false), or(isNull(workspaces.pausedUntil), lte(workspaces.pausedUntil, now))))
     .orderBy(asc(workspaces.id))
     .limit(limit);
 }
@@ -250,7 +254,7 @@ export function autoPlanCandidates(s: SystemTx, now: Date, limit = 500): Promise
       active: sql<boolean>`(${workspaces.createdAt} >= ${since.toISOString()}::timestamptz or exists (select 1 from ${members} m where m.workspace_id = "workspaces"."id" and m.status = 'active' and m.last_active_at >= ${since.toISOString()}::timestamptz))`,
     })
     .from(workspaces)
-    .where(eq(workspaces.status, "active"))
+    .where(liveWorkspace())
     .orderBy(asc(workspaces.id))
     .limit(limit);
 }
@@ -263,7 +267,7 @@ export function learnCandidates(s: SystemTx, limit = 200): Promise<{ workspaceId
     .from(workspaces)
     .where(
       and(
-        eq(workspaces.status, "active"),
+        liveWorkspace(),
         or(
           sql`exists (select 1 from ${brainSignals} b where b.workspace_id = "workspaces"."id" and b.learned_at is null)`,
           sql`exists (select 1 from ${insights} i where i.workspace_id = "workspaces"."id" and not i.undone and (i.explanation is null or i.explanation->>'title' is distinct from i.title or i.explanation->>'evidence' is distinct from i.evidence))`,
@@ -351,7 +355,8 @@ export function telegramLinksForUser(s: SystemTx, tgUserId: number): Promise<Tel
     .from(telegramLinks)
     .innerJoin(members, and(eq(members.workspaceId, telegramLinks.workspaceId), eq(members.id, telegramLinks.memberId)))
     .innerJoin(workspaces, eq(workspaces.id, telegramLinks.workspaceId))
-    .where(and(eq(telegramLinks.tgUserId, tgUserId), isNull(telegramLinks.revokedAt), eq(members.status, "active"), ne(workspaces.status, "deletion_pending")))
+    // (AD1) a suspended workspace acts on nothing from Telegram either
+    .where(and(eq(telegramLinks.tgUserId, tgUserId), isNull(telegramLinks.revokedAt), eq(members.status, "active"), ne(workspaces.status, "deletion_pending"), isNull(workspaces.suspendedAt)))
     .orderBy(desc(telegramLinks.verifiedAt));
 }
 
@@ -482,7 +487,7 @@ export async function workspacesWithTelegram(s: SystemTx): Promise<string[]> {
     .selectDistinct({ workspaceId: telegramLinks.workspaceId })
     .from(telegramLinks)
     .innerJoin(workspaces, eq(workspaces.id, telegramLinks.workspaceId))
-    .where(and(isNull(telegramLinks.revokedAt), eq(workspaces.status, "active")));
+    .where(and(isNull(telegramLinks.revokedAt), liveWorkspace()));
   return rows.map((r) => r.workspaceId);
 }
 
@@ -492,7 +497,7 @@ export async function workspacesWithAccounts(s: SystemTx): Promise<string[]> {
     .selectDistinct({ workspaceId: socialAccounts.workspaceId })
     .from(socialAccounts)
     .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
-    .where(and(isNull(socialAccounts.disconnectedAt), eq(workspaces.status, "active")));
+    .where(and(isNull(socialAccounts.disconnectedAt), liveWorkspace()));
   return rows.map((r) => r.workspaceId);
 }
 

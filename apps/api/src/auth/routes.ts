@@ -5,17 +5,30 @@
    - sign-up hints (browser time zone and language, an invite token) handed to the user-created hook,
    - (G1) Google sign-in: the start (our own body: return pages built here, hints into the OAuth state), the callback
      (rate limited; Google off → back to the login page), which ways to log in exist, and removing Google from a login.
-     Better Auth's other account routes (link-social, unlink-account, tokens) are not served. */
+     Better Auth's other account routes (link-social, unlink-account, tokens) are not served.
+   - (AD1) Two-step login (staff): the sign-in code step (verify-totp, verify-backup-code) is served here, rate limited
+     and never "trust this device"; a staff session that passes it is marked verified for the admin area. Enabling,
+     disabling, the setup link and backup codes are not served to the browser: only the admin routes reach them. A
+     suspended person's sign-in answers a plain message. */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import { passwordProblem } from "@contentbee/shared/rules/password";
 import { GoogleStartInputSchema } from "@contentbee/shared/contract";
 import { GOOGLE_ERROR_TEXT, isInviteToken, isPlanId, safeAppPath, safeRedirect } from "@contentbee/shared/rules/sign-in";
 import { HttpError } from "../errors";
-import { signUpHints, type Auth, type SignUpHints } from "./better-auth";
+import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
+import { ACCOUNT_SUSPENDED, signUpHints, type Auth, type SignUpHints } from "./better-auth";
 
 /** Better Auth error codes → our codes and messages. Anything unknown becomes a generic `invalid`. */
-const MAP: Record<string, { code: "invalid" | "conflict" | "unauthenticated" | "rate_limited"; message: string }> = {
+const MAP: Record<string, { code: "invalid" | "conflict" | "unauthenticated" | "rate_limited" | "permission_denied"; message: string }> = {
+  [ACCOUNT_SUSPENDED]: { code: "permission_denied", message: ADMIN_TEXT.suspendedUser },
+  // (AD1) the two-step code step
+  INVALID_CODE: { code: "invalid", message: "That code didn't work. Check the time on your phone and try the newest code." },
+  INVALID_BACKUP_CODE: { code: "invalid", message: "That backup code didn't work (each one works once)." },
+  INVALID_TWO_FACTOR_COOKIE: { code: "unauthenticated", message: "The sign-in step expired. Log in again." },
+  TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: { code: "rate_limited", message: "Too many wrong codes. Log in again to get a new try." },
+  ACCOUNT_TEMPORARILY_LOCKED: { code: "rate_limited", message: "Too many wrong codes: two-step login is locked for 15 minutes." },
+  TOTP_NOT_ENABLED: { code: "invalid", message: "Two-step login isn't set up for this account." },
   INVALID_EMAIL_OR_PASSWORD: { code: "invalid", message: "That email and password don't match." },
   INVALID_EMAIL: { code: "invalid", message: "Enter an email like name@shop.com." },
   INVALID_PASSWORD: { code: "invalid", message: "That email and password don't match." },
@@ -44,6 +57,8 @@ export type AuthRouteOptions = {
   auth: Auth;
   appOrigin: string;
   strictMax?: number;
+  /** (AD1) A session passed the two-step code at sign-in (the admin area counts it as verified). */
+  onTwoFactorVerified?: (sessionToken: string, userId: string) => Promise<void>;
   /** (G1) Google sign-in is configured. */
   google?: boolean;
   /** (G1) The workspace a live invite joins (the page opens it after Google). */
@@ -202,12 +217,44 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
     return view;
   });
 
+  /* ---------- (AD1) the two-step sign-in step ---------- */
+  // The sign-in answered {twoFactorRedirect} and set a short-lived signed cookie; the code comes here. Per IP (the person
+  // has no session yet) on top of Better Auth's own 5 tries per challenge and 15-minute lock after 10 failures.
+  const verifyStep = (path: "verify-totp" | "verify-backup-code") => async (req: FastifyRequest, reply: FastifyReply) => {
+    const code = (str((req.body as Body)?.code) ?? "").trim().slice(0, 24);
+    // our own body: never "trust this device", never "disable the session"
+    const url = new URL(`/v1/auth/two-factor/${path}`, opts.appOrigin);
+    const headers = fromNodeHeaders(req.headers);
+    headers.delete("content-length");
+    headers.set("content-type", "application/json");
+    const res = await opts.auth.handler(new Request(url, { method: "POST", headers, body: JSON.stringify({ code }) }));
+    if (res.status >= 400) {
+      const data = (await res.json().catch(() => null)) as { code?: string } | null;
+      const hit = data?.code ? MAP[data.code] : undefined;
+      if (hit) throw new HttpError(hit.code, hit.message);
+      if (res.status === 401) throw new HttpError("unauthenticated", "The sign-in step expired. Log in again.");
+      throw new HttpError("invalid", "That code didn't work. Try again.");
+    }
+    const data = (await res.json()) as { token?: string; user?: { id: string; name: string; email: string } };
+    if (data.token && data.user && opts.onTwoFactorVerified) await opts.onTwoFactorVerified(data.token, data.user.id);
+    const cookies = res.headers.getSetCookie();
+    if (cookies.length) reply.header("set-cookie", cookies);
+    // the session token stays in its httpOnly cookie: the page gets the person only
+    return reply.send({ user: data.user ? { id: data.user.id, name: data.user.name, email: data.user.email } : null });
+  };
+  const TWO_STEP = { max: 20, timeWindow: "10 minutes", keyGenerator: ipKey };
+  app.post("/v1/auth/two-factor/verify-totp", { config: { rateLimit: TWO_STEP } }, verifyStep("verify-totp"));
+  app.post("/v1/auth/two-factor/verify-backup-code", { config: { rateLimit: TWO_STEP } }, verifyStep("verify-backup-code"));
+
   // Everything else Better Auth serves (sign-out, verify-email links, reset-password link redirects, get-session).
   app.route({
     method: ["GET", "POST"],
     url: "/v1/auth/*",
     handler: async (req, reply) => {
-      if (NOT_SERVED.has(req.url.split("?")[0])) throw new HttpError("not_found", "That page doesn't exist.");
+      const path = req.url.split("?")[0];
+      // (AD1) the rest of the two-factor plugin (enable, disable, setup link, backup codes, email codes) only through
+      // the admin routes, server-side
+      if (NOT_SERVED.has(path) || path.startsWith("/v1/auth/two-factor/")) throw new HttpError("not_found", "That page doesn't exist.");
       return forward(req, reply);
     },
   });

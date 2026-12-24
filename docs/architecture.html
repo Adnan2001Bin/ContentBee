@@ -1205,6 +1205,7 @@ pre.export{background:var(--bg2);border:1px solid var(--line);border-radius:12px
     <div class="card"><h3><span class="ic">🧱</span>Workspace isolation</h3><ul><li>Every query is scoped by workspace</li><li>Media files use private storage with expiring links</li><li>The AI context contains only that workspace's brain</li><li>Agencies switch workspaces explicitly. Data never mixes.</li></ul></div>
     <div class="card"><h3><span class="ic">🧾</span>Accountability</h3><ul><li>Roles are checked on dashboard and Telegram alike</li><li>Audit log: who approved, edited, published, and from where</li><li>Pause-all switch for automation</li><li>Autopilot must be turned on explicitly per platform</li></ul></div>
   </div>
+  <div class="callout info"><b>ContentBee staff (the admin area):</b> the team runs the business from a separate admin area at <code>/admin</code>. Staff are not workspace members: each has a staff role, a named set of permissions (see the overview, see or suspend users and workspaces, view a workspace as the customer, manage staff and roles, read the admin audit log, privacy export and delete). Staff must pass two-step login (an authenticator app code) before anything opens, every admin request checks exactly one permission on the server, and everyone else just gets "not found". Every change needs a reason and is written to an append-only admin audit log; "view as customer" is read-only and logged. Staff never see social tokens, passwords, cookies or private messages.</div>
 </section>
 
 <!-- 20 -->

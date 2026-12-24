@@ -128,6 +128,10 @@ export const users = pgTable("users", {
   image: text(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  /** (AD1) Better Auth's two-factor plugin: an authenticator app is set up (staff only, for now). */
+  twoFactorEnabled: boolean().notNull().default(false),
+  /** (AD1) Suspended by ContentBee staff: no session can be made (every sign-in way), the old ones were deleted. */
+  suspendedAt: tstz(),
 });
 
 export const sessions = pgTable(
@@ -180,6 +184,92 @@ export const verifications = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+/** (AD1) Better Auth's two-factor plugin: one row per person with an authenticator app. `secret` and `backup_codes` are
+ *  encrypted with the auth secret (never shown again after setup); `verified` is false until the first code is entered. */
+export const twoFactors = pgTable(
+  "two_factors",
+  {
+    id: text().primaryKey(),
+    secret: text().notNull(),
+    backupCodes: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verified: boolean().notNull().default(true),
+    failedVerificationCount: integer().notNull().default(0),
+    lockedUntil: tstz(),
+  },
+  (t) => [uniqueIndex("two_factors_user_id_key").on(t.userId)],
+);
+
+/* (AD1) Staff: ContentBee's own people, separate from workspace members (specs/backend/security.md §8). Global tables,
+   reachable only through the API's admin services (cb_system); cb_app has no privilege on them (migration 0028). */
+
+/** Staff roles: built-in rows (super_admin, support, billing, read_only; synced on migrate) and custom ones. Permission
+ *  keys come from shared/rules/admin-permissions.ts; Super admin's are "all", computed in code (stored empty). */
+export const adminRoles = pgTable("admin_roles", {
+  id: text().primaryKey(),
+  name: text().notNull().unique(),
+  description: text().notNull().default(""),
+  permissions: text().array().notNull().default(sql`'{}'::text[]`),
+  builtIn: boolean().notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** A person who is staff, with one role. The first Super admin is made by the CLI only (admin:grant). */
+export const staff = pgTable(
+  "staff",
+  {
+    id: uuid().primaryKey(),
+    userId: text()
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: text()
+      .notNull()
+      .references(() => adminRoles.id),
+    /** Who added them (a user id; null: the CLI). A plain reference: the audit keeps the history. */
+    addedBy: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    disabledAt: tstz(),
+  },
+  (t) => [index("staff_role_id_idx").on(t.roleId)],
+);
+
+/** Staff sessions that passed the two-step code (when), and the workspace this session views as the customer (until). */
+export const staffSessions = pgTable("staff_sessions", {
+  sessionId: text()
+    .primaryKey()
+    .references(() => sessions.id, { onDelete: "cascade" }),
+  userId: text().notNull(),
+  verifiedAt: tstz().notNull(),
+  viewAsWorkspaceId: uuid(),
+  viewAsUntil: tstz(),
+});
+
+/** Every staff action (append-only: cb_app has nothing, cb_system may insert and read). `staff_user_id` null = the CLI;
+ *  plain references, so the history outlives the people and things in it. */
+export const adminAudit = pgTable(
+  "admin_audit",
+  {
+    id: uuid().primaryKey(),
+    at: tstz().notNull().defaultNow(),
+    staffUserId: text(),
+    staffLabel: text().notNull(),
+    permission: text().notNull(),
+    action: text().notNull(),
+    targetType: text().notNull(),
+    targetId: text(),
+    targetLabel: text().notNull().default(""),
+    reason: text().notNull().default(""),
+    detail: jsonb().notNull().default({}),
+    ip: text(),
+  },
+  (t) => [index("admin_audit_at_idx").on(t.at.desc()), index("admin_audit_staff_idx").on(t.staffUserId, t.at.desc()), index("admin_audit_target_idx").on(t.targetType, t.targetId)],
 );
 
 /** Telegram webhook idempotency and hand-off (kept 7 days). (A6 fix) The webhook stores the update and answers at once;
@@ -284,6 +374,8 @@ export const workspaces = pgTable(
     browserAckBy: uuid(),
     /** (X1) "Pause browser posting": jobs wait (and fail after the grace window) instead of going to the browser. */
     browserPaused: boolean().notNull().default(false),
+    /** (AD1) Suspended by ContentBee staff: nothing publishes, no schedule runs for it, members can't make changes. */
+    suspendedAt: tstz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1771,4 +1863,6 @@ export const postComments = pgTable(
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices", "trial_claims", "fake_billing"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices", "trial_claims", "fake_billing", "two_factors", "admin_roles", "staff", "staff_sessions", "admin_audit"] as const;
+/** (AD1) Staff tables: no privilege for cb_app (only the admin services reach them, as cb_system). */
+export const STAFF_TABLES = ["admin_roles", "staff", "staff_sessions", "admin_audit"] as const;

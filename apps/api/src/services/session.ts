@@ -11,6 +11,7 @@ import type { ServiceDeps } from "./common";
 import { createSetupWorkspace } from "./provision";
 import { sessionAccess } from "./billing";
 import { toMember, tzOf } from "./views";
+import { VIEW_AS_MEMBER } from "../plugins/contract";
 
 type Session = z.infer<typeof SessionSchema>;
 type Status = Session["workspace"]["status"];
@@ -19,6 +20,7 @@ type Status = Session["workspace"]["status"];
 const ACTIVE_EVERY_MS = 5 * 60_000;
 
 export async function me(deps: ServiceDeps, ctx: Ctx): Promise<Session> {
+  if (ctx.viewAs && ctx.workspaceId) return viewAsSession(deps, ctx, ctx.workspaceId, ctx.viewAs.until);
   let list = await withSystem(deps.db, (s) => systemRepo.membershipsForUser(s, ctx.user.id));
   if (!list.length) {
     // Sign-up makes the first workspace; if that step failed (or every workspace was left), make one now.
@@ -35,13 +37,30 @@ export async function me(deps: ServiceDeps, ctx: Ctx): Promise<Session> {
     const views = await membersRepo.views(s);
     const i = views.findIndex((v) => v.id === active.memberId);
     const ws = await workspacesRepo.getCurrent(s);
-    return { member: toMember(views[i], ws ? tzOf(ws) : "UTC", i), billing: await sessionAccess(s) };
+    return { member: toMember(views[i], ws ? tzOf(ws) : "UTC", i), billing: await sessionAccess(s), suspended: !!ws?.suspendedAt };
   });
 
   return {
     user: ctx.user,
     member: member.member,
-    workspace: { id: active.workspaceId, name: active.name, status: active.status as Status, billing: member.billing },
+    workspace: { id: active.workspaceId, name: active.name, status: active.status as Status, billing: member.billing, ...(member.suspended ? { suspended: true } : {}) },
     workspaces: list.map((m) => ({ id: m.workspaceId, name: m.name, role: m.role as Role, status: m.status as Status })),
   };
+}
+
+/** (AD1) The session a staff member sees while viewing a workspace as the customer: that workspace only, as a Viewer
+ *  (no write buttons; the server refuses changes anyway), nothing written (no "last active", no workspace made). */
+async function viewAsSession(deps: ServiceDeps, ctx: Ctx, workspaceId: string, until: Date): Promise<Session> {
+  return withWorkspace(deps.db, workspaceId, async (s) => {
+    const ws = await workspacesRepo.getCurrent(s);
+    if (!ws) throw new HttpError("not_found", "That workspace no longer exists.");
+    const status = ws.status as Status;
+    return {
+      user: ctx.user,
+      member: { id: VIEW_AS_MEMBER.id, name: VIEW_AS_MEMBER.label, initials: "CB", color: "", role: "viewer", email: ctx.user.email, telegramLinked: false, lastActiveAt: null, invited: false },
+      workspace: { id: ws.id, name: ws.name, status, billing: await sessionAccess(s), ...(ws.suspendedAt ? { suspended: true } : {}) },
+      workspaces: [{ id: ws.id, name: ws.name, role: "viewer", status }],
+      viewAs: { until: until.toISOString() },
+    };
+  });
 }

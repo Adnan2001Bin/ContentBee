@@ -1,6 +1,7 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
 import { CHECKOUT_TEXT, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
+import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -37,7 +38,10 @@ export const useGate = (gate: Gate) => {
 /** (B11a fix 2) Why changes are refused here now, in the server's own words: read-only (the plan ended) or no card yet.
  *  Null when they aren't, and while loading (the server still checks every write). */
 export const useWriteBlock = (): string | null => {
-  const access = useWorkspace().data?.access;
+  const ws = useWorkspace().data;
+  // (AD1) suspended by ContentBee staff: nothing changes until they restore it
+  if (ws?.suspended) return ADMIN_TEXT.suspendedWorkspace;
+  const access = ws?.access;
   if (!access?.readOnly) return null;
   return access.state === "checkout" ? CHECKOUT_TEXT : READ_ONLY_TEXT;
 };

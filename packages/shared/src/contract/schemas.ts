@@ -94,6 +94,8 @@ export const WorkspaceSchema = z.object({
   imageEngine: z.boolean().optional(),
   /** (B11a) plan gates, the trial and read-only */
   access: z.object({ state: AccessStateSchema, gates: z.array(GateSchema), trialEndsOn: z.string().nullable(), trialDaysLeft: z.number().int().nullable(), readOnly: z.boolean() }).optional(),
+  /** (AD1) suspended by ContentBee staff: nothing publishes and changes are refused (present only when true) */
+  suspended: z.boolean().optional(),
 });
 
 /** What `workspace.update` may change. `hours` is accepted (the page sends it) but the server derives it from openingHours. */
@@ -144,8 +146,11 @@ export const SessionSchema = z.object({
   /** The member in the active workspace (the one in X-Workspace, else the first one). */
   member: MemberSchema,
   /** (B11a) `billing`: the workspace's access state (`checkout` = a new owner who hasn't added a card yet). */
-  workspace: z.object({ id: z.string(), name: z.string(), status: z.enum(["setup", "active", "deletion_pending", "read_only"]), billing: AccessStateSchema.optional() }),
+  /** (AD1) `suspended`: ContentBee staff suspended the workspace (nothing publishes, changes are off). */
+  workspace: z.object({ id: z.string(), name: z.string(), status: z.enum(["setup", "active", "deletion_pending", "read_only"]), billing: AccessStateSchema.optional(), suspended: z.boolean().optional() }),
   workspaces: z.array(z.object({ id: z.string(), name: z.string(), role: RoleSchema, status: z.enum(["setup", "active", "deletion_pending", "read_only"]) })),
+  /** (AD1) Set while ContentBee staff view this workspace as the customer (read-only). */
+  viewAs: z.object({ until: z.string() }).optional(),
 });
 
 /* ---------- (G1) Google sign-in ---------- */

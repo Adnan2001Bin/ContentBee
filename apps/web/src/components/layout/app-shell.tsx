@@ -1,8 +1,9 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Eye } from "lucide-react";
-import { useLiveUpdates, useMe } from "@/lib/api/hooks";
+import { Ban, Eye } from "lucide-react";
+import { useLiveUpdates, useMe, useWorkspace } from "@/lib/api/hooks";
+import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { ROLES } from "@contentbee/shared/rules/roles";
 import { useScenario } from "@/mocks/scenario";
 import { BillingBanner } from "@/components/billing/billing-banner";
@@ -31,6 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-col">
         <Topbar onMenu={() => setMore(true)} />
         <main id="main" key={pathname} className="mx-auto w-full max-w-[1440px] flex-1 animate-page-in px-4 pt-5 pb-28 md:px-6 md:pt-7 md:pb-14 xl:px-8">
+          <SuspendedBanner />
           <RoleBanner />
           <BillingBanner />
           {children}
@@ -38,6 +40,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <BottomNav onMore={() => setMore(true)} />
       <MoreSheet open={more} onOpenChange={setMore} />
+    </div>
+  );
+}
+
+/** (AD1) A workspace ContentBee staff suspended: said plainly on every page (nothing publishes, changes are off). */
+function SuspendedBanner() {
+  if (!useWorkspace().data?.suspended) return null;
+  return (
+    <div role="alert" className="mb-4 flex items-center gap-2.5 rounded-md border border-danger/40 bg-danger-tint px-3.5 py-2.5 text-sm" data-testid="suspended-banner">
+      <Ban className="size-4 shrink-0 text-danger-ink" aria-hidden />
+      <span className="font-semibold">{ADMIN_TEXT.suspendedWorkspace}</span>
     </div>
   );
 }

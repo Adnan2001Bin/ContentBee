@@ -28,6 +28,9 @@
    - (G1) Google sign-in on the fake Google (testing/fake-google.ts): the API's calls to Google's token endpoint go to the
      fake in this process; the browser's visit to Google's sign-in page is answered by the test (fakeGoogleConsent).
      No real Google call.
+   - (AD1) POST /v1/test/admin/grant {email, role} makes an existing account staff with a role, like the CLI
+     (`pnpm --filter @contentbee/db admin:grant`); only in this script. The admin area's two-step codes are real TOTP
+     codes the test computes from the key the setup screen shows.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { autoPlanSweep, fakeHandlers, runJob, startJob, suggestReplies, weeklyTick } from "@contentbee/ai";
 import { commentsRepo, DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
@@ -39,7 +42,7 @@ import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
 import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
-import { createDb, demoFiles, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
+import { createDb, demoFiles, grantStaff, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -234,6 +237,11 @@ async function main() {
     else if (b.iso) clock.set(b.iso);
     else if (b.tick) clock.tick(b.tick);
     return { iso: clock.now().toISOString() };
+  });
+  // (AD1) Staff for the admin e2e: the CLI's grant (an existing account gets a role).
+  app.post("/v1/test/admin/grant", async (req) => {
+    const b = (req.body ?? {}) as { email?: string; role?: string };
+    return grantStaff(db.db, { email: b.email ?? "", role: b.role ?? "super_admin" }, clock.now());
   });
   // (B11a) The worker's hourly billing sweep (the fake provider's charges, trial reminders, read-only).
   app.post("/v1/test/billing/sweep", async () => billingSweep({ db: db.db, clock, provider: billingProvider, appOrigin, notifier: bot, events: liveEvents, mailer: { send: (m) => email.send({ ...m }) } }));
