@@ -10,7 +10,7 @@ The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plu
 | Instagram | `instagram` | **first release** (adapter built B8) | Meta Graph API v27.0 container flow (`meta/instagram.ts`). Needs a Business or Creator account. Meta's pages say 50 or 100 API posts / 24h: the manifest plans for 50 and the engine reads the live `content_publishing_limit` (`quota()`). Carousel max 10 (Meta's pages say 10 and 20; 10 is safe). |
 | TikTok | `tiktok` | later | Needs the Content Posting API audit (before that, posts are private only). |
 | YouTube | `youtube` | later | Data API, daily quota. |
-| LinkedIn | `linkedin` | later | Needs Community Management API approval. |
+| LinkedIn | `linkedin` | planned (LI1, before launch if approved in time) | Needs Community Management API approval for Company Pages. |
 | Pinterest | `pinterest` | later | Needs standard access. |
 | Threads | `threads` | later | Meta app review. |
 | X | `x` | later | Paid pay-per-use API. |

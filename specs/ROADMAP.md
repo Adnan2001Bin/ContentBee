@@ -300,6 +300,22 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 - **Settings and switches**: feature switches, enabled languages and market packs, announcement banners shown in the app.
 - **Done when**: the same test bar as AD1 for every new page and permission, and a browser test in Brave.
 
+### BT1 · Software and online services (owner 2026-12-24) · after AD1, before launch
+*(So a software, app or web-service business, SpreadBloom itself included, can be marketed as well as a shop. No new engine: business-type data, campaign types, post ideas and AI guidance.)*
+- **Business type** "Software / app / online service" in onboarding, with its own choices (free trial, integrations, support, security, works on phone) and audiences (small business owners, freelancers, agencies, teams, students), read from the business-type data like the existing types (no hard-coded wording in UI or logic).
+- **Products become "plans or features"** for this type: a screenshot or short video, a sign-up or trial link, an optional price and billing period; no stock, delivery or pickup wording.
+- **Campaign types** for software next to the retail ones: launch, new feature, free-trial push, discount, webinar or event; the plan screens, the API and the AI planner read them from one list per business type.
+- **Post ideas and AI guidance**: feature spotlight, how-to or tutorial, customer story, comparison, product update, tip of the week, behind the scenes; the writer and planner follow software rules (calls to action are sign-up, trial or demo; never "in stock", "visit our shop" or "delivery"), checked by the quality gate with a code check like the picture-word check.
+- **Research** suggests software-relevant topics and trends (problems the audience has, industry news, competitor features) through the same research agent.
+- **Done when**: unit and e2e tests pass (both a shop and a software business), and a browser test with real AI takes a software business from onboarding to an approved first week of posts with no shop wording.
+
+### LI1 · LinkedIn plug-in (owner 2026-12-24) · after BT1; at launch only if LinkedIn approves the API in time
+*(Owner: software and online services need LinkedIn. Moved out of Phase 5 to sit before launch; launch still goes ahead on Facebook + Instagram if LinkedIn's approval is not ready.)*
+- **Route**: LinkedIn's official API through the plug-in contract (`specs/platforms/plugin-contract.md`): a LinkedIn developer app tied to a LinkedIn Company Page; posting to **Company Pages** needs the Community Management API (LinkedIn reviews it), posting to a person's own profile uses the self-serve sharing product. Check LinkedIn's current products, scopes, review steps and limits in its docs at build time. The browser-extension route is **not** used for LinkedIn unless the owner decides so (CLAUDE.md).
+- **Needs (owner track)**: a LinkedIn Company Page for the business, a LinkedIn developer app, the Community Management API application (start early: review takes time); keys only in `.env`.
+- **Do**: the `linkedin` plug-in (manifest: post types text, image, multi-image, video, document/carousel later; caption limits; hashtag norms; best times), OAuth connect (pick the Page or the profile), publish with retries, read results (impressions, reactions, comments, shares, clicks) for the learning loop, comment reading and approved replies if the API allows; the AI writer gets LinkedIn's tone (professional, longer text, fewer hashtags); onboarding and Settings list LinkedIn from the registry (no hard-coded names).
+- **Done when**: unit, integration (fake LinkedIn API) and e2e tests pass, and a live test posts to the owner's **test** LinkedIn Page and reads its results.
+
 ### A10 · Phase 4 check + OpenAI adapter · SKIPPED (owner 2026-12-24)
 *(Claude stays the AI provider for now: Sonnet 5.6 for research-based work, Haiku 5.5 for the rest. The OpenAI adapter is not built. The two parts that still matter move to B11a: measuring the real AI cost per workspace for pricing, and the full-journey e2e with real AI.)*
 - **Needs**: `OPENAI_API_KEY` in `.env` with a spend limit (owner track §11).
@@ -308,7 +324,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 
 ## Phase 5: More platforms
 *(Owner 2026-12-24: launch with Facebook + Instagram only; Phases 5 and 6 come after launch.)*
-One plug-in per chunk, following the checklist in `specs/platforms/plugin-contract.md`. A suggested order is TikTok → YouTube → LinkedIn → Threads → Pinterest → X, adjusted by customer demand.
+One plug-in per chunk, following the checklist in `specs/platforms/plugin-contract.md`. A suggested order is TikTok → YouTube → Threads → Pinterest → X, adjusted by customer demand. *(LinkedIn moved before launch as LI1, owner 2026-12-24.)*
 
 ## Phase 6: Market packs
 One market pack per chunk when there are clients in that market (see `specs/product/markets.md`): its caption and interface languages, script fonts (and right-to-left layout if needed), currency, local payment methods, holiday calendar, research sources and local rules. Bangladesh is the first candidate.

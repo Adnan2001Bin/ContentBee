@@ -113,3 +113,9 @@ ContentBee can post from the customer's own Chrome or Brave through the ContentB
 7. In ContentBee go to Settings → Accounts, choose "Your browser", tick the notice, press "Show a pairing code" and type the code in the extension's popup.
 
 **Updates:** unzip the new zip into the same folder (replace everything), then click **Reload** on ContentBee in the extensions page. The extension says when an update is needed (the server checks its version when it connects).
+
+## LinkedIn (for LI1, owner 2026-12-24)
+1. Create a **LinkedIn Company Page** for the business (and a test Page for live tests).
+2. Create an app at the LinkedIn developer portal, linked to that Page, and verify the Page.
+3. Request the **Community Management API** product (LinkedIn reviews it; start early). The self-serve sharing product covers posting to your own profile.
+4. Put the Client ID and secret into `.env` as `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` (never in chat). The redirect URL is given in LI1.
