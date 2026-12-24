@@ -25,7 +25,8 @@ import {
 import { bytea, createdAt, oneOf, tstz, updatedAt, workspacePolicy, workspaceSelfPolicy } from "./helpers";
 
 /* ---------- value lists (CHECK constraints; the code imports the same lists) ---------- */
-export const WORKSPACE_STATUSES = ["setup", "active", "deletion_pending"] as const;
+/** (B11a) `read_only`: a cancelled or unpaid workspace (seen and exported, nothing planned, written or published). */
+export const WORKSPACE_STATUSES = ["setup", "active", "deletion_pending", "read_only"] as const;
 export const ROLES = ["owner", "editor", "approver", "viewer"] as const;
 export const MEMBER_STATUSES = ["invited", "active", "removed"] as const;
 export const PUBLISH_MODES = ["approval", "autopilot"] as const;
@@ -59,7 +60,11 @@ export const ROLLUP_GRAINS = ["day", "week"] as const;
 export const TG_KINDS = ["system", "bot", "preview", "me"] as const;
 export const TG_DIRECTIONS = ["out", "in"] as const;
 export const AUDIT_VIA = ["web", "telegram", "ai", "autopilot", "system"] as const;
-export const SUBSCRIPTION_STATUSES = ["trialing", "active", "past_due", "canceled"] as const;
+/** (B11a) `incomplete`: signed up, no card yet (the trial starts at the provider's checkout). */
+export const SUBSCRIPTION_STATUSES = ["incomplete", "trialing", "active", "past_due", "canceled"] as const;
+export const INVOICE_KINDS = ["subscription", "proration", "topup"] as const;
+export const CREDIT_REASONS = ["topup", "used", "adjust"] as const;
+export const TRIAL_CLAIM_KINDS = ["card", "user", "page"] as const;
 export const BILLING_CYCLES = ["month", "year"] as const;
 export const INVOICE_STATUSES = ["paid", "due", "failed"] as const;
 export const AI_USAGE_STATUSES = ["reserved", "recorded", "released"] as const;
@@ -77,11 +82,42 @@ export const plans = pgTable("plans", {
   prices: jsonb().notNull().default({}),
   limits: jsonb().notNull().default({}),
   features: jsonb().notNull().default([]),
+  /** (B11a) What the plan unlocks (shared/rules/billing.ts GATES). */
+  gates: jsonb().notNull().default([]),
   popular: boolean().notNull().default(false),
   position: smallint().notNull().default(0),
   providerPriceIds: jsonb().notNull().default({}),
   createdAt: createdAt(),
 });
+
+/** (B11a) One free trial per card fingerprint, per account (user) and per connected Facebook Page: a hash of each,
+ *  kept after the workspace is gone (that is the point). Global: a trial is claimed across workspaces. */
+export const trialClaims = pgTable(
+  "trial_claims",
+  {
+    kind: text().notNull(),
+    valueHash: text().notNull(),
+    /** The workspace whose trial used it (a plain reference: this table is global, so not "workspace_id"). */
+    claimedBy: uuid().notNull(),
+    userId: text(),
+    at: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.valueHash] }), oneOf("trial_claims_kind_check", t.kind, TRIAL_CLAIM_KINDS)],
+);
+
+/** (B11a) The fake payment provider's own records (customers, subscriptions, checkout sessions, transactions): what a
+ *  real provider keeps on its side. Development and tests only (BILLING_PROVIDER=fake). */
+export const fakeBilling = pgTable(
+  "fake_billing",
+  {
+    id: text().primaryKey(),
+    kind: text().notNull(),
+    data: jsonb().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("fake_billing_kind_idx").on(t.kind)],
+);
 
 /* Identity: Better Auth's core schema (plural names; `accounts` renamed to auth_accounts, mapped in B3). */
 export const users = pgTable("users", {
@@ -1263,6 +1299,21 @@ export const subscriptions = pgTable(
     provider: text(),
     providerCustomerId: text(),
     providerSubscriptionId: text(),
+    /** (B11a) The trial's exact start and end (the first charge is at the end). */
+    trialStartedAt: tstz(),
+    trialEndsAt: tstz(),
+    currentPeriodStart: tstz(),
+    /** (B11a) After a failed charge: the card must be fixed by then, or the workspace becomes read-only. */
+    graceUntil: tstz(),
+    /** (B11a) Read-only since / until (30 days after the plan ended). */
+    readOnlyAt: tstz(),
+    readOnlyUntil: tstz(),
+    /** (B11a) A downgrade waits for the period's end. */
+    pendingPlanId: text(),
+    pendingCycle: text(),
+    /** (B11a) Why the last trial was refused ("card", "user" or "page"): checkout then offers the plan without a trial. */
+    trialRefused: text(),
+    createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [oneOf("subscriptions_status_check", t.status, SUBSCRIPTION_STATUSES), oneOf("subscriptions_cycle_check", t.cycle, BILLING_CYCLES), workspacePolicy()],
@@ -1293,17 +1344,20 @@ export const usageEvents = pgTable(
   (t) => [uniqueIndex("usage_events_ws_key_ref_key").on(t.workspaceId, t.key, t.ref), workspacePolicy()],
 );
 
-export const videoCreditLedger = pgTable(
-  "video_credit_ledger",
+/** (B11a) Top-up posts: +posts for a pack bought, −posts written off when a period used them (plan credits first;
+ *  unused top-ups carry over). `ref` is unique per workspace so a webhook or a period is counted once. Replaces the
+ *  unused video_credit_ledger (V1). */
+export const postCreditLedger = pgTable(
+  "post_credit_ledger",
   {
     id: uuid().primaryKey(),
     workspaceId: wsId(),
     delta: integer().notNull(),
     reason: text().notNull(),
-    ref: text(),
+    ref: text().notNull(),
     at: tstz().notNull().defaultNow(),
   },
-  (t) => [index("video_credit_ledger_ws_at_idx").on(t.workspaceId, t.at), workspacePolicy()],
+  (t) => [uniqueIndex("post_credit_ledger_ws_ref_key").on(t.workspaceId, t.ref), oneOf("post_credit_ledger_reason_check", t.reason, CREDIT_REASONS), workspacePolicy()],
 );
 
 export const invoices = pgTable(
@@ -1318,8 +1372,12 @@ export const invoices = pgTable(
     currency: text().notNull(),
     status: text().notNull(),
     url: text(),
+    /** (B11a) The plan, an upgrade's pro-rata difference, or a top-up pack. */
+    kind: text().notNull().default("subscription"),
+    description: text().notNull().default(""),
   },
   (t) => [
+    oneOf("invoices_kind_check", t.kind, INVOICE_KINDS),
     index("invoices_ws_date_idx").on(t.workspaceId, t.date.desc()),
     uniqueIndex("invoices_ws_number_key").on(t.workspaceId, t.number),
     oneOf("invoices_status_check", t.status, INVOICE_STATUSES),
@@ -1713,4 +1771,4 @@ export const postComments = pgTable(
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices", "trial_claims", "fake_billing"] as const;

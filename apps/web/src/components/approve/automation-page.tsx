@@ -1,6 +1,7 @@
 "use client";
 /* Automation (wireframe 14): Approval or Autopilot per platform (from the registry), the Autopilot rules (formats,
    minimum quality, max posts a day, topics that always come to you), a live "this week" projection, and Pause all. */
+import { PlanLock } from "@/components/billing/plan-lock";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, ChevronDown, Gauge, Hand, Hash, LayoutGrid, Link2, Pause, Play, RotateCcw, ShieldAlert, Sparkles, Workflow, X } from "lucide-react";
 import { cn } from "cn";
@@ -19,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkspace, useGate } from "@/lib/api/hooks";
 import { projectWeek } from "@contentbee/shared/rules/automation";
 import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence, weekDates } from "@contentbee/shared/rules/region";
 import type { AutomationRules, PublishMode } from "@contentbee/shared/types";
@@ -52,6 +53,8 @@ export function AutomationPage() {
     onError: (e) => toast.error(e.message),
   });
 
+  // (B11a) Autopilot is a Growth feature
+  const autopilotOn = useGate("autopilot");
   const connected = (accounts.data ?? []).filter((a) => enabled.some((m) => m.id === a.platform));
   if (rules.isError) return <Shell><Alert tone="danger" action={<Button size="sm" variant="danger-ghost" onClick={() => void rules.refetch()}>Try again</Button>}><b>The rules didn&apos;t load.</b> Your previous rules still apply.</Alert></Shell>;
   if (!rules.data || !ws.data || !accounts.data || !fmt) return <Shell><div role="status" aria-busy="true" aria-label="Loading the rules" className="grid gap-4 md:grid-cols-2"><Skeleton className="h-48" /><Skeleton className="h-48" /><Skeleton className="h-56 md:col-span-2" /></div></Shell>;
@@ -91,13 +94,14 @@ export function AutomationPage() {
         </div>
       )}
 
+      {!autopilotOn && <PlanLock gate="autopilot" body="Approval mode works on every plan: every post waits for your tap. Upgrade to let posts that pass your rules publish by themselves." />}
       <div className={cn("flex flex-col gap-5", paused && "opacity-60")}>
         <div className="grid gap-4 md:grid-cols-2" role="radiogroup" aria-label="Mode for every platform">
           {([["approval", "Approval", "Every post waits for your tap.", Hand, "Safest", "brand"], ["autopilot", "Autopilot", "Posts that pass your rules publish by themselves.", Workflow, "With your rules", "ai"]] as const).map(([m, title, body, I, tag, tone]) => {
             const list = on(m);
             const all = list.length === enabled.length;
             return (
-              <button key={m} type="button" role="radio" aria-checked={all} onClick={() => setMode.mutate({ ids: enabled.map((p) => p.id), mode: m })}
+              <button key={m} type="button" role="radio" aria-checked={all} disabled={m === "autopilot" && !autopilotOn} onClick={() => setMode.mutate({ ids: enabled.map((p) => p.id), mode: m })}
                 className={cn("flex flex-col gap-2 rounded-lg border-2 bg-surface p-5 text-left transition-colors hover:border-ink-2", all ? "border-ink shadow-md" : list.length ? "border-dashed border-ink-2" : "border-line")}>
                 <span className="flex items-center justify-between"><span className={cn("grid size-10 place-items-center rounded-md", m === "approval" ? "bg-brand-tint-2 text-brand-text" : "bg-ai-tint text-ai-ink")}><I aria-hidden /></span><Badge tone={tone}>{tag}</Badge></span>
                 <span className="mt-1 text-lg font-semibold">{title}</span>
@@ -117,7 +121,7 @@ export function AutomationPage() {
                 <li key={m.id} className="flex flex-wrap items-center gap-3 py-3">
                   <PlatformIcon id={m.id} size="md" />
                   <div className="min-w-0 flex-1"><b>{m.name}</b><div className="text-xs text-muted-foreground">{acc ? acc.name : "Not connected"}{acc && acc.health !== "connected" && <Badge tone="warn" className="ml-2">Reconnect soon</Badge>}</div></div>
-                  <Segmented label={`${m.name} mode`} size="sm" value={modes[m.id] ?? "approval"} disabled={!acc} onChange={(v) => setMode.mutate({ ids: [m.id], mode: v })}
+                  <Segmented label={`${m.name} mode`} size="sm" value={modes[m.id] ?? "approval"} disabled={!acc || !autopilotOn} onChange={(v) => setMode.mutate({ ids: [m.id], mode: v })}
                     options={[{ value: "approval", label: <><Hand className="size-4" />Approval</> }, { value: "autopilot", label: <><Workflow className="size-4" />Autopilot</> }]} />
                 </li>
               );

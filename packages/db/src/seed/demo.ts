@@ -16,6 +16,9 @@ import { seedPlans } from "./plans";
 import { addSignIn } from "./sign-in";
 
 const NS = "demo";
+/** (B11a) The demo subscription at the fake payment provider. */
+const DEMO_FAKE_CUSTOMER = "cus_demo";
+const DEMO_FAKE_SUBSCRIPTION = "sub_demo";
 export const DEMO = {
   workspaceId: seedId(NS, "workspace:ws1"),
   clientWorkspaceIds: ["ws2", "ws3", "ws4"].map((k) => seedId(NS, `workspace:${k}`)),
@@ -447,24 +450,46 @@ export async function seedDemo(s: SystemTx): Promise<DemoSeedResult> {
   /* ---- billing and usage ---- */
   const b = F.billing;
   const ownerEmail = owner.email;
+  // (B11a) an active plan paid monthly: the period runs from the last invoice to the renewal date. An account with client
+  // workspaces is billed as Agency (as the mock counts it), so the all-clients view is on; the workspace keeps its plan.
+  const periodStart = F.invoices[0]?.date ?? F.DEMO_NOW.slice(0, 10);
+  const billedPlan = F.clients.filter((c) => c.id !== w.id).length ? "agency" : w.plan;
   await tx.insert(t.subscriptions).values({
     workspaceId: ws,
-    planId: w.plan,
+    planId: billedPlan,
     status: "active",
     cycle: b.cycle ?? "month",
     currency: b.currency,
+    currentPeriodStart: at(`${periodStart}T00:00`),
     currentPeriodEnd: at(`${b.renewsOn ?? "2026-05-06"}T00:00`),
     cancelAt: b.cancelAt ? at(`${b.cancelAt}T00:00`) : null,
     billingEmail: b.email ?? ownerEmail,
     paymentMethod: b.method,
+    provider: "fake",
+    providerCustomerId: DEMO_FAKE_CUSTOMER,
+    providerSubscriptionId: DEMO_FAKE_SUBSCRIPTION,
   });
+  // (B11a) the same subscription at the fake payment provider (development and tests), with a test card that pays
+  const growth = F.plans.find((p) => p.id === billedPlan);
+  const last4 = /\d{4}$/.exec(b.method?.label ?? "")?.[0] ?? "4242";
+  await tx.insert(t.fakeBilling).values([
+    { id: DEMO_FAKE_CUSTOMER, kind: "customer", data: { email: b.email ?? ownerEmail, card: { brand: "Visa", last4, exp: b.method?.exp ?? "08/28", fingerprint: "demo-card", behavior: "ok" } } },
+    {
+      id: DEMO_FAKE_SUBSCRIPTION,
+      kind: "subscription",
+      data: {
+        id: DEMO_FAKE_SUBSCRIPTION, customerId: DEMO_FAKE_CUSTOMER, plan: billedPlan, cycle: b.cycle ?? "month", price: growth ? (b.cycle === "year" ? growth.year : growth.month) : 0, currency: b.currency,
+        status: "active", trialStart: null, trialEnd: null, periodStart: at(`${periodStart}T00:00`).toISOString(), periodEnd: at(`${b.renewsOn ?? "2026-05-06"}T00:00`).toISOString(),
+        cancelAt: b.cancelAt ? at(`${b.cancelAt}T00:00`).toISOString() : null, pending: null, custom: { workspaceId: ws }, dunningUntil: null,
+      },
+    },
+  ]).onConflictDoNothing();
   await tx.insert(t.invoices).values(
-    F.invoices.map((i) => ({ id: seedId(NS, `invoice:${i.id}`), workspaceId: ws, number: i.id, date: i.date, amount: i.amount, currency: b.currency, status: i.status })),
+    F.invoices.map((i) => ({ id: seedId(NS, `invoice:${i.id}`), workspaceId: ws, number: i.id, date: i.date, amount: i.amount, currency: b.currency, status: i.status, kind: "subscription", description: "" })),
   );
-  const USAGE_KEYS: Record<string, string> = { Posts: "posts", "AI images": "ai_images" };
-  const periodStart = F.invoices[0]?.date ?? F.DEMO_NOW.slice(0, 10);
-  const counters = F.usage.filter((u) => USAGE_KEYS[u.key]).map((u) => ({ workspaceId: ws, key: USAGE_KEYS[u.key], periodStart, used: u.used }));
-  if (counters.length) await tx.insert(t.usageCounters).values(counters);
+  // (B11a) posts made this period (the fixture's "Posts" meter): one usage event each, as new posts count
+  const postsUsed = F.usage.find((u) => u.key === "Posts")?.used ?? 0;
+  if (postsUsed) await tx.insert(t.usageEvents).values(Array.from({ length: postsUsed }, (_, i) => ({ id: seedId(NS, `usage:post:${i}`), workspaceId: ws, key: "post", amount: 1, ref: `seed:${i}`, at: at(`${periodStart}T09:00`) })));
 
   /* ---- client workspaces (agency view) ---- */
   for (const c of F.clients.filter((x) => x.id !== w.id)) {

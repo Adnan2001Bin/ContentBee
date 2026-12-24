@@ -15,6 +15,7 @@ import { insightsPlatforms, nextReadAt, nextReadingTime, refreshMsOf, type Insig
 import type { TrendStatus } from "@contentbee/shared/contract";
 import { trendCheckTexts, trendCheckViewOf, type TrendCheckView } from "@contentbee/shared/rules/trend-check";
 import { HttpError } from "../errors";
+import { needGate, needGateIn, needPosts } from "./billing";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { aiOn } from "./ai";
 import { audit, type ServiceDeps } from "./common";
@@ -144,6 +145,9 @@ export async function save(d: ServiceDeps, ctx: WorkspaceCtx, input: { on?: bool
     if (insightsOn && !insightsPlatforms().length) throw new HttpError("invalid", "No platform can read insights yet.");
     const now = d.clock.now();
     const checkOn = input.checkOn ?? cur.checkOn;
+    // (B11a) the trend check and reading insights are Growth features
+    if (input.checkOn && !cur.checkOn) await needGate(s, "trend_check");
+    if (input.insightsOn && !cur.insightsOn) await needGate(s, "insights");
     const commentsOn = input.commentsOn ?? cur.commentsOn;
     if (commentsOn && !commentsPlatforms().length) throw new HttpError("invalid", "No platform can read comments yet.");
     await trendsRepo.save(s, { on, picks, insightsOn, checkOn, commentsOn });
@@ -211,6 +215,8 @@ export async function suggest(d: ServiceDeps, ctx: WorkspaceCtx): Promise<TrendP
 export async function checkNow(d: ServiceDeps, ctx: WorkspaceCtx): Promise<JobView> {
   const on = await withWorkspace(d.db, ctx.workspaceId, async (s) => (await trendsRepo.settings(s)).checkOn);
   if (!on) throw new HttpError("invalid", trendCheckTexts.off);
+  await needGateIn(d, ctx.workspaceId, "trend_check");
+  await needPosts(d, ctx.workspaceId);
   const { job } = await startTrendCheck({ db: d.db, clock: d.clock, rt: aiOn(d) ? (d.ai ?? null) : null, notifier: d.ai?.notifier ?? d.bot ?? null }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, { fast: !!d.trendCheckFast, via: "manual" });
   return job;
 }

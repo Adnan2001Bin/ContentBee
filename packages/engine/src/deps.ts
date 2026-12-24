@@ -57,7 +57,10 @@ export type Notice =
   | { kind: "rhythm_drop"; text: string }
   /** (I1) A planned post needs the owner's photo or video before it can go out: an ask with a link to add it in the app
    *  (and "Approve as text post" when it waits for approval and a platform takes text). Sent once per post and time. */
-  | { kind: "media_needed"; postId: string };
+  | { kind: "media_needed"; postId: string }
+  /** (B11a) Billing: trial reminders, a failed or fixed payment, plan usage at 80% / 100%, read-only. To people who
+   *  manage billing (alert key "billing"), with a link to the Billing page. */
+  | { kind: "billing"; text: string; link?: string; label?: string };
 
 export interface Notifier {
   notify(workspaceId: string, notice: Notice): Promise<void>;

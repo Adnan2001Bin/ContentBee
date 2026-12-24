@@ -62,7 +62,9 @@ describe.skipIf(!run)("role matrix", () => {
   let people: Record<Role | "outsider", Awaited<ReturnType<typeof signUp>>>;
 
   beforeAll(async () => {
-    h = await makeHarness({ videoMaker: true }); // (V1) every contract route, the video maker's too (off by default: own-videos.int.test.ts)
+    // (V1) every contract route, the video maker's too (off by default: own-videos.int.test.ts); (B11a) the fake
+    // provider's checkout and the billing test tools too (sign-up without a card here: the workspaces are unbilled)
+    h = await makeHarness({ videoMaker: true, billing: { requireCard: false, devTools: true } });
     people = {
       owner: await signUp(h.app),
       editor: await signUp(h.app),
@@ -80,8 +82,9 @@ describe.skipIf(!run)("role matrix", () => {
     expect(open.length).toBeGreaterThan(0);
     for (const r of open) {
       const res = await new Agent(h.app).call(r.method, r.path.replace(":token", "x".repeat(43)));
-      // A public media link that doesn't exist (or expired) is not_found for everyone alike.
-      expect(res.statusCode, `${r.id}: ${res.body}`).toBe(r.id === "media.publicFile" ? 404 : 200);
+      // A public media link that doesn't exist (or expired) is not_found for everyone alike; so is a fake checkout
+      // (paying one without a body is refused before that).
+      expect(res.statusCode, `${r.id}: ${res.body}`).toBe(r.id === "billing.fakePay" ? 422 : ["media.publicFile", "billing.fakeSession"].includes(r.id) ? 404 : 200);
     }
   });
 

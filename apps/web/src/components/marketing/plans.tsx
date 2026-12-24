@@ -4,6 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,8 @@ export function PeriodToggle({ period, onChange }: { period: Period; onChange: (
   );
 }
 
-export function PlanCard({ plan, billing, period, features = "summary", current }: { plan: Plan; billing: Pick<Billing, "currency" | "locale">; period: Period; features?: "summary" | "full"; current?: boolean }) {
+/** `cta`: (B11a) the plan page at sign-up puts its own button (start the trial) in place of the sign-up link. */
+export function PlanCard({ plan, billing, period, features = "summary", current, cta }: { plan: Plan; billing: Pick<Billing, "currency" | "locale">; period: Period; features?: "summary" | "full"; current?: boolean; cta?: ReactNode }) {
   const price = period === "month" ? plan.month : plan.year;
   const lines =
     features === "full"
@@ -80,11 +82,13 @@ export function PlanCard({ plan, billing, period, features = "summary", current 
           </li>
         ))}
       </ul>
-      <Button asChild size="lg" variant={plan.popular ? "primary" : "ghost"} className="mt-auto">
-        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`Start free trial on ${plan.name}`}>
-          {current ? "Your plan" : "Start free trial"}
-        </Link>
-      </Button>
+      {cta ?? (
+        <Button asChild size="lg" variant={plan.popular ? "primary" : "ghost"} className="mt-auto">
+          <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`Start free trial on ${plan.name}`}>
+            {current ? "Your plan" : "Start free trial"}
+          </Link>
+        </Button>
+      )}
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/* F13 (testing.md): the full journey — sign up → onboarding → plan → edit → approve (app and Telegram simulator)
+/* F13 (testing.md): the full journey — sign up → (B11a) plan + test card → onboarding → plan → edit → approve (app and Telegram simulator)
    → publish (success, and failure + retry) → analytics. Demo data is kept between page loads (scenario panel). */
 
 const main = (page: Page) => page.getByRole("main");
@@ -23,6 +23,11 @@ test("the full journey from sign-up to results", async ({ page, isMobile }) => {
   await page.getByLabel("Password", { exact: true }).fill("a-long-demo-passphrase");
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
+  // (B11a) pick a plan and add a test card: the 14-day free trial starts, then onboarding
+  await expect(page).toHaveURL(/\/start/);
+  await page.getByRole("button", { name: "Start free trial on Growth" }).click();
+  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+  await page.getByRole("button", { name: /Start free trial/ }).click();
   await expect(page).toHaveURL(/\/onboarding/);
 
   // Onboarding: business, brand, products, official login, Telegram, mode, first plan

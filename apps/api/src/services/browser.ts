@@ -3,7 +3,7 @@
    linking an account the extension found. Every change writes an audit line. */
 import { randomInt } from "node:crypto";
 import type { BrowserRouteConfig } from "@contentbee/config";
-import { accountsRepo, browserRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { billingRepo, accountsRepo, browserRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { flush, here as engineHere, outbox, releaseOnHold, sha256, toSocialAccount, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import type { BrowserStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -13,6 +13,7 @@ import { browserPlatforms, deviceOnline, deviceOutdated, routeOf } from "@conten
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import type { SocialAccount } from "@contentbee/shared/types";
 import type { BrowserGateway } from "../browser/gateway";
+import { trialRefusedText } from "@contentbee/shared/rules/billing";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
@@ -170,6 +171,8 @@ export async function link(d: ServiceDeps, ctx: WorkspaceCtx, input: { platform:
     const h = await engineHere(s, e);
     const found = (await browserRepo.devices(s)).flatMap((r) => r.accounts as browserRepo.DeviceAccount[]).find((a) => a.platform === input.platform && a.id === input.externalId);
     if (!found) throw new HttpError("not_found", "Your browser didn't list that account. Look again, then pick it.");
+    // (B11a) one free trial per Facebook Page (and per account on any platform)
+    if (!(await billingRepo.claimAccountForTrial(s, input.platform, found.id))) throw new HttpError("conflict", trialRefusedText("page"), { trial: "page" });
     const account = await accountsRepo.upsert(
       s,
       {

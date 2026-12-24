@@ -1,7 +1,7 @@
 /* Onboarding (api.md §2.3, B4): static content and starters, tone samples, the photo stand-ins, the draft (autosave,
    last write wins), the first week's plan and finishing setup in one transaction. The stand-ins are the same pure
    functions the mock uses (shared/rules/onboarding-content), so the demo and the real app answer alike. */
-import { mediaRepo, onboardingRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { billingRepo, mediaRepo, onboardingRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { isUuid } from "../plugins/contract";
 import * as F from "@contentbee/shared/fixtures";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -241,9 +241,11 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
       ...(d.logo?.darkMediaId && logo.has(d.logo.darkMediaId) ? { logoDarkMediaId: d.logo.darkMediaId } : {}),
     });
 
+    // (B11a) Autopilot only on a plan that has it (otherwise Approval mode)
+    const autopilot = (await billingRepo.state(s)).gates.includes("autopilot");
     for (const [platform, mode] of Object.entries(r.modes)) {
       const m = registry.list({ includeMock: true, statuses: ["enabled", "beta"] }).find((x) => x.id === platform);
-      if (m && mode) await workspacesRepo.setMode(s, platform as PlatformId, mode);
+      if (m && mode) await workspacesRepo.setMode(s, platform as PlatformId, mode === "autopilot" && !autopilot ? "approval" : mode);
     }
 
     // Products: the ones the owner added, and the example products they kept unless the workspace already has them.

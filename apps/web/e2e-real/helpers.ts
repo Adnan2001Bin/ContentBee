@@ -39,8 +39,31 @@ export async function logIn(page: Page, who: { email: string }, password = SEED_
   await page.getByLabel("Email").fill(who.email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page).toHaveURL(/\/app$/, { timeout: 30_000 });
+  // (B11a) a new owner who hasn't added a card yet lands on the plan page
+  await expect(page).toHaveURL(/\/(app|start)$/, { timeout: 30_000 });
   if (password === SEED_PASSWORD) sessions.set(who.email, await page.context().cookies());
+}
+
+/** (B11a) A Luhn-valid test card no other test used (one free trial per card): the fake provider accepts it. */
+export function testCard(): string {
+  const body = `42${String(Date.now()).slice(-8)}${String(Math.floor(Math.random() * 1e5)).padStart(5, "0")}`;
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) {
+    let d = Number(body[body.length - 1 - i]);
+    if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return `${body}${(10 - (sum % 10)) % 10}`;
+}
+
+/** (B11a) After sign-up: the plan page → the fake provider's test checkout → onboarding, with the 14-day trial. */
+export async function startTrial(page: Page, plan = "Growth", card = testCard()) {
+  await expect(page).toHaveURL(/\/start/, { timeout: 30_000 });
+  await page.getByRole("button", { name: `Start free trial on ${plan}` }).click();
+  await expect(page).toHaveURL(/\/checkout\/fake\?session=/, { timeout: 30_000 });
+  await page.getByLabel("Card number").fill(card);
+  await page.getByRole("button", { name: /Start free trial/ }).click();
+  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
 }
 
 /** The last email of a kind to someone, from the e2e API's memory (apps/api/src/testing/e2e-server.ts). */

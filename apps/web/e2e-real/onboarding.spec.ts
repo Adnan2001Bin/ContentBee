@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { uniqueEmail } from "./helpers";
+import { uniqueEmail, startTrial } from "./helpers";
 
 /* B4 on the real API: the onboarding draft lives on the server. "Save and finish later" keeps the answers, home offers
    to continue, and a fresh browser (no local copy) picks the setup up where it stopped. */
@@ -13,7 +13,7 @@ test("save and finish later keeps the answers on the server", async ({ page, bro
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  await startTrial(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "Tell us about your business" })).toBeVisible();
   await page.getByLabel("Business name").fill("Stone Ceramics");

@@ -69,10 +69,13 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
     // (A8 re-test 3) another person (or a new account) now: nothing read for the session before may show (the
     // onboarding's Telegram card showed the previous workspace's owner)
     qc.clear();
-    toast(kind === "signup" ? "Account created. Let’s set up your shop." : kind === "google" ? "Signed in with Google (mock)" : `Welcome back, ${r.name.split(" ")[0]}`);
+    toast(kind === "signup" ? (r.next === "/start" ? "Account created. Pick a plan to start your free trial." : "Account created. Let’s set up your shop.") : kind === "google" ? "Signed in with Google (mock)" : `Welcome back, ${r.name.split(" ")[0]}`);
     // Back to the page that sent them to log in (only our own app pages).
     const back = params.get("next");
-    router.push(kind === "login" && back && /^\/app(\/|$)/.test(back) ? back : r.next);
+    // (B11a) a plan picked on the pricing page carries over to the plan page
+    const plan = params.get("plan");
+    const next = r.next === "/start" && plan && /^[a-z]+$/.test(plan) ? `/start?plan=${plan}` : r.next;
+    router.push(kind === "login" && back && /^\/app(\/|$)/.test(back) ? back : next);
   };
   const submit = useMutation({
     mutationFn: (): Promise<{ name: string; next: string }> =>
@@ -181,7 +184,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   </button>
                 </p>
                 <Button asChild variant="quiet" size="sm" className="mt-4">
-                  <Link href={mode === "signup" ? "/onboarding" : "/app"}>
+                  <Link href={mode === "signup" ? "/start" : "/app"}>
                     <MousePointerClick />
                     Demo: pretend I clicked the link
                   </Link>

@@ -10,7 +10,7 @@
    rules and Autopilot's pre-write apply as usual; they are marked "Planned by ContentBee" (`plan.auto`), the audit
    log says so, and the approvers get a Telegram summary with a link to that week (the `week_planned` notice). */
 import type { Clock } from "@contentbee/config";
-import { accountsRepo, automationRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, billingRepo, automationRepo, postsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { markets } from "@contentbee/shared/markets/registry";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { autoPlanDecision, nextWeekStart, type AutoPlanFacts, type AutoPlanSkip } from "@contentbee/shared/rules/auto-plan";
@@ -54,9 +54,12 @@ export async function autoPlanFacts(s: ScopedTx, now: Date): Promise<{ week: str
   const connected = registry.enabled().filter((m) => accounts.has(m.id)).length;
   const limit = (await workspacesRepo.planLimits(s)).posts;
   const month = `${days[0].slice(0, 7)}-01`;
-  const used = typeof limit === "number" ? (await postsRepo.list(s, { from: at(month), to: at(firstOfNextMonth(month)) })).length : 0;
+  // (B11a) a billed workspace: posts left this period (plan credits, then top-ups), and during the trial its week plans
+  const allowance = await billingRepo.allowance(s);
+  const trialPlans = await billingRepo.trialRunsLeft(s, "plan.week");
+  const used = allowance.enforce ? 0 : typeof limit === "number" ? (await postsRepo.list(s, { from: at(month), to: at(firstOfNextMonth(month)) })).length : 0;
   const pausedUntil = !w.pausedForever && w.pausedUntil && w.pausedUntil.getTime() > now.getTime() ? instantToWallTime(w.pausedUntil, tz) : null;
-  return { week, facts: { on: rules?.planNextWeek ?? true, days, existing, planned, pausedForever: !!w.pausedForever, pausedUntil, connected, postsLeft: typeof limit === "number" ? limit - used : null } };
+  return { week, facts: { on: rules?.planNextWeek ?? true, days, existing, planned, pausedForever: !!w.pausedForever, pausedUntil, connected, postsLeft: trialPlans === 0 ? 0 : allowance.enforce ? allowance.posts.left : typeof limit === "number" ? limit - used : null } };
 }
 
 /** Plans next week for one workspace when the decision allows: the AI job (joined when the button's is running), or

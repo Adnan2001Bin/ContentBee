@@ -1,7 +1,8 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import { OWN_VIDEO_FEATURE } from "../rules/own-video";
-import type { Billing, Invoice, Plan, Usage } from "../types";
+import type { Gate } from "../rules/billing";
+import type { Billing, Invoice, Plan, TopupPack, Usage } from "../types";
 
 /** ContentBee's own prices, in the billing currency (mock until the billing decision). */
 export const billing: Billing = {
@@ -18,9 +19,12 @@ export const billing: Billing = {
 };
 
 /** (2026-12-24, owner) Plan cards updated: no "AI images" (ContentBee posts the owner's own photos, I1), no "Client
- *  approval links" (not built), new features listed; `images` stays in the data until B11a replaces the limits.
+ *  approval links" (not built), new features listed. (B11a) `images` is gone from the limits; `gates` is what each
+ *  plan unlocks (the source of plan gating, shared/rules/billing.ts).
  *  "{enabledPlatforms}" and "{captionLanguageCount}" are filled from the registries. (V1, 2026-12-20) No video quota:
  *  ContentBee doesn't make videos; every plan posts the owner's own videos (they cost about as little as a text post). */
+const GROWTH_GATES: Gate[] = ["autopilot", "campaigns", "trend_check", "insights", "playbook", "learning_report"];
+
 export const plans: Plan[] = [
   {
     id: "starter",
@@ -29,9 +33,9 @@ export const plans: Plan[] = [
     year: 190,
     for: "One shop getting started",
     posts: 30,
-    images: 30,
     workspaces: 1,
     seats: 2,
+    gates: [],
     features: ["{enabledPlatforms}", "Posted from your own browser", OWN_VIDEO_FEATURE, "Captions in {captionLanguageCount} languages", "Weekly AI research (web + platform trends)", "Telegram approvals", "Comment replies you approve"]
   },
   {
@@ -41,9 +45,9 @@ export const plans: Plan[] = [
     year: 490,
     for: "Shops posting every day",
     posts: 90,
-    images: 90,
     workspaces: 1,
     seats: 5,
+    gates: GROWTH_GATES,
     popular: true,
     features: [
       "Everything in Starter",
@@ -63,11 +67,18 @@ export const plans: Plan[] = [
     year: 1290,
     for: "Agencies and multi-brand owners",
     posts: 300,
-    images: 300,
     workspaces: 5,
     seats: 15,
+    gates: [...GROWTH_GATES, "clients"],
     features: ["Everything in Growth", OWN_VIDEO_FEATURE, "5 client workspaces", "All-clients overview"]
   }
+];
+
+/** (B11a) One-time packs of extra posts (used after the plan's posts; unused ones carry over). Priced well above the AI
+ *  cost of a post (about $0.04, ai/providers.md §6). */
+export const topups: TopupPack[] = [
+  { id: "posts-10", posts: 10, price: 5 },
+  { id: "posts-30", posts: 30, price: 12 },
 ];
 
 export const usage: Usage[] = [

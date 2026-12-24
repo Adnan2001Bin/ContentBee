@@ -4,6 +4,7 @@
      migrate status       list applied migrations
      roles                create/update the three roles (as the Postgres superuser; passwords from DB_*_PASSWORD)
      seed <demo|minimal|empty>
+     cost-report [YYYY-MM] (B11a) real AI cost per workspace per month from ai_usage, by task and model (Markdown)
    Connection: DATABASE_ADMIN_URL (superuser) for roles, DATABASE_MIGRATOR_URL for migrate, DATABASE_URL for seed;
    each falls back to DATABASE_URL for local work. Errors never print the URL. */
 import pg from "pg";
@@ -11,6 +12,7 @@ import { createDb } from "./client";
 import { appliedMigrations, migrateDown, migrateUp } from "./migrate";
 import { runSeed, SEEDS, type SeedName } from "./seed";
 import { bootstrapRoles } from "./sql/bootstrap-roles";
+import { aiCostMarkdown, aiCostReport } from "./reports/ai-cost";
 
 const passwords = () => ({ migrator: process.env.DB_MIGRATOR_PASSWORD, app: process.env.DB_APP_PASSWORD, system: process.env.DB_SYSTEM_PASSWORD });
 const need = (name: string, ...fallbacks: string[]) => {
@@ -57,7 +59,16 @@ async function main(argv: string[]) {
     }
     return;
   }
-  throw new Error("Usage: migrate [up|down [n|all]|status] | roles | seed <demo|minimal|empty>");
+  if (cmd === "cost-report") {
+    const h = createDb(need("DATABASE_URL"), { max: 1 });
+    try {
+      console.log(aiCostMarkdown(await aiCostReport(h.db, { month: sub })));
+    } finally {
+      await h.close();
+    }
+    return;
+  }
+  throw new Error("Usage: migrate [up|down [n|all]|status] | roles | seed <demo|minimal|empty> | cost-report [YYYY-MM]");
 }
 
 main(process.argv.slice(2)).catch((e: Error) => {

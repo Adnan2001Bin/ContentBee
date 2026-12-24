@@ -1,5 +1,6 @@
 "use client";
 /* TanStack Query hooks over the API client. Pages add their own hooks here as chunks are built. */
+import type { Gate } from "@contentbee/shared/rules/billing";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { LiveEvent } from "@contentbee/shared/contract";
@@ -28,6 +29,11 @@ export const qk = {
 
 export const useClock = () => useQuery({ queryKey: qk.clock, queryFn: api.clock.now });
 export const useWorkspace = () => useQuery({ queryKey: qk.workspace, queryFn: api.workspace.get });
+/** (B11a) Is a plan feature on here (Growth's, or Agency's client workspaces)? Unknown yet: on (the server checks). */
+export const useGate = (gate: Gate) => {
+  const access = useWorkspace().data?.access;
+  return !access || access.gates.includes(gate);
+};
 export const useClients = () => useQuery({ queryKey: qk.clients, queryFn: api.clients.list });
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: api.session.me });
 /** Can the signed-in member do this? (lib/roles.ts). False while loading. */

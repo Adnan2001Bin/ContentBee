@@ -64,6 +64,8 @@ export type Workspace = {
   /** (I1) The server's IMAGE_ENGINE_ENABLED (read only; off by default): only then do "New image", "Re-render", the
    *  cut-out check and "Smaller image" exist. Off: posts use the owner's own photos exactly as uploaded. */
   imageEngine?: boolean;
+  /** (B11a) Plan gates, the trial and read-only (absent in old data = everything on). */
+  access?: WorkspaceAccess;
 };
 
 export type Member = {
@@ -498,14 +500,27 @@ export type Plan = {
   year: number;
   for: string;
   posts: number;
-  images: number;
   workspaces: number;
   seats: number;
   popular?: boolean;
   features: string[];
+  /** (B11a) What the plan unlocks (shared/rules/billing.ts GATES); the source of plan gating, never the feature texts. */
+  gates: import("../rules/billing").Gate[];
 };
 export type Usage = { key: string; used: number; of: number };
-export type Invoice = { id: string; date: DateOnly; amount: number; status: "paid" | "due" | "failed" };
+/** (B11a) `kind`: the plan, an upgrade's pro-rata difference, or a top-up pack. */
+export type Invoice = { id: string; date: DateOnly; amount: number; status: "paid" | "due" | "failed"; kind?: "subscription" | "proration" | "topup"; description?: string };
+/** (B11a) A one-time pack of extra posts: used after the plan's posts, unused ones carry over. */
+export type TopupPack = { id: string; posts: number; price: number };
+/** (B11a) What the workspace may do (from its subscription): the web shows locks, the trial banner and read-only. */
+export type WorkspaceAccess = {
+  state: import("../rules/billing").AccessState;
+  gates: import("../rules/billing").Gate[];
+  /** During the free trial: its last day (the first charge is then). */
+  trialEndsOn: DateOnly | null;
+  trialDaysLeft: number | null;
+  readOnly: boolean;
+};
 export type Billing = {
   currency: string;
   locale: string;

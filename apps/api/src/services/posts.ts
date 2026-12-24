@@ -1,7 +1,7 @@
 /* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
-import { automationRepo, campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { billingRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { editSignal, editTeaches, parseRejectReason, type RejectDetail } from "@contentbee/shared/rules/learning";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
@@ -26,6 +26,7 @@ import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
+import { limitError, takePosts, usageNotice } from "./billing";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type AuditVia, type ServiceDeps } from "./common";
 import { fileUrl, toImageRef } from "./media";
@@ -152,9 +153,15 @@ function move(r: Pick<PostRow, "status">, event: PostEvent): PostStatus {
 }
 
 /** New idea posts (planner, research, campaigns): one version row per platform with empty captions. */
-export function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
+export async function createIdeas(h: Here, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
   // (A5) One way to make planned posts: the AI layer's, which the strategy agent's jobs use too.
-  return insertIdeas(h.s, { tz: h.tz, captionLanguages: h.ws.languages.captions }, specs, createdBy);
+  // (B11a) Only as many as the plan has left are made; none left: the plan-limit refusal (the three choices)
+  const rows = await insertIdeas(h.s, { tz: h.tz, captionLanguages: h.ws.languages.captions, now: h.now }, specs, createdBy);
+  if (specs.length && !rows.length) {
+    const a = await billingRepo.allowance(h.s);
+    if (a.enforce) throw await limitError(h.s, a);
+  }
+  return rows;
 }
 
 /* ---------- reads ---------- */
@@ -251,13 +258,15 @@ export function restore(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promi
 export type Draft = { title: string; platforms: PlatformId[]; versions: Partial<Record<PlatformId, PostVersion>>; scheduledAt: WallTime; media?: string[]; giveaway?: Giveaway | null; format?: "reel" | "video" };
 
 /** A new post from the studio's start screen. With an Idempotency-Key a repeated request returns the first post. */
-export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string, via: AuditVia = "web"): Promise<ContentItem> {
-  return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart, key?: string, via: AuditVia = "web"): Promise<ContentItem> {
+  const out = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
     if (key) {
       const first = await postsRepo.byIdempotencyKey(s, key);
       if (first) return one(h, first);
     }
+    // (B11a) a new post counts against the plan's posts
+    await takePosts(s, 1);
     const product = input.productId ? await productOf(s, input.productId) : null;
     const start = studioStart(input, { product: product ?? undefined, workspace: h.ws, now: h.nowWall, posts: await slots(h), grid: await planningGrid(s) });
     if ("problem" in start) throw new HttpError("invalid", start.problem);
@@ -267,10 +276,13 @@ export function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: StudioStart,
       enabledIds().map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
     );
     // (I1 fix round 1) "Start from a product" with the engine off: the product's own photo, as planning attaches it
+    await billingRepo.countPost(s, row.id, h.now);
     const attached = await attachOwnPhotos(s, { id: row.id, productId: start.productId, format: "image", platforms: enabledIds() });
     await audit(s, ctx, "post.created", via === "telegram" ? `Added “${row.title}” from Telegram` : `Started “${row.title}” in the studio`, { type: "post", id: row.id }, via);
     return one(h, attached.length ? await found(s, row.id) : row);
   });
+  await usageNotice(deps, ctx.workspaceId);
+  return out;
 }
 
 /** Writes the studio draft onto the post (the same checks as the mock), counting its version up. */

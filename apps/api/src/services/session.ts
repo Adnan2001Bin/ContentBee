@@ -9,6 +9,7 @@ import { HttpError } from "../errors";
 import type { Ctx } from "../plugins/contract";
 import type { ServiceDeps } from "./common";
 import { createSetupWorkspace } from "./provision";
+import { sessionAccess } from "./billing";
 import { toMember, tzOf } from "./views";
 
 type Session = z.infer<typeof SessionSchema>;
@@ -34,13 +35,13 @@ export async function me(deps: ServiceDeps, ctx: Ctx): Promise<Session> {
     const views = await membersRepo.views(s);
     const i = views.findIndex((v) => v.id === active.memberId);
     const ws = await workspacesRepo.getCurrent(s);
-    return toMember(views[i], ws ? tzOf(ws) : "UTC", i);
+    return { member: toMember(views[i], ws ? tzOf(ws) : "UTC", i), billing: await sessionAccess(s) };
   });
 
   return {
     user: ctx.user,
-    member,
-    workspace: { id: active.workspaceId, name: active.name, status: active.status as Status },
+    member: member.member,
+    workspace: { id: active.workspaceId, name: active.name, status: active.status as Status, billing: member.billing },
     workspaces: list.map((m) => ({ id: m.workspaceId, name: m.name, role: m.role as Role, status: m.status as Status })),
   };
 }

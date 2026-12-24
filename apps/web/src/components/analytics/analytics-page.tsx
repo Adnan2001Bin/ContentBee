@@ -21,7 +21,8 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api, type Period } from "@/lib/api";
-import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useGate, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { PlanBadge } from "@/components/billing/plan-lock";
 import { addDays, inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { Kpi } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -75,6 +76,8 @@ export function AnalyticsPage() {
     onError: (e) => toast.error(e.message),
   });
   const learn = useLearn();
+  // (B11a) the learning report is a Growth feature
+  const learnGate = useGate("learning_report");
   const reportPdf = useMutation({
     mutationFn: () => api.analytics.reportPdf(),
     onSuccess: (f) => { save(f); toast("Weekly report ready", { description: f.filename, icon: <FileText className="size-4" /> }); },
@@ -175,7 +178,7 @@ export function AnalyticsPage() {
           </Card>
 
           <Card pad="lg" role="region" aria-labelledby="learn-h" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2"><h2 id="learn-h" className="text-[17px] font-semibold">What the AI learned</h2><Button size="sm" variant="quiet" loading={learn.isPending} onClick={() => learn.mutate()} aria-label="Refresh what the AI learned"><RefreshCw aria-hidden />Refresh</Button></div>
+            <div className="flex items-center justify-between gap-2"><h2 id="learn-h" className="text-[17px] font-semibold">What the AI learned</h2>{learnGate ? <Button size="sm" variant="quiet" loading={learn.isPending} onClick={() => learn.mutate()} aria-label="Refresh what the AI learned"><RefreshCw aria-hidden />Refresh</Button> : <PlanBadge gate="learning_report" />}</div>
             <ul className="flex flex-col gap-2.5">
               {base.data.insights.slice(0, 3).map((x, i) => (
                 <li key={x.title} className={cn("rounded-md border border-line p-3", x.undone && "bg-sunken")}>

@@ -3,40 +3,16 @@ import { systemRepo, withSystem } from "@contentbee/db";
 import { billing } from "@contentbee/shared/fixtures";
 import { markets } from "@contentbee/shared/markets/registry";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
-import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
-import type { Plan, PlanId } from "@contentbee/shared/types";
+import { toPlan } from "@contentbee/billing";
 import type { ServiceDeps } from "./common";
 
 export function regions(): WorkspaceRegion[] {
   return markets.regions();
 }
 
-type Prices = Record<string, { month: number; year: number }>;
-type Limits = { posts?: number; images?: number; workspaces?: number; seats?: number };
-
-/** Plans in ContentBee's billing currency (until B11 sets the provider's currencies, the catalogue's own). */
+/** Plans in ContentBee's billing currency (the catalogue's own; B11b may add the provider's currencies). */
 export async function plans(deps: ServiceDeps) {
   const rows = await withSystem(deps.db, (s) => systemRepo.planCatalogue(s));
   const { currency, locale, taxNote, localNote } = billing;
-  return {
-    plans: rows.map((r): Plan => {
-      const prices = r.prices as Prices;
-      const p = prices[currency] ?? Object.values(prices)[0] ?? { month: 0, year: 0 };
-      const l = r.limits as Limits;
-      return {
-        id: r.id as PlanId,
-        name: r.name,
-        month: p.month,
-        year: p.year,
-        for: r.tagline,
-        posts: l.posts ?? 0,
-        images: l.images ?? 0,
-        workspaces: l.workspaces ?? 1,
-        seats: l.seats ?? 1,
-        ...(r.popular ? { popular: true } : {}),
-        features: (r.features as string[]).map(fillRegistryText),
-      };
-    }),
-    billing: { currency, locale, taxNote, localNote },
-  };
+  return { plans: rows.map((r) => toPlan(r, currency)), billing: { currency, locale, taxNote, localNote } };
 }

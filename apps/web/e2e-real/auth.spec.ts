@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OWNER, SEED_PASSWORD, lastEmail, logIn, uniqueEmail } from "./helpers";
+import { OWNER, SEED_PASSWORD, lastEmail, logIn, uniqueEmail, startTrial } from "./helpers";
 
-/* B3 on the real API: sign-up → onboarding, log in and out, a session that ends sends you to log in, password reset. */
+/* B3 on the real API: sign-up → (B11a) plan page and test checkout (the free trial) → onboarding → first week → approve, log in and out, a session that ends sends you to log in, password reset. */
 
 const main = (page: Page) => page.getByRole("main");
 const next = (page: Page) => main(page).getByRole("button", { name: /^(Continue|Make my first plan)/ });
@@ -18,7 +18,7 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   await expect(page.getByText("Use 10 or more characters")).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill("a long enough passphrase");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  await startTrial(page);
 
   // The server made a setup workspace for this person (real session).
   const me = await page.request.get("/v1/session");
@@ -67,6 +67,23 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   expect(posts.length).toBeGreaterThan(0);
   for (const p of posts) expect(p.plan?.why?.length ?? 0).toBeGreaterThan(8);
   expect(posts.some((p: { productId: string | null }) => p.productId)).toBe(true);
+
+  // (B11a, the full journey) the free trial is on: the banner, and Billing counts the first week's posts
+  await expect(page.getByText(/^Free trial: 14 days left\./)).toBeVisible();
+  const billing = await (await page.request.get("/v1/billing", { headers: { "x-workspace": after.workspace.id } })).json();
+  expect(billing).toMatchObject({ state: "trialing", trial: { daysLeft: 14 }, currentPlan: "growth" });
+  expect(billing.posts.used).toBe(posts.length);
+  expect(billing.invoices).toHaveLength(0);
+  // …and the owner approves one of the first week's posts: ContentBee writes it ahead of time (R0's pre-write, run now)
+  // and it waits on the Approvals page
+  const first = posts[0] as { id: string; title: string };
+  const origin = new URL(page.url()).origin;
+  expect((await page.request.post("/v1/test/prewrite", { headers: { origin, "x-cb-csrf": "1" }, data: { postId: first.id } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await page.request.get(`/v1/posts/${first.id}`, { headers: { "x-workspace": after.workspace.id } })).json()).status, { timeout: 30_000 }).toBe("review");
+  await page.goto(`/app/approvals?post=${first.id}`);
+  const detail = page.getByRole("region", { name: "Post details" });
+  await detail.getByRole("button", { name: /^Approve/ }).first().click();
+  await expect(page.getByText(/^Approved · publishes/)).toBeVisible({ timeout: 15_000 });
 });
 
 test("a taken email is refused on sign-up", async ({ page }) => {

@@ -39,6 +39,8 @@ export type MockDb = {
   /** (R0) The last choice after a missed browser post (a repeat of it answers, not refuses). */
   lastMissed?: { postId: string; choice: string };
   billing: Billing;
+  /** (B11a) The mock subscription (mocks/api/billing.ts): missing = the demo's active plan. */
+  sub?: import("./api/billing").MockSub;
   plans: Plan[];
   usage: Usage[];
   invoices: Invoice[];

@@ -1,13 +1,13 @@
 /* The route contract: one table of every endpoint, shared by the mock, the API and the tests
    (specs/backend/architecture.md §5). Each area adds its routes in the chunk that switches it to the real API (B3: auth,
-   session, members, workspace, clients; B4: products, settings, notifications, audit, regions, plans, onboarding; B5: media; B6: clock, posts, campaigns, research, automation, video; B7: accounts, publishing; B9: telegram; B10: analytics; A1: ai).
+   session, members, workspace, clients; B4: products, settings, notifications, audit, regions, plans, onboarding; B5: media; B6: clock, posts, campaigns, research, automation, video; B7: accounts, publishing; B9: telegram; B10: analytics; A1: ai; B11a: billing).
 
    - `apps/api` registers routes from this table, so no endpoint exists without a role and schemas.
    - The web real client is built from it: `api.<area>.<fn>(…)` becomes the HTTP call, parsed with `out`.
    - Tests use it for the role matrix, mock parity and API contract checks. */
 import type { Role } from "../types";
 import type { Action } from "../rules/roles";
-import { b3Routes, b4Routes, b5Routes, b6Routes, b7Routes, b9Routes, b10Routes, a1Routes } from "./routes";
+import { b3Routes, b4Routes, b5Routes, b6Routes, b7Routes, b9Routes, b10Routes, a1Routes, b11Routes } from "./routes";
 import type { RouteAccess, RouteDef } from "./define";
 
 export * from "./errors";
@@ -17,7 +17,7 @@ export * from "./routes";
 export * from "./events";
 
 /** Every endpoint. */
-export const routes: readonly RouteDef[] = [...b3Routes, ...b4Routes, ...b5Routes, ...b6Routes, ...b7Routes, ...b9Routes, ...b10Routes, ...a1Routes];
+export const routes: readonly RouteDef[] = [...b3Routes, ...b4Routes, ...b5Routes, ...b6Routes, ...b7Routes, ...b9Routes, ...b10Routes, ...a1Routes, ...b11Routes];
 
 export const routeById = (id: string) => routes.find((r) => r.id === id);
 export const routeAreas = () => [...new Set(routes.map((r) => r.area))];

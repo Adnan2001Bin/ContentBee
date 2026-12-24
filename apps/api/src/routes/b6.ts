@@ -30,6 +30,7 @@ import type { ServiceDeps } from "../services/common";
 import * as planning from "../services/planning";
 import * as posts from "../services/posts";
 import { aiHttpError } from "../services/ai";
+import { usageNotice } from "../services/billing";
 
 type In<S extends z.ZodType> = z.infer<S>;
 const ws = (c: Ctx) => c as WorkspaceCtx;
@@ -52,6 +53,10 @@ function idempotencyKey(req: FastifyRequest): string | undefined {
 }
 
 export function b6Handlers(d: ServiceDeps): Handlers {
+  const after = (ctx: Ctx) => async <T>(r: T): Promise<T> => {
+    await usageNotice(d, ws(ctx).workspaceId);
+    return r;
+  };
   return {
     "clock.now": (ctx) => automation.clock(d, ws(ctx)),
 
@@ -106,9 +111,10 @@ export function b6Handlers(d: ServiceDeps): Handlers {
         throw aiHttpError(e);
       }
     },
-    "research.toggleFinding": (ctx, { params }) => planning.toggleFinding(d, ws(ctx), params.id),
-    "research.toggleIdea": (ctx, { body }) => planning.toggleIdea(d, ws(ctx), (body as In<typeof ToggleIdeaInputSchema>).idea),
-    "research.addTopIdeas": (ctx) => planning.addTopIdeas(d, ws(ctx)),
+    // (B11a) after new posts: the plan-usage notice at 80% / 100%
+    "research.toggleFinding": (ctx, { params }) => planning.toggleFinding(d, ws(ctx), params.id).then(after(ctx)),
+    "research.toggleIdea": (ctx, { body }) => planning.toggleIdea(d, ws(ctx), (body as In<typeof ToggleIdeaInputSchema>).idea).then(after(ctx)),
+    "research.addTopIdeas": (ctx) => planning.addTopIdeas(d, ws(ctx)).then(after(ctx)),
 
     "automation.get": (ctx) => automation.getRules(d, ws(ctx)),
     "automation.update": (ctx, { body }) => automation.updateRules(d, ws(ctx), body as In<typeof AutomationPatchSchema> as automation.RulesPatch),

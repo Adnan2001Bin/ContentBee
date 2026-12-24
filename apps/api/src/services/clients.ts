@@ -1,6 +1,6 @@
 /* Agency workspaces (api.md §2.2): the switcher list, the agency overview and a new client workspace.
    Switching is client-side (the web app sends another X-Workspace); the API checks membership on every request. */
-import { membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { billingRepo, membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
 import { markets } from "@contentbee/shared/markets/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
@@ -8,6 +8,7 @@ import { initialsOf } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage } from "@contentbee/shared/rules/region-guess";
 import type { ClientWorkspace, Workspace } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
+import { needGateIn } from "./billing";
 import type { Ctx, WorkspaceCtx } from "../plugins/contract";
 import { audit, INVITE_DAYS, newInviteToken, type ServiceDeps } from "./common";
 import { nameFromEmail, regionOf } from "./views";
@@ -49,10 +50,12 @@ export async function list(deps: ServiceDeps, ctx: Ctx): Promise<ClientWorkspace
 
 /** How many workspaces the current plan allows. */
 async function workspaceLimit(deps: ServiceDeps, workspaceId: string): Promise<number> {
-  return withWorkspace(deps.db, workspaceId, async (s) => (await workspacesRepo.planLimits(s)).workspaces ?? 1);
+  // (B11a) the plan's workspaces (the trial's during the trial)
+  return withWorkspace(deps.db, workspaceId, async (s) => (await billingRepo.state(s)).limits.workspaces ?? 1);
 }
 
 export async function overview(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<{ clients: ClientWorkspace[]; limit: number }> {
+  await needGateIn(deps, ctx.workspaceId, "clients");
   return { clients: await list(deps, ctx), limit: await workspaceLimit(deps, ctx.workspaceId) };
 }
 
@@ -67,6 +70,8 @@ export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: Client
   const current = mine.find((m) => m.workspaceId === ctx.workspaceId);
   // A client of a client still belongs to the agency.
   const manager = current?.managedBy ?? ctx.workspaceId;
+  // (B11a) client workspaces are part of the Agency plan
+  await needGateIn(deps, manager, "clients");
   // The agency's plan counts the agency workspace and the clients it manages.
   const limit = await workspaceLimit(deps, manager);
   const used = 1 + mine.filter((m) => m.managedBy === manager).length;

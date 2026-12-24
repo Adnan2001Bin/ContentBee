@@ -138,7 +138,8 @@ test.describe("settings", () => {
 test.describe("billing", () => {
   test("change plan, cancel and keep; no video credits (V1: plans have no video quota)", async ({ page }) => {
     await page.goto("/app/billing");
-    await expect(page.getByRole("region", { name: "Current plan" })).toContainText("Growth");
+    // (B11a) the demo account has client workspaces, so it is billed as Agency
+    await expect(page.getByRole("region", { name: "Current plan" })).toContainText("Agency");
     await expect(page.getByText(/video credits/i)).toHaveCount(0);
     await page.getByRole("button", { name: "Change plan" }).click();
     const d = page.getByRole("dialog");
@@ -158,6 +159,35 @@ test.describe("billing", () => {
     const dl = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download all" }).click();
     expect((await dl).suggestedFilename()).toBe("contentbee-invoices.csv");
+  });
+
+  test("(B11a) sign-up → plan page → test checkout → trial → Billing shows days left; cancel the trial", async ({ page }) => {
+    await page.goto("/signup");
+    // the test checkout is its own page load: keep the demo's changes across loads
+    await (await panel(page)).getByRole("switch", { name: "Keep changes after reload" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Your name").fill("Trial Owner");
+    await page.getByLabel("Email").fill("trial@newshop.example");
+    await page.getByLabel("Password", { exact: true }).fill("a-long-demo-passphrase");
+    await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page).toHaveURL(/\/start/);
+    await expect(page.getByRole("heading", { level: 1, name: "Start your 14-day free trial" })).toBeVisible();
+    await page.getByRole("button", { name: "Start free trial on Growth" }).click();
+    await expect(page).toHaveURL(/\/checkout\/fake\?session=/);
+    await page.getByLabel("Card number").fill("4000 0000 0000 0002");
+    await page.getByRole("button", { name: /Start free trial/ }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "declined" })).toBeVisible();
+    await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+    await page.getByRole("button", { name: /Start free trial/ }).click();
+    await expect(page).toHaveURL(/\/onboarding/);
+    await page.goto("/app/billing");
+    await expect(page.getByText("14 days left", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Free trial: 14 days left\./)).toBeVisible();
+    await page.getByRole("button", { name: "Cancel trial" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel trial" }).click();
+    await expect(page.getByRole("region", { name: "Current plan" })).toContainText("Ends");
+    await expect(page.getByRole("button", { name: "Keep Growth" })).toBeVisible();
   });
 
   test("empty and error states for billing, clients and settings", async ({ page }) => {

@@ -7,6 +7,7 @@ import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { MOTIONS, MUSIC_MOODS } from "../rules/video";
 import { POST_STATUSES } from "../types";
+import { GATES } from "../rules/billing";
 import type { PeriodResults } from "../rules/analytics";
 import type { Analytics, AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
 
@@ -16,6 +17,10 @@ export const PublishModeSchema = z.enum(["approval", "autopilot"]);
 export const PlatformIdSchema = z.enum(PLATFORM_IDS);
 /** "YYYY-MM-DDTHH:mm" in the workspace time zone. */
 export const WallTimeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "a wall time like 2026-04-06T20:00");
+/** (B11a) Billing access states (shared/rules/billing.ts) and plan gates. */
+export const AccessStateSchema = z.enum(["unbilled", "checkout", "trialing", "active", "past_due", "read_only"]);
+export const GateSchema = z.enum(GATES);
+
 const Email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address."));
 /** A product's photos (as in onboarding): a product has at most this many. */
 const MAX_PRODUCT_IMAGES = 8;
@@ -87,6 +92,8 @@ export const WorkspaceSchema = z.object({
   brand: BrandKitSchema,
   /** (I1) the server's IMAGE_ENGINE_ENABLED (read only) */
   imageEngine: z.boolean().optional(),
+  /** (B11a) plan gates, the trial and read-only */
+  access: z.object({ state: AccessStateSchema, gates: z.array(GateSchema), trialEndsOn: z.string().nullable(), trialDaysLeft: z.number().int().nullable(), readOnly: z.boolean() }).optional(),
 });
 
 /** What `workspace.update` may change. `hours` is accepted (the page sends it) but the server derives it from openingHours. */
@@ -136,8 +143,9 @@ export const SessionSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), email: z.string(), emailVerified: z.boolean() }),
   /** The member in the active workspace (the one in X-Workspace, else the first one). */
   member: MemberSchema,
-  workspace: z.object({ id: z.string(), name: z.string(), status: z.enum(["setup", "active", "deletion_pending"]) }),
-  workspaces: z.array(z.object({ id: z.string(), name: z.string(), role: RoleSchema, status: z.enum(["setup", "active", "deletion_pending"]) })),
+  /** (B11a) `billing`: the workspace's access state (`checkout` = a new owner who hasn't added a card yet). */
+  workspace: z.object({ id: z.string(), name: z.string(), status: z.enum(["setup", "active", "deletion_pending", "read_only"]), billing: AccessStateSchema.optional() }),
+  workspaces: z.array(z.object({ id: z.string(), name: z.string(), role: RoleSchema, status: z.enum(["setup", "active", "deletion_pending", "read_only"]) })),
 });
 
 /* ---------- inputs ---------- */
@@ -314,17 +322,88 @@ export const PlanSchema = z.object({
   year: z.number(),
   for: z.string(),
   posts: z.number().int(),
-  images: z.number().int(),
   workspaces: z.number().int(),
   seats: z.number().int(),
   popular: z.boolean().optional(),
   features: z.array(z.string()),
+  gates: z.array(GateSchema),
 });
 /** The public pricing page: plans and the billing currency (ContentBee's own prices, never the shop's currency). */
 export const PlansOutSchema = z.object({
   plans: z.array(PlanSchema),
   billing: z.object({ currency: z.string(), locale: z.string(), taxNote: z.string(), localNote: z.string() }),
 });
+
+/* ---------- billing (B11a) ---------- */
+const DateOnlyB = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-04-06");
+const PlanIdSchema = z.enum(["starter", "growth", "agency"]);
+const CycleSchema = z.enum(["month", "year"]);
+const Count = z.object({ used: z.number().int(), of: z.number().int() });
+export const InvoiceSchema = z.object({ id: z.string(), date: DateOnlyB, amount: z.number(), status: z.enum(["paid", "due", "failed"]), kind: z.enum(["subscription", "proration", "topup"]).optional(), description: z.string().optional() });
+export const TopupPackSchema = z.object({ id: z.string(), posts: z.number().int(), price: z.number() });
+export const BillingInfoSchema = z.object({
+  currency: z.string(),
+  locale: z.string(),
+  method: z.object({ kind: z.literal("card"), label: z.string(), exp: z.string() }).nullable(),
+  provider: z.string(),
+  taxNote: z.string(),
+  localNote: z.string(),
+  cycle: CycleSchema,
+  email: z.string(),
+  renewsOn: DateOnlyB,
+  cancelAt: DateOnlyB.nullable(),
+});
+/** `billing.get`: plan, trial, usage meters, next charge, invoices and the packs (api.md §2.10). */
+export const BillingViewSchema = z.object({
+  billing: BillingInfoSchema,
+  plans: z.array(PlanSchema),
+  usage: z.array(z.object({ key: z.string(), used: z.number().int(), of: z.number().int() })),
+  invoices: z.array(InvoiceSchema),
+  currentPlan: PlanIdSchema,
+  trialEndsOn: DateOnlyB.nullable(),
+  workspaces: z.number().int(),
+  state: AccessStateSchema,
+  trial: z.object({ endsOn: DateOnlyB, daysLeft: z.number().int(), chargeOn: DateOnlyB, chargeAmount: z.number(), posts: Count, researchRuns: Count, weekPlans: Count }).nullable(),
+  posts: z.object({ used: z.number().int(), plan: z.number().int(), topup: z.number().int(), fromTopup: z.number().int(), left: z.number().int(), level: z.union([z.literal(80), z.literal(100)]).nullable() }),
+  period: z.object({ start: DateOnlyB, end: DateOnlyB }).nullable(),
+  nextCharge: z.object({ on: DateOnlyB, amount: z.number() }).nullable(),
+  pendingPlan: z.object({ plan: PlanIdSchema, cycle: CycleSchema, on: DateOnlyB }).nullable(),
+  graceUntil: DateOnlyB.nullable(),
+  readOnlyUntil: DateOnlyB.nullable(),
+  /** False once this account (or its card) had a trial: checkout then starts the plan at once. */
+  trialAvailable: z.boolean(),
+  topups: z.array(TopupPackSchema),
+  /** The fake provider's test tools (development only): move this workspace's billing dates. */
+  devTools: z.boolean().optional(),
+});
+export const CheckoutInputSchema = z.object({ plan: PlanIdSchema, cycle: CycleSchema.default("month"), trial: z.boolean().default(true) }).strict();
+export const UrlOutSchema = z.object({ url: z.string() });
+export const ChangePlanInputSchema = z.object({ plan: PlanIdSchema, cycle: CycleSchema }).strict();
+export const ChangePlanOutSchema = z.object({ plan: z.string(), charged: z.number(), starts: z.union([z.literal("now"), DateOnlyB]) });
+export const TopupInputSchema = z.object({ pack: z.string().min(1).max(40) }).strict();
+export const TopupOutSchema = z.object({ posts: z.number().int(), charged: z.number() });
+export const BillingEmailInputSchema = z.object({ email: Email }).strict();
+/** Development only: the Billing page's test tools. */
+export const DevAdvanceInputSchema = z.object({ days: z.number().min(0.01).max(60) }).strict();
+export const DevPostsInputSchema = z.object({ count: z.number().int().min(1).max(50) }).strict();
+
+/** The fake provider's hosted page (development and tests): what the page shows. */
+export const FakeSessionSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["subscribe", "card"]),
+  status: z.enum(["open", "paid", "expired"]),
+  plan: z.object({ id: PlanIdSchema, name: z.string(), cycle: CycleSchema, price: z.number() }).nullable(),
+  trialDays: z.number().int(),
+  amountToday: z.number(),
+  currency: z.string(),
+  locale: z.string(),
+  email: z.string(),
+  savedCard: z.string().nullable(),
+  returnUrl: z.string(),
+  cancelUrl: z.string(),
+});
+export const FakePayInputSchema = z.object({ card: z.string().max(30).optional(), exp: z.string().max(7).optional(), cvc: z.string().max(4).optional(), useSaved: z.boolean().optional() }).strict();
+export const FakePayOutSchema = z.object({ returnUrl: z.string() });
 
 /* ---------- onboarding ---------- */
 const Captions = z.record(z.string(), z.string());

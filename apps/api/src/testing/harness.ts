@@ -14,6 +14,7 @@ import { MemoryEmailSender } from "../email";
 import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
 import { Bot, FakeTelegram } from "@contentbee/telegram";
 import { MemoryTelegramQueue } from "../telegram/queue";
+import { FakeBillingProvider } from "@contentbee/billing";
 
 export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
@@ -21,7 +22,10 @@ export const PASSWORD = "correct horse battery";
 
 /** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
  *  `engine.runAll()` plays the worker. */
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; tgQueue: MemoryTelegramQueue | null; close: () => Promise<void> };
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; tgQueue: MemoryTelegramQueue | null; billing: FakeBillingProvider | null; close: () => Promise<void> };
+
+/** (B11a) The fake payment provider's webhook secret in tests. */
+export const BILLING_SECRET = "test-fake-billing-webhook-secret-0123";
 export type TestAi = ReturnType<typeof fakeAi>;
 
 /** The fake bot's webhook secret and username (B9). */
@@ -34,7 +38,7 @@ export const TG_BOT = "ContentBeeTestBot";
  *  written before I1 keep its rules; I1's tests pass false (like IMAGE_ENGINE_ENABLED's default in production): no
  *  image engine in the AI runtime, its routes gone, photos as uploaded, the engine's links byte for byte. */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; billing?: boolean | { requireCard?: boolean; devTools?: boolean }; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
@@ -62,11 +66,15 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   const tgQueue = typeof opts.telegram === "object" ? new MemoryTelegramQueue() : null;
   // (A7) The image engine on the fake cut-out and the scene library, with the harness's storage.
   const ai = aiOpts ? fakeAi({ db: db.db, clock, events: engine.events, notifier: bot, store, ...(imageEngine ? {} : { images: null }), ...aiOpts }) : null;
+  // (B11a) Billing: off unless asked for (workspaces are then unbilled: no limits, every feature, as before B11a). On, the
+  // fake provider; sign-up asks for a card (requireCard) unless a test says otherwise.
+  const bOpts = opts.billing === true ? {} : opts.billing || null;
+  const billing = bOpts ? new FakeBillingProvider({ db: db.db, clock, secret: BILLING_SECRET, appOrigin: ORIGIN }) : null;
   const app = await buildApp({
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, imageEngine, ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, imageEngine, ...(billing ? { billing: { provider: billing, requireCard: bOpts?.requireCard ?? true, devTools: !!bOpts?.devTools } } : {}), ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
   });
   return {
     app,
@@ -79,6 +87,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     bot,
     ai,
     tgQueue,
+    billing,
     close: async () => {
       await app.close();
       await db.drop();

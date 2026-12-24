@@ -15,9 +15,9 @@ const withQuery = (ui: React.ReactNode) => render(<QueryClientProvider client={n
 describe("billing without video credits", () => {
   beforeEach(() => resetDemo());
 
-  it("the billing page has usage for posts only (no AI images since I1), and no video credits or top-up", async () => {
+  it("the billing page has usage for posts only (no AI images since I1), and no video credits or video top-up", async () => {
     withQuery(<BillingPage />);
-    expect(await screen.findByText(/This month.s usage/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Usage this period/i)).toBeInTheDocument();
     const page = document.body.textContent ?? "";
     expect(page).not.toMatch(/video credit/i);
     expect(screen.queryByRole("button", { name: /video credits/i })).toBeNull();

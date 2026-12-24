@@ -7,7 +7,7 @@ export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type WorkspacePatch = Partial<Omit<typeof workspaces.$inferInsert, "id" | "createdAt" | "createdBy">>;
 export type BrandKitRow = typeof brandKits.$inferSelect;
 export type BrandKitPatch = Partial<Omit<typeof brandKits.$inferInsert, "workspaceId" | "updatedAt">>;
-export type PlanLimits = { posts?: number; images?: number; workspaces?: number; seats?: number };
+export type PlanLimits = { posts?: number; workspaces?: number; seats?: number };
 
 export async function getCurrent(s: ScopedTx): Promise<WorkspaceRow | null> {
   const [row] = await s.tx.select().from(workspaces).where(eq(workspaces.id, s.workspaceId));

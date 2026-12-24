@@ -147,6 +147,15 @@ const EnvSchema = z.object({
   /** (R3) Dev/supervised tests only: the twice-weekly trend check gets a new window every 15 minutes, due at once (so
    *  "Check now" can run again). Refused in production. */
   TREND_CHECK_FAST: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
+  /** (B11a) The payment provider: `fake` (development and tests: a test checkout page and signed fake webhooks, no
+   *  money moves) or `off` (no billing: workspaces have no limits). Default: fake, off in production (where fake is
+   *  refused; B11b adds Paddle or Polar). */
+  BILLING_PROVIDER: z.enum(["fake", "off"]).optional(),
+  /** (B11a) The fake provider's webhook signing secret (a development default when unset). */
+  BILLING_WEBHOOK_SECRET: z.string().min(16).optional(),
+  /** (B11a) Dev/supervised tests only: the Billing page's test tools (move this workspace's billing days forward, add
+   *  test posts). Refused in production. */
+  BILLING_DEV_TOOLS: z.enum(["true", "false", "on", "off", "1", "0"]).default("false"),
   /** A pinned (frozen) clock for dev, e2e and the demo. Refused in production. */
   APP_CLOCK: z.iso.datetime({ offset: true }).optional(),
 });
@@ -193,6 +202,8 @@ export type Config = {
   imageEngine: boolean;
   /** (X1) The browser route (the ContentBee extension). */
   browser: BrowserRouteConfig;
+  /** (B11a) Billing: the provider (`off`: no billing, no limits), the fake's webhook secret and the dev test tools. */
+  billing: { provider: "fake" | "off"; webhookSecret: string; devTools: boolean };
 };
 
 export type BrowserRouteConfig = {
@@ -264,6 +275,8 @@ export function parseTokenKeys(raw: string): TokenKey[] {
 
 /** Used only outside production when AUTH_SECRET is not set, so dev sessions survive a restart. Never valid in production. */
 export const DEV_AUTH_SECRET = "dev-only-session-signing-not-for-production";
+/** (B11a) The fake payment provider's signing secret in development and tests (never used with a real provider). */
+export const DEV_BILLING_WEBHOOK_SECRET = "dev-fake-billing-webhook-secret";
 
 export class ConfigError extends Error {
   constructor(public readonly problems: string[]) {
@@ -285,6 +298,12 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   }
   if (e.NODE_ENV === "production" && ["true", "on", "1"].includes(e.TREND_CHECK_FAST)) {
     throw new ConfigError(["TREND_CHECK_FAST: the fast trend-check windows are refused when NODE_ENV=production"]);
+  }
+  if (e.NODE_ENV === "production" && e.BILLING_PROVIDER === "fake") {
+    throw new ConfigError(["BILLING_PROVIDER: the fake payment provider is refused when NODE_ENV=production"]);
+  }
+  if (e.NODE_ENV === "production" && ["true", "on", "1"].includes(e.BILLING_DEV_TOOLS)) {
+    throw new ConfigError(["BILLING_DEV_TOOLS: the billing test tools are refused when NODE_ENV=production"]);
   }
   if (e.NODE_ENV === "production" && e.APP_CLOCK) {
     throw new ConfigError(["APP_CLOCK: a pinned clock is refused when NODE_ENV=production"]);
@@ -367,6 +386,11 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
     videoMaker,
     imageEngine,
+    billing: {
+      provider: e.BILLING_PROVIDER ?? (e.NODE_ENV === "production" ? "off" : "fake"),
+      webhookSecret: e.BILLING_WEBHOOK_SECRET ?? DEV_BILLING_WEBHOOK_SECRET,
+      devTools: ["true", "on", "1"].includes(e.BILLING_DEV_TOOLS),
+    },
     browser: {
       defaultRoute: e.PUBLISH_ROUTE_DEFAULT,
       enabled: ["true", "on", "1"].includes(e.BROWSER_ROUTE_ENABLED),

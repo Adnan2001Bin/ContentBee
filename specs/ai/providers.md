@@ -93,34 +93,53 @@ Blueprint (decision `vd-v1`, `tech-video`): template-based image-to-video from r
 | **A. No vector store at first** *(recommended until A9)* | $0 | The brain (profile, brand kit, products, recent posts, lessons) is small enough to send in the prompt, cached for 5 min or 1 h. |
 | B. pgvector in our Postgres + Voyage `voyage-4` embeddings | $0.06 per 1M tokens, first 200M free | Turned on in A9 only if a workspace's history outgrows the prompt. No separate vector database. |
 
-## 6. Cost per post and per workspace (estimate, recommended options)
-Assumptions: the brain block ~5k tokens (cached), 2 platforms × 2 caption languages × 3 caption options per post, low effort for writing.
+## 6. Cost per post and per workspace (measured, B11a 2026-12-24; replaces the 2026-12-15 estimates)
+Measured from `ai_usage` (recorded calls only; reserved and released ones cost nothing) on the development database with `pnpm --filter @contentbee/db cost-report` (`packages/db/src/reports/ai-cost.ts`; `[YYYY-MM]` for one month). Prices: **Sonnet 5.6 $2 / $10**, **Haiku 5.5 $0.10 / $0.50** per 1M input / output tokens (cached input cheaper). Posts = post rows made that month (the seeded demo posts count in the month the seed ran). This is test use over about two weeks (owner tests, browser tests, A-chunk checks), most of it before research moved to Sonnet 5.6 (2026-12-24), so research shows at Haiku prices.
 
-| Unit | Estimate |
-|---|---|
-| Captions for one post (all versions and options) | ~$0.03 |
-| One rewrite or translate chip | ~$0.005 |
-| Quality reviewer per post | ~$0.001 |
-| Reading one product photo | ~$0.001 |
-| Weekly research run (≤ 8 searches) | ~$0.20 |
-| Week plan or campaign plan | ~$0.08 |
-| One image with a new scene (cut-out cached) | ~$0.04 (first use of a photo +$0.02) |
-| One template card image | $0 |
-| One video (storyboard; render on our CPU) | ~$0.02 |
-| One Telegram chat message | ~$0.004 |
+| Workspace | Month | Calls | Posts | AI cost | Per post |
+|---|---|---:|---:|---:|---:|
+| Fashion Store (demo, most testing) | 2026-12 | 319 | 133 | $0.58 | $0.0044 |
+| Glow Salon | 2026-12 | 32 | 35 | $0.07 | $0.0020 |
+| Indigo Thread | 2026-12 | 13 | 8 | $0.04 | $0.0055 |
+| Mira Threads | 2026-12 | 9 | 8 | $0.04 | $0.0050 |
+| Spice Route Restaurant | 2026-12 | 2 | 5 | $0.04 | $0.0072 |
+| Lumen Scent House | 2026-12 | 43 | 8 | $0.03 | $0.0035 |
+| Harbour Linen Co | 2026-12 | 9 | 13 | $0.0084 | $0.0006 |
+| Lena Knit Studio | 2026-12 | 3 | 7 | $0.0032 | $0.0005 |
+| Fashion Store | 2026-04 (demo clock) | 8 | 0 | $0.0095 | – |
 
-| Workspace per month | Estimate |
-|---|---|
-| **Typical** (5 posts a week, 2 platforms, 2 languages, 12 scene images + 10 "Another image", 4 videos, weekly research and plan, ~120 Telegram messages) | **~$4–5** |
-| Busy (a post a day, 3 languages, more images and chat) | ~$10–12 |
-| Light (3 posts a week, templates only) | ~$1.50 |
+| Task | Model | Calls | Cost | Per call |
+|---|---|---:|---:|---:|
+| research.run | claude-haiku-5-5 | 29 | $0.49 | $0.02 |
+| post.review | claude-haiku-5-5 | 106 | $0.11 | $0.0011 |
+| post.generate | claude-haiku-5-5 | 84 | $0.11 | $0.0013 |
+| chat.reply | claude-haiku-5-5 | 77 | $0.02 | $0.0003 |
+| video.render | remotion | 29 | $0.02 | $0.0006 |
+| plan.week | claude-haiku-5-5 | 13 | $0.02 | $0.0014 |
+| plan.campaign | claude-sonnet-5-6 | 1 | $0.02 | $0.02 |
+| video.storyboard | claude-haiku-5-5 | 16 | $0.01 | $0.0008 |
+| photo.read | claude-haiku-5-5 | 19 | $0.0080 | $0.0004 |
+| plan.campaign | claude-haiku-5-5 | 6 | $0.0051 | $0.0009 |
+| post.rewrite | claude-haiku-5-5 | 25 | $0.0041 | $0.0002 |
+| image.analyze | claude-haiku-5-5 | 9 | $0.0034 | $0.0004 |
+| website.read | claude-haiku-5-5 | 2 | $0.0015 | $0.0007 |
+| learn.lessons | claude-haiku-5-5 | 2 | $0.0012 | $0.0006 |
+| trend.check | claude-haiku-5-5 | 2 | $0.0010 | $0.0005 |
+| trends.suggest, comment.reply | claude-haiku-5-5 | 1 each | $0.0004 each | $0.0004 |
+| video.render | ffmpeg | 1 | $0.0005 | $0.0005 |
+| image.cutout | segment-sandbox | 15 | $0.00 | $0.00 |
 
-## 7. Cost limits (recommended defaults, all in env; B11 later ties them to plans)
+**What it means for a plan** (Sonnet 5.6 for research, trend check, website reading and week/campaign plans; Haiku 5.5 for the rest; image engine off since I1): a post (write + review, a rewrite or two) is about **$0.002–0.005**; a research run on Haiku was $0.02, on Sonnet 5.6 about 20× the token price, so **~$0.20–0.40** a run; a week or campaign plan on Sonnet ~**$0.02–0.03**; Telegram chat ~$0.0003 a message. A typical workspace (20–25 posts, 4 research runs, 4 week plans, a few campaigns, ~120 chat messages, two trend checks a week) comes to roughly **$1.50–2 a month**, a busy one (Agency-size, a post a day per client) ~$3–4 per workspace. The trial's hidden $2 AI cap covers 2 research runs + 2 week plans + 15 posts with room to spare. Re-run the report after the first real customers (Sonnet research included) and update this table.
+
+## 7. Cost limits (env caps = the hidden safety cap per workspace since B11a)
 - `AI_MONTHLY_CAP_USD=15` per workspace (hard stop for the calendar month in the workspace's time zone).
 - `AI_DAILY_CAP_USD=3` per workspace (a runaway loop can't spend the month in a day).
 - `AI_GLOBAL_MONTHLY_CAP_USD=30` across all workspaces while testing locally (owner, 2026-12-15; raised by the owner when needed).
 - On each provider's console: a monthly spend limit a little above the global cap (owner track §11).
 - At 80% of a cap: an in-app notice and a Telegram notice to the owner; at 100%: AI actions answer `plan_limit` with a clear message, the free fallbacks keep working (template images, rule-based captions, planner and rewrite chips), and approved scheduled posts still publish.
 
-## 8. Note for B11 (owner, 2026-12-15)
+- **B11a**: the customer-facing limits are the plan's (posts per period, workspaces, seats, gates; `ai/` doesn't know prices); these env caps stay as the hidden safety cap per workspace, and the free trial adds a hidden **$2 for the whole trial** (`TRIAL.aiCapUsd`, reserved through `aiRepo.reserve` like the monthly cap; at the cap AI actions answer `plan_limit` like the budget, the free fallbacks keep working).
+
+## 8. Note for B11 (owner, 2026-12-15) · done in B11a (2026-12-24)
 Replace these env caps with plan limits; add upgrades and **top-up packs** (images, videos, posts; one-time purchases; plan credits are used first; unused top-ups carry over); keep a hidden safety cap per workspace (the env cap stays as that guard).
+**As built (B11a)**: plan limits from `plans` (posts per period counted in `usage_events`, workspaces, seats) replace the env caps for customers; 80 % notice in the app and on Telegram, at 100 % new posts and plans stop with three choices: upgrade (pro-rata; "Start my plan now" in the trial), a **post top-up pack** (plan posts first, then top-ups; unused ones carry over in `post_credit_ledger`), or wait for the reset; approved scheduled posts still publish. Only post packs exist: images (I1) and videos (V1) are the owner's own, so there is nothing to top up there. The env caps stay as the hidden safety cap.

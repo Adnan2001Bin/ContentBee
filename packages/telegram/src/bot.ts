@@ -411,6 +411,10 @@ export class Bot implements Notifier {
           else res.push(await this.say(p, c, { text: `🎬 New video for “${post.title}”. Use it on the post in the video studio.${note ? `\n${note}` : ""}${f.tooBig ? `\n${TOO_BIG}` : ""}`, postId: post.id, buttons: videoReplyButtons({ inReview, newVideo: false }), imageMediaId: f.mediaId, link, ...(f.video ? { video: f.video } : f.photo ? { photo: f.photo } : {}) }));
         }
       }
+      if (n.kind === "billing") {
+        // (B11a) only people who manage billing (owners)
+        for (const c of await this.chatsFor(s, "billing", "manage")) res.push(await this.say(p, c, { text: `💳 ${n.text}`, link: { href: n.link ?? "/app/billing", label: n.label ?? "Open Billing" } }));
+      }
       if (n.kind === "ai_budget") {
         // Only people who manage billing hear about the AI budget.
         for (const c of await this.chatsFor(s, "ai_budget", "manage")) res.push(await this.say(p, c, { text: `💡 ${n.text}`, link: { href: "/app/settings?tab=billing", label: "See AI usage" } }));

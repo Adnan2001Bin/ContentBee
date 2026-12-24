@@ -10,6 +10,7 @@ import { initialsOf } from "@contentbee/shared/rules/initials";
 import type { BrandKit, OpeningHours, PublishMode, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { HttpError } from "../errors";
+import { accessOf, needGate } from "./billing";
 import { isUuid, type WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { toImageRef } from "./media";
@@ -28,7 +29,7 @@ export async function view(s: ScopedTx, now: Date): Promise<Workspace> {
     return m ? toImageRef(m) : null;
   };
   // (I1) the server's IMAGE_ENGINE_ENABLED, so the app shows the image engine's buttons only when it is on
-  return { ...toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) }), imageEngine: imageEngineOn() };
+  return { ...toWorkspace(w, await workspacesRepo.modes(s), kit, now, { logo: ref(kit?.logoMediaId), logoDark: ref(kit?.logoDarkMediaId) }), imageEngine: imageEngineOn(), access: await accessOf(s, now) };
 }
 
 /** A logo the brand kit may use: a ready logo or image of this workspace. null clears it. */
@@ -142,6 +143,8 @@ export async function setMode(deps: ServiceDeps, ctx: WorkspaceCtx, platform: st
   if (!m) throw new HttpError("invalid", "That platform doesn't exist.");
   if (m.status !== "enabled" && m.status !== "beta") throw new HttpError("invalid", `${m.name} is coming soon.`);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
+    // (B11a) Autopilot is a Growth feature (Approval mode is on every plan)
+    if (mode === "autopilot") await needGate(s, "autopilot");
     await workspacesRepo.setMode(s, platform as PlatformId, mode);
     await audit(s, ctx, "workspace.mode_changed", `Set ${m.name} to ${mode === "autopilot" ? "Autopilot" : "Approval"}`, { type: "platform", id: platform });
     return view(s, deps.clock.now());

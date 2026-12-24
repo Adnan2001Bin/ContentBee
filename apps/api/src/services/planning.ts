@@ -16,6 +16,7 @@ import type { Campaign, PlatformSignal, ResearchFallback, ResearchFinding, Resea
 import { fillRun, finishedJob, inlineJob, plannedInApp, planWeekRun, proposeRun, researchSimple, startJob, type JobView } from "@contentbee/ai";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
+import { needGateIn, needPosts, needTrialRun, usageNotice } from "./billing";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { tell } from "./telegram";
@@ -79,6 +80,8 @@ const planDeps = (deps: ServiceDeps) => ({ db: deps.db, now: () => deps.clock.no
 /** (A5) A new campaign's plan by the strategy agent (nothing saved), as an AI job: the input is checked first (422
  *  right away); AI off: the rule planner's plan as an already finished job. */
 export async function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput): Promise<JobView> {
+  await needGateIn(deps, ctx.workspaceId, "campaigns");
+  await needPosts(deps, ctx.workspaceId);
   await withWorkspace(deps.db, ctx.workspaceId, async (s) => checkCampaign(await here(s, deps), input));
   const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
   const job = { mode: "propose", campaign: input };
@@ -105,6 +108,8 @@ export function proposalProblem(plan: ProposedPost[], input: CampaignInput, prod
 
 /** The campaign as a draft with one idea post per slot, in one transaction. */
 export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input: CampaignInput & { proposals?: ProposedPost[] }): Promise<Campaign> {
+  await needGateIn(deps, ctx.workspaceId, "campaigns");
+  await needPosts(deps, ctx.workspaceId);
   let made = 0;
   const camp = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const h = await here(s, deps);
@@ -127,6 +132,7 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
     return campaignView(h, c.id);
   });
   tell(deps, ctx.workspaceId, { kind: "posts_planned", count: made, what: `for the campaign “${camp.name}”`, by: ctx.member.label, link: `/app/campaigns/${camp.id}`, exceptMemberId: ctx.member.id });
+  await usageNotice(deps, ctx.workspaceId);
   return camp;
 }
 
@@ -173,6 +179,8 @@ export function duplicateCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: stri
 /** (A5) "Fill empty slots with AI": the strategy agent drafts an idea post for every slot without one, as an AI job
  *  (its result says how many were added). AI off: the rule planner's posts as an already finished job. */
 export async function fillSlots(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): Promise<JobView> {
+  await needGateIn(deps, ctx.workspaceId, "campaigns");
+  await needPosts(deps, ctx.workspaceId);
   await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     if (!(await campaignsRepo.get(s, id))) throw new HttpError("not_found", CAMPAIGN_GONE);
   });
@@ -192,6 +200,9 @@ export async function generateWeek(deps: ServiceDeps, ctx: WorkspaceCtx, date: s
   // (AWP) A week is known by its first day (the region's week start), whatever day of it was sent: the button and
   // ContentBee's automatic weekly plan start the same job with the same key, so they never plan one week twice.
   const week = await withWorkspace(deps.db, ctx.workspaceId, async (s) => weekKey(date, (await here(s, deps)).ws.region.weekStart));
+  // (B11a) posts left this period, and the trial's 2 week plans
+  await needPosts(deps, ctx.workspaceId);
+  await needTrialRun(deps, ctx.workspaceId, "plan.week");
   if (!aiOn(deps)) return inlineJob({ db: deps.db, clock: deps.clock }, ref, "plan.week", { date: week }, `week:${week}`, (runId) => planWeekRun(planDeps(deps), { ...ref, runId }, week));
   return startJob(deps.ai, ref, "plan.week", { date: week }, `week:${week}`);
 }
@@ -249,6 +260,8 @@ export function research(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<Research
  *  AI off: the simple version is made right away and the job is already finished. A repeat while one runs returns it. */
 export async function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx) {
   const ref = { workspaceId: ctx.workspaceId, memberId: ctx.member.id };
+  // (B11a) the trial's 2 research runs
+  await needTrialRun(deps, ctx.workspaceId, "research.run");
   if (!aiOn(deps)) {
     const out = await researchSimple(deps.db, deps.clock.now(), ctx.workspaceId);
     return finishedJob({ db: deps.db, clock: deps.clock }, ref, "research.run", { via: "manual" }, out);

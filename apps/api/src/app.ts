@@ -38,6 +38,9 @@ import { telegramWebhookRoutes } from "./telegram/webhook";
 import { BullTelegramQueue, MemoryTelegramQueue, processUpdate, startTelegramWorker, type TelegramQueue } from "./telegram/queue";
 import type { ConnectionOptions } from "bullmq";
 import { healthRoutes } from "./routes/health";
+import { b11Handlers, DEV_BILLING_ROUTES, FAKE_BILLING_ROUTES } from "./routes/b11";
+import { billingWebhookRoutes, fakeDeliver, type ApiBilling } from "./services/billing";
+import { FakeBillingProvider } from "@contentbee/billing";
 import { onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
 
@@ -86,6 +89,8 @@ export type CoreDeps = {
   /** (X1) The browser route's gateway: a dedicated Redis connection for the worker's wake-ups (none: this process's own
    *  wake-ups and a 1-second loop), and the loop's period (tests shorten it). */
   browser?: { sub?: Redis | null; dispatchMs?: number; pairLimitMax?: number };
+  /** (B11a) Billing: the provider, whether a new owner adds a card before onboarding, and the dev test tools. */
+  billing?: ApiBilling | null;
   /** Extra handlers and routes (tests register a probe route this way). */
   extra?: { routes: readonly RouteDef[]; handlers: Handlers };
 };
@@ -146,7 +151,10 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast, billing: core.billing ?? null };
+  if (core.billing?.devTools && deps.config.env === "production") throw new Error("buildApp: the billing test tools are never on in production");
+  // (B11a) the fake provider delivers its webhooks straight to this API's handler
+  if (core.billing?.provider instanceof FakeBillingProvider && !core.billing.provider.deliver) core.billing.provider.deliver = fakeDeliver(services);
   setImageEngine(!!core.imageEngine);
   // (X1) The browser route: the extension's socket gateway, when the engine has the browser route configured.
   if (core.engine.browser) {
@@ -163,13 +171,17 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
   await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
-  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...(core.extra?.handlers ?? {}) };
+  const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...b11Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video
   // (I1) the image engine is off by default: its routes aren't registered either
-  const off = (r: RouteDef) => (!core.videoMaker && r.area === "video") || (!core.imageEngine && IMAGE_ENGINE_ROUTES.has(r.id));
+  // (B11a) the fake checkout's routes only with the fake provider; the test tools only with BILLING_DEV_TOOLS
+  const fakeOn = core.billing?.provider instanceof FakeBillingProvider;
+  const off = (r: RouteDef) =>
+    (!core.videoMaker && r.area === "video") || (!core.imageEngine && IMAGE_ENGINE_ROUTES.has(r.id)) || (!fakeOn && FAKE_BILLING_ROUTES.has(r.id)) || ((!fakeOn || !core.billing?.devTools) && DEV_BILLING_ROUTES.has(r.id));
   const live = routes.filter((r) => !off(r));
   for (const r of routes) if (off(r)) delete handlers[r.id];
-  await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...live, ...(core.extra?.routes ?? [])] }, handlers);
+  await registerContract(app, { db: core.db, auth, clock: deps.clock, routes: [...live, ...(core.extra?.routes ?? [])], billing: !!core.billing }, handlers);
+  await billingWebhookRoutes(app, services);
   await eventRoutes(app, { db: core.db, auth, events: core.engine.events });
   await metaWebhookRoutes(app, { services, appSecret: deps.config.meta?.appSecret ?? null });
   if (services.browserGateway) await extensionRoutes(app, { services, gateway: services.browserGateway, minVersion: core.engine.browser!.config.minExtensionVersion, ...(core.browser?.pairLimitMax && deps.config.env !== "production" ? { pairLimit: core.browser.pairLimitMax } : {}) });

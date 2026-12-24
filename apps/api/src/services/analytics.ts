@@ -18,6 +18,7 @@ import type { Analytics, AudienceInsight, Insight, Lesson, LessonArea, LessonEff
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { aiOn } from "./ai";
 import { HttpError } from "../errors";
+import { needGateIn } from "./billing";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 
@@ -142,7 +143,9 @@ export function undoLesson(d: ServiceDeps, ctx: WorkspaceCtx, id: string, undone
 
 /** (A9) "Refresh what the AI learned": the learning job (lessons and explanations); code's rules right away when the
  *  AI is off. */
-export function learn(d: ServiceDeps, ctx: WorkspaceCtx): Promise<JobView> {
+export async function learn(d: ServiceDeps, ctx: WorkspaceCtx): Promise<JobView> {
+  // (B11a) the learning report is a Growth feature
+  await needGateIn(d, ctx.workspaceId, "learning_report");
   return startLearning({ db: d.db, clock: d.clock, rt: aiOn(d) ? d.ai! : null }, { workspaceId: ctx.workspaceId, memberId: ctx.member.id });
 }
 

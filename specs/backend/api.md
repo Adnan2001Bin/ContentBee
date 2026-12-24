@@ -199,16 +199,24 @@ Legend — **Chunk** is where the area switches from mock to real. **Mock-only**
 | `telegram.trigger(kind)` / `reset()` / `press` / `reply` | — | **mock-only** (demo simulator; `telegram.simulator` is `true` in the mock, `false` in the real client, which answers `invalid` for these) | |
 | `members.setTelegram` | see 2.2 | | |
 
-### 2.10 Billing (B11)
+### 2.10 Billing (B11; B11a built 2026-12-24 on the fake provider)
+The provider sits behind `BillingProvider` (`packages/billing`): B11a has only `FakeBillingProvider` (`BILLING_PROVIDER=fake`, refused in production); B11b adds Paddle or Polar without changing these routes. A workspace without a subscription row is **unbilled** (no limits, every gate: older workspaces, client workspaces, tests); a new owner's setup workspace starts with an `incomplete` subscription (state `checkout`) until the checkout's webhook arrives. Invited people never pay.
+
 | Mock call | Endpoint | Role | Notes |
 |---|---|---|---|
-| `billing.get()` | `GET /v1/billing` | any | plan, usage, invoices, trial |
-| `billing.changePlan(plan, cycle)` | `POST /v1/billing/checkout` → hosted-checkout URL (new) or provider change | manage | state only changes after the provider **webhook** confirms |
-| `billing.cancel(undo)` | `POST /v1/billing/cancel` / `DELETE /v1/billing/cancel` | manage | cancels at period end; undo resumes |
-| ~~`billing.addVideoCredits()`~~ | removed (V1, 2026-12-20) | — | plans have no video quota; ContentBee doesn't make videos |
+| `billing.get()` | `GET /v1/billing` | any | `BillingView`: plan, state (`checkout`/`trialing`/`active`/`past_due`/`read_only`/`unbilled`), trial (days left, first charge, trial posts / research runs / week plans), period, next charge, pending plan, grace and read-only ends, usage (posts with plan + top-up split, seats, workspaces), invoices (kind subscription/proration/topup), top-up packs, `trialAvailable`, `devTools` |
+| `billing.checkout({plan,cycle,trial})` | `POST /v1/billing/checkout` → `{url}` | manage | the provider's hosted checkout (fake: `/checkout/fake?session=`). `conflict` when a live plan exists; with `trial` a 409 `{trial: card\|user\|page}` when this user or a connected account already had a trial ("subscribe without the trial" is the way on). The card's fingerprint is checked at the webhook: a card that had a trial → the subscription is cancelled at once and the owner told. 20 / 10 min |
+| `billing.changePlan(plan, cycle)` | `POST /v1/billing/plan` → `{plan, charged, starts}` | manage | in the trial: at once, no charge. An upgrade (bigger plan, or month → year) starts now with a pro-rata charge; a downgrade waits for the period's end (`starts` = date, shown as "Changes to"). `plan_limit` when the team has more members than the plan's seats |
+| `billing.cancel(undo)` | `POST /v1/billing/cancel` / `DELETE /v1/billing/cancel` (`billing.resume`) | manage | ends at the trial's or period's end (nothing charged after); undo keeps it. When it ends the workspace is read-only for 30 days |
+| `billing.startNow()` | `POST /v1/billing/start-now` | manage | ends the trial now and charges the plan (the trial's "upgrade" choice at the limit) |
+| `billing.topup(pack)` | `POST /v1/billing/topups` → `{posts, charged}` | manage | one-time charge on the saved card; posts land in `post_credit_ledger`; refused (`conflict`) while a payment is due. 10 / 10 min |
 | `billing.setEmail(email)` | `PUT /v1/billing/email` | manage | |
-| *(portal)* payment method | `POST /v1/billing/portal` → URL | manage | hosted by the provider; we never see card numbers |
-| *(webhook)* | `POST /v1/webhooks/billing/:provider` | provider signature | idempotent via `billing_events` |
+| `billing.portal()` | `POST /v1/billing/portal` → `{url}` | manage | the provider's page to change the card; we never see card numbers |
+| `billing.fakeSession(id)` / `billing.fakePay(id, {card,exp,cvc}\|{useSaved})` | `GET/POST /v1/billing/fake/sessions/:id[/pay]` | public | only with the fake provider (404 otherwise): the test checkout page. Test cards in `shared/rules/billing.ts` (`FAKE_TEST_CARDS`). 20 / 10 min per IP |
+| `billing.devAdvance(days)` / `billing.devPosts(count)` | `POST /v1/billing/dev/advance`, `/dev/posts` | manage | only with the fake provider and `BILLING_DEV_TOOLS=true` (refused in production): move this workspace's billing dates (ours, the fake provider's and its post counts) back by `days`, then run the sweep for it; add test posts (they count) |
+| *(webhook)* | `POST /v1/webhooks/billing/:provider` | provider signature | fake: `x-fake-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` with `BILLING_WEBHOOK_SECRET`, 5-minute window; 401 bad signature, 404 other provider; idempotent via `billing_events (provider, event_id)` |
+
+**Limits and gates (B11a)**: posts per period (`usage_events` key `post`; plan posts first, then top-ups) are taken by `posts.create`, `posts.generateWeek`, campaigns, the trend check, research ideas and Autopilot's week; at 80 % a notice (app + Telegram, once per period), at 100 % `plan_limit` with `fields.billing = "posts"` and the three choices; approved posts still publish. Trial: `research.run` and `posts.generateWeek` count against 2 each (`fields.billing = "trial"`); the AI meter's hidden trial cap ($2) answers like the AI budget. Gates (`plans.gates`, the trial has Growth's): `autopilot` (`workspace.setMode`), `campaigns` (campaign routes), `trend_check` + `insights` (`trends.save`, `trends.check`), `learning_report` (`analytics.learn`), `clients` (`clients.create`, `clients.overview`) → 402 `plan_limit` with `fields.gate`. **Read-only / checkout**: every non-GET workspace route except billing, notifications, Telegram linking, `settings.exportAll`, `settings.deleteWorkspace`, `settings.setNotify`, `settings.setQuietHours` and the team's remove / role / ownership / Telegram routes → 402 `plan_limit` with `fields.billing = "read_only" | "checkout"`. `session.workspace.billing` and `workspace.get().access` carry the state, gates and trial days left.
 
 ### 2.11 Realtime and system
 | Endpoint | Role | Notes |

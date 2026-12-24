@@ -38,8 +38,15 @@ export function OnboardingFlow() {
   const members = useMembers();
   const clock = useClock();
   const [initial, setInitial] = useState<OnboardingDraft | null>(null);
+  // (B11a) a new owner adds a card (the free trial) before onboarding
+  const router = useRouter();
+  const needsCard = ws.data?.access?.state === "checkout";
+  useEffect(() => {
+    if (needsCard) router.replace("/start");
+  }, [needsCard, router]);
 
-  const ready = ob.data && regions.data && ws.data && clock.data && (members.data || members.isError);
+  // (no setup while the plan page is due: the flow would put its step back in the address)
+  const ready = !needsCard && ob.data && regions.data && ws.data && clock.data && (members.data || members.isError);
   useEffect(() => {
     if (!ready || initial || !ob.data || !ws.data) return;
     const fromUrl = Number(new URLSearchParams(window.location.search).get("step"));

@@ -15,7 +15,8 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useCan, useRegionFmt, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
+import { useCan, useGate, useRegionFmt, useSwitchWorkspace, useWorkspace } from "@/lib/api/hooks";
+import { PlanLock } from "@/components/billing/plan-lock";
 import { inSentence } from "@contentbee/shared/rules/region";
 import type { ClientWorkspace } from "@contentbee/shared/types";
 import { NewClientDialog } from "./new-client-dialog";
@@ -28,7 +29,9 @@ export function ClientsPage() {
   const fmt = useRegionFmt();
   const ws = useWorkspace();
   const canManage = useCan("manage");
-  const q = useQuery({ queryKey: ["agency-overview"], queryFn: api.clients.overview });
+  // (B11a) client workspaces and the all-clients view are Agency's
+  const gate = useGate("clients");
+  const q = useQuery({ queryKey: ["agency-overview"], queryFn: api.clients.overview, enabled: gate });
   const switcher = useSwitchWorkspace();
   const [filter, setFilter] = useState<Filter>("all");
   const [adding, setAdding] = useState(false);
@@ -44,6 +47,7 @@ export function ClientsPage() {
   const head = <PageHeader title="All clients" sub="Every client workspace, and what needs you." actions={add} />;
   const dialog = <NewClientDialog open={adding} onOpenChange={setAdding} />;
 
+  if (!gate) return <><PageHeader title="All clients" sub="Every client workspace, and what needs you." /><PlanLock gate="clients" body="Run a workspace for each client and see them all here. Upgrade to add client workspaces." /></>;
   if (q.isError) return <>{head}<Card pad="lg"><ErrorState title="We couldn't load your clients" body="Client posts keep publishing on time." onRetry={() => q.refetch()} /></Card>{dialog}</>;
   if (!q.data || !fmt || !ws.data) return <>{head}<div role="status" aria-busy="true" aria-label="Loading clients" className="flex flex-col gap-4"><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}</div><Skeleton className="h-72" /></div></>;
   const { clients, limit } = q.data;

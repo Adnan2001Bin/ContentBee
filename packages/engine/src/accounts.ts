@@ -3,7 +3,8 @@
    (with their tokens) are kept encrypted in a pending connection for 15 minutes until the owner picks one; the picked
    account's token is encrypted again, bound to that account. The browser never sees a token. */
 import { createHash } from "node:crypto";
-import { accountsRepo, notificationsRepo, systemRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { accountsRepo, billingRepo, notificationsRepo, systemRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { trialRefusedText } from "@contentbee/shared/rules/billing";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { ConnectedAccount, PlatformId } from "@contentbee/shared/platforms/types";
 import { connectedWithSecret } from "./connected";
@@ -78,6 +79,8 @@ export async function addAccount(e: Engine, h: Here, input: { platform: Platform
   const candidates = openJson<ConnectedAccount[]>(e.tokenKeys, sealed, pendingAad(h.s.workspaceId, sealed.stateHash));
   const pick = candidates.find((c) => c.id === input.externalId);
   if (!pick) throw new EngineError("not_found", "That account isn't in this login any more. Please connect again.");
+  // (B11a) one free trial per Facebook Page (and per account on any platform)
+  if (!(await billingRepo.claimAccountForTrial(h.s, input.platform, pick.id))) throw new EngineError("conflict", trialRefusedText("page"));
   const aad = accountAad(h.s.workspaceId, input.platform, pick.id);
   const account = await accountsRepo.upsert(
     h.s,

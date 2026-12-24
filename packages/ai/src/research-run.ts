@@ -4,7 +4,7 @@
    and any offer they set), runs the research agent and saves the report. When the AI is off, over budget or failing,
    the code-made simple version stands in (shared/rules/research.ts `standInResearch`); a report the AI already wrote
    this week stays, marked with why this run couldn't. */
-import { analyticsRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { analyticsRepo, billingRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { researchWaitsForSignals } from "@contentbee/shared/rules/trends";
 import { isBrowserInsightKey } from "@contentbee/shared/rules/insights";
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
@@ -199,6 +199,8 @@ export async function researchSweep(rt: AiRuntime, systemDb: Db, opts: { limit?:
       continue;
     }
     const week = dayKey(weekStartInstant(now, w.timezone || "UTC", w.weekStart || "monday"), w.timezone || "UTC");
+    // (B11a) the free trial includes 2 research runs
+    if ((await withWorkspace(rt.db, w.workspaceId, (s) => billingRepo.trialRunsLeft(s, "research.run"))) === 0) continue;
     await startJob(rt, { workspaceId: w.workspaceId, memberId: null }, "research.run", { week, via: "schedule" }, `week:${week}`);
     started++;
   }

@@ -3,7 +3,7 @@
    explanations and lessons, every word checked by code. Writes the lessons (a lesson the owner undid stays undone; an
    AI lesson like an undone one is never added), the insights' explanations (code's own when the AI's fails or the AI
    is off), marks the signals read and writes one audit line when something new was learned. */
-import { analyticsRepo, auditRepo, learningRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { billingRepo, analyticsRepo, auditRepo, learningRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { markets } from "@contentbee/shared/markets/registry";
 import { formatTime, instantToWallTime, wallTimeToInstant, dayKey } from "@contentbee/shared/rules/format";
 import { aiLessonKey, evidenceOf, LEARN_AFTER_SIGNALS, LESSON_WINDOW_DAYS, ruleExplanation, ruleLessons, sameLesson, type EditDetail, type LearnSignal, type RejectDetail } from "@contentbee/shared/rules/learning";
@@ -158,6 +158,8 @@ export async function learnSweep(d: { db: Db; systemDb: Db; clock: { now(): Date
   const all = await withSystem(d.systemDb, (s) => systemRepo.learnCandidates(s, opts.limit ?? 200));
   let started = 0;
   for (const w of all) {
+    // (B11a) the weekly learning report is a Growth feature (plan gate "learning_report")
+    if (!(await withWorkspace(d.db, w.workspaceId, (s) => billingRepo.gateOn(s, "learning_report")))) continue;
     await startLearning(d, { workspaceId: w.workspaceId, memberId: null }).catch(() => null);
     started++;
   }

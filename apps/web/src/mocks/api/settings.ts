@@ -1,13 +1,12 @@
 /* Mock API for F12: settings (workspace, region, notifications, danger zone), the team, the signed-in member,
-   billing changes and agency workspaces. */
-import { addDays } from "@contentbee/shared/rules/region";
+   and agency workspaces (billing: ./billing.ts). */
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import * as F from "@contentbee/shared/fixtures";
 import { DEFAULT_QUIET, defaultNotify } from "@contentbee/shared/rules/notify";
 import { toConnected } from "../publishing";
 import { addAudit, getDb, me, nextId, nowWall, type NotifyChannel, type NotifyPrefs } from "../state";
-import type { ClientWorkspace, Member, PlanId, Role, Workspace } from "@contentbee/shared/types";
+import type { ClientWorkspace, Member, Role, Workspace } from "@contentbee/shared/types";
 import { dropWorkspace, initialsOf, liveClients, seedClient, switchWorkspace } from "../workspaces";
 import { ApiError, read, write } from "./core";
 
@@ -172,40 +171,6 @@ export const membersExtraApi = {
       to.role = "owner";
       addAudit(from.name, "web", `Made ${to.name} the owner`);
       return to;
-    }),
-};
-
-export const billingExtraApi = {
-  changePlan: (plan: PlanId, cycle: "month" | "year") =>
-    write(() => {
-      const db = getDb();
-      const p = db.plans.find((x) => x.id === plan);
-      if (!p) throw new ApiError("That plan isn't available.", "invalid");
-      const cur = db.plans.find((x) => x.id === db.workspace.plan)!;
-      if (p.id === cur.id && (db.billing.cycle ?? "month") === cycle) throw new ApiError("You're already on this plan.", "conflict");
-      if (db.members.length > p.seats) throw new ApiError(`${p.name} has ${p.seats} seats and your team has ${db.members.length}. Remove someone first.`, "conflict");
-      const today = nowWall().slice(0, 10);
-      const charge = cycle === "year" ? p.year : Math.max(0, p.month - cur.month);
-      if (charge > 0) db.invoices.unshift({ id: `INV-${today.replace(/-/g, "")}-${db.invoices.length + 1}`, date: today, amount: charge, status: "paid" });
-      db.workspace.plan = p.id;
-      db.billing.cycle = cycle;
-      db.billing.cancelAt = null;
-      db.usage = db.usage.map((u) => ({ ...u, of: u.key === "Posts" ? p.posts : u.key === "AI images" ? p.images : u.of }));
-      addAudit(me().name, "web", `Changed the plan to ${p.name}, paid ${cycle === "year" ? "yearly" : "monthly"}`);
-      return { plan: p.name, charged: charge };
-    }),
-  cancel: (undo = false) =>
-    write(() => {
-      const db = getDb();
-      db.billing.cancelAt = undo ? null : (db.billing.renewsOn ?? addDays(nowWall().slice(0, 10), 30));
-      addAudit(me().name, "web", undo ? "Kept the plan" : "Cancelled the plan at the end of the period");
-      return db.billing;
-    }),
-  setEmail: (email: string) =>
-    write(() => {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new ApiError("Enter a valid email address.", "invalid");
-      getDb().billing.email = email.trim();
-      return getDb().billing;
     }),
 };
 

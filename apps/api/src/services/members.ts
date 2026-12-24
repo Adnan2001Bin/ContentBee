@@ -1,6 +1,6 @@
 /* The team (api.md §2.2): list, invite, resend, change role, remove, transfer ownership, unlink Telegram.
    Every function runs inside the caller's workspace; the route already checked the role. */
-import { membersRepo, telegramRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { billingRepo, membersRepo, telegramRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { uiLanguage } from "@contentbee/ai";
 import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { uuidv7 } from "@contentbee/config";
@@ -40,7 +40,8 @@ export async function invite(deps: ServiceDeps, ctx: WorkspaceCtx, input: { emai
   const result = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const existing = await membersRepo.byEmail(s, input.email);
     if (existing && existing.status !== "removed") throw new HttpError("conflict", "That person is already in the team.");
-    const seats = (await workspacesRepo.planLimits(s)).seats ?? 1;
+    // (B11a) the plan's seats (the trial's during the trial)
+    const seats = (await billingRepo.state(s)).limits.seats ?? 1;
     if ((await membersRepo.seatsUsed(s)) >= seats) throw new HttpError("plan_limit", `All ${seats} seats are used. Remove someone or change plan.`);
     const ws = await workspacesRepo.getCurrent(s);
     const fields = {

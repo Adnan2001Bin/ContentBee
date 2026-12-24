@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@contentbee/ai": "workspace:*",
+    "@contentbee/billing": "workspace:*",
     "@contentbee/config": "workspace:*",
     "@contentbee/db": "workspace:*",
     "@contentbee/engine": "workspace:*",

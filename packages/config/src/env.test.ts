@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig, parseTokenKeys } from "./env";
+import { ConfigError, DEV_BILLING_WEBHOOK_SECRET, loadConfig, parseTokenKeys } from "./env";
 
 const PROD_KEYS = `k1:${Buffer.alloc(32, 7).toString("base64")}`;
 const valid = {
@@ -35,6 +35,14 @@ describe("loadConfig", () => {
     expect(loadConfig(valid).ai.trendCheckFast).toBe(false);
     expect(loadConfig({ ...valid, TREND_CHECK_FAST: "true" }).ai.trendCheckFast).toBe(true);
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", TREND_CHECK_FAST: "true" })).toThrow(/TREND_CHECK_FAST/);
+  });
+
+  it("(B11a) billing: the fake provider by default in development, off in production (fake refused there); dev tools off by default and refused in production", () => {
+    expect(loadConfig(valid).billing).toEqual({ provider: "fake", webhookSecret: DEV_BILLING_WEBHOOK_SECRET, devTools: false });
+    expect(loadConfig({ ...valid, BILLING_PROVIDER: "off" }).billing.provider).toBe("off");
+    expect(loadConfig({ ...valid, BILLING_DEV_TOOLS: "on", BILLING_WEBHOOK_SECRET: "a-longer-test-secret-123" }).billing).toEqual({ provider: "fake", webhookSecret: "a-longer-test-secret-123", devTools: true });
+    expect(() => loadConfig({ ...valid, BILLING_WEBHOOK_SECRET: "short" })).toThrow(/BILLING_WEBHOOK_SECRET/);
+    expect(() => loadConfig({ ...valid, BILLING_PROVIDER: "paypal" })).toThrow(/BILLING_PROVIDER/);
   });
 
   it("converts types (port number, boolean flag)", () => {
@@ -111,6 +119,10 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, APP_CLOCK: pinned }).pinnedClock).toBe(pinned);
     expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, APP_CLOCK: pinned })).toThrow(/pinned clock/);
     expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS }).isProduction).toBe(true);
+    // (B11a) billing is off in production until a real provider (B11b); the fake and the test tools are refused
+    expect(loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS }).billing.provider).toBe("off");
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, BILLING_PROVIDER: "fake" })).toThrow(/BILLING_PROVIDER/);
+    expect(() => loadConfig({ ...valid, NODE_ENV: "production", AUTH_SECRET: SECRET, TOKEN_KEYS: PROD_KEYS, BILLING_DEV_TOOLS: "true" })).toThrow(/BILLING_DEV_TOOLS/);
   });
 
   it("AUTH_SECRET: a fixed dev-only value outside production, required (32+ characters) in production", () => {

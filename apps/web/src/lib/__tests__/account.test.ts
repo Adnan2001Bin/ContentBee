@@ -131,14 +131,21 @@ describe("settings, team and billing", () => {
     expect(getDb().members[0].role).toBe("approver");
   });
 
-  it("changing plan charges the difference; cancel and keep; video credits", async () => {
+  it("(B11a) changing plan: moving to yearly is charged now, a smaller plan waits for the period's end; cancel and keep; video credits", async () => {
+    // the demo account has client workspaces, so it is billed as Agency
+    expect((await api.billing.get()).currentPlan).toBe("agency");
     const invoices = getDb().invoices.length;
-    const r = await api.billing.changePlan("agency", "month");
+    const r = await api.billing.changePlan("agency", "year");
+    expect(r).toMatchObject({ starts: "now" });
     expect(r.charged).toBeGreaterThan(0);
     expect(getDb().invoices.length).toBe(invoices + 1);
-    expect(getDb().workspace.plan).toBe("agency");
-    await expect(api.billing.changePlan("agency", "month")).rejects.toMatchObject({ code: "conflict" });
-    await expect(api.billing.changePlan("starter", "month")).rejects.toMatchObject({ code: "conflict" });
+    expect(getDb().invoices[0]).toMatchObject({ kind: "proration" });
+    await expect(api.billing.changePlan("agency", "year")).rejects.toMatchObject({ code: "conflict" });
+    const down = await api.billing.changePlan("growth", "year");
+    expect(down).toMatchObject({ charged: 0 });
+    expect(down.starts).not.toBe("now");
+    expect((await api.billing.get()).pendingPlan).toMatchObject({ plan: "growth" });
+    expect(getDb().invoices.length).toBe(invoices + 1);
 
     await api.billing.cancel();
     expect((await api.billing.get()).billing.cancelAt).toBeTruthy();

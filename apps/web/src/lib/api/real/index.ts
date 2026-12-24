@@ -1,7 +1,7 @@
 /* The real API, one area at a time. Each B chunk that switches an area adds it here with the same function names as the
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
-   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics. X1: browser. R1: trends. R4: comments.
+   B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics. X1: browser. R1: trends. R4: comments. B11a: billing.
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -104,8 +104,9 @@ const auth: MockApi["auth"] = {
     resetSession();
     await http.call("auth.signUp", { body: { name: input.name, email: input.email, password: input.password, invite: input.invite, ...regionHint() } });
     const s = await loadSession(true);
-    // An invite puts the person straight into a running workspace; everyone else starts onboarding.
-    return { name: s.user.name, next: s.workspace.status === "setup" ? ("/onboarding" as const) : ("/app" as const) };
+    // An invite puts the person straight into a running workspace; (B11a) a new owner picks a plan and adds a card
+    // first (the free trial), then onboarding.
+    return { name: s.user.name, next: s.workspace.billing === "checkout" ? ("/start" as const) : s.workspace.status === "setup" ? ("/onboarding" as const) : ("/app" as const) };
   },
   sendLink: async (email) => {
     await http.call("auth.sendLink", { body: { email, redirectTo: "/reset-password" } });
@@ -613,11 +614,30 @@ const comments: MockApi["comments"] = {
   skip: (id) => wcall<{ comment: CommentView }>("comments.skip", { params: { id } }),
 };
 
+/* ---------- B11a: billing (plan, trial, usage, top-ups) and the fake provider's test checkout ---------- */
+
+type Billing = MockApi["billing"];
+type BillingView = Awaited<ReturnType<Billing["get"]>>;
+const billing: Billing = {
+  get: () => wcall<BillingView>("billing.get"),
+  checkout: (input) => wcall<{ url: string }>("billing.checkout", { body: { plan: input.plan, cycle: input.cycle ?? "month", trial: input.trial ?? true } }),
+  changePlan: (plan, cycle) => wcall<Awaited<ReturnType<Billing["changePlan"]>>>("billing.changePlan", { body: { plan, cycle } }),
+  cancel: (undo = false) => wcall<BillingView>(undo ? "billing.resume" : "billing.cancel"),
+  startNow: () => wcall<BillingView>("billing.startNow"),
+  setEmail: (email) => wcall<BillingView>("billing.setEmail", { body: { email } }),
+  portal: () => wcall<{ url: string }>("billing.portal"),
+  topup: (pack) => wcall<{ posts: number; charged: number }>("billing.topup", { body: { pack } }),
+  devAdvance: (days) => wcall<BillingView>("billing.devAdvance", { body: { days } }),
+  devPosts: (count) => wcall<BillingView>("billing.devPosts", { body: { count } }),
+  fakeSession: (id) => http.call<Awaited<ReturnType<Billing["fakeSession"]>>>("billing.fakeSession", { params: { id } }),
+  fakePay: (id, input) => http.call<{ returnUrl: string }>("billing.fakePay", { params: { id }, body: input }),
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: string) => UUID.test(v);
 
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments, billing,
 };

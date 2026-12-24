@@ -9,6 +9,7 @@ import type { Bot } from "@contentbee/telegram";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
 import type { BrowserGateway } from "../browser/gateway";
+import type { ApiBilling } from "./billing";
 
 /** store: the object store (R2 / RustFS, or memory in tests); scanner: ClamAV when configured; engine: the publishing
  *  engine (B7: accounts, publish now, retry; its queue and events go to the worker and the SSE stream). */
@@ -37,6 +38,9 @@ export type ServiceDeps = {
   browserGateway?: BrowserGateway | null;
   /** (R3) TREND_CHECK_FAST (dev tests only): a trend-check window every 15 minutes, so "Check now" can run again. */
   trendCheckFast?: boolean;
+  /** (B11a) Billing: the payment provider (the fake in development and tests), whether sign-up asks for a card, and
+   *  the development test tools. None: workspaces are unbilled (no limits, every feature), as before B11a. */
+  billing?: ApiBilling | null;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

@@ -5,11 +5,13 @@ import { plans, usage } from "../fixtures";
 import { PlanSchema } from "../contract/schemas";
 
 describe("plans without a video quota", () => {
-  it("keeps the prices and has no video field", () => {
+  it("keeps the prices and has no video (or AI images) field", () => {
     expect(plans.map((p) => [p.id, p.month, p.year])).toEqual([["starter", 19, 190], ["growth", 49, 490], ["agency", 129, 1290]]);
     for (const p of plans) {
       expect(Object.keys(p)).not.toContain("video");
-      expect(Object.keys(p)).toEqual(expect.arrayContaining(["posts", "images", "workspaces", "seats"]));
+      // (B11a) no "AI images" limit; the plan's gates instead
+      expect(Object.keys(p)).toEqual(expect.arrayContaining(["posts", "workspaces", "seats", "gates"]));
+      expect(Object.keys(p)).not.toContain("images");
       expect(PlanSchema.strict().parse(p)).toEqual(p);
     }
   });

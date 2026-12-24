@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useCampaigns, usePosts, useProducts, useRegionFmt, useResearch } from "@/lib/api/hooks";
+import { useCampaigns, useGate, usePosts, useProducts, useRegionFmt, useResearch } from "@/lib/api/hooks";
+import { PlanLock } from "@/components/billing/plan-lock";
 import { CAMPAIGN_TYPES, daysBetween, TEMPLATE_SUMMARY, type CampaignType } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, type ArtProduct } from "@/lib/product-art";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
@@ -28,6 +29,8 @@ const IDEAS: CampaignType[] = ["Sale", "New arrivals", "Holiday", "Giveaway"];
 const IDEA_COLOR: Partial<Record<CampaignType, string>> = { Sale: "text-danger", "New arrivals": "text-ai", Holiday: "text-teal", Giveaway: "text-brand-600" };
 
 export function CampaignsPage() {
+  // (B11a) campaigns are a Growth feature
+  const campaignsGate = useGate("campaigns");
   const campaigns = useCampaigns();
   const products = useProducts();
   const posts = usePosts();
@@ -58,8 +61,9 @@ export function CampaignsPage() {
           <h1 className="type-page-title mt-1">Campaigns</h1>
           <p className="mt-1 text-sm text-muted-foreground">A short series of posts with one goal.</p>
         </div>
-        <Button onClick={() => setDrawer({})}><Plus aria-hidden />New campaign</Button>
+        <Button onClick={() => setDrawer({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</Button>
       </div>
+      {!campaignsGate && <PlanLock gate="campaigns" className="mb-5" body="Campaigns plan a short series of posts with one goal. Upgrade to create them; your week plans keep working." />}
 
       {campaigns.isError ? (
         <div className="rounded-xl border border-line bg-surface shadow-sm">
@@ -75,7 +79,7 @@ export function CampaignsPage() {
           <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" strokeWidth="1.8" strokeLinejoin="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">No campaigns yet</h2>
           <p className="text-sm text-muted-foreground">Pick an idea below. You approve every post.</p>
-          <Button className="mt-2" onClick={() => setDrawer({})}><Plus aria-hidden />New campaign</Button>
+          <Button className="mt-2" onClick={() => setDrawer({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</Button>
         </section>
       ) : (
         <>

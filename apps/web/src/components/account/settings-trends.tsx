@@ -7,6 +7,7 @@
    now; a stop after a checkpoint is the same stop as above (one per platform, one Resume).
    (R4) A "Comment helper" card: its own switch (manage), why it isn't reading now, and the comments waiting for a
    person (a link to Approvals → Comments). Replies only ever go out after a person approves them. */
+import { PlanBadge } from "@/components/billing/plan-lock";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
 import Link from "next/link";
@@ -22,7 +23,7 @@ import { Alert } from "@/components/ui/misc";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { useCan, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useCan, useRegionFmt, useWorkspace, useGate } from "@/lib/api/hooks";
 import type { TrendStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -131,6 +132,9 @@ export function TrendsTab() {
   const [edit, setPicks] = useState<TrendPicks | null>(null);
   const done = (next: TrendStatus) => qc.setQueryData(TRENDS_QK, next);
   const fail = (e: Error) => toast.error(e.message);
+  // (B11a) reading insights and the trend check are Growth features
+  const insightsGate = useGate("insights");
+  const checkGate = useGate("trend_check");
   const save = useMutation({ mutationFn: (i: { on?: boolean; picks?: TrendPicks; insightsOn?: boolean; checkOn?: boolean; commentsOn?: boolean }) => api.trends.save(i), onSuccess: (n, i) => { done(n); if (i.insightsOn === undefined && i.checkOn === undefined && i.commentsOn === undefined) setPicks(null); if (i.picks) toast(t.saved); }, onError: fail });
   const it = insightsTexts(lang);
   const ct = commentTexts(lang);
@@ -185,8 +189,8 @@ export function TrendsTab() {
             <p className="mt-0.5 text-sm text-muted-foreground">{it.intro}</p>
           </div>
           <label className="flex items-center gap-2 text-sm font-medium">
-            <Switch checked={s.insights.on} disabled={!owner || save.isPending} aria-label={it.on} onCheckedChange={(on) => save.mutate({ insightsOn: on })} />
-            {it.on}
+            <Switch checked={s.insights.on} disabled={!owner || save.isPending || (!insightsGate && !s.insights.on)} aria-label={it.on} onCheckedChange={(on) => save.mutate({ insightsOn: on })} />
+            {it.on}{!insightsGate && <PlanBadge gate="insights" />}
           </label>
         </div>
         {s.insights.accounts.length > 0 ? (
@@ -215,8 +219,8 @@ export function TrendsTab() {
             <p className="mt-0.5 text-sm text-muted-foreground">{trendCheckTexts.sub}</p>
           </div>
           <label className="flex items-center gap-2 text-sm font-medium">
-            <Switch checked={s.check.on} disabled={!owner || save.isPending} aria-label={trendCheckTexts.toggle} onCheckedChange={(on) => save.mutate({ checkOn: on })} />
-            {trendCheckTexts.toggle}
+            <Switch checked={s.check.on} disabled={!owner || save.isPending || (!checkGate && !s.check.on)} aria-label={trendCheckTexts.toggle} onCheckedChange={(on) => save.mutate({ checkOn: on })} />
+            {trendCheckTexts.toggle}{!checkGate && <PlanBadge gate="trend_check" />}
           </label>
         </div>
         <p className="text-sm text-muted-foreground">{trendCheckTexts.toggleNote}</p>

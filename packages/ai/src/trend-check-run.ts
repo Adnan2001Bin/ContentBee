@@ -8,7 +8,7 @@
    posts (shared/rules/automation.ts), the Autopilot pre-write leaves them out, and the post goes draft → review. Every
    check is audited (`trends.check`) with what it decided and why. A run that fails unexpectedly gives its window back. */
 import type { Clock } from "@contentbee/config";
-import { accountsRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, postsRepo, productsRepo, researchRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, billingRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, postsRepo, productsRepo, researchRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { gridsWithStart } from "@contentbee/shared/markets/best-times";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -29,7 +29,7 @@ import { handOnAhead, writePostSimple } from "./post-text";
 import { loadGate, reviewLoaded, ruleGate, storeGate } from "./gate";
 import { inlineJob, startJob, type JobView } from "./jobs";
 import type { AiNotifier } from "./meter";
-import { insertIdeas } from "./plan-run";
+import { insertIdeas, usageNotice } from "./plan-run";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
 
@@ -104,7 +104,9 @@ export async function loadTrendCheck(s: ScopedTx, now: Date): Promise<CheckFacts
   const limit = (await workspacesRepo.planLimits(s)).posts;
   const month = `${today.slice(0, 7)}-01`;
   const at = (date: string) => wallTimeToInstant(`${date}T00:00`, tz);
-  const used = typeof limit === "number" ? (await postsRepo.list(s, { from: at(month), to: at(firstOfNextMonth(month)) })).length : 0;
+  // (B11a) a billed workspace counts its posts per period (plan credits, then top-ups); an unbilled one as before
+  const allowance = await billingRepo.allowance(s);
+  const used = allowance.enforce ? 0 : typeof limit === "number" ? (await postsRepo.list(s, { from: at(month), to: at(firstOfNextMonth(month)) })).length : 0;
   const recentTrendKeys = await trendsRepo.recentTrendKeys(s, new Date(now.getTime() - TREND_CHECK.dedupeDays * 864e5));
   // the coming days' plan (what a trend post may not repeat, and the slots it may not take)
   const rows = await postsRepo.list(s, { from: at(addDays(today, -1)), to: at(addDays(today, TREND_CHECK.days + 2)) });
@@ -138,7 +140,7 @@ export async function loadTrendCheck(s: ScopedTx, now: Date): Promise<CheckFacts
     signalCount: groups.length,
     paused,
     pausedUntil,
-    postsLeft: typeof limit === "number" ? limit - used : null,
+    postsLeft: allowance.enforce ? allowance.posts.left : typeof limit === "number" ? limit - used : null,
     recentTrendKeys,
     planned,
     products,
@@ -184,7 +186,8 @@ async function pickIdea(d: TrendCheckDeps, ref: TrendCheckRef, f: CheckFacts, ca
 export async function trendCheckRun(d: TrendCheckDeps, ref: TrendCheckRef, window: string, o: { via?: "schedule" | "manual" } = {}): Promise<TrendCheckResult> {
   const now = d.clock.now();
   const base = { workspaceId: ref.workspaceId, window };
-  const on = await withWorkspace(d.db, ref.workspaceId, async (s) => (await trendsRepo.settings(s)).checkOn);
+  // (B11a) the trend check is a Growth feature (plan gate "trend_check"): without it the check is off
+  const on = await withWorkspace(d.db, ref.workspaceId, async (s) => (await trendsRepo.settings(s)).checkOn && (await billingRepo.gateOn(s, "trend_check")));
   if (!on) return { ...base, outcome: "off", skip: "off", text: TREND_CHECK_WHY.off };
   const claim = await withWorkspace(d.db, ref.workspaceId, (s) => trendsRepo.claimCheck(s, window, now, ref.runId));
   if (!claim.fresh) return { ...base, outcome: "already", skip: (claim.row.skip as TrendCheckSkip | null) ?? null, text: claim.row.text, postId: claim.row.postId, by: claim.row.by as "ai" | "rules", trend: (claim.row.trend as { title?: string } | null)?.title ?? null };
@@ -210,7 +213,7 @@ export async function trendCheckRun(d: TrendCheckDeps, ref: TrendCheckRef, windo
     if (!slot) return await none("no_room", by);
     const plan = { why: trendWhy(c, f.fmtDate, idea.reason), by, auto: true, trend: trendPlanOf(c, window, pname) };
     const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
-      const [post] = await insertIdeas(s, { tz: f.tz, captionLanguages: f.captionLanguages }, [{ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? "Product" : "Behind the scenes", plan }], null);
+      const [post] = await insertIdeas(s, { tz: f.tz, captionLanguages: f.captionLanguages, now }, [{ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? "Product" : "Behind the scenes", plan }], null);
       const text = `Suggested an extra post for your approval: “${post.title}”.`;
       await trendsRepo.finishCheck(s, checkId, { outcome: "suggested", skip: null, text, by, trend: plan.trend, candidates, postId: post.id, at: d.clock.now() });
       await audit(s, `Trend check: suggested an extra post “${post.title}” for approval (${c.title} on ${pname(c.platform)})`, post.id);
@@ -220,6 +223,7 @@ export async function trendCheckRun(d: TrendCheckDeps, ref: TrendCheckRef, windo
     let writeJobId: string | undefined;
     if (d.rt) writeJobId = (await startJob(d.rt, { workspaceId: ref.workspaceId, memberId: null }, "post.generate", { postId: made.post.id, via: "ai", ahead: true }, made.post.id)).id;
     else await sendSimple(d, ref.workspaceId, made.post.id);
+    await usageNotice({ db: d.db, now: () => d.clock.now(), notifier: d.notifier ?? null }, ref.workspaceId);
     return { ...base, outcome: "suggested", text: made.text, postId: made.post.id, by, trend: c.title, ...(writeJobId ? { writeJobId } : {}) };
   } catch (e) {
     // an unexpected failure gives the window back (the next sweep or "Check now" tries again)

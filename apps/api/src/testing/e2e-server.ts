@@ -21,6 +21,8 @@
    - (R4) POST /v1/test/comments {clear?: true} puts three comments (praise, a question, spam) on one of the demo's own
      published Facebook posts as the extension's read would, with their suggestions (FakeLlm), or clears the demo's
      comments and reply jobs (clear: only that). No browser is online, so an approved reply waits ("posting").
+   - (B11a) Billing on the fake provider: sign-up asks for a test card (the free trial) before onboarding; the Billing
+     page's test tools are on; POST /v1/test/billing/sweep runs the worker's billing sweep (only in this script).
    - (I1) The image engine is off like production's default (own photos as uploaded, no "New image"); E2E_IMAGE_ENGINE=1
      turns it on (the fake cut-out and the scene library).
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
@@ -41,6 +43,7 @@ import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { S3ObjectStore } from "@contentbee/media";
 import { Bot, FakeTelegram } from "@contentbee/telegram";
 import { buildApp } from "../app";
+import { FakeBillingProvider, sweep as billingSweep } from "@contentbee/billing";
 import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
 import { MemoryEmailSender, type EmailMessage } from "../email";
 
@@ -93,12 +96,15 @@ async function main() {
   ai.memQueue.onAdd = (ref) => void runJob(ai, ref, { final: true }).catch(() => {});
   // (CI e2e) images render at a smaller size here (the designer's pixel work shares this process with the API)
   if (ai.images) ai.images.renderLong = Number(process.env.E2E_IMAGE_LONG ?? 800);
+  const billingProvider = new FakeBillingProvider({ db: db.db, clock, secret: "e2e-fake-billing-webhook-secret-0123", appOrigin });
   const app = await buildApp({
     config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
     clock,
     checks: {},
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
     core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps, imageEngine,
+      // (B11a) the fake payment provider: a new owner adds a test card before onboarding; the test tools are on
+      billing: { provider: billingProvider, requireCard: true, devTools: true },
       // (CI e2e) every test signs a seed account in from the same IP: the 10-per-10-minutes limit would trip mid-suite
       authLimitMax: Number(process.env.E2E_AUTH_LIMIT_MAX ?? 1000), globalLimitMax: Number(process.env.E2E_GLOBAL_LIMIT_MAX ?? 6000), browser: { dispatchMs: 300 } },
   });
@@ -223,6 +229,8 @@ async function main() {
     else if (b.tick) clock.tick(b.tick);
     return { iso: clock.now().toISOString() };
   });
+  // (B11a) The worker's hourly billing sweep (the fake provider's charges, trial reminders, read-only).
+  app.post("/v1/test/billing/sweep", async () => billingSweep({ db: db.db, clock, provider: billingProvider, appOrigin, notifier: bot, events: liveEvents, mailer: { send: (m) => email.send({ ...m }) } }));
   app.post("/v1/test/weekly", async () => {
     const out = await weeklyTick({ ai, db: db.db, systemDb: db.db, clock, notifier: bot, autorun: true });
     // the research jobs run in the background here; each one starts its workspace's plan when it is done: wait for

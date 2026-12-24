@@ -121,6 +121,19 @@ import {
   VideoProjectSchema,
   UseOptionInputSchema,
   GenerateInputSchema,
+  BillingViewSchema,
+  BillingEmailInputSchema,
+  DevAdvanceInputSchema,
+  DevPostsInputSchema,
+  ChangePlanInputSchema,
+  ChangePlanOutSchema,
+  CheckoutInputSchema,
+  FakePayInputSchema,
+  FakePayOutSchema,
+  FakeSessionSchema,
+  TopupInputSchema,
+  TopupOutSchema,
+  UrlOutSchema,
 } from "./schemas";
 
 /** Emails sent on someone's behalf (invites, resends): security.md §5. */
@@ -508,3 +521,26 @@ export const aiRoutes = [
 ] as const;
 
 export const a1Routes: readonly RouteDef[] = [...aiRoutes];
+
+/* B11a: billing on the BillingProvider (the fake provider until B11b). Plan, trial and usage; checkout and the payment
+   method on the provider's hosted page (we never see card numbers); state changes only after the provider's webhook
+   (`POST /v1/webhooks/billing/:provider`, outside this table: raw body + signature). The two `fake` routes are the fake
+   provider's own hosted page and exist only when BILLING_PROVIDER=fake. */
+export const billingRoutes = [
+  defineRoute({ id: "billing.get", area: "billing", method: "GET", path: "/v1/billing", access: "member", out: BillingViewSchema, errors: [...U] }),
+  defineRoute({ id: "billing.checkout", area: "billing", method: "POST", path: "/v1/billing/checkout", access: "manage", in: CheckoutInputSchema, out: UrlOutSchema, errors: [...U, "invalid", "conflict"], limit: { max: 20, window: "10 minutes" } }),
+  defineRoute({ id: "billing.changePlan", area: "billing", method: "POST", path: "/v1/billing/plan", access: "manage", in: ChangePlanInputSchema, out: ChangePlanOutSchema, errors: [...U, "invalid", "conflict", "plan_limit"] }),
+  defineRoute({ id: "billing.cancel", area: "billing", method: "POST", path: "/v1/billing/cancel", access: "manage", out: BillingViewSchema, errors: [...U, "conflict"] }),
+  defineRoute({ id: "billing.resume", area: "billing", method: "DELETE", path: "/v1/billing/cancel", access: "manage", out: BillingViewSchema, errors: [...U, "conflict"] }),
+  defineRoute({ id: "billing.setEmail", area: "billing", method: "PUT", path: "/v1/billing/email", access: "manage", in: BillingEmailInputSchema, out: BillingViewSchema, errors: [...U, "invalid"] }),
+  defineRoute({ id: "billing.portal", area: "billing", method: "POST", path: "/v1/billing/portal", access: "manage", out: UrlOutSchema, errors: [...U, "conflict"] }),
+  defineRoute({ id: "billing.topup", area: "billing", method: "POST", path: "/v1/billing/topups", access: "manage", in: TopupInputSchema, out: TopupOutSchema, errors: [...U, "invalid", "conflict", "plan_limit"], limit: { max: 10, window: "10 minutes" } }),
+  defineRoute({ id: "billing.startNow", area: "billing", method: "POST", path: "/v1/billing/start-now", access: "manage", out: BillingViewSchema, errors: [...U, "conflict"] }),
+  /* Development only (BILLING_DEV_TOOLS with the fake provider; not registered otherwise): the Billing page's test tools. */
+  defineRoute({ id: "billing.devAdvance", area: "billing", method: "POST", path: "/v1/billing/dev/advance", access: "manage", in: DevAdvanceInputSchema, out: BillingViewSchema, errors: [...U, "invalid", "conflict"] }),
+  defineRoute({ id: "billing.devPosts", area: "billing", method: "POST", path: "/v1/billing/dev/posts", access: "manage", in: DevPostsInputSchema, out: BillingViewSchema, errors: [...U, "invalid", "plan_limit"] }),
+  defineRoute({ id: "billing.fakeSession", area: "billing", method: "GET", path: "/v1/billing/fake/sessions/:id", access: "public", out: FakeSessionSchema, errors: ["not_found"] }),
+  defineRoute({ id: "billing.fakePay", area: "billing", method: "POST", path: "/v1/billing/fake/sessions/:id/pay", access: "public", in: FakePayInputSchema, out: FakePayOutSchema, errors: ["not_found", "invalid", "conflict", "rate_limited"], limit: { max: 20, window: "10 minutes" } }),
+] as const;
+
+export const b11Routes: readonly RouteDef[] = [...billingRoutes];

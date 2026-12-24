@@ -9,6 +9,7 @@ import { HttpError } from "../errors";
 import type { SignUpHints } from "../auth/better-auth";
 import { audit, hashToken, type ServiceDeps } from "./common";
 import { toMember, tzOf } from "./views";
+import { startIncomplete } from "@contentbee/billing";
 
 type NewUser = { id: string; name: string; email: string };
 
@@ -49,6 +50,8 @@ export async function createSetupWorkspace(deps: ServiceDeps, user: NewUser, hin
       markets: [region.market],
     });
     await membersRepo.create(s, { userId: user.id, email: user.email, name: user.name, role: "owner", status: "active", acceptedAt: deps.clock.now() }, uuidv7(deps.clock));
+    // (B11a) a new owner adds a card (the free trial) before onboarding: the subscription waits for it
+    if (deps.billing?.requireCard) await startIncomplete(s, plan);
   });
   return id;
 }

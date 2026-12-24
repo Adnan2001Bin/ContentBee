@@ -6,8 +6,10 @@
    rule planner (shared/rules/posts.ts, campaign-plan.ts) stands in when the AI is off, over budget, failing or plans
    nothing usable, and says why. Planned posts are idea posts (a person approves every post); the team gets the
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
-import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, billingRepo, campaignsRepo, learningRepo, mediaRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { applyPlaybook, type PlaybookCtx } from "@contentbee/shared/rules/playbook";
+import { billing as billingFixture } from "@contentbee/shared/fixtures";
+import { billingDay } from "@contentbee/shared/rules/billing";
 import { imageEngineOn } from "@contentbee/config";
 import { pickPhotos } from "@contentbee/shared/rules/own-photo";
 import { ownVideoChecks } from "@contentbee/shared/rules/own-video";
@@ -185,21 +187,37 @@ async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Re
   return { photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind !== "video" && x.status === "ready").length])), ownVideos: unused.length };
 }
 
-export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguages: string[] }, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
+/** (B11a) Each new post counts against the plan's posts (plan credits first, then top-ups): only as many as are left
+ *  are made (all of them while the workspace is unbilled); `usageNotice` sends the 80% / 100% notice afterwards. */
+export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguages: string[]; now?: Date }, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
   const enabled = registry.enabled().map((m) => m.id);
   const out: PostRow[] = [];
   const photosOf = new Map<string, mediaRepo.MediaRow[]>();
-  for (const spec of specs) {
+  const now = at.now ?? new Date();
+  const { allowed } = await billingRepo.takePosts(s, specs.length);
+  for (const spec of specs.slice(0, allowed)) {
     const f = ideaFields(spec, at.captionLanguages, enabled);
     const row = await postsRepo.create(
       s,
       { title: f.title, productId: f.productId, format: f.format, status: f.status, scheduledAt: wallTimeToInstant(f.scheduledAt, at.tz), pillar: f.pillar, campaignId: f.campaignId, step: f.step, createdBy, ...(f.giveaway ? { giveaway: f.giveaway } : {}), ...(f.plan ? { plan: f.plan } : {}) },
       f.platforms.map((platform) => ({ platform, captions: f.captions, hashtags: [], ratio: "" })),
     );
+    await billingRepo.countPost(s, row.id, now);
     await attachOwnPhotos(s, { id: row.id, productId: f.productId, format: f.format, platforms: f.platforms }, photosOf);
     out.push(row);
   }
   return out;
+}
+
+/** (B11a) After new posts: the plan-usage notice at 80% / 100% (in the app here, on Telegram through the notifier). */
+export async function usageNotice(d: { db: Db; now: () => Date; notifier?: AiNotifier | null }, workspaceId: string): Promise<void> {
+  const now = d.now();
+  const n = await withWorkspace(d.db, workspaceId, async (s) => {
+    const w = await workspacesRepo.getCurrent(s);
+    const region = { locale: w?.locale || billingFixture.locale, timezone: w?.timezone || "UTC" };
+    return billingRepo.postNotice(s, now, (x) => billingDay(x, region, now));
+  }).catch(() => null);
+  if (n && d.notifier) await d.notifier.notify(workspaceId, { kind: "billing", text: n.text, link: "/app/billing", label: n.level === 100 ? "Upgrade or add posts" : "See usage" }).catch(() => {});
 }
 
 /** (I1) The image engine off: a photo post about a product gets the owner's own photos from the product library (the
@@ -338,7 +356,9 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   if (ref.auto) specs = specs.map((x) => ({ ...x, plan: { why: x.plan?.why ?? "", by: x.plan?.by ?? by, ...(x.plan?.fallback !== undefined ? { fallback: x.plan.fallback } : {}), auto: true } }));
   // (A9) one post of the week is a small experiment (a question as the hook, another hour or another format), labelled
   // as one; it keeps every limit (a free hour on its own day, never a video nobody filmed)
-  const exp = pickExperiment(
+  // (B11a) the weekly A/B test and the reach playbook are Growth features (plan gate "playbook")
+  const playbookOn = (await withWorkspace(d.db, ref.workspaceId, (s) => billingRepo.state(s))).gates.includes("playbook");
+  const exp = !playbookOn ? null : pickExperiment(
     specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil)),
     { week: weekNumber(ctx.first), grid: ctx.l.grid, avoid: ctx.l.facts.avoid ?? [], used: formatsUsed(ctx.existing), fmt: { hour: ctx.l.fmt.time }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : ctx.l.facts.platforms).every((id) => registry.manifest(id).formats.includes(f)) },
   );
@@ -350,7 +370,7 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   // where a product has the photos), every post's choices with their reasons and labels; the experiment and campaign
   // posts keep their format
   const pb = await withWorkspace(d.db, ref.workspaceId, (s) => playbookContext(s, ctx.l, d.now()));
-  const played = applyPlaybook(specs, pb);
+  const played = playbookOn ? applyPlaybook(specs, pb) : { posts: specs, reelFromVideo: new Map<number, number>() };
   specs = played.posts;
   await progress(80);
   const what = `for the week of ${ctx.l.fmtShort(ctx.first)}${ref.auto ? " (automatically, after the weekly research)" : ""}`;
@@ -358,7 +378,7 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   const now = d.now();
   const how = by === "ai" ? " with the AI" : fallback ? ` (simple plan: ${fallback})` : "";
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
-    const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages }, specs, ref.memberId);
+    const rows = await insertIdeas(s, { tz: ctx.l.tz, captionLanguages: ctx.l.captionLanguages, now }, specs, ref.memberId);
     // (R4) each Reel the playbook made gets one of the owner's own unused videos (never the same one twice)
     for (const [k, i] of played.reelFromVideo.entries()) if (rows[i] && pb.videoIds[k]) await postsRepo.setMedia(s, rows[i].id, [pb.videoIds[k]]);
     const count = countText(rows.length, { one: "post", other: "posts" });
@@ -373,6 +393,7 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   if (ref.auto) {
     if (made.length && d.notifier) await d.notifier.notify(ref.workspaceId, { kind: "week_planned", week: ctx.first, postIds: made.map((r) => r.id) }).catch(() => {});
   } else await tellPlanned(d, ref, { count: made.length, what, link });
+  if (made.length) await usageNotice(d, ref.workspaceId);
   return { by, fallback, postIds: made.map((r) => r.id), count: made.length, paused: ctx.paused && made.length === 0, model, provider, week: ctx.first };
 }
 
@@ -469,12 +490,13 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
   const now = d.now();
   const what = `for the campaign “${c.name}”`;
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
-    const rows = await insertIdeas(s, { tz: l.tz, captionLanguages: l.captionLanguages }, specs, ref.memberId);
+    const rows = await insertIdeas(s, { tz: l.tz, captionLanguages: l.captionLanguages, now }, specs, ref.memberId);
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "campaign.filled", targetType: "campaign", targetId: c.id, detail: { what: `Drafted ${countText(rows.length, { one: "post", other: "posts" })} for “${c.name}”${r.by === "ai" ? " with the AI" : ""}` } });
     await plannedInApp(s, { count: rows.length, what, link: `/app/campaigns/${c.id}`, exceptMemberId: ref.memberId }, now);
     return rows;
   });
   await tellPlanned(d, ref, { count: made.length, what, link: `/app/campaigns/${c.id}` });
+  if (made.length) await usageNotice(d, ref.workspaceId);
   return { by: r.by, fallback: r.fallback, postIds: made.map((x) => x.id), count: made.length, model: r.model, provider: r.provider };
 }
 

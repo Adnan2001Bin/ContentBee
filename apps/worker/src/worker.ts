@@ -13,6 +13,7 @@ import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, rhy
 import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
 import { realAdapters } from "@contentbee/platforms-server";
 import { Bot, HttpBotClient, reportsTick } from "@contentbee/telegram";
+import { consoleMailer, FakeBillingProvider, handleWebhook, sweep as billingSweep, type BillingDeps } from "@contentbee/billing";
 
 export type WorkerHandle = { ready: Promise<void>; stop: () => Promise<void> };
 
@@ -104,6 +105,13 @@ export function startWorker(config: Config): WorkerHandle {
     if (r.failed) log.warn({ ...r }, "ai jobs whose worker stopped were failed");
   };
 
+  // (B11a) Billing's hourly sweep: the fake provider's own clock (charges at a trial's end and at renewals, retries),
+  // the trial reminders (3 days and 1 day before the first charge) and read-only after a plan ends. Emails go to the
+  // log here (the real sender is B12's). BILLING_PROVIDER=off: nothing.
+  const billingProvider = config.billing.provider === "fake" ? new FakeBillingProvider({ db: system.db, clock, secret: config.billing.webhookSecret, appOrigin: config.appOrigin }) : null;
+  const billing: BillingDeps | null = billingProvider ? { db: app.db, systemDb: system.db, clock, provider: billingProvider, appOrigin: config.appOrigin, notifier: bot, events, mailer: consoleMailer(log), log } : null;
+  if (billingProvider && billing) billingProvider.deliver = async (raw, headers) => void (await handleWebhook(billing, raw, headers));
+
   const autoPlanSeen = new Map<string, string>();
   let running: RunningWorkers | null = null;
   const ready = (async () => {
@@ -112,6 +120,10 @@ export function startWorker(config: Config): WorkerHandle {
         everyMs: MAINTENANCE_EVERY_MS,
         run: async () => {
           log.info({ ...(await cleanupMedia({ db: system.db, store, clock })) }, "media cleanup done");
+          if (billing) {
+            const b = await billingSweep(billing).catch((err: unknown) => (log.error({ err }, "billing sweep failed"), null));
+            if (b && (b.provider || b.reminders || b.readOnly)) log.info({ ...b }, "billing sweep");
+          }
           const pruned = await withSystem(system.db, (s) => systemRepo.pruneTelegramUpdates(s, new Date(clock.now().getTime() - 7 * 864e5)));
           if (pruned) log.info({ pruned }, "old telegram update ids removed");
           // (R4) comments and their suggestions are kept 30 days at most

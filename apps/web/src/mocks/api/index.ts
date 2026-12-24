@@ -25,12 +25,13 @@ import { browserApi } from "./browser";
 import { trendsApi } from "./trends";
 import { commentsApi } from "./comments";
 import { mediaApi } from "./media";
-import { billingExtraApi, clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
+import { clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
-import { addDays } from "@contentbee/shared/rules/region";
 import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { passwordProblem } from "@contentbee/shared/rules/password";
 import * as F from "@contentbee/shared/fixtures";
+import { accessView, billingMockApi, startCheckout } from "./billing";
+import { CHECKOUT_TEXT, gateText, lowestPlanWith, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
 import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 
@@ -57,7 +58,7 @@ export const mockApi = {
   },
 
   workspace: {
-    get: () => read("shell", () => getDb().workspace, () => getDb().workspace),
+    get: () => read("shell", (): Workspace => ({ ...getDb().workspace, access: accessView() }), (): Workspace => ({ ...getDb().workspace, access: accessView() })),
     update: (patch: Partial<Omit<Workspace, "id">>) =>
       write(() => {
         Object.assign(getDb().workspace, patch);
@@ -329,18 +330,8 @@ export const mockApi = {
 
   video: studioVideoApi,
 
-  billing: {
-    get: () =>
-      read("page", () => {
-        const db = getDb();
-        const plans: Plan[] = db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) }));
-        return { billing: billingView(), plans, usage: db.usage, invoices: db.invoices, currentPlan: db.workspace.plan, trialEndsOn: null as string | null, workspaces: db.clients.length };
-      }, () => {
-        const db = getDb();
-        return { billing: { ...billingView(), method: null }, plans: db.plans.map((p) => ({ ...p, features: p.features.map(fillPlatforms) })), usage: [], invoices: [], currentPlan: db.workspace.plan, trialEndsOn: addDays(nowWall().slice(0, 10), 9) as string | null, workspaces: 1 };
-      }),
-    ...billingExtraApi,
-  },
+  /** (B11a) Plan, trial, usage, top-ups, the test checkout (mocks/api/billing.ts). */
+  billing: billingMockApi,
 
   notifications: {
     list: () => read("shell", () => getDb().notifications, () => []),
@@ -375,9 +366,11 @@ export const mockApi = {
         return { name: m.name, next: "/app" as const };
       }),
     signUp: (input: { name: string; email: string; password: string; invite?: string }) =>
-      authWrite((): { name: string; next: "/onboarding" | "/app" } => {
+      authWrite((): { name: string; next: "/start" | "/onboarding" | "/app" } => {
         if (getDb().members.some((m) => m.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError("There's already an account with this email.", "conflict");
-        return { name: input.name.trim() || input.email.split("@")[0], next: input.invite ? "/app" : "/onboarding" };
+        // (B11a) a new owner picks a plan and adds a test card first (invited people don't pay)
+        if (!input.invite) startCheckout();
+        return { name: input.name.trim() || input.email.split("@")[0], next: input.invite ? "/app" : "/start" };
       }),
     /** Ends the session (mock: nothing to end). */
     logOut: () => authWrite(() => ({ ok: true as const })),
@@ -392,7 +385,11 @@ export const mockApi = {
     /** Email a login (or password reset) link. */
     sendLink: (email: string) => authWrite(() => ({ sentTo: email })),
     /** Official Google sign-in (mock). */
-    google: (mode: "login" | "signup") => authWrite(() => ({ name: me().name, next: mode === "signup" ? ("/onboarding" as const) : ("/app" as const) })),
+    google: (mode: "login" | "signup") =>
+      authWrite(() => {
+        if (mode === "signup") startCheckout();
+        return { name: me().name, next: mode === "signup" ? ("/start" as const) : ("/app" as const) };
+      }),
   },
 
   /** The public pricing page: plans and the billing currency (no sign-in). */
@@ -429,17 +426,8 @@ function publicPlans() {
   return { plans: db.plans.map((p): Plan => ({ ...p, features: p.features.map(fillPlatforms) })), billing: { currency, locale, taxNote, localNote } };
 }
 
-/** The billing record with its derived fields filled in. */
-function billingView() {
-  const db = getDb();
-  const last = db.invoices[0]?.date ?? nowWall().slice(0, 10);
-  const [y, m, d] = last.split("-").map(Number);
-  const renews = `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  const site = db.workspace.website.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  return { ...db.billing, cycle: db.billing.cycle ?? "month", renewsOn: db.billing.renewsOn ?? renews, email: db.billing.email ?? `billing@${site || "example.com"}`, cancelAt: db.billing.cancelAt ?? null };
-}
-
 /* Roles: writes that need a role. The mock API refuses them for members whose role can't (lib/roles.ts). */
+const READ_ONLY_OPEN = new Set(["settings.exportAll", "settings.deleteWorkspace", "members.remove", "members.setRole", "members.transferOwnership"]);
 const NEEDS: Record<string, Action> = {
   "workspace.update": "manage", "workspace.setMode": "publish", "workspace.pause": "publish", "workspace.resume": "publish",
   "members.invite": "manage", "members.resend": "manage", "members.setRole": "manage", "members.remove": "manage", "members.transferOwnership": "manage",
@@ -459,7 +447,7 @@ const NEEDS: Record<string, Action> = {
   "analytics.undoInsight": "edit", "analytics.undoLesson": "edit", "analytics.learn": "edit",
   "automation.update": "publish", "automation.resetRules": "publish",
   "video.make": "edit", "video.update": "edit", "video.render": "edit", "video.use": "edit", "video.keep": "edit", "video.setTextStyle": "edit",
-  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.setEmail": "manage",
+  "billing.changePlan": "manage", "billing.cancel": "manage", "billing.setEmail": "manage", "billing.startNow": "manage", "billing.portal": "manage", "billing.topup": "manage", "billing.devAdvance": "manage", "billing.devPosts": "manage",
 };
 for (const [key, action] of Object.entries(NEEDS)) {
   const [ns, name] = key.split(".");
@@ -468,7 +456,15 @@ for (const [key, action] of Object.entries(NEEDS)) {
   if (!fn) throw new Error(`Unknown API method in the role table: ${key}`);
   group[name] = (...args: unknown[]) => {
     const role = me().role;
-    return can(role, action) ? fn(...args) : Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
+    if (!can(role, action)) return Promise.reject(new ApiError(forbiddenText(role, action), "permission_denied"));
+    // (B11a) like the real API: read-only (or no plan yet) allows only billing, export, delete and team removals; a
+    // plan's feature needs its gate
+    const access = accessView();
+    if (access.readOnly && ns !== "billing" && !READ_ONLY_OPEN.has(key))
+      return Promise.reject(new ApiError(access.state === "checkout" ? CHECKOUT_TEXT : READ_ONLY_TEXT, "plan_limit", { billing: access.state }));
+    const gate: Gate | null = key === "workspace.setMode" && args[1] === "autopilot" ? "autopilot" : key === "clients.create" ? "clients" : key === "campaigns.create" ? "campaigns" : key === "analytics.learn" ? "learning_report" : key === "trends.check" ? "trend_check" : null;
+    if (gate && !access.gates.includes(gate)) return Promise.reject(new ApiError(gateText(gate, lowestPlanWith(getDb().plans, gate)?.name ?? null), "plan_limit", { gate }));
+    return fn(...args);
   };
 }
 

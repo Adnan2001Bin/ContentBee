@@ -5,7 +5,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
-import { membersRepo, withWorkspace, type Db } from "@contentbee/db";
+import { billingRepo, membersRepo, withWorkspace, type Db } from "@contentbee/db";
+import { CHECKOUT_TEXT, READ_ONLY_TEXT } from "@contentbee/shared/rules/billing";
 import type { Clock } from "@contentbee/config";
 import { routes as allRoutes, type RouteDef } from "@contentbee/shared/contract";
 import { can, forbiddenText } from "@contentbee/shared/rules/roles";
@@ -31,7 +32,13 @@ export type HandlerArgs = { body: unknown; query: unknown; params: Record<string
 export type Handler = (ctx: Ctx, args: HandlerArgs) => Promise<unknown>;
 export type Handlers = Record<string, Handler>;
 
-export type ContractDeps = { db: Db; auth: Auth; clock: Clock; routes?: readonly RouteDef[] };
+/** `billing`: (B11a) billing is set up, so a read-only workspace (or one without a card yet) refuses changes. */
+export type ContractDeps = { db: Db; auth: Auth; clock: Clock; routes?: readonly RouteDef[]; billing?: boolean };
+
+/** (B11a) Changes still allowed while a workspace is read-only (the plan ended) or has no card yet: billing itself,
+ *  notifications, Telegram, the team, notification settings, the export and deleting the workspace. */
+const OPEN_AREAS = new Set(["billing", "notifications", "telegram"]);
+const OPEN_ROUTES = new Set(["settings.exportAll", "settings.deleteWorkspace", "settings.setNotify", "settings.setQuietHours", "members.remove", "members.setRole", "members.transferOwnership", "members.setTelegram"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | undefined): v is string => !!v && UUID.test(v);
@@ -128,6 +135,10 @@ async function authorize(deps: ContractDeps, route: RouteDef, req: FastifyReques
   // The audit names people by their own (account) name, like the team list does.
   const member = { ...found, label: user.name || found.label };
   if (route.access !== "member" && !can(member.role, route.access)) throw new HttpError("permission_denied", forbiddenText(member.role, route.access));
+  if (deps.billing && route.method !== "GET" && !OPEN_AREAS.has(route.area) && !OPEN_ROUTES.has(route.id)) {
+    const blocked = await withWorkspace(deps.db, workspaceId, (s) => billingRepo.writeBlock(s));
+    if (blocked) throw new HttpError("plan_limit", blocked === "read_only" ? READ_ONLY_TEXT : CHECKOUT_TEXT, { billing: blocked });
+  }
   return { user, req, workspaceId, member };
 }
 

@@ -3,7 +3,8 @@
    the API answers as plan_limit). After it: the real cost replaces the estimate. At 80% and 100% of a cap the owner
    gets one in-app notice (and one on Telegram) per period. */
 import { uuidv7, type Clock } from "@contentbee/config";
-import { aiRepo, membersRepo, notificationsRepo, withWorkspace, workspacesRepo, type Db } from "@contentbee/db";
+import { aiRepo, billingRepo, membersRepo, notificationsRepo, withWorkspace, workspacesRepo, type Db } from "@contentbee/db";
+import { TRIAL } from "@contentbee/shared/rules/billing";
 import { capMessage, capPeriods, noticeLevel, noticeText, type CapScope, type NoticeLevel } from "@contentbee/shared/rules/ai";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import { micros } from "./prices";
@@ -24,7 +25,9 @@ export type AiNotifier = {
       // (AWP) ContentBee planned next week by itself: the summary to the approvers' chats.
       | { kind: "week_planned"; week: string; postIds: string[] }
       // (R4) A new comment on an own post waits with a suggested reply (or a flag): Approve / Edit / Skip.
-      | { kind: "comment_new"; commentId: string },
+      | { kind: "comment_new"; commentId: string }
+      // (B11a) plan usage at 80% / 100% after the planner made posts
+      | { kind: "billing"; text: string; link?: string; label?: string },
   ): Promise<void>;
 };
 export type AiEvents = { emit(workspaceId: string, event: LiveEvent): Promise<void> };
@@ -47,7 +50,11 @@ export class Meter {
     const res = await withWorkspace(this.d.db, ref.workspaceId, async (s) => {
       const w = await workspacesRepo.getCurrent(s);
       const p = capPeriods(now, w?.timezone);
+      // (B11a) a free trial has a hidden AI cap for the whole trial (on top of the per-workspace safety caps)
+      const sub = await billingRepo.subscription(s);
+      const trial = sub?.status === "trialing" && sub.trialStartedAt ? { since: sub.trialStartedAt, micros: micros(TRIAL.aiCapUsd) } : null;
       return aiRepo.reserve(s, {
+        trial,
         id,
         memberId: ref.memberId,
         task,

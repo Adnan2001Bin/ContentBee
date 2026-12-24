@@ -71,11 +71,12 @@ describe("composeApi", () => {
     expect(out.auth.login()).toBe("real");
     expect(out.posts).toBe(mock.posts);
     expect(note).toHaveBeenCalledWith(expect.stringMatching(/posts has no real implementation yet/));
-    // The app's real API with the whole mock: only the areas without a real client stay on the mock (billing for now).
+    // The app's real API with the whole mock: only the areas without a real client stay on the mock (the public faq and
+    // marketing texts); billing has its real client since B11a.
     const all = vi.fn();
     const app = composeApi(mockApi, realApi, { mode: "real" }, all);
     for (const area of Object.keys(mockApi)) expect(app[area as keyof typeof app]).toBe((realApi as Record<string, unknown>)[area] ?? mockApi[area as keyof typeof mockApi]);
-    expect(all).toHaveBeenCalledWith(expect.stringMatching(/billing/));
+    expect(all).toHaveBeenCalledWith(expect.not.stringMatching(/billing/));
   });
 
   it("the app's api is the mock, area for area, unless the build lists real areas", () => {

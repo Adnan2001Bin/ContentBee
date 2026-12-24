@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
-import { EDITOR, logIn, postIds, uniqueEmail } from "./helpers";
+import { EDITOR, logIn, postIds, uniqueEmail, startTrial } from "./helpers";
 
 /* B5 on the real API: files go from the browser straight to storage (RustFS here, R2 in production) with a presigned
    PUT, then the API checks them (type from the bytes, size, re-encode). Product photos, the onboarding batch upload
@@ -90,7 +90,7 @@ test("onboarding: the batch upload goes to storage, and the photos and logo stay
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  await startTrial(page);
   await page.getByLabel("Business name").fill("Berg Knitwear");
   await main(page).getByRole("button", { name: /^Continue/ }).click();
 

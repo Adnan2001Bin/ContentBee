@@ -2,7 +2,7 @@
    development logs the message (links included, so you can click them) and tests record it. */
 import type { FastifyBaseLogger } from "fastify";
 
-export type EmailMessage = { to: string; subject: string; text: string; /** The one link the email is about (tests click it). */ link?: string; kind: "verify-email" | "reset-password" | "invite" };
+export type EmailMessage = { to: string; subject: string; text: string; /** The one link the email is about (tests click it). */ link?: string; kind: "verify-email" | "reset-password" | "invite" | "billing" };
 
 export interface EmailSender {
   send(msg: EmailMessage): Promise<void>;

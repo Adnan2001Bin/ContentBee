@@ -6,6 +6,7 @@ export type { AiRunRow, AiUsageRow } from "./ai";
 export * as auditRepo from "./audit";
 export * as analyticsRepo from "./analytics";
 export * as automationRepo from "./automation";
+export * as billingRepo from "./billing";
 export * as campaignsRepo from "./campaigns";
 export * as commentsRepo from "./comments";
 export * as insightsRepo from "./insights";

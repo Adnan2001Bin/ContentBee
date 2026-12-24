@@ -5,6 +5,7 @@ import { Eye } from "lucide-react";
 import { useLiveUpdates, useMe } from "@/lib/api/hooks";
 import { ROLES } from "@contentbee/shared/rules/roles";
 import { useScenario } from "@/mocks/scenario";
+import { BillingBanner } from "@/components/billing/billing-banner";
 import { BottomNav, MoreSheet } from "./mobile-nav";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -31,6 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Topbar onMenu={() => setMore(true)} />
         <main id="main" key={pathname} className="mx-auto w-full max-w-[1440px] flex-1 animate-page-in px-4 pt-5 pb-28 md:px-6 md:pt-7 md:pb-14 xl:px-8">
           <RoleBanner />
+          <BillingBanner />
           {children}
         </main>
       </div>

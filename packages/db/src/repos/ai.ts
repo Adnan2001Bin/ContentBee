@@ -24,6 +24,8 @@ export type ReserveInput = {
   /** UTC "YYYY-MM": the global cap's month. */
   globalPeriod: string;
   caps: { dayMicros: number; monthMicros: number; globalMicros: number };
+  /** (B11a) The free trial's hidden cap: everything spent since the trial started (reported as the month's cap). */
+  trial?: { since: Date; micros: number } | null;
   runId?: string | null;
   jobId?: string | null;
   requestId?: string | null;
@@ -55,6 +57,10 @@ export async function reserve(s: ScopedTx, r: ReserveInput): Promise<ReserveResu
   const now = await spend(s, r.dayStart, r.monthStart);
   if (now.day + r.estimateMicros > r.caps.dayMicros) return { ok: false, reason: "day", spentMicros: now.day, capMicros: r.caps.dayMicros };
   if (now.month + r.estimateMicros > r.caps.monthMicros) return { ok: false, reason: "month", spentMicros: now.month, capMicros: r.caps.monthMicros };
+  if (r.trial) {
+    const spent = (await spend(s, r.trial.since, r.trial.since)).month;
+    if (spent + r.estimateMicros > r.trial.micros) return { ok: false, reason: "month", spentMicros: spent, capMicros: r.trial.micros };
+  }
 
   await s.tx.insert(aiSpendGlobal).values({ period: r.globalPeriod, micros: 0 }).onConflictDoNothing();
   const held = await s.tx

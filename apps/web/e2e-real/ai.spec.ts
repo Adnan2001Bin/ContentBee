@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { EDITOR, logIn, resetTestKnobs, solidPng, uniqueEmail } from "./helpers";
+import { EDITOR, logIn, resetTestKnobs, solidPng, uniqueEmail, startTrial } from "./helpers";
 
 test.afterEach(async ({ request }) => resetTestKnobs(request));
 
@@ -46,7 +46,7 @@ test("onboarding: the AI reads the business's website and the owner confirms the
   await page.getByLabel("Password", { exact: true }).fill("a long enough passphrase");
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  await startTrial(page);
   const main = page.getByRole("main");
   await main.getByLabel("Your website (optional)").fill("willow.example");
   await main.getByRole("button", { name: "Read it" }).click();
@@ -65,7 +65,7 @@ test("onboarding: the tone sample is a fixed example without a made-up product; 
   await page.getByLabel("Password", { exact: true }).fill("a long enough passphrase");
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 });
+  await startTrial(page);
   const main = page.getByRole("main");
   await page.getByLabel("Business name").fill("Lind Ceramics");
   await main.getByRole("button", { name: /^Continue/ }).click();

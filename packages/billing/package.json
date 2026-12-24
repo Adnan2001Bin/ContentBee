@@ -1,0 +1,22 @@
+{
+  "name": "@contentbee/billing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only billing core (B11a, specs/backend/architecture.md §7): the BillingProvider interface, the fake provider (hosted checkout, signed webhooks, its own clock-driven charges), webhook handling (idempotent), the trial, plan changes, top-ups, cancel and read-only, reminders and the billing sweep. Real providers (Paddle or Polar) plug in in B11b.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@contentbee/config": "workspace:*",
+    "@contentbee/db": "workspace:*",
+    "@contentbee/engine": "workspace:*",
+    "@contentbee/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}

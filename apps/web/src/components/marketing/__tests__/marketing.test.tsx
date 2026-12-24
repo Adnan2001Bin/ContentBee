@@ -33,7 +33,7 @@ describe("mock auth API", () => {
   it("sign-up refuses an email that already has an account", async () => {
     const [owner] = await api.members.list();
     await expect(api.auth.signUp({ name: "A", email: owner.email.toUpperCase(), password: "longenough1" })).rejects.toBeInstanceOf(ApiError);
-    await expect(api.auth.signUp({ name: "Sam", email: "sam@new.example", password: "longenough1" })).resolves.toEqual({ name: "Sam", next: "/onboarding" });
+    await expect(api.auth.signUp({ name: "Sam", email: "sam@new.example", password: "longenough1" })).resolves.toEqual({ name: "Sam", next: "/start" });
   });
 
   it("the scenario panel can force an auth error", async () => {
@@ -157,7 +157,7 @@ describe("log in / sign up", () => {
     }
   });
 
-  it("sign-up rates the password, needs the terms, then goes to onboarding", async () => {
+  it("sign-up rates the password, needs the terms, then goes to the plan page (B11a: card for the trial before onboarding)", async () => {
     renderWithQuery(<AuthPage initialMode="signup" />);
     expect(screen.getByRole("heading", { level: 1, name: "Create your account" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Your name"), "Sam Lee");
@@ -168,7 +168,7 @@ describe("log in / sign up", () => {
     expect(screen.getByText("Please agree to the Terms to continue")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/onboarding"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/start"));
   });
 
   it("the email link shows the 'check your email' screen with a resend countdown", async () => {
