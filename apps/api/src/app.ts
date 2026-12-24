@@ -41,7 +41,7 @@ import { healthRoutes } from "./routes/health";
 import { b11Handlers, DEV_BILLING_ROUTES, FAKE_BILLING_ROUTES } from "./routes/b11";
 import { billingWebhookRoutes, fakeDeliver, type ApiBilling } from "./services/billing";
 import { FakeBillingProvider } from "@contentbee/billing";
-import { onUserCreated } from "./services/provision";
+import { acceptInviteOnSignIn, inviteEmail, inviteWorkspace, onUserCreated } from "./services/provision";
 import type { ServiceDeps } from "./services/common";
 
 /** (I1) The image engine's routes: registered only with IMAGE_ENGINE_ENABLED. */
@@ -96,7 +96,7 @@ export type CoreDeps = {
 };
 
 export type AppDeps = {
-  config: Pick<Config, "env" | "logLevel"> & Partial<Pick<Config, "appOrigin" | "authSecret" | "meta" | "publicMediaStream">>;
+  config: Pick<Config, "env" | "logLevel"> & Partial<Pick<Config, "appOrigin" | "authSecret" | "meta" | "publicMediaStream" | "google">>;
   clock: Clock;
   checks: Checks;
   core?: CoreDeps;
@@ -166,10 +166,17 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
     await gateway.start();
     app.addHook("onClose", async () => gateway.close());
   }
-  const auth = createAuth({ db: core.db, appOrigin, secret, email: core.email, onUserCreated: (user, hints) => onUserCreated(services, user, hints) });
+  // (G1) Google sign-in only with GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET
+  const google = deps.config.google ?? null;
+  const auth = createAuth({
+    db: core.db, appOrigin, secret, email: core.email, google,
+    onUserCreated: (user, hints) => onUserCreated(services, user, hints),
+    inviteEmail: (token) => inviteEmail(services, token),
+    onInviteSignIn: (userId, token) => acceptInviteOnSignIn(services, userId, token),
+  });
   app.auth = auth;
   if (core.authLimitMax && deps.config.env === "production") throw new Error("buildApp: the auth rate limit is never raised in production");
-  await authRoutes(app, { auth, appOrigin, ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
+  await authRoutes(app, { auth, appOrigin, google: !!google, inviteWorkspace: (token) => inviteWorkspace(services, token), ...(core.authLimitMax ? { strictMax: core.authLimitMax } : {}) });
 
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...b11Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video

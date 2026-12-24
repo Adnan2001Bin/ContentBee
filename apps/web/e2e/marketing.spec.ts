@@ -109,6 +109,24 @@ test.describe("marketing site", () => {
     await expect(page).toHaveURL(/\/app$/);
   });
 
+  test("(G1) Continue with Google: the demo logs in, shows it under Settings → Your login, and a failed Google sign-in reads plainly", async ({ page, isMobile }) => {
+    await page.goto("/login?error=access_denied");
+    await expect(page.getByTestId("google-error")).toHaveText("Google sign-in was cancelled. Nothing was changed.");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(page).toHaveURL(/\/app$/);
+    // the demo keeps this in memory: move inside the app without a reload
+    if (isMobile) {
+      await page.getByRole("button", { name: "More" }).click();
+      await page.getByRole("dialog").getByRole("link", { name: "Settings" }).click();
+    } else await page.getByRole("link", { name: "Settings" }).first().click();
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Your login" }).click();
+    await expect(page.getByRole("heading", { name: "Your login" })).toBeVisible();
+    await expect(page.getByTestId("login-google")).toContainText("Signed in with Google");
+    await page.getByRole("button", { name: "Remove Google" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove Google" }).click();
+    await expect(page.getByTestId("login-google")).toContainText("Not linked");
+  });
+
   for (const path of ["/", "/pricing", "/login", "/signup"]) {
     test(`${path} has no serious accessibility problems`, async ({ page }) => {
       // the landing loops animate forever; measure contrast on still frames

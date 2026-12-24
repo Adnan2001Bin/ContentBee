@@ -17,6 +17,7 @@ import { api, ApiError } from "@/lib/api";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
+import { googleErrorText } from "@contentbee/shared/rules/sign-in";
 import { PreviewBubble } from "./landing-hero";
 import { usePlans } from "./plans";
 import { ArtPlaceholder, fmt, isShowcaseEmpty, useShowcase, type Showcase } from "./showcase";
@@ -51,6 +52,9 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const planId = params.get("plan");
   const plan = billing.data?.plans.find((p) => p.id === planId);
   const platforms = registry.enabled().map((p) => p.name).join(" and ");
+  // (G1) "Continue with Google" only where Google sign-in is switched on; a Google sign-in that failed comes back with ?error=
+  const options = useQuery({ queryKey: ["auth", "options"], queryFn: api.auth.options, staleTime: 5 * 60_000 });
+  const [googleError, setGoogleError] = useState(() => googleErrorText(params.get("error")));
 
   // Demo convenience: the login form starts with the demo owner's email.
   const prefilled = useRef(false); // set once prefilled, or once the person types
@@ -82,7 +86,13 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
       mode === "signup" ? api.auth.signUp({ name, email: email.trim(), password: pw, invite }) : api.auth.logIn({ email: email.trim(), password: pw, invite }),
     onSuccess: (r) => done(r, mode),
   });
-  const google = useMutation({ mutationFn: () => api.auth.google(mode), onSuccess: (r) => done(r, "google") });
+  const google = useMutation({
+    mutationFn: () => {
+      setGoogleError(null);
+      return api.auth.google(mode, { invite, plan: planId ?? undefined, next: params.get("next") ?? undefined });
+    },
+    onSuccess: (r) => done(r, "google"),
+  });
   const link = useMutation({
     mutationFn: (to: string) => api.auth.sendLink(to),
     onSuccess: (r) => {
@@ -96,6 +106,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const setMode = (m: AuthMode) => {
     setModeState(m);
     setErrs({});
+    setGoogleError(null);
     submit.reset();
     google.reset();
     link.reset();
@@ -121,6 +132,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
       if (next.email) emailRef.current?.focus();
       return;
     }
+    setGoogleError(null);
     submit.mutate();
   };
 
@@ -237,11 +249,25 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   </div>
                 )}
 
-                <Button variant="ghost" className="mt-6 h-12 w-full gap-3 bg-surface text-[15px]" loading={google.isPending} disabled={busy} onClick={() => google.mutate()}>
-                  <GoogleMark />
-                  Continue with Google
-                </Button>
-                <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or with email</div>
+                {googleError && !failure && (
+                  <div role="alert" className="mt-4 flex items-start gap-3 rounded-md bg-danger-tint px-3.5 py-3 text-sm text-ink animate-page-in" data-testid="google-error">
+                    <CircleAlert className="mt-0.5 size-[18px] shrink-0 text-danger-ink" aria-hidden />
+                    <b>{googleError}</b>
+                  </div>
+                )}
+
+                {/* kept in place while the options load (no layout jump); gone when Google sign-in is off */}
+                {options.isPending || options.data?.google ? (
+                  <>
+                    <Button variant="ghost" className="mt-6 h-12 w-full gap-3 bg-surface text-[15px]" loading={google.isPending} disabled={busy || !options.data?.google} onClick={() => google.mutate()}>
+                      <GoogleMark />
+                      Continue with Google
+                    </Button>
+                    <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or with email</div>
+                  </>
+                ) : (
+                  <div className="h-6" aria-hidden />
+                )}
 
                 <form className="flex flex-col gap-4" noValidate onSubmit={onSubmit} aria-busy={submit.isPending}>
                   {mode === "signup" && (
@@ -456,7 +482,7 @@ function MailArt() {
 }
 
 /** Google's "G" mark, as Google's sign-in branding asks. Shown only on the official sign-in button. */
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className="size-5">
       <path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h6a5.1 5.1 0 0 1-2.2 3.4v2.8h3.6c2-1.9 3.2-4.7 3.2-8.2z" />

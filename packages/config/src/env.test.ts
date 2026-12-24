@@ -67,6 +67,28 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, PUBLIC_MEDIA_STREAM: "true" }).publicMediaStream).toBe(true);
   });
 
+  it("(G1) reads Google sign-in only when both the client id and secret are set, never echoing the secret", () => {
+    const ID = "123456789012-abcdefghijklmnop0123456789abcdef.apps.googleusercontent.com";
+    const GSECRET = "GOCSPX-placeholder-not-a-real-secret"; // a placeholder
+    expect(loadConfig(valid).google).toBeNull();
+    expect(loadConfig({ ...valid, GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: GSECRET }).google).toEqual({ clientId: ID, clientSecret: GSECRET });
+    expect(() => loadConfig({ ...valid, GOOGLE_CLIENT_ID: ID })).toThrow(/GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET: set both or neither/);
+    expect(() => loadConfig({ ...valid, GOOGLE_CLIENT_SECRET: GSECRET })).toThrow(/set both or neither/);
+    // an empty value is "not set" (the .env.example placeholders)
+    expect(loadConfig({ ...valid, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" }).google).toBeNull();
+    for (const bad of [{ GOOGLE_CLIENT_ID: "not-a-google-client", GOOGLE_CLIENT_SECRET: GSECRET }, { GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: "short" }]) {
+      let message = "";
+      try {
+        loadConfig({ ...valid, ...bad });
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toMatch(/GOOGLE_CLIENT_(ID|SECRET)/);
+      expect(message).not.toContain(GSECRET);
+      expect(message).not.toContain("not-a-google-client");
+    }
+  });
+
   it("reads the Telegram bot only when all three values are set, never echoing the token (B9)", () => {
     const TOKEN = `123456789:${"A".repeat(35)}`; // a placeholder in the token's shape, not a real token
     const SECRET = "s".repeat(32);

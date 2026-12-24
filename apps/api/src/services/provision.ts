@@ -56,6 +56,29 @@ export async function createSetupWorkspace(deps: ServiceDeps, user: NewUser, hin
   return id;
 }
 
+/** (G1) The live invite behind a token (not used, not expired), or null. */
+async function liveInvite(deps: ServiceDeps, token: string) {
+  const hit = await withSystem(deps.db, (s) => systemRepo.inviteByTokenHash(s, hashToken(token)));
+  return hit && !(hit.expiresAt && hit.expiresAt <= deps.clock.now()) ? hit : null;
+}
+
+/** (G1) The email a live invite is for (a Google sign-in from its link must be that email). */
+export async function inviteEmail(deps: ServiceDeps, token: string): Promise<string | null> {
+  return (await liveInvite(deps, token))?.email ?? null;
+}
+
+/** (G1) The workspace a live invite joins (opened first after the Google redirect). */
+export async function inviteWorkspace(deps: ServiceDeps, token: string): Promise<string | null> {
+  return (await liveInvite(deps, token))?.workspaceId ?? null;
+}
+
+/** (G1) An existing user came back from Google with an invite: join it like "log in, then accept" (errors ignored by the caller). */
+export async function acceptInviteOnSignIn(deps: ServiceDeps, userId: string, token: string): Promise<void> {
+  const user = await withSystem(deps.db, (s) => usersRepo.get(s, userId));
+  if (!user) return;
+  await acceptInvite(deps, { id: user.id, name: user.name, email: user.email }, token);
+}
+
 /** Joins the workspace of an invite. The signed-in email must be the invited one; the link proves the email. */
 export async function acceptInvite(deps: ServiceDeps, user: NewUser, token: string): Promise<{ workspaceId: string; member: Member }> {
   const hit = await withSystem(deps.db, (s) => systemRepo.inviteByTokenHash(s, hashToken(token)));

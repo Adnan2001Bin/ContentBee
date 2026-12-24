@@ -384,11 +384,28 @@ export const mockApi = {
       }),
     /** Email a login (or password reset) link. */
     sendLink: (email: string) => authWrite(() => ({ sentTo: email })),
-    /** Official Google sign-in (mock). */
-    google: (mode: "login" | "signup") =>
-      authWrite(() => {
+    /** Official Google sign-in (mock: no Google page; the demo owner signs in at once). (G1) The real API sends the
+        browser to Google and back to /auth/google, which calls `googleDone`. `invite`, `plan`, `next`: kept for the
+        return (the mock ignores them, like `logIn`). */
+    google: (mode: "login" | "signup", input: { invite?: string; plan?: string; next?: string } = {}) =>
+      authWrite((): { name: string; next: "/start" | "/onboarding" | "/app" } => {
+        void input;
         if (mode === "signup") startCheckout();
-        return { name: me().name, next: mode === "signup" ? ("/start" as const) : ("/app" as const) };
+        getDb().googleLogin = true;
+        return { name: me().name, next: mode === "signup" ? "/start" : "/app" };
+      }),
+    /** (G1) Back from Google: where to go next (mock: the app; the real one reads the session). */
+    googleDone: (input: { workspace?: string } = {}) => authWrite((): { name: string; next: "/start" | "/onboarding" | "/app" } => (void input, { name: me().name, next: getDb().sub?.state === "checkout" ? "/start" : "/app" })),
+    /** (G1) Which ways to sign in exist (the demo shows Google). */
+    options: () => read("shell", () => ({ google: true }), () => ({ google: true })),
+    /** (G1) The signed-in person's ways to log in (Settings → Your login). */
+    logins: () => read("page", () => ({ email: me().email, password: true, google: !!getDb().googleLogin, googleOn: true }), () => ({ email: me().email, password: true, google: false, googleOn: true })),
+    /** (G1) Removes Google from the login: refused while it's the only way in (the demo always has a password). */
+    unlinkGoogle: () =>
+      authWrite(() => {
+        if (!getDb().googleLogin) throw new ApiError("Google isn't part of your login.", "not_found");
+        getDb().googleLogin = false;
+        return { email: me().email, password: true, google: false, googleOn: true };
       }),
   },
 

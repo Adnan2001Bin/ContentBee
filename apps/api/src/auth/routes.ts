@@ -2,10 +2,15 @@
    - our error shape and plain-language messages (the same ones the mock uses),
    - our password rules before sign-up and reset (10+ characters, not a common password),
    - rate limits on sign-in, sign-up and the reset emails (IP + email),
-   - sign-up hints (browser time zone and language, an invite token) handed to the user-created hook. */
+   - sign-up hints (browser time zone and language, an invite token) handed to the user-created hook,
+   - (G1) Google sign-in: the start (our own body: return pages built here, hints into the OAuth state), the callback
+     (rate limited; Google off → back to the login page), which ways to log in exist, and removing Google from a login.
+     Better Auth's other account routes (link-social, unlink-account, tokens) are not served. */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import { passwordProblem } from "@contentbee/shared/rules/password";
+import { GoogleStartInputSchema } from "@contentbee/shared/contract";
+import { GOOGLE_ERROR_TEXT, isInviteToken, isPlanId, safeAppPath, safeRedirect } from "@contentbee/shared/rules/sign-in";
 import { HttpError } from "../errors";
 import { signUpHints, type Auth, type SignUpHints } from "./better-auth";
 
@@ -31,7 +36,21 @@ const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const ipEmailKey = (req: FastifyRequest) => `${req.ip}|${(str((req.body as Body)?.email) ?? "").trim().toLowerCase()}`;
 const STRICT = { max: 10, timeWindow: "10 minutes", keyGenerator: ipEmailKey };
 
-export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOrigin: string; strictMax?: number }) {
+/** Better Auth routes we don't serve: linking and unlinking go through our own routes, provider tokens are never handed out. */
+const NOT_SERVED = new Set(["/v1/auth/link-social", "/v1/auth/unlink-account", "/v1/auth/list-accounts", "/v1/auth/account-info", "/v1/auth/get-access-token", "/v1/auth/refresh-token", "/v1/auth/sign-in/oauth2", "/v1/auth/oauth2/callback"]);
+const ipKey = (req: FastifyRequest) => req.ip;
+
+export type AuthRouteOptions = {
+  auth: Auth;
+  appOrigin: string;
+  strictMax?: number;
+  /** (G1) Google sign-in is configured. */
+  google?: boolean;
+  /** (G1) The workspace a live invite joins (the page opens it after Google). */
+  inviteWorkspace?: (token: string) => Promise<string | null>;
+};
+
+export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   // (CI e2e) the browser suite signs the same seed accounts in many times from one IP: its own server may raise the
   // sign-in/sign-up limit (buildApp refuses that in production)
   const STRICT_ = opts.strictMax ? { ...STRICT, max: opts.strictMax } : STRICT;
@@ -103,12 +122,93 @@ export async function authRoutes(app: FastifyInstance, opts: { auth: Auth; appOr
 
   app.post("/v1/auth/send-verification-email", { config: { rateLimit: { max: 5, timeWindow: "1 hour", keyGenerator: ipEmailKey } } }, async (req, reply) => forward(req, reply));
 
-  // Everything else Better Auth serves (sign-out, verify-email links, reset-password link redirects, get-session).
-  app.route({ method: ["GET", "POST"], url: "/v1/auth/*", handler: async (req, reply) => forward(req, reply) });
-}
+  /* ---------- (G1) Google sign-in ---------- */
+  const googleOff = () => new HttpError("not_found", GOOGLE_ERROR_TEXT.google_off);
+  const session = async (req: FastifyRequest) => {
+    const s = await opts.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (!s) throw new HttpError("unauthenticated", "Please log in again.");
+    return s.user;
+  };
+  const logins = async (user: { id: string; email: string }) => {
+    const ctx = await opts.auth.$context;
+    const accounts = await ctx.internalAdapter.findAccounts(user.id);
+    return {
+      email: user.email,
+      password: accounts.some((a) => a.providerId === "credential" && !!a.password),
+      google: accounts.some((a) => a.providerId === "google"),
+      googleOn: !!opts.google,
+      accounts,
+    };
+  };
 
-/** Only a path on our own site (never another origin). */
-function safeRedirect(value: string | undefined, fallback: string): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return fallback;
-  return value;
+  app.get("/v1/auth/options", async () => ({ google: !!opts.google }));
+
+  app.post("/v1/auth/sign-in/social", { config: { rateLimit: { ...STRICT_, keyGenerator: ipKey } } }, async (req, reply) => {
+    if (!opts.google) throw googleOff();
+    const parsed = GoogleStartInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) throw new HttpError("invalid", "That didn't work. Reload the page and try again.");
+    const b = parsed.data;
+    // Only what we expect, in the shape we expect: anything else is dropped (no open redirect through callbackURL,
+    // no extra scopes, no ID-token sign-in, no client-made OAuth state).
+    const invite = isInviteToken(b.invite) ? b.invite : undefined;
+    const plan = isPlanId(b.plan) ? b.plan : undefined;
+    const next = safeAppPath(b.next);
+    const ws = invite && opts.inviteWorkspace ? await opts.inviteWorkspace(invite) : null;
+    const done = new URLSearchParams();
+    if (plan) done.set("plan", plan);
+    if (next) done.set("next", next);
+    if (ws) done.set("ws", ws);
+    const fresh = new URLSearchParams(done);
+    fresh.set("new", "1");
+    const back = new URLSearchParams();
+    if (plan && b.mode === "signup") back.set("plan", plan);
+    if (invite) back.set("invite", invite);
+    const q = (p: URLSearchParams) => (p.size ? `?${p.toString()}` : "");
+    const hints: SignUpHints = { timezone: b.timezone?.slice(0, 64), locale: b.locale?.slice(0, 35), invite };
+    return signUpHints.run(hints, () =>
+      forward(req, reply, {
+        provider: "google",
+        callbackURL: `/auth/google${q(done)}`,
+        newUserCallbackURL: `/auth/google${q(fresh)}`,
+        errorCallbackURL: `/${b.mode === "signup" ? "signup" : "login"}${q(back)}`,
+        disableRedirect: true,
+      }),
+    );
+  });
+
+  // Google sends the browser back here (a GET with ?code&state, or ?error=access_denied when the person cancels).
+  app.get("/v1/auth/callback/:id", { config: { rateLimit: { max: 30, timeWindow: "10 minutes", keyGenerator: ipKey } } }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (id !== "google" || !opts.google) return reply.redirect(`/login?error=google_off`, 302);
+    return forward(req, reply);
+  });
+
+  app.get("/v1/auth/logins", async (req) => {
+    const { accounts: _a, ...view } = await logins(await session(req));
+    return view;
+  });
+
+  app.post("/v1/auth/unlink-google", { config: { rateLimit: { ...STRICT_, keyGenerator: ipKey } } }, async (req) => {
+    const user = await session(req);
+    const now = await logins(user);
+    const google = now.accounts.filter((a) => a.providerId === "google");
+    if (!google.length) throw new HttpError("not_found", "Google isn't part of your login.");
+    // never the last way in: a password must exist first
+    if (!now.password) throw new HttpError("invalid", "Set a password first: “Forgot password?” on the login page emails you a link. Then you can remove Google.");
+    const ctx = await opts.auth.$context;
+    for (const a of google) await ctx.internalAdapter.deleteAccount(a.id);
+    req.log.info({ userId: user.id }, "google removed from a login");
+    const { accounts: _a, ...view } = await logins(user);
+    return view;
+  });
+
+  // Everything else Better Auth serves (sign-out, verify-email links, reset-password link redirects, get-session).
+  app.route({
+    method: ["GET", "POST"],
+    url: "/v1/auth/*",
+    handler: async (req, reply) => {
+      if (NOT_SERVED.has(req.url.split("?")[0])) throw new HttpError("not_found", "That page doesn't exist.");
+      return forward(req, reply);
+    },
+  });
 }

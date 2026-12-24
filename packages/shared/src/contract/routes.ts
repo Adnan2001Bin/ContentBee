@@ -134,6 +134,9 @@ import {
   TopupInputSchema,
   TopupOutSchema,
   UrlOutSchema,
+  GoogleStartInputSchema,
+  AuthOptionsSchema,
+  LoginsSchema,
 } from "./schemas";
 
 /** Emails sent on someone's behalf (invites, resends): security.md §5. */
@@ -165,6 +168,18 @@ export const authRoutes = [
     id: "auth.logOut", area: "auth", method: "POST", path: "/v1/auth/sign-out", access: "public", external: "better-auth",
     out: z.object({ success: z.boolean() }).loose(), errors: [],
   }),
+  /* (G1) Google sign-in: our wrapper builds Better Auth's social sign-in (provider google, the return pages, the region
+     hints, plan and invite kept in the OAuth state) and answers Google's authorization URL; the browser goes there. */
+  defineRoute({
+    id: "auth.google", area: "auth", method: "POST", path: "/v1/auth/sign-in/social", access: "public", external: "better-auth",
+    in: GoogleStartInputSchema, out: z.object({ url: z.string() }).loose(), errors: ["not_found", "invalid", "rate_limited"],
+  }),
+  /** (G1) Which ways to sign in exist (the login page hides "Continue with Google" when it is off). */
+  defineRoute({ id: "auth.options", area: "auth", method: "GET", path: "/v1/auth/options", access: "public", external: "better-auth", out: AuthOptionsSchema, errors: [] }),
+  /** (G1) The signed-in person's ways to log in (Settings → Your login). */
+  defineRoute({ id: "auth.logins", area: "auth", method: "GET", path: "/v1/auth/logins", access: "member", scope: "account", external: "better-auth", out: LoginsSchema, errors: ["unauthenticated"] }),
+  /** (G1) Removes Google from the person's logins; refused while it is the only way to log in. */
+  defineRoute({ id: "auth.unlinkGoogle", area: "auth", method: "POST", path: "/v1/auth/unlink-google", access: "member", scope: "account", external: "better-auth", out: LoginsSchema, errors: ["unauthenticated", "invalid", "not_found"] }),
 ] as const;
 
 /* ---------- account level: signed in, no workspace needed ---------- */

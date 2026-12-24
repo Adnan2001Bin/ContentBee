@@ -25,6 +25,9 @@
      page's test tools are on; POST /v1/test/billing/sweep runs the worker's billing sweep (only in this script).
    - (I1) The image engine is off like production's default (own photos as uploaded, no "New image"); E2E_IMAGE_ENGINE=1
      turns it on (the fake cut-out and the scene library).
+   - (G1) Google sign-in on the fake Google (testing/fake-google.ts): the API's calls to Google's token endpoint go to the
+     fake in this process; the browser's visit to Google's sign-in page is answered by the test (fakeGoogleConsent).
+     No real Google call.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { autoPlanSweep, fakeHandlers, runJob, startJob, suggestReplies, weeklyTick } from "@contentbee/ai";
 import { commentsRepo, DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
@@ -46,6 +49,7 @@ import { buildApp } from "../app";
 import { FakeBillingProvider, sweep as billingSweep } from "@contentbee/billing";
 import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
 import { MemoryEmailSender, type EmailMessage } from "../email";
+import { FAKE_GOOGLE_CLIENT, FakeGoogle } from "./fake-google";
 
 const port = Number(process.env.E2E_API_PORT ?? 4100);
 const appOrigin = process.env.E2E_APP_ORIGIN ?? "http://localhost:3200";
@@ -97,8 +101,10 @@ async function main() {
   // (CI e2e) images render at a smaller size here (the designer's pixel work shares this process with the API)
   if (ai.images) ai.images.renderLong = Number(process.env.E2E_IMAGE_LONG ?? 800);
   const billingProvider = new FakeBillingProvider({ db: db.db, clock, secret: "e2e-fake-billing-webhook-secret-0123", appOrigin });
+  // (G1) Google's token endpoint answered by the fake (never the real Google)
+  new FakeGoogle(FAKE_GOOGLE_CLIENT).install();
   const app = await buildApp({
-    config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789" },
+    config: { env: "test", logLevel: "warn", appOrigin, authSecret: "e2e-only-session-signing-secret-0123456789", google: FAKE_GOOGLE_CLIENT },
     clock,
     checks: {},
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.

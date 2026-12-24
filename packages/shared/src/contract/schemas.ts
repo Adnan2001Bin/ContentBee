@@ -148,6 +148,23 @@ export const SessionSchema = z.object({
   workspaces: z.array(z.object({ id: z.string(), name: z.string(), role: RoleSchema, status: z.enum(["setup", "active", "deletion_pending", "read_only"]) })),
 });
 
+/* ---------- (G1) Google sign-in ---------- */
+/** Starts a Google sign-in: from the login or sign-up page, with the browser's region guess, a plan picked on the pricing
+ *  page, an invite token and the app page to go back to (the server checks each one). */
+export const GoogleStartInputSchema = z
+  .object({
+    mode: z.enum(["login", "signup"]),
+    invite: z.string().max(200).optional(),
+    plan: z.string().max(20).optional(),
+    next: z.string().max(500).optional(),
+    timezone: z.string().max(64).optional(),
+    locale: z.string().max(35).optional(),
+  })
+  .strict();
+export const AuthOptionsSchema = z.object({ google: z.boolean() });
+/** The ways one person can log in: a password (email + password) and/or Google; `googleOn`: Google sign-in exists here. */
+export const LoginsSchema = z.object({ email: z.string(), password: z.boolean(), google: z.boolean(), googleOn: z.boolean() });
+
 /* ---------- inputs ---------- */
 export const InviteInputSchema = z.object({ email: Email, role: InviteRoleSchema, telegram: z.boolean().default(false) }).strict();
 export const SetRoleInputSchema = z.object({ role: InviteRoleSchema }).strict();

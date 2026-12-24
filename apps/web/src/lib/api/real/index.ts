@@ -112,9 +112,25 @@ const auth: MockApi["auth"] = {
     await http.call("auth.sendLink", { body: { email, redirectTo: "/reset-password" } });
     return { sentTo: email };
   },
-  google: async () => {
-    throw new ApiError("Google sign-in isn't switched on yet. Use your email and a password.", "invalid");
+  /** (G1) Continue with Google: the API answers Google's sign-in page and the browser goes there (this never resolves:
+   *  the page is left). Google sends the person back to /auth/google, which calls `googleDone`. */
+  google: async (mode, input = {}) => {
+    resetSession();
+    const r = await http.call<{ url: string }>("auth.google", { body: { mode, ...(input.invite ? { invite: input.invite } : {}), ...(input.plan ? { plan: input.plan } : {}), ...(input.next ? { next: input.next } : {}), ...regionHint() } });
+    window.location.assign(r.url);
+    return new Promise<never>(() => {});
   },
+  /** (G1) Back from Google (signed in by then): open the invited workspace if there was one, then go where sign-up or
+   *  log-in would. */
+  googleDone: async (input = {}) => {
+    resetSession();
+    if (input.workspace) activeWorkspace.set(input.workspace);
+    const s = await loadSession(true);
+    return { name: s.user.name, next: s.workspace.billing === "checkout" ? ("/start" as const) : s.workspace.status === "setup" ? ("/onboarding" as const) : ("/app" as const) };
+  },
+  options: () => http.call<{ google: boolean }>("auth.options"),
+  logins: () => http.call<{ email: string; password: boolean; google: boolean; googleOn: boolean }>("auth.logins"),
+  unlinkGoogle: () => http.call<{ email: string; password: boolean; google: boolean; googleOn: boolean }>("auth.unlinkGoogle", { body: {} }),
   logOut: async () => {
     try {
       await http.call("auth.logOut", { body: {} });

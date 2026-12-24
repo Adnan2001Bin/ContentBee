@@ -86,7 +86,7 @@ Your company is in Bangladesh. Stripe does not accept Bangladesh-registered busi
 - [ ] An **email-sending service** for app emails (candidates: Resend, Postmark, Amazon SES; B11 picks, check it can verify your domain with SPF/DKIM/DMARC)
 - [ ] An **error-tracking** account (Sentry or a self-hosted alternative) and an **uptime monitor**
 - [ ] A **password manager** vault entry for each secret (the app will generate the token-encryption keys in B8; they must be backed up here, losing them means every customer must reconnect)
-- [ ] A Google OAuth client for "Continue with Google" (later, B3)
+- [x] A Google OAuth client for "Continue with Google" (G1, done 2026-12-24: Google Cloud project "contentbee", web client "ContentBee web", consent screen External in Testing; keys in `.env`). **Before launch:** add the production origin (`https://<domain>`) as an Authorized JavaScript origin and `https://<domain>/v1/auth/callback/google` as an Authorized redirect URI, fill in Branding (logo, privacy and terms links, authorized domain) and publish the app ("In production") so any Google account can sign in, not only test users.
 
 ## 11. AI providers (Phase 4; A0 plan, see `ai/README.md`)
 Keys go **only in `.env`**, never in chat, screenshots or git. Set a spending limit on every provider account before putting its key in `.env`.

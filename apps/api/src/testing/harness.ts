@@ -38,7 +38,7 @@ export const TG_BOT = "ContentBeeTestBot";
  *  written before I1 keep its rules; I1's tests pass false (like IMAGE_ENGINE_ENABLED's default in production): no
  *  image engine in the AI runtime, its routes gone, photos as uploaded, the engine's links byte for byte. */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; billing?: boolean | { requireCard?: boolean; devTools?: boolean }; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream" | "google">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; billing?: boolean | { requireCard?: boolean; devTools?: boolean }; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));

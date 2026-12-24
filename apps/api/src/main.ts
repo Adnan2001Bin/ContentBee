@@ -67,6 +67,7 @@ async function main() {
     // (X1) the browser route's gateway hears the worker's "a job is waiting" on its own Redis connection
     browser: { sub: new Redis(config.redisUrl, { lazyConnect: false }) } } });
   app.log.info({ defaultRoute: config.browser.defaultRoute, browserRoute: config.browser.enabled ? "on" : "switched off", minExtension: config.browser.minExtensionVersion }, "publishing routes");
+  app.log.info({ google: config.google ? "on" : "off" }, config.google ? "Google sign-in is on" : "Google sign-in is off (no GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)");
   if (config.pinnedClock) app.log.warn({ pinned: config.pinnedClock }, "the clock is pinned (never use this in production)");
 
   // Stop taking requests, finish the ones in flight, then close connections.

@@ -48,6 +48,12 @@ const EnvSchema = z.object({
    *  testing through a tunnel, where the storage address isn't reachable from the internet. */
   PUBLIC_MEDIA_STREAM: bool.default(false),
 
+  /** (G1) Google sign-in: an OAuth web client from Google Cloud Console → Google Auth Platform (not Firebase). Both or
+   *  neither: without them "Continue with Google" is hidden and the Google routes answer not_found. The secret is never
+   *  logged. */
+  GOOGLE_CLIENT_ID: z.string().regex(/^[\w.-]{10,200}\.apps\.googleusercontent\.com$/, "must be the Client ID ending in .apps.googleusercontent.com").optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(16, "must be the Client secret").max(200).optional(),
+
   /** (B9) The Telegram bot (from @BotFather). All three or none: without them Telegram is off (the page shows the
    *  simulator in the demo, and linking says the bot isn't set up). The token and secret are never logged. */
   TELEGRAM_BOT_TOKEN: z.string().regex(/^\d{5,15}:[\w-]{30,}$/, "must be the token @BotFather gave").optional(),
@@ -191,6 +197,8 @@ export type Config = {
   meta: { appId: string; appSecret: string; graphVersion: string; loginConfigId?: string } | null;
   /** Public media links stream the file through the API (local tunnel testing) instead of redirecting to storage. */
   publicMediaStream: boolean;
+  /** (G1) Google sign-in's OAuth client, or null (Google sign-in is off). */
+  google: { clientId: string; clientSecret: string } | null;
   /** (B9) The Telegram bot, or null (Telegram is off). */
   telegram: { token: string; username: string; webhookSecret: string } | null;
   /** (A1) The AI provider and its limits. `provider: "off"` = the rule-based stand-ins only. */
@@ -314,6 +322,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (!!e.META_APP_ID !== !!e.META_APP_SECRET) {
     throw new ConfigError(["META_APP_ID and META_APP_SECRET: set both or neither"]);
   }
+  if (!!e.GOOGLE_CLIENT_ID !== !!e.GOOGLE_CLIENT_SECRET) {
+    throw new ConfigError(["GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET: set both or neither"]);
+  }
   const tg = [e.TELEGRAM_BOT_TOKEN, e.TELEGRAM_BOT_USERNAME, e.TELEGRAM_WEBHOOK_SECRET];
   if (tg.some(Boolean) && !tg.every(Boolean)) {
     throw new ConfigError(["TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME and TELEGRAM_WEBHOOK_SECRET: set all three or none"]);
@@ -384,6 +395,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     pinnedClock: e.APP_CLOCK,
     meta: e.META_APP_ID && e.META_APP_SECRET ? { appId: e.META_APP_ID, appSecret: e.META_APP_SECRET, graphVersion: e.META_GRAPH_VERSION, ...(e.META_LOGIN_CONFIG_ID ? { loginConfigId: e.META_LOGIN_CONFIG_ID } : {}) } : null,
     publicMediaStream: e.PUBLIC_MEDIA_STREAM,
+    google: e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET } : null,
     videoMaker,
     imageEngine,
     billing: {

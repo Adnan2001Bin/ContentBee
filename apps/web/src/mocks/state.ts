@@ -53,6 +53,8 @@ export type MockDb = {
   seq: number;
   /** The member the demo is signed in as (scenario panel). Missing = the first member (the owner). */
   meId?: string;
+  /** (G1) The demo person logged in with Google too (Settings → Your login shows it). */
+  googleLogin?: boolean;
   /** Data of the other client workspaces, by workspace id (agency switcher). */
   shelf?: Record<string, WorkspaceData>;
   /** Where each alert goes: event key → channel → on. */
