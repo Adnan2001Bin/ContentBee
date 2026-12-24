@@ -22,7 +22,7 @@ Related: [data-model.md](data-model.md) · [api.md](api.md) · [jobs.md](jobs.md
 | Logging | Pino (Fastify's built-in logger), JSON, secrets and tokens redacted | recommended | |
 | Hosting | **One VPS, Docker Compose** (Caddy, web, api, worker, Postgres, Redis) | **chosen** | Cheapest start; you run updates, backups and uptime. Web (Next.js) is self-hosted too, not Vercel. See §6. |
 | Email sending | An `EmailSender` interface; first provider chosen in B11 (candidates: Resend, Postmark, Amazon SES) | open | Owner track needs an account. Check at install. |
-| Payments | A `BillingProvider` interface; **provider chosen after you apply to Paddle and Polar** | **open** | See §7. |
+| Payments | A `BillingProvider` interface; **Paddle** (owner 2026-12-24) | decided | See §7. |
 | AI (Phase 4) | Provider interfaces; stand-ins in `lib/studio.ts` until then | unchanged | |
 | Error tracking / uptime | Sentry (or GlitchTip) and an external uptime monitor | check at install (B12) | |
 
