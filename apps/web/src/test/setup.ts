@@ -16,3 +16,8 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+// jsdom has no ResizeObserver; Radix tooltips (the write guard's reason) measure with it.
+if (!("ResizeObserver" in globalThis)) {
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+}
