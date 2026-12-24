@@ -7,12 +7,15 @@
      pass the offer rule. The planner uses `ideaNeedsOffer` so it never plans an offer or giveaway nobody set;
    - sizes: letter sizes only from the product's sizes (a range "S–XL" allows the sizes in between);
    - colours: a colour word the product's colour, name, tags or description don't back (a tip: a word list can't
-     tell "a blue sky" from "the blue dress", so it warns and the AI reviewer looks at the claim).
+     tell "a blue sky" from "the blue dress", so it warns and the AI reviewer looks at the claim);
+   - (BT1) a software business (rules/business-kind.ts): shop-only words ("in stock", "delivery", "visit our shop") its
+     own facts don't use, and a free trial it doesn't have. Its trial is a fact, not an offer somebody must set.
    Words come from the language registry (markets/language-facts.ts); nothing here names a language. Pure, shared by the
    editor, the mock, the API and the AI layer. */
 import { allLanguageFacts, COLOR_KEYS, type ColorKey, type OrderChannel } from "../markets/language-facts";
 import { languages } from "../markets/languages";
-import type { Giveaway } from "../types";
+import type { Giveaway, LinkKind, Workspace } from "../types";
+import { isSoftware } from "./business-kind";
 import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "./injection";
 
 /* ---------- digits ---------- */
@@ -55,11 +58,11 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ENDING = "(?:s|es|e|en|er|em|a|as|o|os|n|ne|nes)?";
 const wordRes = new Map<string, RegExp>();
 /** A word or phrase as a whole word (letters and marks around it don't count, so "sale" doesn't hit "wholesale"; after a
- *  hyphen it is part of a compound such as "cruelty-free", which is not an offer). */
+ *  hyphen it is part of a compound such as "cruelty-free", which is not an offer). (BT1) "{n}" is any number. */
 function wordRe(w: string): RegExp {
   let re = wordRes.get(w);
   if (!re) {
-    const body = w.trim().split(/\s+/).map(esc).join("\\s+");
+    const body = w.trim().split(/\s+/).map(esc).join("\\s+").replaceAll("\\{n\\}", "\\p{Nd}{1,3}");
     re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}-])${body}${ENDING}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
     wordRes.set(w, re);
   }
@@ -115,21 +118,131 @@ export type FactContext = {
   product: { sizes: string; colors: string } | null;
   /** The giveaway the owner set on the post (only a complete one counts). */
   giveaway?: Giveaway | null;
+  /** (BT1) Set for a software business: what its own words back. */
+  software?: SoftwareFacts | null;
 };
 
-/** The context for a post from its product and campaign (any of them may be missing). */
+/** (BT1) The business a post is for: its type (what it sells), its own words and its website (the link of a post whose
+ *  plan has none, `postLink`). */
+export type BusinessWords = { category: string; name?: string; about?: string; ctas?: readonly string[]; website?: string };
+/** The workspace as `BusinessWords`. */
+export const businessWords = (w: Pick<Workspace, "category" | "name" | "about" | "website"> & { brand: Pick<Workspace["brand"], "ctas"> }): BusinessWords => ({ category: w.category, name: w.name, about: w.about, ctas: w.brand.ctas, website: w.website });
+type ProductWords = { name?: string; category?: string; description?: string; tags?: readonly string[]; names?: Partial<Record<string, string>>; price?: number | null; priceKnown?: boolean; linkKind?: LinkKind | null };
+
+/** (BT1) What a software business's own words back in its posts. `own`: its name, about text, plans and features (and
+ *  the campaign): they allow a shop word its software is about ("delivery" for a delivery app). `trial`: a plan's link
+ *  opens a free trial, or its own words say it has one; `said`: where a trial's length may come from (its own words and
+ *  its calls to action). `free`: a plan costs nothing, or its own words say something is free. */
+export type SoftwareFacts = { own: string; said: string; trial: boolean; free: boolean };
+
+/** What a business that sells software may say, or null for one that sells goods. */
+export function softwareFacts(business: BusinessWords | null | undefined, products: readonly ProductWords[] = [], campaign?: { name?: string; goal?: string } | null): SoftwareFacts | null {
+  if (!business || !isSoftware(business.category)) return null;
+  const own = [business.name, business.about, ...products.flatMap((p) => [p.name, ...Object.values(p.names ?? {}), p.category, p.description, ...(p.tags ?? [])]), campaign?.name, campaign?.goal].filter(Boolean).join(" · ");
+  const said = asciiDigits([own, ...(business.ctas ?? [])].join(" · "));
+  return {
+    own,
+    said,
+    trial: products.some((p) => p.linkKind === "trial") || saysTrial(said),
+    free: products.some((p) => p.price === 0 && p.priceKnown !== false) || !!wordHit(without(withoutTrial(said), softwareWords("fine")), softwareWords("free")),
+  };
+}
+
+/** The context for a post from its product and campaign (any of them may be missing), and (BT1) the business it is for:
+ *  for one that sells software the sizes and colours don't count and its free trial is a fact. */
 export function factContext(
-  product: { sizes?: string; color?: string; colorName?: string; name?: string; tags?: string[]; description?: string; names?: Partial<Record<string, string>> } | null,
+  product: ({ sizes?: string; color?: string; colorName?: string; name?: string; tags?: string[]; description?: string; names?: Partial<Record<string, string>> } & ProductWords) | null,
   campaign: { name?: string; goal?: string } | null,
   step?: string | null,
   giveaway?: Giveaway | null,
+  business?: BusinessWords | null,
 ): FactContext {
+  const software = softwareFacts(business, product ? [product] : [], campaign);
+  // Its trial, "free" and "sales team" back no other offer ("20% off" stays unbacked).
+  if (software) return { offers: plainSoftwareText([campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "), { trial: true, free: true }), product: null, giveaway: giveawaySet(giveaway) ? giveaway : null, software };
   const colorText = product ? [product.colorName, product.color && !product.color.startsWith("#") ? product.color : "", product.name, ...Object.values(product.names ?? {}), ...(product.tags ?? []), product.description].filter(Boolean).join(" · ") : "";
   return {
     offers: [campaign?.name, campaign?.goal, step, product?.description, ...(product?.tags ?? [])].filter(Boolean).join(" · "),
     product: product ? { sizes: product.sizes ?? "", colors: colorText } : null,
     giveaway: giveawaySet(giveaway) ? giveaway : null,
   };
+}
+
+/* ---------- (BT1) software: free trials and shop-only words ---------- */
+
+const wordResAll = new Map<string, RegExp>();
+/** The text without every place a listed word or phrase stands. */
+function without(text: string, words: readonly string[]): string {
+  let t = text;
+  for (const w of words) {
+    let re = wordResAll.get(w);
+    if (!re) wordResAll.set(w, (re = new RegExp(wordRe(w).source, "giu")));
+    t = t.replace(re, " ");
+  }
+  return t;
+}
+/** A web address: with "https://", with a path ("plainboard.app/free-trial"), or alone on its line. */
+const ADDRESS = /(?:https?:\/\/|www\.)\S+|(?<![\p{L}\p{N}@._-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}\/\S*|^[^\S\n]*(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}[^\S\n]*$/gimu;
+/** (BT1) The text without its web addresses: what a plan's own link spells ("…/shop", "…/free") is not what the post
+ *  says, and it has no language. */
+export const withoutAddresses = (text: string): string => text.replace(ADDRESS, " ");
+
+type SoftwareWordKind = "trial" | "free" | "shop" | "visit" | "fine";
+const softwareLists = new Map<SoftwareWordKind, string[]>();
+/** Every language's words of a kind, the longest first ("back in stock" before "in stock"). */
+function softwareWords(k: SoftwareWordKind): string[] {
+  let list = softwareLists.get(k);
+  if (!list) {
+    list = [...new Set(allLanguageFacts().flatMap((f) => f.software?.[k] ?? []))].sort((a, b) => b.length - a.length);
+    softwareLists.set(k, list);
+  }
+  return list;
+}
+
+/** Whether a text says there is a trial ("free trial", "14 days free"), in any registry language. */
+export const saysTrial = (text: string): boolean => !!wordHit(asciiDigits(text), softwareWords("trial"));
+
+/** The text without its trial phrases. */
+export const withoutTrial = (text: string): string => without(asciiDigits(text), softwareWords("trial"));
+
+/** A trial the business never set: trial words when it has none, or a length its own words don't give ("30-day free
+ *  trial" when they say 14). Null when everything the text says about a trial is a fact. */
+export function trialProblemIn(text: string, sw: SoftwareFacts): string | null {
+  const t = asciiDigits(text);
+  for (const w of softwareWords("trial")) {
+    const hit = wordHit(t, [w]);
+    if (!hit) continue;
+    if (!sw.trial) return hit;
+    const n = w.includes("{n}") ? hit.match(/\d+/)?.[0] : null;
+    if (n && !new RegExp(`(?<!\\d)${n}(?!\\d)`).test(sw.said)) return hit;
+  }
+  return null;
+}
+
+/** What a software business's text says once its own facts are out of it: the trial it has, "free" when something is
+ *  free, and phrases that only look like an offer ("free up your week", "your sales team"). */
+const plainSoftwareText = (text: string, sw: Pick<SoftwareFacts, "trial" | "free">) => {
+  const t = without(sw.trial ? withoutTrial(text) : asciiDigits(text), softwareWords("fine"));
+  return sw.free ? without(t, softwareWords("free")) : t;
+};
+
+/** A word only a shop uses (stock, delivery, pickup, orders, "visit our shop") that the business's own words don't back,
+ *  or null (registry `software`, every language). A word its own facts use is fine (a delivery app may say "delivery");
+ *  an invitation to a shop is fine only when they hold the same phrase. */
+export function shopWordIn(text: string, own = ""): string | null {
+  const t = without(text, softwareWords("fine"));
+  for (const w of softwareWords("shop")) {
+    const hit = wordHit(t, [w]);
+    if (!hit) continue;
+    // the word the phrase is about ("free delivery" → "delivery"): the longest one
+    const key = hit.split(/[\s-]+/u).reduce((a, b) => ([...b].length > [...a].length ? b : a), "");
+    if (!(own && [...key].length >= 4 && backs(own, key))) return hit;
+  }
+  for (const w of softwareWords("visit")) {
+    const hit = wordHit(t, [w]);
+    if (hit && !(own && wordHit(own, [hit]))) return hit;
+  }
+  return null;
 }
 
 /* ---------- giveaways and offer ideas ---------- */
@@ -161,21 +274,31 @@ export function isOfferText(text: string): boolean {
   return PERCENT.test(t) || allLanguageFacts().some((f) => !!wordHit(t, f.offers));
 }
 
+/** (BT1) `isOfferText` for what the business sells: a software business's own free trial isn't an offer; one it doesn't
+ *  have is. Without its facts (a shop) nothing changes. */
+export const announcesOffer = (text: string, sw?: SoftwareFacts | null): boolean => (sw ? !!trialProblemIn(text, sw) || isOfferText(plainSoftwareText(text, sw)) : isOfferText(text));
+
+/** What backs an idea: `software` (BT1) when the business sells software. */
+export type IdeaContext = Pick<FactContext, "offers" | "giveaway" | "software">;
+
 /** What an idea needs that the owner must set first: a giveaway (its details) or an offer (a campaign or product that
  *  sets one). Null when it needs neither or the context backs it. Used by every planner path (rule-based and AI). */
-export function ideaNeedsOffer(title: string, ctx: Pick<FactContext, "offers" | "giveaway"> = { offers: "" }): "giveaway" | "offer" | null {
+export function ideaNeedsOffer(title: string, ctx: IdeaContext = { offers: "" }): "giveaway" | "offer" | null {
   if (isGiveawayText(title)) return giveawaySet(ctx.giveaway) ? null : "giveaway";
-  if (isOfferText(title)) return giveawaySet(ctx.giveaway) || offerBacked(ctx) ? null : "offer";
+  if (ctx.software && trialProblemIn(title, ctx.software)) return "offer";
+  if (announcesOffer(title, ctx.software)) return giveawaySet(ctx.giveaway) || offerBacked(ctx) ? null : "offer";
   return null;
 }
 
-/** The planner may make this idea (it doesn't announce an offer or a giveaway nobody set). */
-export const plannable = (title: string, ctx?: Pick<FactContext, "offers" | "giveaway">) => !ideaNeedsOffer(title, ctx);
+/** The planner may make this idea (it doesn't announce an offer or a giveaway nobody set; (BT1) for a software business
+ *  it holds no shop-only word either). */
+export const plannable = (title: string, ctx?: IdeaContext) => !ideaNeedsOffer(title, ctx) && !(ctx?.software && shopWordIn(title, ctx.software.own));
 
 /** Why an idea can't be added to the plan, in plain words, or null. */
-export function ideaOfferProblem(title: string, ctx?: Pick<FactContext, "offers" | "giveaway">): string | null {
+export function ideaOfferProblem(title: string, ctx?: IdeaContext): string | null {
   const need = ideaNeedsOffer(title, ctx);
   if (need === "giveaway") return "This idea is a giveaway. Set it up as a Giveaway campaign with the prize and how to enter first.";
+  if (need === "offer" && ctx?.software) return trialProblemIn(title, ctx.software) ? "This idea is about a free trial you haven't set. Say on your plan that its link opens a free trial first." : "This idea is an offer. Set the offer in a campaign or on the plan first.";
   if (need === "offer") return "This idea is an offer. Set the offer in a campaign or on the product first.";
   return null;
 }
@@ -257,18 +380,26 @@ export function foreignColorWord(text: string, productWords: string): string | n
   return null;
 }
 
-export type FactProblem = { kind: "offer" | "size" | "color"; text: string; giveaway?: boolean };
+/** `shop` (BT1): a shop-only word in a software business's post; `trial`: the unbacked offer is a free trial. */
+export type FactProblem = { kind: "offer" | "size" | "color" | "shop"; text: string; giveaway?: boolean; trial?: boolean };
 
 /** What one caption (in `lang`) says that the context doesn't back. */
-export function factProblems(text: string, lang: string, ctx: FactContext): FactProblem[] {
+export function factProblems(caption: string, lang: string, ctx: FactContext): FactProblem[] {
   const out: FactProblem[] = [];
+  // (BT1) code puts the plan's link under a software business's caption: it isn't read as words
+  const text = ctx.software ? withoutAddresses(caption) : caption;
   const f = languages.facts(lang);
   const give = ctx.giveaway && giveawaySet(ctx.giveaway) ? ctx.giveaway : null;
   // A giveaway word: only a giveaway the owner set backs it.
   const gHit = !give && f ? wordHit(text, f.giveaways) : null;
   if (gHit) out.push({ kind: "offer", text: gHit, giveaway: true });
-  if (!gHit && !offerBacked(ctx)) {
+  // (BT1) A trial nobody set, whatever other offer the campaign has.
+  const sw = ctx.software ?? null;
+  const trial = !gHit && sw ? trialProblemIn(asciiDigits(text, [lang]), sw) : null;
+  if (trial) out.push({ kind: "offer", text: trial, trial: true });
+  if (!gHit && !trial && !offerBacked(ctx)) {
     let t = asciiDigits(text, [lang]);
+    if (sw) t = plainSoftwareText(t, sw);
     for (const n of f?.notOffers ?? []) t = t.replace(new RegExp(wordRe(n).source, "giu"), " ");
     // With a giveaway set, its own words and details are facts: "free", "win", the prize, how to enter.
     if (give) {
@@ -279,6 +410,8 @@ export function factProblems(text: string, lang: string, ctx: FactContext): Fact
     const hit = pct?.[0] ?? (f ? wordHit(t, f.offers) : null);
     if (hit) out.push({ kind: "offer", text: hit });
   }
+  const shop = sw ? shopWordIn(text, sw.own) : null;
+  if (shop) out.push({ kind: "shop", text: shop });
   if (ctx.product) {
     const allowed = allowedSizes(ctx.product.sizes);
     const bad = sizesIn(text).find((z) => !allowed.has(z));
@@ -300,8 +433,8 @@ export function factProblems(text: string, lang: string, ctx: FactContext): Fact
 
 const SENTENCE_END = /(?<=\p{Sentence_Terminal})\s+/u;
 
-/** Removes the sentences that state an unbacked offer (or size), keeping the paragraphs. */
-export function removeFactSentences(text: string, lang: string, ctx: FactContext, kind: "offer" | "size"): string {
+/** Removes the sentences that state an unbacked offer (or size, or (BT1) use a shop-only word), keeping the paragraphs. */
+export function removeFactSentences(text: string, lang: string, ctx: FactContext, kind: "offer" | "size" | "shop"): string {
   return text
     .split(/\n\s*\n/)
     .map((p) =>
@@ -315,7 +448,11 @@ export function removeFactSentences(text: string, lang: string, ctx: FactContext
     .join("\n\n");
 }
 
-export type FactCheck = { label: string; status: "pass" | "warn" | "fail"; note?: string; fix?: "offer" | "size"; fixLabel?: string };
+export type FactCheck = { label: string; status: "pass" | "warn" | "fail"; note?: string; fix?: "offer" | "size" | "shop"; fixLabel?: string };
+
+/** (BT1) The gate's line for shop-only words in a software business's post, and its note. */
+export const SHOP_WORDS_LABEL = "No shop words";
+export const shopWordNote = (hit: string) => `“${hit}” is a shop's word, and you sell software. Remove it, or use the word in the plan's description if that is what your software does.`;
 
 /** The gate's fact checks for one platform version (captions per language). Offers and sizes fail (with a one-tap fix
  *  that removes the sentence); a colour the product doesn't back is a warning. */
@@ -328,12 +465,18 @@ export function factChecks(captions: Record<string, string>, ctx: FactContext): 
       ? {
           label: "Only offers you set",
           status: "fail",
-          note: offer.giveaway ? `“${offer.text}”: this post has no giveaway set. Add the giveaway details (prize, how to enter, last day), or remove it.` : `“${offer.text}” isn't an offer in your product or campaign. Remove it, or add the offer to the campaign first.`,
+          note: offer.giveaway ? `“${offer.text}”: this post has no giveaway set. Add the giveaway details (prize, how to enter, last day), or remove it.`
+            : offer.trial ? (ctx.software?.trial ? `“${offer.text}”: your plan doesn't give that trial length. Remove it, or say how long the trial is in the plan's description.` : `“${offer.text}”: this plan has no free trial set. Remove it, or set the plan's link to open a free trial.`)
+              : `“${offer.text}” isn't an offer in your ${ctx.software ? "plan" : "product"} or campaign. Remove it, or add the offer to the campaign first.`,
           fix: "offer",
           fixLabel: "Remove it",
         }
       : { label: "Only offers you set", status: "pass" },
   );
+  if (ctx.software) {
+    const shop = found.find((p) => p.kind === "shop");
+    out.push(shop ? { label: SHOP_WORDS_LABEL, status: "fail", note: shopWordNote(shop.text), fix: "shop", fixLabel: "Remove it" } : { label: SHOP_WORDS_LABEL, status: "pass" });
+  }
   if (ctx.product) {
     const size = found.find((p) => p.kind === "size");
     out.push(

@@ -22,7 +22,8 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { promotable } from "@contentbee/shared/rules/brand-kit";
 import { proposeSlots, type BusySlot, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { gridsWithStart, startingTimeNote } from "@contentbee/shared/markets/best-times";
-import { explicitOffer, giveawaySet } from "@contentbee/shared/rules/facts";
+import { announcesOffer, explicitOffer, giveawaySet, softwareFacts, withoutTrial, type BusinessWords, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { productKindOf } from "@contentbee/shared/rules/business-kind";
 import { formatCaptionDate, formatTime, instantToWallTime, wallTimeToInstant, dayKey } from "@contentbee/shared/rules/format";
 import { campaignGiveaway, combinedGrid, fillSlotIdeas, ideaFields, inStock, planWeek, type CampaignInput, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { addDays, weekDates } from "@contentbee/shared/rules/region";
@@ -34,10 +35,11 @@ import { avoidHours, LESSONS_IN_PROMPT, pickExperiment, weekNumber } from "@cont
 import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import type { Format } from "@contentbee/shared/platforms/types";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
-import type { Giveaway, ResearchLabel, Role, SequenceStep, WallTime } from "@contentbee/shared/types";
+import type { BillingPeriod, Giveaway, LinkKind, ResearchLabel, Role, SequenceStep, WallTime } from "@contentbee/shared/types";
 import { fallbackOfPlan, planCampaignAi, planWeekAi, type CampaignFacts, type StrategyFacts, type WeekFacts } from "./agents/strategy";
 import { uiLanguage } from "./agents/text";
 import { loadBrain, renderBrain } from "./brain";
+import { softwareBusiness, toTextProduct } from "./post-facts";
 import type { AiNotifier } from "./meter";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
@@ -64,6 +66,8 @@ type Loaded = {
   captionLanguages: string[];
   /** Every product (the campaign's own may be picked by the owner even when out of season). */
   products: Awaited<ReturnType<typeof productsRepo.list>>;
+  /** (BT1) A business that sells software: its type and own words (null: it sells goods). */
+  business: BusinessWords | null;
   grid: number[][] | undefined;
   /** The posting pause: until this wall time, or for good. */
   pausedUntil: WallTime | null;
@@ -75,6 +79,9 @@ type Loaded = {
 
 /** A product's own words: the only source of its colour in a plan (A5 re-test). */
 export const productWords = (p: { name: string; colorName?: string | null; tags?: string[] | null; description?: string | null }) => [p.name, p.colorName ?? "", ...(p.tags ?? []), p.description ?? ""].filter(Boolean).join(" · ");
+
+/** (BT1) What a software business's own words back in a plan: every plan and feature, and the campaign when it is one's. */
+const softwareIn = (l: Pick<Loaded, "business" | "products">, campaign?: { name: string; goal: string }): SoftwareFacts | null => softwareFacts(l.business, l.products.map(toTextProduct), campaign);
 
 export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   const w = await workspacesRepo.getCurrent(s);
@@ -88,6 +95,10 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   const brain = await loadBrain(s);
   const seasons = markets.seasonsFor(region.country);
   const products = await productsRepo.list(s);
+  // (BT1) what the business sells: a software business's holidays, topics and offers have their own rules
+  const business = softwareBusiness(brain.data);
+  const software = softwareIn({ business, products });
+  const kind = productKindOf(w.category);
   // Products that may be promoted (stock not 0, promote not off); (A5 fix) out-of-season ones only when nothing else is.
   const promo = products.filter((p) => promotable({ stock: p.stock, promote: p.promote }));
   const inSeason = promo.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasons));
@@ -122,16 +133,17 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
     lessonRows.map((l) => ({ undone: l.undone, effect: (l.effect ?? null) as { kind: "avoid_hour"; hour: number } | null })),
     insightRows.map((i) => ({ undone: i.undone, key: (i.source as { key?: string } | null)?.key })),
   );
-  const holidays = holidaysBetween(region, today, addDays(today, 30)).map((h) => ({ id: h.id, name: h.name, date: h.date }));
+  const holidays = holidaysBetween(region, today, addDays(today, 30), kind).map((h) => ({ id: h.id, name: h.name, date: h.date }));
   const near = new Set(holidays.map((h) => h.id));
-  const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))];
+  const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366), kind).filter((h) => !near.has(h.id)).map((h) => h.name))];
   // Campaigns running now or starting soon, not paused; only explicit offers count (A5 fix).
   const live = liveCampaigns(
     (await campaignsRepo.list(s)).map((c) => ({ id: c.id, name: c.name, goal: c.goal, status: c.status, start: c.startDate, end: c.endDate, paused: c.paused })),
     today,
     addDays(today, CAMPAIGN_LOOKAHEAD_DAYS),
   );
-  const offers = campaignOffers(live);
+  // (BT1) a software business's own free trial is a fact, not an offer
+  const offers = campaignOffers(live).filter((o) => !software || announcesOffer(o.text, software));
   const fmtDate = (date: string) => formatCaptionDate(date, ui, cc, { weekday: "long", day: "numeric", month: "long" });
   const weekdays = Array.from({ length: 7 }, (_, d) => formatCaptionDate(`2026-01-${pad(5 + d)}`, ui, cc, { weekday: "long" }));
   const mix = ((fresh?.mix as { pillar: string; percent: number }[] | undefined) ?? []).filter((m) => m && typeof m.pillar === "string");
@@ -164,12 +176,14 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
       campaigns: live.map((c) => ({ id: c.id, name: c.name, start: c.start, end: c.end, offer: offers.find((o) => o.campaignId === c.id)?.text ?? null })),
       offers,
       timeNote,
+      ...(software ? { businessType: w.category, software } : {}),
     },
     brain: brain.text,
     region,
     tz,
     captionLanguages: w.captionLanguages?.length ? w.captionLanguages : [brain.data.defaultLanguage],
     products,
+    business,
     grid: combinedGrid(grids as Partial<Record<PlatformId, number[][]>>),
     pausedUntil,
     pausedForever: !!w.pausedForever,
@@ -179,13 +193,29 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
 }
 
 /** Idea posts from planner specs (the one way planned posts are made: the API's planning and research use it too). */
-/** (I1) The owner's ready photos per product and own videos not on a post yet (the plan prefers what they have). */
-async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Record<string, number>; ownVideos: number }> {
+/** (I1) The owner's ready photos per product and own videos not on a post yet (the plan prefers what they have). (BT1)
+ *  `videos`: a plan's or feature's own short videos (they only fit posts about it, so `ownVideos` leaves them out). */
+async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Record<string, number>; ownVideos: number; videos?: Record<string, number> }> {
   const photos = await mediaRepo.productPhotos(s, productIds);
   const videos = await mediaRepo.listReady(s, { kind: "video", limit: 20 });
   const unused = await mediaRepo.unused(s, videos.map((v) => v.id));
-  return { photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind !== "video" && x.status === "ready").length])), ownVideos: unused.length };
+  const own = new Map([...photos].map(([id, m]) => [id, m.filter((x) => x.kind === "video" && x.status === "ready").map((x) => x.id)]));
+  const ofProducts = [...own.values()].flat();
+  const free = new Set(ofProducts.length ? await mediaRepo.unused(s, ofProducts) : []);
+  const clips = Object.fromEntries([...own].map(([id, v]) => [id, v.filter((x) => free.has(x)).length] as const).filter(([, n]) => n > 0));
+  return {
+    photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind !== "video" && x.status === "ready").length])),
+    ownVideos: unused.filter((id) => !ofProducts.includes(id)).length,
+    ...(Object.keys(clips).length ? { videos: clips } : {}),
+  };
 }
+
+/** Whether an own video can go out as this format on every one of these platforms (their manifests' limits). */
+const videoFits = (v: mediaRepo.MediaRow, format: "reel" | "video", platforms: readonly PlatformId[]) =>
+  platforms.every((p) => {
+    const m = registry.manifest(p);
+    return !m.formats.includes(format) || !ownVideoChecks(m, format, { seconds: v.durationMs != null ? v.durationMs / 1000 : null, width: v.width, height: v.height, bytes: Number(v.bytes ?? 0), mime: v.mime }).some((c) => c.status === "fail");
+  });
 
 /** (B11a) Each new post counts against the plan's posts (plan credits first, then top-ups): only as many as are left
  *  are made (all of them while the workspace is unbilled); `usageNotice` sends the 80% / 100% notice afterwards. */
@@ -224,12 +254,22 @@ export async function usageNotice(d: { db: Db; now: () => Date; notifier?: AiNot
  *  first that fits every platform; a carousel up to the platforms' maximum), exactly as uploaded. Without one the post
  *  asks the owner (shared/rules/own-photo.ts mediaNeedOf); nothing is ever generated. The one way a new post about a
  *  product gets its photos: planning, campaigns, research ideas and (I1 fix round 1) the studio's "Start from a
- *  product". `cache` keeps one product's photos across a batch. Returns the attached media ids. */
+ *  product". (BT1) A Reel or video post about a plan or feature with an own short video gets that video (one no other
+ *  post uses, that fits every platform). `cache` keeps one product's media across a batch. Returns the attached media
+ *  ids. */
 export async function attachOwnPhotos(s: ScopedTx, post: { id: string; productId: string | null; format: Format; platforms: readonly string[] }, cache: Map<string, mediaRepo.MediaRow[]> = new Map()): Promise<string[]> {
-  if (imageEngineOn() || !post.productId || !["image", "carousel", "story"].includes(post.format)) return [];
+  if (imageEngineOn() || !post.productId || !["image", "carousel", "story", "reel", "video"].includes(post.format)) return [];
   const pid = post.productId;
-  if (!cache.has(pid)) cache.set(pid, ((await mediaRepo.productPhotos(s, [pid])).get(pid) ?? []).filter((m) => m.status === "ready" && m.kind !== "video" && !m.parentId && m.width && m.height));
-  const picks = pickPhotos((cache.get(pid) ?? []).map((m) => ({ id: m.id, width: m.width!, height: m.height!, bytes: m.bytes, mime: m.mime })), post.format, post.platforms.filter((p) => registry.has(p)).map((p) => registry.manifest(p as PlatformId)));
+  if (!cache.has(pid)) cache.set(pid, ((await mediaRepo.productPhotos(s, [pid])).get(pid) ?? []).filter((m) => m.status === "ready" && !m.parentId && m.width && m.height));
+  const own = cache.get(pid) ?? [];
+  if (post.format === "reel" || post.format === "video") {
+    const format = post.format;
+    const fits = own.filter((m) => m.kind === "video" && videoFits(m, format, post.platforms.filter((p): p is PlatformId => registry.has(p))));
+    const [clip] = fits.length ? await mediaRepo.unused(s, fits.map((m) => m.id)) : [];
+    if (clip) await postsRepo.setMedia(s, post.id, [clip]);
+    return clip ? [clip] : [];
+  }
+  const picks = pickPhotos(own.filter((m) => m.kind !== "video").map((m) => ({ id: m.id, width: m.width!, height: m.height!, bytes: m.bytes, mime: m.mime })), post.format, post.platforms.filter((p) => registry.has(p)).map((p) => registry.manifest(p as PlatformId)));
   if (picks.length) await postsRepo.setMedia(s, post.id, picks.map((p) => p.id));
   return picks.map((p) => p.id);
 }
@@ -264,6 +304,12 @@ export async function weekHasPlan(s: ScopedTx, dates: string[], postIds: Set<str
   return runs.some((r) => r.status !== "done" || ((r.output as { postIds?: string[] } | null)?.postIds ?? []).some((id) => postIds.has(id)));
 }
 
+/** (BT1) A plan's or feature's own words, for the rule planner's check of its titles. */
+function softwareWords(l: Pick<Loaded, "products">, id: string): { category?: string; description?: string; tags?: string[]; price?: number; priceKnown?: boolean; linkKind?: LinkKind | null } {
+  const p = l.products.find((x) => x.id === id);
+  return p ? { category: p.category, description: p.description, tags: p.tags, price: Number(p.price ?? 0), priceKnown: p.priceKnown && p.price != null, linkKind: p.linkKind as LinkKind | null } : {};
+}
+
 async function weekContext(s: ScopedTx, now: Date, date: string, runId: string | null = null): Promise<WeekCtx> {
   const l = await loadStrategy(s, now);
   const dates = weekDates(date, l.region.weekStart);
@@ -281,8 +327,8 @@ async function weekContext(s: ScopedTx, now: Date, date: string, runId: string |
     if (blocked(`${d}T${pad(PLAN_LAST_HOUR)}:00`)) return { date: d, room: 0, why: "posting is paused" };
     return { date: d, room: Math.max(0, PLAN_MAX_PER_DAY - taken), ...(taken >= PLAN_MAX_PER_DAY ? { why: "full" } : {}) };
   });
-  const promo = l.facts.products.map((p) => ({ id: p.id, name: p.name, stock: null, promote: true }));
-  const rules = planWeek({ date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined, avoid: l.facts.avoid ?? [] }).filter((x) => !blocked(x.at));
+  const promo = l.facts.products.map((p) => ({ id: p.id, name: p.name, stock: null, promote: true, ...(l.business ? softwareWords(l, p.id) : {}) }));
+  const rules = planWeek({ ...(l.business ? { business: l.business } : {}), date, weekStart: l.region.weekStart, now: l.facts.nowWall, posts: existing.map((e) => ({ scheduledAt: `${e.date}T${pad(e.hour)}:00` })), products: promo, grid: l.grid, timeNote: l.facts.timeNote ?? undefined, avoid: l.facts.avoid ?? [] }).filter((x) => !blocked(x.at));
   return { l, days, existing, rules, paused: l.pausedForever || days.some((d) => d.why === "posting is paused"), first: dates[0], already };
 }
 
@@ -296,12 +342,11 @@ export async function playbookContext(s: ScopedTx, l: Pick<Loaded, "facts" | "ca
   for (const i of insights) if (i.key.startsWith("audience:hours:")) audienceHours[i.key.split(":")[2]] = { title: i.title, evidence: i.evidence };
   const signals = (await trendsRepo.weekSignals(s, now)).groups;
   const platforms = l.facts.platforms;
-  const manifests = platforms.map((p) => registry.manifest(p));
-  const videos = (await mediaRepo.listReady(s, { kind: "video", limit: 20 })).filter((v) =>
-    manifests.every((m) => !m.formats.includes("reel") || !ownVideoChecks(m, "reel", { seconds: v.durationMs != null ? v.durationMs / 1000 : null, width: v.width, height: v.height, bytes: Number(v.bytes ?? 0), mime: v.mime }).some((c) => c.status === "fail")),
-  );
-  const videoIds = await mediaRepo.unused(s, videos.map((v) => v.id));
   const photos = await mediaRepo.productPhotos(s, l.products.map((p) => p.id));
+  // (BT1) a plan's own video only fits a post about it (attachOwnPhotos), so the playbook leaves it out
+  const ofProducts = new Set([...photos.values()].flat().map((m) => m.id));
+  const videos = (await mediaRepo.listReady(s, { kind: "video", limit: 20 })).filter((v) => !ofProducts.has(v.id) && videoFits(v, "reel", platforms));
+  const videoIds = await mediaRepo.unused(s, videos.map((v) => v.id));
   return {
     insights,
     signals,
@@ -399,7 +444,8 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
 
 /* ---------- campaigns ---------- */
 
-const offerOf = (name: string, goal: string) => (explicitOffer(`${name} · ${goal}`) ? `${name}${goal ? `: ${goal}` : ""}` : null);
+/** The offer a campaign sets with its name and goal, or null. (BT1) A software business's free trial isn't one. */
+const offerOf = (name: string, goal: string, software: SoftwareFacts | null) => (explicitOffer(software ? withoutTrial(`${name} · ${goal}`) : `${name} · ${goal}`) ? `${name}${goal ? `: ${goal}` : ""}` : null);
 
 /** The campaign's products for the agent: the owner's picks that aren't out of stock, in-season ones first, each
  *  marked when it is out of season now (A5 re-test: in-season ones are preferred, products balanced across slots). */
@@ -421,12 +467,12 @@ async function busyBetween(s: ScopedTx, tz: string, from: string, to: string, ex
     });
 }
 
-async function fillCampaign(d: PlanDeps, ref: PlanRef, l: Loaded, c: CampaignFacts["campaign"], productIds: string[], slots: ProposedPost[], slotNotes: string[]): Promise<{ plan: ProposedPost[]; by: PlanBy; fallback: PlanFallback | null; model: string; provider: string }> {
+async function fillCampaign(d: PlanDeps, ref: PlanRef, l: Loaded, software: SoftwareFacts | null, c: CampaignFacts["campaign"], productIds: string[], slots: ProposedPost[], slotNotes: string[]): Promise<{ plan: ProposedPost[]; by: PlanBy; fallback: PlanFallback | null; model: string; provider: string }> {
   const rules = (fallback: PlanFallback | null) => slots.map((x) => ({ ...x, by: "rules" as const, fallback }));
   if (!d.rt) return { plan: rules("off"), by: "rules", fallback: "off", model: "", provider: "stand-in" };
   if (!slots.length) return { plan: [], by: "rules", fallback: null, model: "", provider: "stand-in" };
   try {
-    const facts: CampaignFacts = { ...l.facts, products: campaignProducts(l, productIds), campaign: c, slots, slotNotes };
+    const facts: CampaignFacts = { ...l.facts, ...(software ? { software } : {}), products: campaignProducts(l, productIds), campaign: c, slots, slotNotes };
     const res = await planCampaignAi(d.rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId ?? null, jobId: ref.runId ?? null }, facts, l.brain);
     const ai = res.value.some((x) => x.by === "ai");
     // Slots the AI's answer didn't pass keep the rule planner's version (and say so).
@@ -447,10 +493,11 @@ export async function proposeRun(d: PlanDeps, ref: PlanRef, input: CampaignInput
   });
   await progress(15);
   const products = campaignProducts(l, input.productIds);
-  const planned = proposeSlots({ type: input.type, name: input.name.trim(), start: input.start, end: input.end, products, today: l.facts.today, nowWall: l.facts.nowWall, busy, platforms: input.platforms, fmt: l.fmt, timeNote: l.facts.timeNote }, l.grid);
+  const software = softwareIn(l, { name: input.name, goal: input.goal });
+  const planned = proposeSlots({ ...(software ? { businessType: l.facts.businessType } : {}), type: input.type, name: input.name.trim(), start: input.start, end: input.end, products, today: l.facts.today, nowWall: l.facts.nowWall, busy, platforms: input.platforms, fmt: l.fmt, timeNote: l.facts.timeNote }, l.grid);
   const slots = planned.map((x) => x.post);
-  const campaign = { id: null, name: input.name.trim(), type: input.type, goal: input.goal, start: input.start, end: input.end, platforms: input.platforms, offer: offerOf(input.name, input.goal), giveaway: campaignGiveaway(input), notes: input.notes ?? "" };
-  const r = await fillCampaign(d, ref, l, campaign, input.productIds, slots, planned.map((x) => x.note));
+  const campaign = { id: null, name: input.name.trim(), type: input.type, goal: input.goal, start: input.start, end: input.end, platforms: input.platforms, offer: offerOf(input.name, input.goal, software), giveaway: campaignGiveaway(input), notes: input.notes ?? "" };
+  const r = await fillCampaign(d, ref, l, software, campaign, input.productIds, slots, planned.map((x) => x.note));
   return { by: r.by, fallback: r.fallback, proposals: r.plan, model: r.model, provider: r.provider };
 }
 
@@ -468,11 +515,11 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
     const ideas = fillSlotIdeas(
       { id: c.id, name: c.name, start: c.startDate, end: c.endDate, sequence: c.sequence as SequenceStep[], platforms: c.platforms as PlatformId[], productIds: c.productIds },
       posts.map((p) => ({ step: p.step as SequenceStep | null })),
-      l.products.map((p) => ({ id: p.id, name: p.name, stock: p.stock })),
+      l.products.map((p) => ({ id: p.id, name: p.name, stock: p.stock, ...(l.business ? softwareWords(l, p.id) : {}) })),
       l.facts.today,
       l.grid,
       giveaway,
-      { busy, offSeason: (id) => off.has(id), fmt: l.fmt, timeNote: l.facts.timeNote },
+      { busy, offSeason: (id) => off.has(id), fmt: l.fmt, timeNote: l.facts.timeNote, ...(l.business ? { business: l.business } : {}) },
     );
     return { l, c, ideas, giveaway };
   });
@@ -480,8 +527,9 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
   await progress(15);
   const { l, c, ideas, giveaway } = loaded;
   const slots: ProposedPost[] = ideas.map((x) => ({ step: x.step!, date: x.at.slice(0, 10), hour: Number(x.at.slice(11, 13)), productId: x.productId, title: x.title, format: x.format, why: x.plan?.why ?? "" }));
-  const campaign = { id: c.id, name: c.name, type: "Something else", goal: c.goal, start: c.startDate, end: c.endDate, platforms: c.platforms as PlatformId[], offer: offerOf(c.name, c.goal), giveaway: giveawaySet(giveaway) ? giveaway : null, notes: "" };
-  const r = await fillCampaign(d, ref, l, campaign, c.productIds, slots, ideas.map((x) => x.note ?? ""));
+  const software = softwareIn(l, { name: c.name, goal: c.goal });
+  const campaign = { id: c.id, name: c.name, type: "Something else", goal: c.goal, start: c.startDate, end: c.endDate, platforms: c.platforms as PlatformId[], offer: offerOf(c.name, c.goal, software), giveaway: giveawaySet(giveaway) ? giveaway : null, notes: "" };
+  const r = await fillCampaign(d, ref, l, software, campaign, c.productIds, slots, ideas.map((x) => x.note ?? ""));
   const specs: IdeaSpec[] = ideas.map((x, i) => {
     const p = r.plan[i] ?? slots[i];
     return { ...x, title: p.title, productId: p.productId, format: p.format, at: `${p.date}T${pad(p.hour)}:00`, plan: { why: p.why ?? x.plan?.why ?? "", by: p.by ?? "rules", fallback: p.by === "ai" ? null : r.fallback } };
@@ -513,7 +561,8 @@ export type FirstWeekInput = {
   region: WorkspaceRegion;
   captionLanguages: string[];
   tone: string;
-  products: { key: string; name: string; category: string; tags: string[]; description: string; colorName: string }[];
+  /** `price`, `billingPeriod`, `linkKind` (BT1): a software business's plan or feature. */
+  products: { key: string; name: string; category: string; tags: string[]; description: string; colorName: string; price?: number | null; billingPeriod?: BillingPeriod | null; linkKind?: LinkKind | null }[];
   platforms: PlatformId[];
   nowWall: WallTime;
 };
@@ -527,7 +576,10 @@ export function firstWeekFacts(i: FirstWeekInput): { facts: WeekFacts; brain: st
   const seasons = markets.seasonsFor(i.region.country);
   const fmtDate = (date: string) => formatCaptionDate(date, ui, cc, { weekday: "long", day: "numeric", month: "long" });
   const { grids } = gridsWithStart({}, i.platforms, i.category, i.region.country);
-  const holidays = holidaysBetween(i.region, today, addDays(today, 30)).map((h) => ({ id: h.id, name: h.name, date: h.date }));
+  // (BT1) a software business: what its draft's own words back
+  const software = softwareFacts({ category: i.category, name: i.name, about: i.about }, i.products);
+  const kind = productKindOf(i.category);
+  const holidays = holidaysBetween(i.region, today, addDays(today, 30), kind).map((h) => ({ id: h.id, name: h.name, date: h.date }));
   const near = new Set(holidays.map((h) => h.id));
   const days = Array.from({ length: 7 }, (_, n) => addDays(today, n)).map((date) => (`${date}T${pad(PLAN_LAST_HOUR)}:00` <= i.nowWall ? { date, room: 0, why: "in the past" } : { date, room: 1 }));
   const facts: WeekFacts = {
@@ -547,10 +599,11 @@ export function firstWeekFacts(i: FirstWeekInput): { facts: WeekFacts; brain: st
     findings: [],
     ideas: [],
     holidays,
-    farHolidays: [...new Set(holidaysBetween(i.region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))],
+    farHolidays: [...new Set(holidaysBetween(i.region, today, addDays(today, 366), kind).filter((h) => !near.has(h.id)).map((h) => h.name))],
     campaigns: [],
     offers: [],
     timeNote: startingTimeNote(i.category),
+    ...(software ? { businessType: i.category, software } : {}),
     days,
     existing: [],
     maxNew: days.filter((d) => d.room > 0).length,
@@ -574,7 +627,7 @@ export function firstWeekFacts(i: FirstWeekInput): { facts: WeekFacts; brain: st
     hashtags: [],
     ctas: [],
     banned: [],
-    products: i.products.map((p) => ({ name: p.name, category: p.category, price: null, stock: null, sizes: "", tags: p.tags, description: p.description, promote: true })),
+    products: i.products.map((p) => ({ name: p.name, category: p.category, price: software ? (p.price ?? null) : null, stock: null, sizes: "", tags: p.tags, description: p.description, promote: true, billingPeriod: p.billingPeriod ?? null, linkKind: p.linkKind ?? null })),
   });
   return { facts, brain };
 }

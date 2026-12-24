@@ -7,6 +7,7 @@ import { languages } from "../markets/languages";
 import type { CheckStatus, QualityCheck } from "../types";
 import type { AiFallback } from "./captions";
 import { scriptsOf } from "./captions";
+import { withoutAddresses } from "./facts";
 import { qualityScore } from "./quality";
 import type { CapScope } from "./ai";
 
@@ -137,7 +138,7 @@ export function scriptCheck(text: string, lang: string): { ok: boolean; note: st
   if (!want.size) return { ok: true, note: "" };
   let mine = 0;
   let all = 0;
-  for (const ch of text) {
+  for (const ch of withoutAddresses(text)) {
     if (!/\p{L}/u.test(ch)) continue;
     all++;
     if ([...scriptsOf(ch)].some((x) => want.has(x))) mine++;

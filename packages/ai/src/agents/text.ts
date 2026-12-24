@@ -2,29 +2,33 @@
    the best pre-selected), and caption edits (rewrite chips, Translate, typed changes on Telegram). It returns values
    only; the services save them with the member's role. Code decides: every answer is parsed with Zod, then checked and
    fixed by shared/rules/captions.ts (prices only from the product, no invented offers or sizes, banned words, the
-   platform's limit and hashtag count from its manifest). */
+   platform's limit and hashtag count from its manifest). (BT1) A software business's posts are written with the software
+   rules (their own prompt versions); code takes out shop-only words and adds the plan's own link under each caption. */
 import { languages } from "@contentbee/shared/markets/languages";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
-import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, type CaptionFacts, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { captionText, checkCaption, ctasFor, editProblem, tagFitsProduct, inInterfaceLanguage, optionReason, pickHashtags, simpleOptions, takeLink, withLink, type CaptionFacts, type CaptionSet, type PostAi, type StandInSoftware } from "@contentbee/shared/rules/captions";
+import { planMoney } from "@contentbee/shared/rules/business-kind";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { calmer, keepParagraphs } from "@contentbee/shared/rules/studio";
-import { factContext, offerBacked, withoutPhotoWords } from "@contentbee/shared/rules/facts";
-import type { Giveaway } from "@contentbee/shared/types";
+import { factContext, offerBacked, softwareFacts, withoutPhotoWords, type BusinessWords, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import type { BillingPeriod, Giveaway, LinkKind } from "@contentbee/shared/types";
 import { offSeasonTag } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { CallRef } from "../meter";
 import { hookProblem, hookRule, mixHashtags, type TagStats } from "@contentbee/shared/rules/playbook";
-import { briefPart, CAPTION_PLAYBOOK_PROMPT_VERSION, CAPTION_PROMPT_VERSION, captionAnswerSchema, captionInput, captionMaxTokens, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
+import { briefPart, captionAnswerSchema, captionInput, captionMaxTokens, captionPromptVersion, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
+import type { SoftwarePost } from "../prompts/software";
 import { textPostCaption } from "@contentbee/shared/rules/own-photo";
-import { REWRITE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
+import { REWRITE_PROMPT_VERSION, REWRITE_SOFTWARE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { AiError, type ImageInput, type LlmRequest } from "../types";
 
-export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number | null };
+/** (BT1) `billingPeriod`, `linkKind`: a software business's plan or feature only. */
+export type TextProduct = { name: string; names: Record<string, string>; category: string; price: number | null; sizes: string; color: string; tags: string[]; description: string; stock: number | null; billingPeriod?: BillingPeriod | null; linkKind?: LinkKind | null };
 
 /** Everything the text agent needs about one post (built by the caller inside withWorkspace). */
 export type PostFacts = {
@@ -32,8 +36,13 @@ export type PostFacts = {
   format: Format;
   pillar: string;
   brief: string;
-  campaign: { name: string; goal: string; step: string | null } | null;
+  /** `endsOn` (BT1): the campaign's last day, for a software business (a webinar takes place on it). */
+  campaign: { name: string; goal: string; step: string | null; endsOn?: string } | null;
   product: TextProduct | null;
+  /** (BT1) Set only for a business that sells software: its type and own words. The software prompts and rules apply. */
+  business?: BusinessWords | null;
+  /** (BT1) The link code adds under each caption: the plan's own, else the business's website ("" = none). */
+  link?: string;
   region: { currency: string; locale: string };
   banned: string[];
   brandHashtags: string[];
@@ -84,26 +93,54 @@ export const tagInSeason = (f: Pick<PostFacts, "season">) => {
   return (tag: string) => !offSeasonTag(tag, s.date, s.seasons, off);
 };
 
-export const moneyOf = (f: Pick<PostFacts, "product" | "region">) => (f.product && f.product.price != null ? formatMoney(f.product.price, f.region) : null);
+/** The product's price as captions write it. (BT1) A plan that costs nothing has no amount ("free" is its fact). */
+export const moneyOf = (f: Pick<PostFacts, "product" | "region" | "business">) => (!f.product ? null : f.business ? planMoney(f.product, f.region) : f.product.price != null ? formatMoney(f.product.price, f.region) : null);
+
+/** (BT1) What a software business's own words back in this post, or null for a business that sells goods. */
+export const softwareOf = (f: Pick<PostFacts, "product" | "business"> & Partial<Pick<PostFacts, "campaign">>): SoftwareFacts | null => (f.business ? softwareFacts(f.business, f.product ? [f.product] : [], f.campaign) : null);
+/** (BT1) The same as the prompts read it. */
+export function softwarePost(f: Pick<PostFacts, "product" | "business" | "link"> & Partial<Pick<PostFacts, "campaign">>): SoftwarePost | null {
+  const sw = softwareOf(f);
+  return sw && { link: f.link ?? "", linkKind: f.product?.linkKind ?? null, billing: f.product?.billingPeriod ?? null, trial: sw.trial, free: sw.free, freePlan: f.product?.price === 0, lastDay: f.campaign?.endsOn ?? null };
+}
+/** (BT1) The same as the simple version reads it. */
+export function standInSoftware(f: Pick<PostFacts, "product" | "business" | "link"> & Partial<Pick<PostFacts, "campaign">>): StandInSoftware | null {
+  const facts = softwareOf(f);
+  return facts && { facts, url: f.link ?? "", linkKind: f.product?.linkKind ?? null, billingPeriod: f.product?.billingPeriod ?? null, description: f.product?.description ?? "" };
+}
+/** The facts code's rules check a post's words against (its offers, sizes, giveaway, and (BT1) its software). */
+export const postFactContext = (f: Pick<PostFacts, "product" | "campaign" | "business"> & Partial<Pick<PostFacts, "giveaway">>) => factContext(f.product, f.campaign, f.campaign?.step ?? null, f.giveaway ?? null, f.business ?? null);
+
 /** (A8 re-test 3) `own`: words the person already used (the title, the brief, the caption being edited); with the
  *  product's names they may stay even when they read like photo words ("Label Tee"). */
-export const captionFacts = (f: Pick<PostFacts, "product" | "region" | "banned" | "languages">, own = ""): CaptionFacts => ({
-  price: f.product?.price ?? null,
-  region: f.region,
-  banned: f.banned,
-  sizes: f.product?.sizes ?? "",
-  languages: f.languages,
-  photo: { own: [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), own].filter(Boolean).join("\n") },
-  // (A9) a visible detail only from the product's own words (its photo reading included) or what the person wrote
-  visual: { backing: visualBacking(f, own) },
-});
+export function captionFacts(f: Pick<PostFacts, "product" | "region" | "banned" | "languages" | "business"> & Partial<Pick<PostFacts, "campaign">>, own = ""): CaptionFacts {
+  const base = { price: f.product?.price ?? null, region: f.region, banned: f.banned, languages: f.languages };
+  // (BT1) software: no sizes, and nothing to see on a product (its screens aren't what the words are about)
+  const software = softwareOf(f);
+  if (software) return { ...base, sizes: "", software };
+  return {
+    ...base,
+    sizes: f.product?.sizes ?? "",
+    photo: { own: [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), own].filter(Boolean).join("\n") },
+    // (A9) a visible detail only from the product's own words (its photo reading included) or what the person wrote
+    visual: { backing: visualBacking(f, own) },
+  };
+}
 
 /** (A9) Everything that may name a visible detail of the product: its names, category, colour, tags, description and
  *  sizes, plus `own` (the title, the brief, the caption being edited). */
 export const visualBacking = (f: Pick<PostFacts, "product">, own = "") =>
   [f.product?.name ?? "", ...Object.values(f.product?.names ?? {}), f.product?.category ?? "", f.product?.color ?? "", ...(f.product?.tags ?? []), f.product?.description ?? "", f.product?.sizes ?? "", own].filter(Boolean).join("\n");
 
-export function productFacts(p: TextProduct): string[] {
+/** The product's facts as the prompts list them. `software` (BT1): a plan's or feature's (what it does, nothing a shop
+ *  has); its price and what its link opens stand on lines of their own. */
+export function productFacts(p: TextProduct, software = false): string[] {
+  if (software)
+    return [
+      p.category && `type: ${p.category}`,
+      p.tags.length ? `tags: ${[...p.tags].sort().join(", ")}` : "",
+      p.description.trim() && `what it does: ${p.description.trim().slice(0, 600)}`,
+    ].filter(Boolean) as string[];
   return [
     p.category && `category: ${p.category}`,
     p.sizes ? `sizes: ${p.sizes}` : "sizes: none given (never mention sizes)",
@@ -132,13 +169,14 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   if (!f.platforms.length || !f.languages.length) throw new AiError("invalid", "The post has no platform or caption language.", { retryable: false });
   if (f.product && f.product.stock != null && f.product.stock <= 0) throw new AiError("invalid", `${f.product.name} is out of stock, so the AI doesn't write posts that promote it.`, { retryable: false });
   const money = moneyOf(f);
+  const sw = softwareOf(f);
   const manifests = f.platforms.map((id) => registry.manifest(id));
   const res = await callLlm(rt, ref, {
     task: "post.generate",
-    promptVersion: f.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION,
+    promptVersion: captionPromptVersion({ playbook: !!f.playbook, software: !!sw }),
     model: "writer",
     effort: "low",
-    system: captionSystem(),
+    system: captionSystem(!!sw),
     brain,
     cache: "short",
     input: [
@@ -149,16 +187,17 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
           pillar: f.pillar,
           brief: f.brief,
           campaign: f.campaign,
-          product: f.product ? { name: f.product.name, names: f.product.names, facts: productFacts(f.product), price: money } : null,
+          product: f.product ? { name: f.product.name, names: f.product.names, facts: productFacts(f.product, !!sw), price: money } : null,
           giveaway: f.giveaway ?? null,
-          offerSet: offerBacked(factContext(f.product, f.campaign, f.campaign?.step ?? null)),
-          platforms: manifests.map((m) => ({ manifest: m, ctas: ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
+          offerSet: offerBacked(postFactContext({ ...f, giveaway: null })),
+          platforms: manifests.map((m) => ({ manifest: m, ctas: ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m, sw), hashtags: Math.max(0, Math.min(m.text.hashtagsAdvised ?? 3, m.text.maxHashtags ?? Infinity) - Math.min(f.brandHashtags.length, m.text.hashtagsAdvised ?? 3)) })),
           languages: f.languages,
           uiLanguage: uiLanguage(),
           country: countryCode(f.region),
           ...(f.lessons?.length ? { lessons: f.lessons } : {}),
           ...(f.experiment ? { experiment: f.experiment } : {}),
           ...(f.playbook ? { hook: hookRule(f.playbook.hookChars) } : {}),
+          ...(sw ? { software: softwarePost(f) } : {}),
         }),
       },
       ...briefPart(f.brief),
@@ -209,7 +248,9 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
           fixes.add(`An option was left out: ${hook.note.charAt(0).toLowerCase()}${hook.note.slice(1)}.`);
           return;
         }
-        if (c.text && !kept.some((k) => k.text === c.text)) kept.push({ text: c.text, reason: reasonIn(o.reason, ui), from: i, long: hook?.code === "long" });
+        // (BT1) the plan's own link goes under the caption, by code
+        const text = c.text && f.link ? withLink(c.text, f.link, m, hashtags) : c.text;
+        if (text && !kept.some((k) => k.text === text)) kept.push({ text, reason: reasonIn(o.reason, ui), from: i, long: hook?.code === "long" });
       });
       if (kept.length) {
         let best = Math.max(0, kept.findIndex((k) => k.from === Math.round(al!.best)));
@@ -220,7 +261,7 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
       } else {
         // A3: the simple version in that language (product name in the language, the registry's word for sizes), so no
         // caption language is left empty; never a copy of the default text.
-        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta, ctas: f.ctas }, f.region, lang, f.languages[0], m);
+        captions[lang] = simpleOptions({ title: f.title, product: f.product, money, cta: f.cta, ctas: f.ctas, software: standInSoftware(f) }, f.region, lang, f.languages[0], m);
         fixes.add(lang === f.languages[0] ? `No usable ${m.name} caption came back, so a simple version is used.` : `No usable ${languages.has(lang) ? languages.get(lang).name : lang} caption came back for ${m.name}, so a simple version is used.`);
       }
     }
@@ -252,25 +293,28 @@ export type EditInput = {
   /** The tightest limit of the post's platforms (caption plus hashtags). */
   max: number;
   hashtags?: string[];
-  facts: Pick<PostFacts, "product" | "region" | "banned" | "languages">;
+  /** `business`, `link` (BT1): a software business's caption keeps its link line while its words are edited. */
+  facts: Pick<PostFacts, "product" | "region" | "banned" | "languages" | "business" | "link">;
 };
 
 /** One edited caption, checked like a generated one. Throws AiError; the caller falls back to the stand-in. */
 export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain: string, opts: { signal?: AbortSignal } = {}): Promise<{ text: string; fixes: string[]; model: string; provider: string }> {
   const money = moneyOf(e.facts);
-  const caption = e.kind === "translate" ? (e.source ?? "") : e.text;
+  const software = !!e.facts.business;
+  // (BT1) the link code added under the caption stays out of the edit and comes back under the result
+  const { text: caption, line: link } = takeLink(e.kind === "translate" ? (e.source ?? "") : e.text, e.facts.link);
   if (!caption.trim()) throw new AiError("invalid", "There is no caption to change yet.", { retryable: false });
   const input: LlmRequest<RewriteAnswer>["input"] = [
-    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region) }) },
+    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region), ...(software ? { billing: e.facts.product?.billingPeriod ?? null } : {}) }) },
     { untrusted: caption.slice(0, 5000), source: e.kind === "translate" ? "the caption to translate" : "the current caption" },
     ...(e.kind === "instruction" && e.instruction ? [{ untrusted: e.instruction.slice(0, 1000), source: "the person's request" }] : []),
   ];
   const res = await callLlm(rt, ref, {
     task: "post.rewrite",
-    promptVersion: REWRITE_PROMPT_VERSION,
+    promptVersion: software ? REWRITE_SOFTWARE_PROMPT_VERSION : REWRITE_PROMPT_VERSION,
     model: "fast",
     effort: "low",
-    system: rewriteSystem(),
+    system: rewriteSystem(software),
     brain,
     cache: "short",
     input,
@@ -282,13 +326,13 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const raw0 = res.value.text.replace(/^["“”']+|["“”']+$/g, "");
   const raw = e.kind === "pro" || e.calmer ? calmer(raw0) : raw0;
   // A3 fix: "Shorter" keeps the paragraph breaks even when the model ran them together (code, not the prompt).
-  const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts, [e.text, e.source ?? "", e.instruction ?? ""].join("\n")), { max: e.max, hashtags: e.hashtags ?? [], money });
+  const c = checkCaption(e.kind === "shorter" ? keepParagraphs(caption, raw) : raw, captionFacts(e.facts, [e.text, e.source ?? "", e.instruction ?? ""].join("\n")), { max: link ? e.max - link.length - 2 : e.max, hashtags: e.hashtags ?? [], money });
   if (!c.text) throw new AiError("invalid", "The AI's version didn't pass the checks.", { retryable: false });
   // (A8 re-test, an A6 regression) "shorter" must be shorter, "longer" longer, and no call to action nobody asked for
   const wrong = editProblem(e.kind, caption, c.text, e.instruction ?? "");
   if (wrong) throw new AiError("invalid", wrong, { retryable: false });
   if (e.kind === "price" && money && !findPrices(c.text, e.facts.region).length) throw new AiError("invalid", "The AI left the price out.", { retryable: false });
-  return { text: c.text, fixes: c.fixes, model: res.model, provider: res.provider };
+  return { text: link ? `${c.text}\n\n${link}` : c.text, fixes: c.fixes, model: res.model, provider: res.provider };
 }
 
 /* ---------- fake answers (FakeLlm handlers, specs/ai/testing.md §2) ---------- */
@@ -297,7 +341,8 @@ const line = (t: string, label: string) => t.match(new RegExp(`^${label}: (.*)$`
 
 /** Deterministic, built from the input: each caption carries the product name (in the language when the owner gave
  *  one), the given price and the language's native name, so tests see facts and languages flow through. The third
- *  option invents a discount, which code must remove. */
+ *  option invents a discount, which code must remove. (BT1) For a software business the call to action is the one the
+ *  input gives, and the third option uses a shop's words, which code must remove. */
 export function fakeCaptionAnswer(req: LlmRequest<unknown>): KeyedCaptionAnswer {
   return toKeyed(fakeCaptionList(req));
 }
@@ -307,19 +352,21 @@ function fakeCaptionList(req: LlmRequest<unknown>): CaptionAnswer {
   const price = line(t, "Price to use, exactly as written");
   const platforms = [...t.matchAll(/^- id "([^"]+)"/gm)].map((m) => m[1]);
   const langs = [...t.matchAll(/^- "([^"]+)": /gm)].map((m) => m[1]);
+  const software = line(t, "What the post's link opens") !== null;
+  const cta = software ? (t.match(/calls to action that fit: "([^"]+)"/)?.[1] ?? "Sign up to get started") : "→";
   return {
     versions: platforms.map((platform) => ({
       platform,
-      hashtags: ["newin", "shoplocal", "style"],
+      hashtags: software ? ["productivity", "smallbusiness", "planning"] : ["newin", "shoplocal", "style"],
       languages: langs.map((language) => {
         const native = languages.has(language) ? languages.get(language).native : language;
         const local = t.match(new RegExp(`^Product name in [^:]*\\(${native}\\): (.*)$`, "m"))?.[1] ?? name;
         return {
           language,
           options: [
-            { hook: `${local} ✨`, body: `${native}. ${price ? `${price}.` : ""}`.trim(), cta: "→", reason: "Leads with the product." },
-            { hook: `${local}?`, body: `${native}: ${platform}.`, cta: "→", reason: "Opens with a question." },
-            { hook: `${local}!`, body: `${native}. 20% off today only.`, cta: "→", reason: "Creates urgency." },
+            { hook: `${local} ✨`, body: `${native}. ${price ? `${price}.` : ""}`.trim(), cta, reason: "Leads with the product." },
+            { hook: `${local}?`, body: `${native}: ${platform}.`, cta, reason: "Opens with a question." },
+            { hook: `${local}!`, body: `${native}. ${software ? "Now in stock with free delivery." : "20% off today only."}`, cta, reason: "Creates urgency." },
           ],
           best: 1,
         };

@@ -20,12 +20,14 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaign, usePosts, useProducts, useRegionFmt } from "@/lib/api/hooks";
 import { daysBetween, SEQUENCE_STEPS, slotsFor } from "@contentbee/shared/rules/campaign-plan";
+import { useKind } from "@/lib/kind";
 import { productArt } from "@/lib/product-art";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Campaign } from "@contentbee/shared/types";
 import { CAMPAIGN_STATUS, CampaignCover } from "./campaigns-page";
 import { STEP_TONE } from "./new-campaign";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
+import { LINK_LABEL, priceText } from "@contentbee/shared/rules/business-kind";
 import { filledText } from "@contentbee/shared/rules/strategy";
 
 const LIVE = ["publishing", "review", "approved", "scheduled", "reconnect", "failed"];
@@ -34,6 +36,7 @@ export function CampaignDetail({ id }: { id: string }) {
   const campaign = useCampaign(id);
   const posts = usePosts({ campaignId: id });
   const products = useProducts();
+  const kind = useKind();
   const fmt = useRegionFmt();
   const qc = useQueryClient();
   const router = useRouter();
@@ -226,21 +229,22 @@ export function CampaignDetail({ id }: { id: string }) {
 
       <section className="mt-4 rounded-xl border border-line bg-surface p-5 shadow-sm md:p-6" aria-labelledby="prods-h">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <div><h2 id="prods-h" className="type-section-title">Products in this campaign</h2><p className="text-xs text-muted-foreground">Out-of-stock items are swapped out</p></div>
-          <Button variant="quiet" size="sm" asChild><Link href="/app/brand?tab=products">Products<ArrowRight aria-hidden /></Link></Button>
+          <div><h2 id="prods-h" className="type-section-title">{kind.words.campaign.inIt}</h2><p className="text-xs text-muted-foreground">{kind.words.campaign.inItHint}</p></div>
+          <Button variant="quiet" size="sm" asChild><Link href="/app/brand?tab=products">{kind.words.name}<ArrowRight aria-hidden /></Link></Button>
         </div>
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {c.productIds.map((pid) => {
             const p = prods.find((x) => x.id === pid);
             if (!p) return null;
-            const oos = isOutOfStock(p);
+            const oos = kind.product.stock && isOutOfStock(p);
             return (
               <li key={pid} className={cn("overflow-hidden rounded-md border border-line bg-surface", oos && "bg-sunken")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                 <img src={productArt(p)} alt="" className={cn("aspect-square w-full object-cover", oos && "opacity-55 grayscale")} />
                 <div className="p-2.5">
                   <div className="truncate text-sm font-semibold">{p.name}</div>
-                  <div className="flex items-center justify-between gap-1 text-xs"><b className="tabular-nums">{fmt.money(p.price)}</b>{oos ? <Badge tone="danger">Swapped out</Badge> : <span className="text-muted-foreground">{p.stock == null ? "Stock not set" : `${p.stock} in stock`}</span>}</div>
+                  <div className="flex items-center justify-between gap-1 text-xs">{kind.product.stock ? <><b className="tabular-nums">{fmt.money(p.price)}</b>{oos ? <Badge tone="danger">Swapped out</Badge> : <span className="text-muted-foreground">{p.stock == null ? "Stock not set" : `${p.stock} in stock`}</span>}</>
+                    : <><b className="tabular-nums">{priceText(p, fmt.region, kind.id)}</b><span className="text-muted-foreground">{p.linkKind ? LINK_LABEL[p.linkKind] : p.category}</span></>}</div>
                 </div>
               </li>
             );

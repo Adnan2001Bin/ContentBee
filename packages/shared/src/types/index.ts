@@ -128,7 +128,23 @@ export type Product = {
   sku?: string;
   /** false when the owner hasn't typed a price yet: posts don't mention one. */
   priceKnown?: boolean;
+  /** (BT1) A plan or feature of a software business: how often its price is paid (null or missing = not said), and what
+   *  its link (`url`) opens: a sign-up page, a free trial or a demo booking. Never set for goods. */
+  billingPeriod?: BillingPeriod | null;
+  linkKind?: LinkKind | null;
 };
+
+/** (BT1) What a business type sells: `goods` (shops, restaurants, salons, gyms…) or `software` (an app or an online
+ *  service, whose products are plans and features: no stock, sizes, delivery or pickup). Read from the business type's
+ *  data (`BusinessStarter.productKind`) through rules/business-kind.ts, never from a type's name. */
+export const PRODUCT_KINDS = ["goods", "software"] as const;
+export type ProductKind = (typeof PRODUCT_KINDS)[number];
+/** (BT1) How often a plan's price is paid. */
+export const BILLING_PERIODS = ["month", "year"] as const;
+export type BillingPeriod = (typeof BILLING_PERIODS)[number];
+/** (BT1) What a plan's or feature's link opens. */
+export const LINK_KINDS = ["signup", "trial", "demo"] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
 
 /* ---------- planning ---------- */
 export type CampaignStatus = "draft" | "active" | "finished";
@@ -538,10 +554,14 @@ export type Billing = {
 };
 
 /* ---------- onboarding ---------- */
-export type StarterProduct = { id: string; name: string; category: string; price: number; detail: string; color: string; shape: string; tags: string[] };
+/** `price` null (BT1): an example that has no price of its own (a feature of a plan). `description`, `billingPeriod`,
+ *  `linkKind` (BT1): the plan's or feature's own fields, for a software business. */
+export type StarterProduct = { id: string; name: string; category: string; price: number | null; detail: string; color: string; shape: string; tags: string[]; description?: string; billingPeriod?: BillingPeriod | null; linkKind?: LinkKind | null };
 export type BusinessStarter = {
   id: string;
   label: string;
+  /** (BT1) What this type sells. Missing = goods (every type before BT1). */
+  productKind?: ProductKind;
   special: string[];
   buyers: string[];
   pick: { special: number[]; who: string; ages: number[]; buyers: number[] };
@@ -660,6 +680,9 @@ export type DraftProduct = {
   availability: Availability;
   url: string;
   sku: string;
+  /** (BT1) A plan or feature of a software business: the price's billing period and what `url` opens. */
+  billingPeriod?: BillingPeriod | null;
+  linkKind?: LinkKind | null;
 };
 
 /** One post of the first plan shown at the end of onboarding. */

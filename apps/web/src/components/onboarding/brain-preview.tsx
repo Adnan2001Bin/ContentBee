@@ -6,23 +6,25 @@ import { BrainCard, BrainMark, type BrainCardData } from "@/components/brand/bra
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { percentOf, type BrainRowId } from "@/lib/brain";
-import { productArt } from "@/lib/product-art";
+import { productArt, stillOf } from "@/lib/product-art";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { aboutText, audienceText, initialsOf } from "@contentbee/shared/rules/onboarding";
-import type { OnboardingDraft } from "@contentbee/shared/types";
+import type { DraftProduct, OnboardingDraft } from "@contentbee/shared/types";
 import { tileColor, useOb } from "./context";
 
-/** The business's own first product (with the price the owner typed) for the fixed tone samples, or null. */
-export function sampleProductOf(products: { name: string; price: number | null }[]) {
+/** The business's own first product (with the price the owner typed) for the fixed tone samples, or null. (BT1) A plan's
+ *  or feature's billing period and what its link opens go with it. */
+export function sampleProductOf(products: Pick<DraftProduct, "name" | "price" | "billingPeriod" | "linkKind">[]) {
   const p = products.find((x) => x.name.trim());
-  return p ? { name: p.name.trim(), price: p.price } : null;
+  return p ? { name: p.name.trim(), price: p.price, ...(p.billingPeriod ? { billingPeriod: p.billingPeriod } : {}), ...(p.linkKind ? { linkKind: p.linkKind } : {}) } : null;
 }
 
 export function useToneSamples() {
   const { draft } = useOb();
   const product = sampleProductOf(draft.products);
   return useQuery({
-    queryKey: ["onboarding", "tones", draft.starterId, draft.country, product?.name ?? "", product?.price ?? null],
+    queryKey: ["onboarding", "tones", draft.starterId, draft.country, product?.name ?? "", product?.price ?? null, product?.billingPeriod ?? null, product?.linkKind ?? null],
     queryFn: () => api.onboarding.toneSamples(draft.starterId, draft.country, product),
   });
 }
@@ -48,15 +50,17 @@ export function BrainPreview({ className }: { className?: string }) {
   const { draft: d, data, region, owner, starter, workspace } = useOb();
   const tones = useToneSamples();
   const { filled, pct } = brainProgress(d);
+  const { words } = businessKind(starter.id);
   const card: BrainCardData = {
     business: {
       name: d.name.trim(),
       initials: initialsOf(d.name),
       color: tileColor(d, starter, workspace),
+      type: starter.id,
       kind: data.starters.find((s) => s.id === d.starterId)?.label,
       city: d.city.trim(),
       country: region.country,
-      about: aboutText(d) || <span className="text-muted-foreground">What makes your shop special…</span>,
+      about: aboutText(d) || <span className="text-muted-foreground">{words.setup.specialEmpty}</span>,
       audience: audienceText(d, data.ages),
     },
     captions: d.captions,
@@ -65,10 +69,11 @@ export function BrainPreview({ className }: { className?: string }) {
     samples: tones.data?.find((t) => t.key === d.tone)?.samples,
     products: d.products.map((p) => ({
       id: p.key,
-      name: p.analyzing ? "Reading the photo…" : p.name.trim() || "Unnamed product",
+      name: p.analyzing ? words.step.reading : p.name.trim() || words.step.waiting,
       category: p.category,
       price: p.price,
-      src: p.images[0]?.src ?? (p.shape ? productArt({ id: p.key, color: p.color, shape: p.shape, tags: p.tags }) : null),
+      billingPeriod: p.price ? p.billingPeriod : null,
+      src: (p.images[0] && stillOf(p.images[0])) ?? (p.shape ? productArt({ id: p.key, color: p.color, shape: p.shape, tags: p.tags }) : null),
     })),
     photos: d.products.reduce((n, p) => n + p.images.length, 0),
     accounts: (Object.keys(d.accounts) as PlatformId[]).map((pid) => ({ id: pid, platform: pid, name: d.accounts[pid]?.name ?? "", health: "connected" })),
@@ -82,7 +87,7 @@ export function BrainPreview({ className }: { className?: string }) {
       data={card}
       label="Your business brain, live preview"
       live
-      productsLabel="Products"
+      productsLabel={words.name}
       missing={(r) => `Waiting for step ${STEP_OF[r.id]}`}
       className={className}
       header={

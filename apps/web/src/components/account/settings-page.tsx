@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCan, useMembers, useWorkspace } from "@/lib/api/hooks";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import type { Workspace } from "@contentbee/shared/types";
 import { AuditTab, NotificationsTab, RegionTab } from "./settings-prefs";
@@ -161,7 +162,7 @@ function WorkspaceTab({ ws }: { ws: Workspace }) {
   const kinds = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
   const colors = [ws.color, ...COLORS.filter((c) => c.toLowerCase() !== ws.color.toLowerCase())];
   return (
-    <Section title="Workspace" sub={<>The basics. Brand and products live in the <Link href="/app/brand" className="font-medium text-ink underline underline-offset-2">Business brain</Link>.</>} action={<Button size="sm" variant="ghost" asChild><Link href="/app/brand"><Brain aria-hidden />Business brain</Link></Button>}>
+    <Section title="Workspace" sub={<>The basics. Brand and {businessKind(ws.category).words.many} live in the <Link href="/app/brand" className="font-medium text-ink underline underline-offset-2">Business brain</Link>.</>} action={<Button size="sm" variant="ghost" asChild><Link href="/app/brand"><Brain aria-hidden />Business brain</Link></Button>}>
       <div className="flex flex-wrap items-center gap-4">
         <WorkspaceLogo initials={ws.initials} color={ws.color} />
         <div>

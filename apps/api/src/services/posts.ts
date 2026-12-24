@@ -5,12 +5,13 @@ import { billingRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, po
 import { editSignal, editTeaches, parseRejectReason, type RejectDetail } from "@contentbee/shared/rules/learning";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { formatMoney, instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { captionPrice } from "@contentbee/shared/rules/business-kind";
 import {
   planGrid, LOCKED_STATUSES, nextStatus, refusal, studioStart, submitProblem, type IdeaSpec, type PostEvent, type StudioStart,
 } from "@contentbee/shared/rules/posts";
 import { defaultRatio, rewrite as rewriteText, type RewriteKind } from "@contentbee/shared/rules/studio";
-import type { AiFallback, PostAi } from "@contentbee/shared/rules/captions";
+import { editWords, type AiFallback, type PostAi } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { findPrices } from "@contentbee/shared/rules/quality";
 import type { LanguageCode } from "@contentbee/shared/markets/types";
@@ -468,13 +469,14 @@ export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: Rewri
     const h = await here(s, deps);
     const product = input.productId ? await productOf(s, input.productId) : null;
     if (input.productId && !product) throw new HttpError("not_found", "That product no longer exists.");
-    const price = product && product.priceKnown !== false ? formatMoney(product.price, h.ws.region) : null;
-    return { h, price, standIn: rewriteText(input.text, input.kind, { price, region: h.ws.region, source: input.source }) };
+    const lang = input.lang && h.ws.languages.captions.includes(input.lang as LanguageCode) ? input.lang : h.ws.languages.default;
+    const price = product ? captionPrice(product, h.ws.region, h.ws.category, lang) : null;
+    const ruled = (t: string) => rewriteText(t, input.kind, { price, region: h.ws.region, source: input.source });
+    return { h, lang, price, standIn: input.kind === "translate" ? ruled(input.text) : editWords(input.text, h.ws.category, ruled) };
   });
   const simple = (fallback: AiFallback | null, capScope: CapScope | null = null): RewriteResult => ({ text: prep.standIn, fallback, capScope });
   if (!aiOn(deps)) return simple("off");
-  const { h, price } = prep;
-  const lang = input.lang && h.ws.languages.captions.includes(input.lang as LanguageCode) ? input.lang : h.ws.languages.default;
+  const { h, lang, price } = prep;
   // Nothing for the AI to do: no price to add (or it is there already), or nothing to translate from.
   if (input.kind === "price" && (!price || findPrices(input.text, h.ws.region).length)) return simple(null);
   if (input.kind === "translate" && (!input.source?.trim() || !input.lang)) return simple(null);

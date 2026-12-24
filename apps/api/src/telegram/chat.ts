@@ -9,15 +9,16 @@ import { z } from "zod";
 import { AiError, chatTurn, loadBrain, uiLanguage, type ChatAction, type ChatDecision, type ChatFacts, type ChatPost, type ChatTool } from "@contentbee/ai";
 import { postsRepo, productsRepo, withWorkspace, type membersRepo } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
-import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { captionPrice } from "@contentbee/shared/rules/business-kind";
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import { forbiddenText, roleLabel } from "@contentbee/shared/rules/roles";
 import { rewrite } from "@contentbee/shared/rules/studio";
-import { editProblem, lengthIntent } from "@contentbee/shared/rules/captions";
+import { editProblem, editWords, lengthIntent } from "@contentbee/shared/rules/captions";
 import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
 import { approvalTarget, CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
-import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
+import type { BillingPeriod, Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -360,7 +361,7 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   const { p, price } = await withWorkspace(deps.db, ws, async (s) => {
     const p = await place(s, deps.clock);
     const prod = item.productId ? await productsRepo.get(s, item.productId) : null;
-    return { p: { defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages, nowWall: p.nowWall, region: p.fmt.region }, price: prod && prod.priceKnown && prod.price !== null ? formatMoney(Number(prod.price), p.fmt.region) : null };
+    return { p: { defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages, nowWall: p.nowWall, region: p.fmt.region, category: p.category }, price: prod ? captionPrice({ price: prod.price, priceKnown: prod.priceKnown, billingPeriod: prod.billingPeriod as BillingPeriod | null }, p.fmt.region, p.category, p.defaultLanguage) : null };
   });
   const say = (m: Parameters<Bot["say"]>[2]) => inWs(deps, ws, async (pl: Place) => [await bot.say(pl, chat, m)]);
   const before = { ...item.captions };
@@ -384,7 +385,7 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   // (A8 re-test, an A6 regression) a typed change about the length ("a bit longer") is never added to the caption as a
   // sentence: the rule-based edit can only shorten, so a longer text the AI couldn't write is "nothing changed"
   const intent = ins.kind === "rewrite" ? null : lengthIntent(change);
-  const ruled = () => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), base) : intent === "shorter" ? rewrite(base, "shorter", { price, region: p.region }) : intent ? base : appendSentence(base, change));
+  const ruled = () => editWords(base, p.category, (b) => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), b) : intent === "shorter" ? rewrite(b, "shorter", { price, region: p.region }) : intent ? b : appendSentence(b, change)));
   const same = (x: string | null) => !x || x.trim() === base.trim();
   const byAi = await textEdit(deps, ctx, one ? { kind: one, text: base, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms } : { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
   // (A6 @live) Never say "here is a shorter version" of the same text: the rule-based rewrite when the AI's equals it;

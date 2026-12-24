@@ -8,12 +8,13 @@ import { TONE_ICONS } from "@/components/onboarding/tones";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Meter, WorkspaceLogo } from "@/components/ui/misc";
-import { BRAIN_ROWS, type BrainRow, type BrainRowId } from "@/lib/brain";
+import { brainRows, type BrainRow, type BrainRowId } from "@/lib/brain";
+import { kindOf } from "@/lib/kind";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { formatMoney } from "@contentbee/shared/rules/format";
-import type { AccountHealth, PublishMode } from "@contentbee/shared/types";
+import { priceText } from "@contentbee/shared/rules/business-kind";
+import type { AccountHealth, BillingPeriod, PublishMode } from "@contentbee/shared/types";
 
 /** Caption languages that have a sample (at most two side by side). */
 export function sampleLangs(samples: Record<string, string> | undefined, langs: string[]): string[] {
@@ -22,14 +23,15 @@ export function sampleLangs(samples: Record<string, string> | undefined, langs: 
 }
 
 export type BrainCardData = {
-  business: { name: string; initials: string; color: string; kind?: string; city: string; country: string; about: ReactNode; audience: string };
+  /** `type`: the business type's id (BT1: what it sells decides the words of the products row); `kind`: its name. */
+  business: { name: string; initials: string; color: string; type?: string; kind?: string; city: string; country: string; about: ReactNode; audience: string };
   captions: string[];
   money: { currency: string; locale: string };
   tone: string;
   /** Sample captions of the chosen tone, per language. */
   samples?: Record<string, string>;
-  products: { id: string; name: string; category: string; price: number | null; src: string | null }[];
-  /** How many photos the products have (null: not worth saying). */
+  products: { id: string; name: string; category: string; price: number | null; billingPeriod?: BillingPeriod | null; src: string | null }[];
+  /** How many photos (BT1: screenshots and videos) the products have (null: not worth saying). */
   photos: number | null;
   accounts: { id: string; platform: PlatformId; name: string; health: AccountHealth }[];
   /** Whose Telegram is linked ("Nadia"), empty when nobody's name is known. */
@@ -61,6 +63,9 @@ export function BrainCard({ data: d, label, header, missing, action, live = fals
   bodyClassName?: string;
 }) {
   const b = d.business;
+  const { id: kind, words, product: item } = kindOf(b.type);
+  // a price that must be typed is asked for; a plan or feature without one simply has none
+  const priceOf = (p: BrainCardData["products"][number]) => (p.price == null ? (item.price === "required" ? "No price" : "") : priceText({ price: p.price, billingPeriod: p.billingPeriod }, d.money, kind));
   const rows: Record<BrainRowId, () => ReactNode> = {
     tone: () => (
       <>
@@ -81,13 +86,13 @@ export function BrainCard({ data: d, label, header, missing, action, live = fals
                 <span className="block truncate font-medium">{p.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{p.category || "No category"}</span>
               </span>
-              <span className={cn("text-xs tabular-nums", p.price == null ? "text-warn-ink" : "text-ink-2")}>{p.price == null ? "No price" : formatMoney(p.price, d.money)}</span>
+              <span className={cn("text-xs tabular-nums", p.price == null ? "text-warn-ink" : "text-ink-2")}>{priceOf(p)}</span>
             </li>
           ))}
         </ul>
         <div className="mt-2 text-xs text-muted-foreground">
-          {d.products.length} {d.products.length === 1 ? "product" : "products"}
-          {d.photos != null && ` · ${d.photos} ${d.photos === 1 ? "photo" : "photos"}`}
+          {d.products.length} {d.products.length === 1 ? words.one : words.many}
+          {d.photos != null && ` · ${d.photos} ${d.photos === 1 ? words.step.unit.one : words.step.unit.many}`}
           {d.products.length > 3 && ` · ${d.products.length - 3} more`}
         </div>
       </>
@@ -123,7 +128,7 @@ export function BrainCard({ data: d, label, header, missing, action, live = fals
           ) : (
             <span aria-hidden className="relative mt-3.5 grid size-[60px] place-items-center rounded-[18px] border-[1.5px] border-dashed border-line-strong bg-sunken text-faint shadow-[0_0_0_4px_var(--surface)]"><Store className="size-5" /></span>
           )}
-          <div className="mt-3 font-display text-[22px] leading-7 font-semibold tracking-[-0.01em] break-words">{b.name || <span className="text-muted-foreground">Your shop name</span>}</div>
+          <div className="mt-3 font-display text-[22px] leading-7 font-semibold tracking-[-0.01em] break-words">{b.name || <span className="text-muted-foreground">{words.setup.nameEmpty}</span>}</div>
           <div className="text-sm text-muted-foreground">{[b.kind, b.city, b.country].filter(Boolean).join(" · ")}</div>
           {b.about && <p className="mt-2 line-clamp-2 text-sm text-ink-2">{b.about}</p>}
           {b.audience && (
@@ -139,7 +144,7 @@ export function BrainCard({ data: d, label, header, missing, action, live = fals
             <LangTag title="Currency">{d.money.currency}</LangTag>
           </div>
         </div>
-        {BRAIN_ROWS.map((r) => {
+        {brainRows(b.type).map((r) => {
           const done = d.filled[r.id];
           return (
             <div key={r.id} className="border-t border-line px-5 py-3.5">

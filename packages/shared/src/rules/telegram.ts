@@ -1,12 +1,18 @@
 /* The Telegram bot's rules, shared by the mock simulator and the real bot (B9): the buttons under a post, the reject
    reasons, the times "Change time" offers, link codes, and the rule-based reading of a typed instruction (AI in
    Phase 4, behind the same function). */
+import { businessKinds } from "../fixtures/business-kinds";
 import { languages } from "../markets/languages";
 import type { LanguageCode } from "../markets/types";
 import type { TelegramButton, WallTime } from "../types";
+import { businessKind } from "./business-kind";
 import type { RewriteKind } from "./studio";
 
-export const REJECT_REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
+const COMMON_REASONS = ["Tone", "Image", "Timing", "Price or offer", "Other"];
+/** Why a person sends a post back, by what the business sells ((BT1) a software business: the wrong plan or feature). */
+export const rejectReasons = (businessType?: string | null): string[] => [businessKind(businessType).words.post.wrong, ...COMMON_REASONS];
+/** Every reason any business may have used (a workspace can change its type; its earlier reasons still teach). */
+export const REJECT_REASONS = [...new Set([...Object.values(businessKinds).map((k) => k.words.post.wrong), ...COMMON_REASONS])];
 
 export const APPROVE_BUTTONS: TelegramButton[] = [
   { label: "✅ Approve", action: "approve" },
@@ -70,7 +76,7 @@ export const AFTER_CHANGE_BUTTONS: TelegramButton[] = [
   { label: "✏️ Edit again", action: "edit_again" },
 ];
 
-export const REASON_BUTTONS: TelegramButton[] = REJECT_REASONS.map((r) => ({ label: `• ${r}`, action: "reason" as const, value: r }));
+export const reasonButtons = (businessType?: string | null): TelegramButton[] => rejectReasons(businessType).map((r) => ({ label: `• ${r}`, action: "reason" as const, value: r }));
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);

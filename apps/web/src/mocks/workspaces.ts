@@ -5,6 +5,7 @@ import { addDays } from "@contentbee/shared/rules/region";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import * as F from "@contentbee/shared/fixtures";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { createInitialDb, getDb, WS_KEYS, type MockDb, type WorkspaceData } from "./state";
 import type { ClientWorkspace, ContentItem, Kpi, Member, Product, PublishJob, WallTime } from "@contentbee/shared/types";
 
@@ -40,7 +41,8 @@ export function seedClient(c: ClientWorkspace & { category?: string; approverEma
   if (mate) members.push({ id: `${c.id}-m2`, name: mate.name, initials: initialsOf(mate.name), color: "#2F7FE0", role: mate.role, email: `${mate.name.split(" ")[0].toLowerCase()}@${site}`, telegramLinked: mate.role === "approver", lastActiveAt: `${addDays(today, -1)}T16:20`, invited: false });
   if (c.approverEmail) members.push({ id: `${c.id}-m3`, name: c.approverEmail.split("@")[0].replace(/^./, (x) => x.toUpperCase()), initials: c.approverEmail.slice(0, 2).toUpperCase(), color: "#0F9B8E", role: "approver", email: c.approverEmail, telegramLinked: false, lastActiveAt: null, invited: true });
 
-  const products: Product[] = (st?.products ?? []).map((p) => ({ id: `${c.id}-${p.id}`, name: p.name, category: p.category, price: p.price, sizes: "", stock: null, color: p.color, shape: p.shape, tags: p.tags }));
+  const products: Product[] = (st?.products ?? []).map((p) => ({ id: `${c.id}-${p.id}`, name: p.name, category: p.category, price: p.price ?? 0, sizes: "", stock: null, color: p.color, shape: p.shape, tags: p.tags, ...(p.price == null ? { priceKnown: false } : {}), ...(p.description ? { description: p.description } : {}), ...(p.billingPeriod ? { billingPeriod: p.billingPeriod } : {}), ...(p.linkKind ? { linkKind: p.linkKind, url: `https://${site}` } : {}) }));
+  const { pillars } = businessKind(kind).planner;
   const workspace = {
     ...base.workspace,
     id: c.id, name: c.name, initials: c.initials, color: c.color, category: kind, city: CITY[c.country] ?? "",
@@ -60,7 +62,7 @@ export function seedClient(c: ClientWorkspace & { category?: string; approverEma
     const prod = products.length ? products[n % products.length] : null;
     const item: ContentItem = {
       id: `${c.id}-c${++n}`, title: titles[(n - 1) % Math.max(1, titles.length)] ?? `Post ${n}`, productId: prod?.id ?? null, platforms: n % 3 === 0 ? [ids[0]] : ids,
-      format: (["image", "carousel", "reel"] as const)[n % 3], status, scheduledAt: at, score: 78 + ((n * 7) % 18), pillar: n % 2 ? "Product" : "Behind the scenes",
+      format: (["image", "carousel", "reel"] as const)[n % 3], status, scheduledAt: at, score: 78 + ((n * 7) % 18), pillar: n % 2 ? pillars[0] : "Behind the scenes",
       campaignId: null, step: null, changesRequested: false,
       captions: Object.fromEntries(workspace.languages.captions.map((l) => [l, l === "en" ? `${prod ? `${prod.name}: ` : ""}${st?.hook?.en ?? "Something new this week"}. ${st?.emoji ?? ""}`.trim() : (st?.hook?.[l] ?? "")])) as ContentItem["captions"],
       metrics: null, ...extra,

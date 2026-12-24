@@ -10,7 +10,8 @@ import type { CommentList, CommentView } from "@contentbee/shared/contract";
 import { COMMENT_AUDIT, commentTexts, fillText, oneLineReply, replyProblem } from "@contentbee/shared/rules/comments";
 import { COMMENTS_HARD } from "@contentbee/shared/rules/browser-protocol";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
-import { loadBrain } from "@contentbee/ai";
+import { softwareFacts } from "@contentbee/shared/rules/facts";
+import { loadBrain, softwareBusiness, toTextProduct } from "@contentbee/ai";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type AuditVia, type ServiceDeps } from "./common";
@@ -76,7 +77,9 @@ export async function approve(d: ServiceDeps, ctx: WorkspaceCtx, id: string, inp
     const post = row.postId ? await postsRepo.get(s, row.postId) : null;
     const prod = post?.productId ? await productsRepo.get(s, post.productId) : null;
     const w = await workspacesRepo.getCurrent(s);
-    const problem = replyProblem(reply, { lang: brain.data.defaultLanguage, banned: brain.data.banned, price: prod?.priceKnown && prod.price != null ? Number(prod.price) : null, region: { currency: w?.currency || brain.data.currency, locale: w?.locale || brain.data.locale }, offerSet: false }, { max: COMMENTS_HARD.reply });
+    // (BT1) a software business's reply: its own trial is a fact, a shop's words are not
+    const software = softwareFacts(softwareBusiness(brain.data), prod ? [toTextProduct(prod)] : brain.data.products);
+    const problem = replyProblem(reply, { lang: brain.data.defaultLanguage, banned: brain.data.banned, price: prod?.priceKnown && prod.price != null ? Number(prod.price) : null, region: { currency: w?.currency || brain.data.currency, locale: w?.locale || brain.data.locale }, offerSet: false, software }, { max: COMMENTS_HARD.reply });
     if (problem) throw new HttpError("invalid", fillText(t.bad[problem], { max: COMMENTS_HARD.reply }), { text: problem });
     const now = d.clock.now();
     const saved = await commentsRepo.update(s, id, { status: "approved", reply, decidedBy: ctx.member.id, decidedAt: now, ...(row.status === "failed" && !row.error?.startsWith("needs_check:") ? { error: null } : {}) }, ["suggested", "flagged", "failed"]);

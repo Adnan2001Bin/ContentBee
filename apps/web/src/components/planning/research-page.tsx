@@ -24,8 +24,9 @@ import { HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useCan, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { useWriteGuard } from "@/components/billing/write-guard";
+import { useKind } from "@/lib/kind";
 import { useMediaQuery } from "@/lib/use-media";
-import { howSure, ORIGIN_TEXT, originsOf, RESEARCH_FALLBACK_TEXT, researchRunToast } from "@contentbee/shared/rules/research";
+import { howSure, ORIGIN_TEXT, originsOf, researchFallbackText, researchRunToast } from "@contentbee/shared/rules/research";
 import { trendCheckTexts } from "@contentbee/shared/rules/trend-check";
 import type { ResearchCheck, ResearchReport, ResearchSource } from "@contentbee/shared/types";
 import { formatWord, trendTexts } from "@contentbee/shared/rules/trends";
@@ -42,6 +43,7 @@ const CHECKED: Record<ResearchCheck, string> = {
 export function ResearchPage() {
   const research = useResearch();
   const campaigns = useCampaigns();
+  const kind = useKind();
   const fmt = useRegionFmt();
   const qc = useQueryClient();
   const router = useRouter();
@@ -131,7 +133,7 @@ export function ResearchPage() {
           <div className="type-eyebrow">
             Research{r && hasReport ? ` · week ${r.week}` : ""}{fmt ? ` · ${fmt.region.country}` : ""}
           </div>
-          <h1 className="type-page-title mt-1">What&apos;s working for shops like yours this week</h1>
+          <h1 className={cn("type-page-title mt-1", !kind.known && "invisible")}>{kind.words.research.title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{r && fmt ? (hasReport ? `Updated ${ago(r.updatedAt, fmt.nowWall)} · ${every}` : `No report yet · ${every}`) : " "}</p>
         </div>
         <Button variant="ink" onClick={start} disabled={running || research.isPending} loading={running}>
@@ -170,7 +172,7 @@ export function ResearchPage() {
         <section className="flex flex-col items-center gap-2 rounded-xl border border-line bg-surface px-6 py-14 text-center shadow-sm">
           <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><circle cx="46" cy="29" r="8" fill="none" stroke="var(--ink-2)" strokeWidth="2" /><path d="M52 35l6 6" stroke="var(--ink-2)" strokeWidth="2.4" strokeLinecap="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">Your first research runs tonight</h2>
-          <p className="text-sm text-muted-foreground">Trends, similar shops and your results, turned into post ideas.</p>
+          <p className="text-sm text-muted-foreground">{kind.words.research.empty}</p>
           <Button className="mt-2" onClick={start} disabled={running}><Telescope aria-hidden />Run it now</Button>
         </section>
       ) : (
@@ -183,7 +185,7 @@ export function ResearchPage() {
                   : r.fallback === "cap"
                     ? "The AI budget is used up, so this is still this week’s report."
                     : "The AI couldn’t run the research again just now, so this is still this week’s report. Try Run again later."
-                : RESEARCH_FALLBACK_TEXT[r.fallback]}
+                : researchFallbackText(r.fallback, kind.words.many)}
             </Alert>
           )}
           <section className="grid overflow-hidden rounded-xl border border-line bg-surface shadow-sm lg:grid-cols-[1fr_340px]" aria-label="Top opportunity">

@@ -13,10 +13,12 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { classifyComment, codeFlag, COMMENT_DEFAULTS, commentTexts, fillText, oneLineReply, replyProblem, ruleReply, type CommentFlag, type CommentKind } from "@contentbee/shared/rules/comments";
 import { formatMoney } from "@contentbee/shared/rules/format";
+import { softwareFacts, type SoftwareFacts } from "@contentbee/shared/rules/facts";
 import { loadBrain } from "./brain";
+import { softwareBusiness, toTextProduct } from "./post-facts";
 import { inlineJob, startJob, type JobView } from "./jobs";
 import type { CallRef } from "./meter";
-import { COMMENT_REPLY_PROMPT_VERSION, CommentReplyAnswerSchema, commentReplyInput, commentReplySystem, type CommentReplyAnswer } from "./prompts/comment-reply";
+import { COMMENT_REPLY_PROMPT_VERSION, commentReplyPromptVersion, CommentReplyAnswerSchema, commentReplyInput, commentReplySystem, type CommentReplyAnswer } from "./prompts/comment-reply";
 import { textOf } from "./providers/fake";
 import { callLlm, type Runner } from "./run";
 import type { AiRuntime } from "./runtime";
@@ -39,10 +41,10 @@ export function classifyIn(text: string, langs: readonly string[]): CommentKind 
 export async function commentReplyAi(rt: Runner, ref: CallRef, input: Parameters<typeof commentReplyInput>[0], comment: string, brain: string): Promise<{ answer: CommentReplyAnswer; model: string }> {
   const res = await callLlm(rt, ref, {
     task: "comment.reply",
-    promptVersion: COMMENT_REPLY_PROMPT_VERSION,
+    promptVersion: commentReplyPromptVersion(!!input.software),
     model: "fast",
     effort: "low",
-    system: commentReplySystem(),
+    system: commentReplySystem(!!input.software),
     brain,
     input: [{ text: commentReplyInput(input) }, { untrusted: comment, source: "a comment on the business's post" }],
     schema: CommentReplyAnswerSchema,
@@ -57,7 +59,7 @@ export function fakeCommentReplyAnswer(req: LlmRequest<unknown>): CommentReplyAn
   const t = textOf(req);
   const kind = t.match(/^Code's first look at the comment: (\w+)\./m)?.[1] ?? "other";
   const name = t.match(/^The commenter's name: (.+)$/m)?.[1]?.trim() ?? "";
-  const product = t.match(/^The product in the post: ([^,.\n]+)/m)?.[1]?.trim() ?? "";
+  const product = t.match(/^The (?:product|plan or feature) in the post: ([^,.\n]+)/m)?.[1]?.trim() ?? "";
   const price = t.match(/, price ([^.\n]+)/)?.[1]?.trim() ?? "";
   const comment = (req.input.find((p) => "untrusted" in p) as { untrusted: string } | undefined)?.untrusted ?? "";
   const lang = t.match(/Main language: (\w+)/)?.[1] ?? "en";
@@ -69,7 +71,8 @@ export function fakeCommentReplyAnswer(req: LlmRequest<unknown>): CommentReplyAn
 
 type Ctx = { langs: string[]; main: string; brain: string; banned: string[]; region: { currency: string; locale: string } };
 type Row = Awaited<ReturnType<typeof commentsRepo.get>> & {};
-type Loaded = { row: Row; title: string; product: { name: string; price: number | null; description: string } | null };
+/** `software` (BT1): what a software business's own words back in a reply (null: it sells goods). */
+type Loaded = { row: Row; title: string; product: { name: string; price: number | null; description: string; per?: string } | null; software: SoftwareFacts | null };
 
 /** The comments to look at and what a reply may say (one short transaction; the AI calls happen outside it). */
 async function load(s: ScopedTx, ids: readonly string[] | null, now: Date): Promise<{ c: Ctx; items: Loaded[] } | null> {
@@ -77,12 +80,13 @@ async function load(s: ScopedTx, ids: readonly string[] | null, now: Date): Prom
   if (!rows.length) return null;
   const brain = await loadBrain(s);
   const w = await workspacesRepo.getCurrent(s);
+  const business = softwareBusiness(brain.data);
   const langs = brain.data.captionLanguages.length ? brain.data.captionLanguages : [brain.data.defaultLanguage];
   const items: Loaded[] = [];
   for (const row of rows) {
     const p = row.postId ? await postsRepo.get(s, row.postId) : null;
     const r = p?.productId ? await productsRepo.get(s, p.productId) : null;
-    items.push({ row, title: p?.title ?? "", product: r ? { name: r.name, price: r.priceKnown && r.price != null ? Number(r.price) : null, description: r.description ?? "" } : null });
+    items.push({ row, title: p?.title ?? "", product: r ? { name: r.name, price: r.priceKnown && r.price != null ? Number(r.price) : null, description: r.description ?? "", ...(business && r.billingPeriod ? { per: r.billingPeriod } : {}) } : null, software: softwareFacts(business, r ? [toTextProduct(r)] : brain.data.products) });
   }
   return { c: { langs, main: brain.data.defaultLanguage, brain: brain.text, banned: brain.data.banned, region: { currency: w?.currency || brain.data.currency, locale: w?.locale || brain.data.locale } }, items };
 }
@@ -102,7 +106,7 @@ export async function suggestReplies(d: CommentsDeps, workspaceId: string, ids: 
     let flag: CommentFlag | null = codeFlag(kind);
     let suggestion: string | null = null;
     let by: "ai" | "rules" = "rules";
-    const check = (reply: string) => replyProblem(reply, { lang: c.main, banned: c.banned, price: product?.price ?? null, region: c.region, offerSet: false }, { max: COMMENT_DEFAULTS.replyMax });
+    const check = (reply: string) => replyProblem(reply, { lang: c.main, banned: c.banned, price: product?.price ?? null, region: c.region, offerSet: false, software: item.software }, { max: COMMENT_DEFAULTS.replyMax });
     if (!flag && d.rt) {
       try {
         const { answer } = await commentReplyAi(
@@ -112,10 +116,11 @@ export async function suggestReplies(d: CommentsDeps, workspaceId: string, ids: 
             languages: c.langs.map((l) => ({ code: l, name: languages.has(l) ? languages.get(l).name : l })),
             main: c.main,
             post: `${item.title || "a post"} on ${pname(row.platform)}`,
-            product: product ? { name: product.name, price: product.price !== null ? formatMoney(product.price, c.region) : null, description: product.description } : null,
+            product: product ? { name: product.name, price: product.price !== null ? (item.software && product.price === 0 ? "free" : `${formatMoney(product.price, c.region)}${product.per ? ` per ${product.per}` : ""}`) : null, description: product.description } : null,
             offer: null,
             author: row.author,
             kind,
+            ...(item.software ? { software: { trial: item.software.trial } } : {}),
           },
           row.text,
           c.brain,

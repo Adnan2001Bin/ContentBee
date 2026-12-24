@@ -33,6 +33,8 @@ import * as F from "@contentbee/shared/fixtures";
 import { accessView, billingMockApi, startCheckout } from "./billing";
 import { CHECKOUT_TEXT, gateText, lowestPlanWith, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
 import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
+import { productFields, productKindOf, productSaveProblem } from "@contentbee/shared/rules/business-kind";
+import { samplePhotoReading } from "@contentbee/shared/rules/onboarding-content";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 import { adminApi } from "./admin";
 import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
@@ -174,9 +176,7 @@ export const mockApi = {
       }),
     create: (input: ProductInput) =>
       write(() => {
-        if (!input.name.trim()) throw new ApiError("Give the product a name.", "invalid");
-        if (!(input.price >= 0)) throw new ApiError("The price must be 0 or more.", "invalid");
-        const p: Product = { ...input, id: nextId("p") };
+        const p: Product = { ...savedProduct(input), id: nextId("p") };
         getDb().products.unshift(p);
         addAudit(me().name, "web", `Added product “${p.name}”`);
         return p;
@@ -185,9 +185,7 @@ export const mockApi = {
       write(() => {
         const p = getDb().products.find((x) => x.id === id);
         if (!p) throw new ApiError("That product no longer exists.", "not_found");
-        if (patch.name != null && !patch.name.trim()) throw new ApiError("Give the product a name.", "invalid");
-        if (patch.price != null && !(patch.price >= 0)) throw new ApiError("The price must be 0 or more.", "invalid");
-        Object.assign(p, patch);
+        Object.assign(p, savedProduct(patch, p));
         return p;
       }),
     remove: (id: string) =>
@@ -201,7 +199,7 @@ export const mockApi = {
       }),
     /** Reads a new product photo (AI, mock): name, category, sizes, colour and tags. The price is left for the owner. */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the real API (the demo doesn't read the photo)
-    analysePhoto: (n = 0, _mediaId?: string) => authWrite(() => ({ ...F.photoSuggestions[n % F.photoSuggestions.length] }), "We couldn't read that photo. Please try another one."),
+    analysePhoto: (n = 0, _mediaId?: string) => authWrite(() => samplePhotoReading(getDb().workspace.category, n), "We couldn't read that photo. Please try another one."),
     /** (A7 browser test) A photo's cut-out for "Is this only your product?". The demo has no background removal: the
      *  photo itself stands in as the preview, and the owner's choice is kept per photo. */
     photoCutout: (mediaId: string) => authWrite(() => mockCutout(mediaId), "We couldn't make the cut-out right now. Please try again in a moment."),
@@ -510,6 +508,14 @@ for (const [key, action] of Object.entries(NEEDS)) {
     if (gate && !access.gates.includes(gate)) return Promise.reject(new ApiError(gateText(gate, lowestPlanWith(getDb().plans, gate)?.name ?? null), "plan_limit", { gate }));
     return fn(...args);
   };
+}
+
+/** (BT1) A product as it is stored, by what the workspace sells (the same check and fields as the real API). */
+function savedProduct<T extends Partial<ProductInput>>(input: T, before?: Product): T {
+  const kind = productKindOf(getDb().workspace.category);
+  const bad = productSaveProblem(input, kind);
+  if (bad) throw new ApiError(bad.message, "invalid");
+  return productFields(input, kind, before);
 }
 
 /** The demo's cut-out view of a photo: the photo is its own preview (no service), nothing touches an edge. */

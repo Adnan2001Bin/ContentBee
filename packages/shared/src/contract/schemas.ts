@@ -6,7 +6,8 @@ import type { StillDesign } from "../rules/still-design";
 import { FORMATS, PLATFORM_IDS } from "../platforms/types";
 import { MEDIA_KINDS } from "../rules/media";
 import { MOTIONS, MUSIC_MOODS } from "../rules/video";
-import { POST_STATUSES } from "../types";
+import { BILLING_PERIODS, LINK_KINDS, POST_STATUSES, PRODUCT_KINDS } from "../types";
+import { CAMPAIGN_TYPES } from "../rules/campaign-plan";
 import { GATES } from "../rules/billing";
 import type { PeriodResults } from "../rules/analytics";
 import type { Analytics, AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
@@ -20,6 +21,9 @@ export const WallTimeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 /** (B11a) Billing access states (shared/rules/billing.ts) and plan gates. */
 export const AccessStateSchema = z.enum(["unbilled", "checkout", "trialing", "active", "past_due", "read_only"]);
 export const GateSchema = z.enum(GATES);
+/** (BT1) A plan's or feature's own fields: how often its price is paid and what its link opens. */
+const BillingPeriodSchema = z.enum(BILLING_PERIODS);
+const LinkKindSchema = z.enum(LINK_KINDS);
 
 const Email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address."));
 /** A product's photos (as in onboarding): a product has at most this many. */
@@ -271,6 +275,8 @@ export const ProductSchema = z.object({
   url: z.string().optional(),
   sku: z.string().optional(),
   priceKnown: z.boolean().optional(),
+  billingPeriod: BillingPeriodSchema.nullable().optional(),
+  linkKind: LinkKindSchema.nullable().optional(),
 });
 
 const ProductFields = z.object({
@@ -291,11 +297,15 @@ const ProductFields = z.object({
   url: z.string().max(500),
   sku: z.string().max(80),
   priceKnown: z.boolean(),
-  /** The product's photos as media ids, in order (first = main). Upload them first (media.upload). */
+  /** (BT1) Only for a software business's plan or feature (refused for a shop's product). */
+  billingPeriod: BillingPeriodSchema.nullable(),
+  linkKind: LinkKindSchema.nullable(),
+  /** The product's photos as media ids, in order (first = main). Upload them first (media.upload). (BT1) A software
+   *  business's plan or feature takes short videos too. */
   images: z.array(z.uuid()).max(MAX_PRODUCT_IMAGES),
 });
 /** A new product. Photos upload as media first; here they are only ids. */
-export const ProductInputSchema = ProductFields.partial({ colorName: true, confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, images: true }).strict();
+export const ProductInputSchema = ProductFields.partial({ colorName: true, confirmedTags: true, names: true, promote: true, description: true, url: true, sku: true, priceKnown: true, billingPeriod: true, linkKind: true, images: true }).strict();
 export const ProductPatchSchema = ProductFields.partial().strict();
 export const AnalysePhotoInputSchema = z.object({ n: z.number().int().min(0).max(1000).default(0), mediaId: z.uuid().optional() }).strict();
 /** What a photo suggests. From the AI (A1): never a price, stock, sizes (always "") or SKU; `material` is a guess
@@ -460,6 +470,8 @@ const DraftProductSchema = z
     availability: z.enum(["", "in", "low", "out", "made"]),
     url: z.string(),
     sku: z.string(),
+    billingPeriod: BillingPeriodSchema.nullable().optional(),
+    linkKind: LinkKindSchema.nullable().optional(),
   })
   .loose();
 export const OnboardingDraftSchema = z
@@ -487,11 +499,12 @@ export const OnboardingDraftSchema = z
     about: z.string().max(1000).optional(),
   })
   .loose();
-const StarterProductSchema = z.object({ id: z.string(), name: z.string(), category: z.string(), price: z.number(), detail: z.string(), color: z.string(), shape: z.string(), tags: z.array(z.string()) });
+const StarterProductSchema = z.object({ id: z.string(), name: z.string(), category: z.string(), price: z.number().nullable(), detail: z.string(), color: z.string(), shape: z.string(), tags: z.array(z.string()), description: z.string().optional(), billingPeriod: BillingPeriodSchema.nullable().optional(), linkKind: LinkKindSchema.nullable().optional() });
 export const StarterSchema = z
   .object({
     id: z.string(),
     label: z.string(),
+    productKind: z.enum(PRODUCT_KINDS).optional(),
     special: z.array(z.string()),
     buyers: z.array(z.string()),
     pick: z.object({ special: z.array(z.number()), who: z.string(), ages: z.array(z.number()), buyers: z.array(z.number()) }),
@@ -516,7 +529,7 @@ export const OnboardingOutSchema = z.object({
 });
 /** `product` / `price`: the business's own first product (and the price the owner typed) for the fixed sample; without
  *  them the sample uses a neutral placeholder and no price. */
-export const ToneSamplesQuerySchema = z.object({ starter: z.string().max(60), country: z.string().max(80), product: z.string().max(200).optional(), price: z.coerce.number().finite().min(0).optional() }).strict();
+export const ToneSamplesQuerySchema = z.object({ starter: z.string().max(60), country: z.string().max(80), product: z.string().max(200).optional(), price: z.coerce.number().finite().min(0).optional(), billingPeriod: BillingPeriodSchema.optional(), linkKind: LinkKindSchema.optional() }).strict();
 export const ToneSampleSchema = z.object({ key: z.string(), samples: Captions });
 export const AnalysePhotosInputSchema = z
   .object({
@@ -766,7 +779,8 @@ export const CampaignSchema = z.object({
 });
 export const CampaignInputSchema = z
   .object({
-    type: z.enum(["Sale", "New arrivals", "Holiday", "Giveaway", "Restock", "Something else"]),
+    /** Every type there is; the service refuses one that isn't for what the business sells (BT1). */
+    type: z.enum(CAMPAIGN_TYPES),
     name: z.string().max(120),
     goal: z.string().max(500),
     start: DateOnly,

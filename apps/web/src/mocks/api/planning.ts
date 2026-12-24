@@ -6,19 +6,22 @@ import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { regionFmt } from "@contentbee/shared/rules/region";
 import { hourText } from "./analytics";
 import { countText, type PlanBy, type PlanFallback } from "@contentbee/shared/rules/strategy";
-import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
+import { announcesOffer, businessWords, ideaOfferProblem, plannable, softwareFacts, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
+import { formatMoney } from "@contentbee/shared/rules/format";
+import type { StandInPost } from "@contentbee/shared/rules/captions";
 import { addDays } from "@contentbee/shared/rules/region";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFitsAny } from "@contentbee/shared/rules/research";
 import { proposeSequence, type BusySlot, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import {
-  bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot,
+  bestFreeHour, campaignIdeas, campaignProblem, duplicateDates, fillSlotIdeas, ideaFields, inStock as sharedInStock, planWeek, researchSlot, softwareStandIn,
   withEvents as sharedWithEvents, type CampaignInput, type IdeaSpec,
 } from "@contentbee/shared/rules/posts";
 import { weekDates } from "@contentbee/shared/rules/region";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format } from "@contentbee/shared/platforms/types";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
-import type { Campaign, ContentItem, ResearchReport, WallTime } from "@contentbee/shared/types";
+import type { Campaign, ContentItem, Product, ResearchReport, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 import { mockCheckView } from "./trends";
 
@@ -41,6 +44,13 @@ const enabledIds = () => registry.enabled().map((m) => m.id);
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaPost(p: IdeaSpec): ContentItem {
   const post: ContentItem = { id: nextId("c"), ...ideaFields(p, getDb().workspace.languages.captions, enabledIds()) };
+  // (BT1) a Reel or video post about a plan or feature gets its own short video, when no other post uses it yet
+  if (p.productId && (post.format === "reel" || post.format === "video")) {
+    const used = new Set(getDb().posts.flatMap((x) => (x.media ?? []).map((m) => m.id)));
+    const clip = (getDb().products.find((x) => x.id === p.productId)?.images ?? []).find((x) => x.kind === "video" && !used.has(x.id));
+    if (clip) post.media = [clip];
+    return post;
+  }
   // (I1) the planner attaches the product's own photos (the best fit first), like the server; ContentBee never makes one
   const photos = p.productId ? (getDb().products.find((x) => x.id === p.productId)?.images ?? []).filter((x) => x.kind !== "video") : [];
   const facts = photos.filter((x) => x.width && x.height).map((x) => ({ id: x.id, width: x.width!, height: x.height!, bytes: x.bytes ?? 0, mime: x.mime ?? "image/jpeg" }));
@@ -56,15 +66,28 @@ import { pickPhotos } from "@contentbee/shared/rules/own-photo";
 const nextSlot = (offset: number): WallTime => researchSlot(nowWall(), offset, bestGrid());
 
 /** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. */
-const withEvents = (r: ResearchReport): ResearchReport => sharedWithEvents(r, getDb().workspace.region, nowWall().slice(0, 10));
+const withEvents = (r: ResearchReport): ResearchReport => sharedWithEvents(r, getDb().workspace.region, nowWall().slice(0, 10), getDb().workspace.category);
+
+/** (BT1) What a software business's own words back in its plan (null: it sells goods). */
+const softwareIn = (): SoftwareFacts | null => softwareFacts(businessWords(getDb().workspace), getDb().products);
+
+/** What the simple version writes about a post (the demo never calls a model). (BT1) A software business's has the
+ *  plan's link, its billing period and its own call to action. */
+export function simpleFacts(title: string, product: Product | undefined): StandInPost {
+  const ws = getDb().workspace;
+  if (isSoftware(ws.category)) return softwareStandIn(businessWords(ws), title, product ?? null, ws.region);
+  const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
+  return { title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", ctas: ws.brand.ctas };
+}
 
 /** (A4 fix) A campaign's status follows its dates, like the real API (`campaignStatusOn`). */
 export const withStatus = (c: Campaign): Campaign => ({ ...c, status: campaignStatusOn(c, nowWall().slice(0, 10)) });
 
-/** The offers campaigns running now or starting soon (not paused) set: (A5 fix) explicit ones only, in a fixed order. */
-const setOffers = () => {
+/** The offers campaigns running now or starting soon (not paused) set: (A5 fix) explicit ones only, in a fixed order.
+ *  (BT1) A software business's own free trial isn't one. */
+const setOffers = (software: SoftwareFacts | null) => {
   const today = nowWall().slice(0, 10);
-  return campaignOffers(liveCampaigns(getDb().campaigns, today, addDays(today, CAMPAIGN_LOOKAHEAD_DAYS)));
+  return campaignOffers(liveCampaigns(getDb().campaigns, today, addDays(today, CAMPAIGN_LOOKAHEAD_DAYS))).filter((o) => !software || announcesOffer(o.text, software));
 };
 
 function togglePlan(key: string, title: string, productId: string | null = null, format: Format = "carousel", finding = false): boolean {
@@ -81,11 +104,12 @@ function togglePlan(key: string, title: string, productId: string | null = null,
   // A3 fix: research never plans an offer or a giveaway nobody set.
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
   // (A4 fix) The offer a live campaign sets backs ideas that use it (only it); the idea joins that campaign.
-  const offers = setOffers();
+  const software = softwareIn();
+  const offers = setOffers(software);
   const all = offers.map((o) => o.text).join(" · ");
-  const problem = finding ? findingOfferProblem(title, all) : (ideaOfferProblem(title, { offers: all }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text)) ? null : "This idea is a different offer from the one you set. Set that offer in a campaign first."));
+  const problem = finding ? findingOfferProblem(title, all, software) : (ideaOfferProblem(title, { offers: all, software }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text), software) ? null : "This idea is a different offer from the one you set. Set that offer in a campaign first."));
   if (problem) throw new ApiError(problem, "invalid");
-  const campaignId = !finding && isOfferText(title) ? (offerForIdea(title, offers)?.campaignId ?? null) : null;
+  const campaignId = !finding && announcesOffer(title, software) ? (offerForIdea(title, offers, software)?.campaignId ?? null) : null;
   const post = ideaPost({ title, at: nextSlot(Object.keys(plan).length % 6), productId, format, pillar: "Research", ...(campaignId ? { campaignId } : {}) });
   db.posts.push(post);
   plan[key] = post.id;
@@ -118,8 +142,9 @@ export const researchApi = {
   addTopIdeas: () =>
     write(() => {
       const plan = (getDb().research.inPlan ??= {});
-      const offers = setOffers().map((o) => o.text);
-      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · ") }) && offerIdeaFitsAny(i, offers));
+      const software = softwareIn();
+      const offers = setOffers(software).map((o) => o.text);
+      const todo = getDb().research.top.ideas.filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · "), software }) && offerIdeaFitsAny(i, offers, software));
       todo.forEach((i) => togglePlan(`idea:${i}`, i));
       return todo.length;
     }),
@@ -160,7 +185,7 @@ export const postPlanApi = {
       // (A9) active lessons and insights keep the planner off the hours they say to avoid (an undone one changes nothing)
       const avoid = avoidHours(db.analytics.lessons ?? [], db.analytics.insights);
       const first = weekDates(date, db.workspace.region.weekStart)[0];
-      const specs = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid(), avoid });
+      const specs = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid(), avoid, business: businessWords(db.workspace) });
       // (A9) one post of the week is a small experiment, labelled as one
       const exp = pickExperiment(specs, { week: weekNumber(first), grid: bestGrid(), avoid, fmt: { hour: hourText }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)) });
       if (exp && exp.post.at > nowWall()) specs[exp.index] = exp.post;
@@ -174,7 +199,7 @@ export const postPlanApi = {
         ownVideos: 0,
         platforms: enabledIds(),
         accepts: (ps, f) => (ps.length ? ps : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)),
-        photos: Object.fromEntries(db.products.map((p) => [p.id, (p.images ?? []).length])),
+        photos: Object.fromEntries(db.products.map((p) => [p.id, (p.images ?? []).filter((x) => x.kind !== "video").length])),
         audienceHours,
         timeNote: null,
         fmt: { hour: hourText },
@@ -192,7 +217,7 @@ export const postPlanApi = {
 export type { CampaignInput };
 
 function checkInput(input: CampaignInput) {
-  const problem = campaignProblem(input, nowWall().slice(0, 10), enabledIds());
+  const problem = campaignProblem(input, nowWall().slice(0, 10), enabledIds(), { ...businessWords(getDb().workspace), products: getDb().products });
   if (problem) throw new ApiError(problem, "invalid");
 }
 
@@ -205,14 +230,14 @@ export const campaignPlanApi = {
   propose: (input: CampaignInput) =>
     authWrite(() => {
       checkInput(input);
-      return proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
+      return proposeSequence({ ...input, businessType: getDb().workspace.category, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
     }, "The AI couldn't plan this campaign right now. Try again."),
   /** Saves the campaign as a draft with one idea post per slot (the owner may have removed or reordered proposals). */
   create: (input: CampaignInput, proposals?: ProposedPost[]) =>
     write(() => {
       checkInput(input);
       const db = getDb();
-      const plan = proposals?.length ? proposals : proposeSequence({ ...input, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
+      const plan = proposals?.length ? proposals : proposeSequence({ ...input, businessType: db.workspace.category, products: inStock(input.productIds), today: nowWall().slice(0, 10), nowWall: nowWall(), busy: busySlots(), platforms: input.platforms }, bestGrid());
       const id = nextId("camp");
       const campaign: Campaign = {
         id,
@@ -259,7 +284,7 @@ export const campaignPlanApi = {
     authWrite(() => {
       const db = getDb();
       const c = findCampaign(id);
-      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null, { busy: busySlots() }).map(ideaPost);
+      const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null, { busy: busySlots(), business: businessWords(db.workspace) }).map(ideaPost);
       db.posts.push(...made);
       addAudit("ContentBee", "web", `Drafted ${countText(made.length, { one: "post", other: "posts" })} for “${c.name}”`);
       return made.length;

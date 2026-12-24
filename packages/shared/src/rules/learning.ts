@@ -113,6 +113,7 @@ const REASON_LESSON: Record<string, { key: string; area: LessonArea; text: strin
   Tone: { key: "reject:tone", area: "caption", text: "Keep captions closer to the brand's tone: the team rejected posts for their tone." },
   "Price or offer": { key: "reject:offer", area: "offer", text: "Double-check prices and offers before suggesting a post: the team rejected posts over them." },
   "Wrong product": { key: "reject:product", area: "product", text: "Pick the product that fits the post's idea: the team rejected posts for showing the wrong product." },
+  "Wrong plan or feature": { key: "reject:plan", area: "product", text: "Pick the plan or feature that fits the post's idea: the team rejected posts for showing the wrong one." },
   Image: { key: "reject:image", area: "image", text: "Take more care with the picture: the team rejected posts for their image." },
 };
 

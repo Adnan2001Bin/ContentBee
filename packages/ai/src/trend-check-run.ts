@@ -21,10 +21,13 @@ import { addDays } from "@contentbee/shared/rules/region";
 import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct } from "@contentbee/shared/rules/research";
 import { duplicatesPlan, ruleTrendIdea, TREND_CHECK, TREND_CHECK_WHY, trendCandidates, trendCheckDecision, trendIdeaProblem, trendPlanOf, trendSlot, trendWhy, trendWindow, type TrendCandidate, type TrendCheckSkip, type TrendIdea } from "@contentbee/shared/rules/trend-check";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
+import { softwareFacts, type SoftwareFacts } from "@contentbee/shared/rules/facts";
 import type { ResearchLabel, WallTime } from "@contentbee/shared/types";
 import { trendCheckAi } from "./agents/trend-check";
 import { uiLanguage } from "./agents/text";
 import { loadBrain } from "./brain";
+import { softwareBusiness } from "./post-facts";
 import { handOnAhead, writePostSimple } from "./post-text";
 import { loadGate, reviewLoaded, ruleGate, storeGate } from "./gate";
 import { inlineJob, startJob, type JobView } from "./jobs";
@@ -76,6 +79,9 @@ type CheckFacts = {
   business: string;
   brain: string;
   fmtDate: (isoDate: string) => string;
+  /** (BT1) The business type (what it sells decides code's own idea) and a software business's own words. */
+  businessType: string;
+  software: SoftwareFacts | null;
 };
 
 /** Everything the check needs, read inside the workspace. */
@@ -151,6 +157,8 @@ export async function loadTrendCheck(s: ScopedTx, now: Date): Promise<CheckFacts
     business: [d.category, d.about.slice(0, 300)].filter(Boolean).join(". ").replace(/\.\./g, "."),
     brain: brain.text,
     fmtDate: (date) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long" }),
+    businessType: d.category,
+    software: softwareFacts(softwareBusiness(d), d.products),
   };
 }
 
@@ -161,15 +169,15 @@ type Picked = { c: TrendCandidate; idea: TrendIdea; by: "ai" | "rules" } | { ski
  *  (also code's), means no extra post. */
 async function pickIdea(d: TrendCheckDeps, ref: TrendCheckRef, f: CheckFacts, candidates: TrendCandidate[]): Promise<Picked & { model?: string }> {
   const rules = (c: TrendCandidate): Picked => {
-    const r = ruleTrendIdea(c, f.products, f.planned);
+    const r = ruleTrendIdea(c, f.products, f.planned, f.businessType);
     if (duplicatesPlan(r.title, f.planned)) return { skip: "duplicate" };
     return { c, idea: { key: c.key, title: r.title, productId: r.productId, reason: "", fitsBusiness: true }, by: "rules" };
   };
   if (!d.rt) return rules(candidates[0]);
   try {
-    const r = await trendCheckAi(d.rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId }, { uiLanguage: uiLanguage(), today: f.today, business: f.business, products: f.products, offer: f.offers.length ? f.offers.join("; ") : null, candidates, planned: f.planned, name: pname, fmtDate: f.fmtDate }, f.brain);
+    const r = await trendCheckAi(d.rt, { workspaceId: ref.workspaceId, memberId: ref.memberId, runId: ref.runId, jobId: ref.runId }, { uiLanguage: uiLanguage(), today: f.today, business: f.business, products: f.products, offer: f.offers.length ? f.offers.join("; ") : null, candidates, planned: f.planned, name: pname, fmtDate: f.fmtDate, software: f.software }, f.brain);
     if (!r.idea) return { skip: "off_brand", model: r.model };
-    const problem = trendIdeaProblem(r.idea, { candidates, planned: f.planned, offers: f.offers });
+    const problem = trendIdeaProblem(r.idea, { candidates, planned: f.planned, offers: f.offers, software: f.software });
     if (problem === "off_brand") return { skip: "off_brand", model: r.model };
     const c = candidates.find((x) => x.key === r.idea!.key) ?? candidates[0];
     if (problem === "duplicate") return { skip: "duplicate", model: r.model };
@@ -211,9 +219,11 @@ export async function trendCheckRun(d: TrendCheckDeps, ref: TrendCheckRef, windo
     const { c, idea, by } = picked;
     const slot = trendSlot(f.grids[c.platform], f.nowWall, f.planned.map((p) => p.at), { avoid: f.avoid, pausedUntil: f.pausedUntil });
     if (!slot) return await none("no_room", by);
+    const { productPillars, pillars } = businessKind(f.businessType).planner;
+    const pillar = idea.productId ? productPillars[0] : (pillars.find((p) => p === "Behind the scenes") ?? pillars[0]);
     const plan = { why: trendWhy(c, f.fmtDate, idea.reason), by, auto: true, trend: trendPlanOf(c, window, pname) };
     const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
-      const [post] = await insertIdeas(s, { tz: f.tz, captionLanguages: f.captionLanguages, now }, [{ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? "Product" : "Behind the scenes", plan }], null);
+      const [post] = await insertIdeas(s, { tz: f.tz, captionLanguages: f.captionLanguages, now }, [{ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar, plan }], null);
       const text = `Suggested an extra post for your approval: “${post.title}”.`;
       await trendsRepo.finishCheck(s, checkId, { outcome: "suggested", skip: null, text, by, trend: plan.trend, candidates, postId: post.id, at: d.clock.now() });
       await audit(s, `Trend check: suggested an extra post “${post.title}” for approval (${c.title} on ${pname(c.platform)})`, post.id);

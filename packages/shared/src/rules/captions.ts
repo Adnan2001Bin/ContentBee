@@ -5,16 +5,20 @@
    - offers: no percentage or discount figure (the business brain has no offers yet), that sentence is removed;
    - sizes: letter sizes only from the product's sizes;
    - the brand's banned words are removed; the caption plus hashtags fits the platform's limit (manifest);
-   - hashtags: the brand's own first, then the AI's, as many as the manifest advises.
+   - hashtags: the brand's own first, then the AI's, as many as the manifest advises;
+   - (BT1) a software business: a sentence with a shop-only word (stock, delivery, a shop visit) is removed, and the
+     plan's own sign-up, trial or demo link is added under the caption by code (never written by the AI).
    Also the rule-based stand-ins used when the AI is off, over budget or down (the mock and the fallback).
    Pure functions, shared by the API, the worker and the web (mock). No platform, language or currency is named here:
    they come from the manifests, the language registry and the workspace region. */
 import type { PlatformId, PlatformManifest } from "../platforms/types";
+import type { BillingPeriod, LinkKind } from "../types";
 import { languages } from "../markets/languages";
 import { bannedHit, captionLength, findPrices, removeBanned, replacePrices } from "./quality";
 import { calmer, rewrite } from "./studio";
-import { allowedSizes, asciiDigits, isOfferText, PERCENT, photoWordIn, sizesIn, visualDetailIn, wordHit } from "./facts";
+import { allowedSizes, announcesOffer, asciiDigits, PERCENT, photoWordIn, saysTrial, shopWordIn, sizesIn, visualDetailIn, withoutAddresses, wordHit, type SoftwareFacts } from "./facts";
 import { allLanguageFacts } from "../markets/language-facts";
+import { isSoftware } from "./business-kind";
 import type { CapScope } from "./ai";
 
 /** One caption the AI offered (code-checked). `text` is what goes in the caption box. */
@@ -60,6 +64,9 @@ export type CaptionFacts = {
    *  "roman numerals", "stitching", "striped") that `backing` (the product's words, the title, the brief, what the person
    *  wrote) doesn't give goes. */
   visual?: { backing: string } | null;
+  /** (BT1) Set for a software business: a sentence with a shop-only word its own words don't use goes; it has no sizes,
+   *  and its screens have no photo words to look for. */
+  software?: SoftwareFacts | null;
 };
 
 /* ---------- digits and sentences ---------- */
@@ -80,6 +87,8 @@ const anyMoney = (currency: string) => new RegExp(`\\p{Sc}\\s?\\d|\\d\\s?\\p{Sc}
 export const PHOTO_FIX = "A sentence about the photo (its background or surface), not the product, was removed.";
 /** (A9) The fix line when a sentence named a detail of the product its facts don't give. */
 export const VISUAL_FIX = "A sentence about a detail of the product that its facts don't give was removed.";
+/** (BT1) The fix line when a software business's caption used a shop's words. */
+export const SHOP_FIX = "A sentence with a shop's words (stock, delivery, a shop visit) was removed: you sell software.";
 
 type SentenceVerdict = { keep: false; fix: string } | { keep: true; text: string; fix?: string };
 
@@ -89,12 +98,16 @@ function checkSentence(s: string, f: CaptionFacts, money: string | null): Senten
   const amounts = findPrices(ascii, f.region);
   if (amounts.length) {
     if (f.price == null || money == null) return { keep: false, fix: "A price was removed: this product has no price yet." };
+    // (BT1) A plan's price has a period, so a wrong amount may be a total or another plan's ("$144 a year"): putting the
+    // plan's price there would say something false. The sentence goes instead.
+    if (f.software && amounts.some((a) => a !== f.price)) return { keep: false, fix: "An amount that isn't the product's price was removed." };
     if (amounts.some((a) => a !== f.price)) text = replacePrices(ascii, f.region, money);
   }
   // Amounts in the workspace currency are the product's price by now; any other amount (another currency, a code) goes.
   const others = replacePrices(asciiDigits(text, f.languages), f.region, "");
   if (anyMoney(f.region.currency).test(others)) return { keep: false, fix: "An amount that isn't the product's price was removed." };
   if (PERCENT.test(asciiDigits(text, f.languages))) return { keep: false, fix: "A discount the business didn't set was removed." };
+  if (f.software) return shopWordIn(text, f.software.own) ? { keep: false, fix: SHOP_FIX } : { keep: true, text };
   const allowed = allowedSizes(f.sizes);
   if (sizesIn(text).some((z) => !allowed.has(z))) return { keep: false, fix: "A size the product doesn't come in was removed." };
   if (f.photo && photoWordIn(text, f.photo.own)) return { keep: false, fix: PHOTO_FIX };
@@ -199,14 +212,76 @@ export type StandInPost = {
   cta: string;
   /** (A3 fix) All the brand's calls to action: each platform gets the first that fits it (`ctasFor`). */
   ctas?: string[];
+  /** (BT1) Set for a software business: its post has no sizes, says what the plan does, writes the price with its
+   *  billing period, and its call to action follows what the plan's link opens. */
+  software?: StandInSoftware | null;
 };
+
+/** (BT1) A software business's post for the simple version: what its own words back, the plan's link and what it opens,
+ *  the price's billing period and the plan's own description. */
+export type StandInSoftware = { facts: SoftwareFacts; url?: string; linkKind?: LinkKind | null; billingPeriod?: BillingPeriod | null; description?: string };
 
 /** The brand's calls to action that fit a platform (A3 fix after the browser test): one that sends people to "the link in
  *  bio" only where caption links can't be clicked (manifest `text.linksClickable`), and never one that announces an
- *  offer (an offer goes in a campaign). The phrases come from the language registry. */
-export function ctasFor(ctas: string[], m: Pick<PlatformManifest, "text"> | null | undefined): string[] {
+ *  offer (an offer goes in a campaign). The phrases come from the language registry. (BT1) `software`: for a software
+ *  business its own free trial is no offer, and a shop's call to action ("visit our shop") never fits. */
+export function ctasFor(ctas: string[], m: Pick<PlatformManifest, "text"> | null | undefined, software?: SoftwareFacts | null): string[] {
   const bio = allLanguageFacts().flatMap((f) => f.bioLink);
-  return ctas.map((c) => c.trim()).filter((c) => c && !isOfferText(c) && (!m || !m.text.linksClickable || !wordHit(c, bio)));
+  return ctas.map((c) => c.trim()).filter((c) => c && !announcesOffer(c, software) && !(software && shopWordIn(c, software.own)) && (!m || !m.text.linksClickable || !wordHit(c, bio)));
+}
+
+/** (BT1) The call to action of a software business's post: what the plan's link opens decides (the registry's text in
+ *  the caption's language); the brand's own when it says the same (a trial) or when no plan says what its link opens. */
+export function softwareCta(brand: readonly string[], linkKind: LinkKind | null | undefined, lang: string): string {
+  const own = linkKind === "trial" ? brand.find(saysTrial) : linkKind ? undefined : brand[0];
+  return own ?? languages.facts(lang)?.software?.cta[linkKind ?? "signup"] ?? "";
+}
+
+/** (BT1) The calls to action a software workspace starts with, in its caption language, from what its plans' links open
+ *  (the trial first): "Start your free trial". Written without the full stop, like the ones the owner types. */
+export function softwareCtas(linkKinds: readonly (LinkKind | null | undefined)[], lang: string): string[] {
+  const cta = languages.facts(lang)?.software?.cta ?? languages.facts(languages.uiLanguages()[0]?.code ?? "")?.software?.cta;
+  if (!cta) return [];
+  const kinds = (["trial", "signup", "demo"] as const).filter((k) => linkKinds.includes(k));
+  return (kinds.length ? kinds : (["signup"] as const)).map((k) => cta[k].replace(/[.।。]$/u, ""));
+}
+
+/** (BT1) The link a software business's post carries: its plan's own, else the business's website. */
+export const postLink = (product: { url?: string | null } | null | undefined, website?: string | null): string => product?.url?.trim() || website?.trim() || "";
+
+/** (BT1) A plan's link as a platform's caption shows it: the whole address where links can be clicked (manifest), else
+ *  the short one people can type ("plainboard.app/trial"). */
+export const linkText = (url: string, m: Pick<PlatformManifest, "text">): string => (m.text.linksClickable ? url : url.replace(/^https?:\/\/(?:www\.)?/iu, "").replace(/[?#].*$/u, "").replace(/\/$/u, ""));
+
+/** (BT1) The caption with the plan's link under it, once, when the platform's limit has room. Code adds it, so it is
+ *  always the owner's own link. */
+export function withLink(text: string, url: string | null | undefined, m: Pick<PlatformManifest, "text">, hashtags: string[] = []): string {
+  const link = url?.trim();
+  if (!link || !text.trim()) return text;
+  if (text.toLowerCase().includes(linkText(link, { text: { ...m.text, linksClickable: false } }).toLowerCase())) return text;
+  const out = `${text.trimEnd()}\n\n${linkText(link, m)}`;
+  return captionLength(out, hashtags) <= m.text.maxCaption ? out : text;
+}
+
+/** (BT1) An edit code makes to a software business's caption ("shorter", an added sentence): its words change, the link
+ *  line under them stays as it stood. Any other business's caption is edited as it is. */
+export function editWords(text: string, businessType: string | null | undefined, edit: (words: string) => string): string {
+  const lines = text.trimEnd().split("\n");
+  const last = lines.at(-1)?.trim() ?? "";
+  if (!isSoftware(businessType) || lines.length < 2 || !last || withoutAddresses(last).trim()) return edit(text);
+  return `${edit(lines.slice(0, -1).join("\n").trimEnd())}\n\n${last}`;
+}
+
+/** (BT1) The caption without the plan's link line, and that line as it stood ("" = it had none): an AI edit works on the
+ *  words, and code puts the link back. */
+export function takeLink(text: string, url: string | null | undefined): { text: string; line: string } {
+  const link = url?.trim();
+  if (!link) return { text, line: "" };
+  const forms = [link, linkText(link, { text: { linksClickable: false } as PlatformManifest["text"] })].map((x) => x.toLowerCase());
+  const lines = text.split("\n");
+  const line = lines.find((l) => forms.includes(l.trim().toLowerCase()))?.trim() ?? "";
+  if (!line) return { text, line: "" };
+  return { text: lines.filter((l) => !forms.includes(l.trim().toLowerCase())).join("\n").replace(/\n{3,}/g, "\n\n").trim(), line };
 }
 
 const isOneSize = (sizes: string) => {
@@ -244,11 +319,26 @@ function simpleParts(p: StandInPost, lang?: string, defaultLanguage?: string, m?
   // No language given (older callers): the default language, else the interface language, from the registry.
   const code = lang ?? defaultLanguage ?? languages.uiLanguages()[0]?.code ?? "";
   const f = code ? languages.facts(code) : null;
+  if (p.software) return softwareParts(p, p.software, code, other, m);
   const brand = ctasFor(p.ctas?.length ? p.ctas : [p.cta], m)[0];
   const cta = other ? (f?.simple.cta ?? "") : (brand ?? f?.simple.cta ?? "");
   const name = other ? p.product?.names?.[lang!]?.trim() || p.product?.name : p.product?.name;
   if (p.product) return { head: name ?? "", rest: [sizesLine(p.product.sizes, code || undefined, !other), p.money ? `${p.money}.` : "", cta].filter(Boolean) };
   return { head: p.title, rest: [cta].filter(Boolean) };
+}
+
+/** (BT1) The simple caption's parts for a software business: the plan's or feature's name, what it does (the owner's own
+ *  first sentence, only in the language they wrote it in), its price with the billing period, and a sign-up, trial or
+ *  demo call to action. */
+function softwareParts(p: StandInPost, sw: StandInSoftware, lang: string, other: boolean, m?: Pick<PlatformManifest, "text"> | null): { head: string; rest: string[] } {
+  const brand = other ? [] : ctasFor(p.ctas?.length ? p.ctas : [p.cta], m, sw.facts);
+  const cta = softwareCta(brand, sw.linkKind, lang);
+  const name = other ? p.product?.names?.[lang]?.trim() || p.product?.name : p.product?.name;
+  if (!p.product) return { head: p.title, rest: [cta].filter(Boolean) };
+  const says = sw.description?.replace(/\s+/g, " ").trim().split(SENTENCE_END)[0] ?? "";
+  const inLang = !other && says && [...says].length <= 160 && [null, lang].includes(likelyLanguage(says)) && !announcesOffer(says, sw.facts);
+  const per = sw.billingPeriod ? languages.facts(lang)?.software?.per[sw.billingPeriod] : null;
+  return { head: name ?? "", rest: [inLang ? (/[\p{Sentence_Terminal}]$/u.test(says) ? says : `${says}.`) : "", p.money ? `${p.money}${per ? ` ${per}` : ""}.` : "", cta].filter(Boolean) };
 }
 
 /** (A4 fix) The calmer simple option: the name ends its own sentence instead of the emoji ("Chiffon Wrap Scarf. One
@@ -265,14 +355,14 @@ function calmSimple(p: StandInPost, lang?: string, defaultLanguage?: string, m?:
 /** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. */
 export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): CaptionSet {
   const base = simpleCaption(p, lang, defaultLanguage, m);
-  const texts = [base, calmSimple(p, lang, defaultLanguage, m), rewrite(base, "emoji", { price: p.money, region })];
+  const texts = [base, calmSimple(p, lang, defaultLanguage, m), rewrite(base, "emoji", { price: p.money, region })].map((t) => (p.software && m ? withLink(t, p.software.url, m) : t));
   const options = [...new Set(texts)].map((text) => ({ text, reason: "Simple version from your product facts." }));
   return { options, best: 0 };
 }
 
 /** Hashtags for the simple version: the brand kit's, then the product's tags and category, as many as the platform's
- *  manifest advises. */
-export const simpleHashtags = (p: StandInPost, brand: string[], m: Pick<PlatformManifest, "text">) => pickHashtags([...(p.product?.tags ?? []), p.product?.category ?? ""].filter(Boolean), brand, m);
+ *  manifest advises. (BT1) A software business's category ("Plans") says nothing to a reader, so it stays out. */
+export const simpleHashtags = (p: StandInPost, brand: string[], m: Pick<PlatformManifest, "text">) => pickHashtags([...(p.product?.tags ?? []), p.software ? "" : (p.product?.category ?? "")].filter(Boolean), brand, m);
 
 /** The whole `posts.ai` for the stand-in: options for every platform version in every caption language (the default
  *  first; `languages` defaults to the default language only), with hashtags from the brand kit and the product. */

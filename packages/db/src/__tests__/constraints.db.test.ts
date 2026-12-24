@@ -1,11 +1,19 @@
 /* Constraints that protect the data whatever the code does. */
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { BILLING_PERIODS, LINK_KINDS } from "@contentbee/shared/types";
 import * as t from "../schema";
 import { withSystem, withWorkspace } from "../scope";
 import { createTestDatabase, makeAccount, makeMember, makePost, makeProduct, makeWorkspace, type TestDb, pgFailure } from "../testing";
 
 const run = process.env.TEST_INFRA === "1";
+
+describe("value lists", () => {
+  it("(BT1) a plan's billing periods and link kinds are the shared ones", () => {
+    expect(t.PRODUCT_BILLING_PERIODS).toEqual(BILLING_PERIODS);
+    expect(t.PRODUCT_LINK_KINDS).toEqual(LINK_KINDS);
+  });
+});
 
 describe.skipIf(!run)("constraints", () => {
   let db: TestDb;
@@ -41,6 +49,13 @@ describe.skipIf(!run)("constraints", () => {
     await expect(makeProduct(db.db, ws, { price: null, priceKnown: false })).resolves.toBeDefined();
     // Stock is three-state: unknown (null) is allowed, and a product created without one starts unknown, never 0.
     expect((await makeProduct(db.db, ws, { stock: null })).stock).toBeNull();
+  });
+
+  it("(BT1) a plan's billing period and link kind come from their lists; a shop's product has neither", async () => {
+    expect(await makeProduct(db.db, ws)).toMatchObject({ billingPeriod: null, linkKind: null });
+    expect(await makeProduct(db.db, ws, { billingPeriod: "month", linkKind: "trial" })).toMatchObject({ billingPeriod: "month", linkKind: "trial" });
+    expect(await pgFailure(makeProduct(db.db, ws, { billingPeriod: "week" }))).toMatch(/products_billing_period_check/);
+    expect(await pgFailure(makeProduct(db.db, ws, { linkKind: "shop" }))).toMatch(/products_link_kind_check/);
   });
 
   it("one connected account per platform per workspace (a disconnected one doesn't count)", async () => {

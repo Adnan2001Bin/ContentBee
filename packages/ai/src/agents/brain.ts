@@ -4,8 +4,9 @@
    when they are in the lists we offered. */
 import { createHash } from "node:crypto";
 import { cleanPhotoReading, shapeFor, type PhotoReading } from "@contentbee/shared/rules/ai";
+import { businessKinds } from "@contentbee/shared/fixtures/business-kinds";
 import type { CallRef } from "../meter";
-import { PHOTO_PROMPT_VERSION, PhotoAnswerSchema, photoInputText, photoSystem, type PhotoAnswer } from "../prompts/photo";
+import { PHOTO_PROMPT_VERSION, PHOTO_SCREEN_PROMPT_VERSION, PhotoAnswerSchema, photoInputText, photoSystem, ScreenAnswerSchema, screenInputText, screenSystem, type PhotoAnswer, type ScreenAnswer } from "../prompts/photo";
 import { WEBSITE_PROMPT_VERSION, WebsiteAnswerSchema, websiteInputText, websiteSystem, type WebsiteAnswer } from "../prompts/website";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
@@ -14,9 +15,22 @@ import type { Page } from "../web";
 
 export type PhotoSuggestion = PhotoReading & { shape: string; isProduct: boolean; unsure: boolean };
 
-/** Reads up to 3 photos of one product. */
-export async function readProductPhoto(rt: Runner, ref: CallRef, input: { images: ImageInput[]; language: string; categories: string[] }): Promise<{ suggestion: PhotoSuggestion; model: string; provider: string }> {
+/** Reads up to 3 photos of one product; (BT1) `software`: up to 3 screenshots of one plan or feature. */
+export async function readProductPhoto(rt: Runner, ref: CallRef, input: { images: ImageInput[]; language: string; categories: string[]; software?: boolean }): Promise<{ suggestion: PhotoSuggestion; model: string; provider: string }> {
   const images = input.images.slice(0, 3);
+  if (input.software) {
+    const res = await callLlm(rt, ref, {
+      task: "photo.read",
+      promptVersion: PHOTO_SCREEN_PROMPT_VERSION,
+      model: "fast",
+      effort: "low",
+      system: screenSystem(input.language),
+      input: [{ text: screenInputText(input.categories, images.length) }, ...images.map((image) => ({ image }))],
+      schema: ScreenAnswerSchema,
+      maxOutputTokens: 1500,
+    });
+    return { suggestion: toScreenSuggestion(res.value), model: res.model, provider: res.provider };
+  }
   const res = await callLlm(rt, ref, {
     task: "photo.read",
     promptVersion: PHOTO_PROMPT_VERSION,
@@ -33,6 +47,14 @@ export async function readProductPhoto(rt: Runner, ref: CallRef, input: { images
 export function toSuggestion(a: PhotoAnswer): PhotoSuggestion {
   const clean = cleanPhotoReading({ name: a.name, category: a.category, type: a.type, colorHex: a.colorHex, colorName: a.colorName, material: a.material, description: a.description, tags: a.tags });
   return { ...clean, shape: shapeFor(clean.type, clean.category), isProduct: a.isProduct, unsure: a.unsure || !a.isProduct };
+}
+
+/** (BT1) What a screenshot shows, as a plan or feature: no colour or material, the software drawing, and no web address or
+ *  email that was on the screen. */
+export function toScreenSuggestion(a: ScreenAnswer): PhotoSuggestion {
+  const bare = (s: string) => s.replace(/\S+@\S+\.\S+/g, "").replace(/\b(?:https?:\/\/|www\.)\S+/gi, "").replace(/\s{2,}/g, " ").trim();
+  const clean = cleanPhotoReading({ name: bare(a.name), category: bare(a.category), type: "", colorHex: "", colorName: "", material: null, description: bare(a.description), tags: a.tags.map(bare) });
+  return { ...clean, shape: businessKinds.software.product.art, isProduct: a.isScreen, unsure: a.unsure || !a.isScreen };
 }
 
 export type WebsiteSuggestion = {
@@ -90,10 +112,25 @@ const FAKE_PRODUCTS = [
   { name: "Ceramic Mug", category: "Kitchen", type: "Cup", colorHex: "#2F6FD0", colorName: "Blue", material: "ceramic", tags: ["mug", "ceramic", "gift"] },
 ];
 
+/** (BT1) What the fake sees on a screenshot; a price it "reads" is one code must remove. */
+const FAKE_SCREENS = [
+  { name: "Week planner", category: "Feature", tags: ["planning", "week", "teams"], description: "Plan the week in one place and see who does what. From $9 a month." },
+  { name: "Shared calendar", category: "Feature", tags: ["calendar", "sharing", "meetings"], description: "See everyone's plans on one calendar." },
+  { name: "Weekly report", category: "Feature", tags: ["report", "progress"], description: "Read what got done this week in one page." },
+];
+
+const firstByte = (req: LlmRequest<unknown>) => {
+  const img = req.input.find((p) => "image" in p) as { image: ImageInput } | undefined;
+  return img ? createHash("sha256").update(img.image.data).digest()[0] : 0;
+};
+const fakeScreenAnswer = (req: LlmRequest<unknown>): ScreenAnswer => ({ isScreen: true, ...FAKE_SCREENS[firstByte(req) % FAKE_SCREENS.length], unsure: false });
+
+/** The fake's handler for `photo.read`: a photo of a product, or (BT1) a screenshot. */
+export const fakePictureAnswer = (req: LlmRequest<unknown>): PhotoAnswer | ScreenAnswer => (req.promptVersion === PHOTO_SCREEN_PROMPT_VERSION ? fakeScreenAnswer(req) : fakePhotoAnswer(req));
+
 /** Deterministic from the image bytes; uses the business's first category when one fits. */
 export function fakePhotoAnswer(req: LlmRequest<unknown>): PhotoAnswer {
-  const img = req.input.find((p) => "image" in p) as { image: ImageInput } | undefined;
-  const n = img ? createHash("sha256").update(img.image.data).digest()[0] : 0;
+  const n = firstByte(req);
   const p = FAKE_PRODUCTS[n % FAKE_PRODUCTS.length];
   return { isProduct: true, ...p, description: `${p.colorName} ${p.type.toLowerCase()} seen from the front.`, unsure: false };
 }

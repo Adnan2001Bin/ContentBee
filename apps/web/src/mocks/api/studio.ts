@@ -2,12 +2,12 @@
    start a new post, AI rewrites and new images, and the video studio (make, edit, render, use). */
 import { editSignal, editTeaches } from "@contentbee/shared/rules/learning";
 import { addSignal } from "./analytics";
-import { formatMoney } from "@contentbee/shared/rules/format";
+import { captionPrice, priceText, productKindOf } from "@contentbee/shared/rules/business-kind";
 import { gateFor as sharedGate, studioStart, submitProblem } from "@contentbee/shared/rules/posts";
 import { defaultRatio, planScenes, planWordScenes, rewrite, type RewriteKind } from "@contentbee/shared/rules/studio";
 import { allWords, scheduledChangeNeedsApproval, type Decision, type PostContent } from "@contentbee/shared/rules/automation";
 import { nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
-import { simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
+import { editWords, simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { captionsHash, copyItem, gateRunChecks, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -17,7 +17,7 @@ import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
 import type { ContentItem, Giveaway, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
-import { bestGrid, ideaPost } from "./planning";
+import { bestGrid, ideaPost, simpleFacts } from "./planning";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 import { GIVEAWAY_MISSING, giveawayProblem, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
 
@@ -194,7 +194,9 @@ export const studioPostApi = {
     authWrite(() => {
       const db = getDb();
       const product = input.productId ? db.products.find((x) => x.id === input.productId) : undefined;
-      const text = rewrite(input.text, input.kind, { price: product ? formatMoney(product.price, db.workspace.region) : null, region: db.workspace.region, source: input.source });
+      const price = product ? captionPrice(product, db.workspace.region, db.workspace.category, input.lang ?? db.workspace.languages.default) : null;
+      const ruled = (t: string) => rewrite(t, input.kind, { price, region: db.workspace.region, source: input.source });
+      const text = input.kind === "translate" ? ruled(input.text) : editWords(input.text, db.workspace.category, ruled);
       // The demo's stand-in plays the AI; the real API says when it had to use the simple version instead.
       return { text, fallback: null as AiFallback | null, capScope: null as CapScope | null };
     }, "The AI couldn't rewrite that right now. Your text is unchanged."),
@@ -213,9 +215,8 @@ export const studioPostApi = {
       const camp = p.campaignId ? db.campaigns.find((c) => c.id === p.campaignId) : undefined;
       if (needsGiveawayDetails({ title: p.title, campaignName: camp?.name, giveaway: p.giveaway })) throw new ApiError(GIVEAWAY_MISSING, "invalid");
       const ws = db.workspace;
-      const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
       const ai = simplePostAi(
-        { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", ctas: ws.brand.ctas, platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
+        { ...simpleFacts(p.title, product), platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
         ws.region,
         (pid) => registry.manifest(pid),
         { at: new Date().toISOString(), fallback: null },
@@ -300,7 +301,7 @@ export const studioVideoApi = {
       // video of its own words
       const ids = [...new Set([p.productId, ...(camp?.productIds ?? [])].filter(Boolean) as string[])];
       const products = ids.map((id) => db.products.find((x) => x.id === id)!).filter(Boolean);
-      const items = products.map((x) => ({ productId: x.id, name: x.name, price: formatMoney(x.price, db.workspace.region) }));
+      const items = products.map((x) => ({ productId: x.id, name: x.name, price: priceText(x, db.workspace.region, productKindOf(db.workspace.category)) || null }));
       const v = projectFor(postId);
       const caption = Object.values(p.captions).find((c) => c?.trim()) ?? "";
       const scenes = items.length ? planScenes(template, items, p.title, v.lengthSec) : planWordScenes(template, p.title, caption, v.lengthSec);

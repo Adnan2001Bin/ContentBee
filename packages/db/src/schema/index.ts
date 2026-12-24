@@ -65,6 +65,9 @@ export const SUBSCRIPTION_STATUSES = ["incomplete", "trialing", "active", "past_
 export const INVOICE_KINDS = ["subscription", "proration", "topup"] as const;
 export const CREDIT_REASONS = ["topup", "used", "adjust"] as const;
 export const TRIAL_CLAIM_KINDS = ["card", "user", "page"] as const;
+/** (BT1) A software business's plan or feature: how often its price is paid, and what its link opens (the shared lists). */
+export const PRODUCT_BILLING_PERIODS = ["month", "year"] as const;
+export const PRODUCT_LINK_KINDS = ["signup", "trial", "demo"] as const;
 export const BILLING_CYCLES = ["month", "year"] as const;
 export const INVOICE_STATUSES = ["paid", "due", "failed"] as const;
 export const AI_USAGE_STATUSES = ["reserved", "recorded", "released"] as const;
@@ -581,6 +584,9 @@ export const products = pgTable(
     url: text().notNull().default(""),
     sku: text().notNull().default(""),
     availability: text().notNull().default(""),
+    /** (BT1) Only for a software business's plan or feature: how often the price is paid, and what `url` opens. */
+    billingPeriod: text(),
+    linkKind: text(),
     deletedAt: tstz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -591,6 +597,8 @@ export const products = pgTable(
     check("products_price_check", sql`${t.price} is null or ${t.price} >= 0`),
     check("products_price_known_check", sql`not ${t.priceKnown} or ${t.price} is not null`),
     check("products_stock_check", sql`${t.stock} is null or ${t.stock} >= 0`),
+    oneOf("products_billing_period_check", t.billingPeriod, PRODUCT_BILLING_PERIODS),
+    oneOf("products_link_kind_check", t.linkKind, PRODUCT_LINK_KINDS),
     workspacePolicy(),
   ],
 );

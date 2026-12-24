@@ -14,7 +14,7 @@ An AI marketing team for small businesses. The owner sets up the business once: 
 7. **Learn**: collect metrics, report on Telegram, and improve the next plan.
 
 ## Users
-Small businesses in any country: online sellers (Facebook and Instagram shops), local businesses (restaurants, salons, gyms), companies without a marketing team, and agencies that manage many client workspaces.
+Small businesses in any country: online sellers (Facebook and Instagram shops), local businesses (restaurants, salons, gyms), software and online services (BT1: plans and features with a sign-up or trial link instead of products in stock), companies without a marketing team, and agencies that manage many client workspaces.
 
 ## Key ideas
 - **Business brain**: one shared memory (profile, brand kit, product library, history) that every AI agent reads.

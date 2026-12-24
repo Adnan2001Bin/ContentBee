@@ -15,6 +15,7 @@ import { useCampaigns, useGate, usePosts, useProducts, useRegionFmt, useResearch
 import { PlanLock } from "@/components/billing/plan-lock";
 import { useWriteGuard } from "@/components/billing/write-guard";
 import { CAMPAIGN_TYPES, daysBetween, TEMPLATE_SUMMARY, type CampaignType } from "@contentbee/shared/rules/campaign-plan";
+import { useKind, type Kind } from "@/lib/kind";
 import { productArt, type ArtProduct } from "@/lib/product-art";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import type { Campaign, CampaignStatus, ContentItem, Product } from "@contentbee/shared/types";
@@ -26,12 +27,17 @@ export const CAMPAIGN_STATUS: Record<CampaignStatus, { label: string; tone: "ok"
   draft: { label: "Draft", tone: "neutral" },
   finished: { label: "Finished", tone: "slate" },
 };
-const IDEAS: CampaignType[] = ["Sale", "New arrivals", "Holiday", "Giveaway"];
-const IDEA_COLOR: Partial<Record<CampaignType, string>> = { Sale: "text-danger", "New arrivals": "text-ai", Holiday: "text-teal", Giveaway: "text-brand-600" };
+/** The idea cards are the first types of what the business sells (BT1). */
+const IDEA_COUNT = 4;
+const IDEA_COLOR: Partial<Record<CampaignType, string>> = {
+  Sale: "text-danger", "New arrivals": "text-ai", Holiday: "text-teal", Giveaway: "text-brand-600",
+  Launch: "text-brand-600", "New feature": "text-ai", "Free trial": "text-teal", Discount: "text-danger",
+};
 
 export function CampaignsPage() {
   // (B11a) campaigns are a Growth feature
   const campaignsGate = useGate("campaigns");
+  const kind = useKind();
   const campaigns = useCampaigns();
   const products = useProducts();
   const posts = usePosts();
@@ -110,7 +116,7 @@ export function CampaignsPage() {
               const here = list.filter((c) => c.status === s);
               return (
                 <TabsContent key={s} value={s} className="flex flex-col gap-4">
-                  {here.length ? here.map((c, i) => <CampaignCard key={c.id} c={c} i={i} products={prods} posts={posts.data ?? []} fmt={fmt} />) : (
+                  {here.length ? here.map((c, i) => <CampaignCard key={c.id} c={c} i={i} kind={kind} products={prods} posts={posts.data ?? []} fmt={fmt} />) : (
                     <p className="rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-sm text-muted-foreground">No {CAMPAIGN_STATUS[s].label.toLowerCase()} campaigns.</p>
                   )}
                 </TabsContent>
@@ -121,10 +127,10 @@ export function CampaignsPage() {
       )}
 
       {!campaigns.isError && (
-        <section className="mt-8" aria-labelledby="ideas-h">
+        <section className={cn("mt-8", !kind.known && "invisible")} aria-labelledby="ideas-h">
           <h2 id="ideas-h" className="type-section-title mb-4">Start from an idea</h2>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {IDEAS.map((t) => {
+            {kind.campaigns.types.slice(0, IDEA_COUNT).map((t) => {
               const Icon = TYPE_ICON[t];
               return (
                 <button key={t} type="button" onClick={() => newCampaign({ type: t })} className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3.5 text-left shadow-xs transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md">
@@ -142,7 +148,7 @@ export function CampaignsPage() {
   );
 }
 
-function CampaignCard({ c, i, products, posts, fmt }: { c: Campaign; i: number; products: Product[]; posts: ContentItem[]; fmt: RegionFmt | null }) {
+function CampaignCard({ c, i, kind, products, posts, fmt }: { c: Campaign; i: number; kind: Kind; products: Product[]; posts: ContentItem[]; fmt: RegionFmt | null }) {
   const st = CAMPAIGN_STATUS[c.status];
   const pct = c.slots ? Math.round((c.published / c.slots) * 100) : 0;
   const mine = posts.filter((p) => p.campaignId === c.id);
@@ -170,7 +176,7 @@ function CampaignCard({ c, i, products, posts, fmt }: { c: Campaign; i: number; 
             {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
             {camp.slice(0, 5).map((p) => <img key={p.id} src={productArt(p)} alt="" title={p.name} className="size-7 rounded-full border-2 border-surface object-cover" />)}
           </span>
-          <span className="text-xs text-muted-foreground">{c.productIds.length} products</span>
+          <span className="text-xs text-muted-foreground">{c.productIds.length} {kind.words.many}</span>
         </span>
         <span className="mt-2">
           <span className="flex justify-between text-sm"><span><b className="tabular-nums">{c.published}</b> <span className="text-muted-foreground">of {c.slots} posts published</span></span><span className="text-muted-foreground tabular-nums">{pct}%</span></span>

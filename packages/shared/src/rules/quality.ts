@@ -2,8 +2,9 @@
    in the workspace currency and locale, banned words come from the brand kit. Pure, so the editor, the mock API
    and later the backend agree. */
 import type { PlatformManifest } from "../platforms/types";
-import type { CheckStatus, QualityCheck } from "../types";
+import type { BillingPeriod, CheckStatus, QualityCheck } from "../types";
 import { formatMoney } from "./format";
+import { priceText } from "./business-kind";
 import { factChecks, pushyIn, type FactContext } from "./facts";
 import { imageGateCheck, type PostImage } from "./images";
 import { videoGateChecks, type VideoOutput } from "./video";
@@ -13,8 +14,9 @@ import type { Format } from "../platforms/types";
 import { captionHasWords, WORDLESS_FORMATS } from "../platforms/validate";
 
 /** `media` (I1): the post needs the owner's photo or video. It never blocks "Send for approval" (the approver adds the
- *  photo or approves without one), but a post can't be approved, scheduled or published with it. */
-export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size" | "media";
+ *  photo or approves without one), but a post can't be approved, scheduled or published with it. `shop` (BT1): a
+ *  sentence with a shop-only word in a software business's post goes. */
+export type Fix = "price" | "addprice" | "banned" | "tags" | "trim" | "ratio" | "offer" | "size" | "shop" | "media";
 export type GateCheck = QualityCheck & { fix?: Fix; fixLabel?: string };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,11 +63,13 @@ export type GateInput = {
   ratio: string;
   /** The uploaded photo's pixels, when known: its real shape must fit the platform too. */
   photo?: { width: number; height: number } | null;
-  product: { price: number } | null;
+  /** `priceKnown`, `billingPeriod` (BT1): read for a software business's plan or feature (its price is optional). */
+  product: { price: number; priceKnown?: boolean; billingPeriod?: BillingPeriod | null } | null;
   region: { currency: string; locale: string };
   banned: string[];
   tone: string;
-  /** (A3) What backs offers, sizes and colours (product and campaign): with it the fact rules run too. */
+  /** (A3) What backs offers, sizes and colours (product and campaign): with it the fact rules run too. (BT1) Its
+   *  `software` part makes this the gate of a software business: no shop words, and a price only when the plan has one. */
   facts?: FactContext;
   /** (A7) The image the engine made: its product-pixel check decides the "unchanged" line (not a claim any more). */
   image?: Pick<PostImage, "kind" | "check" | "fallback"> | null;
@@ -122,20 +126,22 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   // (V1) the owner's own video: its platform checks for the post's format (a Reel unless the post says otherwise)
   const own = !videoLines && i.ownVideo ? ownVideoChecks(i.manifest, i.format && isVideoFormat(i.format) ? i.format : i.format === "story" ? "story" : "reel", i.ownVideo) : null;
   const waiting = !videoLines && !own && isVideoFormat(i.format);
+  const software = !!i.facts?.software;
   if (i.product) {
     const amounts = findPrices(all, i.region);
     const wrong = amounts.find((a) => a !== i.product!.price);
     const label = `Price matches the product (${money(i.product.price)})`;
     out.push(
-      wrong != null ? { label, status: "fail", note: `The caption says ${money(wrong)}`, fix: "price", fixLabel: `Use ${money(i.product.price)}` }
-        : amounts.length ? { label, status: "pass" }
-          : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
+      software ? planPriceLine(i.product, amounts, i.region)
+        : wrong != null ? { label, status: "fail", note: `The caption says ${money(wrong)}`, fix: "price", fixLabel: `Use ${money(i.product.price)}` }
+          : amounts.length ? { label, status: "pass" }
+            : { label, status: "warn", note: "No price in the caption", fix: "addprice", fixLabel: "Add price" },
     );
     // (A7) With an engine image, the code's check says it (per design kind: rules/images.ts imageGateCheck); a photo
     // the person picked is their own photo as uploaded. (A7.5 browser test) No image made yet: no line (nothing was
     // checked, so nothing passes).
     const img = videoLines?.[0] ?? (own ? { label: "Your own video", status: "pass" as const, note: "Posted as you uploaded it: ContentBee doesn't change it" } : waiting ? null : imageGateCheck(i.image));
-    const line = img ?? (i.photo && !own && !waiting ? { label: "Product photo is unchanged", status: "pass" as const, note: "Your own photo, as you uploaded it" } : null);
+    const line = img ?? (i.photo && !own && !waiting ? { label: software ? "Your picture is unchanged" : "Product photo is unchanged", status: "pass" as const, note: `Your own ${software ? "picture" : "photo"}, as you uploaded it` } : null);
     if (line) out.push(line);
   }
   // (A7 re-test) a post without a product says its card has no product photo
@@ -177,6 +183,20 @@ export function qualityChecks(i: GateInput): GateCheck[] {
           : { label: `Hashtags: ${n} (${adv} advised)`, status: "pass" },
   );
   return out;
+}
+
+/** (BT1) The price line of a software business's plan or feature: its price is optional, so a caption without one is
+ *  fine; an amount that isn't the plan's fails (with nothing to put in its place when the plan has none). */
+function planPriceLine(p: NonNullable<GateInput["product"]>, amounts: number[], region: GateInput["region"]): GateCheck {
+  const say = (n: number) => formatMoney(n, region);
+  if (p.priceKnown === false) {
+    const label = "Only prices you set";
+    return amounts.length ? { label, status: "fail", note: `The caption says ${say(amounts[0])}, but this plan or feature has no price. Remove it, or type the price in the plan.` } : { label, status: "pass" };
+  }
+  const label = `Price matches the plan (${priceText(p, region, "software")})`;
+  const wrong = amounts.find((a) => a !== p.price);
+  if (wrong == null) return { label, status: "pass" };
+  return { label, status: "fail", note: `The caption says ${say(wrong)}`, ...(p.price > 0 ? { fix: "price" as const, fixLabel: `Use ${say(p.price)}` } : {}) };
 }
 
 /** (I1) The photo lines of a post that uses the owner's own photos: nothing for a text post; "Your photo is added"

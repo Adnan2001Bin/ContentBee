@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { useKind } from "@/lib/kind";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import type { InsightExplanation, Lesson } from "@contentbee/shared/types";
 
@@ -45,10 +46,11 @@ export function useLearn() {
   });
 }
 
-const AREA: Record<Lesson["area"], string> = { caption: "Captions", topic: "Topics", timing: "Timing", format: "Formats", product: "Products", image: "Images", offer: "Prices and offers" };
+const AREA: Record<Exclude<Lesson["area"], "product">, string> = { caption: "Captions", topic: "Topics", timing: "Timing", format: "Formats", image: "Images", offer: "Prices and offers" };
 
 export function LessonsCard({ lessons, fmt }: { lessons: Lesson[]; fmt: RegionFmt }) {
   const qc = useQueryClient();
+  const { name } = useKind().words;
   const [open, setOpen] = useState<string | null>(null);
   const undo = useMutation({
     mutationFn: (a: { id: string; undone: boolean }) => api.analytics.undoLesson(a.id, a.undone),
@@ -71,7 +73,7 @@ export function LessonsCard({ lessons, fmt }: { lessons: Lesson[]; fmt: RegionFm
           {lessons.map((l) => (
             <li key={l.id} className={cn("rounded-md border border-line p-3", l.undone && "bg-sunken")} data-testid="lesson">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5"><Badge tone={l.undone ? "neutral" : "ai"}>{AREA[l.area]}</Badge>{l.undone && <Badge tone="neutral">Undone</Badge>}</span>
+                <span className="flex items-center gap-1.5"><Badge tone={l.undone ? "neutral" : "ai"}>{l.area === "product" ? name : AREA[l.area]}</Badge>{l.undone && <Badge tone="neutral">Undone</Badge>}</span>
                 <span className="flex gap-1">
                   <Button size="sm" variant="quiet" onClick={() => setOpen(l.id)} aria-label={`Evidence: ${l.text}`}>Evidence</Button>
                   <Button size="sm" variant="quiet" loading={undo.isPending && undo.variables?.id === l.id} onClick={() => undo.mutate({ id: l.id, undone: !l.undone })} aria-label={`${l.undone ? "Bring back" : "Undo"}: ${l.text}`}><Undo2 aria-hidden />{l.undone ? "Bring it back" : "Undo"}</Button>

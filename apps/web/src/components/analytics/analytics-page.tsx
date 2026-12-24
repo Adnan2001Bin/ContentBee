@@ -32,7 +32,7 @@ import { insightsTexts } from "@contentbee/shared/rules/insights";
 import { Heatmap, LineChart } from "./charts";
 import { Explanation, LessonsCard, useLearn, WeeklyReportCard } from "./learning-panels";
 
-const WHY = { verified: "From your own results through the platforms' official insights.", estimated: "An estimate from a small sample. Likely, not certain.", ai: "An idea the AI suggests. Not proven for your shop yet." };
+const WHY = { verified: "From your own results through the platforms' official insights.", estimated: "An estimate from a small sample. Likely, not certain.", ai: "An idea the AI suggests. Not proven for your business yet." };
 /** Monday-first data rows → the region's week order. */
 const ROW_OFFSET = { monday: 0, sunday: 6, saturday: 5 } as const;
 const MONDAY = "2026-04-06"; // any Monday, only used to name weekdays

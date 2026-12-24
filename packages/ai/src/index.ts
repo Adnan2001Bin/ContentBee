@@ -9,13 +9,13 @@ export { Meter, type Caps, type CallRef, type AiNotifier, type AiEvents } from "
 export { callLlm, type Runner } from "./run";
 export { renderBrain, loadBrain, type BrainData } from "./brain";
 export { readProductPhoto, readWebsite, toSuggestion, toWebsiteSuggestion, type PhotoSuggestion, type WebsiteSuggestion } from "./agents/brain";
-export { PHOTO_PROMPT_VERSION } from "./prompts/photo";
+export { PHOTO_PROMPT_VERSION, PHOTO_SCREEN_PROMPT_VERSION, photoPromptVersion } from "./prompts/photo";
 export { WEBSITE_PROMPT_VERSION } from "./prompts/website";
-export { CAPTION_PROMPT_VERSION } from "./prompts/caption";
-export { REWRITE_PROMPT_VERSION, type EditKind } from "./prompts/rewrite";
+export { CAPTION_PROMPT_VERSION, captionPromptVersion } from "./prompts/caption";
+export { REWRITE_PROMPT_VERSION, rewritePromptVersion, type EditKind } from "./prompts/rewrite";
 export { uiLanguage } from "./agents/text";
 export { writeCaptions, editCaption, checkAnswer, captionFacts, moneyOf, type PostFacts, type TextProduct, type EditInput, type WrittenCaptions } from "./agents/text";
-export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, capScopeOf, toTextProduct, PostTextError, reviewOptions, handOn, autopilotFailedInApp, MAX_REGENERATIONS, type WriteOutcome } from "./post-text";
+export { loadPostFacts, saveCaptions, writePost, writePostSimple, standIn, fallbackFor, capScopeOf, toTextProduct, PostTextError, softwareBusiness, reviewOptions, handOn, autopilotFailedInApp, MAX_REGENERATIONS, type WriteOutcome } from "./post-text";
 export { REVIEW_PROMPT_VERSION } from "./prompts/review";
 export { reviewTexts, codeItems, toItems, memoryMemo, chainMemo, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget, type ReviewedTargets } from "./agents/reviewer";
 export { loadGate, targetsOf, buildReview, reviewLoaded, NOT_RECHECKED, dbReviewMemo, REVIEW_MEMO_MS, ruleGate, hardFailures, storeGate, rulesOf, autopilotCheck, autopilotInput, postContent, recheckSchedule, RECENT_CAPTIONS, type GateLoad, type RuleGate, type Rules, type AutopilotPostIn } from "./gate";

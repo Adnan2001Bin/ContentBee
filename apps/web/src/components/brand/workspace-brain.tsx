@@ -62,12 +62,12 @@ export function WorkspaceBrain({ openTab, className }: { openTab: (tab: NonNulla
   const tone = tones.data?.find((t) => t.key.toLowerCase() === w.brand.tone.toLowerCase());
   const photos = products.data.reduce((n, p) => n + (p.images?.length ?? 0), 0);
   const data: BrainCardData = {
-    business: { name: w.name, initials: w.initials, color: w.color, kind: types.data?.starters.find((s) => s.id === w.category)?.label, city: w.city, country: w.region.country, about: w.about, audience: w.audience },
+    business: { name: w.name, initials: w.initials, color: w.color, type: w.category, kind: types.data?.starters.find((s) => s.id === w.category)?.label, city: w.city, country: w.region.country, about: w.about, audience: w.audience },
     captions: w.languages.captions,
     money: { currency: w.region.currency, locale: w.region.locale },
     tone: tone?.key ?? w.brand.tone,
     samples: tone?.samples,
-    products: products.data.map((p) => ({ id: p.id, name: p.name, category: p.category, price: p.priceKnown === false ? null : p.price, src: productArt(p) })),
+    products: products.data.map((p) => ({ id: p.id, name: p.name, category: p.category, price: p.priceKnown === false ? null : p.price, billingPeriod: p.billingPeriod, src: productArt(p) })),
     photos: photos || null,
     accounts: accounts.data.map((a) => ({ id: a.id, platform: a.platform, name: a.name, health: a.health })),
     approver: approverText(members.data),

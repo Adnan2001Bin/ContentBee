@@ -117,7 +117,8 @@ export function RegionTab({ ws }: { ws: Workspace }) {
   const setLangs = (captions: LanguageCode[], what: string, ok: string) => saveWs({ languages: { ...ws.languages, captions, default: captions.includes(ws.languages.default) ? ws.languages.default : captions[0], perPlatform: Object.fromEntries(Object.entries(ws.languages.perPlatform ?? {}).filter(([, v]) => v && captions.includes(v))) } }, what, ok);
   const pack = markets.list().find((m) => m.id === r.market && m.status !== "coming_soon") ?? markets.default();
   const soon = markets.list().filter((m) => m.status === "coming_soon").length;
-  const product = products.data?.[0];
+  // (BT1) a plan or feature may have no price of its own
+  const product = products.data?.find((p) => p.priceKnown !== false) ?? null;
   const followers = accounts.data?.[0]?.followers ?? 12480;
   const sample = fmt ? `${fmt.today}T20:00` : null;
 

@@ -9,6 +9,7 @@ import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
+import { businessKind, isSoftware } from "@contentbee/shared/rules/business-kind";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { aiFilledFields } from "@contentbee/shared/rules/product-ai";
 import { createHash } from "node:crypto";
@@ -57,7 +58,8 @@ export function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: str
 
 /** The business type's example photos (no groups) or the uploaded photos grouped by product. Never a price.
  *  A1: groups that send their media ids are read by the AI (metered; a reached cap is plan_limit); the rest, and every
- *  group when AI is off, get the rule-based stand-in. A group the AI can't read comes back empty for the owner to fill. */
+ *  group when AI is off, get the rule-based stand-in. A group the AI can't read comes back empty for the owner to fill.
+ *  (BT1) A software type's pictures are read as screenshots of a plan or feature (a short video by its cover). */
 export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input: { starterId: string; groups?: (PhotoGroup & { mediaIds?: string[] })[]; offset: number }) {
   const k = starter(input.starterId);
   if (!input.groups) return analyseStarterPhotos(k);
@@ -66,6 +68,7 @@ export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input:
     if (!k.products.length) throw new HttpError("invalid", "We couldn't read the photos right now. Please try again.");
     return recognisePhotoGroups(k, input.groups, input.offset);
   }
+  const { product: item } = businessKind(k.id);
   const out: RecognisedProduct[] = [];
   for (const [i, g] of input.groups.entries()) {
     if (!g.mediaIds?.length) {
@@ -73,12 +76,12 @@ export async function analysePhotos(deps: ServiceDeps, ctx: WorkspaceCtx, input:
       continue;
     }
     try {
-      const p = await readPhotos(ai, ctx, g.mediaIds);
+      const p = await readPhotos(ai, ctx, g.mediaIds, k.id);
       out.push({ key: g.key, name: p.name, category: p.category, shape: p.shape, color: p.colorHex, tags: p.tags, description: p.description, ai: { type: p.type, colorName: p.colorName, material: p.material, fields: p.isProduct ? aiFilledFields(p) : [] } });
     } catch (e) {
       if (e instanceof HttpError && (e.code === "plan_limit" || e.code === "invalid" && e.fields?.images)) throw e;
       // The AI couldn't read this one: an empty product the owner fills in (never a made-up one).
-      out.push({ key: g.key, name: "", category: "", shape: "other", color: g.color ?? "#999999", tags: [], description: "", ai: { type: "", colorName: "", material: null, fields: [] } });
+      out.push({ key: g.key, name: "", category: "", shape: item.look ? "other" : item.art, color: g.color ?? "#999999", tags: [], description: "", ai: { type: "", colorName: "", material: null, fields: [] } });
     }
   }
   return out;
@@ -95,11 +98,14 @@ export function saveDraft(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDra
 
 /** (A5 re-test) The first plan shown at the end of onboarding, kept with the draft so finishing writes exactly it:
  *  `key` is what it was planned from (the draft's business type, country, products, platforms and languages, and the
- *  day); a draft that changed since gets a new plan. */
+ *  day; (BT1) for software also its own words and its plans' prices and links, which decide what a post may say about a
+ *  trial); a draft that changed since gets a new plan. */
 type StoredPlan = { key: string; items: PlanItem[] };
 
 function planKey(d: OnboardingDraft, today: string): string {
-  const what = { starter: d.starterId, country: d.country, captions: d.captions, accounts: Object.keys(d.accounts).filter((k) => d.accounts[k as PlatformId]).sort(), products: d.products.map((p) => [p.key, p.name, p.category, p.availability, p.tags]), today };
+  const software = isSoftware(d.starterId);
+  const own = (p: OnboardingDraft["products"][number]) => (software ? [p.price, p.billingPeriod ?? null, p.linkKind ?? null, p.description] : []);
+  const what = { starter: d.starterId, country: d.country, captions: d.captions, accounts: Object.keys(d.accounts).filter((k) => d.accounts[k as PlatformId]).sort(), products: d.products.map((p) => [p.key, p.name, p.category, p.availability, p.tags, ...own(p)]), today, ...(software ? { about: aboutText(d) } : {}) };
   return createHash("sha256").update(JSON.stringify(what)).digest("hex").slice(0, 24);
 }
 
@@ -167,7 +173,7 @@ function firstWeekInput(d: OnboardingDraft, k: Starter, region: ReturnType<typeo
     region,
     captionLanguages: captions.length ? captions : ["en"],
     tone: d.tone,
-    products: firstPlanProducts(d, nowWall.slice(0, 10)).map((p) => ({ key: p.key, name: p.name.trim(), category: p.category, tags: p.tags, description: p.description, colorName: p.ai?.colorName ?? "" })),
+    products: firstPlanProducts(d, nowWall.slice(0, 10)).map((p) => ({ key: p.key, name: p.name.trim(), category: p.category, tags: p.tags, description: p.description, colorName: p.ai?.colorName ?? "", ...(isSoftware(d.starterId) ? { price: p.price, billingPeriod: p.billingPeriod, linkKind: p.linkKind } : {}) })),
     platforms: firstPlanPlatforms(d),
     nowWall,
   };
@@ -176,15 +182,16 @@ function firstWeekInput(d: OnboardingDraft, k: Starter, region: ReturnType<typeo
 /** A planned idea as the onboarding preview shows it (`productId` holds the draft product's key). */
 function planItem(x: IdeaSpec, i: number, d: OnboardingDraft): PlanItem {
   const pr = x.productId ? d.products.find((p) => p.key === x.productId) : null;
+  const { planner, product: item } = businessKind(d.starterId);
   return {
     id: `plan-${i}`,
     title: x.title,
     platforms: x.platforms ?? firstPlanPlatforms(d),
     format: x.format,
     scheduledAt: x.at,
-    product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? "box" } : null,
+    product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? item.art } : null,
     productKey: pr?.key ?? null,
-    pillar: x.pillar ?? "Product",
+    pillar: x.pillar ?? planner.pillars[0],
     why: x.plan?.why ?? "",
     by: "ai",
     fallback: null,
@@ -236,6 +243,8 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     const logo = await usable(s, [d.logo?.mediaId, d.logo?.darkMediaId], "logo");
     await workspacesRepo.upsertBrandKit(s, {
       tone: r.brand.tone,
+      // (BT1) a software business starts with its own calls to action (from what its plans' links open)
+      ...(r.brand.ctas ? { ctas: r.brand.ctas } : {}),
       ...(colors.length ? { colors } : {}),
       ...(d.logo?.mediaId && logo.has(d.logo.mediaId) ? { logoMediaId: d.logo.mediaId } : {}),
       ...(d.logo?.darkMediaId && logo.has(d.logo.darkMediaId) ? { logoDarkMediaId: d.logo.darkMediaId } : {}),
@@ -253,12 +262,13 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
     const existing = await productsRepo.list(s);
     const have = new Set(existing.map((p) => p.name.toLowerCase()));
     const byKey = new Map<string, string>();
+    const { planner, product: item } = businessKind(d.starterId);
     for (const { key, images, availability, ...p } of r.products) {
       const same = existing.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
       if (same) byKey.set(key, same.id);
       if (have.has(p.name.toLowerCase())) continue;
       have.add(p.name.toLowerCase());
-      const photos = await usable(s, (images ?? []).map((im) => im.id), "image");
+      const photos = await usable(s, (images ?? []).map((im) => im.id), "image", item.video);
       const made = await productsRepo.create(s, {
         ...p,
         price: p.priceKnown ? p.price : null,
@@ -298,7 +308,7 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
         productId: (i.productKey && byKey.get(i.productKey)) || (i.product && prods.find((p) => p.name === i.product!.name)?.id) || null,
         format: i.format as Format,
         platforms: i.platforms,
-        pillar: i.pillar ?? "Product",
+        pillar: i.pillar ?? planner.pillars[0],
         ...(i.why ? { plan: { why: i.why.slice(0, 300), by: i.by ?? "rules", fallback: i.fallback ?? null } } : {}),
       })),
       ctx.member.id,
@@ -311,9 +321,9 @@ export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft)
 }
 
 /** The uploaded files of this workspace among these ids that are ready to use (example photos and half-finished
- *  uploads are skipped, so finishing never fails over a photo). */
-async function usable(s: ScopedTx, ids: (string | undefined)[], kind: "image" | "logo"): Promise<Set<string>> {
+ *  uploads are skipped, so finishing never fails over a photo). `videos` (BT1): a short video of a plan counts too. */
+async function usable(s: ScopedTx, ids: (string | undefined)[], kind: "image" | "logo", videos = false): Promise<Set<string>> {
   const want = ids.filter((id): id is string => isUuid(id));
   const rows = await mediaRepo.getMany(s, want);
-  return new Set(rows.filter((m) => m.status === "ready" && !m.parentId && (kind === "logo" ? m.kind === "logo" : m.kind !== "video")).map((m) => m.id));
+  return new Set(rows.filter((m) => m.status === "ready" && !m.parentId && (kind === "logo" ? m.kind === "logo" : videos || m.kind !== "video")).map((m) => m.id));
 }

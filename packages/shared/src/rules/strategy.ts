@@ -5,6 +5,7 @@
 import type { SequenceStep } from "../types";
 import { addDays } from "./region";
 import { allLanguageFacts } from "../markets/language-facts";
+import { businessKind } from "./business-kind";
 import { wordHit } from "./facts";
 
 /** Who planned a post: the strategy agent, or the rule planner (the AI is off, over budget or failing; and the mock). */
@@ -153,11 +154,11 @@ export function filledText(count: number, locale = "en"): string {
 }
 
 /** (A5 re-test) The content pillars the planners use, with their names and case (the rule planner's mix, campaign and
- *  offer posts). The research mix may add its own. */
-export const CONTENT_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Tips", "Promotion", "Campaign"] as const;
+ *  offer posts). The research mix may add its own. (BT1) Data of what the business sells. */
+export const contentPillars = (businessType?: string): readonly string[] => businessKind(businessType).planner.pillars;
 
 /** (A6 fix) Pillars about a product (its post shows or styles it, or sells it): any promotable product may be linked. */
-export const PRODUCT_PILLARS = ["Product", "Styling", "Promotion", "Campaign"] as const;
+export const productPillars = (businessType?: string): readonly string[] => businessKind(businessType).planner.productPillars;
 
 /** Content words of a text: letters only, 3+ long, without the registry's common words of any language. */
 function contentWords(text: string): string[] {
@@ -176,18 +177,19 @@ const sameWord = (a: string, b: string) => {
 /** (A6 fix) Whether a product may be linked to a post: always on a product pillar; on another pillar (tips, behind the
  *  scenes, customers, community…) only when the post's topic is about it (a word of its name or category). A hair-care
  *  tips post isn't about a wool beanie, so it gets no product. Words from any language; common words from the registry. */
-export function productFitsTopic(topic: string, pillar: string, product: { name: string; category?: string | null }): boolean {
-  if ((PRODUCT_PILLARS as readonly string[]).some((p) => p.toLocaleLowerCase() === pillar.trim().toLocaleLowerCase())) return true;
+export function productFitsTopic(topic: string, pillar: string, product: { name: string; category?: string | null }, businessType?: string): boolean {
+  if (productPillars(businessType).some((p) => p.toLocaleLowerCase() === pillar.trim().toLocaleLowerCase())) return true;
   const own = contentWords(`${product.name} ${product.category ?? ""}`);
   return contentWords(topic).some((w) => own.some((o) => sameWord(w, o)));
 }
 
 /** (A5 re-test) A pillar as the registry writes it ("styling" → "Styling"; the mix's own names count too); an unknown
- *  one gets a capital first letter. Empty: "Product". */
-export function normalizePillar(raw: string, extra: readonly string[] = []): string {
+ *  one gets a capital first letter. Empty: the first pillar of what the business sells ("Product"). */
+export function normalizePillar(raw: string, extra: readonly string[] = [], businessType?: string): string {
+  const pillars = contentPillars(businessType);
   const t = raw.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, 40).trim();
-  if (!t) return "Product";
-  const known = [...CONTENT_PILLARS, ...extra];
+  if (!t) return pillars[0];
+  const known = [...pillars, ...extra];
   const hit = known.find((k) => k.toLocaleLowerCase() === t.toLocaleLowerCase());
   return hit ?? t.charAt(0).toLocaleUpperCase() + t.slice(1);
 }

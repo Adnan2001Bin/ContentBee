@@ -23,6 +23,8 @@ import { wordHit } from "./facts";
 import { instantToWallTime, wallTimeToInstant } from "./format";
 import { bestFreeHour } from "./posts";
 import { addDays, weekDates } from "./region";
+import { businessKind, withProduct } from "./business-kind";
+import type { SoftwareFacts } from "./facts";
 import { cleanIdeas } from "./research";
 import { PLAN_FIRST_HOUR, PLAN_LAST_HOUR, PLAN_MAX_PER_DAY } from "./strategy";
 import { formatWord, leadingFormat, type SignalGroup } from "./trends";
@@ -358,11 +360,12 @@ export const trendCheckTexts = {
 export { TREND_APPROVAL_REASON } from "./automation";
 
 /** Code's own idea for a candidate (AI off, or the AI's idea failed a check): a product the business may promote, up
- *  close in the trend's format. The product not in the coming days' plan comes first. */
-export function ruleTrendIdea(c: Pick<TrendCandidate, "format">, products: readonly { id: string; name: string }[], planned: readonly { title: string }[]): { title: string; productId: string | null } {
+ *  close in the trend's format. The product not in the coming days' plan comes first. `businessType` (BT1): what it
+ *  sells decides the title ("How {plan} works" for software; missing = goods). */
+export function ruleTrendIdea(c: Pick<TrendCandidate, "format">, products: readonly { id: string; name: string }[], planned: readonly { title: string }[], businessType?: string): { title: string; productId: string | null } {
   const fresh = products.find((p) => !planned.some((x) => sameIdea(p.name, x.title) || fold(x.title).includes(fold(p.name)))) ?? products[0];
   if (!fresh) return { title: `Behind the scenes ${formatWord(c.format, 1)}`, productId: null };
-  return { title: `${fresh.name} up close`, productId: fresh.id };
+  return { title: withProduct(businessKind(businessType).planner.productIdeas[0], fresh.name), productId: fresh.id };
 }
 
 export type TrendIdea = { key: string; title: string; productId: string | null; reason: string; fitsBusiness: boolean };
@@ -370,11 +373,11 @@ export type TrendIdea = { key: string; title: string; productId: string | null; 
 /** Code's check of the idea the AI picked (or code made): the candidate must be one of the strong ones given, the idea
  *  must fit the business (the AI's own verdict), name no offer the business didn't set, be a plannable title, and not
  *  be the same idea as a post already planned in the coming days. Null: fine. `offer_or_title`: use code's idea. */
-export function trendIdeaProblem(idea: TrendIdea, o: { candidates: readonly Pick<TrendCandidate, "key">[]; planned: readonly { title: string }[]; offers: readonly string[] }): "off_brand" | "duplicate" | "offer_or_title" | "unknown_trend" | null {
+export function trendIdeaProblem(idea: TrendIdea, o: { candidates: readonly Pick<TrendCandidate, "key">[]; planned: readonly { title: string }[]; offers: readonly string[]; /** (BT1) what a software business's own words back */ software?: SoftwareFacts | null }): "off_brand" | "duplicate" | "offer_or_title" | "unknown_trend" | null {
   if (!o.candidates.some((c) => c.key === idea.key)) return "unknown_trend";
   if (!idea.fitsBusiness) return "off_brand";
   const t = idea.title.replace(/\s+/g, " ").trim();
-  if (!t || !cleanIdeas([t], 1, o.offers.length ? o.offers : null).length) return "offer_or_title";
+  if (!t || !cleanIdeas([t], 1, o.offers.length ? o.offers : null, [], o.software ?? null).length) return "offer_or_title";
   if (duplicatesPlan(t, o.planned)) return "duplicate";
   return null;
 }

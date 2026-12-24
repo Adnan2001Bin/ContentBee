@@ -4,7 +4,11 @@
 import { mix } from "./brand";
 
 /** `images`: the product's own photos; the first one (its small copy) is shown instead of the drawn art. */
-export type ArtProduct = { id: string; color: string; shape: string; tags: string[]; images?: { src: string | null; thumb?: string }[] };
+export type ArtProduct = { id: string; color: string; shape: string; tags: string[]; images?: Picture[] };
+type Picture = { src: string | null; thumb?: string; kind?: "image" | "video" };
+/** (BT1) The still that shows a product's file: a photo itself, a short video's cover (never the video file, which an
+ *  <img> can't show), or null. */
+export const stillOf = (im: Picture): string | null => (im.kind === "video" ? im.thumb || null : im.src);
 type ArtPost = { id: string; title: string; productId: string | null };
 
 export const SHAPES: Record<string, string> = {
@@ -47,7 +51,15 @@ export const ART: Record<string, (c: string, k: string, l: string) => string> = 
   mug: (c, k, l) => `<path d="M48 30 q-4 6 0 10 M62 26 q-4 6 0 10" fill="none" stroke="${k}" stroke-width="2" stroke-linecap="round" opacity=".4"/>
     <path d="M82 56 Q98 56 98 70 Q98 84 80 84" fill="none" stroke="${c}" stroke-width="7"/><path d="M32 46 H84 V90 Q84 102 72 102 H44 Q32 102 32 90 Z" fill="${c}" stroke="${k}" stroke-width="1.2"/><path d="M40 56 v30" stroke="#fff" stroke-width="3" opacity=".35" stroke-linecap="round"/>`,
   plant: (c, k, l) => `<path d="M60 70 Q40 62 34 40 Q52 42 60 66 Z M60 70 Q80 60 88 36 Q68 40 60 66 Z M60 70 Q58 46 62 26 Q72 46 60 70 Z" fill="${c}" stroke="${k}" stroke-width="1.2"/>
-    <path d="M40 72 H80 L74 104 H46 Z" fill="#C9774A" stroke="#9A5634" stroke-width="1.2"/><rect x="38" y="68" width="44" height="8" rx="3" fill="#B3653E"/>`
+    <path d="M40 72 H80 L74 104 H46 Z" fill="#C9774A" stroke="#9A5634" stroke-width="1.2"/><rect x="38" y="68" width="44" height="8" rx="3" fill="#B3653E"/>`,
+  /* (BT1) software: a screen, a team and a calendar */
+  app: (c, k, l) => `<rect x="22" y="30" width="76" height="62" rx="8" fill="#fff" stroke="${k}" stroke-width="1.2"/><path d="M22 46 V38 Q22 30 30 30 H90 Q98 30 98 38 V46 Z" fill="${c}"/>
+    <circle cx="31" cy="38" r="2.2" fill="#fff" opacity=".9"/><circle cx="39" cy="38" r="2.2" fill="#fff" opacity=".9"/><circle cx="47" cy="38" r="2.2" fill="#fff" opacity=".9"/><rect x="30" y="54" width="16" height="30" rx="3" fill="${l}"/>
+    <rect x="53" y="54" width="37" height="7" rx="3.5" fill="${c}"/><rect x="53" y="66" width="29" height="5" rx="2.5" fill="${l}"/><rect x="53" y="77" width="33" height="5" rx="2.5" fill="${l}"/>`,
+  team: (c, k, l) => `<circle cx="36" cy="52" r="10" fill="${l}" stroke="${k}" stroke-width="1.2"/><circle cx="84" cy="52" r="10" fill="${l}" stroke="${k}" stroke-width="1.2"/><path d="M18 90 Q18 68 36 68 Q54 68 54 90 Z M66 90 Q66 68 84 68 Q102 68 102 90 Z" fill="${l}" stroke="${k}" stroke-width="1.2"/>
+    <circle cx="60" cy="42" r="13" fill="${c}" stroke="${k}" stroke-width="1.2"/><path d="M36 98 Q36 62 60 62 Q84 62 84 98 Z" fill="${c}" stroke="${k}" stroke-width="1.2"/><path d="M51 80 l6 6 l12 -13" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  calendar: (c, k, l) => `<rect x="28" y="32" width="64" height="64" rx="8" fill="#fff" stroke="${k}" stroke-width="1.2"/><path d="M28 50 V40 Q28 32 36 32 H84 Q92 32 92 40 V50 Z" fill="${c}"/><path d="M44 26 v12 M76 26 v12" stroke="${k}" stroke-width="4" stroke-linecap="round"/>
+    <rect x="36" y="57" width="12" height="9" rx="2" fill="${l}"/><rect x="54" y="57" width="12" height="9" rx="2" fill="${c}"/><rect x="72" y="57" width="12" height="9" rx="2" fill="${l}"/><rect x="36" y="71" width="12" height="9" rx="2" fill="${l}"/><rect x="54" y="71" width="12" height="9" rx="2" fill="${l}"/><rect x="72" y="71" width="12" height="9" rx="2" fill="${c}"/><rect x="36" y="85" width="30" height="5" rx="2.5" fill="${l}"/>`
 };
 
 const cache = new Map<string, string>();
@@ -56,8 +68,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** A data-URI picture of a product, drawn from its colour and shape. `bg` swaps the background (variants). */
 export function productArt(p: ArtProduct, opts: { bg?: string } = {}): string {
-  const photo = p.images?.find((im) => im.src);
-  if (photo) return photo.thumb ?? photo.src!;
+  const photo = p.images?.find(stillOf);
+  if (photo) return photo.thumb ?? stillOf(photo)!;
   const key = p.id + p.shape + p.color + (opts.bg ?? "");
   const hit = cache.get(key);
   if (hit) return hit;

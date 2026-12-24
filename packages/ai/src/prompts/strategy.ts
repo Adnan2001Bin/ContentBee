@@ -10,6 +10,9 @@ import { z } from "zod";
 import { langLabel } from "./caption";
 
 export const STRATEGY_PROMPT_VERSION = "strategy-2";
+/** (BT1) The same prompt with the software rules, for a business that sells software. */
+export const STRATEGY_SOFTWARE_PROMPT_VERSION = "strategy-3";
+export const strategyPromptVersion = (software: boolean) => (software ? STRATEGY_SOFTWARE_PROMPT_VERSION : STRATEGY_PROMPT_VERSION);
 
 const Basis = z.array(z.string()).describe('the ids the reason stands on: research findings ("F1"), own results ("I1"), holidays ("H1"), campaigns ("C1"); empty when it is your own idea');
 
@@ -47,15 +50,27 @@ export const CampaignAnswerSchema = z.object({
 });
 export type CampaignAnswer = z.infer<typeof CampaignAnswerSchema>;
 
-export function strategySystem(): string {
+export function strategySystem(software = false): string {
   return [
-    "You are the content strategist of a small business's social media assistant. You plan posts: which days get a post and what each post is about, from the business's data. A person approves every post.",
+    software
+      ? "You are the content strategist of a social media assistant for a small business that makes software (an app or an online service). You plan posts: which days get a post and what each post is about, from the business's data. A person approves every post."
+      : "You are the content strategist of a small business's social media assistant. You plan posts: which days get a post and what each post is about, from the business's data. A person approves every post.",
     "Rules:",
     "- Use only the data in the input and the business brain. Never invent a product, a number, a trend, a holiday, a result or an event.",
     '- Research: only the findings with an F id are research, with the label code gave them ("verified" or "estimated"). The "ideas from the AI" are unproven: they may inspire a topic, but never name one as a reason or a fact.',
     "- Days, times and limits: use only the day ids that have room. Code sets each post's time from the business's best times and checks every limit, so leave times out.",
-    "- Products: use only the product ids given (they may all be promoted). Never mention a price, a stock level or sizes.",
-    "- Offers: never plan a discount, sale, giveaway, contest, free item or limited-time offer unless the input lists an offer the owner set; then only that offer, with its campaign's dates.",
+    software
+      ? "- Products are the business's plans and features: use only the product ids given. Never mention a price. The business has no shop: no topic about stock, delivery, pickup, sizes, orders, new arrivals or visiting a store."
+      : "- Products: use only the product ids given (they may all be promoted). Never mention a price, a stock level or sizes.",
+    ...(software
+      ? [
+          "- Kinds of posts that suit software: a feature spotlight (one feature and the problem it solves), a how-to or tutorial (how to do one task), a customer story (whom it helps and with what; never an invented customer, quote or number), a comparison (the old way next to the new way; never name another product), a product update (new only when a product or a campaign says so), a tip of the week, behind the scenes. Name the feature, the task or the problem in the topic, never only the kind of post (not \"Feature spotlight\" alone).",
+          "- The posts are there to get sign-ups, trials or demos. Topics start from a problem the customers in the business brain have, and what the plan or feature does about it.",
+        ]
+      : []),
+    software
+      ? "- Offers: never plan a discount, sale, giveaway, contest or limited-time offer unless the input lists an offer the owner set; then only that offer, with its campaign's dates. A free trial is not an offer: plan a topic about it only when the input says the business has one, and never give it a length."
+      : "- Offers: never plan a discount, sale, giveaway, contest, free item or limited-time offer unless the input lists an offer the owner set; then only that offer, with its campaign's dates.",
     "- Fit the market's season and the coming weeks; no topic about another season. Holidays only from the list, on their dates.",
     "- Follow the content mix; vary pillars, formats and products; don't repeat the topics of posts already planned.",
     "- why: one short sentence that says what the post stands on (a research finding, an own result, a holiday, a campaign, or the mix) and puts those ids in basis. A figure in it must be copied from the evidence it names. Never promise reach, sales or results.",
@@ -85,8 +100,12 @@ export type StrategyCommon = {
   holidays: { ref: string; name: string; when: string }[];
   campaigns: { ref: string; name: string; when: string; offer: string | null }[];
   offers: string[];
-  /** (I1) The business's own media (only with the image engine off; absent, the input is what it was before). */
-  media?: { photos: { ref: string; count: number }[]; ownVideos: number };
+  /** (I1) The business's own media (only with the image engine off; absent, the input is what it was before). `videos`
+   *  (BT1): products that have an own video nobody used yet. */
+  media?: { photos: { ref: string; count: number }[]; ownVideos: number; videos?: string[] };
+  /** (BT1) Set for a business that sells software (strategy-3 only): whether it has a free trial, and the pillars its
+   *  posts have when no mix is set. */
+  software?: { trial: boolean; pillars: readonly string[] };
 };
 
 /** (I1) What the business has to show: ContentBee never makes images, so a photo post uses the owner's own photo and
@@ -98,6 +117,7 @@ const mediaLines = (m: NonNullable<StrategyCommon["media"]>) => {
     "The business's own photos and videos (nothing is generated: a photo or carousel post uses the owner's own photos of its product, a reel or video their own video; a post without one asks the owner for it):",
     withPhotos.length ? `- products with photos: ${withPhotos.map((p) => `${p.ref} (${p.count})`).join(", ")}` : "- no product has a photo yet",
     without.length ? `- products without a photo: ${without.join(", ")}` : "",
+    m.videos?.length ? `- products with an own video not used yet (a reel or video about one uses it): ${m.videos.join(", ")}` : "",
     `- own videos not used yet: ${m.ownVideos}`,
     "Prefer photo and carousel posts for products with photos (a carousel only with 2 or more), and a reel or video only while an own video is left; a text post needs no media.",
   ].filter(Boolean);
@@ -110,10 +130,11 @@ const commonLines = (p: StrategyCommon) => [
   `Interface language (write every text in it): ${langLabel(p.uiLanguage)}`,
   "Platforms and the formats each takes:",
   ...p.platforms.map((x) => `- ${x.id} (${x.name}): ${x.formats.join(", ")}`),
-  p.mix.length ? `Content mix to follow: ${p.mix.map((m) => `${m.pillar} ${m.percent}%`).join(", ")}` : "Content mix: none set (vary product, styling, behind the scenes, customer and tips posts).",
+  p.mix.length ? `Content mix to follow: ${p.mix.map((m) => `${m.pillar} ${m.percent}%`).join(", ")}` : p.software ? `Content mix: none set (vary these pillars, written like this: ${p.software.pillars.join(", ")}).` : "Content mix: none set (vary product, styling, behind the scenes, customer and tips posts).",
   p.bestTimes ? `Best days from the business's past posts: ${p.bestTimes}` : "Best days: no data yet.",
-  p.offers.length ? `Offers the owner set (the only ones you may use): ${p.offers.join("; ")}` : "No offer is set: plan no discount, sale, giveaway, contest or free item.",
-  "Products that may be promoted:",
+  p.offers.length ? `Offers the owner set (the only ones you may use): ${p.offers.join("; ")}` : p.software ? "No offer is set: plan no discount, sale, giveaway or contest." : "No offer is set: plan no discount, sale, giveaway, contest or free item.",
+  ...(p.software ? [p.software.trial ? "Free trial: the business has one (a fact, not an offer)." : "Free trial: none (plan no topic about one)."] : []),
+  p.software ? "Products that may be promoted (its plans and features):" : "Products that may be promoted:",
   ...(p.products.length ? p.products.map((x) => `- ${x.ref}: ${x.name}${x.category ? ` (${x.category})` : ""}`) : ["- none"]),
   "Campaigns running or starting soon:",
   ...(p.campaigns.length ? p.campaigns.map((c) => `- ${c.ref}: ${c.name}, ${c.when}${c.offer ? `; offer: ${c.offer}` : "; no offer"}`) : ["- none"]),
@@ -151,7 +172,8 @@ export function weekInput(p: WeekInput): string {
 }
 
 export type CampaignPlanInput = StrategyCommon & {
-  campaign: { name: string; type: string; goal: string; when: string; offer: string | null; giveaway: string | null };
+  /** `about` (BT1): what this type of campaign is for (code's words). */
+  campaign: { name: string; type: string; goal: string; when: string; offer: string | null; giveaway: string | null; about?: string };
   slots: { ref: string; step: string; when: string }[];
 };
 
@@ -160,7 +182,8 @@ export function campaignInput(p: CampaignPlanInput): string {
   return [
     `Plan the posts of the campaign "${p.campaign.name}": fill every slot below.`,
     `Campaign: ${p.campaign.type}; goal: ${p.campaign.goal || "not given"}; ${p.campaign.when}.`,
-    p.campaign.offer ? `The campaign's offer (set by the owner): ${p.campaign.offer}` : "The campaign sets no offer: no discount, sale, deal or free item in any post.",
+    p.campaign.offer ? `The campaign's offer (set by the owner): ${p.campaign.offer}` : p.software ? "The campaign sets no offer: no discount, sale or deal in any post." : "The campaign sets no offer: no discount, sale, deal or free item in any post.",
+    p.campaign.about ?? "",
     p.campaign.giveaway ? `The giveaway the owner set: ${p.campaign.giveaway}` : "",
     ...commonLines(p),
     "Slots (code set the step and the date of each; a teaser comes before the start, the launch is on the first day, the last chance on the last day):",

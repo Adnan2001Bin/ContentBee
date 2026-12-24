@@ -7,6 +7,7 @@
    The AI reviewer double-checks what a list can't see (a claim worded another way). Lowercase; matched as whole words
    (a short ending such as a plural or a gender ending is allowed, see `wordHit` in rules/facts.ts). */
 import type { Format } from "../platforms/types";
+import type { BillingPeriod, LinkKind } from "../types";
 import type { LanguageCode } from "./types";
 
 export const COLOR_KEYS = ["black", "white", "grey", "red", "pink", "orange", "yellow", "green", "blue", "purple", "brown", "beige", "gold", "silver"] as const;
@@ -116,6 +117,23 @@ export type LanguageFacts = {
   /** (A9) Calls to action that aren't post ideas ("order now", "comment below"), besides `ctaChannels`: an idea titled
    *  after one is not a post idea. */
   ctaPhrases?: string[];
+  /** (BT1) What the posts of a software business (rules/business-kind.ts) may and may not say. Lower case, matched as
+   *  whole words; "{n}" in a phrase is any number. A language without it checks nothing here by words.
+   *  - `trial`: phrases that say there is a trial ("free trial", "{n} days free"): a fact when the plan's link opens a
+   *    trial or the business's own words say it has one (with a length only when its own words give it), else an offer
+   *    nobody set.
+   *  - `free`: words for "costs nothing": a fact only of a plan whose price is 0.
+   *  - `cta`: the simple version's call to action, by what the plan's link opens (never "message us" or "visit us").
+   *  - `per`: how a price's billing period is written after the price ("per month").
+   *  - `shop`: words only a shop uses for stock, delivery, pickup and orders ("in stock", "free delivery"): never in a
+   *    software business's posts, unless its own facts use the word (a delivery app). A word with an everyday meaning
+   *    in the language ("agotado", "consegna") is listed only inside a shop phrase. `visit`: invitations to a physical
+   *    shop ("visit our shop"), fine only when its own facts hold the same phrase.
+   *  - `fine`: phrases that hold a shop or an offer word and mean something else ("what's in store for you", "free up
+   *    your week", "your sales team").
+   *  - `tips`: the tip by a plan's or feature's upload (interface text, like `photoTips`): what screens make the best
+   *    posts. */
+  software?: { trial: string[]; free: string[]; cta: Record<LinkKind, string>; per: Record<BillingPeriod, string>; shop: string[]; visit: string[]; fine: string[]; tips: { title: string; items: string[] } };
   /** (A7.5) The photo suitability tip for images (interface text): `good` when nothing is off; otherwise
    *  `visibleBut` ("{issues}" = the problems joined by `and`) or `lead` when the product is hard to see, then one
    *  piece of advice per problem. Keys: rules/still-design.ts TipKey. */
@@ -206,6 +224,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     photoTips: { title: "Photos that make the best posts", items: ["A plain background", "The product at eye level", "Good, even light", "Only your product: no other brands' names or logos"] },
     materialWords: { glossy: ["glossy", "polished", "lacquered", "shiny", "high-gloss"], matte: ["matte", "matt", "brushed", "satin"], transparent: ["glass", "crystal", "clear", "transparent", "acrylic"], metal: ["metal", "steel", "brass", "gold", "silver", "copper", "aluminium", "aluminum", "chrome", "titanium", "iron"], fabric: ["cotton", "linen", "wool", "silk", "knit", "fabric", "denim", "leather", "suede", "cashmere"], wood: ["wood", "wooden", "oak", "walnut", "bamboo", "teak"], organic: ["plant", "leaf", "flower", "natural", "handmade", "soy", "beeswax", "stone", "clay"], food: ["cake", "bread", "chocolate", "honey", "coffee", "tea", "jam", "cheese", "fruit", "baked", "sauce", "spice"], paper: ["paper", "book", "card", "notebook", "print", "poster"], plastic: ["plastic", "silicone", "rubber", "vinyl"], ceramic: ["ceramic", "porcelain", "stoneware", "pottery"] },
     headlineMax: 22,
+    software: {
+      trial: ["free {n}-day trial", "free {n} day trial", "free {n}-week trial", "free {n}-month trial", "{n}-day free trial", "{n} day free trial", "{n}-week free trial", "{n}-month free trial", "free trial for {n} days", "free trial of {n} days", "{n}-day trial", "{n} day trial", "{n}-week trial", "{n}-month trial", "try it free for {n} days", "try it for free", "try it free", "try us for free", "try us free", "try for free", "try free", "start for free", "start free", "free for {n} days", "free for {n} weeks", "{n} days for free", "{n} days free", "{n} weeks free", "free trial", "trial period", "start your trial", "start a trial", "your trial"],
+      free: ["free"],
+      cta: { signup: "Sign up to get started.", trial: "Start your free trial.", demo: "Book a demo." },
+      per: { month: "per month", year: "per year" },
+      shop: ["in stock", "out of stock", "back in stock", "low stock", "limited stock", "while stocks last", "restock", "restocked", "delivery", "deliveries", "delivered to you", "delivered to your door", "to your door", "to your doorstep", "free shipping", "fast shipping", "worldwide shipping", "international shipping", "shipping included", "ships nationwide", "ships worldwide", "ships today", "pickup", "pick-up", "pick up in store", "pick up your order", "pick it up from", "collect your order", "click and collect", "in all sizes", "in every size", "add to cart", "add to basket", "us to order", "order now", "order today", "order here", "order online", "order yours", "order on our website", "place your order"],
+      visit: ["visit our shop", "visit our store", "visit our showroom", "come by the shop", "come by our", "drop by our", "stop by our", "pop in to our", "our shop", "our store", "our showroom", "in the shop", "in store", "in-store", "shop now", "shop the link", "shop the look", "shop the collection", "new arrivals"],
+      fine: ["in store for", "what's in store", "what’s in store", "app store", "free up", "frees up", "freeing up", "free your", "frees your", "free time", "free slot", "free slots", "free hour", "free hours", "free day", "free days", "free evening", "free afternoon", "free weekend", "ad-free", "sales", "deal with", "big deal", "close deals", "close more deals", "close the deal"],
+      tips: { title: "Screens that make the best posts", items: ["One screen, one message", "Text big enough to read on a phone", "Example data, never a customer's", "No open tabs or notifications"] },
+    },
   },
   es: {
     reach: {
@@ -276,6 +304,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     photoTips: { title: "Fotos que dan las mejores publicaciones", items: ["Un fondo liso", "El producto a la altura de los ojos", "Buena luz, uniforme", "Solo tu producto: sin nombres ni logos de otras marcas"] },
     materialWords: { glossy: ["brillante", "pulido", "lacado"], matte: ["mate", "satinado"], transparent: ["vidrio", "cristal", "transparente"], metal: ["metal", "acero", "latón", "oro", "plata", "cobre", "aluminio"], fabric: ["algodón", "lino", "lana", "seda", "tela", "cuero", "piel"], wood: ["madera", "roble", "nogal", "bambú"], organic: ["planta", "flor", "natural", "artesanal", "piedra", "arcilla"], food: ["pastel", "pan", "chocolate", "miel", "café", "té", "mermelada", "queso", "fruta", "salsa"], paper: ["papel", "libro", "cuaderno", "lámina"], plastic: ["plástico", "silicona", "goma"], ceramic: ["cerámica", "porcelana", "gres"] },
     headlineMax: 22,
+    software: {
+      trial: ["prueba gratis de {n} días", "prueba gratuita de {n} días", "prueba gratis durante {n} días", "{n} días de prueba gratis", "{n} días de prueba", "pruébalo gratis durante {n} días", "{n} días gratis", "gratis durante {n} días", "gratis por {n} días", "prueba gratis", "prueba gratuita", "pruébalo gratis", "pruébala gratis", "pruébanos gratis", "empieza gratis", "período de prueba", "periodo de prueba", "versión de prueba"],
+      free: ["gratis", "gratuito", "gratuita"],
+      cta: { signup: "Regístrate para empezar.", trial: "Empieza tu prueba gratis.", demo: "Reserva una demo." },
+      per: { month: "al mes", year: "al año" },
+      shop: ["en stock", "sin stock", "en existencias", "reposición de stock", "envío gratis", "envíos gratis", "envío a domicilio", "envíos a domicilio", "envíos a todo el país", "hacemos envíos", "envío rápido", "entrega a domicilio", "entregas a domicilio", "entrega gratis", "reparto a domicilio", "a domicilio", "recogida en tienda", "recoge tu pedido", "haz tu pedido", "pide ya", "en todas las tallas", "todas las tallas", "añade al carrito", "añádelo al carrito"],
+      visit: ["visita nuestra tienda", "visítanos en la tienda", "nuestra tienda", "en la tienda", "en tienda", "ven a la tienda", "pasa por la tienda", "pásate por la tienda", "pruébatelo", "pruébatela", "novedades en tienda"],
+      fine: ["tienda de aplicaciones", "tienda de apps"],
+      tips: { title: "Pantallas que dan las mejores publicaciones", items: ["Una pantalla, un mensaje", "Texto que se lea en el móvil", "Datos de ejemplo, nunca los de un cliente", "Sin pestañas ni notificaciones a la vista"] },
+    },
   },
   fr: {
     offers: ["promo", "promotion", "soldes", "réduction", "remise", "gratuit", "gratuite", "offert", "offerte", "bon plan", "code promo", "stock limité", "aujourd'hui seulement", "prix spécial", "livraison gratuite", "prix cassé"],
@@ -314,6 +352,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     photoTips: { title: "Les photos qui donnent les meilleures publications", items: ["Un fond uni", "Le produit à hauteur des yeux", "Une bonne lumière, uniforme", "Seulement votre produit : pas de noms ni de logos d'autres marques"] },
     materialWords: { glossy: ["brillant", "poli", "laqué"], matte: ["mat", "satiné", "brossé"], transparent: ["verre", "cristal", "transparent"], metal: ["métal", "acier", "laiton", "or", "argent", "cuivre", "aluminium"], fabric: ["coton", "lin", "laine", "soie", "tissu", "cuir", "daim"], wood: ["bois", "chêne", "noyer", "bambou"], organic: ["plante", "fleur", "naturel", "artisanal", "pierre", "argile"], food: ["gâteau", "pain", "chocolat", "miel", "café", "thé", "confiture", "fromage", "fruit", "sauce"], paper: ["papier", "livre", "carnet", "affiche"], plastic: ["plastique", "silicone", "caoutchouc"], ceramic: ["céramique", "porcelaine", "grès"] },
     headlineMax: 21,
+    software: {
+      trial: ["essai gratuit de {n} jours", "essai gratuit pendant {n} jours", "essai de {n} jours", "{n} jours d'essai", "{n} jours d’essai", "{n} jours gratuits", "{n} jours offerts", "gratuit pendant {n} jours", "gratuitement pendant {n} jours", "essai gratuit", "essais gratuits", "essayez gratuitement", "essayez-le gratuitement", "essayez-la gratuitement", "essaie gratuitement", "testez gratuitement", "testez-le gratuitement", "commencez gratuitement", "période d'essai", "période d’essai", "votre essai"],
+      free: ["gratuit", "gratuite", "gratuitement"],
+      cta: { signup: "Inscrivez-vous pour commencer.", trial: "Commencez votre essai gratuit.", demo: "Réservez une démo." },
+      per: { month: "par mois", year: "par an" },
+      shop: ["en stock", "rupture de stock", "de retour en stock", "réassort", "livraison", "livraisons", "livré chez vous", "livrée chez vous", "livrés chez vous", "frais de port", "retrait en magasin", "retrait en boutique", "récupérez votre commande", "click and collect", "click & collect", "passez commande", "commandez maintenant", "commandez en ligne", "disponible dans toutes les tailles", "en toutes tailles", "ajoutez au panier"],
+      visit: ["visitez notre boutique", "visitez notre magasin", "notre boutique", "notre magasin", "en boutique", "en magasin", "dans notre showroom", "passez nous voir", "venez nous voir"],
+      fine: ["boutique d'applications", "boutique d’applications"],
+      tips: { title: "Les écrans qui donnent les meilleures publications", items: ["Un écran, un message", "Un texte lisible sur un téléphone", "Des données d'exemple, jamais celles d'un client", "Pas d'onglets ni de notifications visibles"] },
+    },
   },
   de: {
     offers: ["angebot", "sale", "rabatt", "reduziert", "gratis", "kostenlos", "gutschein", "aktion", "schnäppchen", "ausverkauf", "nur heute", "begrenzt", "sonderpreis", "versandkostenfrei"],
@@ -352,6 +400,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     photoTips: { title: "Fotos für die besten Beiträge", items: ["Ein schlichter Hintergrund", "Das Produkt auf Augenhöhe", "Gutes, gleichmäßiges Licht", "Nur dein Produkt: keine Namen oder Logos anderer Marken"] },
     materialWords: { glossy: ["glänzend", "poliert", "lackiert"], matte: ["matt", "gebürstet", "satiniert"], transparent: ["glas", "kristall", "transparent"], metal: ["metall", "stahl", "messing", "gold", "silber", "kupfer", "aluminium"], fabric: ["baumwolle", "leinen", "wolle", "seide", "stoff", "leder", "wildleder"], wood: ["holz", "eiche", "nussbaum", "bambus"], organic: ["pflanze", "blume", "natürlich", "handgemacht", "stein", "ton"], food: ["kuchen", "brot", "schokolade", "honig", "kaffee", "tee", "marmelade", "käse", "obst", "soße"], paper: ["papier", "buch", "notizbuch", "poster"], plastic: ["kunststoff", "plastik", "silikon", "gummi"], ceramic: ["keramik", "porzellan", "steinzeug"] },
     headlineMax: 20,
+    software: {
+      trial: ["{n} tage kostenlos testen", "{n} tage kostenlos", "{n} tage gratis", "kostenlos für {n} tage", "{n}-tägige testphase", "{n} tage testen", "kostenlose testphase", "kostenlosen testphase", "kostenlos testen", "gratis testen", "kostenloser test", "kostenlosen test", "kostenlose testversion", "kostenloser testzeitraum", "teste kostenlos", "kostenlos starten", "gratis starten", "testphase", "testversion", "testzeitraum"],
+      free: ["kostenlos", "gratis", "kostenfrei"],
+      cta: { signup: "Registriere dich und leg los.", trial: "Starte deine kostenlose Testphase.", demo: "Buche eine Demo." },
+      per: { month: "pro Monat", year: "pro Jahr" },
+      shop: ["auf lager", "wieder auf lager", "nicht vorrätig", "vorrätig", "lieferung", "lieferungen", "kostenloser versand", "gratis versand", "schneller versand", "versandkostenfrei", "versandkosten", "versandfertig", "abholung", "selbstabholung", "abholbereit", "hol deine bestellung ab", "jetzt bestellen", "online bestellen", "in den warenkorb", "in allen größen"],
+      visit: ["besuche unseren laden", "besuchen sie unseren laden", "besuche unser geschäft", "besuchen sie unser geschäft", "unser laden", "unserem laden", "im laden", "im ladengeschäft", "unser ladengeschäft", "unserem ladengeschäft", "in unserem showroom", "komm in den laden", "anprobieren"],
+      fine: ["in aktion", "angebot erstellen", "angebote erstellen", "angebote schreiben"],
+      tips: { title: "Screens für die besten Beiträge", items: ["Ein Screen, eine Botschaft", "Text, den man am Handy lesen kann", "Beispieldaten, nie die eines Kunden", "Keine offenen Tabs oder Benachrichtigungen"] },
+    },
   },
   pt: {
     offers: ["promoção", "promocao", "oferta", "ofertas", "desconto", "descontos", "grátis", "gratis", "liquidação", "cupom", "cupão", "frete grátis", "só hoje", "últimas unidades", "preço especial", "tempo limitado"],
@@ -389,6 +447,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     pictureWords: ["fotografia", "fotografias"],
     photoTips: { title: "Fotos que dão as melhores publicações", items: ["Um fundo liso", "O produto à altura dos olhos", "Boa luz, uniforme", "Só o seu produto: sem nomes nem logótipos de outras marcas"] },
     headlineMax: 22,
+    software: {
+      trial: ["teste gratuito de {n} dias", "teste grátis de {n} dias", "teste grátis por {n} dias", "{n} dias de teste", "{n} dias grátis", "{n} dias gratuitos", "grátis durante {n} dias", "grátis por {n} dias", "teste grátis", "teste gratis", "teste gratuito", "teste gratuitamente", "experimente grátis", "experimente gratuitamente", "experimenta grátis", "avaliação gratuita", "período de teste", "versão de teste", "comece grátis"],
+      free: ["grátis", "gratis", "gratuito", "gratuita", "gratuitamente"],
+      cta: { signup: "Registe-se para começar.", trial: "Comece o seu teste gratuito.", demo: "Marque uma demonstração." },
+      per: { month: "por mês", year: "por ano" },
+      shop: ["em stock", "em estoque", "sem stock", "sem estoque", "reposição de stock", "entrega ao domicílio", "entregas ao domicílio", "entrega em casa", "entrega grátis", "entrega rápida", "portes grátis", "portes de envio", "frete", "frete grátis", "levantamento em loja", "recolha em loja", "retirada na loja", "retire na loja", "faça a sua encomenda", "encomende já", "faça seu pedido", "em todos os tamanhos", "adicione ao carrinho"],
+      visit: ["visite a nossa loja", "visite nossa loja", "visite-nos na loja", "a nossa loja", "nossa loja", "na loja", "em loja", "passe pela loja", "passe na loja"],
+      fine: ["loja de aplicações", "loja de aplicativos", "loja de apps"],
+      tips: { title: "Ecrãs que dão as melhores publicações", items: ["Um ecrã, uma mensagem", "Texto que se leia no telemóvel", "Dados de exemplo, nunca os de um cliente", "Sem separadores nem notificações à vista"] },
+    },
   },
   it: {
     offers: ["offerta", "offerte", "sconto", "sconti", "scontato", "saldi", "gratis", "gratuito", "gratuita", "promozione", "coupon", "spedizione gratuita", "solo oggi", "ultimi pezzi", "prezzo speciale", "tempo limitato"],
@@ -426,6 +494,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     pictureWords: ["fotografia", "fotografie"],
     photoTips: { title: "Le foto che rendono meglio nei post", items: ["Uno sfondo semplice", "Il prodotto all'altezza degli occhi", "Una buona luce, uniforme", "Solo il tuo prodotto: niente nomi o loghi di altri marchi"] },
     headlineMax: 22,
+    software: {
+      trial: ["prova gratuita di {n} giorni", "prova gratis per {n} giorni", "{n} giorni di prova", "{n} giorni gratis", "{n} giorni gratuiti", "gratis per {n} giorni", "prova gratuita", "prova gratis", "provalo gratis", "provala gratis", "provaci gratis", "provalo gratuitamente", "periodo di prova", "versione di prova", "inizia gratis", "inizia gratuitamente"],
+      free: ["gratis", "gratuito", "gratuita", "gratuitamente"],
+      cta: { signup: "Registrati per iniziare.", trial: "Inizia la prova gratuita.", demo: "Prenota una demo." },
+      per: { month: "al mese", year: "all'anno" },
+      shop: ["disponibile in magazzino", "in magazzino", "consegna a domicilio", "consegna gratuita", "consegna rapida", "spedizione", "spedizioni", "ritiro in negozio", "ritira in negozio", "ritira il tuo ordine", "ordina ora", "ordina subito", "ordina online", "in tutte le taglie", "aggiungi al carrello"],
+      visit: ["visita il nostro negozio", "vieni in negozio", "nel nostro negozio", "nostro negozio", "in negozio", "nel nostro showroom", "passa a trovarci", "vieni a trovarci"],
+      fine: ["negozio di app", "negozio di applicazioni"],
+      tips: { title: "Le schermate che rendono meglio nei post", items: ["Una schermata, un messaggio", "Testo leggibile sul telefono", "Dati di esempio, mai quelli di un cliente", "Niente schede o notifiche aperte"] },
+    },
   },
   nl: {
     offers: ["aanbieding", "korting", "sale", "gratis", "uitverkoop", "actie", "kortingscode", "alleen vandaag", "op=op", "speciale prijs", "gratis verzending"],
@@ -463,6 +541,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     pictureWords: ["fotografie", "plaatje", "plaatjes"],
     photoTips: { title: "Foto's die de beste posts opleveren", items: ["Een effen achtergrond", "Het product op ooghoogte", "Goed, gelijkmatig licht", "Alleen je product: geen namen of logo's van andere merken"] },
     headlineMax: 20,
+    software: {
+      trial: ["gratis proefperiode van {n} dagen", "{n} dagen gratis proberen", "{n} dagen gratis", "proefperiode van {n} dagen", "gratis proefperiode", "gratis proefversie", "gratis proberen", "probeer het gratis", "probeer gratis", "gratis uitproberen", "start gratis", "gratis starten", "proefperiode", "proefversie"],
+      free: ["gratis"],
+      cta: { signup: "Meld je aan om te beginnen.", trial: "Start je gratis proefperiode.", demo: "Boek een demo." },
+      per: { month: "per maand", year: "per jaar" },
+      shop: ["weer op voorraad", "niet op voorraad", "op voorraad", "bezorging", "thuisbezorgd", "gratis verzending", "snelle verzending", "verzendkosten", "levering", "leveringen", "afhalen", "ophalen in de winkel", "haal je bestelling op", "bestel nu", "bestel online", "in alle maten", "in je winkelmandje", "in winkelwagen"],
+      visit: ["bezoek onze winkel", "onze winkel", "in de winkel", "kom naar de winkel", "in onze showroom", "kom passen"],
+      fine: ["app-winkel", "in actie", "actie ondernemen", "onderneem actie"],
+      tips: { title: "Schermen die de beste posts opleveren", items: ["Eén scherm, één boodschap", "Tekst die je op je telefoon kunt lezen", "Voorbeeldgegevens, nooit die van een klant", "Geen open tabbladen of meldingen"] },
+    },
   },
   bn: {
     imageTips: {
@@ -511,6 +599,16 @@ const FACTS: Record<LanguageCode, LanguageFacts> = {
     pictureWords: ["ছবিতে", "ছবির", "ছবিটি", "ছবিগুলো", "ভিডিওতে", "ভিডিওটি"],
     photoTips: { title: "সেরা পোস্টের জন্য কেমন ছবি", items: ["সাদামাটা পটভূমি", "পণ্যটি চোখের উচ্চতায়", "ভালো, সমান আলো", "শুধু আপনার পণ্য: অন্য ব্র্যান্ডের নাম বা লোগো নয়"] },
     headlineMax: 18,
+    software: {
+      trial: ["{n} দিনের ফ্রি ট্রায়াল", "{n} দিনের ট্রায়াল", "{n} দিন ফ্রি", "{n} দিন বিনামূল্যে", "ফ্রি ট্রায়াল", "ফ্রী ট্রায়াল", "বিনামূল্যে ট্রায়াল", "বিনামূল্যে ব্যবহার করে দেখুন", "ফ্রিতে ব্যবহার করে দেখুন", "ফ্রি ব্যবহার করে দেখুন", "ফ্রিতে শুরু করুন", "বিনামূল্যে শুরু করুন", "ট্রায়াল"],
+      free: ["ফ্রি", "ফ্রিতে", "বিনামূল্যে"],
+      cta: { signup: "শুরু করতে সাইন আপ করুন।", trial: "ফ্রি ট্রায়াল শুরু করুন।", demo: "ডেমো বুক করুন।" },
+      per: { month: "প্রতি মাসে", year: "প্রতি বছরে" },
+      shop: ["স্টকে আছে", "স্টকে", "স্টক শেষ", "স্টক সীমিত", "ডেলিভারি", "হোম ডেলিভারি", "ক্যাশ অন ডেলিভারি", "পিকআপ", "দোকান থেকে নিন", "এখনই অর্ডার করুন", "অর্ডার করতে", "সব সাইজে"],
+      visit: ["আমাদের দোকান", "আমাদের দোকানে", "দোকানে আসুন", "আমাদের শোরুম", "আমাদের শোরুমে", "শোরুমে আসুন"],
+      fine: ["ফ্রি সময়", "ফ্রি টাইম"],
+      tips: { title: "সেরা পোস্টের জন্য কেমন স্ক্রিন", items: ["এক স্ক্রিনে একটাই কথা", "ফোনে পড়া যায় এমন লেখা", "নমুনা তথ্য, কখনো গ্রাহকের নয়", "খোলা ট্যাব বা নোটিফিকেশন নয়"] },
+    },
   },
 };
 

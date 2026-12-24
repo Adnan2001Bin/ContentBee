@@ -12,7 +12,7 @@ import { registry } from "../platforms/registry";
 import type { PlatformId } from "../platforms/types";
 import { COMMENTS_HARD, postUrlKey, type CommentItem } from "./browser-protocol";
 import { bannedHit, findPrices } from "./quality";
-import { isOfferText } from "./facts";
+import { announcesOffer, shopWordIn, type SoftwareFacts } from "./facts";
 import { inReadingHours, type TrendPace } from "./trends";
 import { phraseIn, promiseIn } from "./playbook";
 
@@ -156,8 +156,10 @@ export type ReplyCheckCtx = {
   region: { currency: string; locale: string };
   /** An offer is set for this post (campaign/product): a reply may mention it. */
   offerSet: boolean;
+  /** (BT1) What a software business's own words back: its free trial is no offer, a shop-only word ("delivery") is out. */
+  software?: SoftwareFacts | null;
 };
-export type ReplyProblem = "empty" | "long" | "lines" | "link" | "price" | "offer" | "promise" | "banned" | "mention";
+export type ReplyProblem = "empty" | "long" | "lines" | "link" | "price" | "offer" | "shop" | "promise" | "banned" | "mention";
 
 /** Code's check of a reply (suggested or edited): one line, short, no link, no price but the product's own, no offer
  *  nobody set, no promise, no banned word, no other @mention (the platform adds the commenter's). */
@@ -169,7 +171,8 @@ export function replyProblem(reply: string, c: ReplyCheckCtx, o: { max?: number 
   if (LINK.test(t)) return "link";
   const amounts = findPrices(t, c.region);
   if (amounts.some((a) => c.price === null || a !== c.price)) return "price";
-  if (!c.offerSet && isOfferText(t)) return "offer";
+  if (!c.offerSet && announcesOffer(t, c.software)) return "offer";
+  if (c.software && shopWordIn(t, c.software.own)) return "shop";
   if (promiseIn(t, c.lang)) return "promise";
   if (bannedHit(t, [...c.banned])) return "banned";
   if (/(^|\s)@[\w.]{2,}/.test(t)) return "mention";
@@ -246,7 +249,7 @@ const en = {
     stopped: "Stopped after a checkpoint: resume it above.",
   } as Record<string, string>,
   settingsHelp: "Read new comments on your own recent posts in your browser (same slow pace and daily page limit as trend reading) and suggest replies for you to approve. Only the comment's text and the commenter's name are kept, for 30 days. Nothing is ever posted without your approval.",
-  bad: { empty: "Write a reply first.", long: "Keep the reply under {max} characters.", lines: "Keep the reply on one line.", link: "Leave links out of a reply.", price: "Use only the product's own price.", offer: "Mention only an offer you set.", promise: "Don't promise results in a reply.", banned: "That word is on your banned list.", mention: "Leave other @names out (the reply already goes to the commenter)." } satisfies Record<ReplyProblem, string>,
+  bad: { empty: "Write a reply first.", long: "Keep the reply under {max} characters.", lines: "Keep the reply on one line.", link: "Leave links out of a reply.", price: "Use only the product's own price.", offer: "Mention only an offer you set.", shop: "Leave a shop's words (stock, delivery, a shop visit) out: you sell software.", promise: "Don't promise results in a reply.", banned: "That word is on your banned list.", mention: "Leave other @names out (the reply already goes to the commenter)." } satisfies Record<ReplyProblem, string>,
 };
 export type CommentTexts = typeof en;
 const TEXTS: Record<string, CommentTexts> = { en };

@@ -2,7 +2,7 @@
 /* Business brain (pages.md #6, wireframe 06): Profile, Brand kit, Products. Profile and kit save as you type. The summary
    card "What the AI knows about you" sits beside the tabs (above them on smaller screens). */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CloudOff, LoaderCircle, Palette, RotateCw, Shirt, Store, TriangleAlert } from "lucide-react";
+import { CheckCircle2, CloudOff, LoaderCircle, Palette, RotateCw, Store, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { qk, useProducts, useWorkspace } from "@/lib/api/hooks";
+import { KIND_ICON, kindOf } from "@/lib/kind";
 import type { Workspace } from "@contentbee/shared/types";
 import { KitTab } from "./kit-tab";
 import { ProductsTab } from "./products-tab";
@@ -61,6 +62,8 @@ function useWorkspaceSaver() {
 export function BrandPage() {
   const ws = useWorkspace();
   const products = useProducts();
+  const { id: kindId, words } = kindOf(ws.data?.category);
+  const KindIcon = KIND_ICON[kindId];
   // starters give the business types (same list as onboarding)
   const types = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
   const { save, state, retry } = useWorkspaceSaver();
@@ -104,8 +107,8 @@ export function BrandPage() {
             <TabsTrigger value="profile" data-tab="profile"><Store aria-hidden />Profile</TabsTrigger>
             <TabsTrigger value="kit" data-tab="kit"><Palette aria-hidden />Brand kit</TabsTrigger>
             <TabsTrigger value="products" data-tab="products">
-              <Shirt aria-hidden />
-              Products
+              <KindIcon aria-hidden />
+              {words.name}
               {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
             </TabsTrigger>
           </TabsList>

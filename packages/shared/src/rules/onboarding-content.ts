@@ -5,17 +5,20 @@ import * as F from "../fixtures";
 import type { WorkspaceRegion } from "../markets/types";
 import type { Format, PlatformId } from "../platforms/types";
 import { registry } from "../platforms/registry";
+import { languages } from "../markets/languages";
 import { primaryOf, type ColorRole } from "./brand-colors";
+import { businessKind, kindFields, normalizeLink, pillarTitle, planMoney, productKindOf, withProduct } from "./business-kind";
+import { softwareCtas } from "./captions";
 import { formatMoney } from "./format";
 import { aboutText, audienceText, initialsOf } from "./onboarding";
 import { aiFilledFields, colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
-import { plannable } from "./facts";
+import { plannable, saysTrial, shopWordIn, softwareFacts } from "./facts";
 import { markets } from "../markets/registry";
 import { startingGrid, startingTimeNote } from "../markets/best-times";
 import { offSeasonProduct } from "./research";
 import { bestFreeHour } from "./posts";
 import { weekWhy } from "./strategy";
-import type { BusinessStarter, Captions, OnboardingData, OnboardingDraft, PlanItem, Product, PublishMode, StarterProduct, Workspace } from "../types";
+import type { BillingPeriod, BusinessStarter, Captions, LinkKind, OnboardingData, OnboardingDraft, PlanItem, Product, ProductKind, PublishMode, StarterProduct, Workspace } from "../types";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
   products: StarterProduct[];
@@ -56,23 +59,45 @@ export const starterById = (id: string, list: Starter[] = resolveStarters()) => 
 /* Sample captions per tone: a fixed example (not written by the AI) about the business's own first product, with its
    price only when the owner typed one. Without a product it uses a neutral placeholder and no price, so the sample never
    names a product or a price the business doesn't have. */
-export type SampleProduct = { name: string; price: number | null } | null;
-const PLACEHOLDER: Record<string, string> = { en: "our newest product", es: "nuestro producto más nuevo", bn: "আমাদের নতুন পণ্য" };
-const upperFirst = (x: string) => x.charAt(0).toLocaleUpperCase() + x.slice(1);
-const TONE_TEMPLATES: Record<string, (e: string, n: Record<string, string>, pr: string | null) => Captions> = {
-  Friendly: (e, n, pr) => ({ en: `${e} ${upperFirst(n.en)} just landed!${pr ? ` Only ${pr}!` : " Take a look 💛"}`, es: `${e} ¡Ya llegó ${n.es}!${pr ? ` ¡Solo ${pr}!` : " Échale un vistazo 💛"}`, bn: `${e} ${n.bn} এসে গেছে!${pr ? ` মাত্র ${pr}!` : " একবার দেখে নিন 💛"}` }),
-  Elegant: (_e, n, pr) => ({ en: `Introducing ${n.en}.${pr ? ` ${pr}.` : ""}`, es: `Presentamos ${n.es}.${pr ? ` ${pr}.` : ""}`, bn: `পরিচয় করিয়ে দিচ্ছি ${n.bn}।${pr ? ` ${pr}।` : ""}` }),
-  Playful: (e, n, pr) => ({ en: `Guess what’s new? ${upperFirst(n.en)} ${e}${pr ? ` ${pr}!` : ""}`, es: `¿Adivina qué hay de nuevo? ${upperFirst(n.es)} ${e}${pr ? ` ¡${pr}!` : ""}`, bn: `বলো তো নতুন কী? ${n.bn} ${e}${pr ? ` ${pr}!` : ""}` }),
-  Professional: (_e, n, pr) => ({ en: `${upperFirst(n.en)}.${pr ? ` ${pr}.` : ""} Message us for details.`, es: `${upperFirst(n.es)}.${pr ? ` ${pr}.` : ""} Escríbenos para más detalles.`, bn: `${n.bn}।${pr ? ` ${pr}।` : ""} বিস্তারিত জানতে মেসেজ করুন।` }),
+export type SampleProduct = { name: string; price: number | null; /** (BT1) */ billingPeriod?: BillingPeriod | null; linkKind?: LinkKind | null } | null;
+const PLACEHOLDER: Record<ProductKind, Record<string, string>> = {
+  goods: { en: "our newest product", es: "nuestro producto más nuevo", bn: "আমাদের নতুন পণ্য" },
+  software: { en: "our newest feature", es: "nuestra función más nueva", bn: "আমাদের নতুন ফিচার" },
 };
+const upperFirst = (x: string) => x.charAt(0).toLocaleUpperCase() + x.slice(1);
+/** `e`: the type's emoji, `n`: the product's name per language, `pr`: its price per language (null: none), `cta` (BT1):
+ *  a software business's call to action per language. */
+type ToneTemplate = (e: string, n: Record<string, string>, pr: Record<string, string> | null, cta: Record<string, string>) => Captions;
+const TONE_TEMPLATES: Record<ProductKind, Record<string, ToneTemplate>> = {
+  goods: {
+    Friendly: (e, n, pr) => ({ en: `${e} ${upperFirst(n.en)} just landed!${pr ? ` Only ${pr.en}!` : " Take a look 💛"}`, es: `${e} ¡Ya llegó ${n.es}!${pr ? ` ¡Solo ${pr.es}!` : " Échale un vistazo 💛"}`, bn: `${e} ${n.bn} এসে গেছে!${pr ? ` মাত্র ${pr.bn}!` : " একবার দেখে নিন 💛"}` }),
+    Elegant: (_e, n, pr) => ({ en: `Introducing ${n.en}.${pr ? ` ${pr.en}.` : ""}`, es: `Presentamos ${n.es}.${pr ? ` ${pr.es}.` : ""}`, bn: `পরিচয় করিয়ে দিচ্ছি ${n.bn}।${pr ? ` ${pr.bn}।` : ""}` }),
+    Playful: (e, n, pr) => ({ en: `Guess what’s new? ${upperFirst(n.en)} ${e}${pr ? ` ${pr.en}!` : ""}`, es: `¿Adivina qué hay de nuevo? ${upperFirst(n.es)} ${e}${pr ? ` ¡${pr.es}!` : ""}`, bn: `বলো তো নতুন কী? ${n.bn} ${e}${pr ? ` ${pr.bn}!` : ""}` }),
+    Professional: (_e, n, pr) => ({ en: `${upperFirst(n.en)}.${pr ? ` ${pr.en}.` : ""} Message us for details.`, es: `${upperFirst(n.es)}.${pr ? ` ${pr.es}.` : ""} Escríbenos para más detalles.`, bn: `${n.bn}।${pr ? ` ${pr.bn}।` : ""} বিস্তারিত জানতে মেসেজ করুন।` }),
+  },
+  software: {
+    Friendly: (e, n, pr, cta) => ({ en: `${e} Say hello to ${n.en}!${pr ? ` ${upperFirst(pr.en)}.` : ""} ${cta.en} 💛`, es: `${e} ¡Te presentamos ${n.es}!${pr ? ` ${upperFirst(pr.es)}.` : ""} ${cta.es} 💛`, bn: `${e} দেখে নিন ${n.bn}!${pr ? ` ${pr.bn}।` : ""} ${cta.bn} 💛` }),
+    Elegant: (_e, n, pr) => ({ en: `Introducing ${n.en}.${pr ? ` ${upperFirst(pr.en)}.` : ""}`, es: `Presentamos ${n.es}.${pr ? ` ${upperFirst(pr.es)}.` : ""}`, bn: `পরিচয় করিয়ে দিচ্ছি ${n.bn}।${pr ? ` ${pr.bn}।` : ""}` }),
+    Playful: (e, n, pr) => ({ en: `Spreadsheet or ${n.en}? We know which one we’d pick ${e}${pr ? ` ${upperFirst(pr.en)}.` : ""}`, es: `¿Hoja de cálculo o ${n.es}? Nosotros lo tenemos claro ${e}${pr ? ` ${upperFirst(pr.es)}.` : ""}`, bn: `খাতা-কলম না ${n.bn}? আমরা তো জানি কোনটা ${e}${pr ? ` ${pr.bn}।` : ""}` }),
+    Professional: (_e, n, pr, cta) => ({ en: `${upperFirst(n.en)}.${pr ? ` ${upperFirst(pr.en)}.` : ""} ${cta.en}`, es: `${upperFirst(n.es)}.${pr ? ` ${upperFirst(pr.es)}.` : ""} ${cta.es}`, bn: `${n.bn}।${pr ? ` ${pr.bn}।` : ""} ${cta.bn}` }),
+  },
+};
+const SAMPLE_LANGUAGES = ["en", "es", "bn"] as const;
 
 /** Sample captions for each tone (a fixed example, not the AI): the business's own product and its typed price in the
- *  region's currency, or a neutral placeholder with no price when it has no product yet. */
+ *  region's currency, or a neutral placeholder with no price when it has no product yet. (BT1) A software business's
+ *  samples name a plan or feature, its price with the billing period, and a sign-up, trial or demo call to action. */
 export function toneSamplesFor(k: Starter, tones: OnboardingData["tones"], region: Pick<WorkspaceRegion, "currency" | "locale">, product: SampleProduct = null): ToneSample[] {
+  const kind = k.productKind ?? "goods";
   const name = product?.name.trim();
-  const names = name ? { en: name, es: name, bn: name } : PLACEHOLDER;
-  const price = name && product?.price != null ? formatMoney(product.price, region) : null;
-  return tones.map((t) => ({ key: t.key, samples: (TONE_TEMPLATES[t.key] ?? TONE_TEMPLATES.Friendly)(k.emoji ?? "✨", names, price) }));
+  const names = name ? { en: name, es: name, bn: name } : PLACEHOLDER[kind];
+  const perLanguage = (make: (lang: string) => string) => Object.fromEntries(SAMPLE_LANGUAGES.map((l) => [l, make(l)]));
+  const facts = (l: string) => languages.facts(l)?.software;
+  const money = !name || product?.price == null ? null : kind === "software" ? planMoney(product, region) : formatMoney(product.price, region);
+  const price = money ? perLanguage((l) => [money, kind === "software" && product?.billingPeriod ? facts(l)?.per[product.billingPeriod] : ""].filter(Boolean).join(" ")) : null;
+  const cta = perLanguage((l) => facts(l)?.cta[(name && product?.linkKind) || "signup"] ?? "");
+  const templates = TONE_TEMPLATES[kind];
+  return tones.map((t) => ({ key: t.key, samples: (templates[t.key] ?? templates.Friendly)(k.emoji ?? "✨", names, price, cta) }));
 }
 
 /** "Read" product photos for a business type (AI stand-in): the example products, with no price (a photo never tells it). */
@@ -83,11 +108,22 @@ export type PhotoGroup = { key: string; color: string | null; mediaIds?: string[
 export type RecognisedProduct = { key: string; name: string; category: string; shape: string; color: string; tags: string[]; ai: ProductAi; description: string };
 
 /** Reads uploaded product photos (AI vision stand-in): name, category, type, colour, a likely material, a description and tags.
- *  Never a price, stock, size or SKU. Picks the business type's example products in turn and keeps the photo's real colour. */
+ *  Never a price, stock, size or SKU. Picks the business type's example products in turn and keeps the photo's real colour.
+ *  (BT1) Screenshots of a software business: a plan's or feature's name, kind, what it does and tags; never a price, a
+ *  trial or a link, and no colour or material (a screen has none worth naming). */
 export function recognisePhotoGroups(k: Starter, groups: PhotoGroup[], offset: number): RecognisedProduct[] {
+  const look = businessKind(k.id).product.look;
   return groups.map((g, i) => {
     const t = k.products[(offset + i) % k.products.length];
     const color = g.color ?? t.color;
+    if (!look) {
+      const description = t.description ?? "";
+      return {
+        key: g.key, name: t.name, category: t.category, shape: t.shape, color, tags: [...t.tags],
+        ai: { type: t.category, colorName: "", material: null, fields: aiFilledFields({ name: t.name, category: t.category, description, tags: t.tags }) },
+        description,
+      };
+    }
     const tags = [...t.tags.slice(0, 2), colorName(color).toLowerCase()].filter((x, j, a) => a.indexOf(x) === j);
     const material = materialGuess(t.name, t.tags);
     const description = describe(t.name, colorName(color), material);
@@ -99,17 +135,24 @@ export function recognisePhotoGroups(k: Starter, groups: PhotoGroup[], offset: n
   });
 }
 
+/** A sample reading of one picture on the products page (no AI): the goods' samples in turn, or (BT1) a software type's
+ *  example plans and features. Never a price. */
+export function samplePhotoReading(businessType: string | null | undefined, n: number): Omit<Product, "id" | "price" | "stock"> {
+  const k = businessKind(businessType).product.look ? null : starterById(businessType ?? "");
+  if (!k) return { ...F.photoSuggestions[n % F.photoSuggestions.length] };
+  const [r] = recognisePhotoGroups(k, [{ key: "", color: null }], n);
+  return { name: r.name, category: r.category, sizes: "", color: r.color, shape: r.shape as Product["shape"], tags: r.tags, description: r.description };
+}
+
 /* ---------- first plan ---------- */
-const DEFAULT_IDEAS = ["New in", "Customer favourite", "Behind the scenes", "How to use it", "Order online", "Thank you"];
-/** More general ideas, so a business with no products yet still gets a post a day. */
-const SPARE_IDEAS = ["Meet the team", "A look at our week", "Answering a common question", "What's new this week", "Where to find us"];
+/* What a business type's first week is made of is data of what it sells (fixtures/business-kinds.ts `planner`): general
+   ideas (so a business with no products yet still gets a post a day), the pillars (one a day, so the week isn't all
+   product posts, A5 re-test) and how a product post is titled in turn (no two titles alike). */
 const PLAN_FORMATS: Format[] = ["image", "carousel", "reel", "image", "story", "carousel", "reel"];
-/** (A5 re-test) The first week's pillars, one a day, so the week isn't all product posts. */
-const FIRST_PILLARS = ["Product", "Behind the scenes", "Product", "Tips", "Product", "Customer", "Product"] as const;
-/** How a product post of the first week is titled, in turn (no two titles alike). */
-const PRODUCT_TITLES = [(n: string) => `Meet the ${n}`, (n: string) => `${n} up close`, (n: string) => `Why people pick the ${n}`, (n: string) => `The ${n}, in detail`];
-/** The pillar of a business type's own post idea, read from its words (the ideas are the registry's English text). */
-const ideaPillar = (t: string) => (/behind|kitchen|studio|making|how we/i.test(t) ? "Behind the scenes" : /tip|how to|guide|choose/i.test(t) ? "Tips" : /customer|review|favourite|thank/i.test(t) ? "Customer" : "Product");
+/** The pillar of a business type's own post idea: the data's (BT1), else read from its words (the ideas are the
+ *  registry's English text). */
+const ideaPillar = (t: string, planner: ReturnType<typeof businessKind>["planner"]) =>
+  planner.ideaPillars[t] ?? (/behind|kitchen|studio|making|how we/i.test(t) ? "Behind the scenes" : /tip|how to|guide|choose/i.test(t) ? "Tips" : /customer|review|favourite|thank/i.test(t) ? "Customer" : planner.pillars[0]);
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 /** What the planner may reuse from the workspace: its scheduled posts and products (the demo business's own week). */
@@ -161,11 +204,15 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
   // (A5 re-test) One post a day, varied pillars, the draft's products linked (in season, in turn), unique titles, at
   // the starting-guess best time for the business type and region (no own data yet), each with why it's there.
   const prods = firstPlanProducts(d, today);
+  const { planner, product: item } = businessKind(k.id);
+  const isProductPillar = (pillar: string) => planner.productPillars.includes(pillar);
+  const software = softwareFacts({ category: k.id, name: d.name, about: aboutText(d) }, prods);
   // A3 fix: the first week has no campaign or offer yet, so ideas that announce an offer or a giveaway are left out
   // (DECISIONS 2026-12-16: the planner never plans an offer the owner didn't set).
-  const fromKind = (k.posts ?? DEFAULT_IDEAS).filter((t) => plannable(t));
-  const allIdeas = fromKind.length ? fromKind : DEFAULT_IDEAS.filter((t) => plannable(t));
-  const ideas = allIdeas.filter((t) => ideaPillar(t) !== "Product");
+  const fits = (t: string) => plannable(t, { offers: "", software });
+  const fromKind = (k.posts ?? planner.ideas).filter(fits);
+  const allIdeas = fromKind.length ? fromKind : planner.ideas.filter(fits);
+  const ideas = allIdeas.filter((t) => !isProductPillar(ideaPillar(t, planner)));
   const grid = startingGrid(d.starterId, d.country);
   const note = startingTimeNote(d.starterId);
   const seen = new Set<string>();
@@ -173,23 +220,24 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
   let idea = 0;
   const out: PlanItem[] = [];
   days.forEach((day, i) => {
-    let pillar: string = FIRST_PILLARS[i % FIRST_PILLARS.length];
+    let pillar: string = planner.firstWeek[i % planner.firstWeek.length];
     let title: string;
     let pr: (typeof prods)[number] | null = null;
-    if (pillar !== "Product" && idea < ideas.length) {
+    if (!isProductPillar(pillar) && idea < ideas.length) {
       title = ideas[idea++];
-      pillar = ideaPillar(title);
+      pillar = ideaPillar(title, planner);
     } else if (prods.length) {
       pr = prods[p % prods.length];
-      title = PRODUCT_TITLES[Math.floor(p / prods.length) % PRODUCT_TITLES.length](pr.name.trim());
+      if (!isProductPillar(pillar)) pillar = planner.productPillars[0];
+      // A pillar with its own title ("How to get started with …"), else the general ones in turn.
+      title = planner.titles[pillar] ? pillarTitle(k.id, pillar, pr.name.trim()) : withProduct(planner.productTitles[Math.floor(p / prods.length) % planner.productTitles.length], pr.name.trim());
       p++;
-      pillar = "Product";
     } else {
       // No product to show: the business type's other ideas, then the general ones.
-      const pool = [...allIdeas, ...DEFAULT_IDEAS, ...SPARE_IDEAS];
+      const pool = [...allIdeas, ...planner.ideas, ...planner.spareIdeas];
       title = pool.find((t) => !seen.has(t.toLowerCase()) && !ideas.slice(idea).includes(t)) ?? pool.find((t) => !seen.has(t.toLowerCase())) ?? "";
       if (!title) return;
-      pillar = ideaPillar(title);
+      pillar = ideaPillar(title, planner);
     }
     if (seen.has(title.toLowerCase())) return;
     seen.add(title.toLowerCase());
@@ -207,7 +255,7 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
       platforms: on,
       format,
       scheduledAt: `${day}T${String(hour).padStart(2, "0")}:00`,
-      product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? "box" } : null,
+      product: pr ? { name: pr.name.trim(), color: pr.color, shape: pr.shape ?? item.art } : null,
       productKey: pr?.key ?? null,
       pillar,
       why: `${weekWhy(pillar, pr?.name.trim() ?? null)} ${note}`,
@@ -223,7 +271,9 @@ export type FinishResult = {
   workspace: Pick<Workspace, "name" | "category" | "initials" | "city" | "about" | "audience" | "color" | "logoOnPosts">;
   region: WorkspaceRegion | null;
   captions: string[];
-  brand: { tone: string; colors: string[] };
+  /** `ctas` (BT1): only for a software business (its calls to action from what its plans' links open); missing = the
+   *  workspace keeps its own. */
+  brand: { tone: string; colors: string[]; ctas?: string[] };
   modes: Partial<Record<PlatformId, PublishMode>>;
   /** Products the owner added (the demo catalogue's own products are already there). Stock is never guessed. */
   products: (Omit<Product, "id"> & { key: string; availability: string })[];
@@ -246,20 +296,27 @@ export function finishFromDraft(
   const kit = [...d.palette].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)).map((c) => c.hex);
   const modes: Partial<Record<PlatformId, PublishMode>> = {};
   for (const [pid, mode] of Object.entries(d.modes)) if (mode) modes[pid as PlatformId] = mode;
+  const kind = productKindOf(d.starterId);
+  const { product: item } = businessKind(d.starterId);
+  const about = aboutText(d);
+  // (BT1) A software business starts with its own calls to action (a shop's, left from before, go).
+  const kept = (current.brand.ctas ?? []).filter((c) => !shopWordIn(c, `${name} · ${about}`));
+  const linkKinds = [...d.products.filter((p) => p.name.trim()).map((p) => p.linkKind), ...(saysTrial(about) ? (["trial"] as const) : [])];
+  const ctas = kind === "software" ? { ctas: kept.length ? kept : softwareCtas(linkKinds, d.captions[0] ?? "") } : {};
   return {
     workspace: {
       name,
       category: d.starterId,
       initials: initialsOf(name),
       city: d.city.trim(),
-      about: aboutText(d),
+      about,
       audience: audienceText(d, opts.ages),
       color: primaryOf(d.palette)?.hex ?? current.color,
       logoOnPosts: d.logoAuto ? (current.logoOnPosts === "never" ? "corner" : current.logoOnPosts) : "never",
     },
     region: opts.regionFor(d.country),
     captions: [...d.captions],
-    brand: { tone: d.tone || current.brand.tone, colors: kit.length ? kit.slice(0, 6) : current.brand.colors },
+    brand: { tone: d.tone || current.brand.tone, colors: kit.length ? kit.slice(0, 6) : current.brand.colors, ...ctas },
     modes,
     products: d.products
       .filter((p) => (opts.includeCatalogue || !p.catalogueId) && p.name.trim())
@@ -269,20 +326,22 @@ export function finishFromDraft(
         name: p.name.trim(),
         category: p.category,
         price: p.price ?? 0,
-        sizes: p.sizes.trim(),
+        // (BT1) A plan or feature has no sizes, stock or code, whatever an earlier business type left in the draft.
+        sizes: item.sizes ? p.sizes.trim() : "",
         // Stock is never invented: only "Out of stock" is a number (0); anything else stays unknown (null).
-        stock: p.availability === "out" ? 0 : null,
+        stock: item.stock && p.availability === "out" ? 0 : null,
         color: p.color,
         // A3: the colour in words the AI read (or the owner corrected) stays with the product.
-        colorName: p.ai?.colorName?.trim() ?? "",
-        shape: (p.shape ?? "box") as Product["shape"],
+        colorName: item.look ? (p.ai?.colorName?.trim() ?? "") : "",
+        shape: (p.shape ?? item.art) as Product["shape"],
         tags: p.tags,
         confirmedTags: p.confirmed,
         description: p.description.trim(),
         images: p.images.filter((im) => !!im.src),
-        url: p.url.trim(),
-        sku: p.sku.trim(),
+        url: item.links.length ? (normalizeLink(p.url) ?? "") : p.url.trim(),
+        sku: item.sku ? p.sku.trim() : "",
         priceKnown: p.price != null,
+        ...(kind === "software" ? kindFields({ price: p.price ?? 0, priceKnown: p.price != null, billingPeriod: p.billingPeriod, linkKind: p.linkKind }, kind) : {}),
       })),
   };
 }

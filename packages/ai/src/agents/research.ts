@@ -7,7 +7,8 @@
    (A4 fix) A web quote counts only when code finds it on the LIVE page, read by our own safe page reader (at most
    RESEARCH_PAGE_CHECKS pages a run, $0), with the claim's figure in it, first-hand; findings about another season, a
    far-away holiday or that the model itself says don't fit the business are dropped. */
-import { audienceWord, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
+import { audienceWord, unbackedPeopleClaim, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { businessKind, withProduct } from "@contentbee/shared/rules/business-kind";
 import { cleanIdeas, findingOfferProblem, confidenceFor, basisFor, farHoliday, labelFor, lowerLabel, normalizeMix, normalizeUrl, numbersIn, offSeason, rejectedOf, RESEARCH_PAGE_CHECKS, researchWeek, sourceLine, sourcesFor, type Evidence, type EvidenceContext, type PageCheck, type ResearchDraft, type ResearchDraftFinding, type WebResult } from "@contentbee/shared/rules/research";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import { signalLine, type SignalGroup } from "@contentbee/shared/rules/trends";
@@ -50,6 +51,11 @@ export type ResearchFacts = {
   farHolidays?: string[];
   /** (R1) Platform signal groups the business's own browser read this week (newest first). */
   signals?: SignalGroup[];
+  /** (BT1) The business type (what it sells decides the pillars and the ideas code makes; missing = goods) and, for one
+   *  that sells software, what its own words back and whom it is for: the same agent looks for software topics. */
+  businessType?: string;
+  software?: SoftwareFacts | null;
+  audience?: string;
 };
 
 export type ResearchRun = { draft: ResearchDraft; searches: number; model: string; provider: string; searchFailed: boolean; pagesChecked: number };
@@ -64,7 +70,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
     try {
       const s = await callSearch(rt as { search: SearchProvider; meter: Meter }, ref, {
         task: "research.run",
-        brief: searchBrief({ business: f.business, country: f.country, products: f.products, holidays: f.holidays.map((h) => `${h.name} (${h.date})`), today: f.today, season: f.season ?? null }),
+        brief: searchBrief({ business: f.business, country: f.country, products: f.products, holidays: f.holidays.map((h) => `${h.name} (${h.date})`), today: f.today, season: f.season ?? null, ...(f.software ? { software: true, audience: f.audience ?? "" } : {}) }),
         maxSearches: rt.researchMaxSearches,
         location: { ...(f.countryCode ? { country: f.countryCode } : {}), ...(f.timezone ? { timezone: f.timezone } : {}) },
         language: f.language,
@@ -87,10 +93,10 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
   const trend = signalLines.length > 0 || insights.some((i) => i.browser);
   const res = await callLlm(rt, ref, {
     task: "research.run",
-    promptVersion: researchPromptVersion(trend),
+    promptVersion: researchPromptVersion(trend, !!f.software),
     model: "research",
     effort: "medium",
-    system: researchSystem(trend),
+    system: researchSystem(trend, !!f.software),
     brain,
     cache: "long",
     input: [
@@ -109,6 +115,7 @@ export async function runResearch(rt: Runner & { search: SearchProvider | null; 
           lastMix: f.lastMix,
           sources: sources.map(({ ref: id, r }) => ({ ref: id, url: r.url, title: r.title, date: r.date })),
           signalLines,
+          ...(f.software ? { forSoftware: { trial: f.software.trial, pillars: businessKind(f.businessType).planner.week.filter((p, i, all) => all.indexOf(p) === i) } } : {}),
         }),
       },
       ...(signalBlock(signalLines) ? [signalBlock(signalLines)!] : []),
@@ -172,7 +179,9 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   };
   // A claim's offer words are checked like A3's ideas: none unless the business set an offer.
   const offers = c.f.offers ?? (c.f.offer ? [c.f.offer] : []);
-  const allowed = (t: string) => !findingOfferProblem(t, offers.join(" · "));
+  const software = c.f.software ?? null;
+  const { productIdeas, show } = businessKind(c.f.businessType).planner;
+  const allowed = (t: string) => !findingOfferProblem(t, offers.join(" · "), software);
   // (A4 fix) Relevance by code: no other season than the market's (product names don't count), no far-away holiday.
   const near = c.holidays.map((h) => h.name);
   const fitsNow = (t: string) => !offSeason(t, c.f.today, c.f.seasons ?? null, c.f.products) && !farHoliday(t, near, c.f.farHolidays ?? []);
@@ -241,22 +250,22 @@ export function toDraft(a: ResearchAnswer, c: Ctx): ResearchDraft {
   // Idea chips become idea posts: the planner's rule applies (an offer or giveaway idea needs its campaign first).
   // (A4 fix) With an offer set, ideas may use that offer (only it); the season rule applies to ideas too.
   // (A9 follow-up) an idea titled after a time or a call to action gives way to a post idea about a product
-  const spare = c.f.products.slice(0, 3).map((p) => `${p} up close`);
-  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, offers, spare);
+  const spare = c.f.products.slice(0, 3).map((p) => withProduct(productIdeas[0], p));
+  const ideas = cleanIdeas(a.top.ideas.filter(fitsNow), 4, offers, spare, software);
   const top = {
     label: topLabel,
-    title: topOk ? topTitle : (fallbackTop?.title ?? "Show your products in use this week."),
-    ideas: ideas.length ? ideas : cleanIdeas(c.f.products.slice(0, 2).map((p) => `${p} up close`)),
+    title: topOk ? topTitle : (fallbackTop?.title ?? show.headline),
+    ideas: ideas.length ? ideas : cleanIdeas(spare.slice(0, 2), 4, null, [], software),
     source: sourceLine(topSources, topLabel),
     sources: topSources,
     basis: topOk ? basisFor(topEvidence, ctx, topLabel, topTitle) : (fallbackTop?.basis ?? ""),
     evidence: topOk ? topEvidence : (fallbackTop?.evidence ?? []),
   };
 
-  const mix = normalizeMix(a.mix);
+  const mix = normalizeMix(a.mix, c.f.businessType);
   const used = new Set([...findings.flatMap((x) => x.sources ?? []), ...topSources].filter((s) => s.url).map((s) => normalizeUrl(s.url!)));
   const sources: ResearchSource[] = c.results.filter((r) => used.has(normalizeUrl(r.url)) || competitors.some((x) => x.url === r.url)).map((r) => ({ kind: "web", title: r.title, url: r.url, date: r.date }));
-  return { week: researchWeek(c.f.today), region: c.f.country, top, findings, competitors, mix: mix.length ? mix : normalizeMix(c.f.lastMix), sources };
+  return { week: researchWeek(c.f.today), region: c.f.country, top, findings, competitors, mix: mix.length ? mix : normalizeMix(c.f.lastMix, c.f.businessType), sources };
 }
 
 /** "@name" from a social profile URL, else the site's host. */
@@ -273,7 +282,7 @@ export function handleOf(url: string): string {
  *  number is on the live page), one finding quotes words that are not in the source (code lowers it), one stands on the
  *  first own result, one on the first holiday, a summer trend and a nail-art one (code drops both outside summer / as
  *  not fitting), a competitor from the third source, and one idea proposes a giveaway (code drops it when no offer is
- *  set). */
+ *  set). (BT1) For software: its own kinds of ideas, plus a shop's one, which code drops. */
 export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   const t = textOf(req);
   const firstQuote = (id: string) => {
@@ -299,14 +308,21 @@ export function fakeResearchAnswer(req: LlmRequest<unknown>): ResearchAnswer {
   findings.push({ topic: "Trends", title: "Summer beach looks are trending", detail: "Show light outfits for hot days.", evidence: [], label: "ai", fitsBusiness: true, fitsSeason: true });
   findings.push({ topic: "Trends", title: "Nail art reels get saved", detail: "Close-ups of nail designs.", evidence: [], label: "ai", fitsBusiness: false, fitsSeason: true });
   findings.push({ topic: "Trends", title: "Behind-the-scenes posts feel personal", detail: "An idea worth trying.", evidence: [], label: "verified", fitsBusiness: true, fitsSeason: true });
+  const software = /^Free trial: /m.test(t);
   return {
-    top: { title: has("S1") ? firstQuote("S1").replace(/\.$/, "") : "Show your products in use", ideas: ["Fabric close-up video", "Giveaway: win a dress", "How to style it"], evidence: has("S1") ? [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }] : [], label: "verified" },
+    top: { title: has("S1") ? firstQuote("S1").replace(/\.$/, "") : software ? "Show what your software does" : "Show your products in use", ideas: software ? ["How to plan a week in ten minutes", "Free delivery this week", "The old way or one shared plan"] : ["Fabric close-up video", "Giveaway: win a dress", "How to style it"], evidence: has("S1") ? [{ ref: "S1", quote: firstQuote("S1"), attributedTo: "" }] : [], label: "verified" },
     findings,
     competitors: has("S3") ? [{ name: "Rival Boutique", sourceRef: "S3", formats: "Try-on videos", themes: "New arrivals", postsPerWeek: 1 }] : [{ name: "Made Up Shop", sourceRef: "S9", formats: "Reels", themes: "Sales", postsPerWeek: 7 }],
-    mix: [
-      { pillar: "Product", percent: 50 },
-      { pillar: "Styling", percent: 30 },
-      { pillar: "Behind the scenes", percent: 15 },
-    ],
+    mix: software
+      ? [
+          { pillar: "feature spotlight", percent: 40 },
+          { pillar: "How-to", percent: 35 },
+          { pillar: "Tips", percent: 20 },
+        ]
+      : [
+          { pillar: "Product", percent: 50 },
+          { pillar: "Styling", percent: 30 },
+          { pillar: "Behind the scenes", percent: 15 },
+        ],
   };
 }

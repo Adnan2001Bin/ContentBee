@@ -3,6 +3,7 @@ export { audit, notifications } from "./activity";
 export { analytics, weeklyReport } from "./analytics";
 export { automation } from "./automation";
 export { billing, invoices, plans, topups, usage } from "./billing";
+export { businessKinds, type BusinessKind, type KindWords } from "./business-kinds";
 export { campaigns } from "./campaigns";
 export { faq } from "./faq";
 export { onboarding } from "./onboarding";

@@ -1,11 +1,12 @@
 /* Mock approvals + Telegram + automation API (F9). The Telegram simulator works on the same posts as the app:
    pressing ✅ Approve in the chat approves the post everywhere, and approving in the app shows in the chat. */
-import { formatMoney } from "@contentbee/shared/rules/format";
+import { captionPrice } from "@contentbee/shared/rules/business-kind";
+import { editWords } from "@contentbee/shared/rules/captions";
 import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
-import { AFTER_CHANGE_BUTTONS, APPROVE_TEXT_BUTTON, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, REASON_BUTTONS, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
+import { AFTER_CHANGE_BUTTONS, APPROVE_TEXT_BUTTON, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, reasonButtons, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { askText, MEDIA_ASK_HOURS, needAction, needText, ownPhotosOf, photoWarnings, postMediaNeed, textPostCaption, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
@@ -190,7 +191,7 @@ export const telegramApi = {
         }
         case "reject":
           markDone(m, "info", "❌ Rejecting… tell me why");
-          say({ kind: "bot", postId: p!.id, text: "What was wrong? Your answer teaches the AI for next time.", buttons: REASON_BUTTONS });
+          say({ kind: "bot", postId: p!.id, text: "What was wrong? Your answer teaches the AI for next time.", buttons: reasonButtons(db.workspace.category) });
           break;
         case "reason": {
           if (p!.status !== "review") throw new ApiError("This post isn't waiting for approval any more.", "conflict");
@@ -277,7 +278,7 @@ export const telegramApi = {
       addAudit(me().name, "telegram", `Asked for a change on “${p.title}”: “${q}”`);
       const ws = db.workspace;
       const prod = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
-      const price = prod ? formatMoney(prod.price, ws.region) : null;
+      const price = prod ? captionPrice(prod, ws.region, ws.category, ws.languages.default) : null;
       const base = p.captions[ws.languages.default] ?? "";
       const ins = parseInstruction(q, { scheduledAt: p.scheduledAt, nowWall: nowWall(), defaultLanguage: ws.languages.default, captionLanguages: ws.languages.captions });
       const before = { ...p.captions };
@@ -301,7 +302,7 @@ export const telegramApi = {
 “${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
         return db.telegram.map(withState);
       }
-      const cap = ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region: ws.region }), base);
+      const cap = editWords(base, ws.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region: ws.region }), b)));
       setCaption(p, cap);
       say({ kind: "bot", postId: p.id, text: `${changeIntro(ins.kind === "append" ? [] : ins.steps, !!price)}
 “${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });

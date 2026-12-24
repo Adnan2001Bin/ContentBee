@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Starter } from "@/lib/api";
 import { assignRoles, primaryOf } from "@contentbee/shared/rules/brand-colors";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { colorName, describe, materialGuess, productType } from "@contentbee/shared/rules/product-ai";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
@@ -23,6 +24,7 @@ export function defaultPicks(k: Starter, data: Pick<ObData, "ages">) {
 }
 
 export function productsFrom(k: Starter, withPrices: boolean): DraftProduct[] {
+  const { look } = businessKind(k.id).product;
   return k.products.map((p) => ({
     key: `${k.id}-${p.id}`,
     catalogueId: k.fromCatalogue ? p.id : undefined,
@@ -36,19 +38,24 @@ export function productsFrom(k: Starter, withPrices: boolean): DraftProduct[] {
     confirmed: withPrices ? [...p.tags] : [],
     images: [{ id: `${k.id}-${p.id}-1`, src: null, name: `${p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg` }],
     source: "ai" as const,
-    ai: aiFor(p.name, p.color, p.tags),
-    description: describe(p.name, colorName(p.color), materialGuess(p.name, p.tags)),
+    // (BT1) a screen has no colour or material worth naming
+    ai: look ? aiFor(p.name, p.color, p.tags) : { type: p.category, colorName: "", material: null, fields: AI_FIELDS },
+    description: p.description ?? describe(p.name, colorName(p.color), materialGuess(p.name, p.tags)),
     sizes: "",
     colors: "",
     availability: "" as const,
     url: "",
     sku: "",
+    // (BT1) how an example plan is billed and what its link opens come with its price: the owner says both
+    ...(withPrices && p.billingPeriod ? { billingPeriod: p.billingPeriod } : {}),
+    ...(withPrices && p.linkKind ? { linkKind: p.linkKind } : {}),
   }));
 }
 
+const AI_FIELDS = ["name", "category", "description", "tags"];
 /** What the AI says it saw in a photo (shown for review, every value editable). */
 export function aiFor(name: string, color: string, tags: string[]) {
-  return { type: productType(name), colorName: colorName(color), material: materialGuess(name, tags), fields: ["name", "category", "description", "tags"] };
+  return { type: productType(name), colorName: colorName(color), material: materialGuess(name, tags), fields: AI_FIELDS };
 }
 
 /** An empty product the owner fills in by hand. */

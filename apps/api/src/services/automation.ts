@@ -9,7 +9,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { projectWeek, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { capMessage } from "@contentbee/shared/rules/ai";
-import { formatMoney } from "@contentbee/shared/rules/format";
+import { priceText, productKindOf } from "@contentbee/shared/rules/business-kind";
 import { LOCKED_STATUSES, refusal } from "@contentbee/shared/rules/posts";
 import { planScenes, planWordScenes, videoRatio } from "@contentbee/shared/rules/studio";
 import { usedVideo, VIDEO_TEMPLATES, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
@@ -23,6 +23,7 @@ import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { found, here, one, toWall, type Here } from "./posts";
+import { toProduct } from "./products";
 
 /* ---------- clock ---------- */
 
@@ -269,7 +270,8 @@ export async function makeVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: st
     const h = await here(s, deps);
     const p = await found(s, postId);
     const products = await planItems(s, p);
-    const items = products.map((x) => ({ productId: x.id, name: x.name, price: x.priceKnown && x.price !== null ? formatMoney(x.price, h.ws.region) : null }));
+    const priced = (x: (typeof products)[number]) => (x.price === null ? null : priceText(toProduct(x), h.ws.region, productKindOf(h.ws.category)) || null);
+    const items = products.map((x) => ({ productId: x.id, name: x.name, price: priced(x) }));
     const current = toProject(deps, ctx.workspaceId, p, await automationRepo.video(s, postId));
     const words = items.length ? null : postWords(p);
     if (!items.length && !words) throw new HttpError("invalid", NO_WORDS);

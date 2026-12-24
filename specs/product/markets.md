@@ -64,6 +64,26 @@ Adding a pack means adding data and fonts, plus a payment-provider adapter if ne
 
 **Weekend and starting-guess times (A5 re-test).** A region may give its `weekend` (day numbers, Monday = 0; default Saturday and Sunday). Until a workspace has its own best-time data, planning uses a starting guess per business category (`shared/markets/best-times.ts`: weekday and weekend hours), turned onto the region's weekend, and every reason says it is a starting guess.
 
+## 4. Business types (BT1, 2026-12-24)
+"What do you sell?" in setup picks the business type (`workspace.category`; Business brain → Profile → Category). The types are **data** in `packages/shared/src/fixtures/onboarding.ts` (`onboarding.starters`): the label, the icon, example name, about text and audience, the "special" choices, the kinds of customer, the example products, its first post ideas and sample words in English, Spanish and Bangla. The UI, the API, the mock and the AI read them; none of them knows a type by name.
+
+| Type | id | Sells |
+|---|---|---|
+| Clothing & fashion | `fashion` | goods |
+| Food & restaurant | `food` | goods |
+| Beauty & salon | `beauty` | goods |
+| Fitness & gym | `fitness` | goods |
+| Electronics | `electronics` | goods |
+| Software / app / online service | `software` | **software** |
+| Something else | `other` | goods |
+
+- **Product kind.** A type says what it sells with `productKind` (missing = `goods`). Everything that follows from the kind is one entry in `fixtures/business-kinds.ts`: the words of the setup, product and campaign screens, the product details it has (stock and sizes, or a billing period and a link), whether a short video can show a product, its **campaign types**, goals and hints, and what the planners plan (content pillars, titles, ideas). Ask through `rules/business-kind.ts`.
+- **Software**: products are "plans and features" with a screenshot or short video, a sign-up, trial or demo link, and an optional price paid every month or year. No stock, sizes, delivery or pickup.
+- **Words per language.** `LanguageFacts.software` (`markets/language-facts.ts`) holds, per caption language, the words only a shop uses, how a trial and "free" are said, the calls to action (sign up, start the trial, book a demo), "per month" / "per year", and the tips for good screenshots. A language a market pack adds brings its own; without them the checks use the other languages' words and the writer is told the meaning.
+- **Per type, in the market data**: the starting-guess times (`best-times.ts`) and each holiday's idea (`holidays.ts`, `ideaFor`).
+- **Adding a type** means adding one starter (and, when it sells something else than goods or software, a kind). No page, route or agent changes.
+- A workspace that changes its type follows the new one from then on. Its products, posts and campaigns stay.
+
 ## What reads what
 | Part | Reads |
 |---|---|
@@ -71,6 +91,7 @@ Adding a pack means adding data and fonts, plus a payment-provider adapter if ne
 | Copywriter, quality gate | workspace caption languages, `region.currency`, pack `rules`, brand banned words |
 | Scheduler, best time | `region.timezone`, `timeFormat`, `weekStart` |
 | UI | the language registry, `locale` formatting, pack fonts, `rtl` |
+| Setup, products, campaign types, planners, quality gate | the business type's product kind (§4) |
 | Billing | billing currency, the pack's `payments` |
 
 ## In the wireframes and mock data

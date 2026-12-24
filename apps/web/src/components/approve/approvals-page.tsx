@@ -39,11 +39,13 @@ import { imageHeadline, imageLabel, imageTip } from "@contentbee/shared/rules/im
 import { FORMAT_LABEL, type PlatformId, type PlatformManifest } from "@contentbee/shared/platforms/types";
 import { CommentsInbox, useOpenComments } from "./comments-inbox";
 import { PlaybookChoices } from "@/components/post/playbook-choices";
+import { kindOf } from "@/lib/kind";
 import { imageEngineOn, needOf, textPostOf, warningsOf } from "@/lib/own-photo";
+import { shownPrice } from "@contentbee/shared/rules/business-kind";
+import { rejectReasons } from "@contentbee/shared/rules/telegram";
 import { needAction, needBadge, needText, PHOTO_FIX } from "@contentbee/shared/rules/own-photo";
 
 type Filter = "waiting" | "changes" | "approved" | "all";
-const REASONS = ["Wrong product", "Tone", "Image", "Timing", "Price or offer", "Other"];
 const inFilter = (p: ContentItem, f: Filter) =>
   f === "waiting" ? waitingForApproval(p)
     : f === "changes" ? p.changesRequested && ["review", "draft"].includes(p.status)
@@ -227,6 +229,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
   });
   // A2: swap the caption for another of the AI's options with one tap (the same save as the editor's).
   const canEdit = useCan("edit");
+  const kind = kindOf(ws.category);
   const [optPf, setOptPf] = useState<PlatformId>(p.platforms[0]);
   const use = useMutation({
     mutationFn: (index: number) => api.posts.useOption(p.id, { platform: optPf, lang, index }),
@@ -278,7 +281,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
             <span className="text-xs text-muted-foreground">{FORMAT_LABEL[p.format]} · {fmt.when(p.scheduledAt)}</span>
           </div>
           <h2 className="mt-2 text-[22px] leading-tight font-semibold">{p.title}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{product ? `Product: ${product.name} · ${fmt.money(product.price)}` : "No product"}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{product ? [`${kind.words.item.title}: ${product.name}`, shownPrice(product, ws.region, kind.id)].filter(Boolean).join(" · ") : `No ${kind.words.one}`}</p>
         </div>
         {p.score != null && (
           <div className="flex items-center gap-3"><ScoreRing score={p.score} size="lg" /><span className="text-sm"><b>Quality {p.score}</b><br /><span className="text-muted-foreground">{p.score >= 90 ? "Ready to go" : p.score >= 80 ? "Check the warnings" : "Fix first"}</span></span></div>
@@ -385,7 +388,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
             <legend className="sr-only">Why are you rejecting it?</legend>
             <b className="text-sm">What&apos;s wrong? <span className="font-normal text-muted-foreground">The AI learns from it.</span></b>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {REASONS.map((r) => <Chip key={r} selected={reasons.includes(r)} onClick={() => setReasons(reasons.includes(r) ? reasons.filter((x) => x !== r) : [...reasons, r])}>{r}</Chip>)}
+              {rejectReasons(ws.category).map((r) => <Chip key={r} selected={reasons.includes(r)} onClick={() => setReasons(reasons.includes(r) ? reasons.filter((x) => x !== r) : [...reasons, r])}>{r}</Chip>)}
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => { setRejecting(false); setReasons([]); }}>Cancel</Button>

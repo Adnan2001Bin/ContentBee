@@ -22,6 +22,7 @@ import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { useWriteGuard } from "@/components/billing/write-guard";
+import { businessKind, productKindOf } from "@contentbee/shared/rules/business-kind";
 import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
 import { planGrid } from "@contentbee/shared/rules/posts";
 import { studioArt } from "@/components/studio/post-editor";
@@ -83,6 +84,7 @@ export function CalendarPage() {
   // (A6 fix) One source of truth: the planner's grid (own data, else the starting guess) and its best hour, so the
   // drawer's "best" matches a planned post's reason.
   const wsData = ws.data;
+  const kindId = productKindOf(wsData?.category);
   const gridFor = (platforms: readonly PlatformId[]) => planGrid((analytics.data?.bestTime ?? {}) as Partial<Record<string, number[][]>>, platforms.length ? platforms : enabled.map((m) => m.id), wsData?.category ?? "", fmt?.region.country ?? "");
   const grid = gridFor([]);
   const score = (date: string, h: number) => grid?.[mondayIndex(date)]?.[h] ?? 50;
@@ -93,7 +95,7 @@ export function CalendarPage() {
     [posts.data, off, camp],
   );
   const inWeek = days.length ? visible.filter((p) => p.scheduledAt >= days[0] && p.scheduledAt < addDays(days[6], 1)) : [];
-  const holidays: Holiday[] = useMemo(() => (fmt ? holidaysBetween(fmt.region, addDays(at, -45), addDays(at, 45)) : []), [fmt, at]);
+  const holidays: Holiday[] = useMemo(() => (fmt ? holidaysBetween(fmt.region, addDays(at, -45), addDays(at, 45), kindId) : []), [fmt, at, kindId]);
   const holidayOn = (d: string) => holidays.find((h) => h.date === d);
   const campaignName = (id: string | null) => (id ? campaigns.data?.find((c) => c.id === id)?.name : undefined);
   const prods = products.data ?? [];
@@ -425,7 +427,7 @@ function GenerateDialog({ date, fmt, onClose }: { date: string | null; fmt: Regi
   const qc = useQueryClient();
   const ws = useWorkspace();
   const langs = (ws.data?.languages.captions ?? []).map((c) => (languages.has(c) ? languages.get(c).name : c));
-  const steps = ["Reading this week’s research", "Checking stock and campaigns", "Planning the posts", `Making post ideas for ${new Intl.ListFormat("en", { type: "conjunction" }).format(langs.length ? langs : ["your languages"])}`, "Picking the best times"];
+  const steps = ["Reading this week’s research", businessKind(ws.data?.category).words.plan.checking, "Planning the posts", `Making post ideas for ${new Intl.ListFormat("en", { type: "conjunction" }).format(langs.length ? langs : ["your languages"])}`, "Picking the best times"];
   const step = useSteps(steps.length, 700, !!date);
   const gen = useMutation({
     mutationFn: (d: string) => api.posts.generateWeek(d),

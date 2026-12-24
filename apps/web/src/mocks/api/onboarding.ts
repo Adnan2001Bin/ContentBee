@@ -87,6 +87,10 @@ function finish(d: OnboardingDraft) {
   const ws = db.workspace;
   const r = finishFromDraft(d, ws, { ages: db.onboarding.ages, regionFor: markets.regionFor });
   Object.assign(ws, r.workspace);
+  // like the real API: the business's own site and what the owner kept from reading it (a software business's posts
+  // link to it when a plan has no link of its own)
+  if (d.website?.trim()) ws.website = d.website.trim();
+  if (d.about?.trim()) ws.about = d.about.trim();
   if (r.region) ws.region = { ...r.region };
   if (r.captions.length) ws.languages = { ...ws.languages, captions: r.captions, default: r.captions[0] };
   ws.brand = { ...ws.brand, ...r.brand };
@@ -108,10 +112,10 @@ export const onboardingApi = {
   toneSamples: (starterId: string, country: string, product?: SampleProduct) => read("page", () => toneSamples(starterId, country, product), () => toneSamples(starterId, country, product)),
   /** Reads product photos and fills in name, category and tags (AI, mock). Prices are never guessed. */
   analysePhotos: (starterId: string) => authWrite(() => analyseStarterPhotos(starter(starterId)), "We couldn't read the photos right now. Please try again."),
-  /** Uploads one product photo. Returns the photo as the draft keeps it (real API: the media id and its address;
-   *  mock: src null, so the page keeps its own small copy). */
+  /** Uploads one product photo ((BT1) or a short video of a plan or feature). Returns it as the draft keeps it (real API:
+   *  the media id and its address; mock: src null, so the page keeps its own small copy). */
   uploadPhoto: (file: File): Promise<ProductImage> =>
-    authWrite(() => ({ id: `ph-${Date.now().toString(36)}-${++photoSeq}`, src: null, name: file.name }), "This photo didn't upload. Check your connection and retry."),
+    authWrite(() => ({ id: `ph-${Date.now().toString(36)}-${++photoSeq}`, src: null, name: file.name, ...(file.type.startsWith("video/") ? { kind: "video" as const } : {}) }), `This ${file.type.startsWith("video/") ? "video" : "photo"} didn't upload. Check your connection and retry.`),
   /** Reads uploaded product photos (AI vision, mock): name, category, type, colour, a likely material, a description and tags.
    *  Never a price, stock, size or SKU. The mock picks this business type's example products in turn and uses the photo's real colour. */
   recognisePhotos: (starterId: string, groups: PhotoGroup[], offset: number) =>

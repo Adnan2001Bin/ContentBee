@@ -2,9 +2,12 @@
    mock API (and later by the backend's planner) so the "new campaign" drawer and the saved slots always agree. */
 import type { Format } from "../platforms/types";
 import type { SequenceStep } from "../types";
+import { businessKind, withProduct } from "./business-kind";
 import { alignCampaignDates, PLAN_MAX_PER_DAY, stepFitsDate, stepWhy, type PlanBy, type PlanFallback } from "./strategy";
 
-export const CAMPAIGN_TYPES = ["Sale", "New arrivals", "Holiday", "Giveaway", "Restock", "Something else"] as const;
+/** Every campaign type there is. (BT1) Which of them a business can start is data of what it sells
+ *  (fixtures/business-kinds.ts `campaigns.types`; `campaignTypesFor` and `campaignTypeProblem` in business-kind.ts). */
+export const CAMPAIGN_TYPES = ["Sale", "New arrivals", "Holiday", "Giveaway", "Restock", "Launch", "New feature", "Free trial", "Discount", "Webinar or event", "Something else"] as const;
 export type CampaignType = (typeof CAMPAIGN_TYPES)[number];
 
 export const SEQUENCE_STEPS: SequenceStep[] = ["Teaser", "Launch", "Showcase", "Reminder", "Last chance"];
@@ -16,6 +19,12 @@ const TEMPLATES: Record<CampaignType, SequenceStep[]> = {
   Holiday: ["Teaser", "Showcase", "Showcase", "Reminder", "Last chance"],
   Giveaway: ["Launch", "Reminder", "Reminder", "Last chance"],
   Restock: ["Launch", "Showcase", "Reminder"],
+  Launch: ["Teaser", "Launch", "Showcase", "Showcase", "Showcase", "Reminder"],
+  "New feature": ["Teaser", "Launch", "Showcase", "Showcase", "Reminder"],
+  // No "last chance": a free trial usually has no last day, and ContentBee never makes one up.
+  "Free trial": ["Launch", "Showcase", "Showcase", "Reminder"],
+  Discount: ["Teaser", "Launch", "Showcase", "Reminder", "Last chance"],
+  "Webinar or event": ["Teaser", "Launch", "Reminder", "Reminder", "Last chance"],
   "Something else": ["Teaser", "Launch", "Showcase", "Reminder", "Last chance"],
 };
 
@@ -31,13 +40,27 @@ const FORMAT_FOR: Record<SequenceStep, Format[]> = {
   "Last chance": ["story", "image"],
 };
 
-const TITLE_FOR: Record<SequenceStep, (name: string, product: string) => string> = {
+/** `showcase` (BT1): the showcase's title for what the business sells ("Look of the day: {product}"). */
+const TITLE_FOR: Record<SequenceStep, (name: string, product: string, showcase: string) => string> = {
   Teaser: (n) => `Something new is coming: ${n}`,
   Launch: (n) => `${n} starts today`,
-  Showcase: (_, p) => `Look of the day: ${p}`,
+  Showcase: (_, p, showcase) => withProduct(showcase, p),
   Reminder: (n) => `Don’t miss ${n}`,
   "Last chance": (n) => `Last chance: ${n} ends soon`,
 };
+
+/** (BT1) Types whose steps read better with their own words: a webinar doesn't start on the campaign's first day, and a
+ *  free trial has no first day at all. "{name}" stands for the campaign's name. */
+const TYPE_TITLES: Partial<Record<CampaignType, Partial<Record<SequenceStep, string>>>> = {
+  Launch: { Launch: "{name} is here" },
+  "New feature": { Launch: "New: {name}" },
+  "Free trial": { Launch: "Start here: {name}", Reminder: "Have you tried it? {name}" },
+  "Webinar or event": { Teaser: "Save the date: {name}", Launch: "Save your seat: {name}", "Last chance": "Last chance to join: {name}" },
+};
+
+/** The rule planner's title for a campaign's post: the type's own, else the step's. */
+export const stepTitle = (type: CampaignType, step: SequenceStep, name: string, product: string, businessType?: string): string =>
+  TYPE_TITLES[type]?.[step]?.replaceAll("{name}", name) ?? TITLE_FOR[step](name, product, businessKind(businessType).campaigns.showcase);
 
 export const daysBetween = (start: string, end: string) => Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 864e5) + 1;
 
@@ -71,6 +94,8 @@ export type PlanInput = {
   fmt?: { date: (d: string) => string; time: (h: number) => string };
   /** (A5 re-test) The sentence a reason gets when the times are the starting guess (markets/best-times.ts). */
   timeNote?: string | null;
+  /** (BT1) The workspace's business type: what it sells decides how a showcase is titled. Missing = goods. */
+  businessType?: string;
 };
 
 /** A slot of a campaign's plan. `why` (A5): why this post (the strategy agent's reason, or the rule planner's); `by`:
@@ -136,7 +161,7 @@ export function proposeSlots(input: PlanInput, bestTime?: number[][]): { post: P
       date: at.date,
       hour: at.hour,
       productId: product?.id ?? null,
-      title: TITLE_FOR[step](input.name, product?.name ?? input.name),
+      title: stepTitle(input.type, step, input.name, product?.name ?? input.name, input.businessType),
       format: formats[i % formats.length],
       why: [stepWhy(step, input.name, step === "Showcase" ? (product?.name ?? null) : null), note, input.timeNote].filter(Boolean).join(" "),
       by: "rules",

@@ -9,11 +9,13 @@ import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, Re
 import type { WorkspaceRegion } from "../markets/types";
 import { holidaysBetween } from "../markets/holidays";
 import { gridsWithStart } from "../markets/best-times";
+import { businessKind, campaignTypeProblem, isSoftware, pillarTitle, planMoney, productKindOf, withProduct } from "./business-kind";
 import { bestHour, daysBetween, mondayIndex, placeNote, placeStep, productsForSteps, type BusySlot, type CampaignType, type ProposedPost } from "./campaign-plan";
+import { postLink, simpleCaption, type StandInPost } from "./captions";
 import { alignCampaignDates, stepWhy, weekWhy, PLAN_MAX_PER_DAY, type PostPlan } from "./strategy";
 import { formatMoney } from "./format";
 import { qualityChecks, qualityScore, type GateCheck } from "./quality";
-import { factContext, fitTitleToFormat, giveawayProblem, plannable } from "./facts";
+import { factContext, fitTitleToFormat, giveawayProblem, plannable, softwareFacts, type BusinessWords } from "./facts";
 import { aiToneFor } from "./review";
 import { addDays, weekDates } from "./region";
 import { versionFor } from "./studio";
@@ -171,14 +173,17 @@ export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatf
 type Slotted = Pick<ContentItem, "scheduledAt">;
 const hoursOn = (posts: Slotted[], date: string) => posts.filter((p) => p.scheduledAt.startsWith(date)).map((p) => Number(p.scheduledAt.slice(11, 13)));
 
-/** The rule planner's pillar for each day of the week (the research stand-in's content mix counts them). */
-export const PLANNER_PILLARS = ["Product", "Styling", "Behind the scenes", "Customer", "Product", "Tips", "Product"] as const;
+/** The rule planner's pillar for each day of the week, Monday first (the research stand-in's content mix counts them):
+ *  (BT1) data of what the business sells. */
+export const plannerPillars = (businessType?: string): readonly string[] => businessKind(businessType).planner.week;
 
-/** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free hour. */
-export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: Pick<Product, "id" | "name" | "stock" | "promote">[]; grid?: number[][]; timeNote?: string; /** (A9) hours active lessons and insights avoid */ avoid?: readonly number[] }): IdeaSpec[] {
+/** "Generate next week": an idea for every day of the week holding `date` that has fewer than two posts, at the best free
+ *  hour. `business` (BT1): the workspace's type and own words (its pillars and titles; missing = goods). */
+export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStart"]; now: WallTime; posts: Slotted[]; products: (Pick<Product, "id" | "name" | "stock" | "promote"> & Partial<Pick<Product, "category" | "description" | "tags" | "price" | "priceKnown" | "linkKind">>)[]; grid?: number[][]; timeNote?: string; /** (A9) hours active lessons and insights avoid */ avoid?: readonly number[]; business?: BusinessWords }): IdeaSpec[] {
   const days = weekDates(i.date, i.weekStart);
   const stock = i.products.filter(promotable);
-  const pillars = PLANNER_PILLARS;
+  const type = i.business?.category;
+  const pillars = plannerPillars(type);
   const formats: Format[] = ["carousel", "reel", "image", "story", "reel", "carousel", "image"];
   const made: IdeaSpec[] = [];
   days.forEach((d, idx) => {
@@ -188,9 +193,9 @@ export function planWeek(i: { date: string; weekStart: WorkspaceRegion["weekStar
     if (at < i.now) return;
     const product = stock.length ? stock[(idx + made.length) % stock.length] : null;
     const pillar = pillars[idx % pillars.length];
-    const title = product ? (pillar === "Styling" ? `3 ways to wear the ${product.name}` : `${product.name}: ${pillar.toLowerCase()} post`) : `${pillar} post`;
+    const title = product ? pillarTitle(type, pillar, product.name) : `${pillar} post`;
     // A3 fix: never an offer or a giveaway nobody set (a product's name could read like one).
-    if (!plannable(title)) return;
+    if (!plannable(title, { offers: "", software: softwareFacts(i.business, product ? [product] : []) })) return;
     // (A5 re-test) A time from the starting guess (no own data yet) says so.
     made.push({ title, at, productId: product?.id ?? null, format: formats[idx % formats.length], pillar, plan: { why: [weekWhy(pillar, product?.name ?? null, product?.stock), i.timeNote ?? ""].filter(Boolean).join(" "), by: "rules" } });
   });
@@ -203,10 +208,11 @@ export function researchSlot(now: WallTime, offset: number, grid?: number[][]): 
   return `${date}T${pad(bestHour(grid, date))}:00`;
 }
 
-/** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. */
-export function withEvents(r: ResearchReport, region: Pick<WorkspaceRegion, "market" | "locale">, today: string): ResearchReport {
+/** Seasonal events come from the region's holiday calendar; research links them to campaigns by name. `businessType`
+ *  (BT1): what it sells decides each holiday's idea. */
+export function withEvents(r: ResearchReport, region: Pick<WorkspaceRegion, "market" | "locale">, today: string, businessType?: string): ResearchReport {
   const links = new Map(r.events.map((e) => [e.name, e]));
-  const events = holidaysBetween(region, today, addDays(today, 60)).map((h) => ({
+  const events = holidaysBetween(region, today, addDays(today, 60), productKindOf(businessType)).map((h) => ({
     name: h.name,
     date: h.date,
     tone: h.tone,
@@ -234,18 +240,26 @@ export type CampaignInput = {
 export const campaignGiveaway = (input: Pick<CampaignInput, "type" | "giveaway" | "end">): Giveaway | null =>
   input.type === "Giveaway" && input.giveaway ? { prize: input.giveaway.prize.trim(), howToEnter: input.giveaway.howToEnter.trim(), endsOn: input.end } : null;
 
-/** What's wrong with a new campaign, or null. */
-export function campaignProblem(input: CampaignInput, today: string, enabled: PlatformId[]): string | null {
+/** What's wrong with a new campaign, or null. `business` (BT1): the workspace's type and own words, and its products:
+ *  only the campaign types of what it sells can start (campaigns made before stay), and a free-trial campaign needs
+ *  something people can try (like a giveaway needs its details). Missing = goods. */
+export function campaignProblem(input: CampaignInput, today: string, enabled: PlatformId[], business?: BusinessWords & { products?: readonly Pick<Product, "id" | "name" | "linkKind" | "description">[] }): string | null {
+  const type = campaignTypeProblem(input.type, business?.category);
+  if (type) return type;
   if (!input.name.trim()) return "Give the campaign a name.";
   if (!input.start || !input.end || input.end < input.start) return "The end date must be on or after the start date.";
   if (input.start < today) return "The campaign can't start in the past.";
-  if (!input.productIds.length) return "Pick at least one product.";
+  if (!input.productIds.length) return businessKind(business?.category).words.campaign.pick;
   if (!input.platforms.length) return "Pick at least one platform.";
   if (input.platforms.some((p) => !enabled.includes(p))) return "One of these platforms isn't available yet.";
   // A3 fix: a giveaway is an offer the owner sets: the prize and how to enter, before any post is planned.
   if (input.type === "Giveaway") {
     const g = giveawayProblem({ prize: input.giveaway?.prize, howToEnter: input.giveaway?.howToEnter, endsOn: input.end });
     if (g) return `A giveaway needs its details: ${g.charAt(0).toLowerCase()}${g.slice(1)}`;
+  }
+  if (input.type === "Free trial" && business) {
+    const picked = (business.products ?? []).filter((p) => input.productIds.includes(p.id));
+    if (!softwareFacts(business, picked)?.trial) return "A free-trial campaign needs a plan people can try. Set what the plan's link opens to “Free trial” first.";
   }
   return null;
 }
@@ -282,8 +296,9 @@ export function fillSlotIdeas(
   giveaway?: Giveaway | null,
   /** (A5 re-test) The posts already on the calendar (every post: the limits count them), which products are out of
    *  season now, and how a moved post's reason writes a date and an hour. */
-  more: { busy?: BusySlot[]; offSeason?: (id: string) => boolean; fmt?: { date: (d: string) => string; time: (h: number) => string }; timeNote?: string | null } = {},
+  more: { busy?: BusySlot[]; offSeason?: (id: string) => boolean; fmt?: { date: (d: string) => string; time: (h: number) => string }; timeNote?: string | null; /** (BT1) the workspace's type and own words (missing = goods) */ business?: BusinessWords } = {},
 ): IdeaSpec[] {
+  const showcase = businessKind(more.business?.category).campaigns.showcase;
   const stocked = inStock(c.productIds, products).map((p) => ({ ...p, offSeason: more.offSeason?.(p.id) ?? false }));
   const picks = productsForSteps(c.sequence, stocked);
   const used = new Map<string, number>();
@@ -305,9 +320,9 @@ export function fillSlotIdeas(
     if (!at) return;
     const product = picks[i]?.id ?? null;
     const name = products.find((p) => p.id === product)?.name ?? c.name;
-    const title = step === "Showcase" ? `Look of the day: ${name}` : `${step}: ${c.name}`;
+    const title = step === "Showcase" ? withProduct(showcase, name) : `${step}: ${c.name}`;
     // A3 fix: a slot that would announce a giveaway or an offer nobody set stays empty.
-    if (!plannable(title, { offers: [c.name, step].join(" · "), giveaway })) return;
+    if (!plannable(title, { offers: [c.name, step].join(" · "), giveaway, software: softwareFacts(more.business, products.filter((p) => p.id === product), { name: c.name }) })) return;
     busy.push({ date: at.date, hour: at.hour, platforms: c.platforms });
     const note = date < from ? "" : placeNote(at, more.fmt);
     made.push({
@@ -340,7 +355,7 @@ export type StudioStart = { start: "ai" | "product" | "blank"; brief?: string; p
 /** A new post from the studio's start screen: its title, time and first caption. Throws the page's sentence when the input is incomplete. */
 export function studioStart(
   input: StudioStart,
-  ctx: { product: Pick<Product, "id" | "name" | "sizes" | "price"> | undefined; workspace: Pick<Workspace, "region" | "brand" | "languages">; now: WallTime; posts: Slotted[]; grid?: number[][] },
+  ctx: { product: (Pick<Product, "id" | "name" | "sizes" | "price"> & Partial<Pick<Product, "category" | "description" | "tags" | "names" | "priceKnown" | "billingPeriod" | "linkKind">>) | undefined; workspace: Pick<Workspace, "region" | "brand" | "languages"> & Partial<Pick<Workspace, "category" | "name" | "about">>; now: WallTime; posts: Slotted[]; grid?: number[][] },
 ): { title: string; at: WallTime; productId: string | null; pillar: string; captions: Captions } | { problem: string } {
   const { product, workspace: ws } = ctx;
   if (input.start === "product" && !product) return { problem: "Pick a product." };
@@ -351,9 +366,29 @@ export function studioStart(
   const money = product ? formatMoney(product.price, ws.region) : null;
   const cta = ws.brand.ctas[0] ?? "";
   const text =
-    input.start === "product" ? `${product!.name} ✨ Sizes ${product!.sizes}. ${money}. ${cta}` : input.start === "ai" ? `${title} ✨ ${cta}`.trim() : "";
+    input.start === "blank" ? ""
+      : isSoftware(ws.category) ? simpleCaption(softwareStandIn({ category: ws.category!, name: ws.name, about: ws.about, ctas: ws.brand.ctas }, title, input.start === "product" ? product! : null, ws.region), ws.languages.default, ws.languages.default)
+        : input.start === "product" ? `${product!.name} ✨ Sizes ${product!.sizes}. ${money}. ${cta}` : `${title} ✨ ${cta}`.trim();
   const captions = Object.fromEntries(ws.languages.captions.map((l) => [l, l === ws.languages.default ? text : ""])) as Captions;
-  return { title, at, productId: product?.id ?? null, pillar: product ? "Product" : "Engagement", captions };
+  return { title, at, productId: product?.id ?? null, pillar: product ? businessKind(ws.category).planner.pillars[0] : "Engagement", captions };
+}
+
+/** (BT1) What the simple version of a software business's post needs, from the workspace and its plan or feature. */
+export function softwareStandIn(
+  business: BusinessWords,
+  title: string,
+  product: (Pick<Product, "name"> & Partial<Pick<Product, "category" | "description" | "tags" | "names" | "price" | "priceKnown" | "billingPeriod" | "linkKind" | "url">>) | null,
+  region: { currency: string; locale: string },
+): StandInPost {
+  const ctas = [...(business.ctas ?? [])];
+  return {
+    title,
+    product: product ? { name: product.name, sizes: "", names: product.names, tags: product.tags, category: product.category } : null,
+    money: product ? planMoney(product, region) : null,
+    cta: ctas[0] ?? "",
+    ctas,
+    software: { facts: softwareFacts(business, product ? [product] : [])!, url: postLink(product, business.website), linkKind: product?.linkKind ?? null, billingPeriod: product?.billingPeriod ?? null, description: product?.description },
+  };
 }
 
 /** The first photo's pixels, when the upload recorded them. */
@@ -379,10 +414,10 @@ export function postContentOf(p: Pick<ContentItem, "platforms" | "format" | "cap
 /** The live quality gate for every platform the post is on (the editor shows it; the server runs it on submit). */
 export function gateFor(
   p: Pick<ContentItem, "platforms" | "captions" | "versions" | "media"> & { step?: ContentItem["step"]; giveaway?: ContentItem["giveaway"]; image?: ContentItem["image"]; video?: ContentItem["video"]; format?: ContentItem["format"]; review?: ContentItem["review"] },
-  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand">; campaign?: { name: string; goal: string } | null; /** (I1) the image engine is off: the owner's photos as uploaded (rules/own-photo.ts); the engine's image is never used */ ownImages?: boolean },
+  ctx: { manifest: (id: PlatformId) => PlatformManifest; product: Product | null; workspace: Pick<Workspace, "region" | "brand"> & /** (BT1) its type and own words: what a software business's posts may say */ Partial<Pick<Workspace, "category" | "name" | "about">>; campaign?: { name: string; goal: string } | null; /** (I1) the image engine is off: the owner's photos as uploaded (rules/own-photo.ts); the engine's image is never used */ ownImages?: boolean },
 ): { platform: PlatformId; checks: GateCheck[]; score: number }[] {
   const ws = ctx.workspace;
-  const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null, p.giveaway ?? null);
+  const facts = factContext(ctx.product, ctx.campaign ?? null, p.step ?? null, p.giveaway ?? null, ws.category ? { category: ws.category, name: ws.name, about: ws.about, ctas: ws.brand.ctas } : null);
   const vs = Object.fromEntries(p.platforms.map((id) => [id, versionFor(p, ctx.manifest(id), ws.brand.hashtags)] as const));
   // (A9) the AI reviewer's tone verdict joins the one tone line while its review matches these captions
   const captionsNow = Object.fromEntries(p.platforms.map((id) => [id, vs[id].captions]));

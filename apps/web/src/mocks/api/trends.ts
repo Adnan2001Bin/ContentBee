@@ -16,10 +16,11 @@ import { addDays } from "@contentbee/shared/rules/region";
 import { addAudit, addNotification, getDb, me, nextId, nowWall } from "../state";
 import { duplicatesPlan, ruleTrendIdea, TREND_CHECK_WHY, trendCandidates, trendCheckDecision, trendCheckTexts, trendCheckViewOf, trendPlanOf, trendSlot, trendWhy, trendWindow, type TrendCheckSkip, type TrendCheckView } from "@contentbee/shared/rules/trend-check";
 import { simplePostAi } from "@contentbee/shared/rules/captions";
-import { formatMoney, instantToWallTime } from "@contentbee/shared/rules/format";
+import { instantToWallTime } from "@contentbee/shared/rules/format";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import { promotable } from "@contentbee/shared/rules/brand-kit";
-import { ideaPost, bestGrid } from "./planning";
+import { ideaPost, bestGrid, simpleFacts } from "./planning";
 import { ApiError, read, write } from "./core";
 
 export type MockTrends = {
@@ -340,13 +341,13 @@ export function runDemoCheck(): { ok: boolean; message: string } {
   if (!decision.go) return none(decision.skip);
   const c = decision.candidates[0];
   const products = db.products.filter((p) => promotable({ stock: p.stock, promote: p.promote })).map((p) => ({ id: p.id, name: p.name }));
-  const idea = ruleTrendIdea(c, products, planned);
+  const idea = ruleTrendIdea(c, products, planned, db.workspace.category);
   if (duplicatesPlan(idea.title, planned)) return none("duplicate");
   const slot = trendSlot(db.analytics.bestTime[c.platform] ?? bestGrid(), at, planned.map((p) => p.at), { pausedUntil: db.workspace.pausedUntil && db.workspace.pausedUntil !== "forever" ? db.workspace.pausedUntil : null });
   if (!slot) return none("no_room");
   const fmt = regionFmt(db.workspace.region, at);
   const plan = { why: trendWhy(c, (d) => fmt.date(`${d}T00:00`, { day: "numeric", month: "long" })), by: "rules" as const, auto: true, trend: trendPlanOf(c, w.key, pname) };
-  const post = ideaPost({ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? "Product" : "Behind the scenes", plan });
+  const post = ideaPost({ title: idea.title, at: slot, productId: idea.productId, format: c.format, platforms: [c.platform], pillar: idea.productId ? businessKind(db.workspace.category).planner.productPillars[0] : "Behind the scenes", plan });
   writeSimple(post);
   post.status = "review";
   db.posts.push(post);
@@ -361,9 +362,8 @@ function writeSimple(p: ReturnType<typeof ideaPost>): void {
   const db = getDb();
   const ws = db.workspace;
   const product = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
-  const money = product && product.priceKnown !== false ? formatMoney(product.price, ws.region) : null;
   const ai = simplePostAi(
-    { title: p.title, product: product ? { name: product.name, sizes: product.sizes, names: product.names, tags: product.tags, category: product.category } : null, money, cta: ws.brand.ctas[0] ?? "", ctas: ws.brand.ctas, platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
+    { ...simpleFacts(p.title, product), platforms: p.platforms, defaultLanguage: ws.languages.default, languages: ws.languages.captions, brandHashtags: ws.brand.hashtags },
     ws.region,
     (pid) => registry.manifest(pid),
     { at: new Date(db.nowMs).toISOString(), fallback: "off" },

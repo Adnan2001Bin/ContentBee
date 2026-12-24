@@ -15,6 +15,7 @@ import { ErrorState } from "@/components/ui/states";
 import { WriteBlockNote } from "@/components/billing/write-guard";
 import { api } from "@/lib/api";
 import { useClock, useMembers, useWorkspace, useWriteBlock } from "@/lib/api/hooks";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { BrainPreview, brainProgress } from "./brain-preview";
 import { OnboardingProvider, STEP_COUNT, fillUpTo, newDraft, upgradeDraft, useOb, type ObData } from "./context";
@@ -23,10 +24,10 @@ import { StepProducts } from "./step-products";
 import { StepBusiness } from "./steps-profile";
 import { StepConnect, StepMode, StepPlan, StepTelegram } from "./steps-launch";
 
+/** (step 3's note and name are the words of what the business sells) */
 const FOOT_NOTE: Record<number, string> = {
   1: "About 6 minutes in total",
   2: "You can change the voice any time",
-  3: "Products are optional. Add more later",
   4: "Official login only",
   5: "Optional, but makes approving easy",
   6: "Last step before your plan",
@@ -108,6 +109,9 @@ function Wizard() {
   const top = useRef<HTMLDivElement>(null);
   const step = d.step;
   const { pct } = brainProgress(d);
+  const { step: products } = businessKind(starter.id).words;
+  const names = data.steps.map((s, i) => (i === 2 ? products.name : s));
+  const title = names[step - 1];
 
   const save = useMutation({
     mutationFn: () => api.onboarding.saveDraft(d),
@@ -134,8 +138,8 @@ function Wizard() {
     const u = new URL(window.location.href);
     u.searchParams.set("step", String(step));
     window.history.replaceState(null, "", u);
-    document.title = `${data.steps[step - 1]} · Set up · ContentBee`;
-  }, [step, data.steps]);
+    document.title = `${title} · Set up · ContentBee`;
+  }, [step, title]);
 
   const blocked = (n: number): boolean => {
     if (n === 1) return !d.name.trim();
@@ -165,7 +169,7 @@ function Wizard() {
         <Link href="/" aria-label="ContentBee home" className="rounded-sm"><Logo className="max-lg:[&>span:last-child]:hidden" /></Link>
         <nav aria-label="Setup steps" className="flex flex-1 items-center justify-center max-md:hidden">
           <ol className="flex items-center">
-            {data.steps.map((s, i) => {
+            {names.map((s, i) => {
               const n = i + 1;
               const st = n < step ? "done" : n === step ? "on" : "";
               return (
@@ -190,7 +194,7 @@ function Wizard() {
           </ol>
         </nav>
         <div className="min-w-0 flex-1 truncate text-[13px] font-semibold md:hidden">
-          Step {step} of {STEP_COUNT} · <span className="text-muted-foreground">{data.steps[step - 1]}</span>
+          Step {step} of {STEP_COUNT} · <span className="text-muted-foreground">{title}</span>
         </div>
         <Button variant="ghost" size="sm" className="lg:hidden" onClick={() => setBrainOpen(true)} aria-label={`Business brain preview, ${pct}% ready`}>
           <Brain aria-hidden />
@@ -203,7 +207,7 @@ function Wizard() {
           </Button>
         )}
         <div className="order-5 grid w-full grid-cols-7 gap-1 md:hidden" aria-hidden>
-          {data.steps.map((s, i) => <i key={s} className={cn("h-1 rounded bg-line-strong transition-colors", i + 1 < step && "bg-ink", i + 1 === step && "bg-brand")} />)}
+          {names.map((s, i) => <i key={s} className={cn("h-1 rounded bg-line-strong transition-colors", i + 1 < step && "bg-ink", i + 1 === step && "bg-brand")} />)}
         </div>
       </header>
 
@@ -227,7 +231,7 @@ function Wizard() {
                 <ArrowLeft aria-hidden />
                 <span className="max-md:hidden">Back</span>
               </Button>
-              <span className="type-micro flex-1 text-center text-muted-foreground max-md:hidden">{FOOT_NOTE[step]}</span>
+              <span className="type-micro flex-1 text-center text-muted-foreground max-md:hidden">{step === 3 ? products.footNote : FOOT_NOTE[step]}</span>
               {skip && <Button variant="quiet" className="max-md:px-2.5" onClick={() => goTo(step + 1)}>Skip for now</Button>}
               <Button size="lg" className="max-md:min-w-0 max-md:flex-1" onClick={() => goTo(step + 1)}>
                 {step === 6 ? "Make my first plan" : "Continue"}

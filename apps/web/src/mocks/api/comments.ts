@@ -8,6 +8,7 @@ import type { CommentList, CommentView } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { COMMENTS_HARD } from "@contentbee/shared/rules/browser-protocol";
+import { businessWords, softwareFacts } from "@contentbee/shared/rules/facts";
 import { classifyComment, codeFlag, commentsPlatforms, commentTexts, fillText, oneLineReply, replyProblem, ruleReply } from "@contentbee/shared/rules/comments";
 import { rhythmCheck, rhythmText } from "@contentbee/shared/rules/playbook";
 import type { TelegramMessage } from "@contentbee/shared/types";
@@ -57,7 +58,7 @@ function checked(c: CommentView, text: string): string {
   const reply = oneLineReply(text);
   const post = c.postId ? db.posts.find((p) => p.id === c.postId) : null;
   const prod = post?.productId ? db.products.find((p) => p.id === post.productId) : null;
-  const problem = replyProblem(reply, { lang: lang(), banned: db.workspace.brand.banned, price: prod && prod.priceKnown !== false ? prod.price : null, region: { currency: db.workspace.region.currency, locale: db.workspace.region.locale }, offerSet: false }, { max: COMMENTS_HARD.reply });
+  const problem = replyProblem(reply, { lang: lang(), banned: db.workspace.brand.banned, price: prod && prod.priceKnown !== false ? prod.price : null, region: { currency: db.workspace.region.currency, locale: db.workspace.region.locale }, offerSet: false, software: softwareFacts(businessWords(db.workspace), prod ? [prod] : db.products) }, { max: COMMENTS_HARD.reply });
   if (problem) throw new ApiError(fillText(t.bad[problem], { max: COMMENTS_HARD.reply }), "invalid");
   return reply;
 }

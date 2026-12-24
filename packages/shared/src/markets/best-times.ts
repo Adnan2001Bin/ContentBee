@@ -8,7 +8,7 @@ import type { PlatformId } from "../platforms/types";
 import { markets } from "./registry";
 
 export type StartingTimes = {
-  /** How the reason names businesses of this kind ("clothing shops"). */
+  /** How the reason names businesses of this kind ("clothing shops", "software businesses"). */
   shops: string;
   /** Likely local hours (08–22), best first. */
   weekday: number[];
@@ -21,6 +21,7 @@ const TIMES: Record<string, StartingTimes> = {
   beauty: { shops: "beauty businesses", weekday: [19, 12, 21], weekend: [10, 16, 20] },
   fitness: { shops: "fitness businesses", weekday: [8, 18, 20], weekend: [9, 11, 17] },
   electronics: { shops: "electronics shops", weekday: [20, 13, 18], weekend: [11, 15, 20] },
+  software: { shops: "software businesses", weekday: [9, 12, 17], weekend: [10, 19, 16] },
   other: { shops: "small businesses", weekday: [19, 12, 9], weekend: [11, 17, 20] },
 };
 

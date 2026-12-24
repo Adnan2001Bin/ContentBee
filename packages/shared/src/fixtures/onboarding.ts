@@ -384,6 +384,93 @@ export const onboarding: OnboardingData = {
       }
     },
     {
+      id: "software",
+      label: "Software / app / online service",
+      productKind: "software",
+      special: [
+        "Free trial",
+        "Easy to set up",
+        "Works on phone",
+        "Integrations",
+        "Friendly support",
+        "Secure data",
+        "Made for teams",
+        "Cancel any time"
+      ],
+      buyers: ["Small business owners", "Freelancers", "Agencies", "Teams", "Students", "Creators"],
+      pick: {
+        special: [1, 2, 4],
+        who: "Everyone",
+        ages: [1, 2, 3],
+        buyers: [0, 1]
+      },
+      sample: "s1",
+      products: [
+        {
+          id: "s1",
+          name: "Starter plan",
+          category: "Plans",
+          price: 12,
+          detail: "For one person · paid monthly",
+          color: "#4F46E5",
+          shape: "app",
+          tags: ["one person", "monthly"],
+          description: "Tasks, reminders and a calendar for one person, on phone and computer.",
+          billingPeriod: "month",
+          linkKind: "trial"
+        },
+        {
+          id: "s2",
+          name: "Team plan",
+          category: "Plans",
+          price: 39,
+          detail: "For up to ten people · paid monthly",
+          color: "#0F9B8E",
+          shape: "team",
+          tags: ["teams", "monthly"],
+          description: "Everything in Starter, for up to ten people, with a shared calendar and roles.",
+          billingPeriod: "month",
+          linkKind: "trial"
+        },
+        {
+          id: "s3",
+          name: "Shared calendar",
+          category: "Features",
+          price: null,
+          detail: "Part of the Team plan",
+          color: "#E0719B",
+          shape: "calendar",
+          tags: ["calendar", "planning"],
+          description: "Everyone sees the same calendar, and a change shows up for the whole team at once.",
+          linkKind: "signup"
+        }
+      ],
+      name: "Plainboard",
+      colors: ["#4F46E5", "#ECEBFD", "#1E1B33", "#F5A300"],
+      about: "Planning app for small teams: tasks, reminders and a shared calendar in one place, on phone and computer.",
+      audience: "Owners of small businesses and freelancers who plan their own week, mostly 25–45.",
+      emoji: "💻",
+      posts: [
+        "Feature spotlight",
+        "How to get started",
+        "Who it helps",
+        "The old way or the new way",
+        "Product update",
+        "Tip of the week",
+        "Behind the scenes"
+      ],
+      hook: {
+        en: "Your whole week on one screen",
+        es: "Toda tu semana en una pantalla",
+        bn: "পুরো সপ্তাহ এক স্ক্রিনে"
+      },
+      facts: {
+        en: "Tasks, reminders and a shared calendar, on phone and computer",
+        es: "Tareas, recordatorios y un calendario compartido, en el móvil y el ordenador",
+        bn: "কাজ, রিমাইন্ডার আর শেয়ার করা ক্যালেন্ডার, ফোনে ও কম্পিউটারে"
+      }
+    },
+    {
       id: "other",
       label: "Something else",
       special: [

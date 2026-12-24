@@ -18,7 +18,8 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/hooks";
 import { imageEngineOn } from "@/lib/own-photo";
 import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
-import { formatMoney } from "@contentbee/shared/rules/format";
+import { kindOf } from "@/lib/kind";
+import { shownPrice } from "@contentbee/shared/rules/business-kind";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import { can } from "@contentbee/shared/rules/roles";
 import { productArt } from "@/lib/product-art";
@@ -43,6 +44,9 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
   const [colorErr, setColorErr] = useState<string | null>(null);
   const toneList = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding.get, staleTime: Infinity });
   const { sample, tones } = useWorkspaceToneSamples(ws);
+  const kind = kindOf(ws.category);
+  // (BT1) a plan's price with its billing period; a plan or feature without a price shows none
+  const samplePrice = sample ? shownPrice(sample, ws.region, kind.id) : "";
   const c = brand.colors;
   const tone = tones.data?.find((t) => t.key.toLowerCase() === brand.tone.toLowerCase()) ?? tones.data?.[0];
 
@@ -112,7 +116,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
           </TileCard>
 
           <TileCard
-            title="Shop colours"
+            title={kind.words.kit.colours}
             sub="Tap a colour to change it."
             className="@4xl:col-span-8"
             action={<span className="inline-flex items-center gap-1 rounded-xs bg-ai-tint px-2 py-1 text-[11px] font-bold tracking-[.04em] text-ai-ink uppercase"><Sparkles className="size-3.5" aria-hidden />From your logo</span>}
@@ -154,7 +158,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
                 <div className="relative aspect-[4/5] overflow-hidden rounded-[10px] transition-colors duration-(--d-base)" style={{ background: c[1] ?? c[0] }}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                   <img src={productArt(sample, { bg: c[1] ?? c[0] })} alt={`Sample post with ${sample.name}`} className="size-full object-cover" />
-                  <span className="absolute bottom-2 left-2 rounded-[7px] px-2 py-1 text-xs font-bold text-white transition-colors duration-(--d-base)" style={{ background: c[0] }}>{formatMoney(sample.price, ws.region)}</span>
+                  {samplePrice && <span className="absolute bottom-2 left-2 rounded-[7px] px-2 py-1 text-xs font-bold text-white transition-colors duration-(--d-base)" style={{ background: c[0] }}>{samplePrice}</span>}
                   {logoOn !== "never" && (
                     <span className={cn("absolute top-2 right-2 grid place-items-center rounded-[6px] font-display font-bold text-white transition-all", logoOn === "big" ? "size-9 text-xs" : "size-[22px] text-[9px]")} style={{ background: c[0] }}>{ws.initials}</span>
                   )}
@@ -164,7 +168,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
               )}
               <div>
                 <div className="text-sm font-semibold">How your colours look on a post</div>
-                <p className="mt-1 text-sm text-muted-foreground">Your product is never recoloured.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{kind.words.kit.unchanged}</p>
                 <div className="mt-3 flex gap-1.5" aria-hidden>{c.map((x, i) => <span key={i} className="size-[18px] rounded-[5px] shadow-[inset_0_0_0_1px_rgb(0_0_0/.1)]" style={{ background: x }} />)}</div>
               </div>
             </div>
@@ -196,7 +200,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
             {sample && <img src={productArt(sample)} alt="" className="size-[30px] rounded-[8px] object-cover" />}
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold">Sample caption</div>
-              {sample && <div className="type-micro text-muted-foreground">{sample.name} · {formatMoney(sample.price, ws.region)}</div>}
+              {sample && <div className="type-micro text-muted-foreground">{[sample.name, samplePrice].filter(Boolean).join(" · ")}</div>}
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ai-ink"><Sparkles className="size-3" aria-hidden />AI</span>
           </div>

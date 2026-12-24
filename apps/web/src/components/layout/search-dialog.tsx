@@ -3,11 +3,13 @@ import { CornerDownLeft, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useKind } from "@/lib/kind";
 import { ALL_NAV } from "./nav";
 
 /* Ctrl K search. F3: jump to pages. Posts and products join the results as their pages are built. */
 export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const router = useRouter();
+  const { many } = useKind().words;
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const results = useMemo(() => ALL_NAV.filter((n) => n.label.toLowerCase().includes(q.trim().toLowerCase())), [q]);
@@ -36,7 +38,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0));
               if (e.key === "Enter" && results[active]) go(results[active].href);
             }}
-            placeholder="Search posts, products, pages…"
+            placeholder={`Search posts, ${many}, pages…`}
             aria-label="Search"
             className="h-[52px] flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
           />

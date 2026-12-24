@@ -2,7 +2,7 @@
 /* New post start (wireframe 10, empty state): let the AI write it, start from a product, or write it yourself.
    `?date=` (from the calendar) sets the day. Creating opens the editor on the new draft. */
 import { useMutation } from "@tanstack/react-query";
-import { PencilLine, Shirt, Sparkles } from "lucide-react";
+import { PencilLine, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -15,7 +15,9 @@ import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { useProducts, useRegionFmt } from "@/lib/api/hooks";
+import { KIND_ICON, useKind } from "@/lib/kind";
 import { productArt } from "@/lib/product-art";
+import { shownPrice } from "@contentbee/shared/rules/business-kind";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 
 type Start = "ai" | "product" | "blank";
@@ -25,6 +27,9 @@ export function NewPost() {
   const router = useRouter();
   const products = useProducts();
   const fmt = useRegionFmt();
+  const kind = useKind();
+  const { words: w } = kind;
+  const KindIcon = KIND_ICON[kind.id];
   const [start, setStart] = useState<Start | null>(null);
   const [brief, setBrief] = useState("");
   const [productId, setProductId] = useState<string | null>(null);
@@ -53,14 +58,14 @@ export function NewPost() {
     setError("");
     if (block) return setError(block);
     if (s === "ai" && !brief.trim()) return setError("Say in a few words what the post is about.");
-    if (s === "product" && !productId) return setError("Pick a product.");
+    if (s === "product" && !productId) return setError(`Pick a ${w.one}.`);
     create.mutate(s);
   };
-  const inStock = (products.data ?? []).filter((p) => !isOutOfStock(p));
+  const inStock = (products.data ?? []).filter((p) => !kind.product.stock || !isOutOfStock(p));
 
   const CARDS: { key: Start; title: string; body: string; badge: React.ReactNode }[] = [
     { key: "ai", title: "Let the AI write it", body: "One line in, a full post out.", badge: <Badge tone="ai"><Sparkles aria-hidden />Fastest</Badge> },
-    { key: "product", title: "Start from a product", body: "Price and sizes fill in for you.", badge: <Badge tone="brand"><Shirt aria-hidden />{products.data ? `${inStock.length} products` : "Products"}</Badge> },
+    { key: "product", title: w.post.start, body: w.post.startText, badge: <Badge tone="brand"><KindIcon aria-hidden />{products.data ? `${inStock.length} ${w.many}` : w.name}</Badge> },
     { key: "blank", title: "Write it yourself", body: "Start with an empty post.", badge: <Badge><PencilLine aria-hidden />Blank</Badge> },
   ];
 
@@ -75,7 +80,7 @@ export function NewPost() {
       <div role="radiogroup" aria-label="Starting point" className="grid gap-3 md:grid-cols-3">
         {CARDS.map((c) => (
           <button key={c.key} type="button" role="radio" aria-checked={start === c.key} onClick={() => { setStart(c.key); setError(""); }}
-            className={cn("flex flex-col items-start gap-2 rounded-lg border-2 bg-surface p-5 text-left transition-colors hover:border-ink-2", start === c.key ? "border-ink shadow-md" : "border-line")}>
+            className={cn("flex flex-col items-start gap-2 rounded-lg border-2 bg-surface p-5 text-left transition-colors hover:border-ink-2", start === c.key ? "border-ink shadow-md" : "border-line", c.key === "product" && !kind.known && "invisible")}>
             {c.badge}
             <span className="mt-1 text-[17px] font-semibold">{c.title}</span>
             <span className="text-sm text-muted-foreground">{c.body}</span>
@@ -95,13 +100,13 @@ export function NewPost() {
               {start === "ai" && (
                 <label className="flex flex-col gap-1.5 text-sm font-semibold">What is the post about?
                   <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={3} maxLength={200} autoFocus
-                    placeholder="e.g. our new linen shirts are back in stock"
+                    placeholder={w.post.brief}
                     className="rounded-md border border-line-strong bg-surface px-3.5 py-3 text-[15px] font-normal outline-none focus:border-ink focus-visible:shadow-glow" />
                 </label>
               )}
               {start === "product" && (
                 <div>
-                  <div className="mb-2 text-sm font-semibold" id="pick-h">Pick a product</div>
+                  <div className="mb-2 text-sm font-semibold" id="pick-h">Pick a {w.one}</div>
                   <div role="radiogroup" aria-labelledby="pick-h" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
                     {inStock.map((p) => (
                       <button key={p.id} type="button" role="radio" aria-checked={productId === p.id} onClick={() => setProductId(p.id)}
@@ -109,7 +114,7 @@ export function NewPost() {
                         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                         <img src={productArt(p)} alt="" className="aspect-square w-full object-cover" />
                         <span className="truncate px-2.5 pt-2 text-sm font-semibold">{p.name}</span>
-                        <span className="px-2.5 pb-2 text-xs text-muted-foreground">{fmt?.money(p.price)}</span>
+                        <span className="px-2.5 pb-2 text-xs text-muted-foreground">{fmt && (shownPrice(p, fmt.region, kind.id) || p.category)}</span>
                       </button>
                     ))}
                   </div>

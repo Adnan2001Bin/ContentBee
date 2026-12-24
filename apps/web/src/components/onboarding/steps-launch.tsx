@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/hooks";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { addDays } from "@contentbee/shared/rules/region";
 import { planNote } from "@contentbee/shared/rules/strategy";
 import { graphicArt, productArt } from "@/lib/product-art";
@@ -316,7 +317,8 @@ export function StepMode() {
 const STEP_MS = 1600;
 
 export function StepPlan({ onDone }: { onDone: () => void }) {
-  const { draft: d, region, fmt } = useOb();
+  const { draft: d, region, fmt, starter } = useOb();
+  const { plan: words } = businessKind(starter.id).words;
   const [tick, setTick] = useState(0);
   const qc = useQueryClient();
   const plan = useQuery({ queryKey: ["onboarding", "plan"], queryFn: () => api.onboarding.firstPlan(d), retry: false, staleTime: Infinity, gcTime: 0 });
@@ -331,10 +333,10 @@ export function StepPlan({ onDone }: { onDone: () => void }) {
   const { mutate: finishSetup } = finish;
   const langNames = d.captions.map((c) => (languages.has(c) ? languages.get(c).name : c));
   const steps: [string, string][] = [
-    ["Researching", `What shoppers in ${region.country} want this week`],
+    ["Researching", words.research.replace("{country}", region.country)],
     ["Planning", "7 days, best times for your audience"],
     ["Writing", `Captions in ${new Intl.ListFormat("en", { type: "conjunction" }).format(langNames)}`],
-    ["Designing", "Images from your product photos"],
+    ["Designing", words.images],
   ];
   useEffect(() => {
     if (tick >= steps.length) return;

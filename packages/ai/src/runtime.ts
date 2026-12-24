@@ -7,7 +7,7 @@ import { fakeCommentReplyAnswer } from "./comments-run";
 import type { AiConfig, Clock } from "@contentbee/config";
 import type { ObjectStore } from "@contentbee/media";
 import type { Db } from "@contentbee/db";
-import { fakePhotoAnswer, fakeWebsiteAnswer } from "./agents/brain";
+import { fakePictureAnswer, fakeWebsiteAnswer } from "./agents/brain";
 import { fakeCaptionAnswer, fakeRewriteAnswer } from "./agents/text";
 import { fakeReviewAnswer } from "./agents/reviewer";
 import { fakeResearchAnswer } from "./agents/research";
@@ -57,7 +57,7 @@ export type AiDeps = { db: Db; clock: Clock; queue: AiQueue; notifier?: AiNotifi
 
 /** The fake's answers per task (agents own them, so they stay schema-valid). */
 export function fakeHandlers(): Partial<Record<AiTask, FakeHandler>> {
-  return { "photo.read": fakePhotoAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer, "learn.lessons": fakeLearnAnswer, "trends.suggest": fakeTrendsAnswer, "trend.check": fakeTrendCheckAnswer, "comment.reply": fakeCommentReplyAnswer };
+  return { "photo.read": fakePictureAnswer, "website.read": fakeWebsiteAnswer, "post.generate": fakeCaptionAnswer, "post.rewrite": fakeRewriteAnswer, "post.review": fakeReviewAnswer, "research.run": fakeResearchAnswer, "plan.week": fakeWeekAnswer, "plan.campaign": fakeCampaignAnswer, "chat.reply": fakeChatAnswer, "video.storyboard": fakeStoryboardAnswer, "image.analyze": fakeAnalysisAnswer, "learn.lessons": fakeLearnAnswer, "trends.suggest": fakeTrendsAnswer, "trend.check": fakeTrendCheckAnswer, "comment.reply": fakeCommentReplyAnswer };
 }
 
 export function providerFor(cfg: AiConfig, env: Record<string, string | undefined> = process.env): LlmProvider | null {

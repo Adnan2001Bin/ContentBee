@@ -5,13 +5,15 @@ import { cn } from "cn";
 import { useId } from "react";
 import { languages } from "@contentbee/shared/markets/languages";
 import { photoTipsFor } from "@contentbee/shared/rules/photo-tips";
+import type { ProductKind } from "@contentbee/shared/types";
 
 /** The interface language (the first translated one; the interface has one for now, specs/product/markets.md). */
 const uiLanguage = () => languages.uiLanguages()[0]?.code;
 
-export function PhotoTips({ lang = uiLanguage(), className }: { lang?: string; className?: string }) {
+/** `kind` (BT1): a software business gets the tips for screenshots. */
+export function PhotoTips({ lang = uiLanguage(), kind, className }: { lang?: string; kind?: ProductKind; className?: string }) {
   const id = useId();
-  const tips = photoTipsFor(lang);
+  const tips = photoTipsFor(lang, kind);
   return (
     <div className={cn("flex items-start gap-1.5 text-xs text-muted-foreground", className)} data-testid="photo-tips">
       <Lightbulb className="mt-px size-3.5 shrink-0" aria-hidden />

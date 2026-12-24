@@ -15,9 +15,12 @@ import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, liveCampaigns, offSeasonProduct, researchWeek, seasonOn, standInResearch, type ResearchDraft, type StandInInput } from "@contentbee/shared/rules/research";
 import type { ResearchFallback, ResearchLabel } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
+import { softwareFacts } from "@contentbee/shared/rules/facts";
+import { productKindOf } from "@contentbee/shared/rules/business-kind";
 import { runResearch, type ResearchFacts } from "./agents/research";
 import { uiLanguage } from "./agents/text";
 import { loadBrain } from "./brain";
+import { softwareBusiness } from "./post-facts";
 import { startJob } from "./jobs";
 import type { AiRuntime } from "./runtime";
 import { AiError } from "./types";
@@ -38,7 +41,10 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const d = brain.data;
   const ui = uiLanguage();
   const cc = countryCode(region);
-  const holidays = holidaysBetween(region, today, addDays(today, RESEARCH_DAYS_AHEAD)).map((h) => ({ id: h.id, name: h.name, date: h.date, idea: h.idea }));
+  // (BT1) what the business sells: software has its own holidays' ideas, topics and rules
+  const software = softwareFacts(softwareBusiness(d), d.products);
+  const kind = productKindOf(d.category);
+  const holidays = holidaysBetween(region, today, addDays(today, RESEARCH_DAYS_AHEAD), kind).map((h) => ({ id: h.id, name: h.name, date: h.date, idea: h.idea }));
   // (R3) insights made from the page's own insights read in the business's browser (R2) are marked: ESTIMATED at most,
   // shown "from your browser", and they make the research the trend analyst (research-6)
   const insights = (await analyticsRepo.listInsights(s)).filter((i) => !i.undone).map((i) => ({ id: i.id, label: i.label as ResearchLabel, title: i.title, evidence: i.evidence, ...(isBrowserInsightKey((i.source as { key?: string } | null)?.key) ? { browser: true } : {}) }));
@@ -63,7 +69,7 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
   const seasons = markets.seasonsFor(region.country);
   const season = seasonOn(today, seasons);
   const near = new Set(holidays.map((h) => h.id));
-  const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366)).filter((h) => !near.has(h.id)).map((h) => h.name))];
+  const farHolidays = [...new Set(holidaysBetween(region, today, addDays(today, 366), kind).filter((h) => !near.has(h.id)).map((h) => h.name))];
   const last = await researchRepo.latest(s);
   // (R1) What the business's own browser read on the platforms this week (public posts' counts), newest first.
   const { groups: signals } = await trendsRepo.weekSignals(s, now);
@@ -88,8 +94,9 @@ export async function loadResearch(s: ScopedTx, now: Date): Promise<Loaded> {
     farHolidays,
     fmtDate: (date) => formatCaptionDate(date, ui, cc, { day: "numeric", month: "long", year: "numeric" }),
     signals,
+    ...(software ? { businessType: d.category, software, audience: d.audience } : {}),
   };
-  const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc), signals };
+  const standIn: StandInInput = { country: region.country, today, holidays, insights, products, lastMix, fmtDate: (date) => formatCaptionDate(date, ui, cc), signals, ...(software ? { businessType: d.category, software } : {}) };
   return { facts, brain: brain.text, region, standIn, last };
 }
 

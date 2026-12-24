@@ -5,18 +5,19 @@
    repeated or simultaneous tap is told it was already answered. Unlinked chats only get the linking instructions. */
 import type { FastifyRequest } from "fastify";
 import { membersRepo, postsRepo, productsRepo, systemRepo, telegramRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
-import { formatMoney } from "@contentbee/shared/rules/format";
+import { captionPrice } from "@contentbee/shared/rules/business-kind";
 import { inSentence } from "@contentbee/shared/rules/region";
 import { roleLabel } from "@contentbee/shared/rules/roles";
+import { editWords } from "@contentbee/shared/rules/captions";
 import { rewrite } from "@contentbee/shared/rules/studio";
 import { textEdit } from "../services/ai";
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import {
-  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, normalizeLinkCode, parseInstruction, REASON_BUTTONS, timeOptions, videoReplyButtons,
+  AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, normalizeLinkCode, parseInstruction, reasonButtons, timeOptions, videoReplyButtons,
 } from "@contentbee/shared/rules/telegram";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import type { ContentItem, Role, TelegramButton, WallTime } from "@contentbee/shared/types";
+import type { BillingPeriod, ContentItem, Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { keyboard, mayUse, parseCallback, place, platformNames, textWithLink, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -268,7 +269,7 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     }
     case "reject": {
       const id = needPost();
-      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.rejectWhy, postId: id, buttons: REASON_BUTTONS })]);
+      const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.rejectWhy, postId: id, buttons: reasonButtons(p.category) })]);
       return { tone: "info", done: t.rejecting, toast: t.tellWhy, out };
     }
     case "reason": {
@@ -479,7 +480,7 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     const facts = await withWorkspace(deps.db, workspaceId, async (s) => {
       const p = await place(s, deps.clock);
       const prod = item.productId ? await productsRepo.get(s, item.productId) : null;
-      return { p, price: prod && prod.priceKnown && prod.price !== null ? formatMoney(Number(prod.price), p.fmt.region) : null };
+      return { p, price: prod ? captionPrice({ price: prod.price, priceKnown: prod.priceKnown, billingPeriod: prod.billingPeriod as BillingPeriod | null }, p.fmt.region, p.category, p.defaultLanguage) : null };
     });
     const { p, price } = facts;
     const ins = parseInstruction(text, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
@@ -508,7 +509,7 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
     const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
     await beforeActing();
     const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
-    const cap = byAi ?? (ins.kind === "append" ? appendSentence(base, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), base));
+    const cap = byAi ?? editWords(base, p.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), b)));
     await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
     return sayHere(who, { text: `${ins.kind === "append" ? changeIntro([], false) : changeIntro(ins.steps, !!price)}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
   } catch (e) {

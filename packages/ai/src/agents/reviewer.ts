@@ -11,16 +11,16 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { inInterfaceLanguage, likelyLanguage, scriptsOf } from "@contentbee/shared/rules/captions";
 import { audienceCopy, copyItem, scriptCheck, type ReviewItem, type ReviewKind } from "@contentbee/shared/rules/review";
-import { factContext, offerBacked, photoWordIn, visualDetailIn } from "@contentbee/shared/rules/facts";
+import { offerBacked, photoWordIn, visualDetailIn } from "@contentbee/shared/rules/facts";
 import { instructionHit, instructionsNote, INSTRUCTIONS_LABEL } from "@contentbee/shared/rules/injection";
 import { createHash } from "node:crypto";
 import type { CheckStatus } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
-import { REVIEW_PROMPT_VERSION, reviewAnswerSchema, reviewInput, reviewMaxTokens, reviewSystem, type ReviewAnswer, type ReviewVerdicts } from "../prompts/review";
+import { reviewPromptVersion, reviewAnswerSchema, reviewInput, reviewMaxTokens, reviewSystem, type ReviewAnswer, type ReviewVerdicts } from "../prompts/review";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { AiError, type LlmRequest } from "../types";
-import { moneyOf, productFacts, uiLanguage, type PostFacts } from "./text";
+import { moneyOf, postFactContext, productFacts, softwarePost, uiLanguage, type PostFacts } from "./text";
 
 /** One caption to check. `key` is unique in the call (platform, language and option). */
 export type ReviewTarget = { key: string; platform: PlatformId; lang: string; text: string };
@@ -98,8 +98,8 @@ export function chainMemo(...memos: (ReviewMemo | null | undefined)[]): ReviewMe
   };
 }
 
-const memoKey = (context: string, brain: string, t: ReviewTarget) =>
-  `review:${REVIEW_PROMPT_VERSION}:${createHash("sha256").update(JSON.stringify([brain, context, t.platform, t.lang, t.text])).digest("hex").slice(0, 40)}`;
+const memoKey = (version: string, context: string, brain: string, t: ReviewTarget) =>
+  `review:${version}:${createHash("sha256").update(JSON.stringify([brain, context, t.platform, t.lang, t.text])).digest("hex").slice(0, 40)}`;
 
 /** A reason is for the owner, in the interface language: one written in another script is replaced. */
 function reasonFor(reason: string, fallback: string): string {
@@ -137,24 +137,28 @@ export function toItems(t: ReviewTarget, v: ReviewVerdicts): ReviewItem[] {
 export async function reviewTexts(
   rt: Runner | null,
   ref: CallRef,
-  f: Pick<PostFacts, "title" | "format" | "pillar" | "campaign" | "product" | "region" | "giveaway">,
+  f: Pick<PostFacts, "title" | "format" | "pillar" | "campaign" | "product" | "region" | "giveaway" | "business" | "link">,
   targets: ReviewTarget[],
   brain: string,
   opts: { signal?: AbortSignal; memo?: ReviewMemo | null } = {},
 ): Promise<ReviewedTargets> {
+  // (BT1) a software business's captions are judged by the software rules, under their own version
+  const software = softwarePost(f);
+  const version = reviewPromptVersion(!!software);
   const base = {
     title: f.title,
     format: f.format,
     pillar: f.pillar,
     campaign: f.campaign,
-    product: f.product ? { name: f.product.name, facts: productFacts(f.product), price: moneyOf(f) } : null,
+    product: f.product ? { name: f.product.name, facts: productFacts(f.product, !!software), price: moneyOf(f) } : null,
     giveaway: f.giveaway ?? null,
-    offerSet: offerBacked(factContext(f.product, f.campaign, f.campaign?.step ?? null)),
+    offerSet: offerBacked(postFactContext({ ...f, giveaway: null })),
     uiLanguage: uiLanguage(),
     country: countryCode(f.region),
+    ...(software ? { software } : {}),
   };
   const platformName = (t: ReviewTarget) => (registry.has(t.platform) ? registry.manifest(t.platform).name : t.platform);
-  const keys = targets.map((t) => memoKey(reviewInput({ ...base, captions: [{ id: "c1", platform: platformName(t), lang: t.lang }] }), brain, t));
+  const keys = targets.map((t) => memoKey(version, reviewInput({ ...base, captions: [{ id: "c1", platform: platformName(t), lang: t.lang }] }), brain, t));
   const known = opts.memo ? await opts.memo.get(keys) : new Map<string, ReviewMemoEntry>();
   const todo = targets.map((t, i) => ({ t, key: keys[i] })).filter((x) => !known.has(x.key));
   const items = new Map<string, ReviewItem[]>();
@@ -166,10 +170,10 @@ export async function reviewTexts(
     const ids = todo.map((_, i) => `c${i + 1}`);
     const res = await callLlm(rt, ref, {
       task: "post.review",
-      promptVersion: REVIEW_PROMPT_VERSION,
+      promptVersion: version,
       model: "fast",
       effort: "low",
-      system: reviewSystem(),
+      system: reviewSystem(!!software),
       brain,
       cache: "short",
       input: [

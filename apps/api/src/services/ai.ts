@@ -3,14 +3,15 @@
    routes with their own role. Without AI (AI_PROVIDER=off) every route keeps its rule-based stand-in. */
 import { createHash } from "node:crypto";
 import {
-  AiError, PHOTO_PROMPT_VERSION, PageError, REWRITE_PROMPT_VERSION, capScopeOf, editCaption, fallbackFor, finishedJob, jobView, loadBrain, normalizeUrl, readProductPhoto, startJob, toTextProduct,
+  AiError, PageError, capScopeOf, editCaption, fallbackFor, finishedJob, jobView, loadBrain, normalizeUrl, photoPromptVersion, readProductPhoto, rewritePromptVersion, softwareBusiness, startJob, toTextProduct,
   type AiRuntime, type EditKind, type ImageInput, type PhotoSuggestion,
 } from "@contentbee/ai";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { aiRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { aiRepo, mediaRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
 import { capMessage, capPeriods, type CapScope } from "@contentbee/shared/rules/ai";
-import { editProblem, type AiFallback } from "@contentbee/shared/rules/captions";
+import { editProblem, postLink, type AiFallback } from "@contentbee/shared/rules/captions";
 import { calmer } from "@contentbee/shared/rules/studio";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -33,11 +34,15 @@ export function aiHttpError(e: unknown): unknown {
   return new HttpError("invalid", "The AI couldn't read this. Fill in the details yourself.");
 }
 
-async function loadImages(deps: ServiceDeps, s: ScopedTx, ids: string[]): Promise<{ images: ImageInput[]; hash: string }> {
-  const rows = await readyImages(s, ids.slice(0, 3));
+/** `videos` (BT1): a short video of a plan or feature is read from its cover picture. */
+async function loadImages(deps: ServiceDeps, s: ScopedTx, ids: string[], videos = false): Promise<{ images: ImageInput[]; hash: string }> {
+  const rows = await readyImages(s, ids.slice(0, 3), { videos });
+  const covers = await mediaRepo.derivedMany(s, rows.filter((r) => r.kind === "video").map((r) => r.id), "thumb");
   const images: ImageInput[] = [];
   const h = createHash("sha256");
-  for (const r of rows) {
+  for (const row of rows) {
+    const r = row.kind === "video" ? covers.get(row.id) : row;
+    if (!r) throw new HttpError("invalid", "This video has no picture to read yet. Fill in the details yourself.", { images: "unreadable" });
     if (!AI_MIMES.has(r.mime) || r.bytes > MAX_AI_IMAGE_BYTES) throw new HttpError("invalid", "This photo can't be read. Use a JPG, PNG or WebP under 5 MB.", { images: "unreadable" });
     const data = await deps.store.get(r.storageKey);
     if (!data) throw new HttpError("invalid", "A photo isn't ready yet or was removed. Upload it again.", { images: "not_ready" });
@@ -48,19 +53,22 @@ async function loadImages(deps: ServiceDeps, s: ScopedTx, ids: string[]): Promis
 }
 
 /** Reads product photos with the AI; the answer is cached per photo set. */
-export async function readPhotos(deps: ServiceDeps & { ai: AiRuntime }, ctx: WorkspaceCtx, mediaIds: string[]): Promise<PhotoSuggestion> {
+export async function readPhotos(deps: ServiceDeps & { ai: AiRuntime }, ctx: WorkspaceCtx, mediaIds: string[], businessType?: string): Promise<PhotoSuggestion> {
   const ai = deps.ai;
   const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
-    const { images, hash } = await loadImages(deps, s, mediaIds);
+    // (BT1) a software business sends screenshots (or a short video) of its plans and features. During setup the type is
+    // the one picked there (the workspace gets it when setup finishes).
+    const software = isSoftware(businessType ?? w?.category);
+    const { images, hash } = await loadImages(deps, s, mediaIds, software);
     const categories = [...new Set((await productsRepo.list(s)).map((p) => p.category).filter(Boolean))];
-    const key = `photo:${hash}:${PHOTO_PROMPT_VERSION}:${ai.provider.modelFor("fast")}:${w?.defaultLanguage ?? ""}`;
+    const key = `photo:${hash}:${photoPromptVersion(software)}:${ai.provider.modelFor("fast")}:${w?.defaultLanguage ?? ""}`;
     const hit = await aiRepo.cacheGet<PhotoSuggestion>(s, key, deps.clock.now());
-    return { images, categories, key, hit, language: w?.defaultLanguage || w?.captionLanguages?.[0] || "en" };
+    return { images, categories, key, hit, software, language: w?.defaultLanguage || w?.captionLanguages?.[0] || "en" };
   });
   if (prep.hit) return prep.hit;
   try {
-    const r = await readProductPhoto(ai, { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) }, { images: prep.images, language: prep.language, categories: prep.categories });
+    const r = await readProductPhoto(ai, { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) }, { images: prep.images, language: prep.language, categories: prep.categories, software: prep.software });
     const now = deps.clock.now();
     await withWorkspace(deps.db, ctx.workspaceId, (s) => aiRepo.cachePut(s, prep.key, r.suggestion, new Date(now.getTime() + PHOTO_CACHE_MS), now));
     return r.suggestion;
@@ -155,8 +163,10 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     const brain = await loadBrain(s);
     const p = e.productId ? await productsRepo.get(s, e.productId) : null;
     const hash = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.source ?? "", e.instruction ?? "", e.lang, e.productId ?? "", [...e.platforms].sort(), e.hashtags ?? []])).digest("hex").slice(0, 32);
-    const key = `rewrite:${hash}:${brain.version}:${REWRITE_PROMPT_VERSION}:${ai.provider.modelFor("fast")}`;
-    return { brain, product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
+    // (BT1) a software business's captions are edited by the software rules, with their link kept under them
+    const business = softwareBusiness(brain.data);
+    const key = `rewrite:${hash}:${brain.version}:${rewritePromptVersion(!!business)}:${ai.provider.modelFor("fast")}`;
+    return { brain, business, link: postLink(p, brain.data.website), product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
   });
   // A3 fix: "More professional" never keeps emoji, even from an answer cached before the fix.
   // (A8 re-test) a cached answer passes today's edit checks too (shorter is shorter, no call to action nobody asked for)
@@ -168,7 +178,7 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     const r = await editCaption(
       ai,
       { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) },
-      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, calmer: e.calmer, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])] } },
+      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, calmer: e.calmer, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])], ...(prep.business ? { business: prep.business, link: prep.link } : {}) } },
       prep.brain.text,
       { signal: AbortSignal.timeout(EDIT_TIMEOUT_MS) },
     );

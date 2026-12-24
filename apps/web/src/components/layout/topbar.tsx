@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd, WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useWorkspace } from "@/lib/api/hooks";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { formatTime, formatTimeZoneName, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { pauseOptions, pauseUntil, type PauseKind } from "@contentbee/shared/rules/region";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -58,7 +59,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         className="hidden h-9 w-[300px] max-w-[34vw] items-center gap-2 rounded-sm border border-line bg-surface px-3 text-sm text-muted-foreground transition-colors hover:border-line-strong md:flex max-lg:w-[180px]"
       >
         <Search className="size-4" aria-hidden />
-        <span className="truncate">Search posts, products…</span>
+        <span className="truncate">Search posts{ws.isPending ? "" : `, ${businessKind(ws.data?.category).words.many}`}…</span>
         <Kbd className="ml-auto whitespace-nowrap max-lg:hidden">Ctrl K</Kbd>
       </button>
       <span className="flex-1" />

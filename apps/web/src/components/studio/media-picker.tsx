@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { useKind } from "@/lib/kind";
+import { stillOf } from "@/lib/product-art";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 
@@ -62,10 +64,12 @@ export function MediaPicker({ onPick, disabled, videos = false, label }: { onPic
 function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (img: ProductImage) => void; videos?: boolean }) {
   const lib = useQuery({ queryKey: [...LIBRARY, videos ? "all" : "image"], queryFn: async () => [...(await api.media.list("image")), ...(videos ? await api.media.list("video") : [])], enabled: open });
   const products = useQuery({ queryKey: ["media", "product-photos"], queryFn: () => api.products.list(), enabled: open });
+  const { library, libraryEmpty } = useKind().words.post;
   const [pick, setPick] = useState<ProductImage | null>(null);
   // Uploaded files first, then product photos that aren't in the list already.
   const seen = new Set<string>();
-  const items: ProductImage[] = [...(lib.data ?? []).map(toImageRef), ...(products.data ?? []).flatMap((p) => p.images ?? [])].filter((im) => !!im.src && !seen.has(im.id) && !!seen.add(im.id));
+  // (BT1) a plan's or feature's short video only where a post may take a video
+  const items: ProductImage[] = [...(lib.data ?? []).map(toImageRef), ...(products.data ?? []).flatMap((p) => p.images ?? [])].filter((im) => !!im.src && (videos || im.kind !== "video") && !seen.has(im.id) && !!seen.add(im.id));
   const loading = lib.isPending || products.isPending;
 
   return (
@@ -73,7 +77,7 @@ function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; 
       <DialogContent className="sm:max-w-[640px]">
         <DialogHeader>
           <DialogTitle>{videos ? "Your photos and videos" : "Your photos"}</DialogTitle>
-          <DialogDescription>{videos ? "Photos and videos you uploaded, and your product photos." : "Photos you uploaded and your product photos."}</DialogDescription>
+          <DialogDescription>{videos ? `Photos and videos you uploaded, and ${library}.` : `Photos you uploaded and ${library}.`}</DialogDescription>
         </DialogHeader>
         {loading ? (
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-md" />)}</div>
@@ -83,7 +87,7 @@ function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; 
           <div className="flex flex-col items-center gap-2 rounded-md bg-sunken px-4 py-10 text-center">
             <ImageIcon className="size-6 text-muted-foreground" aria-hidden />
             <p className="text-sm font-semibold">No photos yet</p>
-            <p className="text-xs text-muted-foreground">Upload a photo, or add photos to your products in the business brain.</p>
+            <p className="text-xs text-muted-foreground">Upload a photo, or {libraryEmpty} in the business brain.</p>
           </div>
         ) : (
           <div role="radiogroup" aria-label="Photos" className="grid max-h-[50vh] grid-cols-3 gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-4">
@@ -91,7 +95,7 @@ function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; 
               <button key={im.id} type="button" role="radio" aria-checked={pick?.id === im.id} aria-label={im.name || (im.kind === "video" ? "Video" : "Photo")} onClick={() => setPick(im)} onDoubleClick={() => onPick(im)}
                 className={cn("relative aspect-square overflow-hidden rounded-md border-2", pick?.id === im.id ? "border-brand-600 shadow-glow" : "border-transparent hover:border-line-strong")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
-                <img src={im.thumb ?? im.src ?? ""} alt="" className="size-full object-cover" loading="lazy" />
+                {(im.kind !== "video" || stillOf(im)) && <img src={im.thumb ?? im.src ?? ""} alt="" className="size-full object-cover" loading="lazy" />}
                 {im.kind === "video" && <span className="absolute bottom-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-black/60 text-white"><Play className="size-3 fill-current" aria-hidden /><span className="sr-only">Video</span></span>}
                 {pick?.id === im.id && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-brand-600 text-white"><Check className="size-3.5" aria-hidden /></span>}
               </button>

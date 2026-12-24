@@ -209,14 +209,15 @@ export async function signedFile(deps: ServiceDeps, ctx: WorkspaceCtx, id: strin
   return deps.store.presignGet(row.storageKey, { expiresIn: READ_URL_SECONDS, filename: row.name || undefined });
 }
 
-/** The photos a product or post may use: ready originals of this workspace, in the order given. Anything else is refused. */
-export async function readyImages(s: ScopedTx, ids: string[]): Promise<Row[]> {
+/** The photos a product or post may use: ready originals of this workspace, in the order given. Anything else is refused.
+ *  `videos` (BT1): a short video counts too (a software business's plan or feature may be shown in one). */
+export async function readyImages(s: ScopedTx, ids: string[], o: { videos?: boolean } = {}): Promise<Row[]> {
   const unique = [...new Set(ids)];
   const rows = await mediaRepo.getMany(s, unique);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out = unique.map((id) => byId.get(id));
-  if (out.some((r) => !r || r.status !== "ready" || r.parentId || r.kind === "video")) {
-    throw new HttpError("invalid", "A photo isn't ready yet or was removed. Upload it again.", { images: "not_ready" });
+  if (out.some((r) => !r || r.status !== "ready" || r.parentId || (r.kind === "video" && !o.videos))) {
+    throw new HttpError("invalid", o.videos ? "A file isn't ready yet or was removed. Upload it again." : "A photo isn't ready yet or was removed. Upload it again.", { images: "not_ready" });
   }
   return out as Row[];
 }

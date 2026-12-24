@@ -5,7 +5,8 @@
    with the code-made simple version when the AI can't. */
 import { campaignsRepo, postsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace } from "@contentbee/db";
 import { proposeSequence, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
-import { ideaOfferProblem, isOfferText, plannable } from "@contentbee/shared/rules/facts";
+import { announcesOffer, businessWords, ideaOfferProblem, plannable, shopWordIn, shopWordNote, softwareFacts, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
 import { CAMPAIGN_LOOKAHEAD_DAYS, campaignOffers, campaignStatusOn, findingOfferProblem, liveCampaigns, offerForIdea, offerIdeaFits, offerIdeaFitsAny, type SetOffer } from "@contentbee/shared/rules/research";
 import { campaignGiveaway, campaignIdeas, campaignProblem, duplicateDates, inStock, researchSlot, withEvents, type CampaignInput } from "@contentbee/shared/rules/posts";
 import { countText, stepFitsDate } from "@contentbee/shared/rules/strategy";
@@ -21,6 +22,7 @@ import type { WorkspaceCtx } from "../plugins/contract";
 import { audit, type ServiceDeps } from "./common";
 import { tell } from "./telegram";
 import { createIdeas, enabledIds, here, planningGrid, toInstant, toWall, type Here } from "./posts";
+import { toProduct } from "./products";
 import { checkView } from "./trends";
 
 const CAMPAIGN_GONE = "That campaign no longer exists.";
@@ -67,10 +69,11 @@ export function getCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, id: string): P
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => campaignView(await here(s, deps), id));
 }
 
+/** The input's problem as 422, or the workspace's products. (BT1) The type must be one of the business type's own. */
 async function checkCampaign(h: Here, input: CampaignInput) {
-  const problem = campaignProblem(input, h.nowWall.slice(0, 10), enabledIds());
-  if (problem) throw new HttpError("invalid", problem);
   const products = await productsRepo.list(h.s);
+  const problem = campaignProblem(input, h.nowWall.slice(0, 10), enabledIds(), { ...businessWords(h.ws), products: products.map((p) => toProduct(p)) });
+  if (problem) throw new HttpError("invalid", problem);
   if (input.productIds.some((id) => !products.some((p) => p.id === id))) throw new HttpError("invalid", "One of these products no longer exists.", { productIds: "unknown" });
   return products;
 }
@@ -91,8 +94,9 @@ export async function propose(deps: ServiceDeps, ctx: WorkspaceCtx, input: Campa
 
 /** (A5 fix) What's wrong with the plan a client sends back for a new campaign, or null. Code decides: each step on a
  *  date that fits it (launch on the start date, last chance on the end date, teaser just before), not in the past, at
- *  a planned hour; products of the campaign that aren't out of stock; no offer the campaign doesn't set. */
-export function proposalProblem(plan: ProposedPost[], input: CampaignInput, products: { id: string; stock: number | null }[], today: string): string | null {
+ *  a planned hour; products of the campaign that aren't out of stock; no offer the campaign doesn't set. `software`
+ *  (BT1): what a software business's own words back (its trial is no offer; a shop's words are out). */
+export function proposalProblem(plan: ProposedPost[], input: CampaignInput, products: { id: string; stock: number | null }[], today: string, software: SoftwareFacts | null = null): string | null {
   // The campaign's own name and goal back its posts' words (A3's gate reads them the same way); nothing else does.
   const offer = `${input.name} · ${input.goal}`;
   const giveaway = campaignGiveaway(input);
@@ -100,8 +104,11 @@ export function proposalProblem(plan: ProposedPost[], input: CampaignInput, prod
     if (p.date < today) return "The campaign can't start in the past.";
     if (!stepFitsDate(p.step, p.date, input.start, input.end)) return `The ${p.step.toLowerCase()} post must be on a day that fits the campaign's dates.`;
     if (p.hour < 6 || p.hour > 23) return "Pick a time between 06:00 and 23:00.";
-    if (p.productId && (!input.productIds.includes(p.productId) || products.find((x) => x.id === p.productId)?.stock === 0)) return "A post uses a product that isn't in this campaign or is out of stock.";
-    if (!plannable(p.title, { offers: offer, giveaway }) || (!giveaway && !offerIdeaFits(p.title, offer))) return ideaOfferProblem(p.title, { offers: offer, giveaway }) ?? "A post announces an offer this campaign doesn't set.";
+    if (p.productId && (!input.productIds.includes(p.productId) || products.find((x) => x.id === p.productId)?.stock === 0)) return software ? "A post uses a plan or feature that isn't in this campaign." : "A post uses a product that isn't in this campaign or is out of stock.";
+    if (!plannable(p.title, { offers: offer, giveaway, software }) || (!giveaway && !offerIdeaFits(p.title, offer, software))) {
+      const shop = software ? shopWordIn(p.title, software.own) : null;
+      return ideaOfferProblem(p.title, { offers: offer, giveaway, software }) ?? (shop ? shopWordNote(shop) : "A post announces an offer this campaign doesn't set.");
+    }
   }
   return null;
 }
@@ -117,9 +124,9 @@ export async function createCampaign(deps: ServiceDeps, ctx: WorkspaceCtx, input
     const today = h.nowWall.slice(0, 10);
     // (A5 re-test) Without a plan from the client, the rule planner's, with the posts already planned counted.
     const busy = input.proposals?.length ? [] : (await postsRepo.list(s, { from: toInstant(h, `${addDays(input.start, -3)}T00:00`), to: toInstant(h, `${addDays(input.end, 1)}T00:00`) })).filter((p) => p.scheduledAt).map((p) => { const w = toWall(h, p.scheduledAt!); return { date: w.slice(0, 10), hour: Number(w.slice(11, 13)), platforms: p.versions.map((v) => v.platform) }; });
-    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, products: inStock(input.productIds, products), today, nowWall: h.nowWall, busy, platforms: input.platforms }, await planningGrid(s));
+    const plan = input.proposals?.length ? input.proposals : proposeSequence({ ...input, businessType: h.ws.category, products: inStock(input.productIds, products), today, nowWall: h.nowWall, busy, platforms: input.platforms }, await planningGrid(s));
     if (plan.some((p) => p.productId && !products.some((x) => x.id === p.productId))) throw new HttpError("invalid", "One of these products no longer exists.", { proposals: "unknown" });
-    const problem = proposalProblem(plan, input, products, today);
+    const problem = proposalProblem(plan, input, products, today, softwareFacts(businessWords(h.ws), products.map((p) => toProduct(p)), input));
     if (problem) throw new HttpError("invalid", problem, { proposals: "invalid" });
     const c = await campaignsRepo.create(
       s,
@@ -238,7 +245,7 @@ async function report(h: Here, deps: ServiceDeps): Promise<ResearchReport> {
         searches: r.searches,
       }
     : { week: 0, updatedAt: h.nowWall, region: h.ws.region.country, top: { label: "ai", title: "", ideas: [], source: "" }, findings: [], competitors: [], events: [], mix: [] };
-  const withLinks = withEvents(base, h.ws.region, today);
+  const withLinks = withEvents(base, h.ws.region, today, h.ws.category);
   const events = withLinks.events.map((e) => {
     const c = campaigns.find((x) => norm(x.name).includes(norm(e.name)) && x.endDate >= today && x.startDate <= addDays(e.date, 1));
     return c ? { ...e, campaignId: c.id } : e;
@@ -271,16 +278,21 @@ export async function runResearch(deps: ServiceDeps, ctx: WorkspaceCtx) {
 
 const OTHER_OFFER = "This idea is a different offer from the one you set. Set that offer in a campaign first.";
 
+/** (BT1) What a software business's own words back in the plan (null: it sells goods). */
+const softwareIn = async (h: Here): Promise<SoftwareFacts | null> =>
+  isSoftware(h.ws.category) ? softwareFacts(businessWords(h.ws), (await productsRepo.list(h.s)).map((p) => toProduct(p))) : null;
+
 /** (A4 fix) The offers the owner set through campaigns running now or starting soon (not paused). (A5 fix) Only
- *  explicit offers count ("20% off coats", not "Holiday Sale"), all of them, in a fixed order. */
-async function setOffers(h: Here): Promise<SetOffer[]> {
+ *  explicit offers count ("20% off coats", not "Holiday Sale"), all of them, in a fixed order. (BT1) A software
+ *  business's own free trial isn't one. */
+async function setOffers(h: Here, software: SoftwareFacts | null): Promise<SetOffer[]> {
   const today = h.nowWall.slice(0, 10);
   const live = liveCampaigns(
     (await campaignsRepo.list(h.s)).map((c) => ({ id: c.id, name: c.name, goal: c.goal, status: c.status, start: c.startDate, end: c.endDate, paused: c.paused })),
     today,
     addDays(today, CAMPAIGN_LOOKAHEAD_DAYS),
   );
-  return campaignOffers(live);
+  return campaignOffers(live).filter((o) => !software || announcesOffer(o.text, software));
 }
 
 /** Adds (or takes back) the idea post for a finding or an idea chip. Answers whether it is in the plan now. */
@@ -298,13 +310,14 @@ async function togglePlan(h: Here, ctx: WorkspaceCtx, key: string, title: string
   // (A4) A finding's figure ("searches rose 40%") is a statistic, not an offer.
   // (A4 fix) An offer the owner set in a live campaign backs ideas that use that offer (only it); the idea post joins
   // that campaign, so the writer gets the offer's facts.
-  const offers = await setOffers(h);
+  const software = await softwareIn(h);
+  const offers = await setOffers(h, software);
   const all = offers.map((o) => o.text).join(" · ");
-  const problem = opts.finding ? findingOfferProblem(title, all) : (ideaOfferProblem(title, { offers: all }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text)) ? null : OTHER_OFFER));
+  const problem = opts.finding ? findingOfferProblem(title, all, software) : (ideaOfferProblem(title, { offers: all, software }) ?? (offerIdeaFitsAny(title, offers.map((o) => o.text), software) ? null : OTHER_OFFER));
   if (problem) throw new HttpError("invalid", problem, { idea: "offer" });
   const at = researchSlot(h.nowWall, Object.keys(plan).length % 6, await planningGrid(h.s));
   // The idea joins the campaign whose offer it uses (the first that backs it, in a fixed order).
-  const campaignId = !opts.finding && isOfferText(title) ? (offerForIdea(title, offers)?.campaignId ?? null) : null;
+  const campaignId = !opts.finding && announcesOffer(title, software) ? (offerForIdea(title, offers, software)?.campaignId ?? null) : null;
   const [post] = await createIdeas(h, [{ title, at, productId: null, format: "carousel", pillar: "Research", ...(campaignId ? { campaignId } : {}) }], ctx.member.id);
   await researchRepo.addPlanItem(h.s, key, post.id);
   await audit(h.s, ctx, "research.planned", `Added “${title}” to the plan`, { type: "post", id: post.id });
@@ -335,8 +348,9 @@ export function addTopIdeas(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<numbe
     const h = await here(s, deps);
     const top = (await researchRepo.latest(s))?.top as ResearchReport["top"] | undefined;
     const plan = await researchRepo.planItems(s);
-    const offers = (await setOffers(h)).map((o) => o.text);
-    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · ") }) && offerIdeaFitsAny(i, offers));
+    const software = await softwareIn(h);
+    const offers = (await setOffers(h, software)).map((o) => o.text);
+    const todo = (top?.ideas ?? []).filter((i) => !plan[`idea:${i}`] && plannable(i, { offers: offers.join(" · "), software }) && offerIdeaFitsAny(i, offers, software));
     for (const i of todo) await togglePlan(h, ctx, `idea:${i}`, i);
     return todo.length;
   });

@@ -16,8 +16,9 @@
 import { allLanguageFacts, type Season } from "../markets/language-facts";
 import type { RegionSeasons } from "../markets/types";
 import type { Campaign, ResearchCheck, ResearchFallback, ResearchLabel, ResearchReport, ResearchSource } from "../types";
-import { explicitOffer, ideaOfferProblem, ideaTitleCheck, isOfferText, offerBacked, plannable, wordHit } from "./facts";
-import { PLANNER_PILLARS } from "./posts";
+import { businessKind, withProduct } from "./business-kind";
+import { announcesOffer, explicitOffer, ideaOfferProblem, ideaTitleCheck, offerBacked, plannable, withoutTrial, wordHit, type SoftwareFacts } from "./facts";
+import { plannerPillars } from "./posts";
 import { normalizePillar } from "./strategy";
 import { formatWord, leadingFormat, type SignalGroup } from "./trends";
 
@@ -404,12 +405,13 @@ export function sourceLine(sources: readonly ResearchSource[], label: ResearchLa
   return `${s.title}${rest}`;
 }
 
-/** A content mix that adds up to 100 (whole numbers, at most 6 pillars, no empty ones). */
-export function normalizeMix(mix: readonly { pillar: string; percent: number }[]): { pillar: string; percent: number }[] {
+/** A content mix that adds up to 100 (whole numbers, at most 6 pillars, no empty ones), with the pillar names of what
+ *  the business sells (BT1; missing = goods). */
+export function normalizeMix(mix: readonly { pillar: string; percent: number }[], businessType?: string): { pillar: string; percent: number }[] {
   const seen = new Map<string, number>();
   for (const m of mix) {
     // (A5 re-test) The registry's pillar names and case ("styling" → "Styling").
-    const name = m.pillar.trim() ? normalizePillar(m.pillar) : "";
+    const name = m.pillar.trim() ? normalizePillar(m.pillar, [], businessType) : "";
     if (!name || !(m.percent > 0)) continue;
     seen.set(name, (seen.get(name) ?? 0) + m.percent);
   }
@@ -444,23 +446,25 @@ function offerTerms(text: string): { words: Set<string>; percents: Set<string> }
 }
 
 /** (A4 fix) An idea may use the offer the owner set, but never invent another: its offer words and percentages must all
- *  be in the set offer ("Winter sale: 20% off" backs "Winter sale lookbook", not "Free shipping weekend"). */
-export function offerIdeaFits(idea: string, offer: string | null | undefined): boolean {
-  if (!isOfferText(idea)) return true;
+ *  be in the set offer ("Winter sale: 20% off" backs "Winter sale lookbook", not "Free shipping weekend").
+ *  `software` (BT1): a software business's own free trial is no offer. */
+export function offerIdeaFits(idea: string, offer: string | null | undefined, software?: SoftwareFacts | null): boolean {
+  if (!announcesOffer(idea, software)) return true;
   if (!offer || !offerBacked({ offers: offer })) return false;
-  const want = offerTerms(idea);
+  const want = offerTerms(software?.trial ? withoutTrial(idea) : idea);
   const have = offerTerms(offer);
   return [...want.words].every((w) => have.words.has(w)) && [...want.percents].every((p) => have.percents.has(p));
 }
 
 /** (A5 fix) Whether an idea fits one of the offers the owner set (each on its own: terms of two offers don't mix). */
-export const offerIdeaFitsAny = (idea: string, offers: readonly string[]): boolean => (isOfferText(idea) ? offers.some((o) => offerIdeaFits(idea, o)) : true);
+export const offerIdeaFitsAny = (idea: string, offers: readonly string[], software?: SoftwareFacts | null): boolean => (announcesOffer(idea, software) ? offers.some((o) => offerIdeaFits(idea, o, software)) : true);
 
 /** The research ideas the planner may make: no offer or giveaway nobody set (A3's rule; with offers set, only one of
  *  them), no duplicates, short. (A9 follow-up) Each is a post idea: a time or a call to action is cut out of it
  *  ("Gift post at 20:00", "DM us to order"), and when too little is left the next of `fallbacks` (post ideas code made
- *  from the business's own products) takes its place. */
-export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | readonly string[] | null = null, fallbacks: readonly string[] = []): string[] {
+ *  from the business's own products) takes its place. `software` (BT1): what a software business's own words back (its
+ *  trial is no offer, and an idea with a shop-only word is left out). */
+export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | readonly string[] | null = null, fallbacks: readonly string[] = [], software: SoftwareFacts | null = null): string[] {
   const offers = offer == null ? [] : typeof offer === "string" ? [offer] : [...offer];
   const out: string[] = [];
   const spare = [...fallbacks];
@@ -468,7 +472,7 @@ export function cleanIdeas(ideas: readonly string[], max = 4, offer: string | re
     const check = ideaTitleCheck(raw0);
     const raw = check.problem ? (check.cleaned ?? spare.shift() ?? "") : raw0;
     const t = raw.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").slice(0, 80);
-    const ok = offers.length ? offers.some((o) => plannable(t, { offers: o }) && offerIdeaFits(t, o)) : plannable(t) && offerIdeaFits(t, null);
+    const ok = offers.length ? offers.some((o) => plannable(t, { offers: o, software }) && offerIdeaFits(t, o, software)) : plannable(t, { offers: "", software }) && offerIdeaFits(t, null, software);
     if (t && ok && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
     if (out.length >= max) break;
   }
@@ -509,7 +513,7 @@ export function campaignOffers(list: readonly { id: string; name: string; goal: 
 export const campaignOffer = (list: readonly { id: string; name: string; goal: string; start?: string }[]): SetOffer | null => campaignOffers(list)[0] ?? null;
 
 /** (A5 fix) The offer an idea uses, among those set (the first that backs all its offer words), or null. */
-export const offerForIdea = (idea: string, offers: readonly SetOffer[]): SetOffer | null => offers.find((o) => offerIdeaFits(idea, o.text) && offerBacked({ offers: o.text })) ?? null;
+export const offerForIdea = (idea: string, offers: readonly SetOffer[], software?: SoftwareFacts | null): SetOffer | null => offers.find((o) => offerIdeaFits(idea, o.text, software) && offerBacked({ offers: o.text })) ?? null;
 
 /* ---------- relevance: the season and the calendar ---------- */
 
@@ -587,9 +591,11 @@ export function farHoliday(text: string, near: readonly string[], far: readonly 
 }
 
 /** A finding may state a figure ("searches rose 40%"): that's a statistic, not an offer. Its offer and giveaway words
- *  still follow A3's rule (none unless the business set one). Null when it's fine, else the reason. */
-export function findingOfferProblem(text: string, offers = ""): string | null {
-  return ideaOfferProblem(text.replace(/\d+(?:[.,]\d+)?\s?[%٪﹪％]|[%٪﹪％]\s?\d+(?:[.,]\d+)?/gu, " "), { offers });
+ *  still follow A3's rule (none unless the business set one). Null when it's fine, else the reason. (BT1) For a software
+ *  business a finding may talk about trials (the market's, a competitor's): it says nothing about its own. */
+export function findingOfferProblem(text: string, offers = "", software: SoftwareFacts | null = null): string | null {
+  const t = text.replace(/\d+(?:[.,]\d+)?\s?[%٪﹪％]|[%٪﹪％]\s?\d+(?:[.,]\d+)?/gu, " ");
+  return ideaOfferProblem(software ? withoutTrial(t) : t, { offers, software });
 }
 
 const FALLBACK_WHY: Record<ResearchFallback, string> = { off: "the AI is off", cap: "the AI budget is used up", failed: "the AI couldn’t finish the research just now" };
@@ -604,10 +610,16 @@ export function researchRunToast(before: Pick<ResearchReport, "findings"> | null
   return { text: `Research updated · ${changed ? `${changed} ${changed === 1 ? "finding" : "findings"} changed` : "same findings as before"}`, changed };
 }
 
-export const RESEARCH_FALLBACK_TEXT: Record<ResearchFallback, string> = {
-  off: "Simple version: the AI is off, so this report comes from your holiday calendar, your own results and your products.",
-  cap: "Simple version: the AI budget is used up, so this report comes from your holiday calendar, your own results and your products.",
-  failed: "Simple version: the AI couldn't finish this week's research, so this report comes from your holiday calendar, your own results and your products. Try Run again later.",
+const SIMPLE_VERSION: Record<ResearchFallback, { why: string; then?: string }> = {
+  off: { why: "the AI is off" },
+  cap: { why: "the AI budget is used up" },
+  failed: { why: "the AI couldn't finish this week's research", then: " Try Run again later." },
+};
+/** Why the report is the simple version, and what it comes from. `many` (BT1): what the business sells ("products",
+ *  "plans and features"). */
+export const researchFallbackText = (fallback: ResearchFallback, many = "products"): string => {
+  const { why, then = "" } = SIMPLE_VERSION[fallback];
+  return `Simple version: ${why}, so this report comes from your holiday calendar, your own results and your ${many}.${then}`;
 };
 
 /* ---------- the code-made simple version ---------- */
@@ -625,6 +637,10 @@ export type StandInInput = {
   fmtDate: (date: string) => string;
   /** (R1) Platform signal groups read in the customer's browser this week (newest reads). */
   signals?: readonly SignalGroup[];
+  /** (BT1) The business type (what it sells decides the ideas; missing = goods) and what a software business's own
+   *  words back. */
+  businessType?: string;
+  software?: SoftwareFacts | null;
 };
 
 export type ResearchDraftFinding = Omit<ResearchReport["findings"][number], "id"> & { evidence: Evidence[]; rejected?: { url: string; quote: string }[] };
@@ -665,9 +681,10 @@ export function standInResearch(i: StandInInput): ResearchDraft {
     const lead = leadingFormat(g)!;
     findings.push(finding("Trends", `${cap(formatWord(lead.format, lead.count))} are ${lead.count} of the ${g.posts} top posts on ${g.title}`, `${g.medianLikes !== null ? `A typical one had ${g.medianLikes} likes. ` : ""}Worth trying ${formatWord(lead.format, 2)} this week; reach isn't promised.`, [{ kind: "platform", signalId: g.id }]));
   }
-  for (const p of i.products.slice(0, 2)) findings.push(finding("Trends", `Show the ${p} in use`, "A close look at the product, how it is used and what people ask about it.", []));
+  const { show, productIdeas: ideaTexts } = businessKind(i.businessType).planner;
+  for (const p of i.products.slice(0, 2)) findings.push(finding("Trends", withProduct(show.title, p), show.detail, []));
 
-  const productIdeas = i.products.slice(0, 2).flatMap((p) => [`${p} up close`, `Questions people ask about the ${p}`]);
+  const productIdeas = i.products.slice(0, 2).flatMap((p) => ideaTexts.map((t) => withProduct(t, p)));
   const h = i.holidays[0];
   const own = i.insights.find((x) => !x.undone);
   const topEvidence: Evidence[] = h ? [{ kind: "calendar", holidayId: h.id }] : own ? [{ kind: "own", insightId: own.id }] : [];
@@ -675,13 +692,13 @@ export function standInResearch(i: StandInInput): ResearchDraft {
   const topSources = sourcesFor(topEvidence, ctx);
   const top = {
     label: topLabel,
-    title: h ? `${h.name} is on ${i.fmtDate(h.date)}. Plan your posts for it now.` : own ? own.title : "Show your products in use this week.",
-    ideas: cleanIdeas([...(h ? [h.idea] : []), ...productIdeas, "Behind the scenes of the business"], 3),
+    title: h ? `${h.name} is on ${i.fmtDate(h.date)}. Plan your posts for it now.` : own ? own.title : show.headline,
+    ideas: cleanIdeas([...(h ? [h.idea] : []), ...productIdeas, show.behind], 3, null, [], i.software ?? null),
     source: sourceLine(topSources, topLabel),
     sources: topSources,
     basis: basisFor(topEvidence, ctx, topLabel),
     evidence: topEvidence,
   };
-  const mix = i.lastMix?.length ? normalizeMix(i.lastMix) : normalizeMix(PLANNER_PILLARS.map((pillar) => ({ pillar, percent: 1 })));
+  const mix = i.lastMix?.length ? normalizeMix(i.lastMix, i.businessType) : normalizeMix(plannerPillars(i.businessType).map((pillar) => ({ pillar, percent: 1 })), i.businessType);
   return { week: researchWeek(i.today), region: i.country, top, findings, competitors: [], mix, sources: [] };
 }

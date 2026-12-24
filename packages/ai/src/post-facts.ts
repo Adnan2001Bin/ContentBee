@@ -10,12 +10,13 @@ import { regionOfStored } from "@contentbee/shared/rules/region-guess";
 import { offSeasonWords } from "@contentbee/shared/rules/research";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
-import { otherProductWords, type AiFallback } from "@contentbee/shared/rules/captions";
+import { otherProductWords, postLink, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
-import type { Giveaway, PostStatus } from "@contentbee/shared/types";
-import { giveawaySet } from "@contentbee/shared/rules/facts";
+import type { BillingPeriod, Giveaway, LinkKind, PostStatus } from "@contentbee/shared/types";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
+import { giveawaySet, type BusinessWords } from "@contentbee/shared/rules/facts";
 import { tagInSeason, type PostFacts, type TextProduct } from "./agents/text";
-import { loadBrain } from "./brain";
+import { loadBrain, type BrainData } from "./brain";
 import { AiError } from "./types";
 
 export class PostTextError extends Error {
@@ -37,7 +38,13 @@ export const toTextProduct = (p: productsRepo.ProductRow): TextProduct => ({
   tags: p.tags,
   description: p.description,
   stock: p.stock,
+  ...(p.billingPeriod ? { billingPeriod: p.billingPeriod as BillingPeriod } : {}),
+  ...(p.linkKind ? { linkKind: p.linkKind as LinkKind } : {}),
 });
+
+/** (BT1) The business as the software rules read it, or null for a business that sells goods (its posts stay as they
+ *  were). */
+export const softwareBusiness = (d: Pick<BrainData, "category" | "name" | "about" | "ctas" | "website">): BusinessWords | null => (isSoftware(d.category) ? { category: d.category, name: d.name, about: d.about, ctas: d.ctas, website: d.website } : null);
 
 /** The post's facts and the brain block, read inside the workspace. */
 export async function loadPostFacts(s: ScopedTx, postId: string, now: Date = new Date()): Promise<{ facts: PostFacts; brain: string; status: PostStatus; version: number; ownVideo: OwnVideoRef | null }> {
@@ -47,6 +54,8 @@ export async function loadPostFacts(s: ScopedTx, postId: string, now: Date = new
   const d = brain.data;
   const product = r.productId ? await productsRepo.get(s, r.productId) : null;
   const campaign = r.campaignId ? await campaignsRepo.get(s, r.campaignId) : null;
+  // (BT1) a business that sells software: its own words, its plan's link and the campaign's last day
+  const business = softwareBusiness(d);
   const langs = [...new Set([d.defaultLanguage, ...d.captionLanguages].filter(Boolean))];
   const enabled = enabledIds();
   // (A5 fix) The post's season: brand hashtags about another season (or only out-of-season products) are left out.
@@ -56,8 +65,8 @@ export async function loadPostFacts(s: ScopedTx, postId: string, now: Date = new
   const date = region ? dayKey(r.scheduledAt ?? new Date(), region.timezone) : null;
   const all = await productsRepo.list(s);
   const season = date && seasons ? { date, seasons, offWords: [...offSeasonWords(all.map((p) => ({ name: p.name, tags: p.tags, category: p.category })), date, seasons)] } : null;
-  // (A6 fix) Hashtags must fit the post's own product.
-  const others = product ? otherProductWords({ name: product.name, tags: product.tags, category: product.category, description: product.description, color: product.colorName ?? "" }, all.filter((p) => p.id !== product.id), r.title) : [];
+  // (A6 fix) Hashtags must fit the post's own product. (BT1) Not for software: a plan holds the other features too.
+  const others = product && !business ? otherProductWords({ name: product.name, tags: product.tags, category: product.category, description: product.description, color: product.colorName ?? "" }, all.filter((p) => p.id !== product.id), r.title) : [];
   const fits = tagInSeason({ season });
   // (V1) the owner's own video on the post: its cover (the upload's thumbnail) for the writer to look at
   const clip = ((await postsRepo.media(s, [postId])).get(postId) ?? []).find((m) => m.kind === "video" && m.status === "ready");
@@ -67,15 +76,16 @@ export async function loadPostFacts(s: ScopedTx, postId: string, now: Date = new
   const experiment = hookExperiment((r.plan as PostPlan | null)?.experiment ?? null);
   // (R4) a post the reach playbook planned: the fold for its first line and the hashtag mix's inputs
   const platforms = r.versions.map((v) => v.platform as PlatformId).filter((p) => enabled.has(p));
-  const playbook = (r.plan as PostPlan | null)?.playbook ? await playbookWriting(s, platforms, now, { city: d.city, country: region ? countryName(region.country, d.locale) : "", category: d.category, lang: d.defaultLanguage }) : null;
+  const playbook = (r.plan as PostPlan | null)?.playbook ? await playbookWriting(s, platforms, now, { city: d.city, country: region ? countryName(region.country, d.locale) : "", category: d.category, lang: d.defaultLanguage, online: !!business }) : null;
   return {
     facts: {
       title: r.title,
       format: r.format as Format,
       pillar: r.pillar,
       brief: "",
-      campaign: campaign ? { name: campaign.name, goal: campaign.goal, step: r.step } : null,
+      campaign: campaign ? { name: campaign.name, goal: campaign.goal, step: r.step, ...(business ? { endsOn: campaign.endDate } : {}) } : null,
       product: product ? toTextProduct(product) : null,
+      ...(business ? { business, link: postLink(product, d.website) } : {}),
       region: { currency: d.currency, locale: d.locale },
       banned: d.banned,
       brandHashtags: d.hashtags.filter(fits),
@@ -108,15 +118,16 @@ const countryName = (code: string, locale: string) => {
 };
 
 /** (R4) The playbook's writing inputs: the tightest fold of the post's platforms, the owner's niche hashtags, local tags
- *  from the workspace's city and kind of business, and what this week's platform signals say about each hashtag. */
-export async function playbookWriting(s: ScopedTx, platforms: PlatformId[], now: Date, o: { city: string; country: string; category: string; lang: string }): Promise<NonNullable<PostFacts["playbook"]>> {
+ *  from the workspace's city and kind of business, and what this week's platform signals say about each hashtag.
+ *  `online` (BT1): software is used everywhere, so its city makes no hashtags. */
+export async function playbookWriting(s: ScopedTx, platforms: PlatformId[], now: Date, o: { city: string; country: string; category: string; lang: string; online?: boolean }): Promise<NonNullable<PostFacts["playbook"]>> {
   const picks = (await trendsRepo.settings(s)).picks.hashtags;
   const week = await trendsRepo.weekSignals(s, now);
   const region = { city: o.city, country: o.country };
   return {
     hookChars: Math.min(...(platforms.length ? platforms : ["instagram" as PlatformId]).map(hookCharsOf)),
     picks,
-    local: localTags(region, o.category),
+    local: o.online ? [] : localTags(region, o.category),
     localWords: localWords(region),
     stats: [...tagStats(week.rows, week.groups)],
     signals: week.rows.length > 0,

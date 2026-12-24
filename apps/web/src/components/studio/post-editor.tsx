@@ -50,8 +50,10 @@ import { imageEngineOn } from "@/lib/own-photo";
 import { mediaNeedOf, needText, ownPhotosOf, PHOTO_FIX, photoWarnings, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
 import { imageBadge, imageHeadline, imageLabel, imageTip, renderFor, type PostImage } from "@contentbee/shared/rules/images";
 import { CaptionOptions } from "./caption-options";
-import { fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
-import { factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
+import { editWords, fallbackText, simpleEditText } from "@contentbee/shared/rules/captions";
+import { captionPrice, planMoney } from "@contentbee/shared/rules/business-kind";
+import { kindOf } from "@/lib/kind";
+import { businessWords, factContext, giveawayProblem, giveawaySet, isGiveawayText, removeFactSentences } from "@contentbee/shared/rules/facts";
 import { aiToneFor, gateHeadline, gateScore, needsPersonText, reviewFresh, reviewUnavailableText, triesText } from "@contentbee/shared/rules/review";
 import { WriteButton } from "@/components/ui/write-button";
 import { useWritingProgress } from "@/lib/writing";
@@ -167,7 +169,11 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const m = registry.manifest(plat);
   const v = versions[plat]!;
   const cap = v.captions[lang] ?? "";
-  const money = product ? fmt.money(product.price) : null;
+  const kind = kindOf(ws.category);
+  // (BT1) a plan's or feature's price is optional; "Add price" and "Shorter" write it with its billing period
+  const optional = kind.product.price === "optional";
+  const money = !product ? null : optional ? planMoney(product, ws.region) : fmt.money(product.price);
+  const moneyIn = (l: string) => (product && optional ? captionPrice(product, ws.region, ws.category, l) : money);
   const edits = useRef(0);
   const touch = () => { edits.current++; setDirty(true); setSavedAt(null); };
   /** The `clean` mark for an Undo of the change about to be made (null when there were unsaved changes already). */
@@ -177,7 +183,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
 
   // A3: the fact rules (offers, sizes, colours) run with the hard rules; the AI reviewer's checks count while the
   // captions are the ones it checked (saved and unchanged).
-  const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step, giveawaySet(give) ? give : null);
+  const facts = factContext(product, camp ? { name: camp.name, goal: camp.goal } : null, p.step, giveawaySet(give) ? give : null, businessWords(ws));
   // (V1) the format the post will have once saved: the owner's video makes it a Reel or feed video, photos make a
   // video idea a photo post (the same rule the server and the demo use)
   const hasOwnVideo = media.some((x) => x.kind === "video");
@@ -318,7 +324,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
     const pid = curGate.pid;
     const vv = versions[pid]!;
     if (f === "price" && money) setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, replacePrices(t ?? "", ws.region, money)])) as PostVersion["captions"] }));
-    if (f === "addprice") setV(pid, (x) => ({ ...x, captions: { ...x.captions, [defLang]: rewrite(x.captions[defLang] ?? "", "price", { price: money, region: ws.region }) } }));
+    if (f === "addprice") setV(pid, (x) => ({ ...x, captions: { ...x.captions, [defLang]: editWords(x.captions[defLang] ?? "", ws.category, (t) => rewrite(t, "price", { price: moneyIn(defLang), region: ws.region })) } }));
     if (f === "banned") {
       setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => { const h = bannedHit(t ?? "", ws.brand.banned); return [l, h ? removeBanned(t ?? "", h.text) : t]; })) as PostVersion["captions"] }));
     }
@@ -329,9 +335,9 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       for (const t of pool) if (next.length < advised && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
       setV(pid, (x) => ({ ...x, hashtags: next }));
     }
-    if (f === "trim") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, rewrite(t ?? "", "shorter", { price: money, region: ws.region })])) as PostVersion["captions"] }));
+    if (f === "trim") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, editWords(t ?? "", ws.category, (b) => rewrite(b, "shorter", { price: moneyIn(l), region: ws.region }))])) as PostVersion["captions"] }));
     if (f === "ratio") setV(pid, (x) => ({ ...x, ratio: defaultRatio(registry.manifest(pid)) }));
-    if (f === "offer" || f === "size") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, removeFactSentences(t ?? "", l, facts, f)])) as PostVersion["captions"] }));
+    if (f === "offer" || f === "size" || f === "shop") setV(pid, (x) => ({ ...x, captions: Object.fromEntries(Object.entries(x.captions).map(([l, t]) => [l, removeFactSentences(t ?? "", l, facts, f)])) as PostVersion["captions"] }));
     toast("Fixed", { icon: <Check className="size-4" /> });
   };
 
@@ -432,7 +438,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       )}
       {!locked && noWords && (
         <Alert tone="brand" icon={<Sparkles />} action={<WriteButton variant="ink" writing={writing} pct={progress.pct} onClick={() => write.mutate()} disabled={!!savedGiveProblem || dirty} title={savedGiveProblem ? "Add the giveaway details and save first" : dirty ? "Save your changes first" : undefined}>Write it</WriteButton>}>
-          {writing ? "The AI is writing every platform and caption language from your product facts. This takes about 20 seconds." : "This post has no words yet. The AI can write it for every platform and caption language, from your product facts."}
+          {writing ? `The AI is writing every platform and caption language from ${kind.words.post.facts}. This takes about 20 seconds.` : `This post has no words yet. The AI can write it for every platform and caption language, from ${kind.words.post.facts}.`}
         </Alert>
       )}
       {p.ai?.fallback && !writing && <Alert tone="warn" icon={<Sparkles />}>{fallbackText(p.ai.fallback, p.ai.capScope)}</Alert>}

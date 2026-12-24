@@ -1,6 +1,10 @@
 /* Product rules for onboarding: what the AI may suggest from a photo, the review status of each product,
    and the structured record the content and image agents read. Pure functions, shared by the step and its tests. */
+import { businessKinds } from "../fixtures/business-kinds";
+import type { ProductKind } from "../types";
 import { distance, normalizeHex } from "./brand-colors";
+import { linkProblem } from "./business-kind";
+import { MEDIA_RULES, mediaError } from "./media";
 
 export type ProductStatus = "analyzing" | "ready" | "attention" | "manual";
 export const STATUS_LABEL: Record<ProductStatus, string> = { analyzing: "Analysing", ready: "Ready for review", attention: "Needs attention", manual: "Manual entry" };
@@ -25,6 +29,17 @@ export function photoError(file: { type: string; size: number }): string | null 
   return null;
 }
 
+/** (BT1) The files that may show a product of this kind: photos, and a short video where the kind takes one. */
+export const fileTypes = (kind: ProductKind = "goods"): string[] => [...Object.keys(PHOTO_TYPES), ...(businessKinds[kind].product.video ? MEDIA_RULES.video.mimes : [])];
+export const isVideoFile = (file: { type: string }) => file.type.startsWith("video/");
+
+/** (BT1) Why a file can't show a product of this kind, or null. */
+export function fileError(file: { type: string; size: number }, kind: ProductKind = "goods"): string | null {
+  if (!businessKinds[kind].product.video) return photoError(file);
+  if (isVideoFile(file)) return mediaError("video", file);
+  return PHOTO_TYPES[file.type] ? photoError(file)?.replace("photo", "picture") ?? null : "Use a JPG, PNG or WebP picture, or an MP4, MOV or WebM video.";
+}
+
 /** What the AI suggested from the photos. Prices, stock, sizes and SKUs are never in here. */
 export type ProductAi = { type: string; colorName: string; material: string | null; fields: string[] };
 
@@ -35,18 +50,21 @@ export function aiFilledFields(found: { name: string; category: string; descript
   return (["name", "category", "description", "tags"] as const).filter((k) => filled(found[k]) && !(had && filled(had[k])));
 }
 
-type StatusInput = { name: string; price: number | null; analyzing?: boolean; source?: "ai" | "manual"; ai?: ProductAi | null };
+type StatusInput = { name: string; price: number | null; url?: string; analyzing?: boolean; source?: "ai" | "manual"; ai?: ProductAi | null };
+/** (BT1) A software plan or feature needs no price of its own; its link, when it has one, must be a web address. */
+const needsPrice = (kind: ProductKind) => businessKinds[kind].product.price === "required";
+const badLink = (p: StatusInput, kind: ProductKind) => businessKinds[kind].product.links.length > 0 && !!linkProblem(p.url);
 
-export function productStatus(p: StatusInput): ProductStatus {
+export function productStatus(p: StatusInput, kind: ProductKind = "goods"): ProductStatus {
   if (p.analyzing) return "analyzing";
-  if (!p.name.trim() || p.price == null) return "attention";
+  if (!p.name.trim() || (p.price == null && needsPrice(kind)) || badLink(p, kind)) return "attention";
   return p.source === "manual" && !p.ai ? "manual" : "ready";
 }
 
 /** What still needs the owner, in plain words ("" when nothing). */
-export function missingText(p: StatusInput): string {
-  const miss = [!p.name.trim() && "a name", p.price == null && "a price"].filter(Boolean);
-  return miss.length ? `Add ${miss.join(" and ")}` : "";
+export function missingText(p: StatusInput, kind: ProductKind = "goods"): string {
+  const miss = [!p.name.trim() && "a name", p.price == null && needsPrice(kind) && "a price"].filter(Boolean);
+  return miss.length ? `Add ${miss.join(" and ")}` : badLink(p, kind) ? "Check the link" : "";
 }
 
 const NAMED: [string, string][] = [

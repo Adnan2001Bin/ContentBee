@@ -1,7 +1,9 @@
 "use client";
-/* New campaign drawer: 1 what it's about, 2 products and platforms, 3 the AI's plan (reorder or remove, then create). */
+/* New campaign drawer: 1 what it's about, 2 products and platforms, 3 the AI's plan (reorder or remove, then create).
+   (BT1) The types, goals and texts are those of what the business sells: a shop's sale and restock, a software
+   business's launch, free trial and webinar (shared fixtures/business-kinds.ts). */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, ArrowUp, CalendarHeart, Check, Gift, PackageCheck, PenLine, Sparkles, Tag, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, BadgePercent, CalendarHeart, Check, Gift, Hourglass, PackageCheck, PenLine, Presentation, Puzzle, Rocket, Sparkles, Tag, X, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
@@ -16,18 +18,24 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { HexLoader } from "@/components/ui/states";
 import { api, type CampaignInput } from "@/lib/api";
-import { qk, useProducts, useRegionFmt } from "@/lib/api/hooks";
-import { CAMPAIGN_TYPES, type CampaignType, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import { qk, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { kindOf } from "@/lib/kind";
+import type { CampaignType, ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { productArt } from "@/lib/product-art";
 import { addDays } from "@contentbee/shared/rules/region";
 import { useMediaQuery } from "@/lib/use-media";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMAT_LABEL, type PlatformId } from "@contentbee/shared/platforms/types";
-import type { SequenceStep } from "@contentbee/shared/types";
+import type { SequenceStep, Workspace } from "@contentbee/shared/types";
+import { campaignProblem } from "@contentbee/shared/rules/posts";
+import { businessWords } from "@contentbee/shared/rules/facts";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 import { planNote } from "@contentbee/shared/rules/strategy";
 
-export const TYPE_ICON = { Sale: Tag, "New arrivals": Sparkles, Holiday: CalendarHeart, Giveaway: Gift, Restock: PackageCheck, "Something else": PenLine } as const;
+export const TYPE_ICON: Record<CampaignType, LucideIcon> = {
+  Sale: Tag, "New arrivals": Sparkles, Holiday: CalendarHeart, Giveaway: Gift, Restock: PackageCheck, "Something else": PenLine,
+  Launch: Rocket, "New feature": Puzzle, "Free trial": Hourglass, Discount: BadgePercent, "Webinar or event": Presentation,
+};
 export const STEP_TONE: Record<SequenceStep, string> = {
   Teaser: "bg-slate-tint text-slate-ink",
   Launch: "bg-brand-tint-2 text-brand-text",
@@ -35,22 +43,27 @@ export const STEP_TONE: Record<SequenceStep, string> = {
   Reminder: "bg-info-tint text-info-ink",
   "Last chance": "bg-danger-tint text-danger-ink",
 };
-const GOALS = ["Sell more of these products", "Launch something new", "Get more followers", "Bring people to the shop"];
-const AI_STEPS = ["Reading your products", "Choosing the order", "Picking the best times"];
+const PLAN_STEPS = ["Choosing the order", "Picking the best times"];
 
 export function NewCampaignSheet({ open, type, name, onClose }: { open: boolean; type?: CampaignType; name?: string; onClose: () => void }) {
   const wide = useMediaQuery("(min-width: 761px)");
+  const ws = useWorkspace().data;
+  // a type from a link or an idea card counts only when this kind of business has it
+  const types = kindOf(ws?.category).campaigns.types;
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side={wide ? "right" : "bottom"} className="w-full gap-0 p-0 data-[side=right]:w-[min(580px,100vw)] data-[side=right]:sm:max-w-[580px] max-md:max-h-[94dvh]">
-        {open && <Wizard initialType={type ?? "Sale"} initialName={name ?? ""} onClose={onClose} />}
+        {open && ws && <Wizard key={ws.category} ws={ws} initialType={type && types.includes(type) ? type : types[0]} initialName={name ?? ""} onClose={onClose} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Wizard({ initialType, initialName, onClose }: { initialType: CampaignType; initialName: string; onClose: () => void }) {
+function Wizard({ ws, initialType, initialName, onClose }: { ws: Workspace; initialType: CampaignType; initialName: string; onClose: () => void }) {
   const id = useId();
+  const kind = kindOf(ws.category);
+  const { words: w, campaigns: has } = kind;
+  const AI_STEPS = [w.campaign.reading, ...PLAN_STEPS];
   const fmt = useRegionFmt();
   const products = useProducts();
   const qc = useQueryClient();
@@ -60,7 +73,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
   const [step, setStep] = useState(1);
   const [tried, setTried] = useState(false);
   const [input, setInput] = useState<CampaignInput>(() => ({
-    type: initialType, name: initialName, goal: GOALS[0], start: "", end: "", productIds: [], platforms: enabled.map((m) => m.id), notes: "",
+    type: initialType, name: initialName, goal: has.goals[0], start: "", end: "", productIds: [], platforms: enabled.map((m) => m.id), notes: "",
   }));
   const [plan, setPlan] = useState<ProposedPost[]>([]);
   const set = (patch: Partial<CampaignInput>) => setInput((x) => ({ ...x, ...patch }));
@@ -79,7 +92,8 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
   };
   const give = input.giveaway ?? { prize: "", howToEnter: "" };
   const errors2 = {
-    products: !input.productIds.length ? "Pick at least one product." : null,
+    // (BT1) what the type itself needs (a free trial needs a plan people can try) shows here, not after "Plan it"
+    products: !input.productIds.length ? w.campaign.pick : input.platforms.length && !errors1.name && !errors1.dates ? campaignProblem(input, today, enabled.map((m) => m.id), { ...businessWords(ws), products: products.data ?? [] }) : null,
     platforms: !input.platforms.length ? "Pick at least one platform." : null,
   };
 
@@ -132,7 +146,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
     });
   };
   const pickable = (products.data ?? []);
-  const titles = ["What's it about?", "Products and platforms", "The AI's plan"];
+  const titles = ["What's it about?", w.campaign.step, "The AI's plan"];
 
   return (
     <>
@@ -148,7 +162,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">Type</legend>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Type">
-                {CAMPAIGN_TYPES.map((t) => {
+                {has.types.map((t) => {
                   const Icon = TYPE_ICON[t];
                   const on = input.type === t;
                   return (
@@ -158,12 +172,13 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
                   );
                 })}
               </div>
+              {has.hints[input.type] && <p className="mt-2 text-xs text-muted-foreground" data-testid="type-hint">{has.hints[input.type]}</p>}
             </fieldset>
             <Field label="Name" htmlFor={`${id}-name`} error={tried ? errors1.name : null}>
-              <Input id={`${id}-name`} value={input.name} placeholder="e.g. Weekend sale" onChange={(e) => set({ name: e.target.value })} aria-invalid={(tried && !!errors1.name) || undefined} />
+              <Input id={`${id}-name`} value={input.name} placeholder={has.nameExample} onChange={(e) => set({ name: e.target.value })} aria-invalid={(tried && !!errors1.name) || undefined} />
             </Field>
             <Field label="Goal" htmlFor={`${id}-goal`}>
-              <NativeSelect id={`${id}-goal`} value={input.goal} onChange={(e) => set({ goal: e.target.value })}>{GOALS.map((g) => <option key={g}>{g}</option>)}</NativeSelect>
+              <NativeSelect id={`${id}-goal`} value={input.goal} onChange={(e) => set({ goal: e.target.value })}>{has.goals.map((g) => <option key={g}>{g}</option>)}</NativeSelect>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Starts" htmlFor={`${id}-start`} error={tried ? errors1.dates : null}>
@@ -178,7 +193,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
                 <legend className="px-1 text-sm font-semibold">Giveaway details</legend>
                 <p className="text-xs text-muted-foreground">The AI writes only what you set here. The last day to enter is the campaign&apos;s end date.</p>
                 <Field label="Prize" htmlFor={`${id}-prize`} error={tried ? errors1.prize : null}>
-                  <Input id={`${id}-prize`} value={give.prize} placeholder="e.g. one Tie-dye Scarf" onChange={(e) => set({ giveaway: { ...give, prize: e.target.value } })} aria-invalid={(tried && !!errors1.prize) || undefined} />
+                  <Input id={`${id}-prize`} value={give.prize} placeholder={w.campaign.prize} onChange={(e) => set({ giveaway: { ...give, prize: e.target.value } })} aria-invalid={(tried && !!errors1.prize) || undefined} />
                 </Field>
                 <Field label="How to enter" htmlFor={`${id}-enter`} error={tried ? errors1.enter : null}>
                   <Input id={`${id}-enter`} value={give.howToEnter} placeholder="e.g. follow us and tag a friend in the comments" onChange={(e) => set({ giveaway: { ...give, howToEnter: e.target.value } })} aria-invalid={(tried && !!errors1.enter) || undefined} />
@@ -190,11 +205,11 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
         {step === 2 && (
           <>
             <fieldset>
-              <legend className="flex w-full items-center justify-between text-sm font-semibold">Products <span className="text-xs font-normal text-muted-foreground">{input.productIds.length} picked</span></legend>
-              <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Products">
+              <legend className="flex w-full items-center justify-between text-sm font-semibold">{w.name} <span className="text-xs font-normal text-muted-foreground">{input.productIds.length} picked</span></legend>
+              <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label={w.name}>
                 {pickable.map((p) => {
                   const on = input.productIds.includes(p.id);
-                  const oos = isOutOfStock(p);
+                  const oos = kind.product.stock && isOutOfStock(p);
                   return (
                     <li key={p.id}>
                       <button
@@ -215,7 +230,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
                 })}
               </ul>
               <p className={cn("mt-1.5 text-xs", tried && errors2.products ? "font-medium text-danger-ink" : "text-muted-foreground")} role={tried && errors2.products ? "alert" : undefined}>
-                {tried && errors2.products ? errors2.products : "Out-of-stock products can't be picked."}
+                {tried && errors2.products ? errors2.products : w.campaign.pickNone}
               </p>
             </fieldset>
             <fieldset>
@@ -230,7 +245,7 @@ function Wizard({ initialType, initialName, onClose }: { initialType: CampaignTy
               {tried && errors2.platforms && <p role="alert" className="mt-1.5 text-xs font-medium text-danger-ink">{errors2.platforms}</p>}
             </fieldset>
             <Field label="Anything else the AI should know? (optional)" htmlFor={`${id}-notes`}>
-              <Textarea id={`${id}-notes`} rows={3} value={input.notes} placeholder="e.g. show the dresses in outdoor photos (put an offer like 20% off in the goal, so posts may use it)" onChange={(e) => set({ notes: e.target.value })} />
+              <Textarea id={`${id}-notes`} rows={3} value={input.notes} placeholder={has.notesExample} onChange={(e) => set({ notes: e.target.value })} />
             </Field>
           </>
         )}

@@ -14,15 +14,16 @@
    id, and findings whose quote wasn't on the cited page are never given (A5 fix). */
 import { registry } from "@contentbee/shared/platforms/registry";
 import { FORMATS, type Format, type PlatformId } from "@contentbee/shared/platforms/types";
-import { audienceWord, foreignColorWord, isOfferText, offerBacked, otherFormatIn, plannable, unbackedPeopleClaim } from "@contentbee/shared/rules/facts";
+import { announcesOffer, audienceWord, foreignColorWord, offerBacked, otherFormatIn, plannable, shopWordIn, unbackedPeopleClaim, type SoftwareFacts } from "@contentbee/shared/rules/facts";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { bestFreeHour, combinedGrid, type IdeaSpec } from "@contentbee/shared/rules/posts";
 import { farHoliday, findingOfferProblem, numbersIn, offerForIdea, offerIdeaFits, offSeason, type SetOffer } from "@contentbee/shared/rules/research";
 import { normalizePillar, productFitsTopic, stepWhy, titleFitsStep, weekWhy, type PlanFallback } from "@contentbee/shared/rules/strategy";
-import type { ProposedPost } from "@contentbee/shared/rules/campaign-plan";
+import type { CampaignType, ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import type { RegionSeasons } from "@contentbee/shared/markets/types";
 import type { Giveaway, ResearchLabel, WallTime } from "@contentbee/shared/types";
 import type { CallRef } from "../meter";
-import { CampaignAnswerSchema, campaignInput, campaignMaxTokens, STRATEGY_PROMPT_VERSION, strategySystem, WeekAnswerSchema, weekInput, weekMaxTokens, type CampaignAnswer, type StrategyCommon, type WeekAnswer } from "../prompts/strategy";
+import { CampaignAnswerSchema, campaignInput, campaignMaxTokens, strategyPromptVersion, strategySystem, WeekAnswerSchema, weekInput, weekMaxTokens, type CampaignAnswer, type StrategyCommon, type WeekAnswer } from "../prompts/strategy";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import type { LlmRequest } from "../types";
@@ -65,10 +66,14 @@ export type StrategyFacts = {
   offers: SetOffer[];
   /** (I1) The image engine is off: ContentBee never makes images, so the plan knows the business's own media (photos
    *  per product id, the own videos not used yet). Missing: the engine makes images (A7), nothing is said. */
-  media?: { photos: Record<string, number>; ownVideos: number };
+  media?: { photos: Record<string, number>; ownVideos: number; /** (BT1) own videos of a product, not used yet, per product id */ videos?: Record<string, number> };
   /** (A5 re-test) Set when the times come from the starting guess (no own best-time data yet): the sentence every
    *  planned post's reason gets ("The time is a common good time for clothing shops; we'll learn yours…"). */
   timeNote?: string | null;
+  /** (BT1) The business type (what it sells decides the pillars; missing = goods) and, for one that sells software, what
+   *  its own words back: the software rules apply. */
+  businessType?: string;
+  software?: SoftwareFacts | null;
 };
 
 export type WeekFacts = StrategyFacts & {
@@ -118,9 +123,20 @@ function common(f: StrategyFacts, products: StrategyFacts["products"]): Strategy
     holidays: f.holidays.slice(0, 6).map((h, i) => ({ ref: `H${i + 1}`, name: h.name, when: f.fmtDate(h.date) })),
     campaigns: f.campaigns.slice(0, 4).map((c, i) => ({ ref: `C${i + 1}`, name: c.name, when: c.start > f.today ? `from ${f.fmtDate(c.start)} to ${f.fmtDate(c.end)}` : `until ${f.fmtDate(c.end)}`, offer: c.offer })),
     offers: f.offers.map((o) => o.text),
-    ...(f.media ? { media: { photos: products.slice(0, 16).map((p, i) => ({ ref: `P${i + 1}`, count: f.media!.photos[p.id] ?? 0 })), ownVideos: f.media.ownVideos } } : {}),
+    ...(f.media ? { media: { photos: products.slice(0, 16).map((p, i) => ({ ref: `P${i + 1}`, count: f.media!.photos[p.id] ?? 0 })), ownVideos: f.media.ownVideos, videos: products.slice(0, 16).flatMap((p, i) => (f.media!.videos?.[p.id] ? [`P${i + 1}`] : [])) } } : {}),
+    ...(f.software ? { software: { trial: f.software.trial, pillars: businessKind(f.businessType).planner.week.filter((p, i, all) => all.indexOf(p) === i) } } : {}),
   };
 }
+
+/** (BT1) What a campaign type is for, said to the strategist of a software business (the shop's types speak for
+ *  themselves in their requests, unchanged). */
+const TYPE_ABOUT: Partial<Record<CampaignType, string>> = {
+  Launch: "A launch: the plan or feature is new, and each post shows one thing people can do with it.",
+  "New feature": "A new feature: say what it does, whom it helps and how to start with it.",
+  "Free trial": "A free-trial push: every post gives one reason to try it now; the trial is the business's own, without a length or a last day the input doesn't give.",
+  Discount: "A discount: only the one the owner set, on the campaign's dates.",
+  "Webinar or event": "A webinar or an event: it takes place on the campaign's last day; the posts say what people will learn and invite them to save their seat.",
+};
 
 /* ---------- code's checks ---------- */
 
@@ -150,9 +166,9 @@ function evidenceText(f: StrategyFacts, basis: readonly string[], extra: string[
 }
 
 /** A reason as code lets it through: each sentence keeps only figures from the evidence it cites, no offer nobody set
- *  (with offers set, only one of them), no other season, and no claim about customers without an own result. Null when
- *  nothing is left. */
-export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products">, evidence: { text: string; own: boolean }, post: { format?: string; productWords?: string } = {}): string | null {
+ *  (with offers set, only one of them), no other season, and no claim about customers without an own result; (BT1) no
+ *  shop's words for software. Null when nothing is left. */
+export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products" | "software">, evidence: { text: string; own: boolean }, post: { format?: string; productWords?: string } = {}): string | null {
   const allowed = new Set(numbersIn(evidence.text));
   const offers = f.offers.map((o) => o.text);
   const names = f.products.map((p) => p.name);
@@ -164,7 +180,8 @@ export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" 
       if (!s) return false;
       if (!numbersIn(s).every((n) => allowed.has(n))) return false;
       // A figure from research ("searches rose 40%") is a statistic, not an offer; an offer must be one the owner set.
-      if (findingOfferProblem(s, offers.join(" · "))) return false;
+      if (findingOfferProblem(s, offers.join(" · "), f.software ?? null)) return false;
+      if (f.software && shopWordIn(s, f.software.own)) return false;
       if (offSeason(s, f.today, f.seasons, names)) return false;
       if (!evidence.own && audienceWord(s)) return false;
       // (A5 re-test) Even with an own result, a sentence about people keeps only what the evidence measured: no device,
@@ -173,7 +190,7 @@ export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" 
       // (A5 re-test) The reason fits the post's format (no reel in the reason of an image post).
       if (post.format && otherFormatIn(s, post.format)) return false;
       // (A5 re-test) A product's colour comes only from the product.
-      if (post.productWords != null && foreignColorWord(s, post.productWords)) return false;
+      if (!f.software && post.productWords != null && foreignColorWord(s, post.productWords)) return false;
       return true;
     });
   const out = keep.join(" ").slice(0, 240).trim();
@@ -193,11 +210,12 @@ export function fitFormat(asked: string, platforms: readonly PlatformId[], fallb
 }
 
 /** A topic or title the planner may make: short, no offer nobody set (with offers set, only one of them), no other
- *  season, no far-away holiday. */
-export function topicOk(t: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products" | "holidays" | "farHolidays">, ctx: { offers?: string[]; giveaway?: Giveaway | null } = {}): boolean {
+ *  season, no far-away holiday; (BT1) for software also no shop's words and no free trial it doesn't have. */
+export function topicOk(t: string, f: Pick<StrategyFacts, "offers" | "today" | "seasons" | "products" | "holidays" | "farHolidays" | "software">, ctx: { offers?: string[]; giveaway?: Giveaway | null } = {}): boolean {
   if (t.length < 3) return false;
   const offers = ctx.offers ?? f.offers.map((o) => o.text);
-  const planOk = offers.length ? offers.some((o) => plannable(t, { offers: o, giveaway: ctx.giveaway ?? null }) && (ctx.giveaway ? true : offerIdeaFits(t, o))) : plannable(t, { offers: "", giveaway: ctx.giveaway ?? null });
+  const software = f.software ?? null;
+  const planOk = offers.length ? offers.some((o) => plannable(t, { offers: o, giveaway: ctx.giveaway ?? null, software }) && (ctx.giveaway ? true : offerIdeaFits(t, o, software))) : plannable(t, { offers: "", giveaway: ctx.giveaway ?? null, software });
   if (!planOk) return false;
   if (offSeason(t, f.today, f.seasons, f.products.map((p) => p.name))) return false;
   return !farHoliday(t, f.holidays.map((h) => h.name), f.farHolidays);
@@ -249,16 +267,17 @@ export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
     const topic = clip(x.topic, 100);
     if (!topicOk(topic, f) || seen.has(topic.toLowerCase())) continue;
     const pn = Number(x.product.trim().toUpperCase().replace(/^P/, "")) - 1;
-    const pillar = normalizePillar(x.pillar, mixNames);
+    const pillar = normalizePillar(x.pillar, mixNames, f.businessType);
     let product = x.product.trim() && products[pn] ? products[pn] : null;
     let why = x.why;
     // (A6 fix) A tips, behind-the-scenes or customer post links a product only when its topic is about it (no wool
     // beanie on a hair-care tips post); a reason that speaks of the dropped product goes too (code's reason stands in).
-    if (product && !productFitsTopic(topic, pillar, product)) {
+    if (product && !productFitsTopic(topic, pillar, product, f.businessType)) {
       if (why.toLowerCase().includes(product.name.toLowerCase())) why = "";
       product = null;
     }
-    const words = productWordsFor(topic, product, products);
+    // (BT1) Software has no colour a title could get wrong.
+    const words = f.software ? undefined : productWordsFor(topic, product, products);
     if (words != null && foreignColorWord(topic, words)) continue;
     seen.add(topic.toLowerCase());
     cands.push({ day: n, holiday: x.basis.some((b) => /^H\d+$/i.test(b.trim())), topic, platforms, product, pillar, format: fitFormat(x.format, platforms), why, basis: x.basis });
@@ -296,7 +315,7 @@ export function toWeekPlan(a: WeekAnswer, f: WeekFacts): IdeaSpec[] {
     const at = `${day.date}T${pad(hour)}:00`;
     if (at <= f.nowWall) continue;
     // An offer topic joins the campaign whose offer it uses, so the writer gets that offer's facts.
-    const offer = isOfferText(c.topic) ? offerForIdea(c.topic, f.offers) : null;
+    const offer = announcesOffer(c.topic, f.software) ? offerForIdea(c.topic, f.offers, f.software) : null;
     const ev = evidenceText(f, c.basis, c.product ? [c.product.name] : []);
     const why = joinWhy(cleanWhy(c.why, f, ev, { format: c.format, productWords: productWordsFor(c.why, c.product, products) }) ?? weekWhy(c.pillar, c.product?.name ?? null, c.product?.stock), [f.timeNote]);
     out.push({ title: c.topic, at, productId: c.product?.id ?? null, format: c.format, platforms: c.platforms, pillar: c.pillar, ...(offer ? { campaignId: offer.campaignId } : {}), plan: { why, by: "ai" } });
@@ -319,7 +338,7 @@ export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPos
   let offUsed = 0;
   // A title may use the campaign's own name and goal (the quality gate reads them the same way), never another offer.
   const own = `${f.campaign.name} · ${f.campaign.goal}`;
-  const offers = f.campaign.offer ? [f.campaign.offer] : offerBacked({ offers: own }) ? [own] : [];
+  const offers = f.campaign.offer ? [f.campaign.offer] : (f.software ? announcesOffer(own, f.software) : offerBacked({ offers: own })) ? [own] : [];
   const done = new Set<number>();
   const byIndex = new Map<number, ProposedPost>();
   const answers = [...a.slots].map((x) => ({ x, i: Number(x.slot.trim().toUpperCase().replace(/^S/, "")) - 1 })).sort((p, q) => p.i - q.i);
@@ -352,7 +371,7 @@ export function toCampaignPlan(a: CampaignAnswer, f: CampaignFacts): ProposedPos
       uses.set(product.id, (uses.get(product.id) ?? 0) + 1);
       if (product.offSeason && inSeason.length) offUsed++;
     }
-    const words = productWordsFor(title, product, products);
+    const words = f.software ? undefined : productWordsFor(title, product, products);
     if (words != null && foreignColorWord(title, words)) continue;
     const format = fitFormat(x.format, f.campaign.platforms, base.format);
     const ev = evidenceText(f, x.basis, [f.campaign.name, f.campaign.goal, f.campaign.offer ?? "", f.fmtDate(f.campaign.start), f.fmtDate(f.campaign.end), ...(product ? [product.name] : [])]);
@@ -374,10 +393,10 @@ export async function planWeekAi(rt: Runner, ref: CallRef, f: WeekFacts, brain: 
   const c = common(f, f.products);
   const res = await callLlm(rt, ref, {
     task: "plan.week",
-    promptVersion: STRATEGY_PROMPT_VERSION,
+    promptVersion: strategyPromptVersion(!!f.software),
     model: "research",
     effort: "low",
-    system: strategySystem(),
+    system: strategySystem(!!f.software),
     brain,
     cache: "long",
     input: [
@@ -402,10 +421,10 @@ export async function planCampaignAi(rt: Runner, ref: CallRef, f: CampaignFacts,
   const c = common(f, f.products);
   const res = await callLlm(rt, ref, {
     task: "plan.campaign",
-    promptVersion: STRATEGY_PROMPT_VERSION,
+    promptVersion: strategyPromptVersion(!!f.software),
     model: "research",
     effort: "low",
-    system: strategySystem(),
+    system: strategySystem(!!f.software),
     brain,
     cache: "long",
     input: [
@@ -419,6 +438,7 @@ export async function planCampaignAi(rt: Runner, ref: CallRef, f: CampaignFacts,
             when: `from ${f.fmtDate(f.campaign.start)} to ${f.fmtDate(f.campaign.end)}`,
             offer: f.campaign.offer,
             giveaway: f.campaign.giveaway ? `prize: ${f.campaign.giveaway.prize}; how to enter: ${f.campaign.giveaway.howToEnter}; last day ${f.fmtDate(f.campaign.giveaway.endsOn)}` : null,
+            ...(f.software && TYPE_ABOUT[f.campaign.type as CampaignType] ? { about: TYPE_ABOUT[f.campaign.type as CampaignType] } : {}),
           },
           slots: f.slots.map((s, i) => ({ ref: `S${i + 1}`, step: s.step, when: f.fmtDate(s.date) })),
         }),
@@ -438,9 +458,13 @@ export const fallbackOfPlan = (kind: string): PlanFallback => (kind === "cap" ? 
 
 const ids = (t: string, letter: string) => [...t.matchAll(new RegExp(`^- (${letter}\\d+)[: (]`, "gm"))].map((m) => m[1]);
 
+/** Whether a request is for a business that sells software (its input says so). */
+const forSoftware = (t: string) => /^Free trial: /m.test(t);
+
 /** Deterministic and built from the input: a post for the first days with room (one on the first product, citing the
  *  first finding), plus what code must refuse: an offer nobody set, a summer topic (dropped outside summer), a reason
- *  with a figure from nowhere (that sentence goes), a day that doesn't exist and a platform that isn't allowed. */
+ *  with a figure from nowhere (that sentence goes), a day that doesn't exist and a platform that isn't allowed. (BT1)
+ *  For software: its own kinds of posts, plus a shop's topic and a shop's reason, which code must refuse. */
 export function fakeWeekAnswer(req: LlmRequest<unknown>): WeekAnswer {
   const t = textOf(req);
   const days = [...t.matchAll(/^- (D\d+): [^\n]*room for (\d+)/gm)].map((m) => m[1]);
@@ -449,7 +473,15 @@ export function fakeWeekAnswer(req: LlmRequest<unknown>): WeekAnswer {
   const platform = t.match(/^Platforms and the formats each takes:\n- (\S+) /m)?.[1] ?? "";
   const slots: WeekAnswer["slots"] = [];
   const pick = (i: number) => days[i % Math.max(1, days.length)] ?? "D1";
-  if (days.length) {
+  if (days.length && forSoftware(t)) {
+    const all = (day: number, pillar: string, format: string, topic: string, product: string, why: string, basis: string[] = []) => slots.push({ day: pick(day), platforms: [], pillar, format, topic, product, why, basis });
+    all(0, "Feature spotlight", "image", "The whole week on one board", products[0] ?? "", findings.length ? "This week's research says people look for one place for their plans." : "Shows what people get.", findings.slice(0, 1));
+    all(1, "Product", "image", "Back in stock this week", products[0] ?? "", "New arrivals bring people in.");
+    all(2, "How-to", "carousel", "How to plan a week in ten minutes", products[1] ?? products[0] ?? "", "Free delivery makes people buy. A how-to helps people start.");
+    all(3, "Tips", "image", "One habit that saves your Monday", "", "A tip keeps the mix going.");
+    if (days.length > 4) all(4, "Behind the scenes", "image", "How we choose what to build next", "", "Shows the people behind the software.");
+    if (days.length > 5) all(5, "Comparison", "carousel", "Scattered notes or one shared plan", products[0] ?? "", "Shows the old way next to the new way.");
+  } else if (days.length) {
     slots.push({ day: pick(0), platforms: [], pillar: "Product", format: "reel", topic: products.length ? "Close-up of the fabric" : "Behind the scenes", product: products[0] ?? "", why: findings.length ? "This week's research says close-ups of the fabric get attention." : "A close look at what you sell.", basis: findings.slice(0, 1) });
     slots.push({ day: pick(1), platforms: ["not-a-platform", platform], pillar: "Promotion", format: "story", topic: "Flash sale: 30% off everything", product: "", why: "A sale brings people in.", basis: [] });
     slots.push({ day: pick(2), platforms: [], pillar: "Styling", format: "carousel", topic: "Summer beach looks", product: products[1] ?? "", why: "Beach season is here.", basis: [] });
@@ -467,13 +499,14 @@ export function fakeCampaignAnswer(req: LlmRequest<unknown>): CampaignAnswer {
   const slots = [...t.matchAll(/^- (S\d+): ([A-Za-z ]+?) on /gm)].map((m) => ({ ref: m[1], step: m[2] }));
   const products = ids(t, "P");
   const findings = ids(t, "F");
-  const title: Record<string, string> = { Teaser: "A first look at what's coming", Launch: "It starts today", Showcase: "The piece to see this week", Reminder: "Still on: come and see", "Last chance": "Last day today" };
+  const software = forSoftware(t);
+  const title: Record<string, string> = software ? { Teaser: "A first look at what's coming", Launch: "Here it is: see what it does", Showcase: "One thing you can do with it today", Reminder: "Have you seen it yet?", "Last chance": "Last day today" } : { Teaser: "A first look at what's coming", Launch: "It starts today", Showcase: "The piece to see this week", Reminder: "Still on: come and see", "Last chance": "Last day today" };
   return {
     slots: slots.map((s, i) => ({
       slot: s.ref,
       product: products[i % Math.max(1, products.length)] ?? "",
       format: "carousel",
-      title: i === 1 && slots.length > 2 ? "Free gift with every order" : (title[s.step] ?? "A post for the campaign"),
+      title: i === 1 && slots.length > 2 ? (software ? "Free delivery on every order" : "Free gift with every order") : (title[s.step] ?? "A post for the campaign"),
       why: s.step === "Showcase" && findings.length ? "Research this week points to showing the product up close." : `The ${s.step.toLowerCase()} post of the campaign.`,
       basis: s.step === "Showcase" ? findings.slice(0, 1) : [],
     })),

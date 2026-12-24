@@ -64,7 +64,7 @@ export type Chat = { linkId: string; memberId: string; role: string; chatId: num
 export type Outgoing = { workspaceId: string; id: string; chat: Chat; text: string; buttons: TelegramButton[] | null; link: { href: string; label: string } | null; silent: boolean; photo?: Photo; video?: Video };
 
 /** The workspace's formatter and the post facts a message needs. */
-export type Place = { s: ScopedTx; fmt: RegionFmt; nowWall: WallTime; tz: string; defaultLanguage: string; captionLanguages: string[]; name: string };
+export type Place = { s: ScopedTx; fmt: RegionFmt; nowWall: WallTime; tz: string; defaultLanguage: string; captionLanguages: string[]; name: string; /** (BT1) the business type: what it sells decides how a price is written */ category: string };
 
 export async function place(s: ScopedTx, clock: Clock): Promise<Place> {
   const w = await workspacesRepo.getCurrent(s);
@@ -81,6 +81,7 @@ export async function place(s: ScopedTx, clock: Clock): Promise<Place> {
     captionLanguages: captions,
     // (A8 re-test 3) a new workspace has no name until onboarding saves one: never "Linked to  as …"
     name: w.name.trim() || chatTexts(languages.uiLanguages()[0]?.code ?? "").unnamedWorkspace,
+    category: w.category,
   };
 }
 

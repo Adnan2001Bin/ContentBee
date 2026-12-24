@@ -5,12 +5,15 @@
    a price the owner never typed is marked as unknown so the AI never states one. */
 import { aiRepo, productsRepo, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { languages } from "@contentbee/shared/markets/languages";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { hoursText } from "@contentbee/shared/rules/brand-kit";
-import type { OpeningHours } from "@contentbee/shared/types";
+import type { BillingPeriod, LinkKind, OpeningHours } from "@contentbee/shared/types";
+import { linkOpens, softwareInvite } from "./prompts/software";
 
-/** `stock`: null = the owner hasn't said (may be promoted), 0 = out of stock, above 0 = in stock. */
-export type BrainProduct = { name: string; category: string; price: number | null; stock: number | null; sizes: string; tags: string[]; description: string; promote: boolean };
+/** `stock`: null = the owner hasn't said (may be promoted), 0 = out of stock, above 0 = in stock. (BT1) `billingPeriod`,
+ *  `linkKind`, `url`: a software business's plan or feature (how its price is billed, what its link opens, the link). */
+export type BrainProduct = { name: string; category: string; price: number | null; stock: number | null; sizes: string; tags: string[]; description: string; promote: boolean; billingPeriod?: BillingPeriod | null; linkKind?: LinkKind | null; url?: string };
 export type BrainData = {
   name: string;
   category: string;
@@ -38,8 +41,49 @@ export type BrainData = {
 const langName = (code: string) => (languages.has(code) ? `${languages.get(code).name} (${languages.get(code).native}, ${code})` : code);
 const line = (label: string, v: string) => (v.trim() ? `${label}: ${v.trim()}` : "");
 
+/** (BT1) The brain block of a business that sells software: its plans and features with their prices (and how they are
+ *  billed) and what their links open, and how people start; nothing a shop has (stock, sizes, a visit, delivery). */
+function renderSoftwareBrain(d: BrainData): string {
+  const money = (n: number) => formatMoney(n, { currency: d.currency, locale: d.locale });
+  const plans = [...d.products]
+    .sort((a, b) => a.name.localeCompare(b.name, "en") || a.category.localeCompare(b.category, "en"))
+    .map((p) => {
+      const facts = [
+        p.category && `type ${p.category}`,
+        p.price == null ? "no price of its own (never mention a price)" : p.price === 0 ? "free" : `price ${money(p.price)}${p.billingPeriod ? ` per ${p.billingPeriod}` : ""}`,
+        p.linkKind && `its link opens ${linkOpens({ link: p.url ?? "", linkKind: p.linkKind })}`,
+        p.tags.length && `tags ${[...p.tags].sort().join(", ")}`,
+      ].filter(Boolean);
+      return `- ${p.name}: ${facts.join("; ")}${p.description ? `. ${p.description.trim()}` : ""}`;
+    });
+  const starts = [...new Set(d.products.map((p) => p.linkKind).filter((k): k is LinkKind => !!k))].sort().map((k) => softwareInvite({ linkKind: k }).replace("invite people to ", ""));
+  return [
+    "<business_brain>",
+    line("Business", d.name),
+    "Sells: software (an app or an online service): plans and features, online only",
+    line("About", d.about),
+    line("Customers", d.audience),
+    line("Location", [d.city, d.country].filter(Boolean).join(", ")),
+    line("Website", d.website),
+    line("Support hours", d.hours),
+    line("How people start", `online: ${starts.length ? starts.join(", or ") : "sign up"} (never claim a shop, a visit, stock, delivery or a pickup)`),
+    line("Currency", d.currency),
+    line("Caption languages", d.captionLanguages.map(langName).join("; ")),
+    line("Default language", langName(d.defaultLanguage)),
+    line("Tone of voice", d.tone),
+    line("Brand hashtags", [...d.hashtags].sort().join(" ")),
+    line("Calls to action", [...d.ctas].sort().join(" | ")),
+    line("Never say", [...d.banned].sort().join(", ")),
+    plans.length ? `Plans and features (the only facts about them; prices and trials come only from here):\n${plans.join("\n")}` : "Plans and features: none yet",
+    "</business_brain>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** The text of the brain block. Same data → same text, byte for byte. */
 export function renderBrain(d: BrainData): string {
+  if (isSoftware(d.category)) return renderSoftwareBrain(d);
   const money = (n: number) => formatMoney(n, { currency: d.currency, locale: d.locale });
   const products = [...d.products]
     .sort((a, b) => a.name.localeCompare(b.name, "en") || a.category.localeCompare(b.category, "en"))
@@ -104,7 +148,7 @@ export async function loadBrain(s: ScopedTx): Promise<{ data: BrainData; text: s
     hashtags: kit?.hashtags ?? [],
     ctas: kit?.ctas ?? [],
     banned: kit?.banned ?? [],
-    products: rows.map((p) => ({ name: p.name, category: p.category, price: p.priceKnown && p.price != null ? Number(p.price) : null, stock: p.stock, sizes: p.sizes, tags: p.tags, description: p.description, promote: p.promote })),
+    products: rows.map((p) => ({ name: p.name, category: p.category, price: p.priceKnown && p.price != null ? Number(p.price) : null, stock: p.stock, sizes: p.sizes, tags: p.tags, description: p.description, promote: p.promote, billingPeriod: p.billingPeriod as BillingPeriod | null, linkKind: p.linkKind as LinkKind | null, url: p.url })),
   };
   return { data, text: renderBrain(data), version: await aiRepo.brainVersion(s) };
 }

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { NativeSelect } from "@/components/ui/native-select";
 import { assignRoles } from "@contentbee/shared/rules/brand-colors";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { formatTimeZoneName } from "@contentbee/shared/rules/format";
 import { markets } from "@contentbee/shared/markets/registry";
 import { defaultPicks, productsFrom, useOb } from "./context";
@@ -47,6 +48,8 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
     buyers: d.buyers.filter((v) => !starter.buyers.includes(v)),
   }));
   const capLangs = markets.captionLanguagesFor(workspace.markets);
+  // (BT1) the questions in the words of what this business sells (its data, not its name)
+  const { setup: words } = businessKind(starter.id).words;
 
   const changeKind = (kid: string) => {
     const next = data.starters.find((s) => s.id === kid);
@@ -106,7 +109,7 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
             {data.starters.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Where do you sell?" htmlFor={`${id}-country`} hint={`Prices in ${region.currency} · ${formatTimeZoneName(fmt.at(fmt.nowWall), region)}`}>
+        <Field label={words.where} htmlFor={`${id}-country`} hint={`Prices in ${region.currency} · ${formatTimeZoneName(fmt.at(fmt.nowWall), region)}`}>
           <NativeSelect id={`${id}-country`} value={d.country} onChange={(e) => set({ country: e.target.value })}>
             {regions.map((r) => <option key={r.country} value={r.country}>{r.country}</option>)}
           </NativeSelect>
@@ -147,14 +150,14 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
           </div>
         </Section>
 
-        <Section title="What makes your shop special?" hint="Pick up to 4. The AI leans on these in your captions." aside={<Counter>{d.special.length} of 4</Counter>}>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="What makes your shop special">
+        <Section title={words.special} hint="Pick up to 4. The AI leans on these in your captions." aside={<Counter>{d.special.length} of 4</Counter>}>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label={words.special.replace(/\?$/, "")}>
             {[...starter.special, ...extra.special].map((v) => <Tile key={v} on={d.special.includes(v)} onClick={() => toggle("special", v)}>{v}</Tile>)}
             <AddOwn label="Add your own reason" onAdd={(v) => addOwn("special", v)} />
           </div>
         </Section>
 
-        <Section title="Who buys from you?" hint="Helps the AI choose the words, images and times that suit them.">
+        <Section title={words.buyers} hint="Helps the AI choose the words, images and times that suit them.">
           <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
             <AudRow label="Mostly">
               <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Mostly">
@@ -167,9 +170,9 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
               </div>
             </AudRow>
             <AudRow label="Type">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="Type of buyer">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label={words.buyer}>
                 {[...starter.buyers, ...extra.buyers].map((v) => <Tile key={v} on={d.buyers.includes(v)} onClick={() => toggle("buyers", v)}>{v}</Tile>)}
-                <AddOwn label="Add your own buyer type" onAdd={(v) => addOwn("buyers", v)} />
+                <AddOwn label={`Add your own ${words.buyer.replace(/^Type of (.+)$/, "$1 type")}`} onAdd={(v) => addOwn("buyers", v)} />
               </div>
             </AudRow>
           </div>
@@ -295,7 +298,8 @@ async function readSite(url: string) {
 /** (A1) "Your website (optional)": the AI reads the business's own page and suggests answers; nothing changes until
  *  the owner presses "Use these". */
 function WebsiteReader({ onUse }: { onUse: (w: WebsiteFound) => void }) {
-  const { draft: d, set } = useOb();
+  const { draft: d, set, starter } = useOb();
+  const { setup: words } = businessKind(starter.id).words;
   const id = useId();
   const [found, setFound] = useState<WebsiteFound | null>(null);
   const read = useMutation({
@@ -308,7 +312,7 @@ function WebsiteReader({ onUse }: { onUse: (w: WebsiteFound) => void }) {
     <div className="mt-4 flex flex-col gap-3">
       <Field label="Your website (optional)" htmlFor={`${id}-web`} hint="We can read it and suggest answers below. You check every one.">
         <div className="flex gap-2">
-          <Input id={`${id}-web`} value={d.website ?? ""} placeholder="yourshop.com" inputMode="url" autoComplete="url" onChange={(e) => { set({ website: e.target.value }); setFound(null); }} />
+          <Input id={`${id}-web`} value={d.website ?? ""} placeholder={words.website} inputMode="url" autoComplete="url" onChange={(e) => { set({ website: e.target.value }); setFound(null); }} />
           <Button variant="secondary" loading={read.isPending} disabled={!(d.website ?? "").trim()} onClick={() => read.mutate()}>
             <Sparkles aria-hidden />
             Read it

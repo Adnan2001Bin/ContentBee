@@ -8,7 +8,7 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { simplePostAi, type AiFallback, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
-import { factProblems, factContext, GIVEAWAY_MISSING, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
+import { factProblems, GIVEAWAY_MISSING, needsGiveawayDetails, type FactProblem } from "@contentbee/shared/rules/facts";
 import { captionsHash, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { nextStatus } from "@contentbee/shared/rules/posts";
@@ -16,10 +16,10 @@ import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
 import { defaultRatio } from "@contentbee/shared/rules/studio";
 import type { PostStatus } from "@contentbee/shared/types";
-import { moneyOf, visualBacking, writeCaptions, type PostFacts } from "./agents/text";
+import { moneyOf, postFactContext, standInSoftware, visualBacking, writeCaptions, type PostFacts } from "./agents/text";
 import { capScopeOf, fallbackFor, loadPostFacts, ownVideoFrames, PostTextError } from "./post-facts";
-export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, toTextProduct } from "./post-facts";
-import { CAPTION_PLAYBOOK_PROMPT_VERSION, CAPTION_PROMPT_VERSION } from "./prompts/caption";
+export { capScopeOf, fallbackFor, loadPostFacts, PostTextError, softwareBusiness, toTextProduct } from "./post-facts";
+import { captionPromptVersion } from "./prompts/caption";
 import { mixHashtags, withChoice } from "@contentbee/shared/rules/playbook";
 import type { PostPlan } from "@contentbee/shared/rules/strategy";
 import { chainMemo, codeItems, memoryMemo, reviewTexts, type ReviewMemo, type ReviewTarget } from "./agents/reviewer";
@@ -91,6 +91,13 @@ export const MAX_REGENERATIONS = 2;
 
 type Written = { versions: PostAi["versions"]; fixes: string[]; model: string; provider: string };
 
+/** What a fact rule's failure says in the review. */
+function factNote(p: FactProblem): string {
+  if (p.kind === "shop") return `“${p.text}” is a shop's word, and you sell software.`;
+  if (p.kind === "offer") return p.giveaway ? `“${p.text}”: no giveaway is set on this post.` : p.trial ? `“${p.text}”: you haven't set this free trial.` : `“${p.text}” isn't an offer you set.`;
+  return `Size ${p.text} isn't one of the product's sizes.`;
+}
+
 /** (A3) Checks every option the text engine wrote: code's fact rules, the script and near copies, then the AI reviewer.
  *  Code picks the best option per platform and language: the model's best if it passes, else the first one that does;
  *  when none passes, one that fits the post's angle, then the one with the fewest failures.
@@ -103,7 +110,9 @@ export async function reviewOptions(
   g: Pick<GateLoad, "brain" | "recent">,
   o: { now: Date; tries: number; memo?: ReviewMemo | null },
 ): Promise<{ versions: PostAi["versions"]; review: PostReview }> {
-  const ctx = factContext(facts.product, facts.campaign, facts.campaign?.step ?? null, facts.giveaway ?? null);
+  const ctx = postFactContext(facts);
+  // (BT1) software has no visible details to look for
+  const visual = facts.business ? null : { backing: visualBacking(facts, [facts.title, facts.campaign?.name ?? "", facts.campaign?.goal ?? ""].join("\n")), ai: true };
   const targets: ReviewTarget[] = [];
   for (const [platform, v] of Object.entries(w.versions)) {
     for (const [lang, set] of Object.entries(v?.captions ?? {})) set.options.forEach((op, i) => targets.push({ key: `${platform}|${lang}|${i}`, platform: platform as PlatformId, lang, text: op.text }));
@@ -112,10 +121,10 @@ export async function reviewOptions(
     targets.map((t) => [
       t.key,
       [
-        ...codeItems(t, g.recent, facts.audience, null, { backing: visualBacking(facts, [facts.title, facts.campaign?.name ?? "", facts.campaign?.goal ?? ""].join("\n")), ai: true }),
+        ...codeItems(t, g.recent, facts.audience, null, visual),
         ...factProblems(t.text, t.lang, ctx)
           .filter((p) => p.kind !== "color")
-          .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: p.kind === "offer" ? (p.giveaway ? `“${p.text}”: no giveaway is set on this post.` : `“${p.text}” isn't an offer you set.`) : `Size ${p.text} isn't one of the product's sizes.` })),
+          .map((p): ReviewItem => ({ platform: t.platform, lang: t.lang, kind: "claims", status: "fail", note: factNote(p) })),
       ],
     ]),
   );
@@ -163,7 +172,7 @@ export async function reviewOptions(
     }
     versions[platform as PlatformId] = { hashtags: v!.hashtags, captions };
   }
-  const review = buildReview(picked, { by: ai ? "ai" : "rules", at: o.now, tries: o.tries, textHash: captionsHash(texts), model, unavailable, capScope });
+  const review = buildReview(picked, { by: ai ? "ai" : "rules", at: o.now, tries: o.tries, textHash: captionsHash(texts), model, software: !!facts.business, unavailable, capScope });
   return { versions, review };
 }
 
@@ -219,7 +228,7 @@ export async function writePost(
     }
     const w = last!.w;
     review = last!.review;
-    ai = { runId: ref.runId, promptVersion: facts.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION, model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
+    ai = { runId: ref.runId, promptVersion: captionPromptVersion({ playbook: !!facts.playbook, software: !!facts.business }), model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
     fixes = w.fixes;
   } catch (e) {
     if (e instanceof AiError && e.kind === "invalid" && !e.retryable && /out of stock/.test(e.message)) throw new PostTextError(e.message);
@@ -342,7 +351,7 @@ export async function autopilotFailedInApp(s: ScopedTx, postId: string, reason: 
 /** The simple version for a post (AI off, over budget, down or refused). */
 export function standIn(f: PostFacts, meta: { at: string; fallback: AiFallback; capScope?: CapScope | null; runId?: string | null }): PostAi {
   return simplePostAi(
-    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, ctas: f.ctas, platforms: f.platforms, defaultLanguage: f.languages[0], languages: f.languages, brandHashtags: f.brandHashtags },
+    { title: f.title, product: f.product, money: moneyOf(f), cta: f.cta, ctas: f.ctas, software: standInSoftware(f), platforms: f.platforms, defaultLanguage: f.languages[0], languages: f.languages, brandHashtags: f.brandHashtags },
     f.region,
     (id) => registry.manifest(id),
     meta,

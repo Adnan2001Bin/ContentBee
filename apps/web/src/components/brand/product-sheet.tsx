@@ -1,8 +1,10 @@
 "use client";
 /* Add / edit a product. New products start from a photo the AI reads (real API: the owner's own first photo; mock: an
-   example photo); prices are never guessed. */
+   example photo); prices are never guessed. (BT1) What a product has follows what the business sells: a shop's sizes,
+   stock and colour, or a plan's or feature's link, billing period and what it does, shown by screenshots or a short
+   video. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ImagePlus, Loader2, PackageX, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ImagePlus, Loader2, PackageX, Play, Plus, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,17 +19,19 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { qk } from "@/lib/api/hooks";
+import { capital, kindOf } from "@/lib/kind";
 import { imageEngineOn } from "@/lib/own-photo";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
+import { BILLING_LABEL, LINK_LABEL, linkProblem, type KindWords } from "@contentbee/shared/rules/business-kind";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
-import { colorName as colorWord, MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
-import { postArt, productArt } from "@/lib/product-art";
+import { colorName as colorWord, fileError, isVideoFile, MAX_IMAGES } from "@contentbee/shared/rules/product-ai";
+import { postArt, productArt, stillOf } from "@/lib/product-art";
 import { useMediaQuery } from "@/lib/use-media";
 import { languages } from "@contentbee/shared/markets/languages";
-import type { ContentItem, Product, ProductImage, Workspace } from "@contentbee/shared/types";
+import type { BillingPeriod, ContentItem, LinkKind, Product, ProductImage, Workspace } from "@contentbee/shared/types";
 import { cutoutNote, SANDBOX_NOTE, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
-import { Field } from "./fields";
+import { Field, Textarea } from "./fields";
 import { PhotoTips } from "./photo-tips";
 
 type Draft = Omit<Product, "id" | "price"> & { price: number | null };
@@ -61,7 +65,10 @@ function ProductForm({
   const id = useId();
   const qc = useQueryClient();
   const engineOn = imageEngineOn(ws);
-  const [d, setD] = useState<Draft>(() => (product ? { ...EMPTY, ...product, confirmedTags: product.confirmedTags ?? product.tags.slice(0, 1), names: product.names ?? {} } : EMPTY));
+  const kind = kindOf(ws.category);
+  const { words: w, product: has } = kind;
+  const { one: pic } = w.file;
+  const [d, setD] = useState<Draft>(() => (product ? { ...EMPTY, ...product, ...(has.price === "optional" && product.priceKnown === false ? { price: null } : {}), confirmedTags: product.confirmedTags ?? product.tags.slice(0, 1), names: product.names ?? {} } : EMPTY));
   const [tried, setTried] = useState(false);
   /** (A7 browser test) What the AI really filled in from the photo, so the note claims only that. */
   const [aiFilled, setAiFilled] = useState<string[] | null>(null);
@@ -78,7 +85,8 @@ function ProductForm({
   const shot = useRef(0);
   const photoRead = useRef(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
-  const err = productError({ name: d.name, price: d.price, stock: d.stock });
+  const err = productError({ name: d.name, price: d.price, stock: d.stock, url: d.url }, kind.id);
+  const oos = has.stock && isOutOfStock(d);
   const extraLangs = ws.languages.captions.filter((c) => c !== ws.languages.default);
   const cats = [...new Set([...categories, d.category, "Other"].filter(Boolean))];
 
@@ -89,8 +97,8 @@ function ProductForm({
       const { name, category, sizes, color, shape, tags, description, colorName } = s as typeof s & { description?: string; colorName?: string };
       // The colour the AI read in words ("mid blue") is kept and shown (A3 fix: it showed a tag instead).
       setD((x) => ({ ...x, name: x.name || name, category: x.category || category, sizes: x.sizes || sizes, color, colorName: colorName?.trim() || colorWord(color), shape, tags, confirmedTags: [], ...(description && !x.description ? { description } : {}) }));
-      setAiFilled([name?.trim() && "name", category?.trim() && "category", tags?.length && "tags", (colorName?.trim() || color) && "colour"].filter((f): f is string => !!f));
-      if ((s as { unsure?: boolean }).unsure) toast("We weren't sure about this photo. Please check the details.");
+      setAiFilled([name?.trim() && "name", category?.trim() && "category", tags?.length && "tags", has.look && (colorName?.trim() || color) && "colour"].filter((f): f is string => !!f));
+      if ((s as { unsure?: boolean }).unsure) toast(`We weren't sure about this ${pic}. Please check the details.`);
     },
     onError: (e) => {
       if (e instanceof ApiError && e.code === "plan_limit") return setReadCapped(e.message);
@@ -105,14 +113,15 @@ function ProductForm({
   const [uploading, setUploading] = useState(0);
   const addPhotos = async (files: FileList | null) => {
     const list = Array.from(files ?? []).slice(0, Math.max(0, MAX_IMAGES - photos.length - uploading));
-    const bad = list.map((f) => mediaError("image", { type: f.type, size: f.size })).find(Boolean);
+    const bad = list.map((f) => (has.video ? fileError(f, kind.id) : mediaError("image", { type: f.type, size: f.size }))).find(Boolean);
     if (bad) return void toast.error(bad);
     setUploading((n) => n + list.length);
     await Promise.all(
       list.map(async (f) => {
         try {
-          const m = await api.media.upload(f, "image");
-          setD((x) => ({ ...x, images: [...(x.images ?? []), { id: m.id, src: m.src, thumb: m.thumb, name: m.name }] }));
+          const video = has.video && isVideoFile(f);
+          const m = await api.media.upload(f, video ? "video" : "image");
+          setD((x) => ({ ...x, images: [...(x.images ?? []), { id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(video ? { kind: "video" as const } : {}) }] }));
           // Real API: a new product is read from its first real photo (the AI sees it; metered and capped).
           if (realPhotos && !product && !photoRead.current) {
             photoRead.current = true;
@@ -137,12 +146,13 @@ function ProductForm({
 
   const saveM = useMutation({
     mutationFn: async () => {
-      const input = { ...d, price: d.price ?? 0, shape: d.shape || "tunic", promote: d.promote };
+      // (BT1) a plan or feature without a price of its own says so: posts then never mention one
+      const input = { ...d, price: d.price ?? 0, ...(has.price === "optional" ? { priceKnown: d.price != null } : {}), shape: d.shape || (has.stock ? "tunic" : has.art), promote: d.promote };
       return product ? api.products.update(product.id, input) : api.products.create(input);
     },
     onSuccess: (p) => {
       void qc.invalidateQueries({ queryKey: qk.products });
-      toast(product ? "Product saved. Planned posts use the new details." : `${p.name} added`, { icon: <Check className="size-4" /> });
+      toast(product ? w.item.saved : `${p.name} added`, { icon: <Check className="size-4" /> });
       onClose();
     },
     onError: (e) => toast.error(e.message),
@@ -160,46 +170,48 @@ function ProductForm({
     setNewTag("");
   };
   const img = d.shape ? productArt({ id: product?.id ?? `new-${d.name}`, color: d.color, shape: d.shape, tags: d.tags }) : null;
-  const priceErr = tried && (d.price == null || Number.isNaN(d.price));
+  const priceErr = tried && has.price === "required" && (d.price == null || Number.isNaN(d.price));
+  const linkErr = tried && has.links.length > 0 ? linkProblem(d.url) : null;
 
   return (
     <>
       <SheetHeader className="border-b border-line px-5 py-4">
-        <span className="type-eyebrow">{product ? "Edit product" : "New product"}</span>
-        <SheetTitle>{d.name || (read.isPending ? "Reading your photo…" : "New product")}</SheetTitle>
-        <SheetDescription className="sr-only">{product ? `Change the details of ${product.name}` : "Add a product to your business brain"}</SheetDescription>
+        <span className="type-eyebrow">{product ? w.item.edit : w.item.new}</span>
+        <SheetTitle>{d.name || (read.isPending ? w.item.readingTitle : w.item.new)}</SheetTitle>
+        <SheetDescription className="sr-only">{product ? `Change the details of ${product.name}` : `Add a ${w.one} to your business brain`}</SheetDescription>
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
-        {!product && !read.isPending && d.shape && <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>{filledNote(aiFilled)}</Alert>}
-        {!product && !read.isPending && !d.shape && readCapped && <Alert tone="warn" icon={<Sparkles />}><b>The AI didn&apos;t read this photo:</b> {readCapped} Type the name, the category and the price yourself.</Alert>}
+        {!product && !read.isPending && d.shape && <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}>{filledNote(aiFilled, w.item.ai)}</Alert>}
+        {!product && !read.isPending && !d.shape && readCapped && <Alert tone="warn" icon={<Sparkles />}><b>{w.item.ai.capped}</b> {readCapped} {w.item.ai.yourself}</Alert>}
         {!product && realPhotos && !read.isPending && !d.shape && (
-          <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>Add a photo of the product.</b> The AI reads it and fills in the name, category and tags. You type the price.</Alert>
+          <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>{w.item.ai.wait}</b> {w.item.ai.waitText}</Alert>
         )}
-        {product && isOutOfStock(d) && (
+        {product && oos && (
           <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> ContentBee will not promote it. Add stock to use it in posts again.</Alert>
         )}
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-semibold" id={`${id}-photos`}>Photos</span>
-            {photos.length > 1 && <span className="text-xs text-muted-foreground">The first photo is the main one. Click a photo to make it the main one.</span>}
+            <span className="text-sm font-semibold" id={`${id}-photos`}>{w.item.files}</span>
+            {photos.length > 1 && <span className="text-xs text-muted-foreground">The first {pic} is the main one. Click a {pic} to make it the main one.</span>}
           </div>
-          <PhotoTips className="mb-2.5" />
-          <input ref={fileInput} type="file" multiple accept={MEDIA_RULES.image.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="Product photo files" onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
+          <PhotoTips kind={kind.id} className="mb-2.5" />
+          <input ref={fileInput} type="file" multiple accept={[...MEDIA_RULES.image.mimes, ...(has.video ? MEDIA_RULES.video.mimes : [])].join(",")} className="sr-only" tabIndex={-1} aria-label={w.item.filesInput} onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
           <div className="flex flex-wrap gap-2.5" role="group" aria-labelledby={`${id}-photos`}>
             {photos.length > 0 ? (
               photos.map((im, i) => (
                 <span key={im.id} className="group relative size-24">
-                  <button type="button" onClick={() => i > 0 && set({ images: [im, ...photos.filter((x) => x.id !== im.id)] })} aria-label={i === 0 ? `Main photo: ${im.name}` : `Make ${im.name} the main photo`} className={cn("size-24 overflow-hidden rounded-md border-2", i === 0 ? "border-ink" : "border-transparent hover:border-line-strong")}>
+                  <button type="button" onClick={() => i > 0 && set({ images: [im, ...photos.filter((x) => x.id !== im.id)] })} aria-label={i === 0 ? `Main ${pic}: ${im.name}` : `Make ${im.name} the main ${pic}`} className={cn("relative size-24 overflow-hidden rounded-md border-2", i === 0 ? "border-ink" : "border-transparent hover:border-line-strong")}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
-                    <img src={im.thumb ?? im.src ?? ""} alt={`Photo of ${d.name || "the product"}`} className="size-full object-cover" />
+                    {(im.kind !== "video" || stillOf(im)) && <img src={im.thumb ?? im.src ?? ""} alt={`${capital(pic)} of ${d.name || `the ${w.one}`}`} className="size-full object-cover" />}
+                    {im.kind === "video" && <span className="absolute bottom-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-black/60 text-white"><Play className="size-3 fill-current" aria-hidden /><span className="sr-only">Video</span></span>}
                   </button>
-                  <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => set({ images: photos.filter((x) => x.id !== im.id) })} className="absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-surface text-ink-2 shadow-xs hover:text-danger-ink"><X className="size-3.5" aria-hidden /></button>
+                  <button type="button" aria-label={`Remove ${pic} ${i + 1}`} onClick={() => set({ images: photos.filter((x) => x.id !== im.id) })} className="absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-surface text-ink-2 shadow-xs hover:text-danger-ink"><X className="size-3.5" aria-hidden /></button>
                 </span>
               ))
             ) : img ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-                <img src={img} alt={`Photo of ${d.name || "the product"}`} className="size-24 rounded-md object-cover" />
+                <img src={img} alt={`${capital(pic)} of ${d.name || `the ${w.one}`}`} className="size-24 rounded-md object-cover" />
                 <span className="size-24 overflow-hidden rounded-md">
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                   <img src={img} alt="" className="size-full translate-y-[8%] scale-150 object-cover" />
@@ -207,31 +219,31 @@ function ProductForm({
               </>
             ) : (
               <span className="relative grid size-24 place-items-center overflow-hidden rounded-md bg-sunken text-muted-foreground">
-                {read.isPending ? <><Sparkles className="size-5 text-ai-ink" aria-hidden /><span className="ob-scan" aria-hidden /><span className="sr-only" role="status">Reading your photo</span></> : <ImagePlus aria-hidden />}
+                {read.isPending ? <><Sparkles className="size-5 text-ai-ink" aria-hidden /><span className="ob-scan" aria-hidden /><span className="sr-only" role="status">{w.item.readingTitle.replace("…", "")}</span></> : <ImagePlus aria-hidden />}
               </span>
             )}
             {uploading > 0 && (
               <span className="grid size-24 place-items-center rounded-md bg-sunken text-muted-foreground" role="status">
-                <Loader2 className="size-5 animate-spin" aria-hidden /><span className="sr-only">Uploading {uploading} {uploading === 1 ? "photo" : "photos"}</span>
+                <Loader2 className="size-5 animate-spin" aria-hidden /><span className="sr-only">Uploading {uploading} {uploading === 1 ? w.step.unit.one : w.step.unit.many}</span>
               </span>
             )}
             {photos.length + uploading < MAX_IMAGES && (
-              <button type="button" onClick={() => fileInput.current?.click()} className="grid size-24 place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink" aria-label="Add photos">
+              <button type="button" onClick={() => fileInput.current?.click()} className="grid size-24 place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink" aria-label={w.item.addFiles}>
                 <Plus aria-hidden />
               </button>
             )}
           </div>
           {/* (I1 fix round 1) the engine's promise only while the engine is on; off, the photos are posted as uploaded */}
-          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground" data-testid="photo-promise"><ShieldCheck className="size-4" aria-hidden />{engineOn
+          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground" data-testid="photo-promise"><ShieldCheck className="size-4" aria-hidden />{engineOn && has.look
             ? "AI images keep your product recognisably the same: its shape, colours, label and details. We may adjust its light and shine to fit the scene."
-            : "Your photos are posted exactly as you upload them: never cropped, retouched or changed."}</p>
+            : w.item.promise}</p>
           {/* (I1) the cut-out check belongs to the image engine (off by default) */}
-          {photos[0] && engineOn && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
+          {photos[0] && engineOn && has.look && <CutoutCheck key={photos[0].id} photo={photos[0]} onChoose={(mediaId, before) => { if (!choiceUndo.current.has(mediaId)) choiceUndo.current.set(mediaId, before); }} />}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Name" htmlFor={`${id}-name`} className="col-span-2" error={tried && !d.name.trim() ? "Give the product a name." : null}>
-            <Input id={`${id}-name`} value={d.name} onChange={(e) => set({ name: e.target.value })} aria-invalid={(tried && !d.name.trim()) || undefined} />
+          <Field label="Name" htmlFor={`${id}-name`} className="col-span-2" error={tried && !d.name.trim() ? w.item.nameError : null}>
+            <Input id={`${id}-name`} value={d.name} placeholder={has.links.length ? w.item.nameExample : undefined} onChange={(e) => set({ name: e.target.value })} aria-invalid={(tried && !d.name.trim()) || undefined} />
           </Field>
           {extraLangs.map((code) => {
             const l = languages.has(code) ? languages.get(code) : null;
@@ -246,12 +258,12 @@ function ProductForm({
               {cats.map((c) => <option key={c}>{c}</option>)}
             </NativeSelect>
           </Field>
-          <Field label={`Price (${ws.region.currency})`} htmlFor={`${id}-price`} error={priceErr ? "Please type the price. We never guess it." : null}>
+          <Field label={`${w.item.price} (${ws.region.currency})`} htmlFor={`${id}-price`} error={priceErr ? "Please type the price. We never guess it." : null} hint={has.price === "optional" ? w.item.priceHint : undefined}>
             <Input
               id={`${id}-price`}
               inputMode="decimal"
               value={d.price == null ? "" : String(d.price)}
-              placeholder="Type the price"
+              placeholder={has.price === "required" ? "Type the price" : "No price"}
               aria-invalid={priceErr || undefined}
               onChange={(e) => {
                 const raw = e.target.value.replace(",", ".").replace(/[^\d.]/g, "");
@@ -260,11 +272,35 @@ function ProductForm({
               className="tabular-nums"
             />
           </Field>
-          <Field label="Sizes" htmlFor={`${id}-sizes`}>
+          {has.billing.length > 0 && (
+            <Field label={w.item.billing} htmlFor={`${id}-billing`}>
+              <NativeSelect id={`${id}-billing`} value={(d.price && d.billingPeriod) || ""} disabled={!d.price} onChange={(e) => set({ billingPeriod: (e.target.value || null) as BillingPeriod | null })}>
+                <option value="">Not set</option>
+                {has.billing.map((b) => <option key={b} value={b}>{BILLING_LABEL[b]}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
+          {has.links.length > 0 && (
+            <>
+              <Field label={w.item.linkOpens} htmlFor={`${id}-opens`}>
+                <NativeSelect id={`${id}-opens`} value={d.linkKind ?? ""} onChange={(e) => set({ linkKind: (e.target.value || null) as LinkKind | null })}>
+                  <option value="">Not set</option>
+                  {has.links.map((l) => <option key={l} value={l}>{LINK_LABEL[l]}</option>)}
+                </NativeSelect>
+              </Field>
+              <Field label={w.item.link} htmlFor={`${id}-url`} className="col-span-2" error={linkErr} hint={w.item.linkHint}>
+                <Input id={`${id}-url`} type="url" inputMode="url" value={d.url ?? ""} placeholder="https://" aria-invalid={!!linkErr || undefined} onChange={(e) => set({ url: e.target.value })} />
+              </Field>
+              <Field label={w.item.description} htmlFor={`${id}-desc`} className="col-span-2">
+                <Textarea id={`${id}-desc`} rows={3} value={d.description ?? ""} placeholder={w.item.descriptionExample} onChange={(e) => set({ description: e.target.value })} />
+              </Field>
+            </>
+          )}
+          {has.sizes && <Field label="Sizes" htmlFor={`${id}-sizes`}>
             <Input id={`${id}-sizes`} value={d.sizes} onChange={(e) => set({ sizes: e.target.value })} />
-          </Field>
+          </Field>}
           {/* Three states: empty = not counted (unknown, still promoted), a number = in stock, 0 = out of stock. */}
-          <Field label="In stock" htmlFor={`${id}-stock`} error={tried && err?.startsWith("Stock") ? err : null} hint="Leave empty if you don't count it. 0 means out of stock.">
+          {has.stock && <Field label="In stock" htmlFor={`${id}-stock`} error={tried && err?.startsWith("Stock") ? err : null} hint="Leave empty if you don't count it. 0 means out of stock.">
             <Input
               id={`${id}-stock`}
               inputMode="numeric"
@@ -276,7 +312,7 @@ function ProductForm({
               }}
               className="tabular-nums"
             />
-          </Field>
+          </Field>}
         </div>
 
         <div>
@@ -316,7 +352,7 @@ function ProductForm({
           </ul>
         </div>
 
-        {d.shape && (
+        {d.shape && has.look && (
           <div>
             <div className="mb-2 text-sm font-semibold">Colour</div>
             <div className="flex items-center gap-2.5 text-sm">
@@ -329,10 +365,10 @@ function ProductForm({
 
         <label className="flex items-center justify-between gap-3 rounded-md bg-sunken p-3.5">
           <span>
-            <span className="block text-sm font-semibold">Promote this product</span>
-            <span className="type-micro text-muted-foreground">{isOutOfStock(d) ? "Turns on again when stock is above 0 (or not counted)" : "The AI may plan posts about it"}</span>
+            <span className="block text-sm font-semibold">{w.item.promote}</span>
+            <span className="type-micro text-muted-foreground">{oos ? "Turns on again when stock is above 0 (or not counted)" : "The AI may plan posts about it"}</span>
           </span>
-          <Switch checked={!isOutOfStock(d) && d.promote !== false} disabled={isOutOfStock(d)} onCheckedChange={(v) => set({ promote: v })} />
+          <Switch checked={!oos && d.promote !== false} disabled={oos} onCheckedChange={(v) => set({ promote: v })} />
         </label>
 
         {usedIn.length > 0 && (
@@ -362,18 +398,18 @@ function ProductForm({
           </Button>
         )}
         <Button variant="ghost" className={cn(!product && "ml-auto")} onClick={cancel}>Cancel</Button>
-        <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : "Add product"}</Button>
+        <Button onClick={submit} loading={saveM.isPending} disabled={read.isPending || uploading > 0}>{product ? "Save" : w.item.add}</Button>
       </SheetFooter>
     </>
   );
 }
 
 /** (A7 browser test) Only what the AI really filled in is claimed (a photo it couldn't read leaves the name empty). */
-function filledNote(filled: string[] | null) {
-  const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
-  if (!filled?.length) return <><b>The AI couldn&apos;t read a product in this photo.</b> Type the name, the category and the price yourself.</>;
-  if (!filled.includes("name")) return <><b>The AI filled in the {list(filled)} from your photo,</b> but couldn&apos;t tell what the product is. Type its name and the price.</>;
-  return <><b>The AI filled in the {list(filled)} from your photo.</b> Check them, and type the price.</>;
+function filledNote(filled: string[] | null, t: KindWords["item"]["ai"]) {
+  const say = (s: string) => s.replace("{fields}", filled!.length > 1 ? `${filled!.slice(0, -1).join(", ")} and ${filled!.at(-1)}` : filled![0]);
+  if (!filled?.length) return <><b>{t.unread}</b> {t.yourself}</>;
+  if (!filled.includes("name")) return <><b>{say(t.noName)}</b> {t.noNameText}</>;
+  return <><b>{say(t.filled)}</b> {t.check}</>;
 }
 
 /** (A7 browser test) "Is this only your product?": the main photo's cut-out and the owner's choice for every image made

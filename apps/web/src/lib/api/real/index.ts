@@ -234,7 +234,7 @@ const clients: MockApi["clients"] = {
 /* ---------- B4 ---------- */
 
 /** Product fields the API takes (the id is in the path). Photos go as media ids, in order. */
-const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "colorName", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown"] as const;
+const PRODUCT_FIELDS = ["name", "category", "price", "sizes", "stock", "color", "colorName", "shape", "tags", "confirmedTags", "names", "promote", "description", "url", "sku", "priceKnown", "billingPeriod", "linkKind"] as const;
 const productBody = (p: Partial<Product>) => ({
   ...Object.fromEntries(Object.entries(p).filter(([k, v]) => v !== undefined && (PRODUCT_FIELDS as readonly string[]).includes(k))),
   ...(p.images ? { images: p.images.map((im) => im.id) } : {}),
@@ -324,21 +324,27 @@ const media: MockApi["media"] = {
   remove: (id) => wcall<{ id: string }>("media.remove", { params: { id } }),
 };
 
-const asImage = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name });
+const asImage = (m: MediaAsset): ProductImage => ({ id: m.id, src: m.src, thumb: m.thumb, name: m.name, ...(m.kind === "video" ? { kind: "video" as const } : {}) });
 
 type Onboarding = MockApi["onboarding"];
 
 const onboarding: Onboarding = {
   get: () => wcall("onboarding.get") as ReturnType<Onboarding["get"]>,
   toneSamples: (starterId, country, product) =>
-    wcall<ToneSample[]>("onboarding.toneSamples", { query: { starter: starterId, country, product: product?.name.trim() || undefined, price: product?.name.trim() && product.price != null ? product.price : undefined } }),
+    wcall<ToneSample[]>("onboarding.toneSamples", {
+      query: {
+        starter: starterId, country,
+        ...(product?.name.trim() ? { product: product.name.trim(), price: product.price ?? undefined, billingPeriod: product.billingPeriod ?? undefined, linkKind: product.linkKind ?? undefined } : {}),
+      },
+    }),
   analysePhotos: (starterId) => wcall("onboarding.analysePhotos", { body: { starterId } }) as ReturnType<Onboarding["analysePhotos"]>,
   /** (A1) Groups send their uploaded photos' media ids, so the server's AI reads the real photos. */
   recognisePhotos: (starterId, groups, offset) =>
     wcall("onboarding.analysePhotos", { body: { starterId, groups: groups.map((g) => ({ key: g.key, color: g.color, ...(g.mediaIds?.some(isUuid) ? { mediaIds: g.mediaIds.filter(isUuid).slice(0, 10) } : {}) })), offset } }) as ReturnType<Onboarding["recognisePhotos"]>,
   readWebsite: (url) => wcall("onboarding.readWebsite", { body: { url } }) as ReturnType<Onboarding["readWebsite"]>,
-  /** Photos and the logo upload as media; the draft keeps only their ids and addresses. */
-  uploadPhoto: async (file) => asImage(await uploadFile(file, "image")),
+  /** Photos ((BT1) or a plan's or feature's short video) and the logo upload as media; the draft keeps only their ids
+   *  and addresses. */
+  uploadPhoto: async (file) => asImage(await uploadFile(file, file.type.startsWith("video/") ? "video" : "image")),
   uploadLogo: async (logo, file) => {
     if (!file) return logo;
     const m = await uploadFile(file, "logo");

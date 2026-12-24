@@ -65,7 +65,7 @@ export function b4Handlers(d: ServiceDeps): Handlers {
     "onboarding.get": (ctx) => onboarding.get(d, ws(ctx)),
     "onboarding.toneSamples": (ctx, { query }) => {
       const q = query as In<typeof ToneSamplesQuerySchema>;
-      return onboarding.toneSamples(d, ws(ctx), q.starter, q.country, q.product?.trim() ? { name: q.product.trim(), price: q.price ?? null } : null);
+      return onboarding.toneSamples(d, ws(ctx), q.starter, q.country, q.product?.trim() ? { name: q.product.trim(), price: q.price ?? null, billingPeriod: q.billingPeriod, linkKind: q.linkKind } : null);
     },
     "onboarding.analysePhotos": (ctx, { body }) => onboarding.analysePhotos(d, ws(ctx), body as In<typeof AnalysePhotosInputSchema>),
     "onboarding.readWebsite": (ctx, { body }) => ai.readWebsite(d, ws(ctx), (body as In<typeof ReadWebsiteInputSchema>).url),

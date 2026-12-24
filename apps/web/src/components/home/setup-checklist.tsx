@@ -5,13 +5,14 @@ import { cn } from "cn";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/ui/misc";
+import { businessKind } from "@contentbee/shared/rules/business-kind";
 import type { Product, SocialAccount, Workspace } from "@contentbee/shared/types";
 
 export function setupSteps(ws: Workspace | undefined, products: Product[], accounts: SocialAccount[], telegram: boolean) {
   return [
     { label: "Tell us about your business", done: !!ws?.name && !!ws.about },
     { label: "Pick your tone of voice", done: !!ws?.brand.tone },
-    { label: "Add 3 products", done: products.length >= 3 },
+    { label: `Add 3 ${businessKind(ws?.category).words.many}`, done: products.length >= 3 },
     { label: "Connect your social accounts", done: accounts.length > 0 },
     { label: "Link Telegram for approvals", done: telegram },
     { label: "Choose Approval or Autopilot", done: !!ws && Object.keys(ws.modes).length > 0 && accounts.length > 0 },

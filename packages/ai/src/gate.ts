@@ -10,17 +10,18 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { allWords, autopilotDecision, RECOMMENDED_RULES, scheduledChangeNeedsApproval, type Decision, type PostContent } from "@contentbee/shared/rules/automation";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
+import { isSoftware } from "@contentbee/shared/rules/business-kind";
 import { gateFor, nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateRunChecks, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
-import type { AutomationRules, ContentItem, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
+import type { AutomationRules, BillingPeriod, ContentItem, LinkKind, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
 import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
 import { visualBacking, type PostFacts } from "./agents/text";
 import type { CallRef } from "./meter";
 import { capScopeOf, fallbackFor, loadPostFacts } from "./post-facts";
-import { REVIEW_PROMPT_VERSION } from "./prompts/review";
+import { reviewPromptVersion } from "./prompts/review";
 import type { Runner } from "./run";
 import { AiError } from "./types";
 
@@ -73,8 +74,8 @@ export function targetsOf(captions: GateLoad["captions"]): ReviewTarget[] {
   );
 }
 
-/** Builds the review from findings. */
-export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Date; tries: number; textHash: string; model?: string; unavailable?: PostReview["unavailable"]; capScope?: PostReview["capScope"] }): PostReview {
+/** Builds the review from findings. `software` (BT1): the software rules' prompt version judged it. */
+export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Date; tries: number; textHash: string; model?: string; software?: boolean; unavailable?: PostReview["unavailable"]; capScope?: PostReview["capScope"] }): PostReview {
   return {
     by: o.by,
     at: o.at.toISOString(),
@@ -84,7 +85,7 @@ export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Da
     reasons: reviewReasons(items, name),
     tries: o.tries,
     textHash: o.textHash,
-    ...(o.by === "ai" ? { model: o.model ?? "", promptVersion: REVIEW_PROMPT_VERSION } : {}),
+    ...(o.by === "ai" ? { model: o.model ?? "", promptVersion: reviewPromptVersion(!!o.software) } : {}),
     ...(o.by === "rules" ? { unavailable: o.unavailable ?? "off", ...(o.capScope ? { capScope: o.capScope } : {}) } : {}),
   };
 }
@@ -94,10 +95,12 @@ export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Da
 export async function reviewLoaded(rt: Runner | null, ref: CallRef, g: GateLoad, o: { now: Date; tries?: number; signal?: AbortSignal; memo?: ReviewMemo | null }): Promise<PostReview> {
   const targets = targetsOf(g.captions);
   const textHash = captionsHash(g.captions);
-  const own = { own: [g.title, g.facts.product?.name ?? "", ...Object.values(g.facts.product?.names ?? {})].filter(Boolean).join("\n") };
-  const visual = { backing: visualBacking(g.facts, [g.title, g.facts.campaign?.name ?? "", g.facts.campaign?.goal ?? ""].join("\n")), ai: g.aiText };
+  // (BT1) Software: a post isn't about its picture and a plan has no visible details, so these two don't look at it.
+  const software = !!g.facts.business;
+  const own = software ? null : { own: [g.title, g.facts.product?.name ?? "", ...Object.values(g.facts.product?.names ?? {})].filter(Boolean).join("\n") };
+  const visual = software ? null : { backing: visualBacking(g.facts, [g.title, g.facts.campaign?.name ?? "", g.facts.campaign?.goal ?? ""].join("\n")), ai: g.aiText };
   const code = targets.flatMap((t) => codeItems(t, g.recent, g.facts.audience, own, visual));
-  const base = { at: o.now, tries: o.tries ?? 0, textHash };
+  const base = { at: o.now, tries: o.tries ?? 0, textHash, software };
   // The AI's items hold the script check; code's near copies, copied audience text and instructions stay.
   const merged = (r: { items: Map<string, ReviewItem[]> }) =>
     targets.flatMap((t) => [...(r.items.get(t.key) ?? code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind === "language")), ...code.filter((c) => c.platform === t.platform && c.lang === t.lang && c.kind !== "language")]);
@@ -122,12 +125,12 @@ async function withoutAi(
   ref: CallRef,
   targets: ReviewTarget[],
   merged: (r: { items: Map<string, ReviewItem[]> }) => ReviewItem[],
-  o: { at: Date; tries: number; textHash: string; unavailable: NonNullable<PostReview["unavailable"]>; capScope?: PostReview["capScope"] },
+  o: { at: Date; tries: number; textHash: string; software?: boolean; unavailable: NonNullable<PostReview["unavailable"]>; capScope?: PostReview["capScope"] },
   memo: ReviewMemo | null,
 ): Promise<PostReview> {
   if (memo && targets.length) {
     const r = await reviewTexts(null, ref, g.facts, targets, g.brain, { memo }).catch(() => null);
-    if (r && targets.every((t) => r.items.has(t.key))) return buildReview(merged(r), { at: o.at, tries: o.tries, textHash: o.textHash, by: "ai", model: r.model });
+    if (r && targets.every((t) => r.items.has(t.key))) return buildReview(merged(r), { at: o.at, tries: o.tries, textHash: o.textHash, by: "ai", model: r.model, software: o.software });
   }
   const review = buildReview(code, { at: o.at, tries: o.tries, textHash: o.textHash, by: "rules", unavailable: o.unavailable, ...(o.capScope ? { capScope: o.capScope } : {}) });
   const prev = g.latest;
@@ -157,6 +160,8 @@ const asProduct = (p: productsRepo.ProductRow): Product => ({
   names: (p.names ?? {}) as Product["names"],
   description: p.description,
   priceKnown: p.priceKnown,
+  ...(p.billingPeriod ? { billingPeriod: p.billingPeriod as BillingPeriod } : {}),
+  ...(p.linkKind ? { linkKind: p.linkKind as LinkKind } : {}),
 });
 
 export type RuleGate = { platform: PlatformId; checks: GateCheck[]; score: number }[];
@@ -189,8 +194,12 @@ export async function ruleGate(s: ScopedTx, postId: string): Promise<RuleGate> {
   } as Pick<ContentItem, "platforms" | "captions" | "versions" | "media" | "step" | "giveaway" | "image" | "video" | "format">;
   const workspace = {
     region: { currency: w?.currency ?? "USD", locale: w?.locale ?? "en-US" },
-    brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [] },
-  } as unknown as Pick<Workspace, "region" | "brand">;
+    // (BT1) a software business's posts have their own rules, read from what it sells and its own words
+    brand: { banned: kit?.banned ?? [], tone: kit?.tone ?? "", hashtags: kit?.hashtags ?? [], ...(isSoftware(w?.category) ? { ctas: kit?.ctas ?? [] } : {}) },
+    category: w?.category ?? "",
+    name: w?.name ?? "",
+    about: w?.about ?? "",
+  } as unknown as Pick<Workspace, "region" | "brand" | "category" | "name" | "about">;
   // (I1) the image engine off (the default): the owner's photos as uploaded, checked per platform; none asks for one
   return gateFor(item, { manifest: (p) => registry.manifest(p), product: product ? asProduct(product) : null, workspace, campaign: campaign ? { name: campaign.name, goal: campaign.goal } : null, ownImages: !imageEngineOn() });
 }
