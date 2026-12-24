@@ -301,7 +301,7 @@ A0 plan ─► A1 foundation + brain ─► A2 text ─► A3 quality gate ─�
 - **Settings and switches**: feature switches, enabled languages and market packs, announcement banners shown in the app.
 - **Done when**: the same test bar as AD1 for every new page and permission, and a browser test in Brave.
 
-### BT1 · Software and online services (owner 2026-12-24) · built 2026-12-24 (real-AI browser test pending)
+### BT1 · Software and online services (owner 2026-12-24) · done 2026-12-25 (real-AI browser test passed)
 *(So a software, app or web-service business, SpreadBloom itself included, can be marketed as well as a shop. No new engine: business-type data, campaign types, post ideas and AI guidance.)*
 - **Business type** "Software / app / online service" in onboarding, with its own choices (free trial, integrations, support, security, works on phone) and audiences (small business owners, freelancers, agencies, teams, students), read from the business-type data like the existing types (no hard-coded wording in UI or logic).
 - **Products become "plans or features"** for this type: a screenshot or short video, a sign-up or trial link, an optional price and billing period; no stock, delivery or pickup wording.
