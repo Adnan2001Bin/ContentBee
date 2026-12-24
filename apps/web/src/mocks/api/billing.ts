@@ -95,6 +95,7 @@ function view(): View {
     // read-only for READ_ONLY_DAYS from the end of access (the cancel's end), like the real API
     readOnlyUntil: s.state === "read_only" ? addDays(db.billing.cancelAt ?? today(), READ_ONLY_DAYS) : null,
     trialAvailable: !s.trialUsed,
+    trialRefused: s.trialUsed ? "user" : null,
     topups: F.topups.map((t) => ({ ...t })),
   };
 }

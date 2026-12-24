@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { PeriodToggle, PlanCard, TRIAL_CTA, TrialBanner, TrialNotes, type Period } from "@/components/marketing/plans";
 import { api } from "@/lib/api";
-import { TRIAL } from "@contentbee/shared/rules/billing";
+import { TRIAL, trialRefusedText } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
 
 export function StartPage() {
@@ -33,7 +33,7 @@ export function StartPage() {
         <p className="max-w-[640px] text-muted-foreground">
           {trial
             ? `Every Growth feature for ${TRIAL.days} days. Add a card now: nothing is charged until the trial ends, and you can cancel in one click before then.`
-            : "This account already had its free trial. Your plan starts today."}
+            : q.data?.trialRefused ? trialRefusedText(q.data.trialRefused) : "This workspace already had its free trial. Your plan starts today."}
         </p>
         {params.get("checkout") === "cancelled" && <p role="status" className="text-sm text-warn-ink">The checkout was cancelled. Pick a plan when you&apos;re ready.</p>}
         <PeriodToggle period={period} onChange={setPeriod} />

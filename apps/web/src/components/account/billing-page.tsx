@@ -26,7 +26,7 @@ import { api } from "@/lib/api";
 import { useCan, useRegionFmt } from "@/lib/api/hooks";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { languages } from "@contentbee/shared/markets/languages";
-import { GATE_LABELS, isUpgrade, READ_ONLY_DAYS, TRIAL } from "@contentbee/shared/rules/billing";
+import { GATE_LABELS, isUpgrade, READ_ONLY_DAYS, TRIAL, trialRefusedText } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 
@@ -101,7 +101,7 @@ export function BillingPage() {
         <Card pad="lg" className="hex-bg flex flex-col items-start gap-2">
           <Badge tone="brand">No plan yet</Badge>
           <h2 className="mt-1 font-heading text-3xl font-semibold">{d.trialAvailable ? `Start your ${TRIAL.days}-day free trial` : "Pick a plan"}</h2>
-          <p className="text-muted-foreground">{d.trialAvailable ? "Add a card to start. Nothing is charged until the trial ends." : "This account already had its free trial."}</p>
+          <p className="text-muted-foreground">{d.trialAvailable ? "Add a card to start. Nothing is charged until the trial ends." : d.trialRefused ? trialRefusedText(d.trialRefused) : "This workspace already had its free trial."}</p>
           <Button asChild className="mt-3" disabled={!canManage}><Link href="/start">Choose a plan</Link></Button>
         </Card>
       </>

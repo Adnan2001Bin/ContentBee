@@ -474,6 +474,7 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
       graceUntil: st.state === "past_due" && sub?.graceUntil ? date(sub.graceUntil) : null,
       readOnlyUntil: st.state === "read_only" && sub?.readOnlyUntil ? date(sub.readOnlyUntil) : null,
       trialAvailable: !sub?.trialStartedAt && !sub?.trialRefused && !userClaimed,
+      trialRefused: sub?.trialStartedAt ? null : ((sub?.trialRefused as "card" | "user" | "page" | null | undefined) ?? (userClaimed ? "user" : null)),
       topups: F.topups.map((p) => ({ ...p })),
       ...(d.devTools ? { devTools: true } : {}),
     };

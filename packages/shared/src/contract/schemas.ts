@@ -389,6 +389,8 @@ export const BillingViewSchema = z.object({
   readOnlyUntil: DateOnlyB.nullable(),
   /** False once this account (or its card) had a trial: checkout then starts the plan at once. */
   trialAvailable: z.boolean(),
+  /** Why there is no trial: this card, this account or a connected account already had one (null when one is available or the trial was used here). */
+  trialRefused: z.enum(["card", "user", "page"]).nullable().optional(),
   topups: z.array(TopupPackSchema),
   /** The fake provider's test tools (development only): move this workspace's billing dates. */
   devTools: z.boolean().optional(),
