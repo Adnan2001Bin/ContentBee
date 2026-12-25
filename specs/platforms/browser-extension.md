@@ -385,11 +385,18 @@ audited `comments.on/off`). Which platforms: those whose manifest has `browser.c
 4. Approvals → Comments shows the comment with a suggested reply (or a flag: spam / abuse / needs you); Telegram gets "💬 New comment … Suggested reply: …" with ✅ Approve / ✏️ Edit / Skip; the bell has a "New comment" notice.
 5. Approve (app or Telegram) → a `postReply` job checks the post page, then opens Business Suite → Inbox → Facebook comments for the Page (Instagram: the post page), types the reply in that comment's composer as the Page and checks it shows with the Page's name; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".
 
-## 12. LI1 · LinkedIn (built 2026-12-25; live test pending)
+## 12. LI1 · LinkedIn (built 2026-12-25; live test passed 2026-12-25)
 Owner decision 2026-12-25: LinkedIn goes through the browser extension, not LinkedIn's API. It needs extension **1.0.25**
 (`PLATFORM_MIN_VERSION`); an older one keeps working for Facebook and Instagram and is told to update when someone
 connects LinkedIn. Everything of §1–§5 and §11 applies (waiting, reminders, missed posts, daily cap, dedupe, "It's there" /
 "Post again", approved replies). LinkedIn has **no** trend and no insights reads.
+
+Found in the live test (2026-12-25), LinkedIn's newer pages: the home page lists managed Pages in a "Manage" box by
+their public address (`/company/<slug>/`, which sends an admin on to the numeric admin view); a post's own page has no
+card marks and labels Like "Reaction button state: …"; and it offers **no way to comment as the Page**. So a Page's
+approved reply is typed from the Page's **admin list of posts** (which still has the "switching identity" menu and says
+"Reply as <Page>…"); who replies is read only in the post that holds the comment, and the Page's own logo counts as the
+Page even when LinkedIn labels that picture with the commenter's name. A profile still replies on the post's own page.
 
 ### The rule, told plainly
 LinkedIn's User Agreement and help page ("Prohibited software and extensions",
