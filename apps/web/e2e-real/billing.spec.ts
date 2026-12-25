@@ -83,7 +83,7 @@ test("sign-up → plan page → test checkout (declined, then a test card) → t
   await page.getByRole("radio", { name: /Write it yourself/ }).click();
   // (fix round) the button is off (aria-disabled); a tap still shows why
   await page.getByRole("button", { name: /Start writing/ }).click({ force: true });
-  await expect(page.getByRole("alert").filter({ hasText: /This workspace is read-only/, hasNotText: /^Read-only\./ })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: /This workspace is read-only/ })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/studio\/new/);
   await page.goto("/app/calendar");
   await page.getByRole("button", { name: "Generate next week" }).click({ force: true });
