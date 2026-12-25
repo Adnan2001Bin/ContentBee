@@ -115,7 +115,7 @@ ContentBee can post from the customer's own Chrome or Brave through the ContentB
 **Updates:** unzip the new zip into the same folder (replace everything), then click **Reload** on ContentBee in the extensions page. The extension says when an update is needed (the server checks its version when it connects).
 
 ## LinkedIn (for LI1, owner 2026-12-24)
-1. ✅ 2026-12-25: **LinkedIn Company Page** "SpreadBloom" created (page id 144296858; website empty until the domain). Still to do: a test Page for live tests.
+1. ✅ 2026-12-25: **LinkedIn Company Page** "SpreadBloom" created (page id 144296858; website empty until the domain). Test Page "SpreadBloom Test" (page id 144297881, slug spreadbloom-test) created 2026-12-25 for live tests; only it gets test posts.
 2. ✅ 2026-12-25: developer app "SpreadBloom" (app id 264683288, Client ID 867nm2qqsme0ks), linked to the Page and verified. No products added on purpose: LinkedIn grants Community Management API only to an app with no other products (personal sign-in or sharing would go in a second app).
 3. After spreadbloom.com and its privacy policy are live: add the website to the Page and the privacy policy URL to the app, then request the **Community Management API** product (LinkedIn reviews it; start early). The self-serve sharing product covers posting to your own profile.
 4. Put the Client ID and secret into `.env` as `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` (never in chat). The redirect URL is given in LI1.
