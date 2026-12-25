@@ -1,5 +1,5 @@
 /* The accounts the logged-in person can post as on LinkedIn: the Company Pages they manage and their own profile.
-   Three kinds of pages, one after the other: the home page (its side list and the "Me" menu link to the admin view of
+   Three kinds of pages, one after the other: the home page (its side list, its "Manage" box and the "Me" menu link to
    each Page), the person's own profile (its address and name), and each Page's admin view (its number, exact name and
    picture; LinkedIn sends anyone who doesn't manage it away). Nothing else on those pages is read. */
 import { avatarOk } from "../../lib/hosts";
@@ -7,9 +7,9 @@ import { click, deepAll, visible, waitFor, type DriverCtx, type StepResult } fro
 import { madeId, squash } from "../comments-common";
 import { controls, linkedinPage, pictureName, same, showsName, titleName } from "./page";
 import type { LinkedInSelectors } from "./selectors";
-import { adminUrl, ME, profileId } from "./urls";
+import { ME, pageUrl, profileId } from "./urls";
 
-export const DRIVER_VERSION = "linkedin.accounts@1";
+export const DRIVER_VERSION = "linkedin.accounts@2";
 
 type Page = { id: string; name: string };
 type Found = { platform: "linkedin"; id: string; name: string; handle: string; type: "page" | "profile"; avatarUrl?: string };
@@ -20,13 +20,27 @@ const MAX_PAGES = 5;
 /** Titles that say nothing about whose page it is. */
 const NO_NAME = /^(?:linkedin|profile|feed|home|page|loading\W*)?$/i;
 
-/** The admin views the page links to, with the name next to the link when it has one. */
+/** In the home page's "Manage" box: its first line is the box's heading (a few levels up from the link). */
+function inManageBox(sel: LinkedInSelectors, a: Element): boolean {
+  let e: Element | null = a.parentElement;
+  for (let i = 0; e && i < 8; i++, e = e.parentElement) {
+    // the first words in it (its first leaf with text), so it works without layout too
+    const leaf = [...e.querySelectorAll<HTMLElement>("*")].find((c) => !c.childElementCount && squash(c.textContent));
+    const first = squash(leaf?.textContent);
+    if (sel.manageHeading.test(first)) return true;
+  }
+  return false;
+}
+
+/** The Pages the page links to (their admin view, or their own address in the "Manage" box), with the name next to
+ *  the link when it has one. */
 function managed(sel: LinkedInSelectors): Page[] {
   const out = new Map<string, string>();
   for (const a of deepAll<HTMLAnchorElement>('a[href*="/company/"]')) {
     // never from a post or an ad in the feed
     if (a.closest('[data-urn], [data-id], [role="article"], article')) continue;
-    const id = sel.adminHref.exec(a.getAttribute("href") ?? "")?.[1];
+    const href = a.getAttribute("href") ?? "";
+    const id = sel.adminHref.exec(href)?.[1] ?? (inManageBox(sel, a) ? sel.pageHref.exec(href)?.[1] : undefined);
     if (!id) continue;
     const words = [squash(a.textContent), ...[...a.querySelectorAll<HTMLElement>("*")].filter((e) => !e.childElementCount).map((e) => squash(e.textContent)), pictureName(sel, a.querySelector("img[alt]")?.getAttribute("alt"))];
     const name = words.map((w) => w.replace(sel.pagePrefix, "")).find((w) => w && w.length <= 100 && !sel.notAName.test(w)) ?? "";
@@ -64,8 +78,8 @@ const pictureOf = (sel: LinkedInSelectors, name: string): { avatarUrl?: string }
 
 /** The next Page's admin view, or the whole answer after the last one. */
 function next(data: Data): StepResult {
-  if (data.i < Math.min(data.pages.length, MAX_PAGES)) return { next: { url: adminUrl(data.pages[data.i].id), action: "accountsPage", data } };
-  const rest = data.pages.slice(MAX_PAGES).filter((p) => p.name).map((p): Found => ({ platform: "linkedin", id: p.id, name: p.name, handle: "", type: "page" }));
+  if (data.i < Math.min(data.pages.length, MAX_PAGES)) return { next: { url: pageUrl(data.pages[data.i].id), action: "accountsPage", data } };
+  const rest = data.pages.slice(MAX_PAGES).filter((p) => p.name && /^\d+$/.test(p.id)).map((p): Found => ({ platform: "linkedin", id: p.id, name: p.name, handle: "", type: "page" }));
   // Pages first: a business posts as its Page more often than as a person
   const found = [...data.found.filter((f) => f.type === "page"), ...rest, ...data.found.filter((f) => f.type === "profile")];
   return { done: { accounts: found, loggedIn: { linkedin: true } } };
@@ -118,7 +132,7 @@ export async function accountsPage(_body: unknown, ctx: DriverCtx, data: Data): 
     // the Page's number, also when LinkedIn shows its public name in the address
     const number = /^\d+$/.test(page.id) ? page.id : (deepAll<HTMLAnchorElement>('a[href*="/company/"]').map((a) => sel.adminHref.exec(a.getAttribute("href") ?? "")?.[1] ?? "").find((id) => /^\d+$/.test(id)) ?? page.id);
     const pub = /\/company\/([^/?#]+)/.exec(document.querySelector<HTMLAnchorElement>(sel.memberView)?.getAttribute("href") ?? "")?.[1] ?? "";
-    const handle = /^\d*$/.test(pub) ? (/^\d+$/.test(page.id) ? "" : page.id) : pub;
+    const handle = /^\d*$/.test(pub) ? (/^\d+$/.test(page.id) ? (/^\d+$/.test(want.id) ? "" : want.id) : page.id) : pub;
     if (!found.some((f) => f.id === number)) found.push({ platform: "linkedin", id: number, name: page.name.slice(0, 200), handle: handle.slice(0, 100), type: "page", ...pictureOf(sel, page.name) });
   }
   ctx.progress(page ? `page_read_${data.i + 1}` : `page_not_managed_${data.i + 1}`);

@@ -26,6 +26,10 @@ export type LinkedInSelectors = {
   /* ---- who is logged in, and the Pages they manage ---- */
   meMenu: Matcher;
   adminHref: RegExp;
+  /** A Page's own address (its public name or number), as the home page's "Manage" box links to it. */
+  pageHref: RegExp;
+  /** The heading of the home page's box that lists the Pages the person manages. */
+  manageHeading: RegExp;
   /** The public address of a Page ("View as member"). */
   memberView: string;
   /** Words around a Page's name in a link to its admin view. */
@@ -118,6 +122,8 @@ export const LINKEDIN: Record<string, LinkedInSelectors> = {
 
     meMenu: { selector: BUTTON, text: /^me$/i, aria: /^(?:me|view profile menu|account menu)$/i },
     adminHref: /\/company\/([\w-]+)\/admin(?:[/?#]|$)/,
+    pageHref: /\/company\/([\w-]+)\/?(?:[?#]|$)/,
+    manageHeading: /^(?:manage|pages you manage|my pages)\s*$/i,
     memberView: 'a[href*="/company/"][href*="viewAsMember"]',
     pagePrefix: /^(?:company|page|showcase page|organization)\s*:\s*/i,
     notAName: /^(?:manage|admin|dashboard|view (?:page|as)|page (?:posts|notifications|activity|analytics|admin)|notifications?|activity|analytics|create|try|see all|edit|inbox|visitors|followers|posts?|ads?|\d+)\b/i,

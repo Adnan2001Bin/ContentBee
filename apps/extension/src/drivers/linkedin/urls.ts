@@ -16,6 +16,8 @@ export const profileId = (id: string) => `${PROFILE}${id}`;
 const slugOf = (a: LinkedInAccount) => encodeURIComponent(a.handle || a.id.slice(PROFILE.length));
 
 export const adminUrl = (page: string) => `${HOME}/company/${encodeURIComponent(page)}/admin/dashboard/`;
+/** A Page's own address: for someone who manages it, LinkedIn sends it on to the Page's admin view (by number). */
+export const pageUrl = (page: string) => (/^\d+$/.test(page) ? adminUrl(page) : `${HOME}/company/${encodeURIComponent(page)}/`);
 const publishedUrl = (page: string) => `${HOME}/company/${encodeURIComponent(page)}/admin/page-posts/published/`;
 
 /** Where a new post is written. The parameter asks LinkedIn to open the post window by itself (not documented; the

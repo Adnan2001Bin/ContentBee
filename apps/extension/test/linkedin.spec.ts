@@ -25,11 +25,11 @@ type Posted = { text: string; actor: string; audience: string; media: { name?: s
 const compose = { actor: "", actorPicture: undefined as string | undefined, audience: "Anyone", shadow: false, autoOpen: true, onlyCreate: false, picker: "page" as "page" | "hook", after: "link" as "link" | "words" | "silent" | "refused", draft: "" as "" | "text" | "photo", swallow: false, badFile: false, adminList: true };
 const postPage = { as: "Jane Doe", identities: ["Jane Doe", "Bee Bakery", "Hive Coffee"], switcher: true, actorParam: false, profilePost: false, namelessPicture: false, noSpace: false, stuck: false, replyDraft: false, swallow: false, numbers: "" };
 const NUMBERS = '<button type="button" aria-label="1,234 reactions"><span>1,234</span></button> <button type="button" aria-label="37 comments on Bee Bakery’s post">37 comments</button> <button type="button" aria-label="5 reposts of Bee Bakery’s post">5 reposts</button>';
-const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false };
+const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false };
 const reset = () => {
   scenario.compose = { ...compose };
   scenario.post = { ...postPage, numbers: NUMBERS };
-  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false });
+  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false });
 };
 
 const posts: Posted[] = [];
@@ -70,7 +70,17 @@ async function answer(route: Route) {
   const admin = /^\/company\/(\w+)\/admin(?:\/|$)/.exec(p);
   if (scenario.login) file = "login.html";
   else if (scenario.check) file = "check.html";
-  else if (p === "/feed/") file = "feed.html";
+  else if (p === "/feed/") file = scenario.newHome ? "feed-new.html" : "feed.html";
+  else if (p === "/company/hive-coffee/" || p === "/company/not-mine/") {
+    // a Page's own address: LinkedIn sends someone who manages it on to its admin view (here the page takes that
+    // address itself, so nothing leaves the fake), anyone else sees the public page
+    hits.push(p);
+    const mine = p === "/company/hive-coffee/";
+    const page = await readFile(join(FIX, mine ? "admin.html" : "public.html"), "utf8");
+    const moved = mine ? '<script>history.replaceState(null, "", "/company/700100201/admin/dashboard/")</script>' : "";
+    const cfg = JSON.stringify({ ...scenario.compose, actor: mine ? "Hive Coffee" : "Jane Doe" }).replaceAll("<", "\\u003c");
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: page.replace("<head>", `<head>${moved}`).replaceAll("{{LANG}}", scenario.lang).replaceAll("{{CFG}}", cfg).replaceAll("{{POSTS}}", "[]").replaceAll("{{STOP}}", "").replace("{{COMPOSER}}", () => composerJs) });
+  }
   else if (/^\/in\/(me|jane-doe)\/$/.test(p)) file = "profile.html";
   else if (admin) file = admin[1] === "700100200" || admin[1] === "700100201" ? "admin.html" : "public.html";
   else if (/^\/in\/jane-doe\/recent-activity\/all\/$/.test(p) || /^\/company\/700100200\/posts\/$/.test(p)) file = "posts.html";
@@ -167,6 +177,18 @@ test("finds the Company Pages the person manages and their own profile, each fro
     loggedIn: { linkedin: true },
   });
   expect(server.progressOf(j.jobId)).toEqual(expect.arrayContaining(["pages_listed:3", "profile_read", "page_read_1", "page_not_managed_3"]));
+});
+
+test("the newer home page: Pages from its \"Manage\" box by their public address, never from an ad", async () => {
+  scenario.newHome = true;
+  const from = hits.length;
+  const data = result(await server.run(scan()));
+  expect(hits.slice(from)).toEqual(["/feed/", "/in/me/", "/company/hive-coffee/", "/company/not-mine/"]);
+  expect(outside.filter((u) => !u.startsWith("https://media.licdn.com/"))).toEqual([]);
+  expect(data.accounts).toEqual([
+    { platform: "linkedin", id: "700100201", name: "Hive Coffee", handle: "hive-coffee", type: "page", avatarUrl: "https://media.licdn.com/dms/image/v2/LOGO700100201/company-logo_100_100/0/1.png" },
+    expect.objectContaining({ id: "in:jane-doe", type: "profile" }),
+  ]);
 });
 
 test("logged out: no accounts and logged out, nothing opened after the first page; a security check stops at once", async () => {
