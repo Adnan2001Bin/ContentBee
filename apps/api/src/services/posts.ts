@@ -22,7 +22,7 @@ import type { PostImage } from "@contentbee/shared/rules/images";
 import { candidateVideo, usedVideo, type VideoOutput, type VideoUse } from "@contentbee/shared/rules/video";
 import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import { imageEngineOn } from "@contentbee/config";
-import { needText, postMediaNeed, textPostNote, textPostPlan, textPostText } from "@contentbee/shared/rules/own-photo";
+import { needText, postMediaNeed, textPostNote, textPostNeedsEdit, textPostPlan, textPostText } from "@contentbee/shared/rules/own-photo";
 import { aiOn, textEditResult } from "./ai";
 import type { ContentItem, Giveaway, PostStatus, PostVersion, Product, QualityCheck, WallTime, Workspace } from "@contentbee/shared/types";
 import { POST_STATUSES } from "@contentbee/shared/types";
@@ -718,7 +718,8 @@ export async function approveWithoutMedia(deps: ServiceDeps, ctx: WorkspaceCtx, 
         captions[lang] = text;
         continue;
       }
-      const ai = await textEditResult(deps, ctx, { kind: "text_post", text, lang, productId: r.productId, platforms: [v.platform as PlatformId], hashtags: v.hashtags });
+      // (LI1 live test) a caption that points at no picture goes out as approved: no AI call, no new words
+      const ai = textPostNeedsEdit(text) ? await textEditResult(deps, ctx, { kind: "text_post", text, lang, productId: r.productId, platforms: [v.platform as PlatformId], hashtags: v.hashtags }) : { text: null };
       // (I1 fix round 1) the AI's caption only when it reads as if it was always a text post (no picture words it
       // brought in, nothing pointing at a picture); else code's version of the original
       const made = textPostText(text, ai.text);
@@ -737,7 +738,7 @@ export async function approveWithoutMedia(deps: ServiceDeps, ctx: WorkspaceCtx, 
     await postsRepo.setMedia(s, id, []);
     await postsRepo.update(s, id, { format: "text", status, changesRequested: false });
     await postsRepo.addApproval(s, { postId: id, memberId: ctx.member.id, action: "approve", via, at: h.now });
-    await audit(s, ctx, "post.text_only", `Approved “${r.title}” without a photo: ${note}`, { type: "post", id }, via, { kept: plan.keep, skipped: plan.skip, caption: byAi ? "ai" : "code" });
+    await audit(s, ctx, "post.text_only", `Approved “${r.title}” without a photo: ${note}`, { type: "post", id }, via, { kept: plan.keep, skipped: plan.skip, caption: byAi ? "ai" : versions.some((v, i) => JSON.stringify(v.captions) !== JSON.stringify(kept[i]?.captions ?? {})) ? "code" : "kept" });
     await audit(s, ctx, "post.approved", `Approved “${r.title}”`, { type: "post", id }, via);
     return one(h, await found(s, id));
   });

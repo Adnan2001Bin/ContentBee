@@ -304,6 +304,18 @@ describe.skipIf(!run)("I1: the owner's own photos through the API (image engine 
     expect(audit.via).toBe("web");
   });
 
+  it("(LI1 live test) approve without media: a caption that points at no picture goes out exactly as approved", async () => {
+    const t = await team();
+    const words = "Our linen dress is back, light and breezy. Message us to order.";
+    const p = await post(t.as("editor"), { platforms: ["facebook"], versions: versions(words, ["facebook"]) });
+    await t.as("editor").post(`/v1/posts/${p.id}/submit`, draft({ platforms: ["facebook"], versions: versions(words, ["facebook"]) }));
+    const ok = await t.as("approver").post(`/v1/posts/${p.id}/approve-without-media`, { via: "web" });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ContentItemSchema.parse(ok.json())).toMatchObject({ format: "text", captions: { en: words } });
+    const audit = (await withWorkspace(h.db.db, t.ws.id, (s) => auditRepo.list(s))).find((x) => x.action === "post.text_only" && x.targetId === p.id)!;
+    expect(audit.detail).toMatchObject({ caption: "kept" });
+  });
+
   it("approve without media: refused when no platform of the post takes text; refused for a post that has its photo", async () => {
     const t = await team();
     const ig = await post(t.as("editor"), { platforms: ["instagram"], versions: versions("A new colour.", ["instagram"]) });

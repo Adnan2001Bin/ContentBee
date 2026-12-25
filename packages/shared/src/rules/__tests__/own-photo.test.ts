@@ -7,7 +7,7 @@ import { validateAgainstManifest } from "../../platforms/validate";
 import type { PlatformManifest } from "../../platforms/types";
 import { MB } from "../media";
 import {
-  askText, carouselMin, mediaNeedOf, mediaWordIn, needAction, needText, ownPhotoChecks, photoWarnings, pickPhotos, pictureWordsIn, postMediaNeed, shapeInRange, shapeRange, textPostFits, textPostText, textPostCaption, textPostNote, textPostPlan,
+  askText, carouselMin, mediaNeedOf, mediaWordIn, needAction, needText, ownPhotoChecks, photoWarnings, pickPhotos, pictureWordsIn, postMediaNeed, shapeInRange, shapeRange, textPostFits, textPostNeedsEdit, textPostText, textPostCaption, textPostNote, textPostPlan,
 } from "../own-photo";
 import { qualityChecks } from "../quality";
 import { submitProblem } from "../posts";
@@ -130,6 +130,12 @@ describe("approving without media: a text post where the platforms take one", ()
     // no AI (off, failed): code's version, which only removes sentences
     expect(textPostText(original, null)).toEqual({ text: "Our linen dress is back. Message us to order.", by: "code" });
     expect(pictureWordsIn(textPostCaption(original))).toEqual([]);
+    // (LI1 live test) a caption that points at no picture goes out exactly as approved, whatever the AI wrote
+    const plain = "Not sure when to post? PostPilot now suggests the best time for each channel.\n\nSign up to get started.";
+    expect(textPostNeedsEdit(plain)).toBe(false);
+    expect(textPostNeedsEdit(original)).toBe(true);
+    expect(textPostText(plain, "Struggling to decide when your next post should go live?")).toEqual({ text: plain, by: "kept" });
+    expect(textPostText(plain, null)).toEqual({ text: plain, by: "kept" });
   });
 });
 

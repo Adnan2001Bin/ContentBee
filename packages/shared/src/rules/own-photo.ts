@@ -241,9 +241,17 @@ export function textPostFits(original: string, candidate: string): boolean {
   return pictureWordsIn(candidate).every((w) => had.some((h) => same(w, h)));
 }
 
-/** (I1 fix round 1) The caption of a post approved without media: the AI's version when it fits a text post, else
- *  code's (`textPostCaption`, which only removes sentences, so it never brings a picture word in). */
-export function textPostText(original: string, ai: string | null): { text: string; by: "ai" | "code" } {
+/** (LI1 live test) Whether a caption must be re-made before it goes out as a text post: only when it points at a
+ *  picture or a video. Any other caption is already a text post's, and goes out exactly as it was approved. */
+export function textPostNeedsEdit(original: string): boolean {
+  return mediaWordIn(original) != null;
+}
+
+/** (I1 fix round 1) The caption of a post approved without media: unchanged when nothing in it points at a picture
+ *  (LI1 live test: the person approved those words); else the AI's version when it fits a text post, else code's
+ *  (`textPostCaption`, which only removes sentences, so it never brings a picture word in). */
+export function textPostText(original: string, ai: string | null): { text: string; by: "ai" | "code" | "kept" } {
+  if (!textPostNeedsEdit(original)) return { text: original, by: "kept" };
   if (ai != null && ai.trim() && textPostFits(original, ai)) return { text: ai, by: "ai" };
   return { text: textPostCaption(original), by: "code" };
 }
