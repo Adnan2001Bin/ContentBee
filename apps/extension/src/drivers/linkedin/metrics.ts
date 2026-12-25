@@ -10,7 +10,7 @@ import { checkGone, linkedinPage, postCards, urnIn, type Account, type Card } fr
 import type { LinkedInSelectors } from "./selectors";
 import { isProfile, postListUrls } from "./urls";
 
-export const DRIVER_VERSION = "linkedin.metrics@1";
+export const DRIVER_VERSION = "linkedin.metrics@2";
 
 type Body = { account: Account; url: string };
 type Numbers = { likes?: number; comments?: number; shares?: number; views?: number };
@@ -21,13 +21,14 @@ export function mainCard(sel: LinkedInSelectors, urn: string): Card | null {
   const cards = postCards(sel);
   return cards.find((c) => c.urn === urn) ?? cards[0] ?? null;
 }
-/** The post is on the page: its card, or the page's main part with the post's own Like and Comment buttons. */
+/** The post is on the page: its card, or the page's main part with the post's own Like and Comment buttons (the newer
+ *  page, 2026-12, has no card marks and labels its Like button "Reaction button state: …"). */
 export function postRoot(sel: LinkedInSelectors, url: string): HTMLElement | null {
   const card = mainCard(sel, urnIn(sel, url));
   if (card) return card.el;
   const main = document.querySelector<HTMLElement>('main, [role="main"]');
   const buttons = main ? [...main.querySelectorAll<HTMLElement>('button, [role="button"]')].filter((b) => visible(b)).map((b) => squash(b.getAttribute("aria-label") || b.textContent)) : [];
-  return main && buttons.some((t) => /^(?:react )?like\b/i.test(t)) && buttons.some((t) => /^comment\b/i.test(t)) ? main : null;
+  return main && buttons.some((t) => /^(?:(?:react )?like\b|reaction button\b)/i.test(t)) && buttons.some((t) => /^comment\b/i.test(t)) ? main : null;
 }
 
 /** A count the post says by itself, in a label or a short text of its own ("12 reactions"), outside its comments. */

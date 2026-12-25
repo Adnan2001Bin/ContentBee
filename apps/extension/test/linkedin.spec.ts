@@ -25,11 +25,11 @@ type Posted = { text: string; actor: string; audience: string; media: { name?: s
 const compose = { actor: "", actorPicture: undefined as string | undefined, audience: "Anyone", shadow: false, autoOpen: true, onlyCreate: false, picker: "page" as "page" | "hook", after: "link" as "link" | "words" | "silent" | "refused", draft: "" as "" | "text" | "photo", swallow: false, badFile: false, adminList: true };
 const postPage = { as: "Jane Doe", identities: ["Jane Doe", "Bee Bakery", "Hive Coffee"], switcher: true, actorParam: false, profilePost: false, namelessPicture: false, noSpace: false, stuck: false, replyDraft: false, swallow: false, numbers: "" };
 const NUMBERS = '<button type="button" aria-label="1,234 reactions"><span>1,234</span></button> <button type="button" aria-label="37 comments on Bee Bakery’s post">37 comments</button> <button type="button" aria-label="5 reposts of Bee Bakery’s post">5 reposts</button>';
-const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false };
+const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false };
 const reset = () => {
   scenario.compose = { ...compose };
   scenario.post = { ...postPage, numbers: NUMBERS };
-  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false });
+  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false });
 };
 
 const posts: Posted[] = [];
@@ -84,7 +84,7 @@ async function answer(route: Route) {
   else if (/^\/in\/(me|jane-doe)\/$/.test(p)) file = "profile.html";
   else if (admin) file = admin[1] === "700100200" || admin[1] === "700100201" ? "admin.html" : "public.html";
   else if (/^\/in\/jane-doe\/recent-activity\/all\/$/.test(p) || /^\/company\/700100200\/posts\/$/.test(p)) file = "posts.html";
-  else if (/^\/feed\/update\/urn:li:(activity|share):\d+\/$/.test(p)) file = scenario.gone ? "gone.html" : "post.html";
+  else if (/^\/feed\/update\/urn:li:(activity|share):\d+\/$/.test(p)) file = scenario.gone ? "gone.html" : scenario.newPost ? "post-new.html" : "post.html";
   else if (/^\/analytics\/post-summary\//.test(p)) file = "analytics.html";
   if (!file) {
     outside.push(url.href);
@@ -361,6 +361,12 @@ test("a Page post's results: reactions, comments and reposts from its page, impr
   // nothing on it yet, and not in the list: no numbers, no error
   scenario.post.numbers = "";
   expect(result(await server.run(read({ account: PAGE, url: `https://www.linkedin.com/feed/update/urn:li:activity:${idAt(Date.now(), 77)}/` })))).toEqual({});
+});
+
+test("(live test) the newer post page without card marks: its numbers from the post's own counts", async () => {
+  scenario.newPost = true;
+  const url = `https://www.linkedin.com/feed/update/urn:li:share:${idAt(Date.now(), 9)}/`;
+  expect(result(await server.run(read({ account: PAGE, url })))).toMatchObject({ likes: 1, comments: 3 });
 });
 
 test("a profile post's results: the others who reacted, impressions from its analytics page; a deleted post says so", async () => {
