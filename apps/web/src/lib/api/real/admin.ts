@@ -5,8 +5,8 @@ import { adminRouteById, routeById } from "@contentbee/shared/contract";
 import { ApiError } from "@contentbee/shared/contract";
 import type { mockApi } from "@/mocks/api";
 import type {
-  AdminAuditPage, AdminAuditQuery, AdminMe, AdminOverview, AdminStaffList, AdminUserDetail, AdminUserRow, AdminWorkspaceDetail, AdminWorkspaceRow, DeleteUserOut, FileOut,
-  PageQuery, Paged, RoleInput, RolePatch, TwoFactorSetup, ViewAs,
+  AdminAi, AdminAuditPage, AdminAuditQuery, AdminJobsPage, AdminMe, AdminOverview, AdminPlans, AdminSettings, AdminStaffList, AdminSubscriptionDetail, AdminSubscriptionsPage, AdminSystem, AdminUserDetail, AdminUserRow,
+  AdminWorkspaceDetail, AdminWorkspaceRow, AiQuery, DeleteUserOut, FileOut, JobsQuery, PageQuery, Paged, RoleInput, RolePatch, SubscriptionsQuery, TwoFactorSetup, ViewAs,
 } from "../admin-types";
 import { createHttpClient } from "./client";
 
@@ -37,6 +37,29 @@ export const admin: (typeof mockApi)["admin"] = {
   restoreWorkspace: (id, reason) => http.call<AdminWorkspaceDetail>("admin.restoreWorkspace", { params: { id }, body: { reason } }),
   startViewAs: (id, reason) => http.call<ViewAs>("admin.startViewAs", { params: { id }, body: { reason } }),
   endViewAs: () => http.call<{ ended: boolean }>("admin.endViewAs", { body: {} }),
+  // (AD2) billing (`id` is the workspace), plans and the free trial, AI usage, system health, settings
+  subscriptions: (p: SubscriptionsQuery = {}) => http.call<AdminSubscriptionsPage>("admin.subscriptions", { query: { ...q(p), status: p.status ?? "all" } }),
+  subscription: (id) => http.call<AdminSubscriptionDetail>("admin.subscription", { params: { id } }),
+  extendTrial: (id, input) => http.call<AdminSubscriptionDetail>("admin.extendTrial", { params: { id }, body: input }),
+  cancelPlan: (id, reason) => http.call<AdminSubscriptionDetail>("admin.cancelPlan", { params: { id }, body: { reason } }),
+  resumePlan: (id, reason) => http.call<AdminSubscriptionDetail>("admin.resumePlan", { params: { id }, body: { reason } }),
+  refundInvoice: (id, input) => http.call<AdminSubscriptionDetail>("admin.refundInvoice", { params: { id }, body: input }),
+  grantPosts: (id, input) => http.call<AdminSubscriptionDetail>("admin.grantPosts", { params: { id }, body: input }),
+  plans: () => http.call<AdminPlans>("admin.plans"),
+  updatePlan: (id, input) => http.call<AdminPlans>("admin.updatePlan", { params: { id }, body: input }),
+  resetPlan: (id, reason) => http.call<AdminPlans>("admin.resetPlan", { params: { id }, body: { reason } }),
+  updateTrial: (input) => http.call<AdminPlans>("admin.updateTrial", { body: input }),
+  resetTrial: (reason) => http.call<AdminPlans>("admin.resetTrial", { body: { reason } }),
+  ai: (p: AiQuery = {}) => http.call<AdminAi>("admin.ai", { query: clean({ from: p.from, to: p.to }) }),
+  system: () => http.call<AdminSystem>("admin.system"),
+  jobs: (p: JobsQuery) => http.call<AdminJobsPage>("admin.jobs", { query: { queue: p.queue, list: p.list ?? "failed", page: p.page ?? 1 } }),
+  retryJob: (input) => http.call<{ done: true }>("admin.retryJob", { body: input }),
+  removeJob: (input) => http.call<{ done: true }>("admin.removeJob", { body: input }),
+  settings: () => http.call<AdminSettings>("admin.settings"),
+  updateSettings: (patch) => http.call<AdminSettings>("admin.updateSettings", { body: patch }),
+  createAnnouncement: (input) => http.call<AdminSettings>("admin.createAnnouncement", { body: input }),
+  updateAnnouncement: (id, input) => http.call<AdminSettings>("admin.updateAnnouncement", { params: { id }, body: input }),
+  deleteAnnouncement: (id, reason) => http.call<AdminSettings>("admin.deleteAnnouncement", { params: { id }, body: { reason } }),
   staff: () => http.call<AdminStaffList>("admin.staff"),
   addStaff: (input) => http.call<AdminStaffList>("admin.addStaff", { body: input }),
   setStaffRole: (userId, input) => http.call<AdminStaffList>("admin.setStaffRole", { params: { id: userId }, body: input }),

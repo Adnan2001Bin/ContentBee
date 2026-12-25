@@ -1,41 +1,40 @@
-/* (AD1) The admin permission catalog, the built-in roles and the role rules. */
+/* (AD1, AD2) The admin permission catalog, the built-in roles and the role rules. */
 import { describe, expect, it } from "vitest";
 import {
-  ADMIN_PAGES, ADMIN_PERMISSIONS, ALL_PERMISSIONS, BUILT_IN_ROLES, COMING_PERMISSIONS, LAST_SUPER_ADMIN_TEXT, PERMISSION_GROUPS, SUPER_ADMIN,
-  grantProblem, isAdminPermission, isComingPermission, leavesNoSuperAdmin, outranksProblem, permissionLabel, roleDeleteProblem, roleEditProblem, rolePermissions,
+  ADMIN_PAGES, ADMIN_PERMISSIONS, ALL_PERMISSIONS, BUILT_IN_ROLES, LAST_SUPER_ADMIN_TEXT, PERMISSION_GROUPS, SUPER_ADMIN,
+  grantProblem, isAdminPermission, leavesNoSuperAdmin, outranksProblem, permissionLabel, roleDeleteProblem, roleEditProblem, rolePermissions,
   type StaffLike,
 } from "../admin-permissions";
 
 describe("permission catalog", () => {
-  it("has the AD1 keys, each with a label, a group and a description", () => {
+  it("has the AD1 and AD2 keys, each with a label, a group and a description", () => {
     expect(ALL_PERMISSIONS).toEqual([
       "overview.view", "users.view", "users.suspend", "workspaces.view", "workspaces.view_as", "workspaces.suspend",
+      "billing.view", "billing.manage", "plans.manage", "ai.view", "system.view", "system.manage", "settings.manage",
       "staff.view", "staff.manage", "roles.manage", "audit.view", "privacy.export", "privacy.delete",
     ]);
     const groups = new Set(PERMISSION_GROUPS.map((g) => g.id));
-    for (const p of [...ADMIN_PERMISSIONS, ...COMING_PERMISSIONS]) {
+    for (const p of ADMIN_PERMISSIONS) {
       expect(p.label.length, p.key).toBeGreaterThan(3);
       expect(p.description.length, p.key).toBeGreaterThan(10);
       expect(groups.has(p.group), p.key).toBe(true);
       expect(p.key).toMatch(/^[a-z_]+\.[a-z_]+$/);
     }
     expect(new Set(ALL_PERMISSIONS).size).toBe(ALL_PERMISSIONS.length);
+    // every group has something to show in the role editor
+    for (const g of PERMISSION_GROUPS) expect(ADMIN_PERMISSIONS.some((p) => p.group === g.id), g.id).toBe(true);
   });
 
-  it("lists the AD2 keys as coming, never grantable", () => {
-    expect(COMING_PERMISSIONS.map((p) => p.key)).toEqual(["billing.view", "billing.refund", "plans.edit", "ai_costs.view", "jobs.retry", "settings.edit"]);
-    for (const p of COMING_PERMISSIONS) {
-      expect(p.coming).toBe("AD2");
-      expect(isComingPermission(p.key)).toBe(true);
-      expect(isAdminPermission(p.key)).toBe(false);
-    }
-    expect(grantProblem([...ALL_PERMISSIONS], ["billing.view"])).toMatch(/comes later/);
-    expect(grantProblem([...ALL_PERMISSIONS], ["made.up"])).toMatch(/no permission called/);
+  it("a key outside the catalog can't be given", () => {
+    expect(grantProblem([...ALL_PERMISSIONS], ["billing.view", "system.manage"])).toBeNull();
+    expect(grantProblem([...ALL_PERMISSIONS], ["billing.refund"])).toMatch(/no permission called/);
     expect(permissionLabel("users.suspend")).toBe("Suspend users");
+    expect(permissionLabel("plans.manage")).toBe("Edit plans and pricing");
   });
 
-  it("every admin page needs a grantable permission", () => {
+  it("every admin page needs a permission from the catalog", () => {
     for (const p of ADMIN_PAGES) expect(isAdminPermission(p.permission), p.id).toBe(true);
+    expect(ADMIN_PAGES.map((p) => p.id)).toEqual(["overview", "users", "workspaces", "billing", "plans", "ai", "system", "settings", "staff", "audit"]);
   });
 });
 
@@ -49,14 +48,17 @@ describe("built-in roles", () => {
   });
 
   it("Support, Billing and Read-only have the documented keys", () => {
-    expect(perms("support")).toEqual(["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "audit.view"]);
-    expect(perms("billing")).toEqual(["overview.view", "users.view", "workspaces.view"]);
+    expect(perms("support")).toEqual(["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "billing.view", "system.view", "audit.view"]);
+    expect(perms("billing")).toEqual(["overview.view", "users.view", "workspaces.view", "billing.view", "billing.manage"]);
     expect(perms("read_only")).toEqual(ALL_PERMISSIONS.filter((k) => k.endsWith(".view")));
+    expect(perms("read_only")).toEqual(expect.arrayContaining(["billing.view", "ai.view", "system.view"]));
     expect(perms("read_only")).not.toContain("workspaces.view_as");
+    // only Super admin edits plans, runs jobs again and changes settings out of the box
+    for (const id of ["support", "billing", "read_only"]) for (const k of ["plans.manage", "system.manage", "settings.manage"] as const) expect(perms(id), `${id} ${k}`).not.toContain(k);
   });
 
-  it("a stored key that isn't grantable grants nothing", () => {
-    expect(rolePermissions({ id: "custom", permissions: ["users.view", "billing.view", "nonsense"] })).toEqual(["users.view"]);
+  it("a stored key that isn't in the catalog grants nothing", () => {
+    expect(rolePermissions({ id: "custom", permissions: ["users.view", "billing.refund", "nonsense"] })).toEqual(["users.view"]);
   });
 });
 

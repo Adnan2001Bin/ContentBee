@@ -136,7 +136,6 @@ html:has(.mk) { scroll-behavior: smooth; scroll-padding-top: 84px; }
 }
 
 /* ---------- pricing plans ---------- */
-.plan-price { font: 700 44px/1 var(--f-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .tick { animation: tick var(--d-base) var(--ease-enter); }
 @keyframes tick { from { opacity: 0; transform: translateY(-8px); } }
 

@@ -6,7 +6,7 @@ import { inject } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
 import { FakeClock, type BrowserRouteConfig, type Config } from "@contentbee/config";
 import { DEFAULT_BROWSER_CONFIG } from "../services/browser";
-import { membersRepo, seedPlans, withSystem, withWorkspace, type Db } from "@contentbee/db";
+import { membersRepo, seedPlans, settingsReader, withSystem, withWorkspace, type Db, type SettingsReader } from "@contentbee/db";
 import { createTestDatabase, makeMember, makeWorkspace, type TestDb } from "@contentbee/db/testing";
 import { createMediaLinks, MemoryObjectStore, type ObjectStore, type Scanner } from "@contentbee/media";
 import { buildApp, type App, type CoreDeps } from "../app";
@@ -15,6 +15,7 @@ import { makeTestEngine, type TestEngine } from "@contentbee/engine/testing";
 import { Bot, FakeTelegram } from "@contentbee/telegram";
 import { MemoryTelegramQueue } from "../telegram/queue";
 import { FakeBillingProvider } from "@contentbee/billing";
+import { followSwitch } from "@contentbee/shared/rules/system-settings";
 
 export const ORIGIN = "http://app.test";
 export const SECRET = "test-only-session-signing-secret-0123456789";
@@ -22,7 +23,8 @@ export const PASSWORD = "correct horse battery";
 
 /** `engine`: the publishing engine with an in-memory queue and event bus; its clock is the app's clock, and
  *  `engine.runAll()` plays the worker. */
-export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; tgQueue: MemoryTelegramQueue | null; billing: FakeBillingProvider | null; close: () => Promise<void> };
+/** `settings` (AD2): the staff settings, read from the database each time; the browser route follows their switch. */
+export type Harness<S extends ObjectStore = ObjectStore> = { app: App; db: TestDb; settings: SettingsReader; email: MemoryEmailSender; clock: FakeClock; store: S; engine: TestEngine; tg: FakeTelegram; bot: Bot | null; ai: TestAi | null; tgQueue: MemoryTelegramQueue | null; billing: FakeBillingProvider | null; close: () => Promise<void> };
 
 /** (B11a) The fake payment provider's webhook secret in tests. */
 export const BILLING_SECRET = "test-fake-billing-webhook-secret-0123";
@@ -38,11 +40,12 @@ export const TG_BOT = "ContentBeeTestBot";
  *  written before I1 keep its rules; I1's tests pass false (like IMAGE_ENGINE_ENABLED's default in production): no
  *  image engine in the AI runtime, its routes gone, photos as uploaded, the engine's links byte for byte. */
 export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
-  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream" | "google">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; billing?: boolean | { requireCard?: boolean; devTools?: boolean }; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
+  opts: { extra?: CoreDeps["extra"]; redis?: CoreDeps["redis"]; store?: S; scanner?: Scanner; config?: Partial<Pick<Config, "meta" | "publicMediaStream" | "google">>; telegram?: boolean | { queue: "memory" }; videoMaker?: boolean; imageEngine?: boolean; billing?: boolean | { requireCard?: boolean; devTools?: boolean }; browser?: Partial<BrowserRouteConfig> & { pollMs?: number; dispatchMs?: number; pickupMs?: number; pairLimitMax?: number }; system?: Pick<NonNullable<CoreDeps["system"]>, "bounds" | "flags" | "queues">; ai?: boolean | { caps?: Caps; fake?: FakeLlm; fetchPage?: PageFetcher; provider?: LlmProvider; images?: ImageEngine | null; videos?: VideoEngine | null } } = {},
 ): Promise<Harness<S>> {
   const store = (opts.store ?? new MemoryObjectStore()) as S;
   const db = await createTestDatabase(inject("dbTemplate"));
   await withSystem(db.db, (s) => seedPlans(s));
+  const settings = settingsReader(db.db, { ttlMs: 0 });
   const email = new MemoryEmailSender();
   const imageEngine = opts.imageEngine ?? true;
   const engine = makeTestEngine(db.db, { now: "2026-04-06T15:00:00Z" });
@@ -56,7 +59,7 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
   // (X1) the browser route (its socket gateway runs in the app; the test's fake extension connects to a listening app)
   if (opts.browser) {
     const { pollMs, dispatchMs: _d, pickupMs, pairLimitMax: _p, ...cfg } = opts.browser;
-    engine.e.browser = { config: { ...DEFAULT_BROWSER_CONFIG, ...cfg }, pollMs: pollMs ?? 50, pickupMs: pickupMs ?? 3_000 };
+    engine.e.browser = { config: followSwitch({ ...DEFAULT_BROWSER_CONFIG, ...cfg }, "browser_posting", settings.current), pollMs: pollMs ?? 50, pickupMs: pickupMs ?? 3_000 };
   }
   // AI (A1): off unless asked for; on, it is FakeLlm with an in-memory `ai` queue (`runQueued(h.ai, h.ai.memQueue.drain())`
   // plays the worker). Never a paid API in tests.
@@ -74,11 +77,12 @@ export async function makeHarness<S extends ObjectStore = MemoryObjectStore>(
     config: { env: "test", logLevel: "silent", appOrigin: ORIGIN, authSecret: SECRET, ...(opts.config ?? {}) },
     clock,
     checks: {},
-    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, videoMaker: !!opts.videoMaker, imageEngine, ...(billing ? { billing: { provider: billing, requireCard: bOpts?.requireCard ?? true, devTools: !!bOpts?.devTools } } : {}), ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
+    core: { db: db.db, email, store, engine: engine.e, ...(opts.scanner ? { scanner: opts.scanner } : {}), ...(opts.extra ? { extra: opts.extra } : {}), ...(opts.redis ? { redis: opts.redis } : {}), ...(bot ? { telegram: { bot, username: TG_BOT, webhookSecret: TG_SECRET, ...(tgQueue ? { queue: tgQueue } : {}) } } : {}), ai, aiCaps: aiOpts?.caps ?? TEST_CAPS, system: { ...opts.system, settings }, videoMaker: !!opts.videoMaker, imageEngine, ...(billing ? { billing: { provider: billing, requireCard: bOpts?.requireCard ?? true, devTools: !!bOpts?.devTools } } : {}), ...(opts.browser ? { browser: { dispatchMs: opts.browser.dispatchMs ?? 100, ...(opts.browser.pairLimitMax ? { pairLimitMax: opts.browser.pairLimitMax } : {}) } } : {}) },
   });
   return {
     app,
     db,
+    settings,
     email,
     clock,
     store,

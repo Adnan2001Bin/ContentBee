@@ -31,6 +31,9 @@
    - (AD1) POST /v1/test/admin/grant {email, role} makes an existing account staff with a role, like the CLI
      (`pnpm --filter @contentbee/db admin:grant`); only in this script. The admin area's two-step codes are real TOTP
      codes the test computes from the key the setup screen shows.
+   - (AD2) The admin's System page reads this script's own queues. POST /v1/test/admin/failed-job leaves a job in the
+     "Hourly work" queue that failed once and works when it runs again; POST /v1/test/admin/reset undoes what staff
+     changed for everyone (settings, announcements, plan edits). Only in this script.
    Env: E2E_API_PORT (4100), E2E_APP_ORIGIN (http://localhost:3200), TEST_DATABASE_URL, E2E_S3_ENDPOINT (http://localhost:9100). */
 import { autoPlanSweep, fakeHandlers, runJob, startJob, suggestReplies, weeklyTick } from "@contentbee/ai";
 import { commentsRepo, DEMO, postsRepo, publishingRepo, schema, trendsRepo, withWorkspace } from "@contentbee/db";
@@ -40,9 +43,12 @@ import { resetChatLimits } from "../telegram/chat";
 import { fakeAi, TEST_CAPS, type FakeFailure } from "@contentbee/ai/testing";
 import { Redis } from "ioredis";
 import { FakeClock } from "@contentbee/config";
-import { BullJobQueue, createAdapters, engine, MemoryEventBus, startWorkers } from "@contentbee/engine";
+import { BullJobQueue, createAdapters, engine, MemoryEventBus, QUEUE, startWorkers } from "@contentbee/engine";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
-import { createDb, demoFiles, grantStaff, migrateUp, runSeed, systemRepo, withSystem } from "@contentbee/db";
+import { createDb, demoFiles, grantStaff, migrateUp, runSeed, settingsReader, syncPlans, systemRepo, withSystem } from "@contentbee/db";
+import { Queue, Worker } from "bullmq";
+import { followSwitch } from "@contentbee/shared/rules/system-settings";
+import { BullQueueAdmin } from "../admin/queues";
 import { createEmptyDatabase } from "@contentbee/db/testing";
 import * as F from "@contentbee/shared/fixtures";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
@@ -64,6 +70,9 @@ async function main() {
   const db = createDb(database.url, { applicationName: "contentbee-e2e" });
   const clock = new FakeClock(wallTimeToInstant(F.DEMO_NOW, F.workspace.region.timezone));
   await runSeed(db.db, "demo", "test");
+  // (AD2) the settings staff change: read here at once, like in production
+  const settings = settingsReader(db.db);
+  await settings.start();
 
   const email = new MemoryEmailSender();
   const store = new S3ObjectStore({
@@ -92,9 +101,23 @@ async function main() {
     tokenKeys: [{ id: "e2e", key: Buffer.alloc(32, 7) }],
     options: { retryDelaysMs: [1_000, 2_000, 3_000], stepDelayMs: 350, busyDelayMs: 1_000 },
     // (X1) the browser route, so the real-API e2e can pair a fake extension and publish through it
-    browser: { config: { ...DEFAULT_BROWSER_CONFIG, defaultRoute: process.env.E2E_PUBLISH_ROUTE === "browser" ? "browser" : "api" }, pollMs: 200 },
+    browser: { config: followSwitch({ ...DEFAULT_BROWSER_CONFIG, defaultRoute: process.env.E2E_PUBLISH_ROUTE === "browser" ? "browser" : "api" }, "browser_posting", settings.current), pollMs: 200 },
   });
   const workers = await startWorkers(publishing, bull, { tickMs: 2_000, reaperMs: 5_000, tokens: false });
+  // (AD2) the admin's System page looks at these queues; the hourly one has no work here but the test's failed job
+  const queues = new BullQueueAdmin(bull);
+  const hourly = new Queue(QUEUE.maintenance, bull);
+  const failedOnce = new Set<string>();
+  const hourlyWorker = new Worker(
+    QUEUE.maintenance,
+    async (job) => {
+      if (failedOnce.has(job.id!)) return;
+      failedOnce.add(job.id!);
+      throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+    },
+    { ...bull, connection: connection.duplicate() },
+  );
+  hourlyWorker.on("error", () => {});
   // AI (A1): FakeLlm, jobs run in the background as soon as they are queued, pages are never fetched (a fixed page).
   const aiCaps = { ...TEST_CAPS };
   // (A7) Images: the fake cut-out (a mask from the photo's border colour) and the scene library, in the test RustFS.
@@ -111,7 +134,7 @@ async function main() {
     clock,
     checks: {},
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
-    core: { db: db.db, email, store, engine: publishing, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps, imageEngine,
+    core: { db: db.db, email, store, engine: publishing, system: { settings, queues }, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps, imageEngine,
       // (B11a) the fake payment provider: a new owner adds a test card before onboarding; the test tools are on
       billing: { provider: billingProvider, requireCard: true, devTools: true },
       // (CI e2e) every test signs a seed account in from the same IP: the 10-per-10-minutes limit would trip mid-suite
@@ -243,6 +266,23 @@ async function main() {
     const b = (req.body ?? {}) as { email?: string; role?: string };
     return grantStaff(db.db, { email: b.email ?? "", role: b.role ?? "super_admin" }, clock.now());
   });
+  // (AD2) A background job that failed, for the System page's Run again and Remove (it works the second time).
+  app.post("/v1/test/admin/failed-job", async () => {
+    const job = await hourly.add("housekeeping", {}, { jobId: `e2e-${Date.now().toString(36)}` });
+    for (let i = 0; i < 100 && (await job.getState()) !== "failed"; i++) await new Promise((r) => setTimeout(r, 50));
+    return { id: job.id, state: await job.getState() };
+  });
+  // (AD2) What staff changed for everyone goes back to the start: settings, announcements, plan edits.
+  app.post("/v1/test/admin/reset", async () => {
+    await withSystem(db.db, async (s) => {
+      await s.tx.delete(schema.adminSettings);
+      await s.tx.delete(schema.announcements);
+      await s.tx.update(schema.plans).set({ editedAt: null });
+    });
+    await db.db.transaction((tx) => syncPlans(tx));
+    await settings.refresh();
+    return { ok: true };
+  });
   // (B11a) The worker's hourly billing sweep (the fake provider's charges, trial reminders, read-only).
   app.post("/v1/test/billing/sweep", async () => billingSweep({ db: db.db, clock, provider: billingProvider, appOrigin, notifier: bot, events: liveEvents, mailer: { send: (m) => email.send({ ...m }) } }));
   app.post("/v1/test/weekly", async () => {
@@ -282,7 +322,11 @@ async function main() {
     if (stopping) return;
     stopping = true;
     await app.close().catch(() => {});
+    settings.stop();
     await workers.close().catch(() => {});
+    await hourlyWorker.close().catch(() => {});
+    await hourly.close().catch(() => {});
+    await queues.close().catch(() => {});
     // this run's queues go with it
     const keys = await connection.keys(`${bull.prefix}:*`).catch(() => [] as string[]);
     if (keys.length) await connection.del(...keys).catch(() => {});

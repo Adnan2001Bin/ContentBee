@@ -7,7 +7,7 @@ import * as core from "@contentbee/billing";
 import { insertIdeas } from "@contentbee/ai";
 import { billingRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
-import { billingDay, CHECKOUT_TEXT, daysLeft, gateText, lowestPlanWith, READ_ONLY_TEXT, trialRunsText, TRIAL, type Gate } from "@contentbee/shared/rules/billing";
+import { billingDay, CHECKOUT_TEXT, daysLeft, gateText, lowestPlanWith, READ_ONLY_TEXT, trialRunsText, type Gate } from "@contentbee/shared/rules/billing";
 import { dayKey } from "@contentbee/shared/rules/format";
 import type { WorkspaceAccess } from "@contentbee/shared/types";
 import * as F from "@contentbee/shared/fixtures";
@@ -59,7 +59,7 @@ export async function view(d: ServiceDeps, ctx: WorkspaceCtx) {
 
 /** Without a provider (tests that don't set one up): the plan, the limits and the usage, nothing to pay. */
 async function unbilledView(d: ServiceDeps, ctx: WorkspaceCtx) {
-  const fake: BillingProvider = { id: "none", label: "", createCheckout: none, updatePaymentMethod: none, changePlan: none, cancel: none, resume: none, endTrial: none, cancelNow: none, chargeOnce: none, verify: () => false, parse: () => { throw new HttpError("not_found", "Billing isn't set up on this server."); } };
+  const fake: BillingProvider = { id: "none", label: "", createCheckout: none, updatePaymentMethod: none, changePlan: none, cancel: none, resume: none, endTrial: none, cancelNow: none, chargeOnce: none, extendTrial: none, refund: none, verify: () => false, parse: () => { throw new HttpError("not_found", "Billing isn't set up on this server."); } };
   return core.view({ db: d.db, clock: d.clock, provider: fake, appOrigin: d.appOrigin }, ctx.workspaceId, ctx.user.id);
 }
 const none = async (): Promise<never> => {
@@ -222,10 +222,10 @@ export async function needGateIn(d: ServiceDeps, workspaceId: string, gate: Gate
   await withWorkspace(d.db, workspaceId, (s) => needGate(s, gate));
 }
 
-/** During the trial: research runs and week plans are limited (2 each). */
+/** During the trial: research runs and week plans are limited (the trial's settings say how many). */
 export async function needTrialRun(d: ServiceDeps, workspaceId: string, task: "research.run" | "plan.week"): Promise<void> {
-  const left = await withWorkspace(d.db, workspaceId, (s) => billingRepo.trialRunsLeft(s, task));
-  if (left === 0) throw new HttpError("plan_limit", trialRunsText(task === "research.run" ? "research" : "week", task === "research.run" ? TRIAL.researchRuns : TRIAL.weekPlans), { billing: "trial" });
+  const { left, limits } = await withWorkspace(d.db, workspaceId, async (s) => ({ left: await billingRepo.trialRunsLeft(s, task), limits: (await billingRepo.state(s)).limits }));
+  if (left === 0) throw new HttpError("plan_limit", trialRunsText(task === "research.run" ? "research" : "week", (task === "research.run" ? limits.researchRuns : limits.weekPlans) ?? 0), { billing: "trial" });
 }
 
 /** What the workspace view says about access (the app's banner, locks and read-only state). */

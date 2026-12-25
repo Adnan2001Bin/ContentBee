@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FakeClock } from "@contentbee/config";
 import { eq, or } from "drizzle-orm";
-import { mediaRepo, withWorkspace } from "@contentbee/db";
+import { mediaRepo, settingsReader, withWorkspace } from "@contentbee/db";
 import { mediaAssets } from "@contentbee/db/schema";
 import { cleanupMedia, makeTestVideo, noScanner, S3ObjectStore, type Scanner } from "@contentbee/media";
 import { MediaAssetSchema, ProductSchema, StartUploadOutSchema, WorkspaceSchema } from "@contentbee/shared/contract";
@@ -45,7 +45,7 @@ describe.skipIf(!run)("media (B5)", () => {
   beforeAll(async () => {
     await store.ensureBucket([ORIGIN]);
     h = await makeHarness({ store, scanner });
-    deps = { db: h.db.db, clock: h.clock, email: h.email, appOrigin: ORIGIN, store, scanner: noScanner };
+    deps = { db: h.db.db, clock: h.clock, email: h.email, appOrigin: ORIGIN, store, scanner: noScanner, settings: settingsReader(h.db.db), switchBounds: {} };
     me = await signUp(h.app);
   });
   afterAll(async () => {

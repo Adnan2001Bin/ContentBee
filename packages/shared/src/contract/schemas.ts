@@ -8,7 +8,9 @@ import { MEDIA_KINDS } from "../rules/media";
 import { MOTIONS, MUSIC_MOODS } from "../rules/video";
 import { BILLING_PERIODS, LINK_KINDS, POST_STATUSES, PRODUCT_KINDS } from "../types";
 import { CAMPAIGN_TYPES } from "../rules/campaign-plan";
+import { ANNOUNCEMENT_LEVELS } from "../rules/announcements";
 import { GATES } from "../rules/billing";
+import { SWITCH_IDS } from "../rules/system-settings";
 import type { PeriodResults } from "../rules/analytics";
 import type { Analytics, AuditEvent, AutomationRules, Campaign, ClientWorkspace, ContentItem, MediaAsset, Member, Notification, OnboardingDraft, Plan, Product, PublishJob, ResearchReport, SocialAccount, TelegramMessage, VideoProject, Workspace } from "../types";
 
@@ -366,12 +368,40 @@ export const PlansOutSchema = z.object({
   billing: z.object({ currency: z.string(), locale: z.string(), taxNote: z.string(), localNote: z.string() }),
 });
 
+/* ---------- product-wide settings and announcements (AD2) ---------- */
+/** What staff settings customers' browsers may know (rules/system-settings.ts `publicSettings`): never the AI cap. */
+export const PublicSettingsSchema = z.object({
+  captionLanguages: z.array(z.string()),
+  markets: z.array(z.string()),
+  switches: z.record(z.enum(SWITCH_IDS), z.boolean()),
+  trial: z.object({
+    days: z.number().int(),
+    posts: z.number().int(),
+    workspaces: z.number().int(),
+    seats: z.number().int(),
+    researchRuns: z.number().int(),
+    weekPlans: z.number().int(),
+    remindDays: z.array(z.number().int()),
+  }),
+});
+/** A banner this workspace sees now (who else sees it, and until when, stays in the admin area). */
+export const AnnouncementSchema = z.object({ id: z.string(), text: z.string(), level: z.enum(ANNOUNCEMENT_LEVELS) });
+
 /* ---------- billing (B11a) ---------- */
 const DateOnlyB = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-04-06");
 const PlanIdSchema = z.enum(["starter", "growth", "agency"]);
 const CycleSchema = z.enum(["month", "year"]);
 const Count = z.object({ used: z.number().int(), of: z.number().int() });
-export const InvoiceSchema = z.object({ id: z.string(), date: DateOnlyB, amount: z.number(), status: z.enum(["paid", "due", "failed"]), kind: z.enum(["subscription", "proration", "topup"]).optional(), description: z.string().optional() });
+export const InvoiceSchema = z.object({
+  id: z.string(),
+  date: DateOnlyB,
+  amount: z.number(),
+  status: z.enum(["paid", "due", "failed"]),
+  kind: z.enum(["subscription", "proration", "topup"]).optional(),
+  description: z.string().optional(),
+  /** (AD2) Paid back so far; left out when nothing was. */
+  refunded: z.number().positive().optional(),
+});
 export const TopupPackSchema = z.object({ id: z.string(), posts: z.number().int(), price: z.number() });
 export const BillingInfoSchema = z.object({
   currency: z.string(),
@@ -392,6 +422,8 @@ export const BillingViewSchema = z.object({
   usage: z.array(z.object({ key: z.string(), used: z.number().int(), of: z.number().int() })),
   invoices: z.array(InvoiceSchema),
   currentPlan: PlanIdSchema,
+  /** (AD2) What this workspace pays per `billing.cycle`: the price it signed up with. The plan's own price can be newer. */
+  price: z.number(),
   trialEndsOn: DateOnlyB.nullable(),
   workspaces: z.number().int(),
   state: AccessStateSchema,

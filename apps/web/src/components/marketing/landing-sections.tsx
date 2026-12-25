@@ -14,12 +14,12 @@ import { QueryState } from "@/components/ui/query-state";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
-import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { durationText, placementName, videoRuleFor } from "@contentbee/shared/rules/own-video";
 import type { PublishMode } from "@contentbee/shared/types";
 import { PreviewBubble } from "./landing-hero";
-import { PeriodToggle, PlanGrid, type Period } from "./plans";
+import { useSystemSettings } from "@/lib/api/use-system-settings";
+import { PeriodToggle, PlanGrid, usePlans, type Period } from "./plans";
 import { automationKey, faqKey } from "./keys";
 import { loadAutomation, loadFaq } from "./public-data";
 import { ArtPlaceholder, captionLangs, fmt, isShowcaseEmpty, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
@@ -31,7 +31,7 @@ const VARIANT_BG = ["#F6E7DC", "#DDEBE3", "#E6E1F5"]; // illustration background
 export function Features() {
   const q = useShowcase();
   const d = q.data && !isShowcaseEmpty(q.data) ? q.data : null;
-  const capN = languages.captionLanguages().length;
+  const capN = useSystemSettings().captionLanguages.length;
   return (
     <section className="mk-sec tint" id="features" aria-labelledby="features-title">
       <div className="mk-wrap">
@@ -360,12 +360,14 @@ function ChatDemo({ d }: { d: Showcase }) {
 /* ---------- pricing teaser ---------- */
 export function PricingTeaser() {
   const [period, setPeriod] = useState<Period>("month");
+  const plans = usePlans().data?.plans;
+  const { days } = useSystemSettings().trial;
   return (
     <section className="mk-sec tight" id="pricing" aria-labelledby="pricing-title">
       <div className="mk-wrap">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
-          <SectionHead id="pricing-title" eyebrow="Pricing" title="Simple monthly prices." tone="14 days free. Cancel anytime." className="mb-0! md:mb-0!" />
-          <PeriodToggle period={period} onChange={setPeriod} />
+          <SectionHead id="pricing-title" eyebrow="Pricing" title="Simple monthly prices." tone={`${days} days free. Cancel anytime.`} className="mb-0! md:mb-0!" />
+          <PeriodToggle period={period} onChange={setPeriod} plans={plans} />
         </div>
         <PlanGrid period={period} />
         <div className="mt-6 flex justify-center">
@@ -383,7 +385,8 @@ export function PricingTeaser() {
 
 /* ---------- FAQ ---------- */
 export function FaqSection() {
-  const q = useQuery({ queryKey: faqKey, queryFn: loadFaq, staleTime: Infinity });
+  const captions = useSystemSettings().captionLanguages;
+  const q = useQuery({ queryKey: faqKey(captions), queryFn: () => loadFaq(captions), staleTime: Infinity, placeholderData: (prev) => prev });
   return (
     <section className="mk-sec tight" id="faq" aria-labelledby="faq-title">
       <div className="mk-wrap grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] xl:gap-16">

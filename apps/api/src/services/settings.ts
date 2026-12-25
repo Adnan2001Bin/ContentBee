@@ -1,8 +1,8 @@
 /* Settings (api.md §2.2, B4): the member's own alerts and quiet hours, the workspace country, the export and the
    request to delete the workspace. Workspace fields themselves save through workspace.update (PATCH /v1/workspace). */
 import { auditRepo, membersRepo, prefsRepo, productsRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
-import { markets } from "@contentbee/shared/markets/registry";
 import { DEFAULT_QUIET, NOTIFY_KEYS, mergeNotify, type NotifyChannel, type NotifyPrefs, type QuietHours } from "@contentbee/shared/rules/notify";
+import { regionOffered } from "@contentbee/shared/rules/system-settings";
 import type { Workspace } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -50,12 +50,14 @@ export function setQuietHours(deps: ServiceDeps, ctx: WorkspaceCtx, q: QuietHour
 }
 
 /** Picks a country: currency, time zone and formats follow it (market packs). Posts keep their instants. */
-export function setCountry(deps: ServiceDeps, ctx: WorkspaceCtx, country: string): Promise<Workspace> {
-  const r = markets.regionFor(country);
-  if (!r) throw new HttpError("invalid", "That country isn't available yet.", { country: "unknown" });
+export async function setCountry(deps: ServiceDeps, ctx: WorkspaceCtx, country: string): Promise<Workspace> {
+  const offered = await deps.settings.get();
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
     if (!w) throw new HttpError("not_found", "That workspace no longer exists.");
+    // (AD2) a market pack staff switched off: only the workspaces already in it can pick its countries
+    const r = regionOffered(offered, country, w.regionMarket);
+    if (!r) throw new HttpError("invalid", "That country isn't available yet.", { country: "unknown" });
     await workspacesRepo.update(s, {
       regionMarket: w.regionMarket ?? r.market,
       regionCountry: r.country,

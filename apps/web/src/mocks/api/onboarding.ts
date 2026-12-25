@@ -8,8 +8,10 @@ import {
   analyseStarterPhotos, finishFromDraft, firstPlanFor, recognisePhotoGroups, resolveStarters, starterById, toneSamplesFor, type PhotoGroup, type SampleProduct,
 } from "@contentbee/shared/rules/onboarding-content";
 import { markets } from "@contentbee/shared/markets/registry";
+import { captionCodes, regionOffered } from "@contentbee/shared/rules/system-settings";
 import * as F from "@contentbee/shared/fixtures";
 import { addAudit, commit, getDb, nowWall } from "../state";
+import { mockSettings } from "../system";
 import type { DraftLogo, OnboardingDraft, ProductImage } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
 
@@ -85,7 +87,11 @@ function firstPlan(d: OnboardingDraft) {
 function finish(d: OnboardingDraft) {
   const db = getDb();
   const ws = db.workspace;
-  const r = finishFromDraft(d, ws, { ages: db.onboarding.ages, regionFor: markets.regionFor });
+  // (AD2) the countries and caption languages on offer now (and what this workspace already has)
+  const offered = mockSettings();
+  const allowed = captionCodes(offered, ws.languages.captions);
+  const r = finishFromDraft(d, ws, { ages: db.onboarding.ages, regionFor: (country) => regionOffered(offered, country, ws.region.market) });
+  r.captions = r.captions.filter((c) => allowed.includes(c));
   Object.assign(ws, r.workspace);
   // like the real API: the business's own site and what the owner kept from reading it (a software business's posts
   // link to it when a plan has no link of its own)

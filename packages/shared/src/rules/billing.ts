@@ -18,21 +18,38 @@ export const GATE_LABELS: Record<Gate, string> = {
   clients: "Client workspaces",
 };
 
-/** The free trial (owner 2026-12-24): 14 days of Growth (or the plan picked) with smaller limits and a hidden AI cap. */
-export const TRIAL = {
-  days: 14,
+/** The free trial's settings: one trial for every plan. */
+export type TrialSettings = {
+  days: number;
   /** The plan whose features are on during any trial. */
-  featuresOf: "growth" as PlanId,
+  featuresOf: PlanId;
+  posts: number;
+  workspaces: number;
+  seats: number;
+  researchRuns: number;
+  weekPlans: number;
+  /** Hidden: never shown as a limit, only enforced by the AI meter. */
+  aiCapUsd: number;
+  /** Reminders before the first charge, in days (the longer one first). */
+  remindDays: readonly number[];
+};
+/** The free trial (owner 2026-12-24): 14 days of Growth (or the plan picked) with smaller limits and a hidden AI cap.
+ *  (AD2) These are the code defaults: staff change them on the admin Plans page (`admin_settings` "trial", read through
+ *  rules/system-settings.ts), so ask for the settings in force instead of this constant wherever there is a database. */
+export const TRIAL: TrialSettings = {
+  days: 14,
+  featuresOf: "growth",
   posts: 15,
   workspaces: 1,
   seats: 2,
   researchRuns: 2,
   weekPlans: 2,
-  /** Hidden: never shown as a limit, only enforced by the AI meter. */
   aiCapUsd: 2,
-  /** Reminders before the first charge, in days. */
-  remindDays: [3, 1] as const,
-} as const;
+  remindDays: [3, 1],
+};
+/** What customers are told about the trial (never the hidden AI cap). */
+export type TrialOffer = Pick<TrialSettings, "days" | "posts" | "workspaces" | "seats" | "researchRuns" | "weekPlans"> & { remindDays: number[] };
+export const trialOffer = (t: TrialSettings = TRIAL): TrialOffer => ({ days: t.days, posts: t.posts, workspaces: t.workspaces, seats: t.seats, researchRuns: t.researchRuns, weekPlans: t.weekPlans, remindDays: [...t.remindDays] });
 
 /** After a failed charge: days to fix the card before the workspace becomes read-only. */
 export const GRACE_DAYS = 7;
@@ -64,10 +81,10 @@ export type AccessState = "unbilled" | "checkout" | "trialing" | "active" | "pas
 export type PlanLimits = { posts: number; workspaces: number; seats: number };
 export type PlanLike = PlanLimits & { id: PlanId; gates: readonly Gate[] };
 
-/** The limits that apply: the plan's own, or the trial's (smaller) during a trial. */
-export function effectiveLimits(plan: PlanLimits, trialing: boolean): PlanLimits & { researchRuns: number | null; weekPlans: number | null } {
+/** The limits that apply: the plan's own, or the trial's (smaller) during a trial. `trial`: the trial settings in force. */
+export function effectiveLimits(plan: PlanLimits, trialing: boolean, trial: TrialSettings = TRIAL): PlanLimits & { researchRuns: number | null; weekPlans: number | null } {
   if (!trialing) return { posts: plan.posts, workspaces: plan.workspaces, seats: plan.seats, researchRuns: null, weekPlans: null };
-  return { posts: TRIAL.posts, workspaces: TRIAL.workspaces, seats: TRIAL.seats, researchRuns: TRIAL.researchRuns, weekPlans: TRIAL.weekPlans };
+  return { posts: trial.posts, workspaces: trial.workspaces, seats: trial.seats, researchRuns: trial.researchRuns, weekPlans: trial.weekPlans };
 }
 
 /** The gates that are on: the plan's, and during a trial every Growth feature too. */
@@ -135,7 +152,26 @@ export function prorate(oldPrice: number, newPrice: number, periodStart: Date, p
 
 export type Cycle = "month" | "year";
 export const priceOf = (p: { month: number; year: number }, cycle: Cycle) => (cycle === "year" ? p.year : p.month);
-/** Is moving from one plan/cycle to another an upgrade (starts now, pro-rata) or a downgrade (starts at the period end)? */
+/** What paying yearly saves on a plan, in words: "2 months free" for whole months, "save 12%" otherwise, null when it
+ *  saves nothing. Read from the prices, so a price edit (AD2) never leaves a wrong claim on the pricing page. */
+export function yearlyLabel(p: { month: number; year: number }): string | null {
+  if (p.month <= 0) return null;
+  const free = 12 - p.year / p.month;
+  const whole = Math.round(free);
+  if (whole >= 1 && Math.abs(free - whole) < 0.05) return `${whole} month${whole === 1 ? "" : "s"} free`;
+  const pct = Math.round((free / 12) * 100);
+  return pct >= 1 ? `save ${pct}%` : null;
+}
+/** The same line for every plan (the Monthly/Yearly switch): theirs when they all offer the same, "save up to 20%" when
+ *  they differ, null when no plan is cheaper yearly. */
+export function yearlyOffer(plans: readonly { month: number; year: number }[]): string | null {
+  const labels = plans.map(yearlyLabel).filter((l): l is string => l !== null);
+  if (!labels.length) return null;
+  if (labels.length === plans.length && new Set(labels).size === 1) return labels[0];
+  const best = Math.max(...plans.map((p) => (p.month > 0 ? 1 - p.year / (p.month * 12) : 0)));
+  return `save up to ${Math.round(best * 100)}%`;
+}
+
 /** A date `months` later on the same day of the month (the month's last day when it is shorter), same time of day (UTC). */
 export function addMonths(d: Date, months: number): Date {
   const y = d.getUTCFullYear();
@@ -154,6 +190,7 @@ export function nextRenewal(periodEnd: Date | null, cycle: Cycle, now: Date): Da
   return end;
 }
 
+/** Is moving from one plan/cycle to another an upgrade (starts now, pro-rata) or a downgrade (starts at the period end)? */
 export function isUpgrade(from: { month: number; year: number }, fromCycle: Cycle, to: { month: number; year: number }, toCycle: Cycle): boolean {
   // a bigger plan starts now; the same plan moves to yearly now (the unused month is credited); anything else waits
   if (to.month !== from.month) return to.month > from.month;
@@ -182,9 +219,9 @@ export function postLimitText(of: number, resetsOn: string, trialing: boolean): 
 }
 
 export function trialRunsText(kind: "research" | "week", of: number): string {
-  return kind === "research"
-    ? `The free trial includes ${of} research runs, and they're used. Start your plan now to run more.`
-    : `The free trial includes ${of} week plans, and they're used. Start your plan now to plan more weeks.`;
+  const [one, many, more] = kind === "research" ? ["research run", "research runs", "run more"] : ["week plan", "week plans", "plan more weeks"];
+  if (of <= 0) return `The free trial doesn't include ${many}. Start your plan now to ${more}.`;
+  return of === 1 ? `The free trial includes 1 ${one}, and it's used. Start your plan now to ${more}.` : `The free trial includes ${of} ${many}, and they're used. Start your plan now to ${more}.`;
 }
 
 export function gateText(gate: Gate, planName: string | null): string {
@@ -192,9 +229,10 @@ export function gateText(gate: Gate, planName: string | null): string {
 }
 
 export const READ_ONLY_TEXT = "This workspace is read-only: you can look and export, but nothing is planned, written or published. Resubscribe to bring everything back.";
-export const CHECKOUT_TEXT = `Add a card to start your free trial. Nothing is charged for ${TRIAL.days} days.`;
+/** (No number of days: staff can change the trial's length, AD2.) */
+export const CHECKOUT_TEXT = "Add a card to start your free trial. Nothing is charged until it ends.";
 
-/** Trial reminders (3 days and 1 day before the first charge). */
+/** Trial reminders (3 days and 1 day before the first charge, by default). */
 export function reminderText(days: number, o: { plan: string; amount: string; on: string }): string {
   const when = days <= 1 ? "tomorrow" : `in ${days} days`;
   return `Your free trial ends ${when}. On ${o.on} we'll charge ${o.amount} for ${o.plan}. Nothing to do if you want to keep it; cancel in Billing in one click if you don't.`;
@@ -207,6 +245,16 @@ export function paymentFailedText(o: { amount: string; until: string }): string 
 export function readOnlyNoticeText(until: string): string {
   return `Your plan has ended, so this workspace is read-only until ${until}. Export what you need or resubscribe to bring everything back.`;
 }
+
+/** (AD2) What the owners are told after ContentBee support changed their billing (the bell, Telegram, email). */
+export const SUPPORT_LABEL = "ContentBee support";
+export const supportText = {
+  trialExtended: (on: string) => `ContentBee support extended your free trial. It now ends on ${on}; nothing is charged before then.`,
+  canceled: (on: string) => `ContentBee support cancelled your plan as asked. You can use everything until ${on}.`,
+  resumed: (plan: string) => `ContentBee support kept your plan: ${plan} continues.`,
+  refunded: (amount: string, of: string | null) => `We refunded ${amount}${of ? ` of ${of}` : ""} to your card. It can take a few days to show on your statement.`,
+  credits: (n: number) => `ContentBee support added ${n} extra post${n === 1 ? "" : "s"} to your workspace. They're used after your plan's posts and carry over.`,
+};
 
 /** Why a second trial is refused (one per card, per account and per Facebook Page). */
 export function trialRefusedText(kind: "card" | "user" | "page"): string {

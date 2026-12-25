@@ -5,38 +5,23 @@
    trial's), signed and idempotent webhooks, and the dev test tools. No real payment, social or Telegram call. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { billingRepo, schema, syncPlans, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { adminBusinessRepo, billingRepo, schema, settingsRepo, syncPlans, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { makeAccount, makeMember, makePost, makeWorkspace } from "@contentbee/db/testing";
 import { ApiErrorBodySchema, BillingViewSchema, FakeSessionSchema, PlansOutSchema, SessionSchema, WorkspaceSchema } from "@contentbee/shared/contract";
 import { plans as planData } from "@contentbee/shared/fixtures";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { TRIAL } from "@contentbee/shared/rules/billing";
+import { cleanPlanEdit, trialEditOf } from "@contentbee/shared/rules/plan-edit";
 import { sweep, type BillingDeps } from "@contentbee/billing";
 import { Meter } from "@contentbee/ai";
 import { eq, sql } from "drizzle-orm";
+import { billingTools, card } from "../testing/billing";
 import { Agent, BILLING_SECRET, makeHarness, ORIGIN, signUp, type Harness } from "../testing/harness";
 
 const run = process.env.TEST_INFRA === "1";
 
 const OK = "4242 4242 4242 4242";
-/** A fresh test card that pays (one trial per card: each test owner gets their own). */
-let cardN = 0;
-let ipN = 1;
-function card(): string {
-  const body = `4${String(Date.now() % 1e8).padStart(8, "0")}${String(++cardN).padStart(6, "0")}`;
-  for (let d = 0; d < 10; d++) {
-    const n = body + d;
-    let sum = 0;
-    for (let i = 0; i < n.length; i++) {
-      let x = Number(n[n.length - 1 - i]);
-      if (i % 2 === 1) x = x * 2 > 9 ? x * 2 - 9 : x * 2;
-      sum += x;
-    }
-    if (sum % 10 === 0) return n;
-  }
-  throw new Error("no card");
-}
 const OK2 = "5555 5555 5555 4444";
 const DECLINE = "4000 0000 0000 0002";
 const FAIL_LATER = "4000 0000 0000 0341";
@@ -55,24 +40,7 @@ describe.skipIf(!run)("billing (fake provider)", () => {
   const sub = (ws: string) => withWorkspace(h.db.db, ws, (s) => billingRepo.subscription(s));
   const wsStatus = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => workspacesRepo.getCurrent(s)))!.status;
 
-  /** Opens the checkout and pays on the fake hosted page. */
-  async function subscribe(a: Agent, o: { plan?: string; card?: string; trial?: boolean; cycle?: "month" | "year" } = {}) {
-    const res = await a.post("/v1/billing/checkout", { plan: o.plan ?? "growth", cycle: o.cycle ?? "month", trial: o.trial ?? true });
-    if (res.statusCode !== 200) return { res, pay: null };
-    const url = new URL(res.json().url);
-    expect(url.pathname).toBe("/checkout/fake");
-    const id = url.searchParams.get("session")!;
-    // (the hosted page is limited per IP: each test payer comes from its own)
-    const pay = await new Agent(h.app).post(`/v1/billing/fake/sessions/${id}/pay`, { card: o.card ?? card(), exp: "12/30", cvc: "123" }, { ip: `10.9.${(ipN >> 8) & 255}.${ipN++ & 255}` });
-    return { res, pay, id };
-  }
-  /** A new owner with the trial started (card paid), onboarding not done yet. */
-  async function trialOwner(o: { plan?: string; card?: string } = {}) {
-    const me = await signUp(h.app);
-    const { pay } = await subscribe(me.agent, o);
-    expect(pay!.statusCode).toBe(200);
-    return me;
-  }
+  const { subscribe, trialOwner } = billingTools(() => h);
   const days = (n: number) => n * 864e5;
   const at = (ms: number) => h.clock.set(new Date(ms));
 
@@ -214,6 +182,33 @@ describe.skipIf(!run)("billing (fake provider)", () => {
       await subscribe(paid.agent, { trial: false });
       await meter.reserve({ workspaceId: paid.ownWorkspace, memberId: paid.memberId }, "post.generate", "fake", "m", 1_500_000);
       await meter.reserve({ workspaceId: paid.ownWorkspace, memberId: paid.memberId }, "post.generate", "fake", "m", 1_000_000);
+    });
+
+    it("(AD2) staff change the trial's settings: its posts, runs and AI cap follow at once, for running trials too", async () => {
+      const me = await trialOwner();
+      await me.agent.post("/v1/onboarding/finish", onboarding());
+      const set = (over: object) => withSystem(h.db.db, (s) => settingsRepo.put(s, "trial", { ...trialEditOf(), ...over }, null, h.clock.now()));
+      try {
+        await set({ posts: 40, researchRuns: 1, weekPlans: 0, aiCapUsd: 1 });
+        const v = await view(me.agent);
+        expect(v.trial).toMatchObject({ posts: { of: 40 }, researchRuns: { of: 1 }, weekPlans: { of: 0 } });
+        expect(v.posts.plan).toBe(40);
+        expect((await me.agent.post("/v1/research/run")).statusCode).toBeLessThan(300);
+        const second = await me.agent.post("/v1/research/run");
+        expect(second.statusCode).toBe(402);
+        expect(err(second.body).message).toMatch(/includes 1 research run, and it's used/);
+        const week = await me.agent.post("/v1/posts/generate-week", { date: "2026-04-13" });
+        expect(week.statusCode).toBe(402);
+        expect(err(week.body).message).toMatch(/doesn't include week plans/);
+        const meter = new Meter({ db: h.db.db, clock: h.clock, caps: { monthlyUsd: 15, dailyUsd: 3, globalMonthlyUsd: 1000 } });
+        const ref = { workspaceId: me.ownWorkspace, memberId: me.memberId };
+        await meter.reserve(ref, "post.generate", "fake", "m", 800_000);
+        expect(((await meter.reserve(ref, "post.generate", "fake", "m", 300_000).catch((e: unknown) => e)) as { kind?: string }).kind).toBe("cap");
+        await set({ aiCapUsd: 3 });
+        await meter.reserve(ref, "post.generate", "fake", "m", 1_500_000);
+      } finally {
+        await withSystem(h.db.db, (s) => settingsRepo.clear(s, "trial"));
+      }
     });
   });
 
@@ -458,6 +453,31 @@ describe.skipIf(!run)("billing (fake provider)", () => {
       at(t0);
     });
 
+    it("(AD2) after a plan's price is edited: a scheduled change taken back keeps the old price, a new cycle pays today's", async () => {
+      const t0 = h.clock.now().getTime();
+      const me = await signUp(h.app);
+      await subscribe(me.agent, { trial: false });
+      const g = planData.find((p) => p.id === "growth")!;
+      const change = (body: object) => me.agent.post("/v1/billing/plan", body);
+      try {
+        await withSystem(h.db.db, (s) => adminBusinessRepo.editPlan(s, "growth", { ...cleanPlanEdit(g), month: 59, year: 590 }, "USD", h.clock.now()));
+        expect(await view(me.agent)).toMatchObject({ price: 49, nextCharge: { amount: 49 } });
+        expect((await change({ plan: "starter", cycle: "month" })).statusCode).toBe(200);
+        expect(await view(me.agent)).toMatchObject({ pendingPlan: { plan: "starter" }, nextCharge: { amount: 19 } });
+        expect((await change({ plan: "growth", cycle: "month" })).statusCode).toBe(200);
+        expect(await view(me.agent)).toMatchObject({ pendingPlan: null, price: 49, nextCharge: { amount: 49 } });
+        // the renewal charges the old price; paying yearly from now on is a new choice, at today's price
+        at((await sub(me.ownWorkspace))!.currentPeriodEnd!.getTime() + 60_000);
+        await sweep(deps(), me.ownWorkspace);
+        expect((await view(me.agent)).invoices[0]).toMatchObject({ amount: 49, status: "paid" });
+        expect((await change({ plan: "growth", cycle: "year" })).statusCode).toBe(200);
+        expect(await view(me.agent)).toMatchObject({ pendingPlan: null, price: 590, nextCharge: { amount: 590 } });
+      } finally {
+        await withSystem(h.db.db, (s) => adminBusinessRepo.resetPlan(s, "growth"));
+        at(t0);
+      }
+    });
+
     it("the trial ending on Starter turns Autopilot off (Approval mode) with a notice", async () => {
       const t0 = h.clock.now().getTime();
       const me = await trialOwner({ plan: "starter", card: card() });
@@ -524,7 +544,7 @@ describe.skipIf(!run)("billing (fake provider)", () => {
       for (const p of planData) {
         const got = pub.plans.find((x) => x.id === p.id)!;
         expect(got).toMatchObject({ name: p.name, month: p.month, year: p.year, posts: p.posts, workspaces: p.workspaces, seats: p.seats, gates: [...p.gates] });
-        expect(got.features).toEqual(p.features.map(fillRegistryText));
+        expect(got.features).toEqual(p.features.map((f) => fillRegistryText(f)));
       }
       expect(JSON.stringify(pub.plans)).not.toMatch(/Client approval links|Best-time scheduling/);
       // the plan page after sign-up (/start) lists the same plans

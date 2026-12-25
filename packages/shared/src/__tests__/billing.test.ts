@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { plans, topups } from "../fixtures/billing";
 import {
-  accessEnd, addMonths, billingDay, daysLeft, effectiveGates, effectiveLimits, fakeCardBehavior, GATES, isUpgrade, lowestPlanWith, nextRenewal, postAllowance, prorate, READ_ONLY_DAYS, readOnlyEnd, topupsUsed, TRIAL, trialRefusedText, usageLevel,
+  accessEnd, addMonths, billingDay, daysLeft, effectiveGates, effectiveLimits, fakeCardBehavior, GATES, isUpgrade, lowestPlanWith, nextRenewal, postAllowance, prorate, READ_ONLY_DAYS, readOnlyEnd, topupsUsed, TRIAL, trialOffer, trialRefusedText, usageLevel, yearlyLabel, yearlyOffer,
 } from "../rules/billing";
 
 describe("billing rules", () => {
@@ -108,5 +108,26 @@ describe("billing rules", () => {
     // a planned end still ahead (or none): now
     expect(accessEnd({ status: "active", cancelAt: new Date("2027-02-01T00:00:00Z"), graceUntil: null }, now)).toEqual(now);
     expect(accessEnd({ status: "canceled", cancelAt: null, graceUntil: null }, now)).toEqual(now);
+  });
+
+  it("(AD2) what yearly saves is read from the prices, never written down", () => {
+    expect(plans.map(yearlyLabel)).toEqual(["2 months free", "2 months free", "2 months free"]);
+    expect(yearlyOffer(plans)).toBe("2 months free");
+    expect(yearlyLabel({ month: 20, year: 220 })).toBe("1 month free");
+    expect(yearlyLabel({ month: 19, year: 199 })).toBe("save 13%");
+    expect(yearlyLabel({ month: 19, year: 228 })).toBeNull();
+    expect(yearlyLabel({ month: 0, year: 0 })).toBeNull();
+    expect(yearlyOffer([{ month: 20, year: 200 }, { month: 50, year: 550 }])).toBe("save up to 17%");
+    // one plan without a yearly discount: no promise for all of them
+    expect(yearlyOffer([{ month: 20, year: 200 }, { month: 50, year: 600 }])).toBe("save up to 17%");
+    expect(yearlyOffer([{ month: 20, year: 240 }])).toBeNull();
+  });
+
+  it("(AD2) the limits follow the trial settings in force; the offer never says the AI cap", () => {
+    const trial = { ...TRIAL, days: 7, posts: 5, seats: 1 };
+    expect(effectiveLimits(plans[1], true, trial)).toMatchObject({ posts: 5, seats: 1, researchRuns: 2 });
+    expect(effectiveLimits(plans[1], false, trial)).toMatchObject({ posts: plans[1].posts });
+    expect(trialOffer(trial)).toEqual({ days: 7, posts: 5, workspaces: 1, seats: 1, researchRuns: 2, weekPlans: 2, remindDays: [3, 1] });
+    expect(JSON.stringify(trialOffer())).not.toMatch(/aiCap|usd/i);
   });
 });

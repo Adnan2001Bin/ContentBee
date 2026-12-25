@@ -6,13 +6,23 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { z } from "zod";
-import { adminRoutes, type AdminRouteDef } from "@contentbee/shared/contract";
+import {
+  adminRoutes, type AdminAiQuerySchema, type AdminJobsQuerySchema, type AdminRouteDef, type AdminSubscriptionsQuerySchema, type AnnouncementInputSchema, type ExtendTrialInputSchema, type GrantPostsInputSchema,
+  type JobActionInputSchema, type PlanEditInputSchema, type RefundInputSchema, type SettingsPatchSchema, type TrialEditInputSchema,
+} from "@contentbee/shared/contract";
 import { HttpError } from "../errors";
+import * as Ai from "./ai";
+import * as Billing from "./billing";
 import { staffGate, type AdminDeps, type StaffCtx } from "./gate";
+import * as Plans from "./plans";
 import * as A from "./services";
+import * as Settings from "./settings";
+import * as System from "./system";
 
 type Args = { body: unknown; query: unknown; params: Record<string, string> };
 type AdminHandler = (c: StaffCtx, a: Args) => Promise<unknown>;
+/** The body or query, already checked by the route's schema. */
+type In<S extends z.ZodType> = z.infer<S>;
 
 /** User ids (Better Auth: uuidv7 here, but any id it makes) and role ids; anything else can't exist. */
 const ID = /^[A-Za-z0-9_-]{2,64}$/;
@@ -38,6 +48,30 @@ export function adminHandlers(d: AdminDeps): Record<string, AdminHandler> {
     "admin.restoreWorkspace": (c, a) => A.restoreWorkspace(d, c, a.params.id, reason(a.body)),
     "admin.startViewAs": (c, a) => A.startViewAs(d, c, a.params.id, reason(a.body)),
     "admin.endViewAs": (c) => A.endViewAs(d, c),
+    // (AD2)
+    "admin.subscriptions": (_c, a) => Billing.subscriptions(d, a.query as In<typeof AdminSubscriptionsQuerySchema>),
+    "admin.subscription": (_c, a) => Billing.subscription(d, a.params.id),
+    "admin.extendTrial": (c, a) => Billing.extendTrial(d, c, a.params.id, a.body as In<typeof ExtendTrialInputSchema>),
+    "admin.cancelPlan": (c, a) => Billing.cancelPlan(d, c, a.params.id, reason(a.body)),
+    "admin.resumePlan": (c, a) => Billing.resumePlan(d, c, a.params.id, reason(a.body)),
+    "admin.refundInvoice": (c, a) => Billing.refundInvoice(d, c, a.params.id, a.body as In<typeof RefundInputSchema>),
+    "admin.grantPosts": (c, a) => Billing.grantPosts(d, c, a.params.id, a.body as In<typeof GrantPostsInputSchema>),
+    "admin.plans": () => Plans.plans(d),
+    "admin.updatePlan": (c, a) => Plans.updatePlan(d, c, a.params.id, a.body as In<typeof PlanEditInputSchema>),
+    "admin.resetPlan": (c, a) => Plans.resetPlan(d, c, a.params.id, reason(a.body)),
+    "admin.updateTrial": (c, a) => Plans.updateTrial(d, c, a.body as In<typeof TrialEditInputSchema>),
+    "admin.resetTrial": (c, a) => Plans.resetTrial(d, c, reason(a.body)),
+    "admin.ai": (_c, a) => Ai.aiUsage(d, a.query as In<typeof AdminAiQuerySchema>),
+    "admin.system": () => System.system(d),
+    "admin.jobs": (_c, a) => System.jobs(d, a.query as In<typeof AdminJobsQuerySchema>),
+    "admin.retryJob": (c, a) => System.retryJob(d, c, a.body as In<typeof JobActionInputSchema>),
+    "admin.removeJob": (c, a) => System.removeJob(d, c, a.body as In<typeof JobActionInputSchema>),
+    "admin.settings": () => Settings.settings(d),
+    "admin.updateSettings": (c, a) => Settings.updateSettings(d, c, a.body as In<typeof SettingsPatchSchema>),
+    "admin.createAnnouncement": (c, a) => Settings.createAnnouncement(d, c, a.body as In<typeof AnnouncementInputSchema>),
+    "admin.updateAnnouncement": (c, a) => Settings.updateAnnouncement(d, c, a.params.id, a.body as In<typeof AnnouncementInputSchema>),
+    "admin.deleteAnnouncement": (c, a) => Settings.deleteAnnouncement(d, c, a.params.id, reason(a.body)),
+
     "admin.staff": () => A.staffList(d),
     "admin.addStaff": (c, a) => A.addStaff(d, c, a.body as { email: string; roleId: string; reason: string }),
     "admin.setStaffRole": (c, a) => A.setStaffRole(d, c, a.params.id, a.body as { roleId: string; reason: string }),

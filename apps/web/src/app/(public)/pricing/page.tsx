@@ -4,7 +4,7 @@ import { SiteShell } from "@/components/marketing/site-shell";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Simple monthly prices. 14 days free, cancel anytime.",
+  description: "Simple monthly prices. Start with a free trial, cancel anytime.",
 };
 
 export default function Pricing() {

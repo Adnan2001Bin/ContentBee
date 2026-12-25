@@ -1,11 +1,12 @@
 /* Things every service needs: dependencies, the audit writer and the invite token helpers. */
 import type { AiRuntime } from "@contentbee/ai";
 import { createHash, randomBytes } from "node:crypto";
-import { auditRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { auditRepo, type Db, type ScopedTx, type SettingsReader } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
 import type { ObjectStore, Scanner } from "@contentbee/media";
 import type { Engine } from "@contentbee/engine";
 import type { Bot } from "@contentbee/telegram";
+import type { SwitchId } from "@contentbee/shared/rules/system-settings";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
 import type { BrowserGateway } from "../browser/gateway";
@@ -41,6 +42,11 @@ export type ServiceDeps = {
   /** (B11a) Billing: the payment provider (the fake in development and tests), whether sign-up asks for a card, and
    *  the development test tools. None: workspaces are unbilled (no limits, every feature), as before B11a. */
   billing?: ApiBilling | null;
+  /** (AD2) The product-wide settings staff change in the admin area (switches, languages and packs on offer, the trial's
+   *  offer, cost alerts): a copy a few seconds old at most. */
+  settings: SettingsReader;
+  /** (AD2) What the server's own environment allows for each switch (left out: allowed). */
+  switchBounds: Partial<Record<SwitchId, boolean>>;
 };
 
 export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";

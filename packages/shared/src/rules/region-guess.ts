@@ -29,9 +29,9 @@ export function guessRegion(hint: RegionHint, options: readonly WorkspaceRegion[
   return { ...pick, timezone: !byZone && tz && (byLocale || byCountry) ? tz : pick.timezone };
 }
 
-/** The first caption language: the browser language when the AI writes it, else the region's language, else the first caption language. */
-export function guessCaptionLanguage(hint: RegionHint, region: WorkspaceRegion): string {
-  const caption = languages.captionLanguages().map((l) => l.code);
+/** The first caption language: the browser language when the AI writes it, else the region's language, else the first
+ *  caption language. `caption`: (AD2) the ones that are on now (staff can switch some off). */
+export function guessCaptionLanguage(hint: RegionHint, region: WorkspaceRegion, caption: readonly string[] = languages.captionLanguages().map((l) => l.code)): string {
   const fromBrowser = hint.locale?.split(/[-_]/)[0]?.toLowerCase();
   const fromRegion = region.locale.split("-")[0].toLowerCase();
   if (fromBrowser && caption.includes(fromBrowser)) return fromBrowser;

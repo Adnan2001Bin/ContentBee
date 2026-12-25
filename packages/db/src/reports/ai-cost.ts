@@ -1,9 +1,9 @@
 /* (B11a, from A10) The real AI cost per workspace per month from `ai_usage` (recorded calls only; reserved and released
    ones cost nothing), by task and model. `pnpm --filter @contentbee/db cost-report [YYYY-MM]` prints it; the numbers
    in specs/ai/providers.md §6 come from it. Read as cb_system: the report spans every workspace. */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "../client";
-import { withSystem } from "../scope";
+import { withSystem, type SystemTx } from "../scope";
 
 export type AiCostRow = {
   workspace: string;
@@ -73,6 +73,50 @@ export async function aiCostReport(db: Db, opts: { month?: string } = {}): Promi
       byTask: [...tasks.values()].sort((a, b) => b.cost - a.cost).map((t) => ({ ...t, perCall: t.calls ? t.cost / t.calls : 0 })),
     };
   });
+}
+
+/** (AD2) The same numbers over a range of UTC days, for the admin AI page: totals, per day, per model, per task (agent)
+ *  and the most expensive workspaces. The same rules: recorded calls only, and "per post" counts every post made in the
+ *  range, also deleted ones (their AI cost was spent). */
+export type AiUsageReport = {
+  total: { cost: number; calls: number; inputTokens: number; outputTokens: number; posts: number; perPost: number | null };
+  daily: { day: string; cost: number }[];
+  byModel: { model: string; provider: string; calls: number; cost: number }[];
+  byTask: { task: string; calls: number; cost: number }[];
+  workspaces: { id: string; name: string; calls: number; cost: number; posts: number; perPost: number | null }[];
+  workspaceCount: number;
+};
+
+/** `from` and `to`: UTC days, both included. */
+export async function aiUsageBetween(s: SystemTx, from: string, to: string, top = 20): Promise<AiUsageReport> {
+  const start = sql`${`${from}T00:00:00Z`}::timestamptz`;
+  const end = sql`${`${to}T00:00:00Z`}::timestamptz + interval '1 day'`;
+  const used = sql`u.status = 'recorded' and u.at >= ${start} and u.at < ${end}`;
+  const rows = async (q: SQL) => (await s.tx.execute(q)).rows;
+  const usd = (micros: unknown) => n(micros) / 1e6;
+  const [t] = await rows(sql`select count(*) as calls, sum(u.cost_micros) as micros, sum(u.input_tokens) as input, sum(u.output_tokens) as output, count(distinct u.workspace_id) as ws from ai_usage u where ${used}`);
+  const [p] = await rows(sql`select count(*) as posts from posts where created_at >= ${start} and created_at < ${end}`);
+  const cost = usd(t?.micros);
+  const posts = n(p?.posts);
+  return {
+    total: { cost, calls: n(t?.calls), inputTokens: n(t?.input), outputTokens: n(t?.output), posts, perPost: posts ? cost / posts : null },
+    daily: (await rows(sql`select to_char(u.at at time zone 'UTC', 'YYYY-MM-DD') as day, sum(u.cost_micros) as micros from ai_usage u where ${used} group by 1 order by 1`)).map((r) => ({ day: String(r.day), cost: usd(r.micros) })),
+    byModel: (await rows(sql`select u.model, u.provider, count(*) as calls, sum(u.cost_micros) as micros from ai_usage u where ${used} group by 1, 2 order by 4 desc, 1`)).map((r) => ({ model: String(r.model), provider: String(r.provider), calls: n(r.calls), cost: usd(r.micros) })),
+    byTask: (await rows(sql`select u.task, count(*) as calls, sum(u.cost_micros) as micros from ai_usage u where ${used} group by 1 order by 3 desc, 1`)).map((r) => ({ task: String(r.task), calls: n(r.calls), cost: usd(r.micros) })),
+    workspaces: (
+      await rows(sql`
+        select w.id, w.name, x.calls, x.micros,
+               (select count(*) from posts po where po.workspace_id = w.id and po.created_at >= ${start} and po.created_at < ${end}) as posts
+          from (select u.workspace_id, count(*) as calls, sum(u.cost_micros) as micros from ai_usage u where ${used} group by 1 order by 3 desc, 1 limit ${top}) x
+          join workspaces w on w.id = x.workspace_id
+         order by x.micros desc, w.id`)
+    ).map((r) => {
+      const c = usd(r.micros);
+      const made = n(r.posts);
+      return { id: String(r.id), name: String(r.name ?? ""), calls: n(r.calls), cost: c, posts: made, perPost: made ? c / made : null };
+    }),
+    workspaceCount: n(t?.ws),
+  };
 }
 
 /** The report as Markdown tables (for specs/ai/providers.md §6). */

@@ -14,6 +14,11 @@ export function formatMoney(amount: number, opts: { currency: string; locale: st
   }).format(amount);
 }
 
+/** How many decimals a currency has (USD 2, JPY 0), from the runtime's currency data. */
+export function currencyDecimals(currency: string): number {
+  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
 export function formatNumber(n: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(n);
 }

@@ -73,7 +73,7 @@ describe.skipIf(!run)("business brain, settings, onboarding", () => {
       expect((await anon.get("/v1/regions")).json()).toEqual(markets.regions());
       const plans = PlansOutSchema.parse((await anon.get("/v1/public/plans")).json());
       expect(plans.plans.map((p) => p.id)).toEqual(F.plans.map((p) => p.id));
-      expect(plans.plans[0]).toMatchObject({ name: F.plans[0].name, month: F.plans[0].month, year: F.plans[0].year, seats: F.plans[0].seats, features: F.plans[0].features.map(fillRegistryText) });
+      expect(plans.plans[0]).toMatchObject({ name: F.plans[0].name, month: F.plans[0].month, year: F.plans[0].year, seats: F.plans[0].seats, features: F.plans[0].features.map((f) => fillRegistryText(f)) });
       expect(plans.billing).toMatchObject({ currency: F.billing.currency, locale: F.billing.locale });
       expect(JSON.stringify(plans)).not.toContain("{enabledPlatforms}");
     });

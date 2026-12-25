@@ -3,8 +3,9 @@
    read-only), the next charge, payment method (changed on the payment provider's page), usage this period with the
    limit's three choices (upgrade, a top-up pack, or wait for the reset), invoices, change plan (an upgrade pays the
    difference now, a downgrade waits for the period's end), cancel and resume. ContentBee's own prices are in the
-   billing currency from the plan data, never the shop's currency. Card details are only ever entered on the payment
-   provider's page. */
+   billing currency from the plan data, never the shop's currency; (AD2) the plan card shows what this customer pays (the
+   price they signed up with, also when the plan's price changed since). Card details are only ever entered on the
+   payment provider's page. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, CreditCard, Download, FileText, FlaskConical, Globe, Lock, Pencil, PlusCircle, Receipt, Sparkles } from "lucide-react";
 import { cn } from "cn";
@@ -24,9 +25,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCan, useRegionFmt } from "@/lib/api/hooks";
+import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { formatMoney } from "@contentbee/shared/rules/format";
-import { languages } from "@contentbee/shared/markets/languages";
-import { GATE_LABELS, isUpgrade, READ_ONLY_DAYS, TRIAL, trialRefusedText } from "@contentbee/shared/rules/billing";
+import { GATE_LABELS, isUpgrade, READ_ONLY_DAYS, trialRefusedText, yearlyOffer } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 
@@ -42,6 +43,9 @@ function download(name: string, text: string, type = "text/plain") {
 }
 
 const KIND_LABEL = { subscription: "Plan", proration: "Upgrade (rest of period)", topup: "Top-up pack" } as const;
+type Invoice = Data["invoices"][number];
+/** (AD2) What was paid back of an invoice, in words ("" when nothing). */
+const refundText = (v: Invoice, money: (n: number) => string) => (!v.refunded ? "" : v.refunded >= v.amount ? "Refunded" : `${money(v.refunded)} refunded`);
 
 export function BillingPage() {
   const qc = useQueryClient();
@@ -49,6 +53,7 @@ export function BillingPage() {
   const params = useSearchParams();
   const canManage = useCan("manage");
   const q = useQuery({ queryKey: ["billing"], queryFn: api.billing.get });
+  const offer = useSystemSettings().trial;
   const router = useRouter();
   const pathname = usePathname();
   const [changing, setChanging] = useState(false);
@@ -100,7 +105,7 @@ export function BillingPage() {
       <>{head}
         <Card pad="lg" className="hex-bg flex flex-col items-start gap-2">
           <Badge tone="brand">No plan yet</Badge>
-          <h2 className="mt-1 font-heading text-3xl font-semibold">{d.trialAvailable ? `Start your ${TRIAL.days}-day free trial` : "Pick a plan"}</h2>
+          <h2 className="mt-1 font-heading text-3xl font-semibold">{d.trialAvailable ? `Start your ${offer.days}-day free trial` : "Pick a plan"}</h2>
           <p className="text-muted-foreground">{d.trialAvailable ? "Add a card to start. Nothing is charged until the trial ends." : d.trialRefused ? trialRefusedText(d.trialRefused) : "This workspace already had its free trial."}</p>
           <Button asChild className="mt-3" disabled={!canManage}><Link href="/start">Choose a plan</Link></Button>
         </Card>
@@ -140,12 +145,12 @@ export function BillingPage() {
           <div>
             <div className="font-heading text-3xl font-semibold">{cur.name}</div>
             <p className="text-sm text-muted-foreground">{cur.for}</p>
-            <p className="mt-2 text-sm"><b className="text-lg tabular-nums">{money(yearly ? cur.year : cur.month)}</b><span className="text-muted-foreground"> / {yearly ? "year" : "month"}</span></p>
+            <p className="mt-2 text-sm"><b className="text-lg tabular-nums">{money(d.price)}</b><span className="text-muted-foreground"> / {yearly ? "year" : "month"}</span></p>
           </div>
           {trial && (
             <div className="rounded-md border border-brand-200 bg-brand-tint p-3.5 text-sm" role="status">
               <b className="font-heading text-2xl">{trial.daysLeft} day{trial.daysLeft === 1 ? "" : "s"} left</b> <span className="text-muted-foreground">in your free trial</span>
-              <p className="mt-1 text-muted-foreground">{d.billing.cancelAt ? `It ends on ${day(trial.endsOn)}. Nothing will be charged.` : `First charge: ${money(trial.chargeAmount)} on ${day(trial.chargeOn)}. We'll remind you ${TRIAL.remindDays.join(" days and ")} day before.`}</p>
+              <p className="mt-1 text-muted-foreground">{d.billing.cancelAt ? `It ends on ${day(trial.endsOn)}. Nothing will be charged.` : `First charge: ${money(trial.chargeAmount)} on ${day(trial.chargeOn)}. We'll remind you ${new Intl.ListFormat("en", { type: "conjunction" }).format(offer.remindDays.map((n) => `${n} ${n === 1 ? "day" : "days"}`))} before.`}</p>
             </div>
           )}
           <dl className="grid grid-cols-2 gap-3 rounded-md bg-sunken p-3.5 text-sm">
@@ -232,7 +237,7 @@ export function BillingPage() {
         <Card pad="none" className="relative overflow-hidden lg:col-span-2" role="region" aria-labelledby="inv-h">
           <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
             <div><h2 id="inv-h" className="text-[17px] font-semibold">Invoices</h2><p className="text-sm text-muted-foreground">Receipts in {d.billing.currency}</p></div>
-            <Button size="sm" variant="ghost" disabled={!d.invoices.length} onClick={() => download("contentbee-invoices.csv", ["Invoice,Date,For,Amount,Currency,Status", ...d.invoices.map((v) => `${v.id},${v.date},${KIND_LABEL[v.kind ?? "subscription"]},${v.amount},${d.billing.currency},${v.status}`)].join("\n"), "text/csv")}><Download aria-hidden />Download all</Button>
+            <Button size="sm" variant="ghost" disabled={!d.invoices.length} onClick={() => download("contentbee-invoices.csv", ["Invoice,Date,For,Amount,Refunded,Currency,Status", ...d.invoices.map((v) => `${v.id},${v.date},${KIND_LABEL[v.kind ?? "subscription"]},${v.amount},${v.refunded ?? 0},${d.billing.currency},${v.status}`)].join("\n"), "text/csv")}><Download aria-hidden />Download all</Button>
           </div>
           {d.invoices.length ? (
             <table className="w-full text-sm">
@@ -244,9 +249,9 @@ export function BillingPage() {
                     <th scope="row" className="max-w-[12rem] truncate px-5 py-2.5 text-left font-semibold">{v.id}</th>
                     <td className="px-3 py-2.5 text-muted-foreground">{fmt.date(v.date, { day: "numeric", month: "short", year: "numeric" })}</td>
                     <td className="px-3 py-2.5 max-sm:hidden">{v.description || KIND_LABEL[v.kind ?? "subscription"]}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{money(v.amount)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{money(v.amount)}{refundText(v, money) && <span className="block text-xs text-muted-foreground">{refundText(v, money)}</span>}</td>
                     <td className="px-3 py-2.5 max-sm:hidden"><Badge tone={v.status === "paid" ? "ok" : v.status === "due" ? "warn" : "danger"} dot className="capitalize">{v.status}</Badge></td>
-                    <td className="pr-3 text-right"><Button size="icon-sm" variant="quiet" aria-label={`Download ${v.id}`} onClick={() => download(`${v.id}.txt`, `ContentBee receipt\n${v.id}\nDate: ${v.date}\nFor: ${v.description || KIND_LABEL[v.kind ?? "subscription"]}\nAmount: ${money(v.amount)}\nStatus: ${v.status}\n${d.billing.taxNote}\n`)}><FileText aria-hidden /></Button></td>
+                    <td className="pr-3 text-right"><Button size="icon-sm" variant="quiet" aria-label={`Download ${v.id}`} onClick={() => download(`${v.id}.txt`, `ContentBee receipt\n${v.id}\nDate: ${v.date}\nFor: ${v.description || KIND_LABEL[v.kind ?? "subscription"]}\nAmount: ${money(v.amount)}\nStatus: ${v.status}\n${v.refunded ? `Refunded: ${money(v.refunded)}\n` : ""}${d.billing.taxNote}\n`)}><FileText aria-hidden /></Button></td>
                   </tr>
                 ))}
               </tbody>
@@ -290,18 +295,19 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
     onSuccess: (r) => { void qc.invalidateQueries(); onOpenChange(false); toast.success(r.starts === "now" ? `You're on ${r.plan}` : `${r.plan} starts on ${day(r.starts)}`, { description: r.charged ? `${money(r.charged)} charged today.` : "No charge today." }); },
     onError: (e) => toast.error(e.message),
   });
-  const caps = languages.captionLanguages().length;
+  const caps = useSystemSettings().captionLanguages.length;
+  const saves = yearlyOffer(d.plans);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-[760px]">
         <DialogHeader><DialogTitle>Change plan</DialogTitle><DialogDescription>Prices in {d.billing.currency}.</DialogDescription></DialogHeader>
-        <Segmented label="Billing cycle" value={cycle} onChange={setCycle} options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly · 2 months free" }]} className="self-start" />
+        <Segmented label="Billing cycle" value={cycle} onChange={setCycle} options={[{ value: "month", label: "Monthly" }, { value: "year", label: saves ? `Yearly · ${saves}` : "Yearly" }]} className="self-start" />
         <div role="radiogroup" aria-label="Plans" className="grid gap-3 sm:grid-cols-3">
           {d.plans.map((x) => (
             <button key={x.id} type="button" role="radio" aria-checked={pick === x.id} onClick={() => setPick(x.id)}
               className={cn("flex flex-col gap-1.5 rounded-lg border bg-surface p-4 text-left transition-colors", pick === x.id ? "border-brand-600 shadow-glow" : "border-line hover:border-line-strong")}>
               <span className="flex items-center justify-between"><b>{x.name}</b>{x.id === cur.id ? <Badge>Current</Badge> : x.popular ? <Badge tone="brand">Popular</Badge> : null}</span>
-              <span className="font-heading text-2xl font-semibold tabular-nums">{money(cycle === "year" ? x.year : x.month)}<span className="text-sm font-normal text-muted-foreground"> / {cycle}</span></span>
+              <span className="font-heading text-2xl font-semibold tabular-nums">{money(x.id === cur.id && cycle === d.billing.cycle ? d.price : cycle === "year" ? x.year : x.month)}<span className="text-sm font-normal text-muted-foreground"> / {cycle}</span></span>
               <span className="text-xs text-muted-foreground">{x.for}</span>
               <ul className="mt-1 flex flex-col gap-1 text-xs">
                 {[`${x.posts} posts a month`, `${x.workspaces} workspace${x.workspaces > 1 ? "s" : ""} · ${x.seats} seats`, ...x.gates.map((g) => GATE_LABELS[g])].map((t) => <li key={t} className="flex gap-1.5"><Check className="size-3.5 shrink-0 text-ok" aria-hidden />{t}</li>)}
@@ -313,7 +319,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
           <span className="text-sm"><b className="block">{same ? "No change" : `${p.name}, paid ${cycle === "year" ? "yearly" : "monthly"}`}</b><span className="text-muted-foreground">{same ? "You are already on this plan." : trial ? "Your trial goes on; this plan is charged when it ends." : up ? "Starts now. You pay the difference for the rest of this period today." : `Starts on ${day(d.billing.renewsOn)}. Until then nothing changes.`}</span></span>
           {!same && <b className="text-sm text-muted-foreground">{trial ? "No charge today" : up ? "Pro-rata charge today" : "No charge today"}</b>}
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} languages, your own photos and videos, and Telegram approvals.</p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />All plans include {registry.enabled().map((m) => m.name).join(" + ")}, captions in {caps} {caps === 1 ? "language" : "languages"}, your own photos and videos, and Telegram approvals.</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Keep {cur.name}</Button>
           <Button disabled={same} loading={change.isPending} onClick={() => change.mutate()}><Receipt aria-hidden />Confirm change</Button>

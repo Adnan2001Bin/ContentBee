@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { api, ApiError } from "@/lib/api";
+import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
@@ -53,6 +54,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const billing = usePlans();
   const planId = params.get("plan");
   const plan = billing.data?.plans.find((p) => p.id === planId);
+  const { days } = useSystemSettings().trial;
   const platforms = registry.enabled().map((p) => p.name).join(" and ");
   // (G1) "Continue with Google" only where Google sign-in is switched on; a Google sign-in that failed comes back with ?error=
   const options = useQuery({ queryKey: ["auth", "options"], queryFn: api.auth.options, staleTime: 5 * 60_000 });
@@ -259,7 +261,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
               <div>
                 <h1 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">{mode === "signup" ? "Create your account" : "Welcome back"}</h1>
                 <p className="mt-2.5 text-[15px] leading-[22px] text-muted-foreground">
-                  {mode === "signup" ? (plan ? `Start your 14-day free trial on ${plan.name}.` : "Start your 14-day free trial.") : "See what's waiting for you today."}
+                  {mode === "signup" ? `Start your ${days}-day free trial${plan ? ` on ${plan.name}` : ""}.` : "See what's waiting for you today."}
                 </p>
 
                 <Segmented

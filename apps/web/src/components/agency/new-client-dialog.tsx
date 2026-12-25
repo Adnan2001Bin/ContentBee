@@ -32,8 +32,11 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [country, setCountry] = useState("");
   const [approver, setApprover] = useState("");
   const [err, setErr] = useState("");
+  // this workspace's country first; (AD2) the first on offer when its market pack is switched off
+  const own = ws.data?.region.country ?? "";
+  const chosen = country || (!regions.data || regions.data.some((r) => r.country === own) ? own : (regions.data[0]?.country ?? ""));
   const create = useMutation({
-    mutationFn: () => api.clients.create({ name, color, category: kind || kinds.data?.starters[0]?.id || "other", country: country || ws.data?.region.country || "", approverEmail: approver }),
+    mutationFn: () => api.clients.create({ name, color, category: kind || kinds.data?.starters[0]?.id || "other", country: chosen, approverEmail: approver }),
     onSuccess: async (w) => {
       onOpenChange(false);
       setName(""); setApprover(""); setErr("");
@@ -43,7 +46,7 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
     },
     onError: (e) => setErr(e.message),
   });
-  const region = regions.data?.find((r) => r.country === (country || ws.data?.region.country));
+  const region = regions.data?.find((r) => r.country === chosen);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -81,7 +84,7 @@ export function NewClientDialog({ open, onOpenChange }: { open: boolean; onOpenC
             </div>
             <div>
               <Label htmlFor="nc-country">Country and currency</Label>
-              <NativeSelect id="nc-country" className="mt-1.5" value={country || ws.data?.region.country || ""} onChange={(e) => setCountry(e.target.value)}>
+              <NativeSelect id="nc-country" className="mt-1.5" value={chosen} onChange={(e) => setCountry(e.target.value)}>
                 {(regions.data ?? []).map((r) => <option key={r.country} value={r.country}>{r.country} · {r.currency}</option>)}
               </NativeSelect>
             </div>

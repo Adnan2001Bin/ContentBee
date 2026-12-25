@@ -17,7 +17,7 @@ export type StaffRow = typeof staff.$inferSelect;
 export type AdminAuditRow = typeof adminAudit.$inferSelect;
 
 /** LIKE pattern for a search box: the person's text, its wildcards taken literally. */
-const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+export const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /* ---------- built-in roles ---------- */
 
@@ -287,7 +287,8 @@ export async function userExport(s: SystemTx, userId: string) {
 
 /* ---------- workspaces ---------- */
 
-const ownerJson = sql<{ name: string; email: string } | null>`(select json_build_object('name', coalesce(nullif(u.name, ''), m.name), 'email', m.email) from members m left join users u on u.id = m.user_id where m.workspace_id = workspaces.id and m.role = 'owner' and m.status = 'active' limit 1)`;
+/** The workspace's owner, inside any query that has the `workspaces` table. */
+export const ownerJson = sql<{ name: string; email: string } | null>`(select json_build_object('name', coalesce(nullif(u.name, ''), m.name), 'email', m.email) from members m left join users u on u.id = m.user_id where m.workspace_id = workspaces.id and m.role = 'owner' and m.status = 'active' limit 1)`;
 
 const postsSince = (since: Date) =>
   sql<number>`(select count(*)::int from usage_events e where e.workspace_id = workspaces.id and e.key = ${POST_KEY} and e.at >= coalesce(subscriptions.current_period_start, subscriptions.trial_started_at, ${since.toISOString()}::timestamptz))`;
@@ -414,7 +415,7 @@ export async function overviewCounts(s: SystemTx, now: Date) {
     .groupBy(subscriptions.planId, plans.name, plans.position)
     .orderBy(asc(plans.position));
   const priced = await s.tx
-    .select({ currency: subscriptions.currency, cycle: subscriptions.cycle, prices: plans.prices })
+    .select({ currency: subscriptions.currency, cycle: subscriptions.cycle, price: subscriptions.price, prices: plans.prices })
     .from(subscriptions)
     .innerJoin(plans, eq(plans.id, subscriptions.planId))
     .where(inArray(subscriptions.status, ["active", "past_due"]));

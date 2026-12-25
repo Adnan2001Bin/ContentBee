@@ -12,7 +12,9 @@ import { BillingBanner } from "@/components/billing/billing-banner";
 import { FakeCheckoutPage } from "@/components/billing/fake-checkout-page";
 import { CampaignsPage } from "@/components/planning/campaigns-page";
 import { NewPost } from "@/components/studio/new-post";
+import { adminDb } from "@/mocks/admin";
 import { mockApi as api } from "@/mocks/api";
+import { demoPlanId } from "@/mocks/api/billing";
 import { resetDemo } from "@/mocks/scenario";
 import { getDb } from "@/mocks/state";
 import { READ_ONLY_DAYS, READ_ONLY_TEXT, TRIAL } from "@contentbee/shared/rules/billing";
@@ -155,6 +157,44 @@ describe("B11a billing on the mock API", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel plan" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Keep / }));
     await waitFor(() => expect(screen.getByText("Active · paid")).toBeInTheDocument());
+  });
+
+  describe("(AD2) what ContentBee staff changed", () => {
+    beforeEach(() => {
+      adminDb().twoFactor = { enabled: true, verified: true, backupCodes: [] };
+    });
+
+    it("the plan's price went up: the card, the next charge and Change plan show this customer's own price, the other plans the new one", async () => {
+      const cur = getDb().plans.find((p) => p.id === demoPlanId())!;
+      const own = cur.month;
+      const { month, year, posts, workspaces, seats, gates, features } = cur;
+      await api.admin.updatePlan(cur.id, { month: month + 11, year, posts, workspaces, seats, gates: [...gates], features: [...features], reason: "New price list" });
+      withQuery(<BillingPage />);
+      expect(await screen.findByText("Active · paid")).toBeInTheDocument();
+      expect(document.body).toHaveTextContent(`$${own} / month`);
+      expect(document.body).not.toHaveTextContent(`$${own + 11}`);
+      await userEvent.click(screen.getByRole("button", { name: "Change plan" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("radio", { name: new RegExp(`^${cur.name}`) })).toHaveTextContent(`$${own} / month`);
+      // the prices don't offer the same saving any more
+      expect(within(dialog).getByRole("radio", { name: /^Yearly · save up to \d+%$/ })).toBeInTheDocument();
+    });
+
+    it("a refund shows with its invoice; a longer trial with its new end", async () => {
+      const inv = getDb().invoices.find((i) => i.status === "paid")!;
+      await api.admin.refundInvoice("ws1", { invoice: inv.id, amount: 5, reason: "Billed twice" });
+      withQuery(<BillingPage />);
+      expect(await screen.findByText("$5 refunded")).toBeInTheDocument();
+      await api.admin.refundInvoice("ws1", { invoice: inv.id, reason: "All of it" });
+      expect((await api.billing.get()).invoices.find((i) => i.id === inv.id)!.refunded).toBe(inv.amount);
+      document.body.innerHTML = "";
+
+      const id = await startTrial();
+      await api.billing.fakePay(id, { card: "4242424242424242", exp: "12/30", cvc: "123" });
+      await api.admin.extendTrial("ws1", { days: 6, reason: "Slow start" });
+      withQuery(<BillingPage />);
+      expect(await screen.findByText(`${TRIAL.days + 6} days left`)).toBeInTheDocument();
+    });
   });
 
   describe("fix round 1", () => {

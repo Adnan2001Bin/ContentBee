@@ -1,62 +1,24 @@
 /* (AD1) The mock admin API: the same function names and answers as the real one (lib/api/real/admin.ts), on the demo's
    admin data (mocks/admin.ts). It follows the server's rules: the staff gate (two-step login first, then one permission
    per call), reasons on every change, the role rules from shared/rules/admin-permissions.ts, and an admin audit row for
-   every change and every sensitive read. Two-step codes: any 6 digits except 000000, or one of the backup codes. */
+   every change and every sensitive read. Two-step codes: any 6 digits except 000000, or one of the backup codes.
+   (AD2) The business pages (billing, plans, AI usage, system health, settings) are in admin-business.ts. */
 import * as F from "@contentbee/shared/fixtures";
 import {
-  ADMIN_TEXT, adminWorkspaceName, ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, missingPermissionText, outranksProblem, roleDeleteProblem, roleEditProblem,
-  rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES, type AdminPermission,
+  ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, outranksProblem, roleDeleteProblem, roleEditProblem, rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES,
 } from "@contentbee/shared/rules/admin-permissions";
 import { AI_COST_CURRENCY } from "@contentbee/shared/rules/ai";
 import type {
-  AdminAuditPage, AdminAuditQuery, AdminAuditRow, AdminMe, AdminOverview, AdminStaffList, AdminUserDetail, AdminUserRow, AdminWorkspaceDetail, AdminWorkspaceRow, DeleteUserOut,
-  FileOut, PageQuery, Paged, RoleInput, RolePatch, TwoFactorSetup, ViewAs,
+  AdminAuditPage, AdminAuditQuery, AdminMe, AdminOverview, AdminStaffList, AdminUserDetail, AdminUserRow, AdminWorkspaceDetail, AdminWorkspaceRow, DeleteUserOut, FileOut, PageQuery, Paged, RoleInput,
+  RolePatch, TwoFactorSetup, ViewAs,
 } from "@/lib/api/admin-types";
 import { adminDb, backupCodesFor, MOCK_TOTP_SECRET, rememberTwoStep, type MockAdminUser, type MockAdminWorkspace } from "../admin";
 import { getDb } from "../state";
-import { ApiError, read, write } from "./core";
+import { adminBusinessApi, aiToday, billingOf, isEnding, monthlyOf } from "./admin-business";
+import { adminWrite, audit, DAY, DEMO_WORKSPACE, gate, iso, matches, meStaff, nameOf, now, ownerOf, page, PAGE, planName, reasonOk, userOf, workspaceOf } from "./admin-core";
+import { ApiError, read } from "./core";
 
-const PAGE = 25;
-/** The demo shop's id in the admin data (mocks/admin.ts). */
-const DEMO_WORKSPACE = "ws1";
 const AUDIT_PAGE = 50;
-const DAY = 864e5;
-const iso = (t: number | null) => (t == null ? null : new Date(t).toISOString());
-const now = () => getDb().nowMs;
-
-/* ---------- the gate ---------- */
-
-function meStaff() {
-  const a = adminDb();
-  const st = a.staff.find((s) => s.userId === a.meId && !s.disabled);
-  const user = a.users.find((u) => u.id === a.meId);
-  if (!st || !user) throw new ApiError(ADMIN_TEXT.notFound, "not_found");
-  const role = a.roles.find((r) => r.id === st.roleId)!;
-  return { a, st, user, role, perms: rolePermissions(role) };
-}
-
-/** The same order as the API: staff → two-step set up → passed → the call's permission. */
-function gate(permission: AdminPermission | "self") {
-  const m = meStaff();
-  if (permission === "self") return m;
-  if (!m.a.twoFactor.enabled) throw new ApiError(ADMIN_TEXT.twoFactorSetup, "permission_denied", { twoFactor: "setup" });
-  if (!m.a.twoFactor.verified) throw new ApiError(ADMIN_TEXT.twoFactorVerify, "permission_denied", { twoFactor: "verify" });
-  if (!m.perms.includes(permission as AdminPermission)) throw new ApiError(missingPermissionText(permission), "permission_denied", { permission });
-  return m;
-}
-
-const reasonOk = (reason: string) => {
-  if (reason.trim().length < 3) throw new ApiError(ADMIN_TEXT.reason, "invalid", { reason: "required" });
-  return reason.trim();
-};
-
-function audit(permission: string, action: string, targetType: string, targetId: string | null, targetLabel: string, reason: string, detail: Record<string, unknown> = {}) {
-  const { a, user } = meStaff();
-  const row: AdminAuditRow = { id: `aa-${++a.seq}`, at: new Date(now()).toISOString(), staff: { id: user.id, label: `${user.name} (${user.email})` }, permission, action, targetType, targetId, targetLabel, reason, detail, ip: "203.0.113.7" };
-  a.audit.unshift(row);
-}
-
-const adminWrite = <T,>(fn: () => T) => write(fn, { admin: true });
 
 function meView(): AdminMe {
   const { a, user, role, perms } = meStaff();
@@ -75,20 +37,7 @@ const codeOk = (code: string) => /^\d{6}$/.test(code.replace(/\s/g, "")) && code
 
 /* ---------- views ---------- */
 
-const userOf = (id: string) => {
-  const u = adminDb().users.find((x) => x.id === id);
-  if (!u) throw new ApiError("That person no longer exists.", "not_found");
-  return u;
-};
-const workspaceOf = (id: string) => {
-  const w = adminDb().workspaces.find((x) => x.id === id);
-  if (!w) throw new ApiError("That workspace no longer exists.", "not_found");
-  return w;
-};
 const roleName = (id: string) => adminDb().roles.find((r) => r.id === id)?.name ?? id;
-const ownerOf = (w: MockAdminWorkspace) => (w.ownerId && adminDb().users.find((u) => u.id === w.ownerId)) || null;
-/** For the log and the "viewing as" bar (never empty). */
-const nameOf = (w: MockAdminWorkspace) => adminWorkspaceName({ name: w.name, owner: ownerOf(w) });
 
 function userRow(u: MockAdminUser): AdminUserRow {
   const a = adminDb();
@@ -114,19 +63,17 @@ function userDetail(u: MockAdminUser): AdminUserDetail {
   };
 }
 
-const planName = (id: string) => F.plans.find((p) => p.id === id)?.name ?? id;
-
 function workspaceRow(w: MockAdminWorkspace): AdminWorkspaceRow {
   const owner = ownerOf(w);
   return {
-    id: w.id, name: w.name, owner: owner ? { name: owner.name, email: owner.email } : null, plan: { id: w.planId, name: planName(w.planId) }, subscription: w.subscription,
+    id: w.id, name: w.name, owner: owner ? { name: owner.name, email: owner.email } : null, plan: { id: billingOf(w).planId, name: planName(billingOf(w).planId) }, subscription: billingOf(w).status,
     status: w.status, suspendedAt: iso(w.suspendedAt), createdAt: iso(w.createdAt)!, region: { country: w.country, timezone: w.timezone }, postsThisPeriod: w.postsThisPeriod,
   };
 }
 
 function workspaceDetail(w: MockAdminWorkspace): AdminWorkspaceDetail {
   const a = adminDb();
-  const plan = F.plans.find((p) => p.id === w.planId);
+  const plan = getDb().plans.find((p) => p.id === billingOf(w).planId);
   return {
     ...workspaceRow(w),
     usage: { posts: w.postsThisPeriod, postsLimit: plan?.posts ?? null, periodStart: iso(w.periodStart), aiCost30d: w.aiCost30d, aiCostCurrency: AI_COST_CURRENCY },
@@ -140,16 +87,6 @@ function workspaceDetail(w: MockAdminWorkspace): AdminWorkspaceDetail {
   };
 }
 
-function page<T>(all: T[], p = 1, size = PAGE): Paged<T> {
-  const pg = Math.max(1, Math.floor(p));
-  return { items: all.slice((pg - 1) * size, pg * size), page: pg, pageSize: size, total: all.length };
-}
-
-const matches = (q: string | undefined, ...fields: (string | null | undefined)[]) => {
-  const t = q?.trim().toLowerCase();
-  return !t || fields.some((f) => f?.toLowerCase().includes(t));
-};
-
 function overviewOf(): AdminOverview {
   const a = adminDb();
   const t = now();
@@ -160,19 +97,22 @@ function overviewOf(): AdminOverview {
     const day = new Date(t - (29 - i) * DAY).toISOString().slice(0, 10);
     return { day, n: byDay.get(day) ?? 0 };
   });
-  const paying = a.workspaces.filter((w) => w.subscription === "active");
-  const byPlan = F.plans.map((p) => ({ planId: p.id, plan: p.name, n: paying.filter((w) => w.planId === p.id).length })).filter((p) => p.n > 0);
-  const monthly = paying.reduce((sum, w) => sum + (F.plans.find((p) => p.id === w.planId)?.month ?? 0), 0);
+  const subs = a.workspaces.map((w) => ({ w, b: billingOf(w) }));
+  const paying = subs.filter(({ b }) => b.status === "active" || b.status === "past_due");
+  const byPlan = F.plans.map((p) => ({ planId: p.id, plan: p.name, n: paying.filter(({ b }) => b.planId === p.id).length })).filter((p) => p.n > 0);
+  // (AD2) everyone's own price, like the real API
+  const monthly = Math.round(paying.reduce((sum, { b }) => sum + monthlyOf(b), 0) * 100) / 100;
   return {
     at: new Date(t).toISOString(),
     signUps: { d7: signUps(7), d30: signUps(30), daily },
-    trials: a.workspaces.filter((w) => w.subscription === "trialing").length,
+    trials: subs.filter(({ b }) => b.status === "trialing").length,
     paying: byPlan,
     revenue: monthly ? [{ currency: F.billing.currency, monthly }] : [],
-    cancellations: { d30: a.workspaces.filter((w) => w.subscription === "canceled" && w.createdAt > t - 30 * DAY).length, scheduled: 1 },
+    cancellations: { d30: subs.filter(({ w, b }) => b.status === "canceled" && w.createdAt > t - 30 * DAY).length, scheduled: subs.filter(({ b }) => isEnding(b)).length },
     aiCost: { d30: Math.round(a.workspaces.reduce((s, w) => s + w.aiCost30d, 0) * 100) / 100, currency: AI_COST_CURRENCY },
     failedPosts: { d7: a.workspaces.reduce((s, w) => s + w.failures.filter((f) => f.at > t - 7 * DAY).length, 0) },
     workspaces: { total: a.workspaces.length, suspended: a.workspaces.filter((w) => w.suspendedAt).length },
+    aiAlerts: aiToday().alerts,
   };
 }
 
@@ -396,6 +336,8 @@ export const adminApi = {
       a.viewAs = null;
       return { ended };
     }),
+
+  ...adminBusinessApi,
 
   staff: () => {
     const get = () => {

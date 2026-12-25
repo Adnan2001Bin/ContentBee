@@ -59,8 +59,11 @@ export function b4Handlers(d: ServiceDeps): Handlers {
     "notifications.markAllRead": (ctx) => activity.markAllRead(d, ws(ctx)),
     "audit.list": (ctx, { query }) => activity.auditLog(d, ws(ctx), (query as In<typeof AuditQuerySchema>).limit),
 
-    "regions.list": async () => pub.regions(),
+    "regions.list": () => pub.regions(d),
     "plans.list": () => pub.plans(d),
+    // (AD2) what staff settings the app shows
+    "system.settings": () => pub.settings(d),
+    "system.announcements": (ctx) => pub.announcements(d, ws(ctx)),
 
     "onboarding.get": (ctx) => onboarding.get(d, ws(ctx)),
     "onboarding.toneSamples": (ctx, { query }) => {

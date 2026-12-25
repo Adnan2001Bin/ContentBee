@@ -5,8 +5,16 @@
    staff member's own status and two-step setup (any enabled staff member, before two-step is done). */
 import { z } from "zod";
 import { ALL_PERMISSIONS, type AdminPermission } from "../rules/admin-permissions";
+import {
+  AdminAiQuerySchema, AdminAiSchema, AdminJobsPageSchema, AdminJobsQuerySchema, AdminPlansSchema, AdminSettingsSchema, AdminSubscriptionDetailSchema, AdminSubscriptionsPageSchema, AdminSubscriptionsQuerySchema, AdminSystemSchema,
+  AiCostAlertSchema, AnnouncementInputSchema, ExtendTrialInputSchema, GrantPostsInputSchema, JobActionInputSchema, JobActionOutSchema, PlanEditInputSchema, RefundInputSchema, SettingsPatchSchema, TrialEditInputSchema,
+} from "./admin-business";
+import { AdminReasonInputSchema, AdminReasonSchema, Iso, paged, PageQuery } from "./admin-common";
 import { defineRoute, type RouteDef } from "./define";
 import { RoleSchema } from "./schemas";
+
+export * from "./admin-business";
+export { AdminReasonInputSchema, AdminReasonSchema };
 
 export type AdminAccess = AdminPermission | "self";
 export type AdminRouteDef = RouteDef & { permission: AdminAccess };
@@ -21,12 +29,7 @@ function adminRoute<Id extends string, In extends z.ZodType, Out extends z.ZodTy
 
 /* ---------- schemas ---------- */
 
-const Iso = z.string();
-export const AdminReasonSchema = z.string().trim().min(3, "Say why (at least 3 characters).").max(500);
-export const AdminReasonInputSchema = z.object({ reason: AdminReasonSchema }).strict();
 export const AdminPermissionSchema = z.enum(ALL_PERMISSIONS);
-const PageQuery = z.object({ q: z.string().trim().max(200).optional(), page: z.coerce.number().int().min(1).max(100_000).default(1) }).strict();
-const paged = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), page: z.number(), pageSize: z.number(), total: z.number() });
 
 export const AdminMeSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
@@ -50,11 +53,13 @@ export const AdminOverviewSchema = z.object({
   signUps: z.object({ d7: z.number(), d30: z.number(), daily: z.array(z.object({ day: z.string(), n: z.number() })) }),
   trials: z.number(),
   paying: z.array(z.object({ planId: z.string(), plan: z.string(), n: z.number() })),
-  /** Monthly revenue from plan prices of active subscriptions, per billing currency (a yearly price counts as 1/12). */
+  /** Monthly revenue from what active subscriptions pay, per billing currency (a yearly price counts as 1/12). */
   revenue: z.array(z.object({ currency: z.string(), monthly: z.number() })),
   cancellations: z.object({ d30: z.number(), scheduled: z.number() }),
   /** AI provider cost of the last 30 days, in the currency the usage records are kept in. */
   aiCost: z.object({ d30: z.number(), currency: z.string() }),
+  /** (AD2) Today's AI cost passed a daily alert (Settings → AI cost alerts). */
+  aiAlerts: z.array(AiCostAlertSchema),
   failedPosts: z.object({ d7: z.number() }),
   workspaces: z.object({ total: z.number(), suspended: z.number() }),
 });
@@ -187,6 +192,35 @@ export const adminRoutes = [
   adminRoute("workspaces.suspend", { id: "admin.restoreWorkspace", method: "POST", path: "/v1/admin/workspaces/:id/restore", in: AdminReasonInputSchema, out: AdminWorkspaceDetailSchema, errors: W }),
   adminRoute("workspaces.view_as", { id: "admin.startViewAs", method: "POST", path: "/v1/admin/workspaces/:id/view-as", in: AdminReasonInputSchema, out: ViewAsSchema, errors: W }),
   adminRoute("workspaces.view_as", { id: "admin.endViewAs", method: "POST", path: "/v1/admin/view-as/end", out: z.object({ ended: z.boolean() }), errors: E }),
+
+  // (AD2) billing: `:id` is the workspace; every change goes through the payment provider
+  adminRoute("billing.view", { id: "admin.subscriptions", method: "GET", path: "/v1/admin/billing", in: AdminSubscriptionsQuerySchema, out: AdminSubscriptionsPageSchema, errors: [...E, "invalid"] }),
+  adminRoute("billing.view", { id: "admin.subscription", method: "GET", path: "/v1/admin/billing/:id", out: AdminSubscriptionDetailSchema, errors: E }),
+  adminRoute("billing.manage", { id: "admin.extendTrial", method: "POST", path: "/v1/admin/billing/:id/extend-trial", in: ExtendTrialInputSchema, out: AdminSubscriptionDetailSchema, errors: W, limit: { max: 30, window: "1 hour" } }),
+  adminRoute("billing.manage", { id: "admin.cancelPlan", method: "POST", path: "/v1/admin/billing/:id/cancel", in: AdminReasonInputSchema, out: AdminSubscriptionDetailSchema, errors: W, limit: { max: 30, window: "1 hour" } }),
+  adminRoute("billing.manage", { id: "admin.resumePlan", method: "POST", path: "/v1/admin/billing/:id/resume", in: AdminReasonInputSchema, out: AdminSubscriptionDetailSchema, errors: W, limit: { max: 30, window: "1 hour" } }),
+  adminRoute("billing.manage", { id: "admin.refundInvoice", method: "POST", path: "/v1/admin/billing/:id/refund", in: RefundInputSchema, out: AdminSubscriptionDetailSchema, errors: W, limit: { max: 30, window: "1 hour" } }),
+  adminRoute("billing.manage", { id: "admin.grantPosts", method: "POST", path: "/v1/admin/billing/:id/credits", in: GrantPostsInputSchema, out: AdminSubscriptionDetailSchema, errors: W, limit: { max: 30, window: "1 hour" } }),
+
+  // (AD2) plans and pricing, and the free trial (one trial for every plan)
+  adminRoute("plans.manage", { id: "admin.plans", method: "GET", path: "/v1/admin/plans", out: AdminPlansSchema, errors: E }),
+  adminRoute("plans.manage", { id: "admin.updatePlan", method: "PATCH", path: "/v1/admin/plans/:id", in: PlanEditInputSchema, out: AdminPlansSchema, errors: W }),
+  adminRoute("plans.manage", { id: "admin.resetPlan", method: "POST", path: "/v1/admin/plans/:id/reset", in: AdminReasonInputSchema, out: AdminPlansSchema, errors: W }),
+  adminRoute("plans.manage", { id: "admin.updateTrial", method: "PATCH", path: "/v1/admin/trial", in: TrialEditInputSchema, out: AdminPlansSchema, errors: W }),
+  adminRoute("plans.manage", { id: "admin.resetTrial", method: "POST", path: "/v1/admin/trial/reset", in: AdminReasonInputSchema, out: AdminPlansSchema, errors: W }),
+
+  adminRoute("ai.view", { id: "admin.ai", method: "GET", path: "/v1/admin/ai", in: AdminAiQuerySchema, out: AdminAiSchema, errors: [...E, "invalid"] }),
+
+  adminRoute("system.view", { id: "admin.system", method: "GET", path: "/v1/admin/system", out: AdminSystemSchema, errors: E }),
+  adminRoute("system.view", { id: "admin.jobs", method: "GET", path: "/v1/admin/system/jobs", in: AdminJobsQuerySchema, out: AdminJobsPageSchema, errors: [...E, "invalid", "conflict"] }),
+  adminRoute("system.manage", { id: "admin.retryJob", method: "POST", path: "/v1/admin/system/jobs/retry", in: JobActionInputSchema, out: JobActionOutSchema, errors: W }),
+  adminRoute("system.manage", { id: "admin.removeJob", method: "POST", path: "/v1/admin/system/jobs/remove", in: JobActionInputSchema, out: JobActionOutSchema, errors: W }),
+
+  adminRoute("settings.manage", { id: "admin.settings", method: "GET", path: "/v1/admin/settings", out: AdminSettingsSchema, errors: E }),
+  adminRoute("settings.manage", { id: "admin.updateSettings", method: "PATCH", path: "/v1/admin/settings", in: SettingsPatchSchema, out: AdminSettingsSchema, errors: W }),
+  adminRoute("settings.manage", { id: "admin.createAnnouncement", method: "POST", path: "/v1/admin/announcements", in: AnnouncementInputSchema, out: AdminSettingsSchema, errors: W }),
+  adminRoute("settings.manage", { id: "admin.updateAnnouncement", method: "PATCH", path: "/v1/admin/announcements/:id", in: AnnouncementInputSchema, out: AdminSettingsSchema, errors: W }),
+  adminRoute("settings.manage", { id: "admin.deleteAnnouncement", method: "POST", path: "/v1/admin/announcements/:id/delete", in: AdminReasonInputSchema, out: AdminSettingsSchema, errors: W }),
 
   adminRoute("staff.view", { id: "admin.staff", method: "GET", path: "/v1/admin/staff", out: AdminStaffListSchema, errors: E }),
   adminRoute("staff.manage", { id: "admin.addStaff", method: "POST", path: "/v1/admin/staff", in: AddStaffInputSchema, out: AdminStaffListSchema, errors: W }),

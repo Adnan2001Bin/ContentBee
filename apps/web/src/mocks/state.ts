@@ -66,6 +66,8 @@ export type MockDb = {
   signals?: LearnSignal[];
   /** (AD1) The admin back office (mocks/admin.ts): made on first use. */
   admin?: import("./admin").MockAdmin;
+  /** (AD2) Product-wide settings and announcement banners (mocks/system.ts): made on first use. */
+  system?: import("./system").MockSystem;
 };
 
 export type { NotifyChannel, NotifyPrefs } from "@contentbee/shared/rules/notify";

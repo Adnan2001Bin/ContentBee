@@ -3,7 +3,7 @@
    customer app. Before anything shows, the staff gate: not staff → the same plain 404 as any unknown page (signed-out
    visitors go to log in first); two-step login not set up → the setup; not passed for this session → the code. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Building2, LayoutDashboard, LogOut, ScrollText, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, Building2, CreditCard, HeartPulse, LayoutDashboard, LogOut, ScrollText, Settings2, ShieldCheck, Sparkles, Tags, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -18,7 +18,9 @@ import { ADMIN_PAGES, missingPermissionText, type AdminPermission } from "@conte
 import { TwoFactorSetupScreen, TwoFactorVerifyScreen } from "./two-step";
 import { aqk, useAdminMe } from "./use-admin";
 
-const ICONS: Record<string, typeof Users> = { overview: LayoutDashboard, users: Users, workspaces: Building2, staff: ShieldCheck, audit: ScrollText };
+const ICONS: Record<string, typeof Users> = {
+  overview: LayoutDashboard, users: Users, workspaces: Building2, billing: CreditCard, plans: Tags, ai: Sparkles, system: HeartPulse, settings: Settings2, staff: ShieldCheck, audit: ScrollText,
+};
 
 /** The admin pages this staff member may open, in nav order. */
 export const pagesFor = (me: Pick<AdminMe, "permissions">) => ADMIN_PAGES.filter((p) => me.permissions.includes(p.permission));

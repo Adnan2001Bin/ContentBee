@@ -30,20 +30,20 @@ import { clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./set
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
 import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { passwordProblem } from "@contentbee/shared/rules/password";
-import * as F from "@contentbee/shared/fixtures";
-import { accessView, billingMockApi, startCheckout } from "./billing";
+import { accessView, billingMockApi, plansView, startCheckout } from "./billing";
 import { CHECKOUT_TEXT, gateText, lowestPlanWith, READ_ONLY_TEXT, type Gate } from "@contentbee/shared/rules/billing";
 import { photoCutoutView, type CutoutChoice, type PhotoCutout } from "@contentbee/shared/rules/images";
 import { productFields, productKindOf, productSaveProblem } from "@contentbee/shared/rules/business-kind";
 import { samplePhotoReading } from "@contentbee/shared/rules/onboarding-content";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
+import { captionCodes, regionsOn } from "@contentbee/shared/rules/system-settings";
+import { mockSettings } from "../system";
 import { adminApi } from "./admin";
+import { systemApi } from "./system";
 import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { adminDb, MOCK_STAFF_EMAIL } from "../admin";
 
 export { ApiError };
-
-const fillPlatforms = fillRegistryText;
 
 const findPost = (id: string): ContentItem => {
   const p = getDb().posts.find((x) => x.id === id);
@@ -359,10 +359,14 @@ export const mockApi = {
   /** (A1) AI usage against the caps and AI jobs (website reading). */
   ai: aiApi,
 
-  /** Mock region service: the countries a business can choose (the workspace region first). */
+  /** Mock region service: the countries a business can choose (the workspace region first). (AD2) Without the market
+   *  packs staff switched off. */
   regions: {
-    list: () => read("shell", () => [getDb().workspace.region, ...F.regionOptions.filter((r) => r.country !== getDb().workspace.region.country)], () => F.regionOptions),
+    list: () => read("shell", () => [getDb().workspace.region, ...regionsOn(mockSettings()).filter((r) => r.country !== getDb().workspace.region.country)], () => regionsOn(mockSettings())),
   },
+
+  /** (AD2) Product-wide settings customers' browsers may know, and the announcement banners. */
+  system: systemApi,
 
   /* Mock sign-in. Nothing is sent anywhere and passwords are never stored: any login works, the password "wrong" fails. */
   auth: {
@@ -446,7 +450,8 @@ export const mockApi = {
   },
 
   faq: {
-    list: () => read("page", () => getDb().faq.map((f): Faq => ({ q: f.q, a: fillPlatforms(f.a) })), () => []),
+    /** `captions` (AD2): the caption languages that are on; left out, the demo's settings. */
+    list: (captions?: readonly string[]) => read("page", () => getDb().faq.map((f): Faq => ({ q: f.q, a: fillRegistryText(f.a, captions ?? captionCodes(mockSettings())) })), () => []),
   },
 
   marketing: {
@@ -468,9 +473,8 @@ export const mockApi = {
 export type MockApi = typeof mockApi;
 
 function publicPlans() {
-  const db = getDb();
-  const { currency, locale, taxNote, localNote } = db.billing;
-  return { plans: db.plans.map((p): Plan => ({ ...p, features: p.features.map(fillPlatforms) })), billing: { currency, locale, taxNote, localNote } };
+  const { currency, locale, taxNote, localNote } = getDb().billing;
+  return { plans: plansView(), billing: { currency, locale, taxNote, localNote } };
 }
 
 /* Roles: writes that need a role. The mock API refuses them for members whose role can't (lib/roles.ts). */

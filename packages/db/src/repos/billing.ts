@@ -4,10 +4,11 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql, sum } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { uuidv7 } from "@contentbee/config";
-import { effectiveGates, effectiveLimits, GATES, postAllowance, postLimitText, TRIAL, usageNoticeText, type AccessState, type Gate, type PlanLimits, type PostAllowance, type UsageLevel } from "@contentbee/shared/rules/billing";
+import { effectiveGates, effectiveLimits, GATES, postAllowance, postLimitText, usageNoticeText, type AccessState, type Cycle, type Gate, type PlanLimits, type PostAllowance, type TrialSettings, type UsageLevel } from "@contentbee/shared/rules/billing";
 import { members, notifications } from "../schema";
 import { aiRuns, fakeBilling, invoices, plans, postCreditLedger, subscriptions, trialClaims, usageEvents, workspaces } from "../schema";
 import type { ScopedTx, SystemTx } from "../scope";
+import { trial as trialSettings } from "./settings";
 
 export type SubscriptionRow = typeof subscriptions.$inferSelect;
 export type SubscriptionPatch = Partial<Omit<typeof subscriptions.$inferInsert, "workspaceId">>;
@@ -53,6 +54,21 @@ export const limitsOf = (p: PlanRow): PlanLimits => {
 };
 export const gatesOf = (p: PlanRow | null | undefined): Gate[] => ((p?.gates ?? []) as string[]).filter((g): g is Gate => (GATES as readonly string[]).includes(g));
 
+/** The plan's price now in a billing currency (its first one when it has no price in that currency). */
+export function planPrice(p: Pick<PlanRow, "prices">, currency: string): { month: number; year: number } {
+  const prices = (p.prices ?? {}) as Record<string, { month: number; year: number }>;
+  return prices[currency] ?? Object.values(prices)[0] ?? { month: 0, year: 0 };
+}
+/** (AD2) What this subscription pays per cycle: the price it signed up with. A row from before AD2 has none stored: the
+ *  plan's price now (an edit of that price stores the old one on such rows first, adminBusinessRepo.editPlan). */
+export function subPrice(sub: Pick<SubscriptionRow, "price" | "cycle" | "currency">, plan: Pick<PlanRow, "prices">): number {
+  return sub.price ?? planPrice(plan, sub.currency)[sub.cycle as Cycle];
+}
+/** What it will pay once its scheduled change starts (`plan`: the plan it moves to). */
+export function pendingPrice(sub: Pick<SubscriptionRow, "pendingPrice" | "pendingCycle" | "cycle" | "currency">, plan: Pick<PlanRow, "prices">): number {
+  return sub.pendingPrice ?? planPrice(plan, sub.currency)[(sub.pendingCycle ?? sub.cycle) as Cycle];
+}
+
 export type BillingState = {
   sub: SubscriptionRow | null;
   plan: PlanRow;
@@ -60,6 +76,8 @@ export type BillingState = {
   trialing: boolean;
   /** Plan limits (the trial's during a trial). Not enforced while `unbilled`. */
   limits: PlanLimits & { researchRuns: number | null; weekPlans: number | null };
+  /** (AD2) The free trial's settings in force, during a trial (its length, reminders and hidden AI cap). */
+  trial: TrialSettings | null;
   gates: Gate[];
   /** The period posts are counted in: the trial, or the paid period. Null while unbilled or before a card. */
   period: { start: Date; end: Date } | null;
@@ -74,14 +92,15 @@ export async function state(s: ScopedTx): Promise<BillingState> {
   const p = (await plan(s, sub?.planId ?? w?.planId ?? "")) ?? (await catalogue(s))[0];
   if (!p) throw new Error("billing: no plans in the catalogue");
   const status = w?.status ?? "active";
-  if (!sub) return { sub: null, plan: p, state: "unbilled", trialing: false, limits: { ...limitsOf(p), researchRuns: null, weekPlans: null }, gates: [...GATES], period: null, workspaceStatus: status };
+  if (!sub) return { sub: null, plan: p, state: "unbilled", trialing: false, limits: { ...limitsOf(p), researchRuns: null, weekPlans: null }, trial: null, gates: [...GATES], period: null, workspaceStatus: status };
   const trialing = sub.status === "trialing";
   const st: AccessState =
     status === "read_only" ? "read_only" : sub.status === "incomplete" ? "checkout" : sub.status === "trialing" ? "trialing" : sub.status === "past_due" ? "past_due" : sub.status === "canceled" ? "read_only" : "active";
-  const trialPlan = trialing ? await plan(s, TRIAL.featuresOf) : null;
+  const trial = trialing ? await trialSettings(s) : null;
+  const trialPlan = trial ? await plan(s, trial.featuresOf) : null;
   const period =
     trialing && sub.trialStartedAt && sub.trialEndsAt ? { start: sub.trialStartedAt, end: sub.trialEndsAt } : sub.currentPeriodStart && sub.currentPeriodEnd ? { start: sub.currentPeriodStart, end: sub.currentPeriodEnd } : null;
-  return { sub, plan: p, state: st, trialing, limits: effectiveLimits(limitsOf(p), trialing), gates: effectiveGates(gatesOf(p), trialing, gatesOf(trialPlan)), period, workspaceStatus: status };
+  return { sub, plan: p, state: st, trialing, limits: effectiveLimits(limitsOf(p), trialing, trial ?? undefined), trial, gates: effectiveGates(gatesOf(p), trialing, gatesOf(trialPlan)), period, workspaceStatus: status };
 }
 
 /** (Light, every write request) Why writes are refused here: `read_only` (the plan ended) or `checkout` (no card yet);
@@ -172,6 +191,16 @@ export async function addCredit(s: ScopedTx, c: { delta: number; reason: "topup"
   return rows.length > 0;
 }
 
+/** The extra-post ledger, newest first (packs bought, posts used from them, posts given by support). */
+export function creditRows(s: ScopedTx, limit = 50): Promise<{ at: Date; delta: number; reason: string }[]> {
+  return s.tx
+    .select({ at: postCreditLedger.at, delta: postCreditLedger.delta, reason: postCreditLedger.reason })
+    .from(postCreditLedger)
+    .where(eq(postCreditLedger.workspaceId, s.workspaceId))
+    .orderBy(desc(postCreditLedger.at), desc(postCreditLedger.id))
+    .limit(limit);
+}
+
 /** Is a plan gate on (always, while unbilled)? */
 export async function gateOn(s: ScopedTx, gate: Gate): Promise<boolean> {
   return (await state(s)).gates.includes(gate);
@@ -208,6 +237,29 @@ export async function addInvoice(s: ScopedTx, i: Omit<typeof invoices.$inferInse
 
 export async function setInvoiceStatus(s: ScopedTx, number: string, status: "paid" | "due" | "failed"): Promise<void> {
   await s.tx.update(invoices).set({ status }).where(and(eq(invoices.workspaceId, s.workspaceId), eq(invoices.number, number)));
+}
+
+/** (AD2) The provider refunded an invoice: `total` is everything paid back on it so far, so the same event twice changes
+ *  nothing. Never more than was paid. Null: no such invoice here. */
+export async function setRefunded(s: ScopedTx, number: string, total: number): Promise<InvoiceRow | null> {
+  const [row] = await s.tx
+    .update(invoices)
+    .set({ refunded: sql`least(${invoices.amount}, greatest(${invoices.refunded}, ${total}::numeric))` })
+    .where(and(eq(invoices.workspaceId, s.workspaceId), eq(invoices.number, number)))
+    .returning();
+  return row ?? null;
+}
+
+export async function invoiceByNumber(s: ScopedTx, number: string): Promise<InvoiceRow | null> {
+  const [row] = await s.tx.select().from(invoices).where(and(eq(invoices.workspaceId, s.workspaceId), eq(invoices.number, number)));
+  return row ?? null;
+}
+
+/** The once-only key of a trial reminder. */
+export const reminderRef = (subscriptionId: string, days: number) => `trial:${subscriptionId}:${days}`;
+/** (AD2) A trial that now ends later reminds again before its new end. */
+export async function forgetReminders(s: ScopedTx, subscriptionId: string): Promise<void> {
+  await s.tx.delete(usageEvents).where(and(eq(usageEvents.workspaceId, s.workspaceId), eq(usageEvents.key, "billing.reminder"), sql`starts_with(${usageEvents.ref}, ${`trial:${subscriptionId}:`})`));
 }
 
 /** True the first time a key/ref pair is seen in this workspace (reminders and notices go out once). */
@@ -296,8 +348,9 @@ export function billed(s: SystemTx, statuses: string[] = ["trialing", "active", 
 
 export type FakeRow = typeof fakeBilling.$inferSelect;
 
-export async function fakeGet<T>(s: SystemTx, id: string): Promise<(T & { id: string }) | null> {
-  const [row] = await s.tx.select().from(fakeBilling).where(eq(fakeBilling.id, id));
+export async function fakeGet<T>(s: SystemTx, id: string, opts: { lock?: boolean } = {}): Promise<(T & { id: string }) | null> {
+  const q = s.tx.select().from(fakeBilling).where(eq(fakeBilling.id, id));
+  const [row] = await (opts.lock ? q.for("update") : q);
   return row ? ({ ...(row.data as T), id: row.id } as T & { id: string }) : null;
 }
 

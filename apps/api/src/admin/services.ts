@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import { fromNodeHeaders } from "better-auth/node";
-import { adminRepo, billingRepo, browserRepo, withSystem, withWorkspace, workspacesRepo, type SystemTx } from "@contentbee/db";
+import { adminBusinessRepo, adminRepo, billingRepo, browserRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
 import type {
   AdminAuditPageSchema, AdminMeSchema, AdminOverviewSchema, AdminStaffListSchema, AdminUserDetailSchema, AdminUserRowSchema, AdminWorkspaceDetailSchema, AdminWorkspaceRowSchema,
@@ -13,11 +13,14 @@ import {
   adminWorkspaceName, ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, outranksProblem, roleDeleteProblem, roleEditProblem, rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES,
 } from "@contentbee/shared/rules/admin-permissions";
 import { AI_COST_CURRENCY } from "@contentbee/shared/rules/ai";
+import type { AiCostAlert } from "@contentbee/shared/rules/ai-usage";
 import type { Role } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
+import { isUuid } from "../plugins/contract";
 import { audit as workspaceAudit } from "../services/common";
 import { DELETE_GRACE_DAYS } from "../services/settings";
-import { notFound, staffLabel, type AdminDeps, type StaffCtx } from "./gate";
+import { record, recordIn } from "./audit";
+import { notFound, type AdminDeps, type StaffCtx } from "./gate";
 
 type Me = z.infer<typeof AdminMeSchema>;
 type Overview = z.infer<typeof AdminOverviewSchema>;
@@ -28,23 +31,9 @@ type WorkspaceDetail = z.infer<typeof AdminWorkspaceDetailSchema>;
 type StaffList = z.infer<typeof AdminStaffListSchema>;
 type AuditPage = z.infer<typeof AdminAuditPageSchema>;
 
-const PAGE = 25;
+export const PAGE = 25;
 const AUDIT_PAGE = 50;
-const iso = (v: Date | string | null | undefined): string | null => (v == null ? null : new Date(v).toISOString());
-
-/* ---------- the admin audit ---------- */
-
-type Entry = { permission: string; action: string; targetType: string; targetId?: string | null; targetLabel?: string; reason?: string; detail?: Record<string, unknown> };
-
-/** The audit row, inside the transaction that makes the change: a change is never kept without its row. */
-function recordIn(s: SystemTx, d: AdminDeps, c: StaffCtx, e: Entry) {
-  return adminRepo.record(s, { ...e, staffUserId: c.user.id, staffLabel: staffLabel(c), ip: c.req.ip ?? null, at: d.clock.now() });
-}
-
-/** An audit row on its own (a read, or a step Better Auth already made). */
-function record(d: AdminDeps, c: StaffCtx, e: Entry) {
-  return withSystem(d.db, (s) => recordIn(s, d, c, e));
-}
+export const iso = (v: Date | string | null | undefined): string | null => (v == null ? null : new Date(v).toISOString());
 
 /* ---------- Better Auth's two-factor endpoints, called server-side with the person's own cookies ---------- */
 
@@ -140,9 +129,13 @@ export async function twoFactorVerify(d: AdminDeps, c: StaffCtx, body: { code: s
 
 /* ---------- overview ---------- */
 
+/** An alert as the pages show it: cents, and a name that is never empty. */
+export const aiAlertView = (a: AiCostAlert): Overview["aiAlerts"][number] => ({ ...a, name: a.workspaceId ? adminWorkspaceName({ name: a.name }) : a.name, spentUsd: Math.round(a.spentUsd * 100) / 100 });
+
 export async function overview(d: AdminDeps): Promise<Overview> {
   const now = d.clock.now();
-  const r = await withSystem(d.db, (s) => adminRepo.overviewCounts(s, now));
+  const { aiAlerts } = await d.services.settings.get();
+  const { r, ai } = await withSystem(d.db, async (s) => ({ r: await adminRepo.overviewCounts(s, now), ai: await adminBusinessRepo.aiToday(s, aiAlerts, now) }));
   // 30 days of sign-ups, one bar per UTC day (oldest first), days without any shown as 0
   const byDay = new Map(r.daily.map((x) => [x.day, Number(x.n)]));
   const daily = Array.from({ length: 30 }, (_, i) => {
@@ -151,7 +144,8 @@ export async function overview(d: AdminDeps): Promise<Overview> {
   });
   const revenue = new Map<string, number>();
   for (const p of r.priced) {
-    const price = (p.prices as Record<string, Record<string, number>>)?.[p.currency]?.[p.cycle];
+    // (AD2) what this customer pays: the price they signed up with, else the plan's price now
+    const price = p.price ?? (p.prices as Record<string, Record<string, number>>)?.[p.currency]?.[p.cycle];
     if (typeof price !== "number") continue;
     revenue.set(p.currency, (revenue.get(p.currency) ?? 0) + (p.cycle === "year" ? price / 12 : price));
   }
@@ -163,6 +157,7 @@ export async function overview(d: AdminDeps): Promise<Overview> {
     revenue: [...revenue].map(([currency, monthly]) => ({ currency, monthly: Math.round(monthly * 100) / 100 })).sort((a, b) => b.monthly - a.monthly),
     cancellations: { d30: Number(r.sub?.canceled30 ?? 0), scheduled: Number(r.sub?.scheduled ?? 0) },
     aiCost: { d30: Math.round(r.aiCost30 / 10_000) / 100, currency: AI_COST_CURRENCY },
+    aiAlerts: ai.alerts.map(aiAlertView),
     failedPosts: { d7: r.failed7 },
     workspaces: { total: Number(r.workspaces?.total ?? 0), suspended: Number(r.workspaces?.suspended ?? 0) },
   };
@@ -309,7 +304,7 @@ export async function workspaces(d: AdminDeps, q: { q?: string; page: number }) 
 
 export async function workspace(d: AdminDeps, id: string): Promise<WorkspaceDetail> {
   const now = d.clock.now();
-  const sys = await withSystem(d.db, async (s) => {
+  const sys = !isUuid(id) ? null : await withSystem(d.db, async (s) => {
     const w = await adminRepo.workspaceById(s, id, monthStart(now));
     if (!w) return null;
     return {
@@ -341,8 +336,8 @@ export async function workspace(d: AdminDeps, id: string): Promise<WorkspaceDeta
 }
 
 /** Its name for the log and the "viewing as" bar (never empty). */
-async function workspaceOr404(d: AdminDeps, id: string): Promise<string> {
-  const ws = await withSystem(d.db, (s) => adminRepo.workspaceName(s, id));
+export async function workspaceOr404(d: AdminDeps, id: string): Promise<string> {
+  const ws = isUuid(id) ? await withSystem(d.db, (s) => adminRepo.workspaceName(s, id)) : null;
   if (!ws) throw new HttpError("not_found", "That workspace no longer exists.");
   return adminWorkspaceName(ws);
 }

@@ -2,8 +2,8 @@
 /* (AD1) Staff and roles. Staff: who has admin access, their role and two-step state; add an existing user with a role,
    change a role, turn access off or on, reset two-step login (each with a reason). Roles: the built-in ones (Super
    admin, Support, Billing, Read-only) and custom ones; the role editor groups the permission checkboxes the way the
-   catalog does, shows what comes later (not grantable yet), and greys out what you can't give (nobody grants a
-   permission they don't have). The last Super admin can't be turned off or moved to another role (the server says so). */
+   catalog does (a new permission shows by itself) and greys out what you can't give (nobody grants a permission they
+   don't have). The last Super admin can't be turned off or moved to another role (the server says so). */
 import { KeyRound, Pencil, Plus, ShieldOff, ShieldPlus, Trash2, UserCog } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminRoleRow, AdminStaffRow } from "@/lib/api/admin-types";
 import {
-  ADMIN_PERMISSIONS, COMING_PERMISSIONS, grantProblem, PERMISSION_GROUPS, permissionLabel, ROLE_DESCRIPTION_MAX, ROLE_NAME_MAX, SUPER_ADMIN, type PermissionDef,
+  ADMIN_PERMISSIONS, grantProblem, PERMISSION_GROUPS, permissionLabel, ROLE_DESCRIPTION_MAX, ROLE_NAME_MAX, SUPER_ADMIN,
 } from "@contentbee/shared/rules/admin-permissions";
 import { Allowed } from "./admin-shell";
 import { ReasonDialog } from "./reason-dialog";
@@ -174,8 +174,6 @@ function StaffTab({ staff, roles }: { staff: AdminStaffRow[]; roles: AdminRoleRo
   );
 }
 
-const ALL_DEFS = [...ADMIN_PERMISSIONS, ...COMING_PERMISSIONS] as readonly PermissionDef[];
-
 function RolesTab({ roles }: { roles: AdminRoleRow[] }) {
   const me = useAdminMe().data;
   const manage = allowed(me, "roles.manage");
@@ -279,23 +277,21 @@ function RoleEditor({ role, onClose }: { role: AdminRoleRow | null; onClose: () 
       <fieldset className="grid gap-3" disabled={superAdmin}>
         <legend className="mb-1 text-[13px] font-semibold">Permissions</legend>
         {PERMISSION_GROUPS.map((g) => {
-          const defs = ALL_DEFS.filter((d) => d.group === g.id);
+          const defs = ADMIN_PERMISSIONS.filter((d) => d.group === g.id);
           if (!defs.length) return null;
           return (
             <div key={g.id} className="rounded-md border border-line p-3" role="group" aria-label={g.label}>
               <div className="mb-1.5 text-xs font-semibold tracking-[.04em] text-muted-foreground uppercase">{g.label}</div>
               <ul className="grid gap-1.5">
                 {defs.map((d) => {
-                  const coming = !!d.coming;
-                  const checked = superAdmin ? !coming : perms.includes(d.key);
-                  const cantGive = !superAdmin && !coming && !mine.includes(d.key) && !had.includes(d.key);
+                  const checked = superAdmin || perms.includes(d.key);
+                  const cantGive = !superAdmin && !mine.includes(d.key) && !had.includes(d.key);
                   return (
                     <li key={d.key}>
-                      <label className={`flex items-start gap-2.5 text-[13px] ${coming || cantGive ? "opacity-60" : ""}`}>
-                        <input type="checkbox" className="mt-0.5 size-4 accent-[var(--brand-600)]" checked={checked} disabled={coming || superAdmin || (cantGive && !checked)} onChange={(e) => toggle(d.key, e.target.checked)} />
+                      <label className={`flex items-start gap-2.5 text-[13px] ${cantGive ? "opacity-60" : ""}`}>
+                        <input type="checkbox" className="mt-0.5 size-4 accent-[var(--brand-600)]" checked={checked} disabled={superAdmin || (cantGive && !checked)} onChange={(e) => toggle(d.key, e.target.checked)} />
                         <span>
                           <span className="font-semibold">{d.label}</span>
-                          {coming && <Badge tone="neutral" className="ml-2 h-5 text-[11px]">Coming later</Badge>}
                           {cantGive && <span className="ml-2 text-xs text-muted-foreground">(you don&apos;t have it)</span>}
                           <span className="block text-xs text-muted-foreground">{d.description}</span>
                         </span>

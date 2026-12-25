@@ -1,6 +1,6 @@
 /* (AD1) The admin area on the mock API (the same function names as the real API): the staff gate in the server's order
    (not staff → 404, two-step login set up → passed → the call's one permission), reasons and admin audit rows, the role
-   rules (nobody grants what they don't have, the last Super admin stays, later permissions can't be given), view as
+   rules (nobody grants what they don't have, the last Super admin stays, unknown permissions can't be given), view as
    customer read-only (its write buttons off), the name shown for a workspace that has none, the nav per role, the reason
    dialog, the role editor, two-step setup and the login's code step. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +20,7 @@ import { api } from "@/lib/api";
 import { viewAs } from "@/lib/view-as";
 import { adminDb, MOCK_STAFF_EMAIL } from "@/mocks/admin";
 import { getDb } from "@/mocks/state";
-import { ADMIN_TEXT, LAST_SUPER_ADMIN_TEXT, rolePermissions } from "@contentbee/shared/rules/admin-permissions";
+import { ADMIN_PERMISSIONS, ADMIN_TEXT, LAST_SUPER_ADMIN_TEXT, rolePermissions } from "@contentbee/shared/rules/admin-permissions";
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -97,10 +97,11 @@ describe("the staff gate (mock API, the server's order)", () => {
 
   it("each built-in role's nav: only the pages its permissions open", async () => {
     const navFor = (roleId: string) => pagesFor({ permissions: rolePermissions(adminDb().roles.find((r) => r.id === roleId)!) }).map((p) => p.id);
-    expect(navFor("super_admin")).toEqual(["overview", "users", "workspaces", "staff", "audit"]);
-    expect(navFor("support")).toEqual(["overview", "users", "workspaces", "audit"]);
-    expect(navFor("billing")).toEqual(["overview", "users", "workspaces"]);
-    expect(navFor("read_only")).toEqual(["overview", "users", "workspaces", "staff", "audit"]);
+    expect(navFor("super_admin")).toEqual(["overview", "users", "workspaces", "billing", "plans", "ai", "system", "settings", "staff", "audit"]);
+    expect(navFor("support")).toEqual(["overview", "users", "workspaces", "billing", "system", "audit"]);
+    expect(navFor("billing")).toEqual(["overview", "users", "workspaces", "billing"]);
+    // every page that only shows things; plans and settings are pages for changing them
+    expect(navFor("read_only")).toEqual(["overview", "users", "workspaces", "billing", "ai", "system", "staff", "audit"]);
 
     passGate();
     actAs("u-jordan");
@@ -110,7 +111,7 @@ describe("the staff gate (mock API, the server's order)", () => {
       </AdminShell>,
     );
     const [nav] = await screen.findAllByRole("navigation", { name: "Admin pages" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Users", "Workspaces", "Audit log"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Users", "Workspaces", "Billing", "System health", "Audit log"]);
     expect(screen.getByText("the page")).toBeInTheDocument();
   });
 
@@ -262,12 +263,12 @@ it("view as customer: the customer's Pause, Generate, Approve and Reject are off
 });
 
 describe("staff and role rules", () => {
-  it("the last Super admin stays; built-in roles stay; later permissions can't be given; nobody grants what they don't have", async () => {
+  it("the last Super admin stays; built-in roles stay; unknown permissions can't be given; nobody grants what they don't have", async () => {
     passGate();
     await expect(api.admin.disableStaff("u-avery", "leaving")).rejects.toMatchObject({ code: "conflict", message: LAST_SUPER_ADMIN_TEXT });
     await expect(api.admin.setStaffRole("u-avery", { roleId: "support", reason: "moving teams" })).rejects.toMatchObject({ code: "conflict", message: LAST_SUPER_ADMIN_TEXT });
     await expect(api.admin.deleteRole("support", "not needed")).rejects.toMatchObject({ code: "conflict" });
-    await expect(api.admin.createRole({ name: "Finance", description: "", permissions: ["billing.view"], reason: "for AD2" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(api.admin.createRole({ name: "Finance", description: "", permissions: ["billing.launder"], reason: "a typo" })).rejects.toMatchObject({ code: "invalid" });
 
     // a team lead may manage staff and roles but can't suspend anyone
     const list = await api.admin.createRole({ name: "Team lead", description: "Runs the support team", permissions: ["overview.view", "staff.view", "staff.manage", "roles.manage", "users.view"], reason: "New support lead" });
@@ -313,7 +314,7 @@ describe("the pages", () => {
     expect(screen.getByText(ADMIN_TEXT.reason)).toBeInTheDocument();
   });
 
-  it("the role editor: grouped checkboxes, later permissions shown but locked, Super admin fixed; a new role saves with a reason", async () => {
+  it("the role editor: grouped checkboxes for every permission of the catalog, Super admin fixed; a new role saves with a reason", async () => {
     passGate();
     pathname = "/admin/staff";
     withQuery(<AdminStaffPage />);
@@ -330,17 +331,18 @@ describe("the pages", () => {
     await userEvent.click(screen.getByRole("button", { name: /New role/ }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("group", { name: "Users" })).toBeInTheDocument();
-    const coming = within(dialog).getByRole("checkbox", { name: /See billing/ });
-    expect(coming).toBeDisabled();
-    expect(within(dialog).getAllByText("Coming later").length).toBeGreaterThan(0);
+    // (AD2) new permissions of the catalog show up by themselves, in their groups
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(ADMIN_PERMISSIONS.length);
+    for (const p of ADMIN_PERMISSIONS) expect(within(dialog).getByRole("checkbox", { name: new RegExp(`^${p.label}`) })).toBeEnabled();
     const create = within(dialog).getByRole("button", { name: "Create role" });
     await userEvent.type(within(dialog).getByLabelText("Name"), "Night shift");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /See the overview/ }));
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /See workspaces/ }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /See billing/ }));
     expect(create).toBeDisabled(); // no reason yet
     await userEvent.type(within(dialog).getByLabelText(/^Reason/), "Weekend cover");
     await userEvent.click(create);
-    expect(await screen.findByTestId("role-Night shift")).toHaveTextContent("See the overview · See workspaces");
+    expect(await screen.findByTestId("role-Night shift")).toHaveTextContent("See the overview · See workspaces · See billing");
     expect((await api.admin.audit()).items[0]).toMatchObject({ action: "role.created", targetLabel: "Night shift", reason: "Weekend cover" });
   });
 

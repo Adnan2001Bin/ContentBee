@@ -150,7 +150,16 @@ function WorkspaceDetail({ id }: { id: string }) {
         }
       />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Plan and usage">
+        <Section
+          title="Plan and usage"
+          aside={
+            allowed(me, "billing.view") && w.subscription ? (
+              <Link href={`/admin/billing/${encodeURIComponent(id)}`} className="text-[13px] font-semibold text-brand-text underline-offset-2 hover:underline">
+                Open billing
+              </Link>
+            ) : undefined
+          }
+        >
           <Facts
             rows={[
               ["Plan", w.plan.name],

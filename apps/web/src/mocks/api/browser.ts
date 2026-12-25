@@ -9,6 +9,7 @@ import { browserPlatforms } from "@contentbee/shared/rules/browser-route";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import type { SocialAccount } from "@contentbee/shared/types";
 import { addAudit, getDb, me, nextId, nowWall } from "../state";
+import { mockSettings } from "../system";
 import { ApiError, read, write } from "./core";
 
 /** The fake extension pairs this long (real time) after the code is shown. */
@@ -59,13 +60,15 @@ function view(): BrowserStatus {
   const route = b.setting ?? "api";
   const devices = b.devices.map((d) => ({ id: d.id, name: d.name, browser: "chrome", extVersion: "1.0.0", online: d.online, outdated: false, lastSeenAt: d.lastSeenAt, pairedAt: d.pairedAt, loggedIn: { facebook: true, instagram: true }, accountsAt: d.accountsAt }));
   const online = devices.some((d) => d.online);
+  // (AD2) staff can switch posting from customers' browsers off
+  const off = !mockSettings().switches.browser_posting;
   return {
     route,
     setting: b.setting,
     defaultRoute: "api",
     ackAt: b.ackAt,
     paused: b.paused,
-    switchedOff: false,
+    switchedOff: off,
     minVersion: "1.0.0",
     dailyCap: 3,
     platforms: browserPlatforms(),
@@ -73,7 +76,7 @@ function view(): BrowserStatus {
     candidates: devices.length ? found().map((c) => ({ ...c, avatarUrl: null, deviceIds: devices.map((d) => d.id), linked: b.linked.includes(`${c.platform}:${c.id}`) })) : [],
     health: browserPlatforms().map((p) => {
       const acc = db.accounts.find((a) => a.platform === p);
-      const state: BrowserStatus["health"][number]["state"] = !acc ? "noAccount" : b.paused ? "paused" : !online ? "noBrowser" : "ok";
+      const state: BrowserStatus["health"][number]["state"] = !acc ? "noAccount" : off ? "off" : b.paused ? "paused" : !online ? "noBrowser" : "ok";
       return { platform: p, accountId: acc?.id ?? null, state };
     }),
     jobs: b.jobs.slice(0, 10),

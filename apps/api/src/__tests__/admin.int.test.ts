@@ -3,12 +3,13 @@
    (sessions end, no login) and workspaces (nothing publishes, no changes), view as customer (read-only on the server),
    the role rules (last Super admin, no granting beyond your own) and the privacy export and delete. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminRepo, grantStaff, totpFromUri, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { adminRepo, totpFromUri, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { makeAccount, makePost } from "@contentbee/db/testing";
 import { tick, SUSPENDED_NOTE } from "@contentbee/engine";
 import { adminRoutes, AdminMeSchema, AdminAuditPageSchema, AdminStaffListSchema, TwoFactorSetupSchema } from "@contentbee/shared/contract";
 import { ADMIN_TEXT, LAST_SUPER_ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { Agent, makeHarness, PASSWORD, signUp, teamWorkspace, uniqueEmail, type Harness, type Role } from "../testing/harness";
+import { staffTools } from "../testing/staff";
 
 const run = process.env.TEST_INFRA === "1";
 const UUID = "0190f3a1-0000-7000-8000-000000000001";
@@ -20,29 +21,8 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
   });
   afterAll(async () => h?.close());
 
-  /** A new person made staff with a role (by the command line's own function), signed in. */
-  async function staffMember(role: string) {
-    const p = await signUp(h.app, { name: `Staff ${role}` });
-    await grantStaff(h.db.db, { email: p.email, role }, h.clock.now());
-    return p;
-  }
-  /** Sets up two-step login through the admin routes; returns the authenticator link. */
-  async function twoStep(a: Agent) {
-    const setup = await a.post("/v1/admin/2fa/setup", { password: PASSWORD });
-    expect(setup.statusCode, setup.body).toBe(200);
-    const s = TwoFactorSetupSchema.parse(setup.json());
-    const ok = await a.post("/v1/admin/2fa/confirm", { code: totpFromUri(s.totpUri) });
-    expect(ok.statusCode, ok.body).toBe(200);
-    expect(AdminMeSchema.parse(ok.json()).twoFactor).toMatchObject({ enabled: true, verified: true });
-    return s;
-  }
-  async function readyStaff(role: string) {
-    const p = await staffMember(role);
-    const s = await twoStep(p.agent);
-    return { ...p, totpUri: s.totpUri, backupCodes: s.backupCodes };
-  }
+  const { staffMember, twoStep, readyStaff, auditFor } = staffTools(() => h);
   const path = (p: string) => p.replace(/:id/g, UUID);
-  const auditFor = async (a: Agent, target: string) => AdminAuditPageSchema.parse((await a.get(`/v1/admin/audit?target=${encodeURIComponent(target)}`)).json()).items;
 
   it("non-staff and signed-out visitors get the same 404 as an unknown endpoint, on every admin route", async () => {
     const customer = await signUp(h.app);
@@ -65,7 +45,7 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
     const p = await staffMember("support");
     const me = AdminMeSchema.parse((await p.agent.get("/v1/admin/me")).json());
     expect(me).toMatchObject({ role: { id: "support", name: "Support" }, twoFactor: { enabled: false, verified: false, needsPassword: true }, viewAs: null });
-    expect(me.permissions).toEqual(["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "audit.view"]);
+    expect(me.permissions).toEqual(["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "billing.view", "system.view", "audit.view"]);
     const res = await p.agent.get("/v1/admin/overview");
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toMatchObject({ code: "permission_denied", message: ADMIN_TEXT.twoFactorSetup, fields: { twoFactor: "setup" } });
@@ -322,12 +302,13 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
     expect((await boss.agent.patch("/v1/admin/roles/super_admin", { permissions: ["users.view"], reason: "Less" })).statusCode).toBe(422);
     expect((await boss.agent.post("/v1/admin/roles/support/delete", { reason: "Cleanup" })).statusCode).toBe(409);
     expect((await boss.agent.post(`/v1/admin/roles/${lead.id}/delete`, { reason: "Cleanup" })).statusCode).toBe(409);
-    // a permission that comes with AD2 can't be granted yet (not a valid choice)
-    const coming = await boss.agent.post("/v1/admin/roles", { name: "Coming", permissions: ["billing.view"], reason: "Early" });
-    expect(coming.statusCode).toBe(422);
+    // a permission that isn't in the catalog can't be granted; (AD2) the new ones can
+    expect((await boss.agent.post("/v1/admin/roles", { name: "Unknown", permissions: ["everything.manage"], reason: "Early" })).statusCode).toBe(422);
+    const accounts = await boss.agent.post("/v1/admin/roles", { name: "Account keeper", permissions: ["billing.view", "system.view"], reason: "Looks after payments" });
+    expect(accounts.statusCode, accounts.body).toBe(200);
     // every change above is in the audit with its reason
     const log = AdminAuditPageSchema.parse((await boss.agent.get("/v1/admin/audit?action=role.created")).json());
-    expect(log.items[0]).toMatchObject({ targetLabel: "Team lead", reason: "New team structure" });
+    expect(log.items.find((x) => x.targetLabel === "Team lead")).toMatchObject({ reason: "New team structure" });
   });
 
   it("privacy: the export is the person's own data (no secrets) and audited; delete needs the email typed", async () => {

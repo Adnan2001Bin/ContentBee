@@ -1,9 +1,11 @@
-/* (AD1) The admin area's shapes: the shared contract's schemas (shared/contract/admin.ts), so the mock and the real
-   admin API answer alike. */
+/* (AD1) The admin area's shapes: the shared contract's schemas (shared/contract/admin.ts and, for AD2's business pages,
+   admin-business.ts), so the mock and the real admin API answer alike. */
 import type { z } from "zod";
 import type {
-  AdminAuditPageSchema, AdminAuditQuerySchema, AdminAuditRowSchema, AdminMeSchema, AdminOverviewSchema, AdminRoleRowSchema, AdminStaffListSchema, AdminStaffRowSchema,
-  AdminUserDetailSchema, AdminUserRowSchema, AdminWorkspaceDetailSchema, AdminWorkspaceRowSchema, DeleteUserOutSchema, TwoFactorSetupSchema, ViewAsSchema,
+  AdminAiSchema, AdminAnnouncementSchema, AdminAuditPageSchema, AdminAuditQuerySchema, AdminAuditRowSchema, AdminInvoiceSchema, AdminJobSchema, AdminJobsPageSchema, AdminMeSchema, AdminOverviewSchema, AdminPlanSchema,
+  AdminPlansSchema, AdminQueueSchema, AdminRoleRowSchema, AdminSettingsSchema, AdminStaffListSchema, AdminStaffRowSchema, AdminSubscriptionDetailSchema, AdminSubscriptionRowSchema, AdminSubscriptionsPageSchema,
+  AdminSubscriptionsQuerySchema, AdminSystemSchema, AdminUserDetailSchema, AdminUserRowSchema, AdminWorkspaceDetailSchema, AdminWorkspaceRowSchema, AnnouncementInputSchema, DeleteUserOutSchema, JOB_LISTS,
+  SettingsPatchSchema, TwoFactorSetupSchema, ViewAsSchema,
 } from "@contentbee/shared/contract";
 
 export type AdminMe = z.infer<typeof AdminMeSchema>;
@@ -26,3 +28,27 @@ export type PageQuery = { q?: string; page?: number };
 export type RoleInput = { name: string; description: string; permissions: string[]; reason: string };
 export type RolePatch = { name?: string; description?: string; permissions?: string[]; reason: string };
 export type FileOut = { blob: Blob; filename: string };
+
+/* ---------- (AD2) billing, plans, AI usage, system health, settings ---------- */
+
+export type AdminSubscriptionRow = z.infer<typeof AdminSubscriptionRowSchema>;
+export type AdminSubscriptionsPage = z.infer<typeof AdminSubscriptionsPageSchema>;
+export type AdminSubscriptionDetail = z.infer<typeof AdminSubscriptionDetailSchema>;
+export type AdminInvoice = z.infer<typeof AdminInvoiceSchema>;
+export type AdminSubFilter = z.infer<typeof AdminSubscriptionsQuerySchema>["status"];
+export type SubscriptionsQuery = PageQuery & { status?: AdminSubFilter };
+export type AdminPlan = z.infer<typeof AdminPlanSchema>;
+export type AdminPlans = z.infer<typeof AdminPlansSchema>;
+export type AdminAi = z.infer<typeof AdminAiSchema>;
+export type AiQuery = { from?: string; to?: string };
+export type AdminQueue = z.infer<typeof AdminQueueSchema>;
+export type AdminSystem = z.infer<typeof AdminSystemSchema>;
+export type AdminJob = z.infer<typeof AdminJobSchema>;
+export type AdminJobsPage = z.infer<typeof AdminJobsPageSchema>;
+export type JobList = (typeof JOB_LISTS)[number];
+export type JobsQuery = { queue: string; list?: JobList; page?: number };
+export type JobAction = { queue: string; job: string; reason: string };
+export type AdminAnnouncement = z.infer<typeof AdminAnnouncementSchema>;
+export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
+export type SettingsPatch = z.input<typeof SettingsPatchSchema>;
+export type AnnouncementInput = z.input<typeof AnnouncementInputSchema>;

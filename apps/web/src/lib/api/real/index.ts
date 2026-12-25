@@ -2,7 +2,7 @@
    mock (so `api.<area>.<fn>` does not change). B3: auth, session, members, workspace, clients. B4: products, settings,
    notifications, audit, regions, plans, onboarding. B5: media (and photos in products, onboarding and the brand kit).
    B6: clock, posts, campaigns, research, automation, video. B7: accounts, publishing. B9: telegram. B10: analytics. X1: browser. R1: trends. R4: comments. B11a: billing.
-   AD1: admin (real/admin.ts), and the two-step code at log-in (auth.verifyTwoFactor).
+   AD1: admin (real/admin.ts), and the two-step code at log-in (auth.verifyTwoFactor). AD2: system (product-wide settings, announcement banners).
 
    While some areas are still the mock (until B6+), `session.me` tells the mock who is signed in (by email), so the
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
@@ -680,11 +680,17 @@ const billing: Billing = {
   fakePay: (id, input) => http.call<{ returnUrl: string }>("billing.fakePay", { params: { id }, body: input }),
 };
 
+/** (AD2) Product-wide settings customers' browsers may know (public), and the announcement banners for this workspace. */
+const system: MockApi["system"] = {
+  settings: () => http.call<Awaited<ReturnType<MockApi["system"]["settings"]>>>("system.settings"),
+  announcements: () => wcall<Awaited<ReturnType<MockApi["system"]["announcements"]>>>("system.announcements"),
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: string) => UUID.test(v);
 
 export type { Starter };
 export const realApi: RealApi = {
   auth, session, members, workspace, clients, products, settings, notifications, audit, regions, plans, onboarding, media,
-  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments, billing, admin,
+  clock, posts, campaigns, research, automation, video, accounts, publishing, telegram, analytics, ai, browser, trends, comments, billing, system, admin,
 };

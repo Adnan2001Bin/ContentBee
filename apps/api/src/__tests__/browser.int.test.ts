@@ -3,10 +3,10 @@
    (offline → waiting → reconnect → published), a repeated job never posts twice, ui_changed stops with a clear reason,
    metrics "from the page", several workspaces on one browser, token rotation, and Disconnect (revoked). */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditRepo, browserRepo, publishingRepo, schema, withSystem, withWorkspace } from "@contentbee/db";
+import { auditRepo, browserRepo, publishingRepo, schema, settingsRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { makePost } from "@contentbee/db/testing";
 import { BrowserStatusSchema, PairCodeOutSchema, PublishJobSchema } from "@contentbee/shared/contract";
-import { CLOSE, type Job } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, type Job, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
 import { eq } from "drizzle-orm";
 import { browserAdapter, collectMetrics } from "@contentbee/engine";
 import { FakeExtension } from "../testing/fake-extension";
@@ -396,6 +396,37 @@ describe.skipIf(!run)("browser route (X1)", () => {
     await h.db.db.update(schema.workspaces).set({ browserPaused: false }).where(eq(schema.workspaces.id, t.ws.id));
     await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
     expect(x.posts).toHaveLength(1);
+  }, 60_000);
+
+  it("(AD2) staff switch browser posting off: connected browsers are told at once and nothing goes out; on again, the waiting post goes", async () => {
+    const t = await team();
+    const x = await paired(t);
+    await linkPage(t);
+    const flip = async (on: boolean) => {
+      await withSystem(h.db.db, (s) => settingsRepo.put(s, "switches", { browser_posting: on }, null, h.clock.now()));
+      await h.settings.refresh();
+    };
+    // the real extension keeps what the last welcome said, and refuses jobs while it says "paused"
+    const paused = () => x.received.filter((m): m is Extract<ServerMsg, { t: "welcome" }> => m.t === "welcome").at(-1)!.paused;
+    expect(paused()).toBe(false);
+    try {
+      await flip(false);
+      await until(async () => paused() || null);
+      expect(BrowserStatusSchema.parse((await t.as("owner").get("/v1/browser")).json()).switchedOff).toBe(true);
+      const post = await makePost(h.db.db, t.ws.id, "scheduled", { scheduledAt: new Date("2026-04-08T12:00:00Z"), platforms: ["facebook"], format: "text" });
+      await t.as("owner").post(`/v1/posts/${post.id}/publish-now`);
+      expect(new Set(await work(t.ws.id))).toEqual(new Set(["waiting"]));
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(x.posts).toHaveLength(0);
+      await flip(true);
+      await until(async () => !paused() || null);
+      await until(async () => (await work(t.ws.id)).includes("published") || null, 15_000);
+      expect(x.posts).toHaveLength(1);
+      expect(x.closeCode, "it stayed connected").toBeNull();
+    } finally {
+      await withSystem(h.db.db, (s) => settingsRepo.clear(s, "switches"));
+      await h.settings.refresh();
+    }
   }, 60_000);
 
   it("no browser for longer than the grace window: the post fails with a clear fix (and the usual failure alert)", async () => {

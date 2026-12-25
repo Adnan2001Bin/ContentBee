@@ -32,8 +32,25 @@ const ACTION_WORDS: Record<string, string> = {
   "workspace.viewed_as": "Viewed as the customer",
   "privacy.exported": "Exported a person's data",
   "privacy.deleted": "Deleted an account",
+  // (AD2)
+  "billing.trial_extended": "Extended a free trial",
+  "billing.plan_canceled": "Cancelled a plan",
+  "billing.plan_resumed": "Kept a plan",
+  "billing.refunded": "Refunded an invoice",
+  "billing.posts_granted": "Gave extra posts",
+  "plan.changed": "Changed a plan",
+  "plan.reset": "Put a plan back to standard",
+  "trial.changed": "Changed the free trial",
+  "trial.reset": "Put the free trial back to standard",
+  "job.retried": "Ran a job again",
+  "job.removed": "Removed a job",
+  "settings.changed": "Changed settings",
+  "announcement.created": "Added an announcement",
+  "announcement.changed": "Changed an announcement",
+  "announcement.deleted": "Deleted an announcement",
 };
-export const actionWord = (a: string) => ACTION_WORDS[a] ?? a;
+/** `<action>_failed`: the row written before the change was followed by a refusal (the provider's, or a job queue's). */
+export const actionWord = (a: string) => ACTION_WORDS[a] ?? (a.endsWith("_failed") && ACTION_WORDS[a.slice(0, -7)] ? `${ACTION_WORDS[a.slice(0, -7)]}: didn't work` : a);
 
 export function AdminAuditPage() {
   return (

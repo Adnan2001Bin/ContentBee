@@ -8,6 +8,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { NativeSelect } from "@/components/ui/native-select";
 import { assignRoles } from "@contentbee/shared/rules/brand-colors";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
@@ -47,7 +48,8 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
     special: d.special.filter((v) => !starter.special.includes(v)),
     buyers: d.buyers.filter((v) => !starter.buyers.includes(v)),
   }));
-  const capLangs = markets.captionLanguagesFor(workspace.markets);
+  const capLangs = markets.captionLanguagesFor(workspace.markets).filter(useOfferedLanguage(workspace.languages.captions));
+  const countries = regions.some((r) => r.country === region.country) ? regions : [region, ...regions];
   // (BT1) the questions in the words of what this business sells (its data, not its name)
   const { setup: words } = businessKind(starter.id).words;
 
@@ -111,7 +113,7 @@ export function StepBusiness({ nameError }: { nameError: boolean }) {
         </Field>
         <Field label={words.where} htmlFor={`${id}-country`} hint={`Prices in ${region.currency} · ${formatTimeZoneName(fmt.at(fmt.nowWall), region)}`}>
           <NativeSelect id={`${id}-country`} value={d.country} onChange={(e) => set({ country: e.target.value })}>
-            {regions.map((r) => <option key={r.country} value={r.country}>{r.country}</option>)}
+            {countries.map((r) => <option key={r.country} value={r.country}>{r.country}</option>)}
           </NativeSelect>
         </Field>
         <Field label="City" htmlFor={`${id}-city`}>

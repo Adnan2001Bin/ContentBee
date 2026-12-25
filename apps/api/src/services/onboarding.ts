@@ -5,7 +5,6 @@ import { billingRepo, mediaRepo, onboardingRepo, postsRepo, productsRepo, withWo
 import { isUuid } from "../plugins/contract";
 import * as F from "@contentbee/shared/fixtures";
 import { markets } from "@contentbee/shared/markets/registry";
-import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
@@ -20,6 +19,7 @@ import {
 } from "@contentbee/shared/rules/onboarding-content";
 import type { OnboardingDraft, PlanItem } from "@contentbee/shared/types";
 import type { IdeaSpec } from "@contentbee/shared/rules/posts";
+import { captionCodes, regionOffered } from "@contentbee/shared/rules/system-settings";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import { aiOn, readPhotos } from "./ai";
@@ -46,10 +46,10 @@ export function get(deps: ServiceDeps, ctx: WorkspaceCtx) {
   });
 }
 
-export function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: string, country: string, product: SampleProduct = null) {
+export async function toneSamples(deps: ServiceDeps, ctx: WorkspaceCtx, starterId: string, country: string, product: SampleProduct = null) {
   const k = starter(starterId);
   const byCountry = markets.regionFor(country);
-  if (byCountry) return Promise.resolve(toneSamplesFor(k, F.onboarding.tones, byCountry, product));
+  if (byCountry) return toneSamplesFor(k, F.onboarding.tones, byCountry, product);
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
     return toneSamplesFor(k, F.onboarding.tones, w ? regionOf(w) : markets.regions()[0], product);
@@ -116,9 +116,10 @@ function planKey(d: OnboardingDraft, today: string): string {
  *  draft for finishing. */
 export async function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<PlanItem[]> {
   const k = starter(d.starterId);
+  const offered = await deps.settings.get();
   const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
-    const region = markets.regionFor(d.country) ?? (w ? regionOf(w) : markets.regions()[0]);
+    const region = regionOffered(offered, d.country, w?.regionMarket) ?? (w ? regionOf(w) : markets.regions()[0]);
     const now = deps.clock.now();
     const nowWall = instantToWallTime(now, region.timezone);
     const today = nowWall.slice(0, 10);
@@ -137,14 +138,14 @@ export async function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: Onboard
         })),
       products,
     };
-    return { region, nowWall, today, rules: firstPlanFor(d, k, today, catalogue, nowWall) };
+    return { region, nowWall, today, rules: firstPlanFor(d, k, today, catalogue, nowWall), captions: captionCodes(offered, w?.captionLanguages ?? []) };
   });
   let items = prep.rules.map((x) => ({ ...x, ...(x.by ? { fallback: aiOn(deps) ? null : ("off" as const) } : {}) }));
   // The demo business's own week (its catalogue left as it is) stays as it is; any other first week asks the AI.
   const own = prep.rules.length > 0 && prep.rules.every((x) => !x.by);
   if (aiOn(deps) && !own) {
     try {
-      const plan = await firstWeekAi(deps.ai, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, firstWeekInput(d, k, prep.region, prep.nowWall));
+      const plan = await firstWeekAi(deps.ai, { workspaceId: ctx.workspaceId, memberId: ctx.member.id }, firstWeekInput(d, k, prep.region, prep.nowWall, prep.captions));
       if (plan.specs.length) items = plan.specs.map((x, i) => planItem(x, i, d));
       else items = prep.rules.map((x) => ({ ...x, fallback: "failed" as const }));
     } catch (e) {
@@ -161,9 +162,8 @@ export async function firstPlan(deps: ServiceDeps, ctx: WorkspaceCtx, d: Onboard
 }
 
 /** What the strategy agent knows about the business while it is being set up. */
-function firstWeekInput(d: OnboardingDraft, k: Starter, region: ReturnType<typeof regionOf>, nowWall: string): FirstWeekInput {
-  const allowed = new Set(languages.captionLanguages().map((l) => l.code));
-  const captions = d.captions.filter((c) => allowed.has(c));
+function firstWeekInput(d: OnboardingDraft, k: Starter, region: ReturnType<typeof regionOf>, nowWall: string, allowed: readonly string[]): FirstWeekInput {
+  const captions = d.captions.filter((c) => allowed.includes(c));
   return {
     name: d.name.trim() || k.name,
     category: d.starterId,
@@ -206,16 +206,18 @@ function draftText(d: OnboardingDraft, key: "website" | "about", max: number): R
   return typeof v === "string" && v.trim() ? { [key]: v.trim().slice(0, max) } : {};
 }
 
-export function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ next: "/app" }> {
+export async function finish(deps: ServiceDeps, ctx: WorkspaceCtx, d: OnboardingDraft): Promise<{ next: "/app" }> {
   starter(d.starterId);
+  // (AD2) the countries and caption languages on offer now (and what this workspace already has)
+  const offered = await deps.settings.get();
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const w = await workspacesRepo.getCurrent(s);
     if (!w) throw new HttpError("not_found", "That workspace no longer exists.");
     const current = await view(s, deps.clock.now());
-    const r = finishFromDraft(d, current, { ages: F.onboarding.ages, regionFor: markets.regionFor, includeCatalogue: true });
+    const r = finishFromDraft(d, current, { ages: F.onboarding.ages, regionFor: (country) => regionOffered(offered, country, w.regionMarket), includeCatalogue: true });
     const region = r.region ?? regionOf(w);
-    const allowed = new Set(languages.captionLanguages().map((l) => l.code));
-    const captions = r.captions.filter((c) => allowed.has(c));
+    const allowed = captionCodes(offered, w.captionLanguages);
+    const captions = r.captions.filter((c) => allowed.includes(c));
     const caps = captions.length ? captions : current.languages.captions;
 
     await workspacesRepo.update(s, {

@@ -7,6 +7,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import type { BrandColor, ColorRole } from "@contentbee/shared/rules/brand-colors";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { initialsOf } from "@contentbee/shared/rules/initials";
+import { captionsRefused } from "@contentbee/shared/rules/system-settings";
 import type { BrandKit, OpeningHours, PublishMode, Workspace } from "@contentbee/shared/types";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { HttpError } from "../errors";
@@ -81,6 +82,7 @@ const LABEL: Record<string, string> = { openingHours: "opening hours", ordersByI
 export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, input: WorkspacePatch): Promise<Workspace> {
   const { what, ...patch } = input;
   if (patch.region) checkRegion(patch.region);
+  const offered = await deps.settings.get();
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const row: workspacesRepo.WorkspacePatch = {};
     if (patch.name !== undefined) {
@@ -99,6 +101,9 @@ export async function update(deps: ServiceDeps, ctx: WorkspaceCtx, input: Worksp
       if (!captions.length) throw new HttpError("invalid", "Keep at least one caption language.", { languages: "required" });
       const unknown = captions.find((c) => !allowed.has(c));
       if (unknown) throw new HttpError("invalid", `Captions in “${unknown}” aren't available.`, { languages: "unknown" });
+      // (AD2) a language staff switched off can't be added; a workspace that uses it keeps it
+      const off = captionsRefused(offered, captions, (await workspacesRepo.getCurrent(s))?.captionLanguages ?? [])[0];
+      if (off) throw new HttpError("invalid", `Captions in ${languages.get(off).name} aren't available right now.`, { languages: "off" });
       row.captionLanguages = captions;
       row.defaultLanguage = captions.includes(patch.languages.default) ? patch.languages.default : captions[0];
       row.languagePerPlatform = patch.languages.perPlatform ?? {};

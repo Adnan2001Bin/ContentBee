@@ -13,12 +13,14 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { formatDateRange, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { ArtPlaceholder, WeekGrid, WinBar, artFor, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
+import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { SIGNUP_HREF } from "./site-shell";
 
 const listFormat = (items: string[]) => new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(items);
 
 export function Hero() {
   const [demo, setDemo] = useState(false);
+  const { days } = useSystemSettings().trial;
   const platforms = listFormat(registry.enabled().map((p) => p.name));
   return (
     <section className="mk-hero" id="top" aria-labelledby="hero-title">
@@ -53,7 +55,7 @@ export function Hero() {
           </Button>
         </div>
         <ul className="h-in mt-[22px] flex flex-wrap justify-center gap-x-[22px] gap-y-2 text-[13px] text-muted-foreground" style={{ ["--i" as string]: 4 }}>
-          {["14 days free", platforms, "Never your password"].map((t) => (
+          {[`${days} days free`, platforms, "Never your password"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5">
               <CircleCheck className="size-4 text-ok" aria-hidden />
               {t}

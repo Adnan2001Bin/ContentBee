@@ -527,7 +527,7 @@ export type Plan = {
 };
 export type Usage = { key: string; used: number; of: number };
 /** (B11a) `kind`: the plan, an upgrade's pro-rata difference, or a top-up pack. */
-export type Invoice = { id: string; date: DateOnly; amount: number; status: "paid" | "due" | "failed"; kind?: "subscription" | "proration" | "topup"; description?: string };
+export type Invoice = { id: string; date: DateOnly; amount: number; status: "paid" | "due" | "failed"; kind?: "subscription" | "proration" | "topup"; description?: string; /** (AD2) Paid back so far. */ refunded?: number };
 /** (B11a) A one-time pack of extra posts: used after the plan's posts, unused ones carry over. */
 export type TopupPack = { id: string; posts: number; price: number };
 /** (B11a) What the workspace may do (from its subscription): the web shows locks, the trial banner and read-only. */

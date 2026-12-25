@@ -52,7 +52,7 @@ const SUSPENDED_OPEN_ROUTES = new Set(["settings.exportAll"]);
 export const VIEW_AS_ROUTES = new Set([
   "session.me", "workspace.get", "clock.now", "members.list", "products.list", "products.get", "onboarding.get", "media.get", "media.file",
   "posts.list", "posts.counts", "posts.get", "posts.qualityChecks", "campaigns.list", "campaigns.get", "research.get", "automation.get",
-  "accounts.list", "publishing.jobs", "analytics.get", "audit.list", "comments.list", "video.get",
+  "accounts.list", "publishing.jobs", "analytics.get", "audit.list", "comments.list", "video.get", "system.announcements",
 ]);
 /** (AD1) The member a view-as session acts as: no real member (nobody's "mine"), the Viewer role (no write buttons). */
 export const VIEW_AS_MEMBER: ActiveMember = { id: "00000000-0000-0000-0000-000000000000", role: "viewer", label: "ContentBee support" };

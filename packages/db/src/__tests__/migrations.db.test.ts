@@ -37,7 +37,13 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     const tables = await publicTables();
     expect(tables).toBeGreaterThan(40);
 
-    // newest first: (BT1) products.billing_period + link_kind, (AD1) the admin dashboard, (B11a) billing core, (R4) post_comments + trend_settings.comments_on, (R3) trend_checks + trend_settings.check_on, (R2 fix) account_insights.notes, (R2) account_insights + trend_settings.insights_on, (R1) trend_settings + trend_signals, (X1 round 9) browser_jobs.steps, (X1) the browser route's tables and columns, (A9) brain_signals, brain_lessons and insights.explanation, (AWP) automation_rules.plan_next_week, the A8 fix's AI run lease, A8 video_projects.info, the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // newest first: (AD2) product settings, announcements, plan edits, the subscription's own price and refunds, (BT1) products.billing_period + link_kind, (AD1) the admin dashboard, (B11a) billing core, (R4) post_comments + trend_settings.comments_on, (R3) trend_checks + trend_settings.check_on, (R2 fix) account_insights.notes, (R2) account_insights + trend_settings.insights_on, (R1) trend_settings + trend_signals, (X1 round 9) browser_jobs.steps, (X1) the browser route's tables and columns, (A9) brain_signals, brain_lessons and insights.explanation, (AWP) automation_rules.plan_next_week, the A8 fix's AI run lease, A8 video_projects.info, the A7 fix's media cut-out choice and info, A7 posts.image, the A6 fix's Telegram queue columns, A5 posts.plan + research_findings.rejected, A4 research agent report fields, the A3 fix posts.giveaway, A3 quality review columns + product colour in words, products.stock three-state (unknown = null), A2 posts.ai, A1 AI tables, brain_version and its triggers; B9 Telegram reports + chat index, B8 Meta account owner + data requests, B6 post idempotency keys, B5 media name, then the security migration (forced RLS goes with it)
+    // (AD2) the admin dashboard, part 2 (its permission keys leave the built-in roles too)
+    expect((await c.query("select permissions from admin_roles where id = 'billing'")).rows[0].permissions).toContain("billing.manage");
+    expect(await migrateDown(db.url, 1)).toEqual(["0030_admin_business"]);
+    expect((await c.query("select 1 from information_schema.tables where table_name in ('admin_settings', 'announcements')")).rowCount).toBe(0);
+    for (const [t, col] of [["plans", "edited_at"], ["subscriptions", "price"], ["subscriptions", "pending_price"], ["invoices", "refunded"]]) expect((await c.query("select 1 from information_schema.columns where table_name = $1 and column_name = $2", [t, col])).rowCount, col).toBe(0);
+    expect((await c.query("select permissions from admin_roles where id = 'billing'")).rows[0].permissions).toEqual(["overview.view", "users.view", "workspaces.view"]);
     // (BT1) a software business's plans and features: the billing period and what the link opens
     expect(await migrateDown(db.url, 1)).toEqual(["0029_plan_products"]);
     expect((await c.query("select 1 from information_schema.columns where table_name = 'products' and column_name in ('billing_period', 'link_kind')")).rowCount).toBe(0);
@@ -134,6 +140,31 @@ describe.skipIf(!run)("migrations against Postgres", () => {
     expect(rows).toEqual(planRows());
     expect(JSON.stringify(rows)).not.toMatch(/Client approval links|Best-time scheduling|images/);
     expect(rows.find((r) => r.id === "growth").gates).toEqual(expect.arrayContaining(["autopilot", "campaigns"]));
+  });
+
+  it("(AD2) a database from AD1 gets the new permissions on its built-in roles once; a role somebody edited keeps the edits", async () => {
+    const old = await createEmptyDatabase();
+    try {
+      await migrateUp(old.url);
+      expect(await migrateDown(old.url, 1)).toEqual(["0030_admin_business"]);
+      const o = new pg.Client({ connectionString: old.url });
+      await o.connect();
+      try {
+        await o.query("update admin_roles set permissions = '{overview.view,privacy.export}', description = 'Our own words' where id = 'support'");
+        await o.query("insert into admin_roles (id, name, permissions) values ('custom-1', 'Account checker', '{users.view}')");
+        await migrateUp(old.url);
+        const roles = new Map((await o.query("select id, description, permissions from admin_roles")).rows.map((r) => [r.id, r]));
+        expect(roles.get("support")).toMatchObject({ description: "Our own words", permissions: ["overview.view", "privacy.export", "billing.view", "system.view"] });
+        expect(roles.get("billing")).toMatchObject({ description: expect.stringMatching(/refunds and extra posts/), permissions: ["overview.view", "users.view", "workspaces.view", "billing.view", "billing.manage"] });
+        expect(roles.get("read_only").permissions).toEqual(expect.arrayContaining(["staff.view", "audit.view", "billing.view", "ai.view", "system.view"]));
+        expect(roles.get("custom-1").permissions, "custom roles get nothing by themselves").toEqual(["users.view"]);
+        expect(roles.get("super_admin").permissions).toEqual([]);
+      } finally {
+        await o.end();
+      }
+    } finally {
+      await old.drop();
+    }
   });
 
   it("run as the non-superuser cb_migrator in production: it owns the tables and is itself filtered by forced RLS", async () => {

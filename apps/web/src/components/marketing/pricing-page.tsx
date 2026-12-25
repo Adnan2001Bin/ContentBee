@@ -1,6 +1,7 @@
 "use client";
 /* Pricing page: plan cards, the comparison table, billing questions and a CTA (wireframe 02).
-   Plans, prices and the billing currency come from api.plans (public); platform names from the registry. */
+   Plans, prices and the billing currency come from api.plans (public); platform names from the registry; (AD2) the free
+   trial's numbers from the product settings, and what a yearly plan saves from its prices. */
 import { ArrowRight, BadgeCheck, Check, Gift, MessageCircle, Minus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -13,13 +14,15 @@ import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { yearlyLabel, yearlyOffer, type TrialOffer } from "@contentbee/shared/rules/billing";
 import type { Plan } from "@contentbee/shared/types";
+import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { FaqList } from "./landing-sections";
-import { planMoney, TRIAL_CTA, TrialBanner, TrialNotes, usePlans, type Period, type PlanPricing } from "./plans";
+import { planMoney, trialCta, TrialBanner, TrialNotes, usePlans, yearlyPitch, type Period, type PlanPricing } from "./plans";
 import { SIGNUP_HREF, SectionHead } from "./site-shell";
 
-const BILLING_FAQ = [
-  { q: "Is there a free trial?", a: "Yes: 14 days free, with up to 15 posts. You add a card to start, nothing is charged for 14 days, and you can cancel anytime before then." },
+const billingFaq = (t: TrialOffer) => [
+  { q: "Is there a free trial?", a: `Yes: ${t.days} days free, with up to ${t.posts} ${t.posts === 1 ? "post" : "posts"}. You add a card to start, nothing is charged for ${t.days} days, and you can cancel anytime before then.` },
   { q: "What if I run out of credits?", a: "We tell you at 80%. Add credits in one tap or wait for next month." },
   { q: "Can I change plans later?", a: "Any time. Upgrades start now; downgrades start next month." },
 ];
@@ -29,7 +32,9 @@ const listFormat = (items: string[]) => new Intl.ListFormat("en", { style: "long
 export function PricingPage() {
   const [period, setPeriod] = useState<Period>("month");
   const q = usePlans();
+  const { trial } = useSystemSettings();
   const platforms = listFormat(registry.enabled().map((p) => p.name));
+  const offer = yearlyOffer(q.data?.plans ?? []);
 
   return (
     <>
@@ -39,10 +44,10 @@ export function PricingPage() {
         <div className="mk-wrap relative">
           <span className="h-in type-eyebrow">Pricing</span>
           <h1 id="pricing-title" className="h-in two-tone mx-auto mt-[18px] max-w-[880px] type-display-l" style={{ ["--i" as string]: 1 }}>
-            Simple monthly prices. <span className="tone block">14 days free. Cancel anytime.</span>
+            Simple monthly prices. <span className="tone block">{trial.days} days free. Cancel anytime.</span>
           </h1>
           <p className="h-in mx-auto mt-5 max-w-[620px] type-lead text-ink-2 max-md:text-lg max-md:leading-7" style={{ ["--i" as string]: 2 }}>
-            Every plan includes {platforms}. Pay yearly for 2 months free.
+            Every plan includes {platforms}. {yearlyPitch(q.data?.plans)}
           </p>
           <div className="h-in mt-8 inline-flex items-center gap-3" style={{ ["--i" as string]: 3 }}>
             <Segmented
@@ -55,9 +60,12 @@ export function PricingPage() {
                 { value: "year", label: "Yearly" },
               ]}
             />
-            <Badge tone="ok">
-              <Gift aria-hidden />2 months free
-            </Badge>
+            {offer && (
+              <Badge tone="ok">
+                <Gift aria-hidden />
+                <span className="first-letter:uppercase">{offer}</span>
+              </Badge>
+            )}
           </div>
         </div>
         <div className="mk-wrap">
@@ -114,7 +122,7 @@ export function PricingPage() {
               Ask a question
             </Button>
           </div>
-          <FaqList items={BILLING_FAQ} idPrefix="bfaq" />
+          <FaqList items={billingFaq(trial)} idPrefix="bfaq" />
         </div>
       </section>
 
@@ -124,7 +132,7 @@ export function PricingPage() {
             <div className="hex-bg absolute inset-0" aria-hidden />
             <div className="relative">
               <h2 id="pcta-title" className="mx-auto max-w-[720px] type-h2 text-[#1A1712]">
-                Not sure which plan? Try it free for 14 days.
+                Not sure which plan? Try it free for {trial.days} days.
               </h2>
               <p className="mx-auto mt-4 max-w-[520px] text-lg leading-7 text-[rgb(26_23_18/.78)]">Your first weekly plan is ready in about 6 minutes.</p>
               <div className="mt-8 flex flex-wrap justify-center gap-3">
@@ -159,8 +167,11 @@ function EmptyPlans() {
 }
 
 function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: PlanPricing; period: Period; delay: number }) {
+  const start = trialCta(useSystemSettings().trial.days);
   const price = period === "month" ? plan.month : plan.year;
   const money = (n: number) => planMoney(n, billing);
+  const saved = plan.month * 12 - plan.year;
+  const offer = yearlyLabel(plan);
   return (
     <article
       data-testid={`plan-${plan.id}`}
@@ -184,15 +195,17 @@ function PricingCard({ plan, billing, period, delay }: { plan: Plan; billing: Pl
           {period === "year" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok-ink">
               <BadgeCheck className="size-4" aria-hidden />
-              {money(Math.round(plan.year / 12))} a month · you save {money(plan.month * 2)}
+              {money(Math.round(plan.year / 12))} a month{offer && ` · you save ${money(saved)}`}
             </span>
           ) : (
-            <span className="text-muted-foreground">or {money(plan.year)} a year (2 months free)</span>
+            <span className="text-muted-foreground">
+              or {money(plan.year)} a year{offer && ` (${offer})`}
+            </span>
           )}
         </div>
       </div>
       <Button asChild size="lg" variant={plan.popular ? "primary" : "ink"} className="relative">
-        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`${TRIAL_CTA} on ${plan.name}`}>{TRIAL_CTA}</Link>
+        <Link href={`${SIGNUP_HREF}?plan=${plan.id}`} aria-label={`${start} on ${plan.name}`}>{start}</Link>
       </Button>
       <dl className="relative grid grid-cols-3 gap-2">
         {[

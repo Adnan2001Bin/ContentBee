@@ -46,10 +46,14 @@ export type TxSnapshot = {
   custom: Custom;
 };
 
+/** (AD2) Money paid back on one payment. `total`: everything refunded on it so far, this refund included. */
+export type RefundSnapshot = { id: string; transactionId: string; amount: number; total: number; currency: string; at: string; custom: Custom };
+
 export type SubEvent = { id: string; type: "subscription.created" | "subscription.updated" | "subscription.canceled"; at: string; subscription: SubSnapshot; card: CardSnapshot | null; email: string };
 export type BillingEvent =
   | SubEvent
   | { id: string; type: "payment.succeeded" | "payment.failed"; at: string; transaction: TxSnapshot }
+  | { id: string; type: "payment.refunded"; at: string; refund: RefundSnapshot }
   | { id: string; type: "payment_method.updated"; at: string; customerId: string; subscriptionId: string | null; card: CardSnapshot; custom: Custom };
 
 export type CheckoutInput = {
@@ -86,10 +90,16 @@ export interface BillingProvider {
   resume(subscriptionId: string): Promise<void>;
   /** End the trial now and start paying (the plan's first charge is taken at once). */
   endTrial(subscriptionId: string): Promise<void>;
+  /** (AD2, staff only) Move a running trial's end, and with it the first charge, to a later instant. A scheduled cancel
+   *  moves along. The webhook (`subscription.updated` with the new trial end) confirms it. */
+  extendTrial(subscriptionId: string, until: Date): Promise<void>;
   /** End a trial at once without charging (a refused second trial): the subscription is canceled. */
   cancelNow(subscriptionId: string): Promise<void>;
   /** A one-time charge on the saved card (a top-up pack). The webhook confirms it. */
   chargeOnce(input: { customerId: string; amount: number; currency: string; description: string; custom: Custom }): Promise<{ id: string; status: "paid" | "failed" }>;
+  /** (AD2, staff only) Pays back a payment, or a part of it, to the card it came from. `payment.refunded` confirms it (at
+   *  once, or later when the provider reviews refunds first). `reason` is for the provider's own records. */
+  refund(input: { transactionId: string; amount: number; currency: string; reason: string }): Promise<void>;
   /** Checks a webhook's signature against the raw body. */
   verify(rawBody: string, headers: Record<string, string | string[] | undefined>): boolean;
   /** The normalized event in a verified body. */

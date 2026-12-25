@@ -1,4 +1,4 @@
-/* Small form pieces shared by the Business brain tabs. */
+/* Small form pieces shared by the Business brain tabs and the admin pages. */
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -7,7 +7,8 @@ export function Field({ label, htmlFor, hint, error, children, className }: { la
     <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {htmlFor ? <label htmlFor={htmlFor} className="text-sm font-semibold">{label}</label> : <span className="text-sm font-semibold">{label}</span>}
       {children}
-      {error ? <span className="text-xs text-danger-ink" role="alert">{error}</span> : hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+      {/* `<htmlFor>-error` / `<htmlFor>-hint`: what the control's aria-describedby may point at */}
+      {error ? <span id={htmlFor && `${htmlFor}-error`} className="text-xs text-danger-ink" role="alert">{error}</span> : hint ? <span id={htmlFor && `${htmlFor}-hint`} className="text-xs text-muted-foreground">{hint}</span> : null}
     </div>
   );
 }

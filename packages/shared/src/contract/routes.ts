@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { defineRoute, type RouteDef } from "./define";
 import {
+  AnnouncementSchema,
   ApproveCommentInputSchema,
   CommentDecisionSchema,
   CommentListSchema,
@@ -61,6 +62,7 @@ import {
   PhotoSuggestionSchema,
   PlanItemSchema,
   PlansOutSchema,
+  PublicSettingsSchema,
   ProductInputSchema,
   ProductPatchSchema,
   ProductSchema,
@@ -571,3 +573,12 @@ export const billingRoutes = [
 ] as const;
 
 export const b11Routes: readonly RouteDef[] = [...billingRoutes];
+
+/* AD2: what staff settings the app shows. The public settings (caption languages and market packs that are on, the free
+   trial's offer, the switches) and the announcement banners meant for this workspace now. */
+export const systemRoutes = [
+  defineRoute({ id: "system.settings", area: "system", method: "GET", path: "/v1/public/settings", access: "public", out: PublicSettingsSchema, errors: [] }),
+  defineRoute({ id: "system.announcements", area: "system", method: "GET", path: "/v1/announcements", access: "member", out: z.array(AnnouncementSchema), errors: [...U] }),
+] as const;
+
+export const ad2Routes: readonly RouteDef[] = [...systemRoutes];

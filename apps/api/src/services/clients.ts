@@ -2,10 +2,10 @@
    Switching is client-side (the web app sends another X-Workspace); the API checks membership on every request. */
 import { billingRepo, membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
-import { markets } from "@contentbee/shared/markets/registry";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage } from "@contentbee/shared/rules/region-guess";
+import { captionCodes, regionOffered } from "@contentbee/shared/rules/system-settings";
 import type { ClientWorkspace, Workspace } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import { needGateIn } from "./billing";
@@ -63,7 +63,8 @@ export type ClientInput = { name: string; color: string; category: string; count
 
 /** A client workspace managed by the current one. The caller becomes its owner; an approver can be invited at once. */
 export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: ClientInput): Promise<Workspace> {
-  const region = markets.regionFor(input.country);
+  const offered = await deps.settings.get();
+  const region = regionOffered(offered, input.country);
   if (!region) throw new HttpError("invalid", "That country isn't available yet.", { country: "unknown" });
 
   const mine = await withSystem(deps.db, (s) => systemRepo.membershipsForUser(s, ctx.user.id));
@@ -78,7 +79,7 @@ export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: Client
   if (used >= limit) throw new HttpError("plan_limit", `Your plan has ${limit} workspace${limit === 1 ? "" : "s"}. Change plan to add more.`);
   const plan = await withWorkspace(deps.db, ctx.workspaceId, async (s) => (await workspacesRepo.getCurrent(s))!.planId);
   const id = uuidv7(deps.clock);
-  const lang = guessCaptionLanguage({ locale: region.locale }, region);
+  const lang = guessCaptionLanguage({ locale: region.locale }, region, captionCodes(offered));
   const name = input.name.trim();
   const approver = input.approverEmail?.trim().toLowerCase() || undefined;
   const invite = approver ? newInviteToken() : null;

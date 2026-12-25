@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api, type PostDraft } from "@/lib/api";
 import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { bestHour } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
@@ -747,7 +748,8 @@ function Num({ n }: { n: number }) {
 
 function AddLanguage({ have, onAdd, disabled }: { have: LanguageCode[]; onAdd: (l: LanguageCode) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
-  const more = languages.captionLanguages().filter((l) => !have.includes(l.code));
+  const offered = useOfferedLanguage(useWorkspace().data?.languages.captions);
+  const more = languages.captionLanguages().filter((l) => offered(l) && !have.includes(l.code));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><Button size="sm" variant="quiet" disabled={disabled}><Plus aria-hidden />Add language</Button></PopoverTrigger>

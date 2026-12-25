@@ -7,6 +7,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
 import * as F from "@contentbee/shared/fixtures";
+import { AI_TASK_LABELS } from "@contentbee/shared/rules/ai-usage";
 import { fakePhotoAnswer, toSuggestion, toWebsiteSuggestion } from "../agents/brain";
 import { renderBrain, type BrainData } from "../brain";
 import { costMicros, estimateInputTokens, estimateMicros, isPriced, micros, priceFor } from "../prices";
@@ -16,7 +17,7 @@ import { FakeLlm } from "../providers/fake";
 import { MissingRecordingError, RecordedLlm, requestKey } from "../providers/recorded";
 import { providerFor } from "../runtime";
 import { parseAnswer, strictJsonSchema, wrapUntrusted } from "../structured";
-import { AiError, NO_USAGE, type LlmRequest } from "../types";
+import { AiError, NO_USAGE, type AiTask, type LlmRequest } from "../types";
 import { isPrivateAddress, normalizeUrl, PageError, safePageFetcher, toPage } from "../web";
 
 describe("prices", () => {
@@ -231,5 +232,15 @@ describe("model roles (owner 2026-12-24: Sonnet for research-based work, Haiku f
   it("the research model is priced", async () => {
     const { isPriced } = await import("../prices");
     expect(isPriced("claude-sonnet-5-6")).toBe(true);
+  });
+});
+
+describe("the admin's AI page (AD2)", () => {
+  it("every AI task has its plain name there, and no name is left over", () => {
+    // a new task without a name (or a name without its task) fails the typecheck here
+    const names: Record<AiTask, string> = AI_TASK_LABELS;
+    const tasks: Record<keyof typeof AI_TASK_LABELS, AiTask> = Object.fromEntries(Object.keys(AI_TASK_LABELS).map((t) => [t, t])) as { [K in keyof typeof AI_TASK_LABELS]: K };
+    expect(Object.keys(names).sort()).toEqual(Object.values(tasks).sort());
+    expect(new Set(Object.values(names)).size, "no two tasks share a name").toBe(Object.keys(names).length);
   });
 });

@@ -17,6 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useAccounts, useProducts, useRegionFmt } from "@/lib/api/hooks";
+import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { formatMoney, formatNumber, formatTime } from "@contentbee/shared/rules/format";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -105,14 +106,17 @@ export function RegionTab({ ws }: { ws: Workspace }) {
   const accounts = useAccounts();
   const regions = useQuery({ queryKey: ["regions"], queryFn: api.regions.list });
   const r = ws.region;
-  const options = regions.data ?? [r];
+  const listed = regions.data ?? [];
+  // (AD2) the workspace's own country stays in the list when its market pack isn't offered any more
+  const options = listed.some((o) => o.country === r.country) ? listed : [r, ...listed];
   const uniq = <T,>(a: T[]) => [...new Set(a)];
   const setRegion = (patch: Partial<WorkspaceRegion>, what: string) => saveWs({ region: { ...r, ...patch } }, what, "Region saved");
   const setCountry = (country: string) => void track(api.settings.setCountry(country)).then((w) => { void qc.invalidateQueries({ queryKey: ["workspace"] }); void qc.invalidateQueries({ queryKey: ["clients"] }); toast(`Region set to ${w.region.country} · ${w.region.currency}`); }, (e: Error) => toast.error(e.message));
   const curName = (c: string) => { try { return new Intl.DisplayNames([r.locale], { type: "currency" }).of(c) ?? c; } catch { return c; } };
 
   const caps = ws.languages.captions.map((c) => languages.get(c));
-  const allowed = markets.captionLanguagesFor(ws.markets).filter((l) => !ws.languages.captions.includes(l.code));
+  const offered = useOfferedLanguage();
+  const allowed = markets.captionLanguagesFor(ws.markets).filter((l) => offered(l) && !ws.languages.captions.includes(l.code));
   const later = languages.list().filter((l) => !l.captions);
   const setLangs = (captions: LanguageCode[], what: string, ok: string) => saveWs({ languages: { ...ws.languages, captions, default: captions.includes(ws.languages.default) ? ws.languages.default : captions[0], perPlatform: Object.fromEntries(Object.entries(ws.languages.perPlatform ?? {}).filter(([, v]) => v && captions.includes(v))) } }, what, ok);
   const pack = markets.list().find((m) => m.id === r.market && m.status !== "coming_soon") ?? markets.default();

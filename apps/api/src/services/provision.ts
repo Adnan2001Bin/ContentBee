@@ -2,8 +2,8 @@
    region guessed from the browser, or joins the workspace of the invite it came with. */
 import { membersRepo, systemRepo, usersRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
-import { markets } from "@contentbee/shared/markets/registry";
 import { guessCaptionLanguage, guessRegion, type RegionHint } from "@contentbee/shared/rules/region-guess";
+import { captionCodes, regionsOn } from "@contentbee/shared/rules/system-settings";
 import type { Member } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
 import type { SignUpHints } from "../auth/better-auth";
@@ -28,8 +28,9 @@ export async function onUserCreated(deps: ServiceDeps, user: NewUser, hints: Sig
 /** The empty workspace a new owner starts in (onboarding fills it and sets it active). */
 export async function createSetupWorkspace(deps: ServiceDeps, user: NewUser, hint: RegionHint = {}): Promise<string> {
   const id = uuidv7(deps.clock);
-  const region = guessRegion(hint, markets.regions());
-  const lang = guessCaptionLanguage(hint, region);
+  const offered = await deps.settings.get();
+  const region = guessRegion(hint, regionsOn(offered));
+  const lang = guessCaptionLanguage(hint, region, captionCodes(offered));
   await withWorkspace(deps.db, id, async (s) => {
     const plan = await workspacesRepo.firstPlanId(s);
     if (!plan) throw new Error("No plans in the catalogue: seed the plans before anyone signs up.");

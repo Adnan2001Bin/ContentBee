@@ -5,19 +5,20 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { Clock } from "@contentbee/config";
 import {
-  auditRepo, billingRepo, membersRepo, notificationsRepo, prefsRepo, schema, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx,
+  auditRepo, billingRepo, membersRepo, notificationsRepo, prefsRepo, schema, settingsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx,
 } from "@contentbee/db";
 import type { Notifier } from "@contentbee/engine";
 import * as F from "@contentbee/shared/fixtures";
 import {
-  accessEnd, billingDay, daysLeft, effectiveLimits, GRACE_DAYS, isUpgrade, nextRenewal, paymentFailedText, priceOf, READ_ONLY_TEXT, readOnlyEnd, readOnlyNoticeText, reminderText, topupsUsed, TRIAL, trialRefusedText, type Cycle,
+  accessEnd, billingDay, daysLeft, effectiveLimits, GRACE_DAYS, isUpgrade, nextRenewal, paymentFailedText, priceOf, READ_ONLY_TEXT, readOnlyEnd, readOnlyNoticeText, reminderText, SUPPORT_LABEL, supportText, topupsUsed, trialRefusedText, type Cycle,
 } from "@contentbee/shared/rules/billing";
 import { dayKey, formatMoney } from "@contentbee/shared/rules/format";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { fillRegistryText } from "@contentbee/shared/rules/registry-text";
+import { captionLanguagesOn } from "@contentbee/shared/rules/system-settings";
 import type { LiveEvent } from "@contentbee/shared/contract";
 import type { Invoice, Plan, PlanId } from "@contentbee/shared/types";
-import type { BillingEvent, BillingProvider, CardSnapshot, SubEvent, SubSnapshot, TxSnapshot } from "./provider";
+import type { BillingEvent, BillingProvider, CardSnapshot, RefundSnapshot, SubEvent, SubSnapshot, TxSnapshot } from "./provider";
 
 /** A refused billing action, with the person's sentence (the API maps it to its error shape). */
 export class BillingError extends Error {
@@ -49,16 +50,14 @@ export type BillingDeps = {
   devTools?: boolean;
 };
 
-const sysDb = (d: BillingDeps) => d.systemDb ?? d.db;
+export const sysDb = (d: BillingDeps) => d.systemDb ?? d.db;
 
 /* ---------- plans in the billing currency ---------- */
 
-type Prices = Record<string, { month: number; year: number }>;
-
-/** A catalogue row as the pricing page and the Billing page show it (the billing currency's prices). */
-export function toPlan(r: billingRepo.PlanRow, currency: string): Plan {
-  const prices = r.prices as Prices;
-  const p = prices[currency] ?? Object.values(prices)[0] ?? { month: 0, year: 0 };
+/** A catalogue row as the pricing page and the Billing page show it (the billing currency's prices). `captionCodes`: the
+ *  caption languages that are on, for the texts that count them (default: every one the AI writes). */
+export function toPlan(r: billingRepo.PlanRow, currency: string, captionCodes?: readonly string[]): Plan {
+  const p = billingRepo.planPrice(r, currency);
   const l = billingRepo.limitsOf(r);
   return {
     id: r.id as PlanId,
@@ -70,13 +69,13 @@ export function toPlan(r: billingRepo.PlanRow, currency: string): Plan {
     workspaces: l.workspaces,
     seats: l.seats,
     ...(r.popular ? { popular: true } : {}),
-    features: (r.features as string[]).map(fillRegistryText),
+    features: (r.features as string[]).map((f) => fillRegistryText(f, captionCodes)),
     gates: billingRepo.gatesOf(r),
   };
 }
 
 /** ContentBee's billing currency (the subscription's, else the catalogue's own). */
-const billingCurrency = (sub: billingRepo.SubscriptionRow | null) => sub?.currency || F.billing.currency;
+export const billingCurrency = (sub: billingRepo.SubscriptionRow | null) => sub?.currency || F.billing.currency;
 
 /* ---------- webhooks ---------- */
 
@@ -107,7 +106,7 @@ export async function applyEvent(d: BillingDeps, ev: BillingEvent): Promise<{ ok
   return { ok: true };
 }
 
-const customOf = (ev: BillingEvent) => ("subscription" in ev ? ev.subscription.custom : "transaction" in ev ? ev.transaction.custom : ev.custom);
+const customOf = (ev: BillingEvent) => ("subscription" in ev ? ev.subscription.custom : "transaction" in ev ? ev.transaction.custom : "refund" in ev ? ev.refund.custom : ev.custom);
 
 async function workspaceExists(d: BillingDeps, id: string | undefined): Promise<boolean> {
   if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return false;
@@ -135,6 +134,7 @@ async function processEvent(d: BillingDeps, ev: BillingEvent): Promise<void> {
     else if (ev.type === "subscription.updated") await updated(d, s, ev.subscription, ev.card, sub, w, day, money, now, after);
     else if (ev.type === "subscription.canceled") await canceled(s, ev.subscription, sub, w, day, now, after);
     else if (ev.type === "payment.succeeded" || ev.type === "payment.failed") await payment(s, ev.transaction, w.timezone || "UTC", now);
+    else if (ev.type === "payment.refunded") await refunded(d, s, ev.refund, money, after);
     else if (ev.type === "payment_method.updated") {
       if (sub && sub.providerCustomerId === ev.customerId) await billingRepo.update(s, { paymentMethod: cardView(ev.card) });
     }
@@ -160,7 +160,7 @@ async function created(d: BillingDeps, s: ScopedTx, ev: SubEvent, cur: billingRe
     for (const a of accounts) claims.push(billingRepo.accountClaim(a.platform, a.externalId));
     const refused = await withSystem(sysDb(d), (sx) => billingRepo.claimedElsewhere(sx, claims, s.workspaceId));
     if (refused) {
-      await billingRepo.upsert(s, { planId: x.plan, currency: x.currency, status: "incomplete", cycle: x.cycle, providerCustomerId: x.customerId, providerSubscriptionId: null, provider: d.provider.id, trialRefused: refused, paymentMethod: cardView(ev.card), billingEmail: cur?.billingEmail ?? ev.email });
+      await billingRepo.upsert(s, { planId: x.plan, currency: x.currency, status: "incomplete", cycle: x.cycle, price: null, pendingPrice: null, providerCustomerId: x.customerId, providerSubscriptionId: null, provider: d.provider.id, trialRefused: refused, paymentMethod: cardView(ev.card), billingEmail: cur?.billingEmail ?? ev.email });
       await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.trial_refused", detail: { what: trialRefusedText(refused), kind: refused } });
       after.cancelNow = x.id;
       return;
@@ -172,6 +172,8 @@ async function created(d: BillingDeps, s: ScopedTx, ev: SubEvent, cur: billingRe
     currency: x.currency,
     status: statusOf(x.status),
     cycle: x.cycle,
+    // (AD2) the price they signed up with: a later edit of the plan never changes it
+    price: x.price,
     // a resubscribe without a trial keeps the first trial's start (one trial per workspace)
     trialStartedAt: x.trialStart ? new Date(x.trialStart) : (cur?.trialStartedAt ?? null),
     trialEndsAt: x.trialEnd ? new Date(x.trialEnd) : null,
@@ -190,6 +192,7 @@ async function created(d: BillingDeps, s: ScopedTx, ev: SubEvent, cur: billingRe
     readOnlyUntil: null,
     pendingPlanId: null,
     pendingCycle: null,
+    pendingPrice: null,
   });
   await workspacesRepo.update(s, { planId: x.plan, ...(w.status === "read_only" ? { status: "active" } : {}) });
   const plan = await billingRepo.plan(s, x.plan);
@@ -216,11 +219,16 @@ async function updated(
     if (take > 0) await billingRepo.addCredit(s, { delta: -take, reason: "used", ref: `period:${prevStart.toISOString()}`, at: now });
   }
   const pastDue = x.status === "past_due";
+  // (AD2) support moved the trial's end (an hour or more: not a provider's rounding): the reminders come again before the
+  // new one
+  const longer = cur.status === "trialing" && x.status === "trialing" && !!cur.trialEndsAt && !!x.trialEnd && new Date(x.trialEnd).getTime() - cur.trialEndsAt.getTime() >= 3600_000;
+  if (longer) await billingRepo.forgetReminders(s, x.id);
   const recovered = cur.status === "past_due" && x.status === "active";
   const patch: billingRepo.SubscriptionPatch = {
     planId: x.plan,
     status: statusOf(x.status),
     cycle: x.cycle,
+    price: x.price,
     currentPeriodStart: newStart,
     currentPeriodEnd: new Date(x.periodEnd),
     trialEndsAt: x.trialEnd ? new Date(x.trialEnd) : null,
@@ -228,6 +236,7 @@ async function updated(
     cancelAt: x.cancelAt ? new Date(x.cancelAt) : null,
     pendingPlanId: x.pending?.plan ?? null,
     pendingCycle: x.pending?.cycle ?? null,
+    pendingPrice: x.pending?.price ?? null,
     ...(card ? { paymentMethod: cardView(card) } : {}),
     ...(pastDue && !cur.graceUntil ? { graceUntil: new Date(now.getTime() + GRACE_DAYS * 864e5) } : {}),
     ...(recovered ? { graceUntil: null } : {}),
@@ -250,6 +259,10 @@ async function updated(
     after.tell.push({ text: paymentFailedText({ amount: money(x.price, x.currency), until: day(grace) }), subject: "Your ContentBee payment didn't go through", email: true, label: "Update your card" });
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.payment_failed", detail: { what: `A charge of ${money(x.price, x.currency)} failed; the card must be updated by ${day(grace)}` } });
   }
+  if (longer) {
+    after.tell.push({ text: supportText.trialExtended(day(x.trialEnd!)), subject: "Your free trial is longer", email: true });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: SUPPORT_LABEL, via: "system", action: "billing.trial_extended", detail: { what: `Extended the free trial: it now ends on ${day(x.trialEnd!)}` } });
+  }
   if (recovered) after.tell.push({ text: `Payment received, thank you. ${after2.plan.name} is active until ${day(x.periodEnd)}.`, subject: "Payment received", email: true });
   if (cur.status === "trialing" && x.status === "active") await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.trial_converted", detail: { what: `The free trial ended and ${after2.plan.name} started` } });
   if (!cur.cancelAt && x.cancelAt) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.cancel_scheduled", detail: { what: `The plan ends on ${day(x.cancelAt)}` } });
@@ -271,7 +284,7 @@ async function canceled(s: ScopedTx, x: SubSnapshot, cur: billingRepo.Subscripti
 async function markReadOnly(s: ScopedTx, w: workspacesRepo.WorkspaceRow, cur: billingRepo.SubscriptionRow, endedAt: Date): Promise<Date> {
   const readOnlyAt = cur.readOnlyAt ?? endedAt;
   const readOnlyUntil = cur.readOnlyUntil ?? readOnlyEnd(readOnlyAt);
-  await billingRepo.update(s, { status: "canceled", readOnlyAt, readOnlyUntil, pendingPlanId: null, pendingCycle: null });
+  await billingRepo.update(s, { status: "canceled", readOnlyAt, readOnlyUntil, pendingPlanId: null, pendingCycle: null, pendingPrice: null });
   if (w.status === "active") await workspacesRepo.update(s, { status: "read_only" });
   await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.read_only", detail: { what: READ_ONLY_TEXT } });
   return readOnlyUntil;
@@ -295,6 +308,20 @@ async function payment(s: ScopedTx, tx: TxSnapshot, tz: string, now: Date) {
   }
 }
 
+/** (AD2) The provider paid money back: the invoice shows how much, and the owners are told (also for a refund made in the
+ *  provider's own dashboard). The plan and any extra posts stay as they are. */
+async function refunded(d: BillingDeps, s: ScopedTx, r: RefundSnapshot, money: (n: number, c: string) => string, after: After) {
+  const inv = await billingRepo.setRefunded(s, r.transactionId, r.total);
+  if (!inv) {
+    d.log?.warn({ refund: r.id }, "a refund for an invoice we don't have (ignored)");
+    return;
+  }
+  const amount = money(r.amount, r.currency);
+  const of = r.amount < inv.amount ? money(inv.amount, inv.currency) : null;
+  after.tell.push({ text: supportText.refunded(amount, of), subject: "Your refund from ContentBee", email: true });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: SUPPORT_LABEL, via: "system", action: "billing.refunded", detail: { what: `Refunded ${amount}${of ? ` of ${of}` : ""}${inv.description ? ` (${inv.description})` : ""}` } });
+}
+
 /* ---------- telling the owners: the app (bell), Telegram and email ---------- */
 
 /** (fix 5) Where a notice's button goes: "Resubscribe" opens the Resubscribe dialog, "See plans" the plan picker. */
@@ -302,7 +329,7 @@ export function billingLink(label?: string): string {
   return label === "Resubscribe" ? "/app/billing?resubscribe=1" : label === "See plans" ? "/app/billing?upgrade=1" : "/app/billing";
 }
 
-async function tell(d: BillingDeps, workspaceId: string, t: { text: string; subject: string; email: boolean; label?: string }) {
+export async function tell(d: BillingDeps, workspaceId: string, t: { text: string; subject: string; email: boolean; label?: string }) {
   const now = d.clock.now();
   const link = billingLink(t.label);
   const emails = await withWorkspace(d.db, workspaceId, async (s) => {
@@ -328,7 +355,7 @@ export async function sweep(d: BillingDeps, only?: string): Promise<SweepResult>
   const provider = (await d.provider.tick?.(now)) ?? 0;
   let reminders = 0;
   let readOnly = 0;
-  const longest = Math.max(...TRIAL.remindDays) * 864e5;
+  const longest = Math.max(...(await withSystem(sysDb(d), settingsRepo.trial)).remindDays) * 864e5;
   for (const { workspaceId } of await withSystem(sysDb(d), (s) => billingRepo.trialsEnding(s, now, longest))) {
     if (only && only !== workspaceId) continue;
     if (await remind(d, workspaceId, now)) reminders++;
@@ -351,26 +378,29 @@ export async function sweep(d: BillingDeps, only?: string): Promise<SweepResult>
   return { provider, reminders, readOnly };
 }
 
-/** The reminder 3 days and 1 day before the first charge, once each (a late sweep sends only the nearest one). */
+/** The reminders before the first charge (3 days and 1 day by default), once each. A late sweep sends only the nearest one,
+ *  and the text says the days that are really left. */
 async function remind(d: BillingDeps, workspaceId: string, now: Date): Promise<boolean> {
   const msg = await withWorkspace(d.db, workspaceId, async (s) => {
     const sub = await billingRepo.subscription(s);
     if (!sub || sub.status !== "trialing" || sub.cancelAt || !sub.trialEndsAt || !sub.providerSubscriptionId) return null;
     const left = sub.trialEndsAt.getTime() - now.getTime();
     if (left <= 0) return null;
-    const due = [...TRIAL.remindDays].sort((a, b) => a - b).find((days) => left <= days * 864e5);
+    const { remindDays } = await settingsRepo.trial(s);
+    const due = [...remindDays].sort((a, b) => a - b).find((days) => left <= days * 864e5);
     if (due === undefined) return null;
-    const key = (days: number) => `trial:${sub.providerSubscriptionId}:${days}`;
+    const key = (days: number) => billingRepo.reminderRef(sub.providerSubscriptionId!, days);
     if (!(await billingRepo.once(s, "billing.reminder", key(due), now))) return null;
     // the nearer reminder makes the earlier ones done (never a 3-day reminder after the 1-day one)
-    for (const days of TRIAL.remindDays) if (days > due) await billingRepo.once(s, "billing.reminder", key(days), now);
+    for (const days of remindDays) if (days > due) await billingRepo.once(s, "billing.reminder", key(days), now);
     const w = (await workspacesRepo.getCurrent(s))!;
     const plan = await billingRepo.plan(s, sub.planId);
-    const price = plan ? priceOf(toPlan(plan, sub.currency), sub.cycle as Cycle) : 0;
+    const price = plan ? billingRepo.subPrice(sub, plan) : 0;
+    const really = daysLeft(sub.trialEndsAt, now);
     const region = { locale: w.locale || F.billing.locale, timezone: w.timezone || "UTC" };
-    const text = reminderText(due, { plan: plan?.name ?? sub.planId, amount: formatMoney(price, { currency: sub.currency, locale: F.billing.locale }), on: billingDay(sub.trialEndsAt, region, now) });
+    const text = reminderText(really, { plan: plan?.name ?? sub.planId, amount: formatMoney(price, { currency: sub.currency, locale: F.billing.locale }), on: billingDay(sub.trialEndsAt, region, now) });
     await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.reminder", detail: { what: `Sent the ${due}-day trial reminder`, days: due } });
-    return { text, days: due };
+    return { text, days: really };
   });
   if (!msg) return false;
   await tell(d, workspaceId, { text: msg.text, subject: msg.days <= 1 ? "Your free trial ends tomorrow" : `Your free trial ends in ${msg.days} days`, email: true, label: "Open Billing" });
@@ -385,6 +415,8 @@ export type BillingView = {
   usage: { key: string; used: number; of: number }[];
   invoices: Invoice[];
   currentPlan: PlanId;
+  /** (AD2) What this workspace pays per month or year: the price it signed up with while its plan runs, else the plan's now. */
+  price: number;
   trialEndsOn: string | null;
   workspaces: number;
   state: billingRepo.BillingState["state"];
@@ -412,22 +444,25 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
     const st = a.st;
     const sub = st.sub;
     const currency = billingCurrency(sub);
-    const plans = (await billingRepo.catalogue(s)).map((r) => toPlan(r, currency));
+    const captions = captionLanguagesOn(await settingsRepo.load(s)).map((l) => l.code);
+    const rows = await billingRepo.catalogue(s);
+    const plans = rows.map((r) => toPlan(r, currency, captions));
     const cur = plans.find((p) => p.id === st.plan.id) ?? plans[0];
     const cycle = (sub?.cycle as Cycle | undefined) ?? "month";
-    const price = priceOf(cur, cycle);
+    const price = sub && LIVE.has(sub.status) ? billingRepo.subPrice(sub, st.plan) : priceOf(cur, cycle);
     const owner = (await membersRepo.list(s)).find((m) => m.role === "owner" && m.status === "active");
     const seats = await membersRepo.seatsUsed(s);
-    const invoices = (await billingRepo.listInvoices(s)).map((i): Invoice => ({ id: i.number, date: i.date, amount: Number(i.amount), status: i.status as Invoice["status"], kind: i.kind as Invoice["kind"], ...(i.description ? { description: i.description } : {}) }));
+    const invoices = (await billingRepo.listInvoices(s)).map((i): Invoice => ({ id: i.number, date: i.date, amount: Number(i.amount), status: i.status as Invoice["status"], kind: i.kind as Invoice["kind"], ...(i.description ? { description: i.description } : {}), ...(i.refunded > 0 ? { refunded: i.refunded } : {}) }));
     const trialing = st.trialing && !!sub?.trialEndsAt;
-    const pending = sub?.pendingPlanId ? plans.find((p) => p.id === sub.pendingPlanId) : null;
+    const pendingRow = sub?.pendingPlanId ? rows.find((r) => r.id === sub.pendingPlanId) : null;
+    const pending = pendingRow ? plans.find((p) => p.id === pendingRow.id) : null;
     // (fix 3) one date for "Renews on" and the next charge: the trial's end, else the paid period's end rolled on by
     // whole cycles when it has passed (an older row, or a renewal the provider hasn't reported yet)
     const renewal = trialing ? sub!.trialEndsAt! : nextRenewal(st.period?.end ?? sub?.currentPeriodEnd ?? null, cycle, now);
     const renewsOn = date(renewal);
     // a plan that renews charges then; only a cancelled (ending), ended or not-yet-started plan has no next charge
     const charges = !!sub && !sub.cancelAt && (st.state === "active" || st.state === "past_due" || st.state === "trialing");
-    const nextCharge = charges ? { on: renewsOn, amount: !trialing && pending ? priceOf(pending, (sub!.pendingCycle as Cycle) ?? cycle) : price } : null;
+    const nextCharge = charges ? { on: renewsOn, amount: !trialing && pendingRow ? billingRepo.pendingPrice(sub!, pendingRow) : price } : null;
     // read-only: the day access ended (the planned end; it may have been passed by a later sweep)
     const endedOn = st.state === "read_only" ? (sub?.readOnlyAt ?? sub?.cancelAt ?? null) : null;
     const runs = async (task: "research.run" | "plan.week") => (trialing ? await billingRepo.runsSince(s, task, sub!.trialStartedAt ?? sub!.trialEndsAt!) : 0);
@@ -453,6 +488,7 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
       usage,
       invoices,
       currentPlan: cur.id,
+      price,
       trialEndsOn: trialing ? date(sub!.trialEndsAt!) : null,
       workspaces: clients + 1,
       state: st.state,
@@ -462,9 +498,9 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
             daysLeft: daysLeft(sub!.trialEndsAt!, now),
             chargeOn: date(sub!.trialEndsAt!),
             chargeAmount: price,
-            posts: { used: a.posts.used, of: TRIAL.posts },
-            researchRuns: { used: await runs("research.run"), of: TRIAL.researchRuns },
-            weekPlans: { used: await runs("plan.week"), of: TRIAL.weekPlans },
+            posts: { used: a.posts.used, of: st.limits.posts },
+            researchRuns: { used: await runs("research.run"), of: st.limits.researchRuns ?? 0 },
+            weekPlans: { used: await runs("plan.week"), of: st.limits.weekPlans ?? 0 },
           }
         : null,
       posts: { used: a.posts.used, plan: a.posts.plan, topup: a.posts.topup, fromTopup: a.posts.fromTopup, left: a.posts.left, level: a.posts.level },
@@ -485,13 +521,13 @@ export async function view(d: BillingDeps, workspaceId: string, userId: string |
 
 export type Who = { workspaceId: string; userId: string; email: string; memberId: string; label: string };
 
-const LIVE = new Set(["trialing", "active", "past_due"]);
+export const LIVE: ReadonlySet<string> = new Set(["trialing", "active", "past_due"]);
 
 async function audit(s: ScopedTx, who: Who, action: string, what: string) {
   await auditRepo.append(s, { actorMemberId: who.memberId, actorLabel: who.label, via: "web", action, detail: { what } });
 }
 
-/** Starts the hosted checkout: the trial (a card, nothing charged for 14 days) or the plan at once. */
+/** Starts the hosted checkout: the trial (a card, nothing charged until it ends) or the plan at once. */
 export async function checkout(d: BillingDeps, who: Who, input: { plan: PlanId; cycle: Cycle; trial: boolean }): Promise<{ url: string }> {
   const prep = await withWorkspace(d.db, who.workspaceId, async (s) => {
     const st = await billingRepo.state(s);
@@ -500,7 +536,7 @@ export async function checkout(d: BillingDeps, who: Who, input: { plan: PlanId; 
     if (!row) throw new BillingError("invalid", "That plan isn't available.");
     const w = (await workspacesRepo.getCurrent(s))!;
     const accounts = await s.tx.select({ platform: schema.socialAccounts.platform, externalId: schema.socialAccounts.externalId }).from(schema.socialAccounts).where(eq(schema.socialAccounts.workspaceId, s.workspaceId));
-    return { st, row, w, accounts };
+    return { st, row, w, accounts, trial: await settingsRepo.trial(s) };
   });
   if (input.trial) {
     if (prep.st.sub?.trialRefused) throw new BillingError("conflict", trialRefusedText(prep.st.sub.trialRefused as billingRepo.ClaimKind), { trial: prep.st.sub.trialRefused });
@@ -517,7 +553,7 @@ export async function checkout(d: BillingDeps, who: Who, input: { plan: PlanId; 
     cycle: input.cycle,
     price: priceOf(plan, input.cycle),
     currency,
-    trialDays: input.trial ? TRIAL.days : 0,
+    trialDays: input.trial ? prep.trial.days : 0,
     email: prep.st.sub?.billingEmail ?? who.email,
     customerId: prep.st.sub?.providerCustomerId ?? null,
     custom: { workspaceId: who.workspaceId, userId: who.userId },
@@ -552,10 +588,13 @@ export async function changePlan(d: BillingDeps, who: Who, to: { plan: PlanId; c
   const target = toPlan(prep.row, currency);
   const current = toPlan(st.plan, currency);
   if (target.id === current.id && to.cycle === sub.cycle && !sub.pendingPlanId) throw new BillingError("conflict", "You're already on this plan.");
-  const seatsOf = effectiveLimits(target, st.trialing).seats;
+  const seatsOf = effectiveLimits(target, st.trialing, st.trial ?? undefined).seats;
   if (prep.seats > seatsOf) throw new BillingError("conflict", `${target.name} has ${seatsOf} seats and your team has ${prep.seats}. Remove someone first.`);
   const up = st.trialing || isUpgrade(current, sub.cycle as Cycle, target, to.cycle);
-  await providerCall(() => d.provider.changePlan(sub.providerSubscriptionId!, { plan: target.id, cycle: to.cycle, price: priceOf(target, to.cycle) }, up ? "now" : "period_end"));
+  // (AD2) keeping what they have (a scheduled change taken back) keeps the price they signed up with; a real change of the
+  // plan or the cycle is at today's price
+  const price = target.id === current.id && to.cycle === sub.cycle ? billingRepo.subPrice(sub, st.plan) : priceOf(target, to.cycle);
+  await providerCall(() => d.provider.changePlan(sub.providerSubscriptionId!, { plan: target.id, cycle: to.cycle, price }, up ? "now" : "period_end"));
   const charged = await withWorkspace(d.db, who.workspaceId, async (s) => {
     const list = await billingRepo.listInvoices(s, 100);
     await audit(s, who, "billing.change", up ? `Changed the plan to ${target.name}, paid ${to.cycle === "year" ? "yearly" : "monthly"}` : `Asked to move to ${target.name} at the end of this period`);
@@ -573,7 +612,7 @@ export async function startNow(d: BillingDeps, who: Who): Promise<void> {
 }
 
 /** The provider's refusals carry the person's sentence. */
-async function providerCall<T>(fn: () => Promise<T>): Promise<T> {
+export async function providerCall<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {

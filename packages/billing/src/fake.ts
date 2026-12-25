@@ -2,14 +2,14 @@
    part: a hosted checkout page (the web app's /checkout/fake page reads and pays a session through the API's two
    `billing.fake*` routes), saved cards (only brand, last 4, expiry and a fingerprint; the number is never kept),
    charges at a trial's end and at renewals on its own clock (`tick`), one-time charges, plan changes with pro-rata,
-   cancel/resume, and signed webhooks (`x-fake-signature: t=<unix>,v1=<hmac-sha256(secret, t + "." + body)>`), delivered
+   cancel/resume, a longer trial, refunds, and signed webhooks (`x-fake-signature: t=<unix>,v1=<hmac-sha256(secret, t + "." + body)>`), delivered
    at once to `deliver` (the API's or the worker's webhook handler). Its records live in `fake_billing`. */
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Clock } from "@contentbee/config";
 import { billingRepo, withSystem, type Db } from "@contentbee/db";
 import { cardBrand, fakeCardBehavior, GRACE_DAYS, priceOf, prorate, type Cycle, type FakeCardBehavior } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
-import type { BillingEvent, BillingProvider, CardSnapshot, CardUpdateInput, CheckoutInput, Custom, SubSnapshot, TxSnapshot } from "./provider";
+import type { BillingEvent, BillingProvider, CardSnapshot, CardUpdateInput, CheckoutInput, Custom, RefundSnapshot, SubSnapshot, TxSnapshot } from "./provider";
 
 /** What the fake refuses, with the person's sentence (the API answers invalid / conflict / not_found with it). */
 export class FakeProviderError extends Error {
@@ -216,7 +216,9 @@ export class FakeBillingProvider implements BillingProvider {
       return;
     }
     if (when === "period_end") {
-      await this.save({ ...sub, pending: to }, "subscription.updated", now);
+      // back to what they have now: the scheduled change is dropped, and the price they pay stays
+      const same = to.plan === sub.plan && to.cycle === sub.cycle;
+      await this.save({ ...sub, pending: same ? null : to }, "subscription.updated", now);
       return;
     }
     const card = await this.cardOf(sub.customerId);
@@ -267,6 +269,15 @@ export class FakeBillingProvider implements BillingProvider {
     await this.due({ ...sub, trialEnd: iso(now), cancelAt: null }, now);
   }
 
+  async extendTrial(subscriptionId: string, until: Date): Promise<void> {
+    const sub = await this.sub(subscriptionId);
+    const now = this.d.clock.now();
+    const end = sub.trialEnd ? new Date(sub.trialEnd).getTime() : 0;
+    if (sub.status !== "trialing" || end <= now.getTime()) throw new FakeProviderError("conflict", "The trial has already ended.");
+    if (until.getTime() <= end) throw new FakeProviderError("invalid", "A trial can only be made longer.");
+    await this.save({ ...sub, trialEnd: iso(until), periodEnd: iso(until), cancelAt: sub.cancelAt ? iso(until) : null }, "subscription.updated", now);
+  }
+
   async cancelNow(subscriptionId: string): Promise<void> {
     const sub = await this.get<Sub>(subscriptionId);
     if (!sub || sub.status === "canceled") return;
@@ -281,6 +292,20 @@ export class FakeBillingProvider implements BillingProvider {
     await this.put(tx.id, "transaction", tx);
     await this.emit({ id: `evt_${randomUUID()}`, type: tx.status === "paid" ? "payment.succeeded" : "payment.failed", at: tx.at, transaction: tx });
     return { id: tx.id, status: tx.status };
+  }
+
+  async refund(input: { transactionId: string; amount: number; currency: string; reason: string }): Promise<void> {
+    const at = iso(this.d.clock.now());
+    // read and written under a lock: two refunds at once can't pay back more than was paid
+    const refund = await this.sys(async (s): Promise<RefundSnapshot> => {
+      const tx = await billingRepo.fakeGet<TxSnapshot & { refunded?: number }>(s, input.transactionId, { lock: true });
+      if (!tx || tx.status !== "paid") throw new FakeProviderError("not_found", "That payment doesn't exist at the payment provider.");
+      const total = round2((tx.refunded ?? 0) + input.amount);
+      if (input.currency !== tx.currency || input.amount <= 0 || total > tx.amount) throw new FakeProviderError("conflict", "That's more than is left to refund on this payment.");
+      await billingRepo.fakePut(s, tx.id, "transaction", { ...tx, refunded: total });
+      return { id: `rfd_${randomUUID()}`, transactionId: tx.id, amount: input.amount, total, currency: tx.currency, at, custom: tx.custom };
+    });
+    await this.emit({ id: `evt_${randomUUID()}`, type: "payment.refunded", at, refund });
   }
 
   /* ---------- webhooks ---------- */

@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TONE_DESC, TONE_ICONS } from "@/components/onboarding/tones";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/hooks";
+import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { imageEngineOn } from "@/lib/own-photo";
 import { COLOR_ROLES, MAX_COLORS, colorsError, normalizeTag, tagError, type TagKind } from "@contentbee/shared/rules/brand-kit";
 import { kindOf } from "@/lib/kind";
@@ -66,7 +67,8 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
     if (!next.captions.includes(sampleLang)) setSampleLang(next.default);
     save({ languages: next });
   };
-  const canAdd = markets.captionLanguagesFor(ws.markets).filter((l) => !langs.captions.includes(l.code));
+  const offered = useOfferedLanguage(ws.languages.captions);
+  const canAdd = markets.captionLanguagesFor(ws.markets).filter((l) => offered(l) && !langs.captions.includes(l.code));
 
   /* logo: uploaded as media (real API: checked and turned into a PNG on the server), then saved to the brand kit */
   const logoInput = useRef<HTMLInputElement>(null);

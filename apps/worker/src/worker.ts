@@ -8,12 +8,14 @@
 import { Redis } from "ioredis";
 import { BullAiQueue, createAi, createImageEngine, createVideoEngine, learnSweep, prewriteSweep, startAiWorker, sweepStaleRuns, weeklyTick, type AiJobLog, type AutoPlanResult, type TrendCheckSweepResult } from "@contentbee/ai";
 import { createClock, createLogger, setImageEngine, type Config } from "@contentbee/config";
-import { createDb, systemRepo, withSystem } from "@contentbee/db";
+import { adminBusinessRepo, createDb, settingsReader, systemRepo, withSystem } from "@contentbee/db";
 import { BullJobQueue, createAdapters, engine, RedisEventBus, RedisRateGate, rhythmSweep, startWorkers, type RunningWorkers } from "@contentbee/engine";
 import { cleanupMedia, createMediaLinks, S3ObjectStore } from "@contentbee/media";
 import { realAdapters } from "@contentbee/platforms-server";
 import { Bot, HttpBotClient, reportsTick } from "@contentbee/telegram";
 import { consoleMailer, FakeBillingProvider, handleWebhook, sweep as billingSweep, type BillingDeps } from "@contentbee/billing";
+import type { AiCostAlert } from "@contentbee/shared/rules/ai-usage";
+import { followSwitch, switchOn } from "@contentbee/shared/rules/system-settings";
 
 export type WorkerHandle = { ready: Promise<void>; stop: () => Promise<void> };
 
@@ -54,6 +56,19 @@ export function trendCheckLine(r: TrendCheckSweepResult): { level: "info" | "war
   return { level: "info", fields, msg: r.result?.outcome === "suggested" ? "trend check suggested an extra post for approval" : `trend check: no extra post (${r.result?.text ?? ""})` };
 }
 
+/** (AD2) The warning when a day's AI cost passed an alert (the admin Settings page): once per day and scope, null after
+ *  that. `seen` keeps what was logged; it forgets the days before. */
+export function aiCostLine(a: AiCostAlert, seen: Set<string>): { fields: Record<string, unknown>; msg: string } | null {
+  for (const k of seen) if (!k.startsWith(a.day)) seen.delete(k);
+  const key = `${a.day}:${a.workspaceId ?? "total"}`;
+  if (seen.has(key)) return null;
+  seen.add(key);
+  return {
+    fields: { day: a.day, scope: a.scope, ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}), spentUsd: Math.round(a.spentUsd * 100) / 100, limitUsd: a.limitUsd },
+    msg: a.scope === "total" ? "AI cost alert: today's total passed the daily alert" : "AI cost alert: a workspace passed the daily alert",
+  };
+}
+
 /** How long a stop waits for running jobs before giving up on them (their leases bring them back). */
 export const STOP_GRACE_MS = 90_000;
 
@@ -65,6 +80,8 @@ export function startWorker(config: Config): WorkerHandle {
   // Workspace work runs as cb_app under RLS; the cross-workspace reads (due posts, leases, tokens, cleanup) as cb_system.
   const app = createDb(config.databaseUrl, { max: 8, applicationName: "contentbee-worker" });
   const system = createDb(config.databaseSystemUrl, { max: 3, applicationName: "contentbee-worker-system" });
+  // (AD2) the switches and alerts staff set in the admin area: a copy in memory, at most a few seconds old
+  const settings = settingsReader(system.db, { onError: (err) => log.error({ err }, "product settings not read (the last ones stay)") });
   const store = new S3ObjectStore(config.storage);
   // BullMQ needs maxRetriesPerRequest: null on its blocking connections.
   const connection = new Redis(config.redisUrl, { maxRetriesPerRequest: null, lazyConnect: true });
@@ -86,7 +103,8 @@ export function startWorker(config: Config): WorkerHandle {
     media: createMediaLinks({ db: app.db, store, clock, appOrigin: config.appOrigin }, { asUploaded: !config.imageEngine }),
     ...(bot ? { notifier: bot } : {}),
     // (X1) the browser route: a browser job written here wakes the API's socket gateway at once
-    browser: { config: config.browser, wake: () => void wakeRedis.publish("cb:browser:wake", "1").catch(() => {}) },
+    // (AD2) posting from customers' browsers can be switched off in the admin area (config.browser.enabled stays the bound)
+    browser: { config: followSwitch(config.browser, "browser_posting", settings.current), wake: () => void wakeRedis.publish("cb:browser:wake", "1").catch(() => {}) },
     log,
   });
   log.info({ realPlatforms: realAdapters(config).map((a) => a.manifest.id) }, "platform adapters");
@@ -113,8 +131,11 @@ export function startWorker(config: Config): WorkerHandle {
   if (billingProvider && billing) billingProvider.deliver = async (raw, headers) => void (await handleWebhook(billing, raw, headers));
 
   const autoPlanSeen = new Map<string, string>();
+  const costSeen = new Set<string>();
   let running: RunningWorkers | null = null;
   const ready = (async () => {
+    // before the first job: a switch that is off must hold from the start
+    await settings.start();
     running = await startWorkers(e, { connection }, {
       maintenance: {
         everyMs: MAINTENANCE_EVERY_MS,
@@ -129,20 +150,27 @@ export function startWorker(config: Config): WorkerHandle {
           // (R4) comments and their suggestions are kept 30 days at most
           const comments = await withSystem(system.db, (s) => systemRepo.pruneComments(s, clock.now()));
           if (comments) log.info({ comments }, "old comments removed");
+          // (AD2) the AI cost alerts of the admin Settings page: a warning in the log once per day and scope
+          const spent = await withSystem(system.db, async (s) => adminBusinessRepo.aiToday(s, (await settings.get()).aiAlerts, clock.now())).catch((err: unknown) => (log.error({ err }, "AI cost alert check failed"), null));
+          for (const a of spent?.alerts ?? []) {
+            const line = aiCostLine(a, costSeen);
+            if (line) log.warn(line.fields, line.msg);
+          }
           // A2 + R0: idea posts due in the next 48 hours are written ahead (Autopilot: its own rules; Approval mode: sent
           // for approval as finished posts).
           if (ai) log.info({ ...(await prewriteSweep(ai, system.db).catch((err: unknown) => (log.error({ err }, "prewrite failed"), { started: 0 }))) }, "prewrite");
           // A4: the weekly research on each region's week-start day (the simple version when the AI is off), then (AWP)
           // next week's automatic plan where the research is done (the AI's research job also starts it when it ends).
           // A4 fix: AI_RESEARCH_AUTORUN (default on in production only) so a local worker never spends AI money by itself:
-          // with the AI on and autorun off, neither runs.
-          const weekly = await weeklyTick({ ai, db: app.db, systemDb: system.db, clock, notifier: bot, autorun: config.ai.researchAutorun, trendCheckFast: !!config.ai.trendCheckFast });
-          if ("off" in weekly.research) log.debug("weekly research and plan: autorun off (AI_RESEARCH_AUTORUN)");
+          // with the AI on and autorun off, neither runs. (AD2) Staff can switch it off in the admin area too.
+          const autorun = switchOn(await settings.get(), "weekly_research", config.ai.researchAutorun);
+          const weekly = await weeklyTick({ ai, db: app.db, systemDb: system.db, clock, notifier: bot, autorun, trendCheckFast: !!config.ai.trendCheckFast });
+          if ("off" in weekly.research) log.debug("weekly research and plan: off (AI_RESEARCH_AUTORUN, or the switch in the admin area)");
           else if (weekly.research.error) log.error({ err: weekly.research.error }, "weekly research failed");
           else log.info({ ...weekly.research }, ai ? "weekly research" : "weekly research (simple)");
           // A9: the learning loop for workspaces with new edits and rejections or unexplained insights (with the AI on,
           // only with AI_RESEARCH_AUTORUN; code's rules otherwise)
-          const learned = await learnSweep({ db: app.db, systemDb: system.db, clock, rt: ai, autorun: config.ai.researchAutorun }).catch((err: unknown) => (log.error({ err }, "learning sweep failed"), null));
+          const learned = await learnSweep({ db: app.db, systemDb: system.db, clock, rt: ai, autorun }).catch((err: unknown) => (log.error({ err }, "learning sweep failed"), null));
           if (learned && !learned.off && learned.started) log.info({ ...learned }, "learning sweep");
           // (R4) the reach playbook's rhythm warning (at most once a week per workspace)
           const rhythm = await rhythmSweep(e).catch((err: unknown) => (log.error({ err }, "rhythm sweep failed"), null));
@@ -184,6 +212,7 @@ export function startWorker(config: Config): WorkerHandle {
     stop: async () => {
       await ready.catch(() => {});
       if (aiSweep) clearInterval(aiSweep);
+      settings.stop();
       const r = running as RunningWorkers | null;
       await Promise.race([Promise.all([r?.close() ?? Promise.resolve(), (aiWorker as ReturnType<typeof startAiWorker> | null)?.close() ?? Promise.resolve()]), new Promise((res) => setTimeout(res, STOP_GRACE_MS))]);
       await aiQueue.close().catch(() => {});

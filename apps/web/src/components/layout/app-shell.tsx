@@ -7,6 +7,7 @@ import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { ROLES } from "@contentbee/shared/rules/roles";
 import { useScenario } from "@/mocks/scenario";
 import { BillingBanner } from "@/components/billing/billing-banner";
+import { Announcements } from "./announcements";
 import { BottomNav, MoreSheet } from "./mobile-nav";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -32,6 +33,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-col">
         <Topbar onMenu={() => setMore(true)} />
         <main id="main" key={pathname} className="mx-auto w-full max-w-[1440px] flex-1 animate-page-in px-4 pt-5 pb-28 md:px-6 md:pt-7 md:pb-14 xl:px-8">
+          <Announcements />
           <SuspendedBanner />
           <RoleBanner />
           <BillingBanner />

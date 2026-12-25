@@ -31,7 +31,7 @@ export const SHOW_SCENARIO_PANEL = process.env.NODE_ENV !== "production" || proc
 /** Shell data (workspace, counts, notifications) is never forced, so it isn't reset when the forced state changes. */
 const isShellQuery = (q: Query) => {
   const [k, sub] = q.queryKey as [string, unknown];
-  return k === "clock" || k === "workspace" || k === "clients" || k === "me" || k === "notifications" || (k === "posts" && sub === "counts");
+  return k === "clock" || k === "workspace" || k === "clients" || k === "me" || k === "notifications" || k === "system" || (k === "posts" && sub === "counts");
 };
 
 const FORCED: { value: ForcedState; label: string }[] = [

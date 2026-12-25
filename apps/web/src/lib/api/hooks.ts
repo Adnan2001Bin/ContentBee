@@ -28,6 +28,7 @@ export const qk = {
   research: ["research"] as const,
   analytics: ["analytics"] as const,
   campaign: (id: string) => ["campaigns", id] as const,
+  announcements: ["system", "announcements"] as const,
 };
 
 export const useClock = () => useQuery({ queryKey: qk.clock, queryFn: api.clock.now });
@@ -65,6 +66,8 @@ export const useResearch = () => useQuery({ queryKey: qk.research, queryFn: api.
 export const useAnalytics = () => useQuery({ queryKey: qk.analytics, queryFn: api.analytics.get });
 export const useCampaign = (id: string) => useQuery({ queryKey: qk.campaign(id), queryFn: () => api.campaigns.get(id), retry: false });
 export const useJobs = () => useQuery({ queryKey: qk.jobs, queryFn: api.publishing.jobs });
+/** (AD2) Messages from ContentBee staff for this workspace now; looked at again every few minutes while the app is open. */
+export const useAnnouncements = () => useQuery({ queryKey: qk.announcements, queryFn: api.system.announcements, staleTime: 60_000, refetchInterval: 5 * 60_000 });
 export const useNotifications = () => useQuery({ queryKey: qk.notifications, queryFn: api.notifications.list });
 
 export function useMarkNotificationsRead() {

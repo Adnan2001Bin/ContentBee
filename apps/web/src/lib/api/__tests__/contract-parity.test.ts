@@ -11,6 +11,7 @@ import {
   BrowserStatusSchema, PairCodeOutSchema, ScanOutSchema, IdOutSchema as BrowserIdOut,
   TrendStatusSchema, TrendSuggestionSchema, TrendCheckViewSchema,
   AnalyticsSchema,
+  AnnouncementSchema, BillingViewSchema, PublicSettingsSchema,
   adminRouteById, adminRoutes,
 } from "@contentbee/shared/contract";
 import { readInsightsNow, readTrendPage, runTrendCheckNow, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
@@ -346,5 +347,51 @@ describe("mock ↔ contract parity (AD1: admin)", () => {
     await a.disableStaff(target.id, "Left again");
     out("deleteUser", await a.deleteUser(target.id, { reason: "Privacy request 13", confirmEmail: target.email }));
     out("audit", await a.audit({ action: "privacy.deleted" }));
+  });
+
+  it("(AD2) billing, plans, AI usage, system health and settings answer in their routes' shapes; a demo customer's and the demo shop's own billing alike", async () => {
+    const a = mockApi.admin;
+    await a.twoFactorSetup({ password: "my own password" });
+    await a.twoFactorConfirm("123456");
+
+    const list = out("subscriptions", await a.subscriptions({ status: "trialing" })) as { items: { workspaceId: string }[] };
+    for (const id of [list.items[0].workspaceId, "ws1"]) out("subscription", await a.subscription(id));
+    out("extendTrial", await a.extendTrial("ws-g1", { days: 7, reason: "Slow start" }));
+    for (const id of ["ws-g2", "ws1"]) {
+      out("cancelPlan", await a.cancelPlan(id, "They asked by email"));
+      out("resumePlan", await a.resumePlan(id, "They changed their mind"));
+      out("grantPosts", await a.grantPosts(id, { posts: 5, reason: "Sorry for the outage" }));
+      const { invoices } = await a.subscription(id);
+      out("refundInvoice", await a.refundInvoice(id, { invoice: invoices.find((i) => i.status === "paid" && i.refunded === 0)!.number, amount: 1, reason: "Billed twice" }));
+    }
+
+    const plans = out("plans", await a.plans()) as { plans: { id: string }[] };
+    const growth = plans.plans.find((p) => p.id === "growth") as unknown as { month: number; year: number; posts: number; workspaces: number; seats: number; gates: never[]; features: string[] };
+    const { month, year, posts, workspaces, seats, gates, features } = growth;
+    out("updatePlan", await a.updatePlan("growth", { month: month + 1, year, posts, workspaces, seats, gates, features, reason: "New price" }));
+    out("resetPlan", await a.resetPlan("growth", "Back again"));
+    out("updateTrial", await a.updateTrial({ days: 21, posts: 15, workspaces: 1, seats: 2, researchRuns: 2, weekPlans: 2, aiCapUsd: 2, remindDays: [3, 1], reason: "Holiday offer" }));
+    out("resetTrial", await a.resetTrial("Offer ended"));
+
+    out("ai", await a.ai());
+    out("ai", await a.ai({ from: "2026-04-01", to: "2026-04-06" }));
+    out("system", await a.system());
+    const jobs = out("jobs", await a.jobs({ queue: "publish" })) as { items: { id: string }[] };
+    out("jobs", await a.jobs({ queue: "metrics", list: "stuck" }));
+    out("retryJob", await a.retryJob({ queue: "publish", job: jobs.items[0].id, reason: "The database is back" }));
+    out("removeJob", await a.removeJob({ queue: "publish", job: jobs.items[1].id, reason: "Too late to post" }));
+
+    const s = out("settings", await a.settings()) as { at: string };
+    out("updateSettings", await a.updateSettings({ switches: { weekly_research: false }, captionsOff: ["it"], aiAlerts: { workspaceDailyUsd: null, totalDailyUsd: 25 }, reason: "Quieter week" }));
+    const banner = { text: "Hello from support", level: "info" as const, audience: "all" as const, audienceId: null, startsAt: s.at, endsAt: null, reason: "A first message" };
+    const made = out("createAnnouncement", await a.createAnnouncement(banner)) as { announcements: { id: string; text: string }[] };
+    const id = made.announcements.find((x) => x.text === banner.text)!.id;
+    out("updateAnnouncement", await a.updateAnnouncement(id, { ...banner, level: "warning", reason: "More urgent" }));
+    // the customer side of it
+    expect(AnnouncementSchema.array().parse(await mockApi.system.announcements())).toEqual([{ id, text: banner.text, level: "warning" }]);
+    expect(PublicSettingsSchema.parse(await mockApi.system.settings())).toMatchObject({ switches: { weekly_research: false }, trial: { days: 14 } });
+    out("deleteAnnouncement", await a.deleteAnnouncement(id, "Done"));
+    expect(await mockApi.system.announcements()).toEqual([]);
+    BillingViewSchema.parse(await mockApi.billing.get());
   });
 });

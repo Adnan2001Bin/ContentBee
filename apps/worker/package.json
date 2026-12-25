@@ -18,6 +18,7 @@
     "@contentbee/engine": "workspace:*",
     "@contentbee/media": "workspace:*",
     "@contentbee/platforms-server": "workspace:*",
+    "@contentbee/shared": "workspace:*",
     "@contentbee/telegram": "workspace:*",
     "ioredis": "^6.1.1"
   }

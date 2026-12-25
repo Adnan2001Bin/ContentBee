@@ -3,11 +3,16 @@
 import { languages } from "../markets/languages";
 import { registry } from "../platforms/registry";
 
-export function fillRegistryText(s: string): string {
-  const caption = languages.captionLanguages().map((l) => l.name);
+/** The placeholders a text may use (the plan editor refuses any other one, rules/plan-edit.ts). */
+export const REGISTRY_TOKENS = ["{enabledPlatforms}", "{comingSoonPlatforms}", "{captionLanguageCount}", "{captionLanguages}"] as const;
+
+/** `captionCodes` (AD2): the caption languages that are on (staff can switch one off); default: every one the AI writes. */
+export function fillRegistryText(s: string, captionCodes?: readonly string[]): string {
+  const caption = languages.captionLanguages().filter((l) => !captionCodes || captionCodes.includes(l.code)).map((l) => l.name);
   return s
     .replace("{enabledPlatforms}", registry.enabled().map((p) => p.name).join(" and "))
     .replace("{comingSoonPlatforms}", registry.comingSoon().slice(0, 3).map((p) => p.name).join(", "))
+    .replace("{captionLanguageCount} languages", caption.length === 1 ? "1 language" : `${caption.length} languages`)
     .replace("{captionLanguageCount}", String(caption.length))
     .replace("{captionLanguages}", new Intl.ListFormat("en", { type: "conjunction" }).format(caption));
 }

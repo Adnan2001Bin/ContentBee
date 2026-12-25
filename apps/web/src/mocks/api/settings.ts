@@ -2,11 +2,12 @@
    and agency workspaces (billing: ./billing.ts). */
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
-import * as F from "@contentbee/shared/fixtures";
 import { DEFAULT_QUIET, defaultNotify } from "@contentbee/shared/rules/notify";
+import { captionsRefused, regionOffered } from "@contentbee/shared/rules/system-settings";
 import { toConnected } from "../publishing";
 import { addAudit, getDb, me, nextId, nowWall, type NotifyChannel, type NotifyPrefs } from "../state";
 import type { ClientWorkspace, Member, Role, Workspace } from "@contentbee/shared/types";
+import { mockSettings } from "../system";
 import { dropWorkspace, initialsOf, liveClients, seedClient, switchWorkspace } from "../workspaces";
 import { ApiError, read, write } from "./core";
 import { viewAs } from "@/lib/view-as";
@@ -61,6 +62,9 @@ export const settingsApi = {
         ws.initials = initialsOf(patch.name);
       }
       if (patch.languages && !patch.languages.captions.length) throw new ApiError("Keep at least one caption language.", "invalid");
+      // (AD2) a language staff switched off can't be added; a workspace that uses it keeps it
+      const off = patch.languages ? captionsRefused(mockSettings(), patch.languages.captions, ws.languages.captions)[0] : undefined;
+      if (off) throw new ApiError(`Captions in ${languages.get(off).name} aren't available right now.`, "invalid", { languages: "off" });
       Object.assign(ws, patch);
       addAudit(me().name, "web", `Changed ${what}`);
       return ws;
@@ -68,9 +72,9 @@ export const settingsApi = {
   /** Picks a country: currency, time zone and formats follow it. */
   setCountry: (country: string) =>
     write(() => {
-      const r = F.regionOptions.find((x) => x.country === country);
-      if (!r) throw new ApiError("That country isn't available yet.", "invalid");
       const ws = getDb().workspace;
+      const r = regionOffered(mockSettings(), country, ws.region.market);
+      if (!r) throw new ApiError("That country isn't available yet.", "invalid");
       ws.region = { ...r, market: ws.region.market };
       addAudit(me().name, "web", `Set the region to ${r.country} · ${r.currency}`);
       return ws;
@@ -203,7 +207,7 @@ export const clientsExtraApi = {
       const limit = workspaceLimit();
       if (db.clients.length >= limit) throw new ApiError(`Your plan has ${limit} workspace${limit === 1 ? "" : "s"}. Change plan to add more.`, "conflict");
       if (input.approverEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.approverEmail.trim())) throw new ApiError("Enter a valid email for the approver.", "invalid");
-      const r = F.regionOptions.find((x) => x.country === input.country) ?? db.workspace.region;
+      const r = regionOffered(mockSettings(), input.country, db.workspace.region.market) ?? db.workspace.region;
       const c: ClientWorkspace = { id: nextId("ws"), name, initials: initialsOf(name), color: input.color, waiting: 0, failed: 0, health: "ok", nextPostAt: null, paused: false, usagePercent: 0, country: r.country, currency: r.currency, category: input.category };
       const data = seedClient({ ...c, approverEmail: input.approverEmail?.trim() || undefined }, true);
       db.clients.push(c);
@@ -213,6 +217,3 @@ export const clientsExtraApi = {
       return getDb().workspace;
     }),
 };
-
-/** Caption languages the workspace may add (from the language registry). */
-export const captionChoices = () => languages.captionLanguages();

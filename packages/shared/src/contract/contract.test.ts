@@ -65,7 +65,60 @@ describe("(AD1) admin route table", () => {
     expect(adminRoutes.filter((r) => r.permission === "self").map((r) => r.id)).toEqual([...ADMIN_SELF_ROUTES]);
     const bare = { ...defineRoute({ id: "admin.oops", area: "admin", method: "GET", path: "/v1/admin/oops", access: "member", scope: "account", out: z.null(), errors: ["not_found"] }) };
     expect(checkAdminRoutes([bare as never])).toEqual(["admin.oops: no permission"]);
-    expect(checkAdminRoutes([{ ...bare, permission: "billing.view" } as never])[0]).toMatch(/not a grantable permission/);
+    expect(checkAdminRoutes([{ ...bare, permission: "billing.refund" } as never])[0]).toMatch(/not a grantable permission/);
     expect(checkAdminRoutes([{ ...bare, permission: "self" } as never])[0]).toMatch(/only for the staff member's own/);
+  });
+});
+
+describe("(AD2) the business pages' routes", () => {
+  it("changes need the managing permission and a reason; reading needs the viewing one", async () => {
+    const { adminRoutes } = await import("./index");
+    const by = (id: string) => adminRoutes.find((r) => r.id === id)!;
+    const reads = { "admin.subscriptions": "billing.view", "admin.subscription": "billing.view", "admin.plans": "plans.manage", "admin.ai": "ai.view", "admin.system": "system.view", "admin.jobs": "system.view", "admin.settings": "settings.manage" };
+    for (const [id, permission] of Object.entries(reads)) expect(by(id), id).toMatchObject({ method: "GET", permission });
+    const writes = {
+      "admin.extendTrial": "billing.manage", "admin.cancelPlan": "billing.manage", "admin.resumePlan": "billing.manage", "admin.refundInvoice": "billing.manage", "admin.grantPosts": "billing.manage",
+      "admin.updatePlan": "plans.manage", "admin.resetPlan": "plans.manage", "admin.updateTrial": "plans.manage", "admin.resetTrial": "plans.manage",
+      "admin.retryJob": "system.manage", "admin.removeJob": "system.manage",
+      "admin.updateSettings": "settings.manage", "admin.createAnnouncement": "settings.manage", "admin.updateAnnouncement": "settings.manage", "admin.deleteAnnouncement": "settings.manage",
+    };
+    for (const [id, permission] of Object.entries(writes)) {
+      const r = by(id);
+      expect(r.permission, id).toBe(permission);
+      expect(r.method, id).not.toBe("GET");
+      const shape = (r.in as unknown as { shape: Record<string, z.ZodType> }).shape;
+      expect(shape.reason.safeParse("ok").success, `${id}: a short reason`).toBe(false);
+      expect(shape.reason.safeParse("asked by the customer").success, id).toBe(true);
+    }
+  });
+
+  it("the inputs refuse what the rules can't mean", async () => {
+    const { AdminAiQuerySchema, AdminSubscriptionsQuerySchema, AnnouncementInputSchema, ExtendTrialInputSchema, GrantPostsInputSchema, PlanEditInputSchema, RefundInputSchema, SettingsPatchSchema } = await import("./index");
+    const reason = "asked by the customer";
+    expect(ExtendTrialInputSchema.safeParse({ days: 7, reason }).success).toBe(true);
+    for (const days of [0, 61, 1.5]) expect(ExtendTrialInputSchema.safeParse({ days, reason }).success, `${days}`).toBe(false);
+    expect(GrantPostsInputSchema.safeParse({ posts: 501, reason }).success).toBe(false);
+    expect(RefundInputSchema.safeParse({ invoice: "txn_1", reason }).success).toBe(true);
+    expect(RefundInputSchema.safeParse({ invoice: "txn_1", amount: -5, reason }).success).toBe(false);
+    expect(AdminSubscriptionsQuerySchema.parse({})).toEqual({ status: "all", page: 1 });
+    expect(AdminSubscriptionsQuerySchema.safeParse({ status: "vip" }).success).toBe(false);
+    expect(AdminAiQuerySchema.safeParse({ from: "last week" }).success).toBe(false);
+    expect(PlanEditInputSchema.safeParse({ month: 19, year: 190, posts: 30, workspaces: 1, seats: 2, gates: ["made_up"], features: ["x"], reason }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ switches: { browser_posting: false }, reason }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ switches: { delete_everything: true }, reason }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ switches: { browser_posting: false } }).success, "no reason").toBe(false);
+    expect(AnnouncementInputSchema.parse({ text: " Hello there ", level: "info", audience: "all", startsAt: "2026-04-06T15:00:00Z", reason })).toMatchObject({ text: "Hello there", audienceId: null, endsAt: null });
+    expect(AnnouncementInputSchema.safeParse({ text: "Hello", level: "loud", audience: "all", startsAt: "2026-04-06T15:00:00Z", reason }).success).toBe(false);
+    expect(AnnouncementInputSchema.safeParse({ text: "Hello", level: "info", audience: "all", startsAt: "tomorrow", reason }).success).toBe(false);
+  });
+
+  it("customers' browsers get the public settings and the banners, never the hidden AI cap", async () => {
+    const { AnnouncementSchema, PublicSettingsSchema, routeById } = await import("./index");
+    const { DEFAULT_PUBLIC_SETTINGS } = await import("../rules/system-settings");
+    expect(PublicSettingsSchema.parse(DEFAULT_PUBLIC_SETTINGS)).toEqual(DEFAULT_PUBLIC_SETTINGS);
+    expect(JSON.stringify(DEFAULT_PUBLIC_SETTINGS)).not.toMatch(/aiCap|usd/i);
+    expect(routeById("system.settings")).toMatchObject({ access: "public", path: "/v1/public/settings" });
+    expect(routeById("system.announcements")).toMatchObject({ access: "member" });
+    expect(Object.keys(AnnouncementSchema.shape)).toEqual(["id", "text", "level"]);
   });
 });

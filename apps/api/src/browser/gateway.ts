@@ -65,8 +65,12 @@ export class BrowserGateway {
   private running = false;
   private again = false;
   private ticks = 0;
+  /** (AD2) Whether posting from browsers was on when the connected ones were last told. */
+  private toldOn: boolean;
 
-  constructor(private readonly d: GatewayDeps) {}
+  constructor(private readonly d: GatewayDeps) {
+    this.toldOn = d.config.enabled;
+  }
 
   async start() {
     this.timer = setInterval(() => void this.dispatch(), this.d.dispatchMs ?? 1000);
@@ -180,27 +184,49 @@ export class BrowserGateway {
       await withSystem(this.d.db, (s) => browserRepo.rotateToken(s, device.id, sha256(token), now));
       this.send(socket, { t: "rotate", token });
     }
-    this.send(socket, {
-      t: "welcome",
-      v: PROTOCOL_VERSION,
-      deviceId: device.id,
-      workspaces: workspaces.map((w) => ({ id: w.workspaceId, name: workspaceLabel(w.name), paused: w.paused })),
-      heartbeatMs: HEARTBEAT_MS,
-      dailyCap: cfg.dailyCap,
-      paused: !cfg.enabled,
-    });
+    this.welcome(conn);
     this.d.log.info({ deviceId: device.id, workspaces: workspaces.length, ext: m.ext.version }, "browser connected");
 
     // What can this browser post to? Asked when it never said or said long ago.
     if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS) await this.scan(device.id, workspaces[0].workspaceId).catch(() => {});
-    // Posts waiting for a browser go now.
-    for (const w of workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
-    // (R4) approved replies that waited for a browser that knows them
-    if (versionAtLeast(m.ext.version, REPLY_MIN_VERSION)) for (const w of workspaces) await dispatchReplies(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: replies not queued"));
+    await this.resume(conn);
     // (R1 catch-up) trend reads missed while no browser was online: the planner may start the next one now (still paced)
     if (versionAtLeast(m.ext.version, TRENDS_MIN_VERSION)) await trendTick(this.d.engine, workspaces.map((w) => w.workspaceId)).catch((err) => this.d.log.warn({ err }, "browser gateway: trend planner failed"));
     void this.dispatch();
     return conn;
+  }
+
+  /** What the extension keeps about this connection; `paused`: posting from browsers is switched off for everyone. */
+  private welcome(c: Conn) {
+    const cfg = this.d.config;
+    this.send(c.socket, {
+      t: "welcome",
+      v: PROTOCOL_VERSION,
+      deviceId: c.deviceId,
+      workspaces: c.workspaces.map((w) => ({ id: w.workspaceId, name: workspaceLabel(w.name), paused: w.paused })),
+      heartbeatMs: HEARTBEAT_MS,
+      dailyCap: cfg.dailyCap,
+      paused: !cfg.enabled,
+    });
+  }
+
+  /** What waited for this browser goes now: posts, and (R4) approved replies for one that knows them. */
+  private async resume(c: Conn) {
+    for (const w of c.workspaces) await wakeBrowserWaiting(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: wake failed"));
+    if (versionAtLeast(c.ext, REPLY_MIN_VERSION)) for (const w of c.workspaces) await dispatchReplies(this.d.engine, w.workspaceId).catch((err) => this.d.log.warn({ err }, "browser gateway: replies not queued"));
+  }
+
+  /** (AD2) Staff switched posting from browsers off or on: an extension keeps what its welcome said (off: it refuses
+   *  every job), so each connected one is told again; switched on, what waited goes. */
+  private async tellSwitch() {
+    const on = this.d.config.enabled;
+    if (on === this.toldOn) return;
+    this.toldOn = on;
+    this.d.log.info({ on, browsers: this.conns.size }, "browser posting switched");
+    for (const c of [...this.conns.values()]) {
+      this.welcome(c);
+      if (on) await this.resume(c);
+    }
   }
 
   /** The device's workspaces whose pairing member is still active and may edit there. */
@@ -377,6 +403,7 @@ export class BrowserGateway {
           await browserHousekeeping(this.d.engine).catch(() => null);
         }
         const refresh = this.ticks % 30 === 0;
+        await this.tellSwitch();
         const now = this.now();
         for (const conn of [...this.conns.values()]) {
           // One browser's trouble never holds up the others.

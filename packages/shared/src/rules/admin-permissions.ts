@@ -1,13 +1,14 @@
 /* (AD1) The admin dashboard: the permission catalog and the role rules (specs/backend/security.md §8). Pure: no I/O.
    Staff are separate from workspace members. A staff role is a row (admin_roles) holding permission keys from this
    catalog; the API checks exactly one permission per admin route and the web shows only the pages a role allows.
-   Extension point: an AD2 permission moves from COMING_PERMISSIONS to ADMIN_PERMISSIONS in the chunk that builds its
-   page; Super admin gets it at once (its permissions are "all", computed here, never stored). */
+   Extension point: a new kind of action adds its permission to ADMIN_PERMISSIONS in the chunk that builds it (the role
+   editor shows it by itself); Super admin has it at once (its permissions are "all", computed here, never stored). The
+   other built-in roles that should have it are listed below and, for databases made before, in that chunk's migration. */
 import { workspaceLabel } from "./initials";
 
-export type PermissionGroupId = "overview" | "users" | "workspaces" | "staff" | "audit" | "privacy" | "billing" | "plans" | "ai_costs" | "jobs" | "settings";
+export type PermissionGroupId = "overview" | "users" | "workspaces" | "billing" | "plans" | "ai" | "system" | "settings" | "staff" | "audit" | "privacy";
 
-export type PermissionDef = { key: string; label: string; group: PermissionGroupId; description: string; coming?: "AD2" };
+export type PermissionDef = { key: string; label: string; group: PermissionGroupId; description: string };
 
 export const ADMIN_PERMISSIONS = [
   { key: "overview.view", group: "overview", label: "See the overview", description: "Sign-ups, trials, paying workspaces, revenue, AI cost and failed posts." },
@@ -16,6 +17,13 @@ export const ADMIN_PERMISSIONS = [
   { key: "workspaces.view", group: "workspaces", label: "See workspaces", description: "Search workspaces and open their details: plan, usage, connected accounts (names only), members." },
   { key: "workspaces.view_as", group: "workspaces", label: "View as customer", description: "Open a workspace's home, calendar and approvals read-only, as the customer sees them. Every view is logged." },
   { key: "workspaces.suspend", group: "workspaces", label: "Suspend workspaces", description: "Suspend or restore a workspace: nothing publishes and members can't make changes." },
+  { key: "billing.view", group: "billing", label: "See billing", description: "Subscriptions, free trials, top-ups and invoices of every workspace. A card is only its brand and last four digits." },
+  { key: "billing.manage", group: "billing", label: "Change billing", description: "Extend a free trial, cancel or keep a plan, refund an invoice, give extra posts. Always through the payment provider, with a reason." },
+  { key: "plans.manage", group: "plans", label: "Edit plans and pricing", description: "Change plan prices, limits and features, and the free trial. The pricing page follows at once." },
+  { key: "ai.view", group: "ai", label: "See AI usage and cost", description: "What the AI costs, by model, agent and workspace." },
+  { key: "system.view", group: "system", label: "See system health", description: "Background jobs, publishing failures, connected browser extensions and error counts." },
+  { key: "system.manage", group: "system", label: "Retry and remove jobs", description: "Run a failed background job again, or remove it." },
+  { key: "settings.manage", group: "settings", label: "Change settings", description: "Feature switches, caption languages, market packs, AI cost alerts and announcements." },
   { key: "staff.view", group: "staff", label: "See staff and roles", description: "See who is staff, their roles and what each role allows." },
   { key: "staff.manage", group: "staff", label: "Manage staff", description: "Add people as staff, change their role, turn their staff access off or on, reset their two-step login." },
   { key: "roles.manage", group: "staff", label: "Manage roles", description: "Create, edit and delete custom roles." },
@@ -24,41 +32,28 @@ export const ADMIN_PERMISSIONS = [
   { key: "privacy.delete", group: "privacy", label: "Delete a person's account", description: "Delete a person's account (a privacy request); workspaces only they own start the deletion flow. Logged." },
 ] as const satisfies readonly PermissionDef[];
 
-/** AD2 permissions: listed so the role editor can show what is coming, never grantable yet. */
-export const COMING_PERMISSIONS = [
-  { key: "billing.view", group: "billing", label: "See billing", description: "Subscriptions, invoices and payments of every workspace.", coming: "AD2" },
-  { key: "billing.refund", group: "billing", label: "Refund and credit", description: "Refund a payment or add credit, with a reason.", coming: "AD2" },
-  { key: "plans.edit", group: "plans", label: "Edit plans", description: "Change plan prices, limits and features.", coming: "AD2" },
-  { key: "ai_costs.view", group: "ai_costs", label: "See AI costs", description: "AI spend per workspace, model and task.", coming: "AD2" },
-  { key: "jobs.retry", group: "jobs", label: "Retry jobs", description: "See failed background jobs and run them again.", coming: "AD2" },
-  { key: "settings.edit", group: "settings", label: "Edit system settings", description: "Change product-wide switches and limits.", coming: "AD2" },
-] as const satisfies readonly PermissionDef[];
-
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]["key"];
-export type ComingPermission = (typeof COMING_PERMISSIONS)[number]["key"];
 
 export const PERMISSION_GROUPS: readonly { id: PermissionGroupId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "users", label: "Users" },
   { id: "workspaces", label: "Workspaces" },
+  { id: "billing", label: "Billing" },
+  { id: "plans", label: "Plans and pricing" },
+  { id: "ai", label: "AI usage and cost" },
+  { id: "system", label: "System health" },
+  { id: "settings", label: "Settings" },
   { id: "staff", label: "Staff and roles" },
   { id: "audit", label: "Audit" },
   { id: "privacy", label: "Privacy requests" },
-  { id: "billing", label: "Billing" },
-  { id: "plans", label: "Plans" },
-  { id: "ai_costs", label: "AI costs" },
-  { id: "jobs", label: "Jobs" },
-  { id: "settings", label: "System settings" },
 ];
 
 export const ALL_PERMISSIONS = ADMIN_PERMISSIONS.map((p) => p.key) as [AdminPermission, ...AdminPermission[]];
 const KNOWN = new Set<string>(ALL_PERMISSIONS);
-const COMING = new Set<string>(COMING_PERMISSIONS.map((p) => p.key));
 
 export const isAdminPermission = (k: string): k is AdminPermission => KNOWN.has(k);
-export const isComingPermission = (k: string): k is ComingPermission => COMING.has(k);
 export function permissionDef(k: string): PermissionDef | undefined {
-  return (ADMIN_PERMISSIONS as readonly PermissionDef[]).find((p) => p.key === k) ?? (COMING_PERMISSIONS as readonly PermissionDef[]).find((p) => p.key === k);
+  return (ADMIN_PERMISSIONS as readonly PermissionDef[]).find((p) => p.key === k);
 }
 export const permissionLabel = (k: string) => permissionDef(k)?.label ?? k;
 
@@ -69,15 +64,15 @@ export type BuiltInRoleId = "super_admin" | "support" | "billing" | "read_only";
 
 export const BUILT_IN_ROLES: readonly { id: BuiltInRoleId; name: string; description: string; permissions: readonly AdminPermission[] | "all" }[] = [
   { id: "super_admin", name: "Super admin", description: "Everything, now and later. Keep this to very few people.", permissions: "all" },
-  { id: "support", name: "Support", description: "Helps customers: finds people and workspaces, views a workspace as the customer, reads the audit log.", permissions: ["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "audit.view"] },
-  { id: "billing", name: "Billing", description: "Looks after plans and payments (billing tools arrive with AD2).", permissions: ["overview.view", "users.view", "workspaces.view"] },
-  { id: "read_only", name: "Read-only", description: "Sees every admin page and changes nothing.", permissions: ALL_PERMISSIONS.filter((k) => k.endsWith(".view")) },
+  { id: "support", name: "Support", description: "Helps customers: finds people and workspaces, views a workspace as the customer, sees billing and system health, reads the audit log.", permissions: ["overview.view", "users.view", "workspaces.view", "workspaces.view_as", "billing.view", "system.view", "audit.view"] },
+  { id: "billing", name: "Billing", description: "Looks after payments: subscriptions, trials, refunds and extra posts.", permissions: ["overview.view", "users.view", "workspaces.view", "billing.view", "billing.manage"] },
+  { id: "read_only", name: "Read-only", description: "Sees people, workspaces, billing, AI costs, system health, staff and the audit log. Changes nothing.", permissions: ALL_PERMISSIONS.filter((k) => k.endsWith(".view")) },
 ];
 
 export const isBuiltInRole = (id: string): id is BuiltInRoleId => BUILT_IN_ROLES.some((r) => r.id === id);
 
-/** What a role allows now. Super admin: every grantable permission (new ones included). Other roles: the stored keys
- *  that are still grantable (an unknown or not-yet-grantable key in the database grants nothing). */
+/** What a role allows now. Super admin: every permission (new ones included). Other roles: the stored keys that are in
+ *  the catalog (an unknown key in the database grants nothing). */
 export function rolePermissions(role: { id: string; permissions: readonly string[] }): AdminPermission[] {
   if (role.id === SUPER_ADMIN) return [...ALL_PERMISSIONS];
   return ALL_PERMISSIONS.filter((k) => role.permissions.includes(k));
@@ -88,6 +83,11 @@ export const ADMIN_PAGES: readonly { id: string; href: string; label: string; pe
   { id: "overview", href: "/admin", label: "Overview", permission: "overview.view" },
   { id: "users", href: "/admin/users", label: "Users", permission: "users.view" },
   { id: "workspaces", href: "/admin/workspaces", label: "Workspaces", permission: "workspaces.view" },
+  { id: "billing", href: "/admin/billing", label: "Billing", permission: "billing.view" },
+  { id: "plans", href: "/admin/plans", label: "Plans and pricing", permission: "plans.manage" },
+  { id: "ai", href: "/admin/ai", label: "AI usage and cost", permission: "ai.view" },
+  { id: "system", href: "/admin/system", label: "System health", permission: "system.view" },
+  { id: "settings", href: "/admin/settings", label: "Settings", permission: "settings.manage" },
   { id: "staff", href: "/admin/staff", label: "Staff and roles", permission: "staff.view" },
   { id: "audit", href: "/admin/audit", label: "Audit log", permission: "audit.view" },
 ];
@@ -124,13 +124,10 @@ export const missingPermissionText = (k: string) => `Your staff role doesn't inc
 export type StaffLike = { userId: string; roleId: string; disabled: boolean };
 export type RoleLike = { id: string; name: string; permissions: readonly string[]; builtIn: boolean };
 
-/** "Nobody can grant a permission they don't have": every key must be grantable, and every key added (compared with
+/** "Nobody can grant a permission they don't have": every key must be in the catalog, and every key added (compared with
  *  what the role had) must be one the actor has. Returns the refusal text, or null. */
 export function grantProblem(actor: readonly string[], wanted: readonly string[], had: readonly string[] = []): string | null {
-  for (const k of wanted) {
-    if (isComingPermission(k)) return `"${permissionLabel(k)}" comes later; it can't be given yet.`;
-    if (!isAdminPermission(k)) return `There is no permission called "${k}".`;
-  }
+  for (const k of wanted) if (!isAdminPermission(k)) return `There is no permission called "${k}".`;
   const missing = wanted.filter((k) => !had.includes(k) && !actor.includes(k));
   if (missing.length) return `You can't give permissions you don't have yourself: ${missing.map(permissionLabel).join(", ")}.`;
   return null;

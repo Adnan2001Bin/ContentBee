@@ -69,6 +69,9 @@ export const TRIAL_CLAIM_KINDS = ["card", "user", "page"] as const;
 export const PRODUCT_BILLING_PERIODS = ["month", "year"] as const;
 export const PRODUCT_LINK_KINDS = ["signup", "trial", "demo"] as const;
 export const BILLING_CYCLES = ["month", "year"] as const;
+/** (AD2) Announcement banners (the shared lists, rules/announcements.ts). */
+export const ANNOUNCEMENT_LEVELS = ["info", "warning", "critical"] as const;
+export const ANNOUNCEMENT_AUDIENCES = ["all", "plan", "workspace"] as const;
 export const INVOICE_STATUSES = ["paid", "due", "failed"] as const;
 export const AI_USAGE_STATUSES = ["reserved", "recorded", "released"] as const;
 export const AI_RUN_STATUSES = ["queued", "running", "done", "failed"] as const;
@@ -77,7 +80,8 @@ export const AI_RUN_STATUSES = ["queued", "running", "done", "failed"] as const;
    Global tables (no workspace_id). Keep this list in sync with GLOBAL_TABLES below.
    ===================================================================================== */
 
-/** Plan catalogue (seeded). Prices per currency: { "USD": { "month": 19, "year": 190 } }. */
+/** Plan catalogue (seeded). Prices per currency: { "USD": { "month": 19, "year": 190 } }. (AD2) `edited_at`: staff changed
+ *  this plan on the admin Plans page, so `syncPlans` keeps its prices, limits, gates and features from then on. */
 export const plans = pgTable("plans", {
   id: text().primaryKey(),
   name: text().notNull(),
@@ -91,7 +95,44 @@ export const plans = pgTable("plans", {
   position: smallint().notNull().default(0),
   providerPriceIds: jsonb().notNull().default({}),
   createdAt: createdAt(),
+  editedAt: tstz(),
 });
+
+/** (AD2) Product-wide settings staff change (switches, the free trial, AI cost alerts, caption languages and market packs
+ *  switched off): one JSON value per key, read through shared/rules/system-settings.ts (a missing key = the code
+ *  default). cb_app may read them, only cb_system (the admin services) writes. Never a secret. */
+export const adminSettings = pgTable("admin_settings", {
+  key: text().primaryKey(),
+  value: jsonb().notNull(),
+  updatedAt: updatedAt(),
+  /** The staff member (a user id). A plain reference: the admin audit keeps who, when and why. */
+  updatedBy: text(),
+});
+
+/** (AD2) Announcement banners for customers (shared/rules/announcements.ts): plain text, to everyone, one plan or one
+ *  workspace (`audience_id`: the plan's or the workspace's id), from `starts_at` until `ends_at` (null: until staff end
+ *  it). Reached only as cb_system: the API filters them for the workspace that asks. */
+export const announcements = pgTable(
+  "announcements",
+  {
+    id: uuid().primaryKey(),
+    text: text().notNull(),
+    level: text().notNull().default("info"),
+    audience: text().notNull().default("all"),
+    audienceId: text(),
+    startsAt: tstz().notNull(),
+    endsAt: tstz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("announcements_starts_at_idx").on(t.startsAt.desc()),
+    oneOf("announcements_level_check", t.level, ANNOUNCEMENT_LEVELS),
+    oneOf("announcements_audience_check", t.audience, ANNOUNCEMENT_AUDIENCES),
+    check("announcements_target_check", sql`(${t.audience} = 'all') = (${t.audienceId} is null)`),
+    check("announcements_dates_check", sql`${t.endsAt} is null or ${t.endsAt} > ${t.startsAt}`),
+  ],
+);
 
 /** (B11a) One free trial per card fingerprint, per account (user) and per connected Facebook Page: a hash of each,
  *  kept after the workspace is gone (that is the point). Global: a trial is claimed across workspaces. */
@@ -1411,6 +1452,10 @@ export const subscriptions = pgTable(
     /** (B11a) A downgrade waits for the period's end. */
     pendingPlanId: text(),
     pendingCycle: text(),
+    /** (AD2) What this workspace pays per cycle: the price it signed up with, kept until it changes plan (a plan's price
+     *  can be edited later). Null: from before AD2, or no card yet; then the plan's own price. */
+    price: numeric({ precision: 14, scale: 2, mode: "number" }),
+    pendingPrice: numeric({ precision: 14, scale: 2, mode: "number" }),
     /** (B11a) Why the last trial was refused ("card", "user" or "page"): checkout then offers the plan without a trial. */
     trialRefused: text(),
     createdAt: createdAt(),
@@ -1475,6 +1520,8 @@ export const invoices = pgTable(
     /** (B11a) The plan, an upgrade's pro-rata difference, or a top-up pack. */
     kind: text().notNull().default("subscription"),
     description: text().notNull().default(""),
+    /** (AD2) Paid back so far (the provider's refund event says the total). */
+    refunded: numeric({ precision: 14, scale: 2, mode: "number" }).notNull().default(0),
   },
   (t) => [
     oneOf("invoices_kind_check", t.kind, INVOICE_KINDS),
@@ -1521,6 +1568,7 @@ export const aiUsage = pgTable(
   },
   (t) => [
     index("ai_usage_ws_at_idx").on(t.workspaceId, t.at),
+    index("ai_usage_at_idx").on(t.at),
     memberFk("ai_usage_member_fk", t.workspaceId, t.memberId),
     oneOf("ai_usage_status_check", t.status, AI_USAGE_STATUSES),
     check("ai_usage_money_check", sql`${t.estimateMicros} >= 0 and ${t.costMicros} >= 0`),
@@ -1871,6 +1919,6 @@ export const postComments = pgTable(
 );
 
 /** Tables without workspace_id (identity, catalogues, webhook idempotency). The schema guard test checks this list. */
-export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices", "trial_claims", "fake_billing", "two_factors", "admin_roles", "staff", "staff_sessions", "admin_audit"] as const;
-/** (AD1) Staff tables: no privilege for cb_app (only the admin services reach them, as cb_system). */
-export const STAFF_TABLES = ["admin_roles", "staff", "staff_sessions", "admin_audit"] as const;
+export const GLOBAL_TABLES = ["plans", "users", "sessions", "auth_accounts", "verifications", "telegram_updates", "billing_events", "platform_data_requests", "ai_spend_global", "browser_devices", "trial_claims", "fake_billing", "two_factors", "admin_roles", "staff", "staff_sessions", "admin_audit", "admin_settings", "announcements"] as const;
+/** (AD1) Staff tables: no privilege for cb_app (only the API's services reach them, as cb_system). */
+export const STAFF_TABLES = ["admin_roles", "staff", "staff_sessions", "admin_audit", "announcements"] as const;

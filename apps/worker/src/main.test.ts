@@ -59,3 +59,19 @@ describe("automatic weekly plan log lines (AWP)", () => {
     expect(trendCheckLine({ workspaceId: "w", window: "", outcome: "failed", why: "boom" })).toMatchObject({ level: "warn", fields: { error: "boom" } });
   });
 });
+
+describe("AI cost alerts (AD2)", () => {
+  it("warns once per day and scope, again the next day", async () => {
+    const { aiCostLine } = await import("./worker");
+    const seen = new Set<string>();
+    const total = { scope: "total" as const, workspaceId: null, name: "All workspaces together", day: "2026-04-06", spentUsd: 12.3456, limitUsd: 10 };
+    const one = { scope: "workspace" as const, workspaceId: "w1", name: "Shop", day: "2026-04-06", spentUsd: 2, limitUsd: 2 };
+    expect(aiCostLine(total, seen)).toEqual({ fields: { day: "2026-04-06", scope: "total", spentUsd: 12.35, limitUsd: 10 }, msg: "AI cost alert: today's total passed the daily alert" });
+    // ids only in the log, never a customer's name
+    expect(aiCostLine(one, seen)).toEqual({ fields: { day: "2026-04-06", scope: "workspace", workspaceId: "w1", spentUsd: 2, limitUsd: 2 }, msg: "AI cost alert: a workspace passed the daily alert" });
+    expect(aiCostLine({ ...total, spentUsd: 15 }, seen)).toBeNull();
+    expect(aiCostLine({ ...one, workspaceId: "w2" }, seen)).not.toBeNull();
+    expect(aiCostLine({ ...total, day: "2026-04-07" }, seen)).not.toBeNull();
+    expect(seen.size, "yesterday is forgotten").toBe(1);
+  });
+});

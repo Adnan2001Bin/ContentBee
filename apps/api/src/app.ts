@@ -7,7 +7,7 @@ import rateLimit from "@fastify/rate-limit";
 import { serializerCompiler, validatorCompiler } from "@fastify/type-provider-zod";
 import type { Redis } from "ioredis";
 import { loggerOptions, setImageEngine, uuidv7, type Clock, type Config } from "@contentbee/config";
-import type { Db } from "@contentbee/db";
+import type { Db, SettingsReader } from "@contentbee/db";
 import { noScanner, type ObjectStore, type Scanner } from "@contentbee/media";
 import type { Engine } from "@contentbee/engine";
 import type { Bot } from "@contentbee/telegram";
@@ -19,7 +19,9 @@ import type { EmailSender } from "./email";
 import { errorHandler, HttpError, notFoundHandler } from "./errors";
 import { registerContract, type Handlers } from "./plugins/contract";
 import { registerAdmin } from "./admin/plugin";
-import { adminRepo, withSystem } from "@contentbee/db";
+import type { QueueAdmin } from "./admin/queues";
+import { adminRepo, settingsReader, withSystem } from "@contentbee/db";
+import type { ServerFlagId, SwitchId } from "@contentbee/shared/rules/system-settings";
 import { csrfGuard } from "./plugins/csrf";
 import { b3Handlers } from "./routes/b3";
 import { b4Handlers } from "./routes/b4";
@@ -93,6 +95,10 @@ export type CoreDeps = {
   browser?: { sub?: Redis | null; dispatchMs?: number; pairLimitMax?: number };
   /** (B11a) Billing: the provider, whether a new owner adds a card before onboarding, and the dev test tools. */
   billing?: ApiBilling | null;
+  /** (AD2) The product-wide settings staff change in the admin area. `settings`: the process's copy (left out: read from
+   *  the database each time). `bounds`: what the environment allows for each switch. `flags`: the parts set on the server
+   *  only (the Settings page shows them). `queues`: the job queues behind the System page. */
+  system?: { settings?: SettingsReader; bounds?: Partial<Record<SwitchId, boolean>>; flags?: Partial<Record<ServerFlagId, boolean>>; queues?: QueueAdmin | null };
   /** Extra handlers and routes (tests register a probe route this way). */
   extra?: { routes: readonly RouteDef[]; handlers: Handlers };
 };
@@ -153,7 +159,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast, billing: core.billing ?? null };
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast, billing: core.billing ?? null, settings: core.system?.settings ?? settingsReader(core.db, { ttlMs: 0 }), switchBounds: core.system?.bounds ?? {} };
   if (core.billing?.devTools && deps.config.env === "production") throw new Error("buildApp: the billing test tools are never on in production");
   // (B11a) the fake provider delivers its webhooks straight to this API's handler
   if (core.billing?.provider instanceof FakeBillingProvider && !core.billing.provider.deliver) core.billing.provider.deliver = fakeDeliver(services);
@@ -192,7 +198,8 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
     },
   });
   // (AD1) the admin dashboard's API: staff only (a session, staff, two-step login, one permission per route)
-  await registerAdmin(app, { db: core.db, auth, clock: deps.clock, services });
+  const flags = { billing_provider: !!core.billing, ai_provider: !!core.ai, google_sign_in: !!google, telegram: !!core.telegram, meta_app: !!deps.config.meta, image_engine: !!core.imageEngine, video_maker: !!core.videoMaker, ...core.system?.flags };
+  await registerAdmin(app, { db: core.db, auth, clock: deps.clock, services, queues: core.system?.queues ?? null, flags });
 
   const handlers: Handlers = { ...b3Handlers(services), ...b4Handlers(services), ...b5Handlers(services), ...b6Handlers(services), ...b7Handlers(services), ...b9Handlers(services), ...b10Handlers(services), ...a1Handlers(services), ...x1Handlers(services), ...r1Handlers(services), ...r4Handlers(services), ...b11Handlers(services), ...(core.extra?.handlers ?? {}) };
   // (V1) the video maker is off by default: its routes aren't registered (not_found), so nothing can start a video

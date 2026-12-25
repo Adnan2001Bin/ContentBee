@@ -10,11 +10,22 @@ import { adminRepo, withSystem, type Db } from "@contentbee/db";
 import type { Clock } from "@contentbee/config";
 import type { AdminRouteDef } from "@contentbee/shared/contract";
 import { ADMIN_TEXT, missingPermissionText, rolePermissions, STAFF_2FA_MAX_AGE_MS, type AdminPermission } from "@contentbee/shared/rules/admin-permissions";
+import type { ServerFlagId } from "@contentbee/shared/rules/system-settings";
 import type { Auth } from "../auth/better-auth";
 import { HttpError } from "../errors";
 import type { ServiceDeps } from "../services/common";
+import type { QueueAdmin } from "./queues";
 
-export type AdminDeps = { db: Db; auth: Auth; clock: Clock; services: ServiceDeps };
+export type AdminDeps = {
+  db: Db;
+  auth: Auth;
+  clock: Clock;
+  services: ServiceDeps;
+  /** (AD2) The job queues behind the System page (null: this server has none). */
+  queues: QueueAdmin | null;
+  /** (AD2) The parts set on the server only, and whether they are on. */
+  flags: Partial<Record<ServerFlagId, boolean>>;
+};
 
 export type StaffCtx = {
   user: { id: string; name: string; email: string };
